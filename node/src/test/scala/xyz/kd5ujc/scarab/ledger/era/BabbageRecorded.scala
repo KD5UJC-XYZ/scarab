@@ -52,6 +52,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
+  ChainAccountState,
+  Coin,
   Babbage,
   Build,
   FlatView,
@@ -121,7 +123,8 @@ object BabbageRecorded extends munit.Assertions:
       globals: Globals,
       slot: BigInt,
       clock: PosixClock,
-      epochInfo: Horizon
+      epochInfo: Horizon,
+      account: ChainAccountState = ChainAccountState(Coin.zero, Coin.zero)
   ):
     /** The flat rules' environment at `slot`, of the same geometry the era rules ask (`Globals`).
       */
@@ -223,7 +226,8 @@ object BabbageRecorded extends munit.Assertions:
             globals,
             slot,
             PosixClock.Total(_ * 1000),
-            covering(globals)
+            covering(globals),
+            ticked.es.chainAccount
           ),
           rc.reason,
           rc.families
@@ -645,7 +649,8 @@ object BabbageRecorded extends munit.Assertions:
           globals,
           tip + 1,
           clock,
-          epochInfo
+          epochInfo,
+          ticked.es.chainAccount
         ) -> Option.unless(accepted)(hex(text("reason")))
       }
     }

@@ -42,6 +42,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
+  ChainAccountState,
+  Coin,
   Alonzo,
   Build,
   FlatView,
@@ -93,7 +95,8 @@ object AlonzoRecorded extends munit.Assertions:
       globals: Globals,
       slot: BigInt,
       clock: PosixClock,
-      epochInfo: Horizon
+      epochInfo: Horizon,
+      account: ChainAccountState = ChainAccountState(Coin.zero, Coin.zero)
   ):
     /** The flat rules' environment at `slot`, of the same geometry the era rules ask (`Globals`).
       */
@@ -195,7 +198,8 @@ object AlonzoRecorded extends munit.Assertions:
             globals,
             slot,
             PosixClock.Total(_ * 1000),
-            BabbageRecorded.covering(globals)
+            BabbageRecorded.covering(globals),
+            ticked.es.chainAccount
           ),
           rc.reason,
           rc.families
@@ -586,7 +590,8 @@ object AlonzoRecorded extends munit.Assertions:
         globals,
         tip + 1,
         clock,
-        epochInfo
+        epochInfo,
+        ticked.es.chainAccount
       ) -> accepted
     }
 
@@ -703,12 +708,14 @@ object AlonzoRecorded extends munit.Assertions:
     withTx(name)(f)
 
   /** A V1-context case's transaction with its body's fields edited by `body`, its witnesses' by
-    * `wits` (its bytes as they are without), and its auxiliary data by `aux`, read both ways.
+    * `wits` (its bytes as they are without), its auxiliary data by `aux` and its flag `valid`, read
+    * both ways.
     */
   def withTx(name: String)(
       body: Vector[(Node, Node)] => Vector[(Node, Node)],
       wits: Option[Vector[(Node, Node)] => Vector[(Node, Node)]] = None,
-      aux: Option[Bytes] => Option[Bytes] = identity
+      aux: Option[Bytes] => Option[Bytes] = identity,
+      valid: Option[Boolean] = None
   ): Judged =
     val edited = editedParts(name)(body)
     val witnesses = wits.fold(edited.witnesses)(f =>
@@ -717,7 +724,11 @@ object AlonzoRecorded extends munit.Assertions:
           right("re-encode")(Cbor.encode(CborValue.Map(f(fields)), Cbor.Limits.Unbounded))
         case other => fail(s"a witness set that is not a map: $other")
     )
-    val parts = edited.copy(witnesses = witnesses, auxiliaryData = aux(edited.auxiliaryData))
+    val parts = edited.copy(
+      witnesses = witnesses,
+      auxiliaryData = aux(edited.auxiliaryData),
+      isValid = valid.getOrElse(edited.isValid)
+    )
     v1Judged(caseNamed(name)).copy(
       name = s"$name edited",
       flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo)),

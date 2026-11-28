@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test}
 import xyz.kd5ujc.scarab.ledger.state.{
+  Alonzo,
   Babbage,
   CertState,
   EraTag,
@@ -922,3 +923,71 @@ object ConwayUtxow:
     case ShelleyUtxowPredFailure.InvalidMetadata() => ConwayUtxowPredFailure.InvalidMetadata()
     case ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(xs) =>
       ConwayUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(xs)
+
+/** `EraRule "UTXOW" era` as LEDGER runs it (`trans @(EraRule "UTXOW" era)`,
+  * `Alonzo/Rules/Ledger.hs:132-138`, cardano-ledger f649f975, the same at 9df9f98c, `:135-141`):
+  * the UTXOW transition of era `E`, for a LEDGER written once over the eras that run it (Alonzo's,
+  * which Babbage's runs too, [[AlonzoLedger.ledgerTransition]]). What one era's UTXOW alone reads
+  * is given where the rule is made: its UTXO ([[UtxoRule]]), `Globals`, the store and the defects.
+  * What LEDGER embeds UTXOW through is given by LEDGER at the call (`Embed (EraRule "UTXOW" era)
+  * (LEDGER era)`): the UTxO state, the judgment of UTXOW's failures and the record of its events,
+  * each wrapped in LEDGER's.
+  */
+trait UtxowRule[F[_], E <: EraTag]:
+  def utxowTransition(
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      state: Stateful[F, UTxOState[E]],
+      judge: Judge[F, UtxowPredFailure[E]],
+      events: Tell[F, Chain[UtxowEvent[E]]]
+  ): F[Unit]
+
+object UtxowRule:
+  /** `type instance EraRule "UTXOW" AlonzoEra = UTXOW AlonzoEra` (`Alonzo/Era.hs:71`,
+    * cardano-ledger f649f975): Alonzo's UTXOW ([[AlonzoUtxow.alonzoStyleWitness]]) with Alonzo's
+    * UTXO.
+    */
+  given alonzoEra[F[_]: Monad](using
+      Ask[F, Globals],
+      UtxoRule[F, Alonzo],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Alonzo]
+  ): UtxowRule[F, Alonzo] = new UtxowRule[F, Alonzo]:
+    override def utxowTransition(
+        env: UtxoEnv[Alonzo],
+        stAnnTx: StAnnTx[TxLevel.Top, Alonzo],
+        context: UtxoContext[Alonzo],
+        verdicts: Verdicts,
+        decoder: ScriptDecoder[Id]
+    )(using
+        state: Stateful[F, UTxOState[Alonzo]],
+        judge: Judge[F, UtxowPredFailure[Alonzo]],
+        events: Tell[F, Chain[UtxowEvent[Alonzo]]]
+    ): F[Unit] =
+      AlonzoUtxow.alonzoStyleWitness[F, Alonzo](env, stAnnTx, context, verdicts, decoder)
+
+  /** `type instance EraRule "UTXOW" BabbageEra = UTXOW BabbageEra` (`Babbage/Era.hs:68`,
+    * cardano-ledger f649f975): Babbage's UTXOW ([[BabbageUtxow.utxowTransition]]) with Babbage's
+    * UTXO.
+    */
+  given babbageEra[F[_]: Monad](using
+      Ask[F, Globals],
+      UtxoRule[F, Babbage],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Babbage]
+  ): UtxowRule[F, Babbage] = new UtxowRule[F, Babbage]:
+    override def utxowTransition(
+        env: UtxoEnv[Babbage],
+        stAnnTx: StAnnTx[TxLevel.Top, Babbage],
+        context: UtxoContext[Babbage],
+        verdicts: Verdicts,
+        decoder: ScriptDecoder[Id]
+    )(using
+        state: Stateful[F, UTxOState[Babbage]],
+        judge: Judge[F, UtxowPredFailure[Babbage]],
+        events: Tell[F, Chain[UtxowEvent[Babbage]]]
+    ): F[Unit] = BabbageUtxow.utxowTransition[F](env, stAnnTx, context, verdicts, decoder)

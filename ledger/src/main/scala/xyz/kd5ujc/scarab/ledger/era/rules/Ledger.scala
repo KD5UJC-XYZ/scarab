@@ -8,6 +8,7 @@ import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.{
   GovActionState as StoredGovActionState,
+  PosixClock,
   TranslationError,
   LedgerDefect,
   LedgerFailure,
@@ -22,6 +23,8 @@ import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
   AccountId,
+  Alonzo,
+  Babbage,
   CertState,
   ChainAccountState,
   Coin,
@@ -35,6 +38,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyHash,
   LedgerState,
   ScriptHash,
+  SlotNo,
   TxIx,
   UTxOState,
   VocabError,
@@ -652,4 +656,249 @@ object ShelleyLedgers:
       )
     )((ledgerEnv, stAnnTx) =>
       ConwayLedger.conwayLedgerTransition[F, E](ledgerEnv, stAnnTx, utxoContext, verdicts, decoder)
+    )
+
+/** Alonzo's LEDGER (`Alonzo/Rules/Ledger.hs`, cardano-ledger f649f975), which Babbage's LEDGER runs
+  * too (`transitionRules = [Alonzo.ledgerTransition @LEDGER]`, `Babbage/Rules/Ledger.hs:108`).
+  */
+object AlonzoLedger:
+  /** `ledgerTransition` (`Alonzo/Rules/Ledger.hs:90-139`, cardano-ledger f649f975; `:93-142` at
+    * 9df9f98c), generic in its era over the reference's classes. For a transaction whose scripts
+    * pass (`isPhase2ValidTxL == Phase2Valid`): the withdrawals' test on the accounts of the
+    * certificate state before the transaction (`testIncompleteAndMissingWithdrawals`), then DELEGS
+    * on the certificates, from that state with the withdrawn accounts drained (`drainAccounts`), as
+    * a sub-rule, its failures and events embedded ([[EmbedInShelleyLedger]]). A transaction whose
+    * scripts fail runs neither, and its certificate state stays. Then, for every transaction, the
+    * era's UTXOW (`trans @(EraRule "UTXOW" era)`, [[UtxowRule]]) with the certificate state before
+    * the transaction in its environment, neither drained nor changed by DELEGS, as its refunds and
+    * the genesis delegates of its MIR quorum come from it. Every sub-rule runs whatever was
+    * recorded before it.
+    *
+    * The epoch is the environment's, or the slot's by the geometry of `Globals`, as Conway's
+    * ([[ConwayLedger.conwayLedgerTransition]]). DELEGS's slot is the environment's as a `SlotNo`,
+    * the reference's `Word64`; one outside it is raised as the node's defect, before any rule runs.
+    */
+  def ledgerTransition[F[_]: Monad, E <: EraTag](
+      env: LedgerEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      t: AlonzoEraTx[E],
+      c: EraCertState[E],
+      a: ShelleyEraAccounts[E],
+      p: EraPParams[E],
+      rep: IsShelleyTxCert[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      embedDelpl: EmbedDelplInDelegs[E],
+      embedInDelpl: EmbedInDelpl[E],
+      pool: InjectPool[E],
+      utxow: UtxowRule[F, E],
+      injectShelley: InjectLedgerFailure[ShelleyLedgerPredFailure[E], E],
+      embed: EmbedInShelleyLedger[E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, LedgerState[E]],
+      judge: Judge[F, LedgerPredFailure[E]],
+      events: Tell[F, Chain[LedgerEvent[E]]],
+      defect: Raise[F, LedgerDefect]
+  ): F[Unit] =
+    val top = t.bodyOf.top
+    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
+    val txBody = t.body[TxLevel.Top](tx)(using top)
+    val pp = env.ledgerPp
+    val certL = LedgerState.cert[E]
+    val utxoL = LedgerState.utxo[E]
+    val accountsL = c.certDStateL.andThen(
+      xyz.kd5ujc.scarab.ledger.state.DState.accounts[
+        xyz.kd5ujc.scarab.ledger.state.Accounts[E]
+      ]
+    )
+    val withdrawals = t.bodyOf.withdrawals[TxLevel.Top](txBody)(using top)
+    // `Alonzo/Rules/Ledger.hs:119-130` (cardano-ledger f649f975)
+    def valid(certState: CertState[E], slot: SlotNo, curEpochNo: EpochNo): F[Unit] =
+      for
+        _ <- ShelleyLedger.testIncompleteAndMissingWithdrawals[F, E](
+          accountsL.get(certState),
+          withdrawals
+        )(using Monad[F], a, injectShelley, ask, judge)
+        _ <- state.modify(
+          certL.replace(accountsL.modify(EraAccounts.drainAccounts[E](withdrawals, _))(certState))
+        )
+        _ <- judge.nest(
+          DELEGS.delegsTransition[E, F](
+            DelegsEnv[E](slot, curEpochNo, env.ledgerIx, pp, tx, env.ledgerAccount),
+            t.bodyOf.certs[TxLevel.Top](txBody)(using top)
+          )(using
+            Monad[F],
+            rep,
+            p,
+            c,
+            a,
+            tc,
+            embedDelpl,
+            embedInDelpl,
+            pool,
+            ask,
+            state.focus(certL),
+            defect,
+            judge.contramap(embed.wrapDelegsFailed),
+            toldIn(events)(embed.wrapDelegsEvent)
+          )
+        )
+      yield ()
+    for
+      globals <- ask.ask[Globals]
+      slot <- vocabDefect[F, SlotNo](SlotNo.fromBigInt(env.ledgerSlotNo))
+      curEpochNo <- env.ledgerEpochNo.fold(
+        vocabDefect[F, EpochNo](EpochNo.fromBigInt(globals.epochOf(env.ledgerSlotNo)))
+      )(Monad[F].pure)
+      before <- state.get
+      _ <- t.isValid(tx) match
+        case IsPhase2Valid.Phase2Valid   => valid(before.cert, slot, curEpochNo)
+        case IsPhase2Valid.Phase2Invalid => Monad[F].unit
+      // `Alonzo/Rules/Ledger.hs:132-138` (cardano-ledger f649f975)
+      _ <- judge.nest(
+        utxow.utxowTransition(
+          UtxoEnv[E](env.ledgerSlotNo, pp, before.cert),
+          stAnnTx,
+          context,
+          verdicts,
+          decoder
+        )(using
+          state.focus(utxoL),
+          judge.contramap(embed.wrapUtxowFailed),
+          toldIn(events)(embed.wrapUtxowEvent)
+        )
+      )
+    yield ()
+
+/** Alonzo's LEDGERS (`Alonzo/Rules/Ledgers.hs`, cardano-ledger f649f975) and Babbage's
+  * (`Babbage/Rules/Ledgers.hs`), each over the fold of [[ShelleyLedgers.ledgersFold]] and Alonzo's
+  * LEDGER ([[AlonzoLedger.ledgerTransition]]), Shelley's failures and events
+  * (`Shelley/Rules/Ledgers.hs`). They differ in the epoch information their transactions are
+  * annotated through: Alonzo's extends it linearly from the environment's slot, Babbage's takes it
+  * as it is.
+  */
+object AlonzoLedgers:
+  /** The fold of both eras' LEDGERS: each transaction annotated by `mkStAnnTx`, Alonzo's
+    * [[AlonzoStAnnTx.mkAlonzoStAnnTx]] at both eras (`Alonzo.hs:82`, `Babbage.hs:65`,
+    * cardano-ledger f649f975), through `clock`, with the cache the one before left, and judged by
+    * Alonzo's LEDGER, its failures and events embedded ([[EmbedLedgerInLedgers]]).
+    */
+  private[era] def ledgersThrough[F[_]: Monad, E <: EraTag](
+      env: LedgersEnv[E],
+      txs: Vector[Tx[TxLevel.Top, E]],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id],
+      clock: PosixClock
+  )(using
+      t: AlonzoEraTx[E],
+      c: EraCertState[E],
+      a: ShelleyEraAccounts[E],
+      p: EraPParams[E],
+      rep: IsShelleyTxCert[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      embedDelpl: EmbedDelplInDelegs[E],
+      embedInDelpl: EmbedInDelpl[E],
+      pool: InjectPool[E],
+      pa: AlonzoEraPParams[E],
+      u: AlonzoEraUTxO[E],
+      scripts: AlonzoEraScript[E],
+      plutusContext: EraPlutusContext[E],
+      needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E],
+      cached: StAnnTxCache[E] =:= Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[E]],
+      annotated: AlonzoStAnnTx[E] =:= StAnnTx[TxLevel.Top, E],
+      utxow: UtxowRule[F, E],
+      injectShelley: InjectLedgerFailure[ShelleyLedgerPredFailure[E], E],
+      embed: EmbedInShelleyLedger[E],
+      embedLedger: EmbedLedgerInLedgers[E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, LedgerState[E]],
+      judge: Judge[F, LedgersPredFailure[E]],
+      events: Tell[F, Chain[LedgersEvent[E]]],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, E]
+  ): F[Unit] =
+    given Judge[F, LedgerPredFailure[E]] = judge.contramap(embedLedger.wrapFailed)
+    given Tell[F, Chain[LedgerEvent[E]]] = toldIn(events)(embedLedger.wrapEvent)
+    ShelleyLedgers.ledgersFold[F, E](env, txs, cached.flip(Map.empty))((utxo, cache, tx) =>
+      annotated(
+        AlonzoStAnnTx
+          .mkAlonzoStAnnTx[E](clock.posix, env.ledgersPp, utxo, cached(cache), tx)(using
+            pa,
+            t,
+            u,
+            scripts,
+            plutusContext,
+            needed
+          )
+      )
+    )((ledgerEnv, stAnnTx) =>
+      AlonzoLedger.ledgerTransition[F, E](ledgerEnv, stAnnTx, context, verdicts, decoder)
+    )
+
+  /** `alonzoLedgersTransition` (`Alonzo/Rules/Ledgers.hs:108-138`, cardano-ledger f649f975, the
+    * same at 9df9f98c): [[ledgersThrough]] with the epoch information of `Globals` (here UTXO's
+    * context, `epochInfo` from its `systemStart`, as UTXO's forecast reads them) extended linearly
+    * from the environment's slot, `unsafeLinearExtendEpochInfo slot ei` (`:129`,
+    * [[PosixClock.Extended]]), so that no end of a validity interval is past the horizon there.
+    */
+  def alonzoLedgersTransition[F[_]: Monad](
+      env: LedgersEnv[Alonzo],
+      txs: Vector[Tx[TxLevel.Top, Alonzo]],
+      context: UtxoContext[Alonzo],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      UtxowRule[F, Alonzo],
+      Ask[F, Globals],
+      Stateful[F, LedgerState[Alonzo]],
+      Judge[F, LedgersPredFailure[Alonzo]],
+      Tell[F, Chain[LedgersEvent[Alonzo]]],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Alonzo]
+  ): F[Unit] =
+    ledgersThrough[F, Alonzo](
+      env,
+      txs,
+      context,
+      verdicts,
+      decoder,
+      PosixClock.Extended(
+        env.ledgersSlotNo,
+        PosixClock.Forecast(context.systemStart, context.epochInfo)
+      )
+    )
+
+/** Babbage's LEDGERS at Babbage (`Babbage/Rules/Ledgers.hs`, cardano-ledger f649f975). */
+object BabbageLedgers:
+  /** `ledgersTransition` (`Babbage/Rules/Ledgers.hs:112-142`, cardano-ledger f649f975, the same at
+    * 9df9f98c) at Babbage: [[AlonzoLedgers.ledgersThrough]] with the epoch information of `Globals`
+    * as it is (`mkStAnnTx ei sysStart`, `:133`), UTXO's context's, so that an end of a validity
+    * interval past its horizon has no time.
+    */
+  def ledgersTransition[F[_]: Monad](
+      env: LedgersEnv[Babbage],
+      txs: Vector[Tx[TxLevel.Top, Babbage]],
+      context: UtxoContext[Babbage],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      UtxowRule[F, Babbage],
+      Ask[F, Globals],
+      Stateful[F, LedgerState[Babbage]],
+      Judge[F, LedgersPredFailure[Babbage]],
+      Tell[F, Chain[LedgersEvent[Babbage]]],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Babbage]
+  ): F[Unit] =
+    AlonzoLedgers.ledgersThrough[F, Babbage](
+      env,
+      txs,
+      context,
+      verdicts,
+      decoder,
+      PosixClock.Forecast(context.systemStart, context.epochInfo)
     )
