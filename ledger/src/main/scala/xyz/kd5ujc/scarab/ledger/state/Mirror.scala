@@ -149,7 +149,7 @@ enum MirrorError extends DomainError derives Show:
 final case class MirrorEnv(
     network: Int,
     geometry: EpochGeometry,
-    quorum: Int,
+    quorum: Word64,
     snapshots: SnapshotBasis = SnapshotBasis.Accounts
 )
 

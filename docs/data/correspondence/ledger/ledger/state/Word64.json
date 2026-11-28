@@ -19,5 +19,28 @@
   "val ledger.state.Word64.show": null,
   "val ledger.state.Word64.zero": null
  },
+ "entries": {
+  "def ledger.state.Word64.haskellInt": {
+   "class": "Mirror",
+   "digest": "4aae60949347478c",
+   "evidence": [
+    "ShelleyLedgerSuite"
+   ],
+   "note": "fromIntegral :: Word64 -> Int on a 64-bit build, as validateMIRInsufficientGenesisSigs narrows the quorum (#1540)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      470,
+      470
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "fromIntegral"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Word64.scala"
 }

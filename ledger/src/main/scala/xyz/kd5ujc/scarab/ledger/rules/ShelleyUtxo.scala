@@ -486,9 +486,12 @@ object ShelleyUtxow:
           )
         yield ()
 
-  /** `validateMIRInsufficientGenesisSigs` (`Shelley/Rules/Utxow.hs:449-470`): a transaction with a
-    * MIR certificate is signed by at least the quorum of the genesis delegates; the refusal names
-    * the delegates that did sign. The signers are `keyHashWitnessesTxWits` (`Utxow.hs:295`, Alonzo
+  /** `validateMIRInsufficientGenesisSigs` (`Shelley/Rules/Utxow.hs:449-471`, cardano-ledger
+    * f649f975): a transaction with a MIR certificate is signed by at least the quorum of the
+    * genesis delegates; the refusal names the delegates that did sign. The count is compared as an
+    * `Int` with the quorum narrowed to one (`Set.size genSig >= fromIntegral coreNodeQuorum`,
+    * `:470`), which wraps a quorum from 2^63 up to a negative `Int` that every count reaches
+    * ([[Word64.haskellInt]]). The signers are `keyHashWitnessesTxWits` (`Utxow.hs:295`, Alonzo
     * `:321`, Babbage `:302`; `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs:538-544`): the
     * hashes of the vkey witnesses and the address roots of the bootstrap witnesses the set keeps.
     */
@@ -507,6 +510,6 @@ object ShelleyUtxow:
     )
     val genesisSigners = genDelegs.values.map(_.delegate).toSet.intersect(signers)
     Test.failureUnless(
-      !hasMir || genesisSigners.sizeIs >= env.ctx.updateQuorum,
+      !hasMir || genesisSigners.size.toLong >= env.ctx.updateQuorum.haskellInt,
       PredicateFailure.utxow(UtxowFailure.MIRInsufficientGenesisSigs(genesisSigners))
     )

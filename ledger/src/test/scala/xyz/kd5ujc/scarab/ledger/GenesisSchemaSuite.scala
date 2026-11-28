@@ -132,6 +132,18 @@ class GenesisSchemaSuite extends FunSuite:
       Some(Json.fromBigInt(minor))
     )
 
+  test("the update quorum is read whole as a Word64, either side of 2^63 (#1540)") {
+    // `sgUpdateQuorum :: Word64` (`Shelley/Genesis.hs:317`, cardano-ledger f649f975); the fixture
+    // holds 2^64 - 1 and 2^64 as the reference reads them
+    def quorum(n: BigInt) =
+      GenesisSchema
+        .updateQuorum(edit(preview("shelley"), List("updateQuorum"), Some(Json.fromBigInt(n))))
+        .map(_.toBigInt)
+    val top = BigInt(1) << 63
+    Vector(top - 1, top, (top << 1) - 1).foreach(n => assertEquals(quorum(n), Right(n)))
+    assert(quorum(top << 1).isLeft)
+  }
+
   test("the protocol version's minor is a Word32: 4294967295 is read, 4294967296 is refused") {
     // `FromJSON ProtVer` (`BaseTypes.hs:230-235`, cardano-ledger f649f975) reads `pvMinor ::
     // Word32` (`:211`); the fixture's wrong-type case shows the reference parsing a `Word32` there
@@ -191,8 +203,5 @@ class GenesisSchemaSuite extends FunSuite:
           assertEquals(params.rho, decimal(pp, "monetaryExpansion"))
           assertEquals(params.tau, decimal(pp, "treasuryCut"))
           assertEquals(params.a0, decimal(pp, "poolPledgeInfluence"))
-          assertEquals(
-            BigInt(globals.updateQuorum),
-            field[BigInt](result, "updateQuorum").min(BigInt(Int.MaxValue))
-          )
+          assertEquals(globals.updateQuorum.toBigInt, field[BigInt](result, "updateQuorum"))
     }

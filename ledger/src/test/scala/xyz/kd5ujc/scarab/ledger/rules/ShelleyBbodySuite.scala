@@ -38,7 +38,7 @@ class ShelleyBbodySuite extends FunSuite:
       Rational(1, 2),
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-      updateQuorum = 2,
+      updateQuorum = Word64.fromUnsigned(2L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
     geometry

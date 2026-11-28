@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{ProtVer, Version}
 import xyz.kd5ujc.scarab.ledger.era.rules.ConwayGov
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra, Word64}
 
 /** Pre-Conway protocol-parameter update proposals: what PPUP refuses and how many genesis delegates
   * must agree (the era-indexed rules, `ShelleyUtxo` and `Upec`, call these).
@@ -66,7 +66,7 @@ object UpdateChecks:
   def voted[E <: EraTag](
       params: ProtocolParams,
       current: Map[Bytes, ParamUpdate],
-      quorum: Int
+      quorum: Word64
   )(using ShelleyBasedEra[E]): Option[ProtocolParams] =
     ParamUpdate.winners(current.values.toVector, quorum) match
       case Vector(u) =>

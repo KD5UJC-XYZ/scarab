@@ -78,7 +78,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
-import xyz.kd5ujc.scarab.ledger.state.UtxoTables
+import xyz.kd5ujc.scarab.ledger.state.{UtxoTables, Word64}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
@@ -808,6 +808,27 @@ class BabbageUtxosSuite extends FunSuite:
       crafted("split", 510, update(5, 1 -> proposal(maxTx), 2 -> proposal(field(3, "193000"))))
     )
     assertEquals(split.map(_.futurePParams), ok(StoredFuturePParams.PotentialPParamsUpdate(None)))
+  }
+
+  test("PPUP: a quorum from 2^63 - 1 up is never reached, on both sides (#1540)") {
+    // `votedFuturePParams` compares each count with the `Word64` quorum (`Map.filter (>= quorumN)`,
+    // `Shelley/Rules/Ppup.hs:214-220`, cardano-ledger f649f975): no count reaches such a quorum,
+    // whether its top bit is set or not; the same two votes reach a quorum of two
+    val two = update(5, 1 -> proposal(maxTx), 2 -> proposal(maxTx))
+    Vector(Word64.fromUnsigned(Long.MaxValue), Word64.fromUnsigned(Long.MinValue), Word64.max)
+      .foreach { q =>
+        val c = crafted(s"quorum ${q.decimal}", 510, two)
+        val voted = ppupBoth(c.copy(globals = g.copy(ledger = g.ledger.copy(updateQuorum = q))))
+        assertEquals(
+          voted.map(_.futurePParams),
+          ok(StoredFuturePParams.PotentialPParamsUpdate(None)),
+          q.decimal
+        )
+      }
+    assertEquals(
+      ppupBoth(crafted("quorum 2", 510, two)).map(_.futurePParams),
+      ok(StoredFuturePParams.PotentialPParamsUpdate(Some(pp8.copy(maxTxSize = 16384))))
+    )
   }
 
   test("PPUP: the voted parameters need transaction and header sizes below the block body's") {

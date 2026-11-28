@@ -76,7 +76,7 @@ final case class LedgerGlobals(
     activeSlotsCoeff: Rational,
     network: Network,
     systemStart: SystemStart,
-    updateQuorum: Int = 5,
+    updateQuorum: Word64 = Word64.fromUnsigned(5L),
     stabilityWindow: BigInt = 0,
     startRewards: BigInt = 0,
     firstEpoch: BigInt = 0,

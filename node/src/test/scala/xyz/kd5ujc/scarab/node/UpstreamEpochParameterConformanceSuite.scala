@@ -30,7 +30,7 @@ class UpstreamEpochParameterConformanceSuite extends FunSuite:
       Rational(9, 10),
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-      updateQuorum = 5,
+      updateQuorum = Word64.fromUnsigned(5L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
     EpochGeometry(Instant.EPOCH, 1000L, 100L, TestGeometry.k(10), TestGeometry.f("0.9"))

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -61,12 +62,14 @@ class PpupVoteSuite extends FunSuite:
 
   private val shelley = TestLedger.params(2)
 
-  private def shelleyVote(updates: Map[Bytes, ParamUpdate], q: Int) =
+  private def word(n: Long): Word64 = Word64.fromUnsigned(n)
+
+  private def shelleyVote(updates: Map[Bytes, ParamUpdate], q: Word64) =
     UpdateChecks.voted[xyz.kd5ujc.scarab.ledger.state.Shelley](shelley, updates, q).map(_.d)
 
   test("five proposals of d = 1/2 in five encodings reach the quorum of 5 together") {
     assertEquals(halves.distinct.size, 5)
-    assertEquals(quorum, 5)
+    assertEquals(quorum, word(5))
     assertEquals(shelleyVote(votes(halves), quorum), Some(Rational(1, 2)))
   }
 
@@ -75,11 +78,22 @@ class PpupVoteSuite extends FunSuite:
     assertEquals(shelleyVote(votes(halves.take(4) :+ third), quorum), None)
   }
 
+  test(
+    "a quorum from 2^63 - 1 up is never reached: the count is compared with the Word64 (#1540)"
+  ) {
+    // `Map.filter (>= quorumN) votes` over `Word64` counts (`Rules/Ppup.hs:214-220`, cardano-ledger
+    // f649f975): no count reaches such a quorum, whether its top bit is set or not
+    Vector(word(Long.MaxValue), word(Long.MinValue), Word64.max).foreach { q =>
+      assertEquals(shelleyVote(votes(halves), q), None, q.decimal)
+      assertEquals(ParamUpdate.winners(halves ++ halves, q), Vector.empty, q.decimal)
+    }
+  }
+
   test("two byte groups of one value are one winner, two values are none") {
-    assertEquals(shelleyVote(votes(halves.take(4)), 2), Some(Rational(1, 2)))
+    assertEquals(shelleyVote(votes(halves.take(4)), word(2)), Some(Rational(1, 2)))
     val third = proposed(Era.Shelley, "a10cd81e820103")
     val thirdWide = proposed(Era.Shelley, "a10cd81e8218011803")
-    assertEquals(shelleyVote(votes(Vector(halves(0), halves(1), third, thirdWide)), 2), None)
+    assertEquals(shelleyVote(votes(Vector(halves(0), halves(1), third, thirdWide)), word(2)), None)
   }
 
   test("an update is read at its era's key set, and a repeated key is refused") {
@@ -133,7 +147,7 @@ class PpupVoteSuite extends FunSuite:
     val voted = UpdateChecks.voted[xyz.kd5ujc.scarab.ledger.state.Alonzo](
       alonzo,
       votes(Vector(canonical, rewritten, wide)),
-      3
+      word(3)
     )
     assertEquals(voted.map(_.minFeeA), Some(BigInt(1000)))
     assertEquals(voted.map(_.costModels.get(0)), Some(Some(Vector.fill(166)(BigInt(100)))))
@@ -146,7 +160,7 @@ class PpupVoteSuite extends FunSuite:
       UpdateChecks.voted[xyz.kd5ujc.scarab.ledger.state.Alonzo](
         alonzo,
         votes(Vector(canonical, rewritten, otherFee)),
-        3
+        word(3)
       ),
       None
     )
@@ -155,7 +169,7 @@ class PpupVoteSuite extends FunSuite:
         .voted[xyz.kd5ujc.scarab.ledger.state.Alonzo](
           alonzo,
           votes(Vector(canonical, canonical, rewritten, rewritten)),
-          2
+          word(2)
         )
         .map(_.minFeeA),
       Some(BigInt(1000))
@@ -164,7 +178,7 @@ class PpupVoteSuite extends FunSuite:
       UpdateChecks.voted[xyz.kd5ujc.scarab.ledger.state.Alonzo](
         alonzo,
         votes(Vector(canonical, rewritten, otherFee, otherFee)),
-        2
+        word(2)
       ),
       None
     )
@@ -174,13 +188,13 @@ class PpupVoteSuite extends FunSuite:
     val unread = ParamUpdate(Map(2 -> hex("6161")))
     val other = ParamUpdate(Map(2 -> hex("6162")))
     assertEquals(ParamUpdate.typed(unread), Map(2 -> ParamUpdate.Typed.Unread(hex("6161"))))
-    assertEquals(ParamUpdate.winners(Vector(unread, other, unread), 2), Vector(unread))
+    assertEquals(ParamUpdate.winners(Vector(unread, other, unread), word(2)), Vector(unread))
     assertEquals(
       UpdateChecks
         .voted[xyz.kd5ujc.scarab.ledger.state.Alonzo](
           alonzo,
           votes(Vector(canonical, unread, rewritten)),
-          2
+          word(2)
         )
         .map(_.minFeeA),
       Some(BigInt(1000))
@@ -204,11 +218,14 @@ class PpupVoteSuite extends FunSuite:
     )
     assertNotEquals(shortest, widest)
     assertEquals(ParamUpdate.typed(shortest), ParamUpdate.typed(widest))
-    assertEquals(ParamUpdate.winners(Vector(shortest, widest, otherNonce), 2), Vector(shortest))
+    assertEquals(
+      ParamUpdate.winners(Vector(shortest, widest, otherNonce), word(2)),
+      Vector(shortest)
+    )
   }
 
   test("a stored update in a form only an earlier build took compares by the value it applies") {
     val definite = ParamUpdate(Map(19 -> hex("82d81e820102d81e820103"), 13 -> hex("8100")))
     val stored = ParamUpdate(Map(19 -> hex("9fd81e820204d81e820103ff"), 13 -> hex("820000")))
-    assertEquals(ParamUpdate.winners(Vector(definite, stored), 2), Vector(definite))
+    assertEquals(ParamUpdate.winners(Vector(definite, stored), word(2)), Vector(definite))
   }

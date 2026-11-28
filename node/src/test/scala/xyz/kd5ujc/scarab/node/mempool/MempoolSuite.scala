@@ -44,7 +44,7 @@ object TxKit:
         Rational(1, 20),
         network = Network.Testnet,
         systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-        updateQuorum = 2,
+        updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       ),
       EpochGeometry(

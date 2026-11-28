@@ -25,8 +25,10 @@ final case class Globals(ledger: LedgerGlobals, geometry: EpochGeometry):
     */
   def systemStart: SystemStart = ledger.systemStart
 
-  /** `quorum`: for update-system votes and MIR certificates. */
-  def quorum: Int = ledger.updateQuorum
+  /** `quorum`, a `Word64` (`BaseTypes.hs:777`, cardano-ledger f649f975): for update-system votes
+    * and MIR certificates.
+    */
+  def quorum: Word64 = ledger.updateQuorum
 
   /** `maxLovelaceSupply`. */
   def maxLovelaceSupply: BigInt = ledger.maxSupply

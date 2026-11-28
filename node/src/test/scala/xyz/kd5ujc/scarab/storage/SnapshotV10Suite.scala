@@ -199,7 +199,11 @@ class SnapshotV10Suite extends CatsEffectSuite:
               assert(java.util.Arrays.equals(bytes, again.fold(r => fail(r.toString), identity)))
               val adopted =
                 xyz.kd5ujc.scarab.ledger.UpdateChecks
-                  .voted[xyz.kd5ujc.scarab.ledger.state.Shelley](params(back.state), pending, 1)
+                  .voted[xyz.kd5ujc.scarab.ledger.state.Shelley](
+                    params(back.state),
+                    pending,
+                    xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L)
+                  )
               if u == outside then assertEquals(adopted, None)
               else assertEquals(adopted.map(_.d), Some(xyz.kd5ujc.scarab.codec.Rational(1, 2)))
             }
