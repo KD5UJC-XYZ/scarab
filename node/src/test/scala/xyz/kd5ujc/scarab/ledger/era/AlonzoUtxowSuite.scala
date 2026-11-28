@@ -565,3 +565,18 @@ class AlonzoUtxowSuite extends FunSuite:
         case Right(other) => fail(s"not UTXO's: $other")
     )
   }
+
+  /** `hasExactSetOfRedeemers` (`Alonzo/Rules/Utxow.hs:239-262`, cardano-ledger f649f975): a needed
+    * Plutus script with no redeemer, its purpose as the flat failure names it
+    * ([[AlonzoPlutusPurpose.toStored]]), the minting policy at its index.
+    */
+  test("a needed Plutus script with no redeemer: MissingRedeemers, its purpose in its flat form") {
+    val j = withTx(plain)(identity, Some(_.filterNot(f => isKey(5)(f._1))))
+    val o = everyWay(j)
+    assert(own(o).contains("MissingRedeemers"), own(o).toString)
+    val policy = j.flat.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
+    val missing = eraFailures(j).toList.map(flatUtxowOf(j)).collect {
+      case Right(UtxowFailure.MissingRedeemers(ps)) => ps
+    }
+    assertEquals(missing, List(Vector(xyz.kd5ujc.scarab.ledger.Purpose.Minting(0, policy) -> policy)))
+  }
