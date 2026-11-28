@@ -1650,3 +1650,70 @@ object ConwayUtxo:
       )
       _ <- state.set(next)
     yield ()
+
+/** `EraRule "UTXO" era` as UTXOW runs it (`trans @(EraRule "UTXO" era)`,
+  * `Babbage/Rules/Utxow.hs:391`, `Alonzo/Rules/Utxow.hs:374`, cardano-ledger f649f975; `:406` and
+  * `:386` at 9df9f98c): the UTXO transition of era `E`, for a UTXOW written once over the eras
+  * (Babbage's, which Conway's runs too, [[BabbageUtxow.babbageUtxowTransition]]). What one era's
+  * UTXO alone reads is given where the rule is made: Alonzo's and Babbage's governance state, which
+  * their UTXOS's PPUP changes, and `Globals`. What UTXOW embeds UTXO through is given by UTXOW at
+  * the call (`Embed (EraRule "UTXO" era) (EraRule "UTXOW" era)`): the UTxO state, the judgment of
+  * UTXO's failures and the record of its events, each wrapped in UTXOW's. The effect is fixed when
+  * the rule is made, as the capabilities it is made with are of that effect.
+  */
+trait UtxoRule[F[_], E <: EraTag]:
+  def utxoTransition(
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E]
+  )(using
+      state: Stateful[F, UTxOState[E]],
+      judge: Judge[F, UtxoPredFailure[E]],
+      events: Tell[F, Chain[AlonzoUtxoEvent[E]]]
+  ): F[Unit]
+
+object UtxoRule:
+  /** Conway's UTXO ([[ConwayUtxo.conwayUtxoTransition]]) for an era whose UTXO is Conway's. */
+  def conway[F[_]: Monad, E <: EraTag](using
+      e: EraUTxO[E],
+      t: AlonzoEraTx[E],
+      b: ConwayEraTxBody[E],
+      c: EraCertState[E],
+      w: AlonzoEraTxWits[E],
+      pa: AlonzoEraPParams[E],
+      pb: BabbageEraPParams[E],
+      k: EraStake[E],
+      s: StoredTxOut[E],
+      v: Value[E] =:= MultiAssetValue,
+      u: AlonzoEraUTxO[E],
+      allegra: InjectUtxoFailure[AllegraUtxoPredFailure[E], E],
+      alonzo: InjectUtxoFailure[AlonzoUtxoPredFailure[E], E],
+      babbage: InjectUtxoFailure[BabbageUtxoPredFailure[E], E],
+      utxos: InjectAlonzoUtxos[E],
+      embed: EmbedUtxosInUtxo[E],
+      evaluator: ScriptEvaluator[F],
+      unavailable: Raise[F, ScriptVerdictUnavailable],
+      deferral: Phase2Deferral[F, E],
+      defect: Raise[F, UtxoStateDefect],
+      stored: StoredOutputs[F, E]
+  ): UtxoRule[F, E] = new UtxoRule[F, E]:
+    override def utxoTransition(
+        env: UtxoEnv[E],
+        stAnnTx: StAnnTx[TxLevel.Top, E],
+        context: UtxoContext[E]
+    )(using
+        state: Stateful[F, UTxOState[E]],
+        judge: Judge[F, UtxoPredFailure[E]],
+        events: Tell[F, Chain[AlonzoUtxoEvent[E]]]
+    ): F[Unit] = ConwayUtxo.conwayUtxoTransition[F, E](env, stAnnTx, context)
+
+  /** `type instance EraRule "UTXO" ConwayEra = UTXO ConwayEra` (`Conway/Era.hs:216`, cardano-ledger
+    * f649f975).
+    */
+  given conwayEra[F[_]: Monad](using
+      ScriptEvaluator[F],
+      Raise[F, ScriptVerdictUnavailable],
+      Phase2Deferral[F, Conway],
+      Raise[F, UtxoStateDefect],
+      StoredOutputs[F, Conway]
+  ): UtxoRule[F, Conway] = conway[F, Conway]

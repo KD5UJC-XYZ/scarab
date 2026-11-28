@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Verdicts,
   WitnessCheck
 }
-import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScriptDecoder, ScriptEvaluator}
+import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScriptDecoder}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.rules.{Judge, Sts, Test}
@@ -465,14 +465,18 @@ object BabbageUtxow:
       )
     )
 
-  /** `babbageUtxowTransition` (`Babbage/Rules/Utxow.hs:308-390`, cardano-ledger f649f975), the
-    * UTXOW transition Babbage and Conway run: the failing needed native scripts, the missing and
-    * extraneous scripts beside the reference scripts, the datums, the redeemers, the signatures,
-    * the witnesses needed, the auxiliary data, the well-formed scripts and the script integrity
-    * hash, every failure recorded in that order and injected into the era's own; then UTXO as a
-    * sub-rule (`trans`), its failures and events embedded in UTXOW's ([[EmbedUtxoInUtxow]]). The
-    * signatures, the auxiliary data and the well-formed scripts run only when the policy validates
-    * the signal (`runTestOnSignal`).
+  /** `babbageUtxowTransition` (`Babbage/Rules/Utxow.hs:308-391`, cardano-ledger f649f975; the same
+    * at 9df9f98c, `:323-406`), the UTXOW transition Babbage and Conway run: the failing needed
+    * native scripts, the missing and extraneous scripts beside the reference scripts, the datums,
+    * the redeemers, the signatures, the witnesses needed, the auxiliary data, the well-formed
+    * scripts and the script integrity hash, every failure recorded in that order and injected into
+    * the era's own; then the era's UTXO as a sub-rule (`trans @(EraRule "UTXO" era)`, `utxoRule`),
+    * its failures and events embedded in UTXOW's ([[EmbedUtxoInUtxow]]). The signatures, the
+    * auxiliary data and the well-formed scripts run only when the policy validates the signal
+    * (`runTestOnSignal`). It asks for the classes the reference's constraints name
+    * (`BabbageEraTxBody`, `AlonzoEraUTxO`, `AlonzoEraTx` and the script class its redeemers'
+    * purposes need), and nothing of UTXO's: Babbage's MIR quorum runs before it in Babbage's UTXOW
+    * ([[utxowTransition]]), and Conway's UTXOW is this alone.
     *
     * The UTxO set the predicates read is the outputs of the body's inputs, collateral inputs and
     * reference inputs read from the store, as UTXO's ([[ConwayUtxo.conwayUtxoTransition]]). The
@@ -489,35 +493,22 @@ object BabbageUtxow:
   )(using
       e: EraUTxO[E],
       t: AlonzoEraTx[E],
-      b: ConwayEraTxBody[E],
-      c: EraCertState[E],
+      b: BabbageEraTxBody[E],
       w: AlonzoEraTxWits[E],
       pa: AlonzoEraPParams[E],
-      pb: BabbageEraPParams[E],
-      k: EraStake[E],
-      s: StoredTxOut[E],
-      v: Value[E] =:= MultiAssetValue,
       u: AlonzoEraUTxO[E],
-      sc: ConwayEraScript[E],
+      sc: AlonzoEraScript[E],
       era: Era[E],
       needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E],
       cached: StAnnTxCache[E] =:= Map[Bytes, SupportedPlutusRunnable[E]],
-      allegra: InjectUtxoFailure[AllegraUtxoPredFailure[E], E],
-      alonzo: InjectUtxoFailure[AlonzoUtxoPredFailure[E], E],
-      babbage: InjectUtxoFailure[BabbageUtxoPredFailure[E], E],
-      utxos: InjectAlonzoUtxos[E],
-      embedUtxos: EmbedUtxosInUtxo[E],
       shelleyW: InjectUtxowFailure[ShelleyUtxowPredFailure[E], E],
       alonzoW: InjectUtxowFailure[AlonzoUtxowPredFailure[E], E],
       babbageW: InjectUtxowFailure[BabbageUtxowPredFailure[E], E],
       embedUtxo: EmbedUtxoInUtxow[E],
+      utxoRule: UtxoRule[F, E],
       state: Stateful[F, UTxOState[E]],
       judge: Judge[F, UtxowPredFailure[E]],
       events: Tell[F, Chain[UtxowEvent[E]]],
-      evaluator: ScriptEvaluator[F],
-      unavailable: Raise[F, ScriptVerdictUnavailable],
-      deferral: Phase2Deferral[F, E],
-      stateDefect: Raise[F, UtxoStateDefect],
       defect: Raise[F, LedgerDefect],
       stored: StoredOutputs[F, E]
   ): F[Unit] =
@@ -602,7 +593,7 @@ object BabbageUtxow:
           )(using t, pa, w, top)
         )(using t, summon[EraPParams[E]], era, top)
       )
-      _ <- judge.nest(ConwayUtxo.conwayUtxoTransition[F, E](env, stAnnTx, context))
+      _ <- judge.nest(utxoRule.utxoTransition(env, stAnnTx, context))
     yield ()
 
 /** Conway's functions of UTXOW (`eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Utxow.hs`,

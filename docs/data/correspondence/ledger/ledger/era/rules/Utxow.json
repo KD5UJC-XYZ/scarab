@@ -135,20 +135,20 @@
   },
   "def ledger.era.rules.BabbageUtxow.babbageUtxowTransition": {
    "class": "Mirror",
-   "digest": "ffbaed8d1764f066",
+   "digest": "8984b2a499ae6989",
    "evidence": [
     "EraUtxoSuite",
     "ConwayUtxoChecksSuite",
     "RedeemerIndexReferenceSuite"
    ],
-   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, evaluator, where the scripts are evaluated (Phase2Deferral) and defects are capabilities; UTXO runs as a sub-rule (Judge.nest), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs, collateral inputs and reference inputs read from the store, as UTXO's; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
+   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era), made with what that UTXO alone reads; the classes asked are the reference's constraints' (BabbageEraTxBody, AlonzoEraUTxO, AlonzoEraTx, AlonzoEraScript for the redeemers' purposes) and none of UTXO's; UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs, collateral inputs and reference inputs read from the store, as UTXO's; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxow.hs",
      "lines": [
       308,
-      390
+      391
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",

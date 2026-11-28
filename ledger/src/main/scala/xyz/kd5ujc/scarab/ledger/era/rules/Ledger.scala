@@ -259,7 +259,8 @@ object ConwayLedger:
     * environment's, or the slot's by the geometry of `Globals` (`epochOf`), which is total, where
     * the reference's `epochFromSlot` (`Slot.hs:66-69`, cardano-ledger f649f975) reads the epoch
     * information of its `Globals` and fails outside a bounded history: the two agree within the
-    * history. UTXOW's arguments are UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]).
+    * history. UTXOW's arguments are UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]), its UTXO
+    * Conway's ([[UtxoRule.conway]]), made with the capabilities that UTXO alone reads.
     */
   def conwayLedgerTransition[F[_]: Monad, E <: EraTag](
       env: LedgerEnv[E],
@@ -468,35 +469,46 @@ object ConwayLedger:
           e,
           t,
           b,
-          c,
           w,
           pa,
-          pb,
-          k,
-          s,
-          v,
           u,
           sc,
           era,
           needed,
           cached,
-          allegra,
-          alonzo,
-          babbage,
-          utxos,
-          embedUtxos,
           shelleyW,
           alonzoW,
           babbageW,
           embedUtxo,
+          UtxoRule.conway[F, E](using
+            Monad[F],
+            e,
+            t,
+            b,
+            c,
+            w,
+            pa,
+            pb,
+            k,
+            s,
+            v,
+            u,
+            allegra,
+            alonzo,
+            babbage,
+            utxos,
+            embedUtxos,
+            evaluator,
+            unavailable,
+            deferral,
+            stateDefect,
+            stored
+          ),
           state.focus(utxoL),
           judge.contramap(embed.wrapUtxowFailed),
           toldIn(events)(embed.wrapUtxowEvent),
-          evaluator,
-          unavailable,
-          deferral,
-          stateDefect,
-          defect
+          defect,
+          stored
         )
       )
     yield ()
