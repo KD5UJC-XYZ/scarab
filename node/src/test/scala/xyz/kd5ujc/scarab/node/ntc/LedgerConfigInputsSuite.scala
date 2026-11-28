@@ -450,17 +450,18 @@ class LedgerConfigInputsSuite extends FunSuite:
 
   // ---- numbers in the forms the reference reads (#1542)
 
-  /** `value` respelled as its digits with the exponent 2^64 less its scale: aeson's `Scientific`
-    * keeps its exponent in a 64-bit `Int`, which wraps, so the reference reads the number as
-    * `value` (the retained `port-exponent-wraps` case of `fixtures/reference/genesis-pool-fields`).
+  /** `value` with 2^64 added to its exponent: aeson's `Scientific` keeps its exponent in a 64-bit
+    * `Int`, which wraps, so the reference reads the number as `value` (the retained
+    * `port-exponent-wraps` case of `fixtures/reference/genesis-pool-fields`). A number written
+    * without an exponent gets `e18446744073709551616`, as that case writes it.
     */
   private def wrapped(value: Json): Json =
-    value.asNumber.flatMap(_.toBigDecimal).fold(fail(s"not a decimal: $value")) { d =>
-      // its digits with the exponent 2^64 - scale, which wraps to -scale
-      val exponent = (BigInt(1) << 64) - d.scale
-      Json.fromJsonNumber(
-        JsonNumber.fromDecimalStringUnsafe(s"${d.underlying.unscaledValue}e$exponent")
-      )
+    value.asNumber.fold(fail(s"not a number: $value")) { n =>
+      val text = n.toString
+      val spelled = text.split("[eE]", 2) match
+        case Array(mantissa, exponent) => s"${mantissa}e${BigInt(exponent) + (BigInt(1) << 64)}"
+        case _                         => s"${text}e18446744073709551616"
+      Json.fromJsonNumber(JsonNumber.fromDecimalStringUnsafe(spelled))
     }
 
   /** `json` with the number at each of `paths` (keys from the root) respelled ([[wrapped]]). */

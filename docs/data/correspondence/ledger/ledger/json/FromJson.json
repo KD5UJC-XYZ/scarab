@@ -22,7 +22,7 @@
    "definitions": [
     "def ledger.json.FromJson.int64"
    ],
-   "reason": "aeson 2.2.5.0's FromJSON Int64 (parseBoundedIntegral, toBoundedInteger over -2^63 .. 2^63 - 1), as word64 and word are FromJSON Word64 and Word16/Word32; aeson is not a repository of the map, so the instance is cited here and not as an upstream counterpart (#1542)"
+   "reason": "aeson 2.2.5.0's FromJSON Int64 (parseBoundedIntegral, toBoundedInteger over -2^63 .. 2^63 - 1), as word64 and word are FromJSON Word64 and Word16/Word32; aeson is pinned by its version only (docs/data/reference-pins.json) and an upstream counterpart of the map names a revision, so the instance is cited here (#1542)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/FromJson.scala"
