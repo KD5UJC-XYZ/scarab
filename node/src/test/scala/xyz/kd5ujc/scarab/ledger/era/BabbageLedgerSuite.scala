@@ -78,7 +78,6 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
 class BabbageLedgerSuite extends FunSuite:
   import BabbageRecorded.*
 
-  private val t = EraTx.babbage
   private val builds = ReferenceBuild.values.toVector
   private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
@@ -191,42 +190,47 @@ class BabbageLedgerSuite extends FunSuite:
     case Refused(failures: List[LSeen])
     case Accepted(state: LedgerState[Babbage], counters: (Long, Long, Long))
 
-  /** UTXOS's events, out of LEDGER's, each family matched on a value typed at Babbage. */
-  private def utxosEvents(events: Chain[Ev]): List[rules.UtxosEvent[Babbage]] =
-    events.toList.flatMap {
+  /** UTXOS's scripts and UTXO's change of the state, out of LEDGER's events, as the node's counters
+    * read them ([[rules.ScriptsTold]]), each family matched on a value typed at Babbage.
+    */
+  private def told(events: Chain[Ev]): Chain[rules.ScriptsTold] =
+    events.flatMap {
       case ShelleyLedgerEvent.UtxowEvent(w) =>
         w match
           case AlonzoUtxowEvent.WrappedShelleyEraEvent(s) =>
             s match
               case ShelleyUtxowEvent.UtxoEvent(u) =>
                 u match
-                  case AlonzoUtxoEvent.UtxosEvent(e) => List(e)
-                  case _                             => Nil
-      case ShelleyLedgerEvent.DelegsEvent(_) => Nil
+                  case AlonzoUtxoEvent.UtxosEvent(utxos) =>
+                    utxos match
+                      case rules.AlonzoUtxosEvent.SuccessfulPlutusScriptsEvent(ps) =>
+                        Chain.one(rules.ScriptsTold.Passed(ps.size))
+                      case rules.AlonzoUtxosEvent.FailedPlutusScriptsEvent(fs) =>
+                        Chain.one(rules.ScriptsTold.Failed(fs.size))
+                      case _ => Chain.empty
+                  case AlonzoUtxoEvent.TotalDeposits(_, _) => Chain.one(rules.ScriptsTold.Applied)
+                  case AlonzoUtxoEvent.TxUTxODiff(_, _)    => Chain.empty
+      case ShelleyLedgerEvent.DelegsEvent(_) => Chain.empty
     }
 
-  /** The counters the flat UTXOS keeps, of transactions in order, as UTXOS's events give them. */
-  private def counters(valid: Vector[Boolean], events: Chain[Ev]): (Long, Long, Long) =
-    val passed = utxosEvents(events).collect {
-      case rules.AlonzoUtxosEvent.SuccessfulPlutusScriptsEvent(ps) => ps.size
-    }
-    val failed = utxosEvents(events).collect {
-      case rules.AlonzoUtxosEvent.FailedPlutusScriptsEvent(fs) => fs.size
-    }
-    (
-      if valid.forall(identity) && passed.nonEmpty then passed.size.toLong else 0L,
-      failed.size.toLong,
-      (passed ++ failed).sum.toLong
-    )
+  /** The counters the flat rules keep, of the transactions in order, as UTXOS's events give them: a
+    * transaction's scripts are those told since the one before ended, at its failed scripts or at
+    * its change of the state, as the node counts them (`ScriptsTold.counted`), so a sequence of a
+    * transaction whose scripts passed and one flagged invalid whose scripts failed counts one of
+    * each.
+    */
+  private def counters(events: Chain[Ev]): (Long, Long, Long) =
+    val stats = rules.ScriptsTold.counted(told(events), 0L)
+    (stats.succeeded, stats.failed, stats.scripts)
 
-  private def accepted(j: Judged, after: ledgerRun.S, valid: Vector[Boolean]): Outcome =
+  private def accepted(j: Judged, after: ledgerRun.S): Outcome =
     val (ls, gov, events) = after
     assertEquals(ls.utxo.gov, j.state.gov, s"${j.name}: the stored governance state")
     Outcome.Accepted(
       ls.copy[Babbage](utxo =
         ls.utxo.copy[Babbage](gov = ShelleyGovStateRecord.toStored[Babbage](gov, j.state.gov))
       ),
-      counters(valid, events)
+      counters(events)
     )
 
   private def eraOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
@@ -234,7 +238,7 @@ class BabbageLedgerSuite extends FunSuite:
       case Left(defect)          => fail(s"${j.name}: era defect $defect")
       case Right(Left(failures)) => Outcome.Refused(failures.toList.map(lseenOf(j)))
       case Right(Right(after)) =>
-        accepted(j, after, Vector(t.isValid(j.typed) == IsPhase2Valid.Phase2Valid))
+        accepted(j, after)
 
   private def flatCtx(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): TxEnv =
     j.ctx.copy(validation = validation, referenceBuild = build)
@@ -332,17 +336,44 @@ class BabbageLedgerSuite extends FunSuite:
           (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
         )
 
+  /** The case of the transaction of `txs` the era's LEDGERS refuses, with the UTxO set it was
+    * judged on, the state the transactions before it left: the first whose prefix is refused.
+    */
+  private def failingIn(
+      j: Judged,
+      txs: Vector[(xyz.kd5ujc.scarab.ledger.Tx, Tx[TxLevel.Top, Babbage])],
+      validation: TxEnv.Validation,
+      build: ReferenceBuild,
+      policy: RuleT.Policy
+  ): Judged =
+    val refused = (1 to txs.size)
+      .find(n =>
+        eraLedgers(j, txs.take(n).map(_._2), validation, build, policy) match
+          case Right(Left(_)) => true
+          case _              => false
+      )
+      .getOrElse(fail(s"${j.name}: no prefix refused"))
+    val before =
+      if refused == 1 then j.state
+      else
+        eraLedgers(j, txs.take(refused - 1).map(_._2), validation, build, policy) match
+          case Right(Right((ls, _, _))) => ls.utxo
+          case other                    => fail(s"${j.name}: the prefix before refused: $other")
+    val (flat, typed) = txs(refused - 1)
+    j.copy(flat = flat, typed = typed, known = before.utxo.utxo.toMap)
+
   private def eraSeq(
       j: Judged,
-      txs: Vector[Tx[TxLevel.Top, Babbage]],
+      txs: Vector[(xyz.kd5ujc.scarab.ledger.Tx, Tx[TxLevel.Top, Babbage])],
       validation: TxEnv.Validation,
       build: ReferenceBuild,
       policy: RuleT.Policy
   ): Outcome =
-    eraLedgers(j, txs, validation, build, policy) match
+    eraLedgers(j, txs.map(_._2), validation, build, policy) match
       case Left(defect) => fail(s"${j.name}: era defect $defect")
       case Right(Left(failures)) =>
-        Outcome.Refused(failures.toList.map(ledgerOf).map(lseenOf(j)))
+        val at = failingIn(j, txs, validation, build, policy)
+        Outcome.Refused(failures.toList.map(ledgerOf).map(lseenOf(at)))
       case Right(Right((ls, gov, events))) =>
         accepted(
           j,
@@ -350,8 +381,7 @@ class BabbageLedgerSuite extends FunSuite:
             ls,
             gov,
             events.flatMap { case ShelleyLedgersEvent.LedgerEvent(e) => Chain.one(e) }
-          ),
-          txs.map(t.isValid(_) == IsPhase2Valid.Phase2Valid)
+          )
         )
 
   /** LEDGERS both ways on `txs` (of `j` 's state), to the first failure, under every build and both
@@ -365,7 +395,7 @@ class BabbageLedgerSuite extends FunSuite:
       build <- builds
       validation <- policies
     yield
-      val era = eraSeq(j, txs.map(_._2), validation, build, RuleT.Policy.FirstFailure)
+      val era = eraSeq(j, txs, validation, build, RuleT.Policy.FirstFailure)
       sameState(
         s"${j.name} LEDGERS ($validation, $build)",
         era,
@@ -617,17 +647,28 @@ class BabbageLedgerSuite extends FunSuite:
     val o = sameSeq(j, Vector(first.flat -> first.tx, second.flat -> second.tx))
     val account = accountOf(o).getOrElse(fail("no account registered"))
     assertEquals(d.a.ptrAccountStateG.get(account), Ptr(j.slot, BigInt(1), BigInt(0)))
+    // the second spending an output the first did not make: refused, its failure projected with
+    // the second transaction and the UTxO set the first left, both rules alike
+    val missingInput = TxIn(first.flat.body.id, 1)
+    val lacking = built(
+      BabbageTestKit.flatBody(Vector(missingInput), Vector(lockedOutput(coin - fee - fee)), fee)
+    )
+    sameSeq(j, Vector(first.flat -> first.tx, lacking.flat -> lacking.tx)) match
+      case Outcome.Refused(failures) =>
+        assert(failures.forall(_.isInstanceOf[LSeen.Utxow]), failures.toString)
+      case other => fail(s"not refused: $other")
   }
 
   /** A V1-context submission the reference accepted with its scripts failing (`IsValid = false`),
     * its body withdrawing from the script's account, which is not registered, and unregistering it,
     * its fee raised by the withdrawal, and the script among its witnesses; with its flag `valid`.
     */
+  private val withdrawn = BigInt(300000)
+
   private def invalidWithCertificate(valid: Option[Boolean]): Judged =
     val (c, _) = v1
       .find((c, v) => v.accepted && !c.tx.isValid)
       .getOrElse(fail("no accepted submission flagged invalid"))
-    val amount = BigInt(300000)
     val account = PreConwayLedgerRun.scriptAccount(network)
     val accountBytes = Bytes(Vector((0xf0 | network).toByte)) ++ PreConwayLedgerRun.alwaysHash
     def arr(ns: Node*): Node = leaf(CborValue.Arr(ns.toVector))
@@ -639,9 +680,9 @@ class BabbageLedgerSuite extends FunSuite:
     withTx(c.name, valid)(
       put(4, arr(unregister))
         .andThen(
-          put(5, leaf(CborValue.Map(Vector(bytesOf(accountBytes) -> uint(amount)))))
+          put(5, leaf(CborValue.Map(Vector(bytesOf(accountBytes) -> uint(withdrawn)))))
         )
-        .andThen(put(2, uint(c.tx.body.fee + amount))),
+        .andThen(put(2, uint(c.tx.body.fee + withdrawn))),
       wits = Some(put(1, arr(scriptNode)))
     ).copy(name = s"${c.name} with a certificate ($valid)")
       .tap(j => assertEquals(j.flat.body.withdrawals.keySet, Set(account)))
@@ -674,12 +715,53 @@ class BabbageLedgerSuite extends FunSuite:
     */
   test("a certificate's, a withdrawal's and UTXOW's failures together, in the reference's order") {
     val j = invalidWithCertificate(Some(true))
-    assertEquals(
-      names(everyWay(j)),
-      List("InvalidWitnesses", "StakeKeyNotRegisteredDELEG", "ConwayWithdrawalsMissingAccounts")
+    // both rules agree every way first
+    everyOutcome(j)
+    val unregistered = rules.ShelleyDelegsPredFailure.DelplFailure[Babbage](
+      rules.ShelleyDelplPredFailure.DelegFailure(
+        rules.ShelleyDelegPredFailure.StakeKeyNotRegisteredDELEG(script)
+      )
     )
-    assertEquals(
-      names(same(j, TxEnv.Validation.NonStatic, ReferenceBuild.Release11_1)),
-      List("StakeKeyNotRegisteredDELEG", "ConwayWithdrawalsMissingAccounts")
-    )
+    val missing = Map(PreConwayLedgerRun.scriptAccount(network) -> withdrawn)
+
+    /** The key witnesses UTXOW's `InvalidWitnessesUTXOW` names, matched one family at a time. */
+    def invalidKeys(w: rules.UtxowPredFailure[Babbage]): Option[Set[Bytes]] =
+      w match
+        case rules.BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a) =>
+          a match
+            case rules.AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(sh) =>
+              sh match
+                case rules.ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(keys) =>
+                  Some(keys.toList.toSet)
+                case _ => None
+            case _ => None
+        case _ => None
+    def failures(validation: TxEnv.Validation): List[Rec] =
+      eraLedger(j, validation, ReferenceBuild.Release11_1) match
+        case Right(Left(fs)) => fs.toList
+        case other           => fail(s"not refused under $validation: $other")
+    def withdrawals(f: Rec): Map[xyz.kd5ujc.scarab.ledger.RewardAccount, BigInt] = f match
+      case ShelleyLedgerPredFailure.ShelleyWithdrawalsMissingAccounts(m) =>
+        m.map((a, c) => rewardAccount(a) -> c.value)
+      case other => fail(s"not the missing withdrawals: $other")
+    def delegs(f: Rec): rules.DelegsPredFailure[Babbage] = f match
+      case ShelleyLedgerPredFailure.DelegsFailure(d) => d
+      case other                                     => fail(s"not DELEGS's: $other")
+    def utxow(f: Rec): rules.UtxowPredFailure[Babbage] = f match
+      case ShelleyLedgerPredFailure.UtxowFailure(w) => w
+      case other                                    => fail(s"not UTXOW's: $other")
+    // under every check: UTXOW's signatures (the body edited), then DELEGS's account not
+    // registered, then LEDGER's withdrawal of it
+    failures(TxEnv.Validation.All) match
+      case List(first, second, third) =>
+        assertEquals(invalidKeys(utxow(first)), Some(j.flat.witnesses.vkeys.map(_._1).toSet))
+        assertEquals(delegs(second), unregistered)
+        assertEquals(withdrawals(third), missing)
+      case other => fail(s"not three failures: $other")
+    // applied again, the signatures not checked: DELEGS's, then LEDGER's
+    failures(TxEnv.Validation.NonStatic) match
+      case List(first, second) =>
+        assertEquals(delegs(first), unregistered)
+        assertEquals(withdrawals(second), missing)
+      case other => fail(s"not two failures: $other")
   }
