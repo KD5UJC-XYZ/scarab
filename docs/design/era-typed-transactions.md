@@ -4022,9 +4022,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     Every comparison agrees. Six mutants, each alone, fail the suites: Babbage's quorum after its other predicates,
     its integrity mismatch as Babbage's own constructor, Alonzo's native scripts checked under every policy, its
     extraneous scripts before the missing ones, and its quorum first or between the signatures and the witnesses
-    needed. The quorum is `Globals`' within an `Int`, which the genesis reader clamps where the reference's
-    `fromIntegral` wraps a `Word64` of 2^63 or more to a negative `Int`: a difference the flat and the era rule share,
-    #1540. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
+    needed. The quorum is `Globals`' `Word64`, and the count is compared with it narrowed to an `Int` as the
+    reference's `fromIntegral` narrows it, so a quorum of 2^63 or more wraps to a negative `Int` every count reaches
+    (#1540); both suites hold the era rule at 2^63 - 1, 2^63 and 2^64 - 1. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
     Babbage's UTXOW; the flat path stays.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
