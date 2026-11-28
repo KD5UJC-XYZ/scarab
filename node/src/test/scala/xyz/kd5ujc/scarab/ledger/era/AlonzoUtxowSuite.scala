@@ -527,6 +527,21 @@ class AlonzoUtxowSuite extends FunSuite:
         )
     )
     assertEquals(ownByPolicy(withQuorum(0))(TxEnv.Validation.NonStatic), Set(List.empty[String]))
+    // with the key witnesses taken out, the witnesses needed (a `runTest`,
+    // `Alonzo/Rules/Utxow.hs:350`, cardano-ledger f649f975) come before the quorum (a `runTest`,
+    // `:357-358`) under both policies; no signature is left to verify (`runTestOnSignal`, `:347`)
+    val unsigned = withTx(plain)(put(4, arr(mir)), Some(_.filterNot(f => isKey(0)(f._1))))
+    val noKeys =
+      unsigned.copy(globals = j.globals.copy(ledger = j.globals.ledger.copy(updateQuorum = 1)))
+    assertEquals(
+      ownByPolicy(noKeys),
+      Map(
+        TxEnv.Validation.All -> Set(List("MissingVKeyWitnesses", "MIRInsufficientGenesisSigs")),
+        TxEnv.Validation.NonStatic -> Set(
+          List("MissingVKeyWitnesses", "MIRInsufficientGenesisSigs")
+        )
+      )
+    )
   }
 
   test(

@@ -577,6 +577,22 @@ class BabbageUtxowSuite extends FunSuite:
     assert(own(everyWay(wrong)).contains("PPViewHashesDontMatch"))
     val at11 = withParams(wrong)(_.copy(protocolMajor = 11))
     assert(own(everyWay(at11)).contains("ScriptIntegrityHashMismatch"))
+    // Alonzo's constructor inside Babbage's (`checkScriptIntegrityHash`,
+    // `Alonzo/Rules/Utxow.hs:266-286`, cardano-ledger f649f975, through
+    // `AlonzoInBabbageUtxowPredFailure`), not Babbage's own, whose tag differs; matched one family
+    // at a time
+    def alonzoOf(f: Rec): Option[AlonzoUtxowPredFailure[Babbage]] = f match
+      case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a) => Some(a)
+      case _                                                          => None
+    val integrity = eraFailures(at11).toList.flatMap(alonzoOf).collect {
+      case AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch(m, expected) => (m, expected)
+    }
+    assertEquals(integrity.size, 1)
+    assert(integrity.head._2.isDefined, "the expected hash's bytes")
+    assert(!eraFailures(at11).exists {
+      case BabbageUtxowPredFailure.ScriptIntegrityHashMismatch(_, _) => true
+      case _                                                         => false
+    })
   }
 
   /** `babbageUtxowMirTransition` (`Babbage/Rules/Utxow.hs:283-305`, cardano-ledger f649f975): a
