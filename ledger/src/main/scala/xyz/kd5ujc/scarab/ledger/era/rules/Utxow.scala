@@ -20,7 +20,15 @@ import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScriptDecoder}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test}
-import xyz.kd5ujc.scarab.ledger.state.{Babbage, CertState, EraTag, Genesis, KeyHash, UTxOState}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Babbage,
+  CertState,
+  EraTag,
+  Genesis,
+  KeyHash,
+  UTxOState,
+  Word64
+}
 
 // The predicates of UTXOW as the reference writes them, each generic in its era and asking for the
 // reference's classes (cardano-ledger f649f975, the `Rules/Utxow.hs` of each era), and the UTXOW
@@ -155,12 +163,14 @@ object ShelleyUtxow:
     * rewards (`isInstantaneousRewards`, `getMirTxCert`, `Shelley/TxCert.hs:564-565`) is signed by
     * at least `coreNodeQuorum` of the genesis delegates, the hashes of the delegates' keys (the
     * values of the genesis delegations, `genDelegKeyHash`). The refusal names those that signed
-    * (`genSig`), possibly none. The quorum is `Globals` ' (`quorum`), which reads it within an
-    * `Int` as the reference's `fromIntegral` gives it.
+    * (`genSig`), possibly none. The quorum is `Globals` ' (`quorum`), a `Word64`, and the count is
+    * compared as an `Int` with the quorum narrowed to one (`Set.size genSig >= fromIntegral
+    * coreNodeQuorum`, `:470`), which wraps a quorum from 2^63 up to a negative `Int` that every
+    * count reaches ([[Word64.haskellInt]]).
     */
   def validateMIRInsufficientGenesisSigs[E <: EraTag](
       genDelegs: Map[KeyHash[Genesis], GenDelegPair],
-      coreNodeQuorum: Int,
+      coreNodeQuorum: Word64,
       witsKeyHashes: Set[Bytes],
       tx: Tx[TxLevel.Top, E]
   )(using
@@ -174,7 +184,7 @@ object ShelleyUtxow:
     val mirCerts =
       t.bodyOf.certs[TxLevel.Top](txBody)(using t.bodyOf.top).filter(c.getMirTxCert(_).isDefined)
     Test.failureUnless(
-      mirCerts.isEmpty || genSig.sizeIs >= coreNodeQuorum,
+      mirCerts.isEmpty || genSig.size.toLong >= coreNodeQuorum.haskellInt,
       new ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[E](signers(genSig))
     )
 

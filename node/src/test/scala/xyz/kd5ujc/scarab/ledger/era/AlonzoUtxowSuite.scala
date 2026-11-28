@@ -43,7 +43,7 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   contramap,
   focus
 }
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, UTxOState, UtxoTables}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, UTxOState, UtxoTables, Word64}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
@@ -510,9 +510,10 @@ class AlonzoUtxowSuite extends FunSuite:
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
     val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
     val j = withTx(plain)(put(4, arr(mir)))
-    def withQuorum(q: Int): Judged =
+    def withQuorum(q: Word64): Judged =
       j.copy(globals = j.globals.copy(ledger = j.globals.ledger.copy(updateQuorum = q)))
-    val short = ownByPolicy(withQuorum(1))
+    val one = Word64.fromUnsigned(1L)
+    val short = ownByPolicy(withQuorum(one))
     assertEquals(
       short(TxEnv.Validation.All),
       Set(List("InvalidWitnesses", "MIRInsufficientGenesisSigs"))
@@ -520,19 +521,36 @@ class AlonzoUtxowSuite extends FunSuite:
     assertEquals(short(TxEnv.Validation.NonStatic), Set(List("MIRInsufficientGenesisSigs")))
     // no genesis delegate signed: the refusal names none
     assert(
-      eraFailures(withQuorum(1)).toList
+      eraFailures(withQuorum(one)).toList
         .map(flatUtxowOf(j))
         .contains(
           Right(UtxowFailure.MIRInsufficientGenesisSigs(Set.empty))
         )
     )
-    assertEquals(ownByPolicy(withQuorum(0))(TxEnv.Validation.NonStatic), Set(List.empty[String]))
+    assertEquals(
+      ownByPolicy(withQuorum(Word64.zero))(TxEnv.Validation.NonStatic),
+      Set(List.empty[String])
+    )
+    // the count is compared with the quorum narrowed to an Int (`Shelley/Rules/Utxow.hs:470`,
+    // cardano-ledger f649f975; #1540): 2^63 - 1 is still short, and from 2^63 up the quorum wraps
+    // to a negative Int that a transaction no genesis delegate signed reaches
+    assertEquals(
+      ownByPolicy(withQuorum(Word64.fromUnsigned(Long.MaxValue)))(TxEnv.Validation.NonStatic),
+      Set(List("MIRInsufficientGenesisSigs"))
+    )
+    Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
+      assertEquals(
+        ownByPolicy(withQuorum(q))(TxEnv.Validation.NonStatic),
+        Set(List.empty[String]),
+        q.decimal
+      )
+    }
     // with the key witnesses taken out, the witnesses needed (a `runTest`,
     // `Alonzo/Rules/Utxow.hs:351`, cardano-ledger f649f975) come before the quorum (a `runTest`,
     // `:358-359`) under both policies; no signature is left to verify (`runTestOnSignal`, `:348`)
     val unsigned = withTx(plain)(put(4, arr(mir)), Some(_.filterNot(f => isKey(0)(f._1))))
     val noKeys =
-      unsigned.copy(globals = j.globals.copy(ledger = j.globals.ledger.copy(updateQuorum = 1)))
+      unsigned.copy(globals = j.globals.copy(ledger = j.globals.ledger.copy(updateQuorum = one)))
     assertEquals(
       ownByPolicy(noKeys),
       Map(

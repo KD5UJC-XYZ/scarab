@@ -371,7 +371,7 @@
   },
   "def ledger.era.rules.ShelleyUtxow.validateMIRInsufficientGenesisSigs": {
    "class": "Mirror",
-   "digest": "344ba238102edd89",
+   "digest": "8aaded13910c1a4d",
    "evidence": [
     "AlonzoUtxowSuite",
     "BabbageUtxowSuite"

@@ -43,7 +43,7 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   contramap,
   focus
 }
-import xyz.kd5ujc.scarab.ledger.state.{Babbage, UTxOState, UtxoTables}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, UTxOState, UtxoTables, Word64}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
@@ -604,15 +604,28 @@ class BabbageUtxowSuite extends FunSuite:
       .find(_.judged.name.endsWith("/mir-signed-intermediate-reserves"))
       .getOrElse(fail("no case"))
       .judged
-    def withQuorum(q: Int): Judged =
+    def withQuorum(q: Word64): Judged =
       base.copy(globals = base.globals.copy(ledger = base.globals.ledger.copy(updateQuorum = q)))
     val signers = eraFailures(base).toList
       .map(flatUtxowOf(base))
       .collectFirst { case Right(UtxowFailure.MIRInsufficientGenesisSigs(s)) => s }
       .getOrElse(fail("no MIR failure"))
     assert(own(everyWay(base)).headOption.contains("MIRInsufficientGenesisSigs"))
-    assert(!own(everyWay(withQuorum(signers.size))).contains("MIRInsufficientGenesisSigs"))
-    val short = withQuorum(signers.size + 1)
+    assert(
+      !own(everyWay(withQuorum(Word64.fromUnsigned(signers.size.toLong))))
+        .contains("MIRInsufficientGenesisSigs")
+    )
+    // the count is compared with the quorum narrowed to an Int (`Shelley/Rules/Utxow.hs:470`,
+    // cardano-ledger f649f975; #1540): 2^63 - 1 is still short, and from 2^63 up the quorum wraps
+    // to a negative Int that every count reaches
+    assert(
+      own(everyWay(withQuorum(Word64.fromUnsigned(Long.MaxValue)))).headOption
+        .contains("MIRInsufficientGenesisSigs")
+    )
+    Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
+      assert(!own(everyWay(withQuorum(q))).contains("MIRInsufficientGenesisSigs"), q.decimal)
+    }
+    val short = withQuorum(Word64.fromUnsigned(signers.size.toLong + 1))
     assert(own(everyWay(short)).headOption.contains("MIRInsufficientGenesisSigs"))
     assert(
       eraFailures(short).toList
