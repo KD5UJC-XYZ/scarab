@@ -7,13 +7,15 @@ import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value as CborValue}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   LedgerFailure,
   PlutusStats,
   PredicateFailure,
   TxEnv,
+  TxOut as FlatTxOut,
   Utxo,
   UtxowFailure
 }
@@ -437,7 +439,7 @@ class AlonzoUtxowSuite extends FunSuite:
   }
 
   /** `validateFailedNativeScripts` and `validateMissingScripts` (`Shelley/Rules/Utxow.hs:366-388`,
-    * cardano-ledger f649f975), as Alonzo runs them (`Alonzo/Rules/Utxow.hs:322-330`): every native
+    * cardano-ledger f649f975), as Alonzo runs them (`Alonzo/Rules/Utxow.hs:324-332`): every native
     * script provided is run, needed or not, on the signal alone, and the scripts provided are the
     * needed ones exactly, the missing reported before the extraneous. Babbage runs the needed
     * native scripts alone, under every policy, and reports the extraneous first (P1).
@@ -465,15 +467,34 @@ class AlonzoUtxowSuite extends FunSuite:
       names.toString
     )
     assertEquals(names.headOption, Some("ScriptWitnessNotValidating"))
+    // the redeemer of the script no more provided is extra
+    assert(names.contains("ExtraRedeemers"), names.toString)
   }
 
-  test("the auxiliary data: its hash missing, the data missing, a hash that differs") {
+  /** `validateMetadata` (`Shelley/Rules/Utxow.hs:427-443`, cardano-ledger f649f975): at Alonzo the
+    * data is valid when every script in it is well formed (`validateAlonzoTxAuxData`,
+    * `Alonzo/TxAuxData.hs:363-373`), so a Plutus script that does not deserialise is
+    * `InvalidMetadata`.
+    */
+  test(
+    "the auxiliary data: its hash missing, the data missing, a hash that differs, a bad script"
+  ) {
     val empty = Bytes(Vector(0xa0.toByte))
+    val badScript = right("encode")(
+      Cbor.encode(
+        CborValue.Tag(259, mapOf(uint(2) -> arr(bytesOf(Bytes(Vector(0.toByte)))))),
+        Cbor.Limits.Unbounded
+      )
+    )
     val other = bytesOf(Bytes(Vector.fill(32)(1.toByte)))
     Vector(
       withTx(plain)(identity, aux = _ => Some(empty)) -> "MissingTxBodyMetadataHash",
       withTx(plain)(put(7, other), aux = _ => None) -> "MissingTxMetadata",
-      withTx(plain)(put(7, other), aux = _ => Some(empty)) -> "ConflictingMetadataHash"
+      withTx(plain)(put(7, other), aux = _ => Some(empty)) -> "ConflictingMetadataHash",
+      withTx(plain)(
+        put(7, bytesOf(Blake2b.hash256.hash(badScript))),
+        aux = _ => Some(badScript)
+      ) -> "InvalidMetadata"
     ).foreach { (j, failure) =>
       val byPolicy = ownByPolicy(j)
       assert(byPolicy(TxEnv.Validation.All).forall(_.contains(failure)), s"$failure: $byPolicy")
@@ -508,7 +529,9 @@ class AlonzoUtxowSuite extends FunSuite:
     assertEquals(ownByPolicy(withQuorum(0))(TxEnv.Validation.NonStatic), Set(List.empty[String]))
   }
 
-  test("a spent Plutus output with no datum hash, and a script integrity hash that differs") {
+  test(
+    "the datums: a spent Plutus output with none, one the witnesses lack, one extra; the integrity"
+  ) {
     // the case's spent key output locked instead by its Plutus policy's script, with no datum
     val base = v1Judged(caseNamed(plain))
     val policy = base.flat.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
@@ -524,8 +547,32 @@ class AlonzoUtxowSuite extends FunSuite:
         "UnspendableUTxONoDatumHash"
       )
     )
+    // the same output with a datum hash the witnesses lack
+    val hash = Bytes(Vector.fill(32)(7.toByte))
+    val withHash = right("output")(
+      FlatTxOut.fromBytes(
+        right("output")(
+          Cbor.encode(
+            CborValue.Arr(
+              Vector(bytesOf(locked.address.raw), uint(locked.value.coin), bytesOf(hash))
+            ),
+            Cbor.Limits.Unbounded
+          )
+        )
+      )(using xyz.kd5ujc.scarab.ledger.testByteStrings)
+    )
+    assert(
+      own(everyWay(withKnown(base, base.known.updated(spent, withHash)))).contains(
+        "MissingRequiredDatums"
+      )
+    )
+    // a datum the witnesses carry that nothing needs
+    val supplemental = withTx(plain)(identity, Some(put(4, arr(uint(42)))))
+    assert(own(everyWay(supplemental)).contains("NotAllowedSupplementalDatums"))
     val wrong = withTx(plain)(put(11, bytesOf(Bytes(Vector.fill(32)(0.toByte)))))
     assert(own(everyWay(wrong)).contains("PPViewHashesDontMatch"))
+    val at11 = withParams(wrong)(_.copy(protocolMajor = 11))
+    assert(own(everyWay(at11)).contains("ScriptIntegrityHashMismatch"))
   }
 
   /** Alonzo's injections into its UTXOW failure (`Alonzo/Rules/Utxow.hs:120-138`, cardano-ledger
@@ -578,5 +625,8 @@ class AlonzoUtxowSuite extends FunSuite:
     val missing = eraFailures(j).toList.map(flatUtxowOf(j)).collect {
       case Right(UtxowFailure.MissingRedeemers(ps)) => ps
     }
-    assertEquals(missing, List(Vector(xyz.kd5ujc.scarab.ledger.Purpose.Minting(0, policy) -> policy)))
+    assertEquals(
+      missing,
+      List(Vector(xyz.kd5ujc.scarab.ledger.Purpose.Minting(0, policy) -> policy))
+    )
   }

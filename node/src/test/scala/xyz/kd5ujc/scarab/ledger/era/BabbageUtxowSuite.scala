@@ -418,6 +418,16 @@ class BabbageUtxowSuite extends FunSuite:
     )
     alone.foreach(r => assertEquals(refusalItem(r.judged), Right(r.reason), r.judged.name))
     assertEquals(alone.size, 21)
+    // a missing redeemer among them, its purpose in its flat form
+    assert(
+      alone.exists(r =>
+        eraFailures(r.judged).exists(f =>
+          flatUtxowOf(r.judged)(f) match
+            case Right(UtxowFailure.MissingRedeemers(_)) => true
+            case _                                       => false
+        )
+      )
+    )
   }
 
   test(
@@ -520,17 +530,27 @@ class BabbageUtxowSuite extends FunSuite:
     )
   }
 
-  /** `validateMetadata` (`Shelley/Rules/Utxow.hs:427-443`, cardano-ledger f649f975). Its
-    * `InvalidMetadata` is not reached here: a metadatum past 64 bytes, which it refuses below
-    * protocol version 3, does not decode at Babbage, either way.
+  /** `validateMetadata` (`Shelley/Rules/Utxow.hs:427-443`, cardano-ledger f649f975): at Babbage the
+    * data is valid when every script in it is well formed (`validateAlonzoTxAuxData`,
+    * `Alonzo/TxAuxData.hs:363-373`), so a Plutus script that does not deserialise is
+    * `InvalidMetadata`.
     */
-  test("the auxiliary data: its hash missing, the data missing, a hash that differs") {
+  test(
+    "the auxiliary data: its hash missing, the data missing, a hash that differs, a bad script"
+  ) {
     val empty = Bytes(Vector(0xa0.toByte))
+    val badScript = encoded(
+      leaf(CborValue.Tag(259, mapOf(uint(2) -> arr(bytesOf(Bytes(Vector(0.toByte)))))))
+    )
     val other = bytesOf(Bytes(Vector.fill(32)(1.toByte)))
     Vector(
       withTx(plain)(identity, aux = _ => Some(empty)) -> "MissingTxBodyMetadataHash",
       withTx(plain)(put(7, other), aux = _ => None) -> "MissingTxMetadata",
-      withTx(plain)(put(7, other), aux = _ => Some(empty)) -> "ConflictingMetadataHash"
+      withTx(plain)(put(7, other), aux = _ => Some(empty)) -> "ConflictingMetadataHash",
+      withTx(plain)(
+        put(7, bytesOf(Blake2b.hash256.hash(badScript))),
+        aux = _ => Some(badScript)
+      ) -> "InvalidMetadata"
     ).foreach { (j, failure) =>
       val byPolicy = ownByPolicy(j)
       // a body edited is signed no more; the auxiliary data is checked on the signal alone
