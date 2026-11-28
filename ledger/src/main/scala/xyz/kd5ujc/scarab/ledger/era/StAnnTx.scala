@@ -180,6 +180,16 @@ final class ContextInputs[E <: EraTag] private[era] (
 
   private def raw(out: TxOut[E]): Bytes = u.txOf.bodyOf.outputsOf.raw(out)
 
+  /** The transaction's id (`txIdTxBody`), by which contexts kept ahead of the rules are found. */
+  def txId: Bytes =
+    given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
+    x.bodyOf.id[TxLevel.Top](x.body[TxLevel.Top](tx))
+
+  /** The transaction's size (`sizeTxForFeeCalculation`), for the bounds of what keeps these inputs. */
+  def txSize: Long =
+    given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
+    x.sizeTxForFeeCalculation[TxLevel.Top](tx)
+
   /** The sizes of the outputs' bytes, for the bounds of what keeps these inputs. */
   def outputBytes: Vector[Long] = utxo.unUTxO.valuesIterator.map(raw(_).size.toLong).toVector
 
