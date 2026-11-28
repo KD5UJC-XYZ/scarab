@@ -266,9 +266,19 @@
    "evidence": [
     "PreConwayLedgerInjectionSuite"
    ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1), so PreConwayLedgerInjectionSuite holds it only to the wrapping the source writes",
    "structure": "differs",
    "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledger.hs",
+     "lines": [
+      53,
+      54
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.AccountAlreadyRegistered AlonzoEra"
+    },
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledger.hs",
      "lines": [
@@ -308,9 +318,19 @@
    "evidence": [
     "PreConwayLedgerInjectionSuite"
    ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1), so PreConwayLedgerInjectionSuite holds it only to the wrapping the source writes",
    "structure": "differs",
    "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledger.hs",
+     "lines": [
+      42,
+      43
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.AccountAlreadyRegistered BabbageEra"
+    },
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledger.hs",
      "lines": [
