@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
+  Alonzo,
   Babbage,
   Coin,
   Conway,
@@ -152,11 +153,13 @@ object ConwayUtxoPredFailure:
   given [E <: EraTag]: CanEqual[ConwayUtxoPredFailure[E], ConwayUtxoPredFailure[E]] =
     CanEqual.derived
 
-/** `EraRuleFailure "UTXO" era`: Babbage's is its own (`Babbage/Rules/Utxo.hs:100`, cardano-ledger
-  * f649f975), as are Conway's (`Conway/Rules/Utxo.hs:146`, cardano-ledger f649f975) and Dijkstra's
+/** `EraRuleFailure "UTXO" era`: Alonzo's is its own (`Alonzo/Rules/Utxo.hs:176`, cardano-ledger
+  * f649f975), as are Babbage's (`Babbage/Rules/Utxo.hs:100`, cardano-ledger f649f975), Conway's
+  * (`Conway/Rules/Utxo.hs:146`, cardano-ledger f649f975) and Dijkstra's
   * (`Dijkstra/Rules/Utxo.hs:172`, cardano-ledger 9df9f98c). Each era adds its case with its rule.
   */
 type UtxoPredFailure[E <: EraTag] = E match
+  case Alonzo   => AlonzoUtxoPredFailure[Alonzo]
   case Babbage  => BabbageUtxoPredFailure[Babbage]
   case Conway   => ConwayUtxoPredFailure[Conway]
   case Dijkstra => DijkstraUtxoPredFailure[Dijkstra]
@@ -175,6 +178,29 @@ trait InjectUtxoFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): UtxoPredFailure[E]
 
 object InjectUtxoFailure:
+  /** `instance InjectRuleFailure "UTXO" AlonzoUtxoPredFailure AlonzoEra`
+    * (`Alonzo/Rules/Utxo.hs:178`, cardano-ledger f649f975): the identity.
+    */
+  given alonzo: InjectUtxoFailure[AlonzoUtxoPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: AlonzoUtxoPredFailure[Alonzo]): UtxoPredFailure[Alonzo] = failure
+
+  /** `Alonzo/Rules/Utxo.hs:180-181`, cardano-ledger f649f975: `UtxosFailure . injectFailure`,
+    * PPUP's failure made UTXOS's ([[InjectUtxosFailure]]).
+    */
+  given alonzoPpup: InjectUtxoFailure[ShelleyPpupPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: ShelleyPpupPredFailure[Alonzo]): UtxoPredFailure[Alonzo] =
+      AlonzoUtxoPredFailure.UtxosFailure(InjectUtxosFailure.alonzoPpup.injectFailure(failure))
+
+  /** `Alonzo/Rules/Utxo.hs:186-187`, cardano-ledger f649f975: `allegraToAlonzoUtxoPredFailure`. */
+  given alonzoAllegra: InjectUtxoFailure[AllegraUtxoPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: AllegraUtxoPredFailure[Alonzo]): UtxoPredFailure[Alonzo] =
+      AlonzoUtxo.allegraToAlonzoUtxoPredFailure[Alonzo](failure)
+
+  /** `Alonzo/Rules/Utxo.hs:189-190`, cardano-ledger f649f975: `UtxosFailure`. */
+  given alonzoUtxos: InjectUtxoFailure[AlonzoUtxosPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: AlonzoUtxosPredFailure[Alonzo]): UtxoPredFailure[Alonzo] =
+      AlonzoUtxoPredFailure.UtxosFailure(failure)
+
   /** `instance InjectRuleFailure "UTXO" BabbageUtxoPredFailure BabbageEra`
     * (`Babbage/Rules/Utxo.hs:102`, cardano-ledger f649f975): the identity.
     */
@@ -313,6 +339,15 @@ trait EmbedUtxosInUtxo[E <: EraTag]:
   def wrapEvent(event: UtxosEvent[E]): AlonzoUtxoEvent[E]
 
 object EmbedUtxosInUtxo:
+  /** Alonzo's (`Alonzo/Rules/Utxo.hs:613-622`, cardano-ledger f649f975): `UtxosFailure` and
+    * `UtxosEvent`.
+    */
+  given alonzo: EmbedUtxosInUtxo[Alonzo] with
+    def wrapFailed(failure: UtxosPredFailure[Alonzo]): UtxoPredFailure[Alonzo] =
+      AlonzoUtxoPredFailure.UtxosFailure(failure)
+    def wrapEvent(event: UtxosEvent[Alonzo]): AlonzoUtxoEvent[Alonzo] =
+      AlonzoUtxoEvent.UtxosEvent(event)
+
   /** Babbage's (`Babbage/Rules/Utxo.hs:528-537`, cardano-ledger f649f975):
     * `AlonzoInBabbageUtxoPredFailure . Alonzo.UtxosFailure` and Alonzo's `UtxosEvent`.
     */
