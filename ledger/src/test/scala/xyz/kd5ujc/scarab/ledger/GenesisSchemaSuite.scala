@@ -135,13 +135,26 @@ class GenesisSchemaSuite extends FunSuite:
   test("the update quorum is read whole as a Word64, either side of 2^63 (#1540)") {
     // `sgUpdateQuorum :: Word64` (`Shelley/Genesis.hs:317`, cardano-ledger f649f975); the fixture
     // holds 2^64 - 1 and 2^64 as the reference reads them
-    def quorum(n: BigInt) =
+    def read(n: BigInt) =
       GenesisSchema
         .updateQuorum(edit(preview("shelley"), List("updateQuorum"), Some(Json.fromBigInt(n))))
-        .map(_.toBigInt)
     val top = BigInt(1) << 63
-    Vector(top - 1, top, (top << 1) - 1).foreach(n => assertEquals(quorum(n), Right(n)))
-    assert(quorum(top << 1).isLeft)
+    Vector(top - 1, top, (top << 1) - 1).foreach(n =>
+      assertEquals(read(n).map(_.toBigInt), Right(n))
+    )
+    read(top << 1).left.map(_.problem) match
+      case Left(
+            ConfigProblem.GenesisField(
+              file,
+              at,
+              GenesisFieldError.Number(json.NumberError.NotWord64(value))
+            )
+          ) =>
+        assertEquals(
+          (file, at.toList, value.toBoundedInteger(0, top << 1)),
+          (GenesisFile.Shelley, List("updateQuorum"), Some(top << 1))
+        )
+      case other => fail(s"expected the quorum refused as no Word64, got $other")
   }
 
   test("the protocol version's minor is a Word32: 4294967295 is read, 4294967296 is refused") {
