@@ -653,12 +653,12 @@ class AlonzoLedgerSuite extends FunSuite:
       case other => fail(s"not refused: $other")
   }
 
+  private val withdrawn = BigInt(300000)
+
   /** A V1-context submission the reference accepted with its scripts failing (`IsValid = false`),
     * its body withdrawing from the script's account, which is not registered, and unregistering it,
     * its fee raised by the withdrawal, and the script among its witnesses; with its flag `valid`.
     */
-  private val withdrawn = BigInt(300000)
-
   private def invalidWithCertificate(valid: Option[Boolean]): Judged =
     val (c, _) = v1
       .find((c, v) => v.accepted && !c.tx.isValid)
