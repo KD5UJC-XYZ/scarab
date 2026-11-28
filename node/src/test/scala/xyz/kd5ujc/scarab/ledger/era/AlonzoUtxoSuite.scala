@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   Horizon,
   LedgerDefect,
+  LedgerDecodeError,
   LedgerFailure,
   PlutusFailure,
   PlutusStats,
@@ -1061,6 +1062,18 @@ class AlonzoUtxoSuite extends FunSuite:
         j.ctx.evaluator
       ).isRight
     )
+    // its place, after the validity interval and before the fee (`Alonzo/Rules/Utxo.hs:518-530`,
+    // cardano-ledger f649f975): a start after the slot and a fee too small beside it, last first
+    val among = withParams(withBody(plain)(f => put(8, uint(slot + 1))(put(3, uint(end))(f))))(
+      _.copy(minFeeA = BigInt(10).pow(9))
+    ).copy(epochInfo = bounded(slot))
+    eraJudgment(among, TxEnv.Validation.All, ReferenceBuild.Release11_1, among.ctx.evaluator) match
+      case Left(fs) =>
+        assertEquals(
+          fs.toList.map(f => flatUtxoOf(f).map(_.productPrefix)),
+          List("OutsideValidityInterval", "OutsideForecast", "FeeTooSmall").reverse.map(Right(_))
+        )
+      case Right(_) => fail("not refused")
   }
 
   /** UTXOS's environment holds the slot as a `SlotNo` (`Alonzo/Rules/Utxos.hs:118-122`,
@@ -1082,18 +1095,38 @@ class AlonzoUtxoSuite extends FunSuite:
   }
 
   /** Under `ValidateNone` the outputs of the spent and collateral inputs are read only for the
-    * predicates, which do not run, and no script is evaluated: the transaction's outputs are spent
-    * and created as they are when checked.
+    * predicates, which do not run, and no script is evaluated: a collateral input's stored output
+    * the era cannot read is not reached, and the transaction's outputs are spent and created as
+    * they are when checked; with its predicates checked, the same output is the state's defect.
     */
-  test("ValidateNone checks nothing and evaluates no script, the state changed as when checked") {
-    val j = v1Judged(caseNamed(plain))
-    val context = contextOf(j, TxEnv.Validation.All, ReferenceBuild.Release11_1)
-    val checked = EraRun.run(j, context, j.ctx.evaluator) match
+  test("ValidateNone reads no output for the predicates: an unreadable collateral is not reached") {
+    val base = v1Judged(caseNamed(plain))
+    val context = contextOf(base, TxEnv.Validation.All, ReferenceBuild.Release11_1)
+    val checked = EraRun.run(base, context, base.ctx.evaluator) match
       case Right(Right((after, _, _))) => after
       case other                       => fail(s"not applied: $other")
+    val in = base.flat.body.collateral.headOption.getOrElse(fail("no collateral input"))
+    assert(!base.flat.body.inputs.contains(in))
+    // the stored form with a reference script, which no Alonzo output holds
+    val script = BabbageRecorded.v1.iterator
+      .flatMap((c, _) => (c.spent ++ c.references ++ c.collateral).valuesIterator)
+      .flatMap(_.scriptRef)
+      .nextOption()
+      .getOrElse(fail("no recorded output with a reference script"))
+    val bad = base.known(in).copy(scriptRef = Some(script))
+    assert(StoredTxOut.alonzo.fromStored(bad).isLeft)
+    val j = base.copy(state =
+      base.state.copy[Alonzo](utxo = UtxoTables(Utxo.fromMap(base.known.updated(in, bad))))
+    )
     EraRun.runUnchecked(j, context, _ => throw new Asked) match
-      case Right(Right((after, _, _))) => assertEquals(after, checked)
-      case other                       => fail(s"not applied: $other")
+      case Right(Right((after, _, _))) =>
+        assert(after.utxo.utxo.get(in).contains(bad), "the collateral is left as it was")
+        assertEquals(after.utxo.utxo.toMap - in, checked.utxo.utxo.toMap - in)
+        assertEquals(after.fees, checked.fees)
+      case other => fail(s"not applied: $other")
+    EraRun.run(j, context, j.ctx.evaluator) match
+      case Left(Left(Right(UtxoStateDefect.StoredOutput(at, _)))) => assertEquals(at, in)
+      case other => fail(s"not the stored output's defect: $other")
   }
 
   // ---- the checks Babbage adds, which Alonzo must not run (P1)
@@ -1199,38 +1232,49 @@ class AlonzoUtxoSuite extends FunSuite:
     assert(babbageLeast(over.pp, shortFlat, perWord + 1) <= coin, s"$coin")
   }
 
-  /** The checks Babbage adds that need Babbage's body or parameters do not reach Alonzo: Babbage's
-    * predicates ask for `BabbageEraTxBody` or `BabbageEraPParams`, which Alonzo has no instance of,
-    * so they do not compile at Alonzo; and an Alonzo body with a collateral return, a total
-    * collateral or reference inputs (keys 16, 17 and 18, `Babbage/TxBody.hs`) does not decode,
-    * either way, as the reference's Alonzo decoder knows no such key.
+  /** The checks Babbage adds do not reach Alonzo. Those over Babbage's body or parameters ask for
+    * `BabbageEraTxBody` or `BabbageEraPParams`, which Alonzo has no instance of, so they do not
+    * compile at Alonzo, each beside the same call at Babbage, which does. `disjointRefInputs` asks
+    * only for the parameters, but reads the reference inputs, which an Alonzo body has none of, and
+    * refuses only above Babbage's highest version (`Babbage/Rules/Utxo.hs:200-214`, cardano-ledger
+    * f649f975), which Alonzo's 5 and 6 are not. An Alonzo body with a collateral return, a total
+    * collateral or reference inputs (keys 16, 17 and 18) does not decode, either way, as the
+    * reference's Alonzo decoder knows no such key, where the same body decodes at Babbage.
     */
   test("P1: Babbage's own checks do not compile at Alonzo, and its fields do not decode") {
+    // each beside the same call at Babbage, which compiles
     assertEquals(
-      compileErrors(
-        "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.babbageUtxoValidation[xyz.kd5ujc.scarab.ledger.state.Babbage](???, ???, ???, ???)"
+      Vector(
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.babbageUtxoValidation[xyz.kd5ujc.scarab.ledger.state.Babbage](???, ???, ???, ???)"
+        ),
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.feesOK[xyz.kd5ujc.scarab.ledger.state.Babbage](???, ???, ???)"
+        ),
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.validateOutputTooSmallUTxO[xyz.kd5ujc.scarab.ledger.state.Babbage](???, ???)"
+        ),
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.collOuts[xyz.kd5ujc.scarab.ledger.state.Babbage](???)"
+        )
       ),
-      ""
+      Vector.fill(4)("")
     )
     assert(
-      compileErrors(
-        "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.babbageUtxoValidation[xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???, ???, ???)"
-      ).nonEmpty
-    )
-    assert(
-      compileErrors(
-        "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.feesOK[xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???, ???)"
-      ).nonEmpty
-    )
-    assert(
-      compileErrors(
-        "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.validateOutputTooSmallUTxO[xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???)"
-      ).nonEmpty
-    )
-    assert(
-      compileErrors(
-        "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.collOuts[xyz.kd5ujc.scarab.ledger.state.Alonzo](???)"
-      ).nonEmpty
+      Vector(
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.babbageUtxoValidation[xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???, ???, ???)"
+        ),
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.feesOK[xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???, ???)"
+        ),
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.validateOutputTooSmallUTxO[xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???)"
+        ),
+        compileErrors(
+          "xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.collOuts[xyz.kd5ujc.scarab.ledger.state.Alonzo](???)"
+        )
+      ).forall(_.nonEmpty)
     )
     assertEquals(
       compileErrors(
@@ -1245,8 +1289,22 @@ class AlonzoUtxoSuite extends FunSuite:
     val returned = leaf(CborValue.Arr(Vector(bytesOf(keyAddress(1).raw), uint(2000000))))
     Vector(16 -> returned, 17 -> uint(1000000), 18 -> anInput).foreach { (k, v) =>
       val parts = editedParts(plain)(put(k, v))
-      assert(FlatTx.fromBlock(parts, ProtocolEra.Alonzo).isLeft, s"flat, key $k")
-      assert(AlonzoTx.decode(parts, StateLayout.Node11_1).isLeft, s"era, key $k")
+      // the same body is a Babbage body, both ways
+      assert(FlatTx.fromBlock(parts, ProtocolEra.Babbage).isRight, s"flat at Babbage, key $k")
+      assert(
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx.decode(parts, StateLayout.Node11_1).isRight,
+        s"era at Babbage, key $k"
+      )
+      val flat = FlatTx.fromBlock(parts, ProtocolEra.Alonzo)
+      // the field the Alonzo body decoder does not know, refused as unknown, as the reference's
+      flat match
+        case Left(LedgerDecodeError.UnknownFields(_, fields)) => assertEquals(fields, Set(k))
+        case other => fail(s"key $k: not refused as an unknown field: $other")
+      assertEquals(
+        AlonzoTx.decode(parts, StateLayout.Node11_1).left.toOption,
+        flat.left.toOption.map(EraTxError.Decode(_)),
+        s"era, key $k"
+      )
     }
   }
 
