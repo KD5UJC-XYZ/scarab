@@ -956,7 +956,9 @@
         "AlonzoUtxosSuite",
         "BabbageDelegsSuite",
         "BabbageDelegsCorpusSuite",
-        "BabbageUtxoSuite"
+        "BabbageUtxoSuite",
+        "AlonzoDelegsSuite",
+        "AlonzoDelegsCorpusSuite"
       ],
       "docs": [
         "docs/design/era-typed-transactions.md"
