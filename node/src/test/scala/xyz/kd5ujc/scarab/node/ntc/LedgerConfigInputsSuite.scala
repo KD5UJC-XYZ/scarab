@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import io.circe.{Json, parser}
+import io.circe.{Json, JsonNumber, parser}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.byron.ByronCbor
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, GenesisFieldError, GenesisFile}
+import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.VocabError
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -339,7 +341,17 @@ class LedgerConfigInputsSuite extends FunSuite:
       json("alonzo-genesis.json").deepMerge(Json.obj("maxValueSize" -> Json.fromLong(1L << 32)))
     assertEquals(
       LedgerConfig.encode(source.copy(alonzo = maxValue)).left.toOption,
-      Some(LedgerConfig.Error.OutOfRange(WordOutOfRange(BigInt(1L << 32), WordWidth.W32)))
+      Some(
+        LedgerConfig.Error.Genesis(
+          ConfigError(
+            ConfigProblem.GenesisField(
+              GenesisFile.Alonzo,
+              Vector("maxValueSize"),
+              GenesisFieldError.Number(NumberError.NotWord(32, Scientific(BigInt(1L << 32), 0)))
+            )
+          )
+        )
+      )
     )
     val big = BigInt(2).pow(65) + 1
     val bigger = BigInt(2).pow(66) + 1
@@ -371,21 +383,14 @@ class LedgerConfigInputsSuite extends FunSuite:
       Some(LedgerConfig.Error.Hash(VocabError.WrongHashLength(VocabError.Kind.Hash32, 32, 31)))
     )
     val magic = shelley.deepMerge(Json.obj("networkMagic" -> Json.fromLong(1L << 32)))
-    assertEquals(
-      GenesisConfig.encode(magic).left.toOption,
-      Some(
-        GenesisConfig.Error
-          .OutOfRange("networkMagic", WordOutOfRange(BigInt(1L << 32), WordWidth.W32))
-      )
+    val notWord32 = GenesisConfig.Error.InvalidNumber(
+      "networkMagic",
+      NumberError.NotWord(32, Scientific(BigInt(1L << 32), 0))
     )
+    assertEquals(GenesisConfig.encode(magic).left.toOption, Some(notWord32))
     assertEquals(
       LedgerConfig.encode(source.copy(shelley = magic)).left.toOption,
-      Some(
-        LedgerConfig.Error.Shelley(
-          GenesisConfig.Error
-            .OutOfRange("networkMagic", WordOutOfRange(BigInt(1L << 32), WordWidth.W32))
-        )
-      )
+      Some(LedgerConfig.Error.Shelley(notWord32))
     )
     val shortDelegate = shelley.mapObject(
       _.add(
@@ -430,5 +435,107 @@ class LedgerConfigInputsSuite extends FunSuite:
           VocabError.WrongHashLength(VocabError.Kind.Hash32, 32, 33)
         )
       )
+    )
+  }
+
+  // ---- numbers in the forms the reference reads (#1542)
+
+  /** `value` respelled with the exponent 2^64: aeson's `Scientific` keeps its exponent in a 64-bit
+    * `Int`, which wraps to 0, so the reference reads the number as `value` (the retained
+    * `port-exponent-wraps` case of `fixtures/reference/genesis-pool-fields`).
+    */
+  private def wrapped(value: Json): Json =
+    value.asNumber.fold(fail(s"not a number: $value"))(n =>
+      Json.fromJsonNumber(JsonNumber.fromDecimalStringUnsafe(s"${n}e18446744073709551616"))
+    )
+
+  /** `json` with the number at each of `paths` (keys from the root) respelled ([[wrapped]]). */
+  private def respelled(json: Json, paths: List[String]*): Json =
+    paths.foldLeft(json)((j, path) =>
+      path
+        .foldLeft(j.hcursor: io.circe.ACursor)(_.downField(_))
+        .withFocus(wrapped)
+        .top
+        .getOrElse(fail(s"no $path"))
+    )
+
+  private val shelleyNumbers: List[List[String]] =
+    List(
+      "networkMagic",
+      "securityParam",
+      "epochLength",
+      "slotsPerKESPeriod",
+      "maxKESEvolutions",
+      "updateQuorum",
+      "maxLovelaceSupply"
+    ).map(List(_)) ++ List(
+      "minFeeA",
+      "minFeeB",
+      "maxBlockBodySize",
+      "maxTxSize",
+      "maxBlockHeaderSize",
+      "keyDeposit",
+      "poolDeposit",
+      "eMax",
+      "nOpt",
+      "minUTxOValue",
+      "minPoolCost"
+    ).map(List("protocolParams", _)) ++ List("major", "minor")
+      .map(List("protocolParams", "protocolVersion", _))
+
+  test(
+    "every whole number of the genesis files in the reference's exponent form answers as plain"
+  ) {
+    val plain = (
+      GenesisConfig.encode(shelley),
+      GenesisConfig.encode(shelley, xyz.kd5ujc.scarab.protocol.NtcVersion.V16),
+      LedgerConfig.encode(source)
+    )
+    assert(plain._1.isRight && plain._3.isRight, s"$plain")
+    val spelled = respelled(shelley, shelleyNumbers*)
+    assertNotEquals(spelled, shelley)
+    assertEquals(
+      (
+        GenesisConfig.encode(spelled),
+        GenesisConfig.encode(spelled, xyz.kd5ujc.scarab.protocol.NtcVersion.V16),
+        LedgerConfig.encode(source.copy(shelley = spelled))
+      ),
+      plain,
+      "the Shelley genesis"
+    )
+    val alonzo = respelled(
+      json("alonzo-genesis.json"),
+      List("lovelacePerUTxOWord"),
+      List("maxValueSize"),
+      List("collateralPercentage"),
+      List("maxCollateralInputs")
+    )
+    assertEquals(LedgerConfig.encode(source.copy(alonzo = alonzo)), plain._3, "the Alonzo genesis")
+    val conway = respelled(
+      json("conway-genesis.json"),
+      List("govActionLifetime"),
+      List("govActionDeposit"),
+      List("dRepDeposit"),
+      List("dRepActivity")
+    )
+    assertEquals(LedgerConfig.encode(source.copy(conway = conway)), plain._3, "the Conway genesis")
+  }
+
+  test("a configuration the node starts with in the exponent form answers the reference's bytes") {
+    // the Shelley numbers the node's own readers read as the reference does (`FromJson`), so the
+    // node starts with them respelled: both answers are those of the plain spelling
+    val spelled = respelled(
+      shelley,
+      List("networkMagic"),
+      List("securityParam"),
+      List("slotsPerKESPeriod"),
+      List("maxKESEvolutions"),
+      List("updateQuorum")
+    )
+    assertEquals(answer(setupWith(Map("shelley-genesis.json" -> spelled))).hex, recorded.hex)
+    assertEquals(
+      GenesisConfig.encode(spelled).map(_.hex),
+      GenesisConfig.encode(shelley).map(_.hex),
+      "GetGenesisConfig"
     )
   }

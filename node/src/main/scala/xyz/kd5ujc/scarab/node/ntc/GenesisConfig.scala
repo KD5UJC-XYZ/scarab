@@ -43,8 +43,9 @@ object GenesisConfig:
     /** A bounded ratio the reference's instance refuses (`FromJSON (BoundedRatio b Word64)`). */
     case InvalidRatio(cause: ConfigError)
 
-    /** An unsigned integer outside the range of the Haskell type it is read and written as. */
-    case OutOfRange(field: String, cause: WordOutOfRange)
+    /** A number the reference's `FromJSON` instance of its type refuses ([[BoundedWord.fromJson]]).
+      */
+    case InvalidNumber(field: String, cause: NumberError)
 
     /** A ratio outside the range of the bounded ratio it is read and written as. */
     case RatioOutOfRange(field: String, cause: xyz.kd5ujc.scarab.node.ntc.RatioOutOfRange)
@@ -60,7 +61,7 @@ object GenesisConfig:
       case InvalidActiveSlotsCoeff(e)   => s"genesis activeSlotsCoeff: ${e.message}"
       case InvalidSystemStart(value, _) => s"systemStart $value"
       case InvalidRatio(e)              => e.message
-      case OutOfRange(field, e)         => s"genesis $field: ${e.message}"
+      case InvalidNumber(field, e)      => s"genesis $field: ${e.message}"
       case RatioOutOfRange(field, e)    => s"genesis $field: ${e.message}"
       case SlotLengthOutOfRange(value)  => s"genesis slotLength: $value"
 
@@ -100,21 +101,21 @@ object GenesisConfig:
   private def hash[A](c: ACursor, name: String)(of: Bytes => Either[VocabError, A]): R[A] =
     hex(c, name).flatMap(b => of(b).leftMap(Error.InvalidHash(name, _)))
 
-  /** `value`, if it is a word of `width`. */
-  private def bounded(field: String, value: BigInt, width: WordWidth): R[BoundedWord] =
-    BoundedWord.of(value, width).leftMap(Error.OutOfRange(field, _))
-
-  /** An unsigned integer field read as a word of `width`, as the reference's `FromJSON` reads the
-    * `Word` types of the genesis.
+  /** A JSON number of `width`, as the reference's `FromJSON` reads the `Word` types of the genesis
+    * ([[BoundedWord.fromJson]]), and so as the ledger's readers read it.
     */
+  private def number(name: String, width: WordWidth)(json: Json): R[BoundedWord] =
+    BoundedWord.fromJson(width)(json).leftMap(Error.InvalidNumber(name, _))
+
+  /** An unsigned integer field read as a word of `width` ([[number]]). */
   private def word(c: ACursor, name: String, width: WordWidth): R[BoundedWord] =
-    get[BigInt](c, name).flatMap(bounded(name, _, width))
+    get[Json](c, name).flatMap(number(name, width))
 
   /** A field the reference reads with `.:? name .!= mempty`: absent or null is zero
     * (`Shelley/Genesis.hs:423-424`, cardano-ledger f649f975).
     */
   private def optionalWord(c: ACursor, name: String, width: WordWidth): R[BoundedWord] =
-    get[Option[BigInt]](c, name).flatMap(n => bounded(name, n.getOrElse(BigInt(0)), width))
+    get[Option[Json]](c, name).flatMap(_.fold(Right(BoundedWord.zero))(number(name, width)))
 
   /** A bounded ratio as the reference's instance reads it: a decimal or a rational object
     * (`FromJSON (BoundedRatio b Word64)`, `BaseTypes.hs:437-442`, cardano-ledger f649f975), two
