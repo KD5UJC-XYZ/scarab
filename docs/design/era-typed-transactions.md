@@ -4000,7 +4000,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     - the refusal corpora's cases with their states, 32 at Babbage, of which UTXOW's own predicates refuse 8 (the MIR
       quorum, key witnesses, malformed scripts, datums and redeemers, 11 of its failures in all), and 13 at Alonzo, of
       which they refuse one (a key witness missing); the refusals of UTXOW, UTXO, UTXOS or PPUP alone, 21 at Babbage
-      and 9 at Alonzo, are the reference's bytes under 11.1 with every check, `MissingRedeemers` among them;
+      and 9 at Alonzo, are the reference's bytes under 11.1 with every check, a Babbage `MissingRedeemers` among
+      them;
     - the forecast-horizon cases, three at Babbage (the two ends past the horizon UTXOS's refusals, as the reference's
       bytes) and two at Alonzo (both accepted);
     - the pre-Conway UTXO corpus's bodies, 17 at Babbage and 15 at Alonzo, none witnessed, each refused for its missing
@@ -4009,15 +4010,18 @@ Conway's rules on the classes follow as the rest of stage 2.
       (Babbage: under both policies); the auxiliary data's hash missing, the data missing and a hash that differs (on
       the signal alone); a spent Plutus output with no datum hash; an integrity hash that differs, from version 11 the
       hash mismatch with its bytes; the MIR quorum met and one short, its failure naming the delegates that signed,
-      before UTXO's at Babbage; at Alonzo (P1), an unneeded native script that does not hold refused on the signal
+      before UTXO's at Babbage; a Plutus script in the auxiliary data that does not deserialise (`InvalidMetadata`,
+      the data's only check at Alonzo and Babbage, `Alonzo/TxAuxData.hs:363-373`); at Alonzo, a datum the spent
+      output names that the witnesses lack, a datum nothing needs, and a redeemer of a script no more provided;
+      at Alonzo (P1), an unneeded native script that does not hold refused on the signal
       alone, the missing scripts before the extraneous ones and the quorum after the key witnesses; a needed Plutus
       script with no redeemer at Alonzo, its purpose in its flat form; and each era's injections and embedding,
       against what the transition records.
 
     Every comparison agrees. Four mutants, each alone, fail the suites: Babbage's quorum after its other predicates,
     Alonzo's native scripts checked under every policy, its extraneous scripts before the missing ones, and its quorum
-    first. Not reached: `InvalidMetadata`, whose metadatum past 64 bytes does not decode at Babbage. Nothing in the
-    node runs Alonzo's or Babbage's UTXOW; the flat path stays.
+    first. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
+    Babbage's UTXOW; the flat path stays.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
