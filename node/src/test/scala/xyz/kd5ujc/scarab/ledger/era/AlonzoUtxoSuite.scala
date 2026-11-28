@@ -10,6 +10,7 @@ import java.nio.file.{Files, Path}
 import monocle.Lens
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -25,6 +26,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   RewardAccount,
   TestLedger,
+  TranslationError,
   Tx as FlatTx,
   TxChecks,
   TxEnv,
@@ -530,13 +532,21 @@ class AlonzoUtxoSuite extends FunSuite:
       case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
     era
 
+  private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
+
+  /** [[same]] under every build and both policies, each outcome with its build and policy. */
+  private def everyOutcome(
+      j: Judged,
+      evaluator: Option[ScriptEvaluator[Id]] = None
+  ): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
+    for
+      build <- builds
+      validation <- policies
+    yield (build, validation) -> same(j, validation, build, evaluator)
+
   /** [[same]] under every build and both policies; the outcome under 11.1 and `All`. */
   private def everyWay(j: Judged, evaluator: Option[ScriptEvaluator[Id]] = None): Outcome =
-    val all = for
-      build <- builds
-      validation <- Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
-    yield same(j, validation, build, evaluator)
-    all.head
+    everyOutcome(j, evaluator).head._2
 
   /** The era rule's failures on `j`, refused under 11.1 and `All`, as it records them. */
   private def eraFailures(j: Judged): NonEmptyChain[Rec] =
@@ -566,10 +576,26 @@ class AlonzoUtxoSuite extends FunSuite:
   test(
     "the V1-context submissions: the flat UTXO's judgment and state, and the reference's verdict"
   ) {
-    val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c))))
-    assertEquals(outcomes.size, V1Cases)
-    // UTXO refuses what the reference refused, every refusal a tag mismatch of UTXOS, and accepts
-    // the other six: four flagged valid, two flagged invalid, whose collateral is taken
+    val ways = v1.map((c, v) => (c, v, everyOutcome(v1Judged(c))))
+    assertEquals(ways.size, V1Cases)
+    // the reference's verdict is a submission's, judged with every check (`All`), under each build;
+    // applied again (`NonStatic`) no script is evaluated (`when2Phase`,
+    // `Alonzo/Rules/Utxos.hs:180, 420-421`, cardano-ledger f649f975) and every case is accepted
+    ways.foreach { (c, _, os) =>
+      os.collect { case ((build, TxEnv.Validation.NonStatic), o) => build -> o }.foreach {
+        case (_, Outcome.Accepted(_, counters)) => assertEquals(counters, (0L, 0L, 0L), c.name)
+        case (build, other) => fail(s"${c.name} $build NonStatic: refused: $other")
+      }
+    }
+    val outcomes = for
+      (c, v, os) <- ways
+      ((_, validation), o) <- os
+      if validation == TxEnv.Validation.All
+    yield (c, v, o)
+    assertEquals(outcomes.size, V1Cases * builds.size)
+    // under each build UTXO refuses what the reference refused, every refusal a tag mismatch of
+    // UTXOS, and accepts the other six: four flagged valid, two flagged invalid, whose collateral is
+    // taken
     outcomes.foreach { (c, v, o) =>
       o match
         case Outcome.Accepted(_, (_, _, scripts)) =>
@@ -590,7 +616,7 @@ class AlonzoUtxoSuite extends FunSuite:
       outcomes
         .collect { case (c, _, Outcome.Accepted(_, _)) => c.tx.isValid }
         .groupMapReduce(identity)(_ => 1)(_ + _),
-      Map(true -> 4, false -> 2)
+      Map(true -> 4 * builds.size, false -> 2 * builds.size)
     )
   }
 
@@ -599,11 +625,39 @@ class AlonzoUtxoSuite extends FunSuite:
   test(
     "the refusal corpora's Alonzo cases: the flat UTXO's judgment and state, and the reference's bytes"
   ) {
-    val outcomes = refusals.map(r => r -> everyWay(r.judged))
-    assertEquals(outcomes.size, RefusalCases)
-    // UTXO refuses 9, each as the flat UTXO does, and accepts the four its other rules refused
+    val ways = refusals.map(r => r -> everyOutcome(r.judged))
+    assertEquals(ways.size, RefusalCases)
+    // under 11.1 and `All`, as the corpora were recorded: UTXO refuses 9, each as the flat UTXO
+    // does, and accepts the four its other rules refused
+    val outcomes = ways.map((r, os) => r -> os.head._2)
     val refused = outcomes.collect { case (r, Outcome.Refused(fs)) =>
       r.judged.name.split('/').last -> names(Outcome.Refused(fs))
+    }
+    // under the other builds the bootstrap attributes' failure is Shelley's own, injected as Alonzo's
+    // `OutputBootAddrAttrsTooBig` (`Allegra/Rules/Utxo.hs:381-394`, cardano-ledger 9df9f98c);
+    // applied again (`NonStatic`) the checks on the signal alone do not run, nor are the scripts
+    // evaluated, so the bootstrap attributes, the body's network and the tag mismatch are not
+    // refused
+    val onSignal = Set(
+      "utxo-bootstrap-attributes-too-big",
+      "utxo-body-network-id-wrong",
+      "utxos-empty-script-set-invalid"
+    )
+    ways.foreach { (r, os) =>
+      val name = r.judged.name.split('/').last
+      val recorded = refused.toMap.getOrElse(name, Nil)
+      os.foreach { case ((build, validation), o) =>
+        val expected = (name, build, validation) match
+          case (n, _, TxEnv.Validation.NonStatic) if onSignal(n) => Nil
+          case (
+                "utxo-bootstrap-attributes-too-big",
+                ReferenceBuild.Release11_2 | ReferenceBuild.Leios,
+                _
+              ) =>
+            List("OutputBootAddrAttrsTooBig")
+          case _ => recorded
+        assertEquals(names(o), expected, s"$name $build $validation")
+      }
     }
     assertEquals(
       refused,
@@ -619,8 +673,8 @@ class AlonzoUtxoSuite extends FunSuite:
         "utxos-empty-script-set-invalid" -> List("PassedUnexpectedly")
       )
     )
-    // those refused by UTXO, UTXOS or PPUP alone: the era rule's failures are the reference's,
-    // byte for byte
+    // those refused by UTXO, UTXOS or PPUP alone: the era rule's failures under 11.1 and `All` are
+    // the reference's, byte for byte
     val alone = refusals.filter(r =>
       r.families.forall(f => f == Family.UTXO || f == Family.UTXOS || f == Family.PPUP)
     )
@@ -644,7 +698,8 @@ class AlonzoUtxoSuite extends FunSuite:
       NodeSetup.fromDirectory(ReferenceBuild.Default)(dir.resolve("genesis"))
     )
     val globals = Globals(setup.globals, setup.geometry)
-    Files.list(dir.resolve("cases")).iterator.asScala.toVector.sorted.map { file =>
+    val files = Using.resource(Files.list(dir.resolve("cases")))(_.iterator.asScala.toVector.sorted)
+    files.map { file =>
       val json = right(s"$file")(parse(Files.readString(file))).hcursor
       def text(k: String) = right(s"$file $k")(json.get[String](k))
       def bytes(k: String) = Bytes.fromArray(Files.readAllBytes(dir.resolve(text(k))))
@@ -686,7 +741,7 @@ class AlonzoUtxoSuite extends FunSuite:
   test(
     "the forecast-horizon corpus's Alonzo cases: accepted as the reference accepted them, the scripts run"
   ) {
-    val outcomes = horizon.map((j, accepted) => (j, accepted, everyWay(j)))
+    val outcomes = horizon.map((j, accepted) => (j, accepted, everyOutcome(j)))
     assertEquals(
       outcomes.map((j, accepted, _) => (j.name, accepted)),
       Vector(
@@ -694,14 +749,20 @@ class AlonzoUtxoSuite extends FunSuite:
         ("alonzo-horizon/plutus-upper-bound-past-horizon-alonzo", true)
       )
     )
-    outcomes.foreach { (j, _, o) =>
-      o match
-        // the end past the horizon translates on the extended clock, and UTXO's forecast, which
-        // extends the history from the slot, passes: the scripts are evaluated and pass
-        case Outcome.Accepted(_, (succeeded, failed, scripts)) =>
-          assertEquals((succeeded, failed), (1L, 0L), j.name)
-          assert(scripts > 0, s"${j.name}: no script run")
-        case other => fail(s"${j.name}: refused what the reference accepted: $other")
+    outcomes.foreach { (j, _, os) =>
+      os.foreach { case ((build, validation), o) =>
+        (o, validation) match
+          // the end past the horizon translates on the extended clock, and UTXO's forecast, which
+          // extends the history from the slot, passes: with every check the scripts are evaluated
+          // and pass, under each build
+          case (Outcome.Accepted(_, (succeeded, failed, scripts)), TxEnv.Validation.All) =>
+            assertEquals((succeeded, failed), (1L, 0L), s"${j.name} $build")
+            assert(scripts > 0, s"${j.name} $build: no script run")
+          // applied again, none is evaluated
+          case (Outcome.Accepted(_, counters), TxEnv.Validation.NonStatic) =>
+            assertEquals(counters, (0L, 0L, 0L), s"${j.name} $build")
+          case (other, _) => fail(s"${j.name} $build $validation: refused: $other")
+      }
       assert(j.epochInfo.timePs(j.slot).isDefined, s"${j.name}: the slot is in the history")
     }
     // the past-horizon case's end is past the history itself
@@ -999,11 +1060,9 @@ class AlonzoUtxoSuite extends FunSuite:
     flat match
       case Outcome.Refused(Seen.Collected(errors) :: rest) =>
         assertEquals(Outcome.Refused(rest), era)
-        assert(
-          errors.forall {
-            case BabbageRecorded.Collect.BadTranslation(_) => true; case _ => false
-          },
-          s"$errors"
+        assertEquals(
+          errors,
+          List(BabbageRecorded.Collect.BadTranslation(TranslationError.UnresolvedInput(spent)))
         )
       case other => fail(s"not the flat UTXOS's translation failure: $other")
   }
@@ -1042,18 +1101,20 @@ class AlonzoUtxoSuite extends FunSuite:
           Horizon.Era(Horizon.Edge(0, 0, 0), Some(Horizon.Edge(0, last, 0)), params)
         )
       )
-    eraJudgment(
-      j.copy(epochInfo = bounded(slot)),
-      TxEnv.Validation.All,
-      ReferenceBuild.Release11_1,
-      j.ctx.evaluator
-    ) match
-      case Left(fs) =>
-        assertEquals(
-          fs.toList.map(flatUtxoOf).collect { case Right(UtxoFailure.OutsideForecast(s)) => s },
-          List(end)
-        )
-      case Right(_) => fail("not refused")
+    // a test the reference runs with `runTest` (`Alonzo/Rules/Utxo.hs:525`, cardano-ledger
+    // f649f975), so applied again too, under each build
+    for
+      build <- builds
+      validation <- policies
+    do
+      eraJudgment(j.copy(epochInfo = bounded(slot)), validation, build, j.ctx.evaluator) match
+        case Left(fs) =>
+          assertEquals(
+            fs.toList.map(flatUtxoOf).collect { case Right(UtxoFailure.OutsideForecast(s)) => s },
+            List(end),
+            s"$build $validation"
+          )
+        case Right(_) => fail(s"$build $validation: not refused")
     assert(
       eraJudgment(
         j.copy(epochInfo = bounded(slot + 1)),
