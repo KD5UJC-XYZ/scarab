@@ -103,8 +103,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     their states, under each reference build and both validation policies: the same verdict, the
   *     same failures whole and in order, the same state after (the UTxO set and its totals,
   *     deposits, fees, instant stake, governance state, donation) and the same scripts' counters;
-  *     the reference's verdict, and its refusal byte for byte where UTXO, UTXOS or PPUP alone
-  *     refused;
+  *     the reference's verdict, and, under 11.1 with every check, its refusal byte for byte where
+  *     UTXO, UTXOS or PPUP alone refused;
   *   - the two Alonzo cases of the forecast-horizon corpus with the era history of their cluster at
   *     the recorded tip, extended from the slot as Alonzo's ledger extends it: both accepted, as
   *     the reference accepted them, their scripts run;
