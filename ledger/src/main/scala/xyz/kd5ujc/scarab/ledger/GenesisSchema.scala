@@ -45,6 +45,18 @@ object GenesisSchema:
       interval.fromJson(json).leftMap(e => fieldError(file, path, GenesisFieldError.Number(e)))
     )
 
+  /** A number at `path` under `cursor`, read by `read`, the `FromJSON` instance of its type
+    * ([[json.FromJson]]), for the readers of the files: the instance the check reads it with, so a
+    * file the check accepts is read, and a refusal is the check's, at the field's path.
+    */
+  def numberAt[A](file: GenesisFile, read: Json => Either[NumberError, A])(
+      cursor: ACursor,
+      path: Vector[String]
+  ): Either[ConfigError, A] =
+    at(file, cursor, path).flatMap(json =>
+      read(json).leftMap(e => fieldError(file, path, GenesisFieldError.Number(e)))
+    )
+
   /** A unit of `FromJSON ExUnits` (`Plutus/ExUnits.hs:118-128`, cardano-ledger f649f975):
     * `o .: first <|> o .: second` as a `Natural`, then within `Word64` (so a first name out of
     * bounds does not fall back).
@@ -235,9 +247,9 @@ object GenesisSchema:
     GenesisState.credential(key).bimap(e => GenesisFieldError.Nested(e.problem), _ => ())
 
   /** `FromJSON Version` (`Binary/Version.hs:86-87`, cardano-ledger f649f975): a `Word32` within
-    * `MinVersion .. MaxVersion` (0 to 13).
+    * `MinVersion .. MaxVersion` (0 to 13), the major protocol version's type.
     */
-  private val version: Check = number(json =>
+  def protocolMajor(json: Json): Either[NumberError, BigInt] =
     FromJson
       .word(32)(json)
       .flatMap(v =>
@@ -247,7 +259,8 @@ object GenesisSchema:
           NumberError.OutsideOfBounds(xyz.kd5ujc.scarab.codec.Rational(v))
         )
       )
-  )
+
+  private val version: Check = number(protocolMajor)
 
   /** `parseNonce` of `LegacyJSONPParams` (`Shelley/Genesis.hs:427-437`, cardano-ledger f649f975).
     */

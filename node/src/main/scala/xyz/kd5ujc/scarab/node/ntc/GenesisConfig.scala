@@ -7,7 +7,7 @@ import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.NtcVersion
 import xyz.kd5ujc.scarab.ledger.{ConfigError, GenesisFile, GenesisSchema, Nonce}
-import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
 import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
@@ -111,6 +111,18 @@ object GenesisConfig:
   private def word(c: ACursor, name: String, width: WordWidth): R[BoundedWord] =
     get[Json](c, name).flatMap(number(name, width))
 
+  /** A word of `width` whose type the reference reads narrower, refused as `read`, that type's
+    * `FromJSON`, refuses it: the security parameter a `NonZero Word64` (`sgSecurityParam`,
+    * `Shelley/Genesis.hs:312`), the major protocol version a `Version`, `0 .. 13` (`pvMajor`,
+    * `BaseTypes.hs:211,230-235`, cardano-ledger f649f975).
+    */
+  private def narrowed[A](c: ACursor, name: String, width: WordWidth)(
+      read: Json => Either[NumberError, A]
+  ): R[BoundedWord] =
+    get[Json](c, name).flatMap(json =>
+      (read(json) *> BoundedWord.fromJson(width)(json)).leftMap(Error.InvalidNumber(name, _))
+    )
+
   /** A field the reference reads with `.:? name .!= mempty`: absent or null is zero
     * (`Shelley/Genesis.hs:423-424`, cardano-ledger f649f975).
     */
@@ -172,7 +184,7 @@ object GenesisConfig:
       activeRatio <- WordRatio
         .of(active.rational)
         .leftMap(Error.RatioOutOfRange("activeSlotsCoeff", _))
-      k <- word(c, "securityParam", WordWidth.W64)
+      k <- narrowed(c, "securityParam", WordWidth.W64)(FromJson.nonZeroWord64)
       epochLength <- word(c, "epochLength", WordWidth.W64)
       kesPeriod <- word(c, "slotsPerKESPeriod", WordWidth.W64)
       kesEvolutions <- word(c, "maxKESEvolutions", WordWidth.W64)
@@ -354,7 +366,9 @@ object GenesisConfig:
           case Some(_) =>
             hash(p.downField("extraEntropy"), "contents")(Hash32.fromBytes).map(Some(_))
         }
-      major <- word(p.downField("protocolVersion"), "major", WordWidth.W64)
+      major <- narrowed(p.downField("protocolVersion"), "major", WordWidth.W32)(
+        GenesisSchema.protocolMajor
+      )
       minor <- word(p.downField("protocolVersion"), "minor", WordWidth.W32)
       minUtxo <- optionalWord(p, "minUTxOValue", WordWidth.W64)
       minPool <- optionalWord(p, "minPoolCost", WordWidth.W64)

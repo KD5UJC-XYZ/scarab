@@ -38,6 +38,9 @@ enum NumberError extends DomainError:
   /** `parseBoundedIntegral` of `Word16` or `Word32`: floating, or outside `0 .. 2^bits - 1`. */
   case NotWord(bits: Int, value: Scientific)
 
+  /** `parseBoundedIntegral "Int64"`: floating, or outside `-2^63 .. 2^63 - 1`. */
+  case NotInt64(value: Scientific)
+
   /** `FromJSON Natural`: a negative whole number. */
   case NotNatural(value: Scientific)
 
@@ -84,6 +87,8 @@ enum NumberError extends DomainError:
       s"parsing Word64 failed, value is either floating or will cause over or underflow ${value.show}"
     case NotWord(bits, value) =>
       s"parsing Word$bits failed, value is either floating or will cause over or underflow ${value.show}"
+    case NotInt64(value) =>
+      s"parsing Int64 failed, value is either floating or will cause over or underflow ${value.show}"
     case NotNatural(value) => s"parsing Natural failed, unexpected negative number ${value.show}"
     case Zero              => "Encountered zero while trying to construct a NonZero value"
     case ExponentOutOfBounds(value) =>
@@ -128,6 +133,14 @@ object FromJson:
   def word(bits: Int)(json: Json): Either[NumberError, BigInt] =
     scientific(json).flatMap(s =>
       s.toBoundedInteger(0, BigInt(2).pow(bits) - 1).toRight(NumberError.NotWord(bits, s))
+    )
+
+  /** `FromJSON Int64` (`parseBoundedIntegral`): as [[word64]], within `-2^63 .. 2^63 - 1`. */
+  def int64(json: Json): Either[NumberError, Long] =
+    scientific(json).flatMap(s =>
+      s.toBoundedInteger(BigInt(Long.MinValue), BigInt(Long.MaxValue))
+        .toRight(NumberError.NotInt64(s))
+        .map(_.toLong)
     )
 
   /** `FromJSON Natural` (`parseIntegral`, then the sign): a whole [[integer]] that is not negative.

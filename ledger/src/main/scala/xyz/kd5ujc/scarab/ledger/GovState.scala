@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.codec.Rational
 import cats.syntax.all.*
-import io.circe.{ACursor, Decoder}
+import io.circe.{ACursor, Decoder, Json}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.state.CompactCoin
@@ -288,14 +288,21 @@ object ConwayGenesis:
   val noAnchor: Anchor = Anchor("", Bytes(Vector.fill(32)(0.toByte)))
   val noConstitution: Constitution = Constitution(noAnchor, None)
 
-  private def decimalOrRatio(c: ACursor): Either[ConfigError, Rational] =
-    c.as[BigDecimal]
-      .map(Rational.fromDecimal)
-      .orElse(
-        (c.downField("numerator").as[BigInt], c.downField("denominator").as[BigInt])
-          .mapN((n, d) => Rational(n, d))
-      )
-      .leftMap(e => ConfigError(ConfigProblem.JsonField("genesis", "rational", e)))
+  /** A threshold, a `UnitInterval` (the voting thresholds, `Conway/PParams.hs:304-307`; the
+    * committee's, `Conway/Governance/Procedures.hs:563`, cardano-ledger f649f975), read as
+    * `FromJSON (BoundedRatio b Word64)` reads it, a decimal or a rational object
+    * ([[GenesisSchema.ratio]]).
+    */
+  private def unitRatio(c: ACursor, path: Vector[String]): Either[ConfigError, Rational] =
+    GenesisSchema.ratio(GenesisFile.Conway, json.BoundedRatio.Unit)(c, path)
+
+  /** A whole number at `path`, read as the `FromJSON` instance of its type reads it
+    * ([[GenesisSchema.numberAt]]).
+    */
+  private def whole(c: ACursor, path: Vector[String])(
+      read: Json => Either[json.NumberError, BigInt]
+  ): Either[ConfigError, BigInt] =
+    GenesisSchema.numberAt(GenesisFile.Conway, read)(c, path)
 
   def votingParams(
       c: ACursor
@@ -303,7 +310,7 @@ object ConwayGenesis:
     // every field is required (`UpgradeConwayPParams`, Conway/PParams.hs:1082-1095 at cardano-ledger
     // f649f975); [[GenesisSchema.conway]] checks their types
     def thresholds(name: String, keys: Vector[String]) =
-      keys.traverse(k => decimalOrRatio(c.downField(name).downField(k)))
+      keys.traverse(k => unitRatio(c.downField(name).downField(k), Vector(name, k)))
     for
       pool <- thresholds(
         "poolVotingThresholds",
@@ -336,16 +343,14 @@ object ConwayGenesis:
       d <- DRepVotingThresholds
         .fromVector(drep)
         .leftMap(e => ConfigError(ConfigProblem.LedgerValue(e)))
-      minSize <- c
-        .downField("committeeMinSize")
-        .as[BigInt]
-        .leftMap(e => ConfigError(ConfigProblem.JsonField("conway genesis", "committeeMinSize", e)))
-      maxTerm <- c
-        .downField("committeeMaxTermLength")
-        .as[BigInt]
-        .leftMap(e =>
-          ConfigError(ConfigProblem.JsonField("conway genesis", "committeeMaxTermLength", e))
-        )
+      // `ucppCommitteeMinSize :: Word16` and `ucppCommitteeMaxTermLength :: EpochInterval`, a
+      // `Word32` (`Conway/PParams.hs:746-757`, cardano-ledger f649f975)
+      minSize <- whole(c.downField("committeeMinSize"), Vector("committeeMinSize"))(
+        json.FromJson.word(16)
+      )
+      maxTerm <- whole(c.downField("committeeMaxTermLength"), Vector("committeeMaxTermLength"))(
+        json.FromJson.word(32)
+      )
     yield (p, d, minSize, maxTerm)
 
   private def credential(s: String): Either[ConfigError, Credential] =
@@ -369,12 +374,25 @@ object ConwayGenesis:
       members <- c
         .downField("committee")
         .downField("members")
-        .as[Map[String, BigInt]]
+        .as[Map[String, Json]]
         .leftMap(e =>
           ConfigError(ConfigProblem.JsonField("conway genesis", "committee members", e))
         )
-      parsed <- members.toVector.traverse { case (k, v) => credential(k).map(_ -> v) }
-      threshold <- decimalOrRatio(c.downField("committee").downField("threshold"))
+      // each member's expiry an `EpochNo`, a `Word64` (`committeeMembers`,
+      // `Conway/Governance/Procedures.hs:561,603-609`, cardano-ledger f649f975)
+      parsed <- members.keys.toVector.traverse { k =>
+        (
+          credential(k),
+          whole(
+            c.downField("committee").downField("members").downField(k),
+            Vector("committee", "members", k)
+          )(json.FromJson.word64(_).map(_.toBigInt))
+        ).tupled
+      }
+      threshold <- unitRatio(
+        c.downField("committee").downField("threshold"),
+        Vector("committee", "threshold")
+      )
       url <- c
         .downField("constitution")
         .downField("anchor")
