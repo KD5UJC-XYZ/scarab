@@ -334,12 +334,31 @@ class PreConwayLedgerInjectionSuite extends munit.FunSuite:
         case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
           assertEquals(injected, Some(expected), build.name)
     }
-    // and LEDGERS has no instance for it at any build (`Alonzo/Rules/Ledgers.hs`)
+    // and LEDGERS has no instance for it at any build (`Alonzo/Rules/Ledgers.hs`), not even with each
+    // later build's injection into LEDGER in scope, as a caller under that build holds it: only the
+    // failure types the reference lists are lifted into LEDGERS
     assert(
       !scala.compiletime.testing.typeChecks(
         "summon[InjectLedgersFailure[AccountAlreadyRegistered[Alonzo], Alonzo]]"
       )
     )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+      given InjectLedgerFailure[AccountAlreadyRegistered[Alonzo], Alonzo] = InjectLedgerFailure
+        .alonzoAccountAlreadyRegistered(build)
+        .getOrElse(fail(s"no injection under ${build.name}"))
+      assertEquals(
+        summon[InjectLedgerFailure[AccountAlreadyRegistered[Alonzo], Alonzo]]
+          .injectFailure(AccountAlreadyRegistered[Alonzo](credential)),
+        expected,
+        build.name
+      )
+      assert(
+        !scala.compiletime.testing.typeChecks(
+          "summon[InjectLedgersFailure[AccountAlreadyRegistered[Alonzo], Alonzo]]"
+        ),
+        build.name
+      )
+    }
   }
 
   test(
@@ -421,12 +440,31 @@ class PreConwayLedgerInjectionSuite extends munit.FunSuite:
         case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
           assertEquals(injected, Some(expected), build.name)
     }
-    // and LEDGERS has no instance for it at any build (`Babbage/Rules/Ledgers.hs`)
+    // and LEDGERS has no instance for it at any build (`Babbage/Rules/Ledgers.hs`), not even with each
+    // later build's injection into LEDGER in scope, as a caller under that build holds it: only the
+    // failure types the reference lists are lifted into LEDGERS
     assert(
       !scala.compiletime.testing.typeChecks(
         "summon[InjectLedgersFailure[AccountAlreadyRegistered[Babbage], Babbage]]"
       )
     )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+      given InjectLedgerFailure[AccountAlreadyRegistered[Babbage], Babbage] = InjectLedgerFailure
+        .babbageAccountAlreadyRegistered(build)
+        .getOrElse(fail(s"no injection under ${build.name}"))
+      assertEquals(
+        summon[InjectLedgerFailure[AccountAlreadyRegistered[Babbage], Babbage]]
+          .injectFailure(AccountAlreadyRegistered[Babbage](credential)),
+        expected,
+        build.name
+      )
+      assert(
+        !scala.compiletime.testing.typeChecks(
+          "summon[InjectLedgersFailure[AccountAlreadyRegistered[Babbage], Babbage]]"
+        ),
+        build.name
+      )
+    }
   }
 
   test(
