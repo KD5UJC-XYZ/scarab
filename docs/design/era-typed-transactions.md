@@ -3933,9 +3933,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     a sub-rule on the governance state, then Alonzo's `updateUTxOState`, the governance state, the reads of stored
     outputs (the spent and collateral inputs', for the predicates only) and the slot as in Babbage's. It runs no
     `validateTooManyCollateralInputs`: the reference's Alonzo UTXO has only its comment (`:570`; `:581` at 9df9f98c),
-    as the flat UTXO has. The other checks Babbage adds need Babbage's body or parameters, which Alonzo has no instance
-    of, so they do not compile at Alonzo; an Alonzo body with a collateral return, a total collateral or reference
-    inputs does not decode, either way.
+    as the flat UTXO has. Babbage's checks over its body or parameters ask for classes Alonzo has no instance of, so
+    they do not compile at Alonzo; `disjointRefInputs` asks only for the parameters, but an Alonzo body has no reference
+    inputs and Alonzo's versions are below its gate; and an Alonzo body with a collateral return, a total collateral
+    or reference inputs does not decode, either way, where the same body decodes at Babbage.
   - Against the flat UTXO at Alonzo, both two levels below the root, under each reference build and both validation
     policies (`AlonzoUtxoSuite`): the same verdict, failures whole and in order, state after and scripts' counters on
     - the 10 V1-context submissions, six accepted (two flagged invalid), every refusal UTXOS's tag mismatch as the
@@ -3955,13 +3956,16 @@ Conway's rules on the classes follow as the rest of stage 2.
     - The checks Babbage adds (P1): more collateral inputs than allowed accepted, where the predicate Babbage runs
       refuses the same body; an output's least lovelace by words both ways, a long bootstrap output accepted where
       Babbage's least by bytes would refuse it and a short one refused where Babbage's would accept it.
-    - Of the era rule alone: `OutsideForecast` from a slot past a crafted history; a slot outside a `SlotNo`, a defect
-      under both ways of recording failures; and `ValidateNone`, which checks nothing and evaluates no script.
+    - Of the era rule alone: `OutsideForecast` from a slot past a crafted history, after the validity interval and
+      before the fee; a slot outside a `SlotNo`, a defect under both ways of recording failures; and `ValidateNone`,
+      which evaluates no script and does not reach a collateral input's stored output the era cannot read, the
+      state's defect when checked.
     - A spent input the set does not hold: the same failures of UTXO, but the translation failure of the scripts'
       context that the flat UTXOS records and Alonzo's does not (above).
 
-    Every comparison agrees but that one; four mutants, each alone (the collateral count run, UTXOS before the
-    predicates, 11.1's injection under every build, Babbage's order of the collateral's checks), fail the suite.
+    Every comparison agrees but that one; six mutants, each alone (the collateral count run, UTXOS before the
+    predicates, 11.1's injection under every build, Babbage's order of the collateral's checks, the forecast after the
+    fee, the outputs read outside the validating part), fail the suite.
     Nothing in the node runs Alonzo's UTXO yet.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
