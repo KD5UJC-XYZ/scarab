@@ -7,5 +7,8 @@
 
   On the recorded Alonzo submissions, the refusal corpora's cases with their states, the forecast-horizon cases, the
   pre-Conway UTXO corpus's bodies and crafted cases, under each build and validation policy, it gives the flat UTXO's
-  verdicts, failures in order and states, and the reference's refusals byte for byte where UTXO alone refused. The
-  node does not run it yet, so neither behaviour nor the persisted format changes.
+  verdicts, failures in order and states, but for one crafted case: where a spent input is missing, the flat UTXOS
+  also records the scripts' context failing to translate, which Alonzo's UTXOS does not, as the reference's does not.
+  It gives the reference's recorded verdicts where they were recorded, with every check and, for the refusal corpora,
+  under 11.1, where the refusals UTXO alone gave are the reference's byte for byte. The node does not run it yet, so
+  neither behaviour nor the persisted format changes.

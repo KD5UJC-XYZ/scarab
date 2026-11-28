@@ -3939,13 +3939,18 @@ Conway's rules on the classes follow as the rest of stage 2.
     or reference inputs does not decode, either way, where the same body decodes at Babbage.
   - Against the flat UTXO at Alonzo, both two levels below the root, under each reference build and both validation
     policies (`AlonzoUtxoSuite`): the same verdict, failures whole and in order, state after and scripts' counters on
-    - the 10 V1-context submissions, six accepted (two flagged invalid), every refusal UTXOS's tag mismatch as the
-      reference described it;
-    - the 13 Alonzo cases of the refusal corpora with their states, 9 refused by UTXO; the 8 refused by UTXO, UTXOS or
-      PPUP alone are the reference's refusals byte for byte;
+    the cases below. The reference recorded its verdicts on submissions judged with every check (`All`), and its
+    refusal corpora at 11.1, so each recorded result is held where it was recorded, and the other builds and the
+    policy that applies a transaction again (`NonStatic`) are asserted as the rules give them:
+    - the 10 V1-context submissions: under `All` and each build, six accepted (two flagged invalid), every refusal
+      UTXOS's tag mismatch as the reference described it; under `NonStatic` all ten accepted, no script evaluated;
+    - the 13 Alonzo cases of the refusal corpora with their states: under 11.1 and `All`, 9 refused by UTXO, and the 8
+      refused by UTXO, UTXOS or PPUP alone are the reference's refusals byte for byte; under 11.2 and Leios the
+      bootstrap attributes' refusal is `OutputBootAddrAttrsTooBig`; under `NonStatic` the bootstrap attributes, the
+      body's network and the tag mismatch are not refused, as they are checked on the signal or by the scripts;
     - the two cases of the Alonzo forecast-horizon corpus, judged on the clock extended from the slot as Alonzo's
-      ledger extends it, both accepted with their scripts run, as the reference accepted them, one with an end past the
-      history;
+      ledger extends it, both accepted as the reference accepted them, one with an end past the history: under `All`
+      and each build with their scripts run, under `NonStatic` with none;
     - the 15 Alonzo bodies of `fixtures/reference/pre-conway-utxo`, the bootstrap attributes and the networks refusing
       as the reference measured them under each build's injection, and the collateral count never, though the corpus
       measured the predicate refusing two of them;
@@ -3956,12 +3961,12 @@ Conway's rules on the classes follow as the rest of stage 2.
     - The checks Babbage adds (P1): more collateral inputs than allowed accepted, where the predicate Babbage runs
       refuses the same body; an output's least lovelace by words both ways, a long bootstrap output accepted where
       Babbage's least by bytes would refuse it and a short one refused where Babbage's would accept it.
-    - Of the era rule alone: `OutsideForecast` from a slot past a crafted history, after the validity interval and
-      before the fee; a slot outside a `SlotNo`, a defect under both ways of recording failures; and `ValidateNone`,
+    - Of the era rule alone: `OutsideForecast` from a slot past a crafted history, under each build and both policies
+      (`runTest`), after the validity interval and before the fee; a slot outside a `SlotNo`, a defect under both ways of recording failures; and `ValidateNone`,
       which evaluates no script and does not reach a collateral input's stored output the era cannot read, the
       state's defect when checked.
     - A spent input the set does not hold: the same failures of UTXO, but the translation failure of the scripts'
-      context that the flat UTXOS records and Alonzo's does not (above).
+      context (the input unresolved) that the flat UTXOS records and Alonzo's does not (above).
 
     Every comparison agrees but that one; six mutants, each alone (the collateral count run, UTXOS before the
     predicates, 11.1's injection under every build, Babbage's order of the collateral's checks, the forecast after the
