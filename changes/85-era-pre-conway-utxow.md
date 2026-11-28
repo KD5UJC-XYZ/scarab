@@ -8,6 +8,6 @@
 
   On the recorded Alonzo and Babbage submissions, the refusal corpora's cases with their states, the forecast-horizon
   cases, the pre-Conway UTXO corpus's bodies and crafted cases, under each build and validation policy, both give the
-  flat UTXOW's verdicts, failures in order and states, and the refusals made by UTXOW, UTXO, UTXOS or PPUP alone are
-  the reference's byte for byte. The node does not run them yet, so neither behaviour nor the persisted format
-  changes.
+  flat UTXOW's verdicts, failures in order and states. Under the 11.1 build with every check, where the refusal
+  corpora were recorded, the refusals made by UTXOW, UTXO, UTXOS or PPUP alone are the reference's byte for byte. The
+  node does not run them yet, so neither behaviour nor the persisted format changes.

@@ -4009,8 +4009,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     - crafted cases: a body its witnesses do not sign (on the signal alone); a needed native script that does not hold
       (Babbage: under both policies); the auxiliary data's hash missing, the data missing and a hash that differs (on
       the signal alone); a spent Plutus output with no datum hash; an integrity hash that differs, from version 11 the
-      hash mismatch with its bytes; the MIR quorum met and one short, its failure naming the delegates that signed,
-      before UTXO's at Babbage; a Plutus script in the auxiliary data that does not deserialise (`InvalidMetadata`,
+      hash mismatch with its bytes, Alonzo's constructor inside Babbage's (whose own differs in its tag); the MIR
+      quorum met and one short, its failure naming the delegates that signed, before UTXO's at Babbage, and at Alonzo
+      after the key witnesses missing under both policies; a Plutus script in the auxiliary data that does not deserialise (`InvalidMetadata`,
       the data's only check at Alonzo and Babbage, `Alonzo/TxAuxData.hs:363-373`); at Alonzo, a datum the spent
       output names that the witnesses lack, a datum nothing needs, and a redeemer of a script no more provided;
       at Alonzo (P1), an unneeded native script that does not hold refused on the signal
@@ -4018,9 +4019,12 @@ Conway's rules on the classes follow as the rest of stage 2.
       script with no redeemer at Alonzo, its purpose in its flat form; and each era's injections and embedding,
       against what the transition records.
 
-    Every comparison agrees. Four mutants, each alone, fail the suites: Babbage's quorum after its other predicates,
-    Alonzo's native scripts checked under every policy, its extraneous scripts before the missing ones, and its quorum
-    first. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
+    Every comparison agrees. Six mutants, each alone, fail the suites: Babbage's quorum after its other predicates,
+    its integrity mismatch as Babbage's own constructor, Alonzo's native scripts checked under every policy, its
+    extraneous scripts before the missing ones, and its quorum first or between the signatures and the witnesses
+    needed. The quorum is `Globals`' within an `Int`, which the genesis reader clamps where the reference's
+    `fromIntegral` wraps a `Word64` of 2^63 or more to a negative `Int`: a difference the flat and the era rule share,
+    #1540. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
     Babbage's UTXOW; the flat path stays.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
