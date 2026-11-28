@@ -4026,6 +4026,54 @@ Conway's rules on the classes follow as the rest of stage 2.
     reference's `fromIntegral` narrows it, so a quorum of 2^63 or more wraps to a negative `Int` every count reaches
     (#1540); both suites hold the era rule at 2^63 - 1, 2^63 and 2^64 - 1. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
     Babbage's UTXOW; the flat path stays.
+- **Alonzo's and Babbage's LEDGER and LEDGERS** (stage 4, plan slice 5; `era/rules/Ledger.scala`,
+  `LedgerFailures.scala`, `Utxow.scala`; cardano-ledger f649f975 `Alonzo/Rules/Ledger.hs:49-205`,
+  `Babbage/Rules/Ledger.hs:38-145`, `Alonzo/Rules/Ledgers.hs:46-149`, `Babbage/Rules/Ledgers.hs:44-153`):
+  - `AlonzoLedger.ledgerTransition`, generic in its era, which Babbage's LEDGER runs too (`Babbage/Rules/Ledger.hs:108`):
+    for a transaction whose scripts pass, the withdrawals' test on the accounts before it, then DELEGS on the
+    certificate state with the withdrawn accounts drained; then, for every transaction, the era's UTXOW as a value
+    (`UtxowRule[F, E]`, `trans @(EraRule "UTXOW" era)`), given the certificate state before the transaction. DELEGS's
+    slot is the environment's as a `SlotNo`, one outside it the node's defect.
+  - LEDGERS, both over `ShelleyLedgers.ledgersFold` and Alonzo's `mkAlonzoStAnnTx`: Alonzo's
+    (`alonzoLedgersTransition`) annotates through the epoch information of UTXO's context extended linearly from the
+    environment's slot (`Alonzo/Rules/Ledgers.hs:129`, `PosixClock.Extended`), Babbage's through it as it is (`:133`).
+    Conway's LEDGERS and LEDGER are untouched.
+  - Alonzo's and Babbage's cases of the LEDGER and LEDGERS failure and event families (Shelley's, with
+    `ShelleyLedgerEvent`), their injections (UTXOW's and DELEGS's through their own, Shelley's UTXO failures by the
+    build's value, Shelley's LEDGER failure into LEDGERS, which Conway's does not inject), the embeddings of UTXOW and
+    DELEGS in LEDGER (`EmbedInShelleyLedger`) and of LEDGER in LEDGERS. At 29a7d656 and 9df9f98c LEDGER also injects
+    Shelley's `AccountAlreadyRegistered` (`Alonzo/Rules/Ledger.hs:53-54`, `Babbage/Rules/Ledger.hs:42-43`), a function
+    of the build as Conway's is; LEDGERS does not. No ranged class is new.
+  - Against the flat LEDGER and LEDGERS at each era (`BabbageLedgerSuite`, `AlonzoLedgerSuite`), LEDGER at the root
+    with every failure recorded and LEDGERS on each case as a sequence of one, to the first failure as the flat LEDGERS
+    stops, under each reference build and both validation policies: the same verdict, failures whole and in order
+    (UTXOW's compared as the UTXOW suites compare them), ledger state and scripts' counters on
+    - the V1-context submissions, 22 at Babbage (four accepted) and 10 at Alonzo (six);
+    - the refusal corpora's cases with their states, 32 at Babbage and 13 at Alonzo, every refusal the reference's
+      bytes under 11.1 with every check, those DELEGS refuses among them (9 at Babbage, 3 at Alonzo; the moves of
+      rewards and `deleg-stake-key-registered`, which earlier slices compared with the flat rule only, included);
+    - the forecast-horizon cases (P1): at Babbage the two ends past the horizon refused as the reference's bytes, and
+      accepted by the fold under Alonzo's annotation; at Alonzo both accepted with their scripts evaluated, where under
+      Babbage's annotation the end past the history has no time, a translation failure Alonzo's UTXOS does not record
+      (`Alonzo/Rules/Utxos.hs:177-187`), so its scripts are not evaluated at all;
+    - the pre-Conway UTXO corpus's bodies, 17 at Babbage and 15 at Alonzo;
+    - crafted cases, the inputs locked by an always-true native script so that no key signs: a transaction whose
+      scripts fail, with a withdrawal and a certificate of an account not registered, which runs neither and pays its
+      collateral; the same flagged valid, UTXOW's, DELEGS's and the withdrawals' failures together, in the reference's
+      order (the root's last recorded first); an account drained and unregistered in one transaction, accepted only if
+      DELEGS sees it drained and UTXOW refunds its deposit from the state before; and a registration in the second
+      transaction of a sequence, which spends the first's output, at the pointer of index 1.
+  - The blocks of each era of the era-walking captures (`BabbageLedgersBlocksSuite`, `AlonzoLedgersBlocksSuite`): 187 of
+    188 and 195 of 196 Babbage blocks, 191 of 192 and 197 of 198 Alonzo blocks, two transactions each capture, each
+    block whose chain was in the era before it judged on the state its slot ticks to under both policies at the 11.1
+    build, the era's
+    LEDGERS giving the flat LEDGERS's state, which is the node's after the block. The injections and embeddings are
+    held to each other (`PreConwayLedgerInjectionSuite`).
+
+    Every comparison agrees. Five mutants, each alone, fail the suites: UTXOW given the certificate state after DELEGS,
+    DELEGS given it undrained, DELEGS run for a transaction whose scripts fail, and each era's LEDGERS given the other's
+    epoch information. UTXOW given the drained state is not observable: its refunds read the deposits, not the
+    balances. Nothing in the node runs Alonzo's or Babbage's LEDGER or LEDGERS; the flat path stays.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
