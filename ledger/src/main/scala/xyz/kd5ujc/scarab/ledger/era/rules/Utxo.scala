@@ -1717,3 +1717,50 @@ object UtxoRule:
       Raise[F, UtxoStateDefect],
       StoredOutputs[F, Conway]
   ): UtxoRule[F, Conway] = conway[F, Conway]
+
+  /** `type instance EraRule "UTXO" BabbageEra = UTXO BabbageEra` (`Babbage/Era.hs:60`,
+    * cardano-ledger f649f975): Babbage's UTXO ([[BabbageUtxo.utxoTransition]]) on the governance
+    * state `gov`.
+    */
+  given babbageEra[F[_]: Monad](using
+      Ask[F, Globals],
+      Stateful[F, ShelleyGovState[Babbage]],
+      ScriptEvaluator[F],
+      Raise[F, ScriptVerdictUnavailable],
+      Raise[F, LedgerDefect],
+      Phase2Deferral[F, Babbage],
+      Raise[F, UtxoStateDefect],
+      StoredOutputs[F, Babbage]
+  ): UtxoRule[F, Babbage] = new UtxoRule[F, Babbage]:
+    override def utxoTransition(
+        env: UtxoEnv[Babbage],
+        stAnnTx: StAnnTx[TxLevel.Top, Babbage],
+        context: UtxoContext[Babbage]
+    )(using
+        state: Stateful[F, UTxOState[Babbage]],
+        judge: Judge[F, UtxoPredFailure[Babbage]],
+        events: Tell[F, Chain[AlonzoUtxoEvent[Babbage]]]
+    ): F[Unit] = BabbageUtxo.utxoTransition[F, Babbage](env, stAnnTx, context)
+
+  /** `type instance EraRule "UTXO" AlonzoEra = UTXO AlonzoEra` (`Alonzo/Era.hs:63`, cardano-ledger
+    * f649f975): Alonzo's UTXO ([[AlonzoUtxo.utxoTransition]]) on the governance state `gov`.
+    */
+  given alonzoEra[F[_]: Monad](using
+      Ask[F, Globals],
+      Stateful[F, ShelleyGovState[Alonzo]],
+      ScriptEvaluator[F],
+      Raise[F, ScriptVerdictUnavailable],
+      Raise[F, LedgerDefect],
+      Phase2Deferral[F, Alonzo],
+      Raise[F, UtxoStateDefect],
+      StoredOutputs[F, Alonzo]
+  ): UtxoRule[F, Alonzo] = new UtxoRule[F, Alonzo]:
+    override def utxoTransition(
+        env: UtxoEnv[Alonzo],
+        stAnnTx: StAnnTx[TxLevel.Top, Alonzo],
+        context: UtxoContext[Alonzo]
+    )(using
+        state: Stateful[F, UTxOState[Alonzo]],
+        judge: Judge[F, UtxoPredFailure[Alonzo]],
+        events: Tell[F, Chain[AlonzoUtxoEvent[Alonzo]]]
+    ): F[Unit] = AlonzoUtxo.utxoTransition[F, Alonzo](env, stAnnTx, context)

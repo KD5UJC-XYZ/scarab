@@ -4,10 +4,11 @@ package xyz.kd5ujc.scarab.ledger.era.rules
 import scala.collection.immutable.{ListMap, SortedSet}
 import cats.{Id, Monad}
 import cats.data.{Chain, NonEmptyList, NonEmptySet}
-import cats.mtl.{Raise, Stateful, Tell}
+import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
+  GenDelegPair,
   LedgerDefect,
   LedgerFailure,
   ScriptLocation,
@@ -18,14 +19,14 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScriptDecoder}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
-import xyz.kd5ujc.scarab.ledger.rules.{Judge, Sts, Test}
-import xyz.kd5ujc.scarab.ledger.state.{CertState, EraTag, UTxOState}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, CertState, EraTag, Genesis, KeyHash, UTxOState}
 
 // The predicates of UTXOW as the reference writes them, each generic in its era and asking for the
 // reference's classes (cardano-ledger f649f975, the `Rules/Utxow.hs` of each era), and the UTXOW
-// transition Babbage and Conway run, which embeds UTXO, as `era/rules/Utxo.scala` writes UTXO's. A
-// predicate reports the failure type of its era (`UtxowFailures.scala`), and the rule injects it
-// into its own.
+// transitions of Alonzo, Babbage and Conway, each of which embeds the era's UTXO, as
+// `era/rules/Utxo.scala` writes UTXO's. A predicate reports the failure type of its era
+// (`UtxowFailures.scala`), and the rule injects it into its own.
 
 /** A non-empty set of hashes, if there are any. */
 private def hashes(hs: Set[Bytes]): Option[NonEmptySet[Bytes]] =
@@ -103,6 +104,78 @@ object ShelleyUtxow:
     val needed = u.getWitsVKeyNeeded[L](certState, utxo, txBody)
     Test.failureOnJust(hashes(needed -- witsKeyHashes))(
       new ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW[E](_)
+    )
+
+  /** `validateFailedNativeScripts` (`Shelley/Rules/Utxow.hs:366-373`, cardano-ledger f649f975;
+    * `:377-384` at 9df9f98c): every native script provided that does not hold
+    * (`validateNativeScript`), needed or not, by its hash. Alonzo runs it
+    * ([[AlonzoUtxow.alonzoStyleWitness]]); Babbage checks the needed ones alone
+    * ([[BabbageUtxow.validateFailedBabbageScripts]]).
+    */
+  def validateFailedNativeScripts[E <: EraTag, L <: TxLevel](
+      scriptsProvided: ScriptsProvided[E],
+      tx: Tx[L, E]
+  )(using
+      t: EraTx[E],
+      l: t.bodyOf.Level[L]
+  ): Test[ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW[E]] =
+    val s = t.witsOf.scriptsOf
+    val failedScripts = scriptsProvided.unScriptsProvided.filter((_, script) =>
+      s.getNativeScript(script).exists(native => !t.validateNativeScript[L](tx, native))
+    )
+    Test.failureOnJust(hashes(failedScripts.keySet))(
+      new ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW[E](_)
+    )
+
+  /** The failures [[validateMissingScripts]] reports. */
+  type ScriptsFailure[E <: EraTag] = ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW[E] |
+    ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW[E]
+
+  /** `validateMissingScripts` (`Shelley/Rules/Utxow.hs:378-388`, cardano-ledger f649f975;
+    * `:389-399` at 9df9f98c): the scripts provided are exactly those needed, `sNeeded` the hashes
+    * of Shelley's form of the scripts needed (`ShelleyScriptsNeeded`). The needed ones not provided
+    * first, then the provided ones not needed.
+    */
+  def validateMissingScripts[E <: EraTag](
+      sNeeded: Set[Bytes],
+      scriptsProvided: ScriptsProvided[E]
+  ): Test[ScriptsFailure[E]] =
+    val sProvided = scriptsProvided.unScriptsProvided.keySet
+    Test.all[ScriptsFailure[E]](
+      Test.failureOnJust(hashes(sNeeded -- sProvided))(
+        new ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW[E](_)
+      ),
+      Test.failureOnJust(hashes(sProvided -- sNeeded))(
+        new ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW[E](_)
+      )
+    )
+
+  /** `validateMIRInsufficientGenesisSigs` (`Shelley/Rules/Utxow.hs:449-471`, cardano-ledger
+    * f649f975; `:460-482` at 9df9f98c): a transaction with a certificate that moves instantaneous
+    * rewards (`isInstantaneousRewards`, `getMirTxCert`, `Shelley/TxCert.hs:564-565`) is signed by
+    * at least `coreNodeQuorum` of the genesis delegates, the hashes of the delegates' keys (the
+    * values of the genesis delegations, `genDelegKeyHash`). The refusal names those that signed
+    * (`genSig`), possibly none. The quorum is `Globals` ' (`quorum`), which reads it within an
+    * `Int` as the reference's `fromIntegral` gives it.
+    */
+  def validateMIRInsufficientGenesisSigs[E <: EraTag](
+      genDelegs: Map[KeyHash[Genesis], GenDelegPair],
+      coreNodeQuorum: Int,
+      witsKeyHashes: Set[Bytes],
+      tx: Tx[TxLevel.Top, E]
+  )(using
+      t: EraTx[E],
+      c: ShelleyEraTxCertToBabbage[E],
+      signers: Set[Bytes] =:= MirSigners[E]
+  ): Test[ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[E]] =
+    val genDelegates = genDelegs.values.map(_.delegate).toSet
+    val genSig = genDelegates.intersect(witsKeyHashes)
+    val txBody = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
+    val mirCerts =
+      t.bodyOf.certs[TxLevel.Top](txBody)(using t.bodyOf.top).filter(c.getMirTxCert(_).isDefined)
+    Test.failureUnless(
+      mirCerts.isEmpty || genSig.sizeIs >= coreNodeQuorum,
+      new ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[E](signers(genSig))
     )
 
   /** The failures [[validateMetadata]] reports, the domain of an injection it asks for. */
@@ -328,6 +401,131 @@ object AlonzoUtxow:
         new AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch[E](mismatch, expectedScriptIntegrity)
     )
 
+  /** `alonzoStyleWitness` (`Alonzo/Rules/Utxow.hs:294-374`, cardano-ledger f649f975; the same at
+    * 9df9f98c, `:306-386`), Alonzo's UTXOW (`STS (UTXOW era)`, `:388-414`): every native script
+    * provided that does not hold, the missing then the extraneous scripts, the datums, the
+    * redeemers, the signatures, the witnesses needed, the MIR quorum, the auxiliary data and the
+    * script integrity hash, every failure recorded in that order and injected into the era's own;
+    * then the era's UTXO as a sub-rule (`utxoRule`, [[UtxoRule.alonzoEra]]), its failures and
+    * events embedded in UTXOW's ([[EmbedUtxoInUtxow]]). The native scripts, the signatures and the
+    * auxiliary data run only when the policy validates the signal (`runTestOnSignal`). Alonzo's
+    * scripts are the witnesses' alone, so the scripts provided are the needed ones exactly, where
+    * Babbage's take off the reference scripts (`babbageMissingScripts`) and check the needed native
+    * ones alone, under every policy (`validateFailedBabbageScripts`).
+    *
+    * The UTxO set the predicates read, the verdicts, the decoder and the defects are as in
+    * Babbage's ([[BabbageUtxow.babbageUtxowTransition]]): the outputs of the body's inputs and
+    * collateral inputs are read from the store.
+    */
+  def alonzoStyleWitness[F[_]: Monad, E <: EraTag](
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      e: EraUTxO[E],
+      t: AlonzoEraTx[E],
+      w: AlonzoEraTxWits[E],
+      pa: AlonzoEraPParams[E],
+      u: AlonzoEraUTxO[E],
+      sc: AlonzoEraScript[E],
+      c: EraCertState[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      era: Era[E],
+      needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E],
+      signers: Set[Bytes] =:= MirSigners[E],
+      shelleyW: InjectUtxowFailure[ShelleyUtxowPredFailure[E], E],
+      alonzoW: InjectUtxowFailure[AlonzoUtxowPredFailure[E], E],
+      embedUtxo: EmbedUtxoInUtxow[E],
+      utxoRule: UtxoRule[F, E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, UTxOState[E]],
+      judge: Judge[F, UtxowPredFailure[E]],
+      events: Tell[F, Chain[UtxowEvent[E]]],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, E]
+  ): F[Unit] =
+    val top = t.bodyOf.top
+    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
+    val txBody = t.body[TxLevel.Top](tx)(using top)
+    val wits = t.wits[TxLevel.Top](tx)(using top)
+    val pp = env.pp
+    val witsKeyHashes = EraTxWits.keyHashWitnessesTxWits[E](wits)(using t.witsOf)
+    val scriptsProvided = u.scriptsProvidedStAnnTx[TxLevel.Top](stAnnTx)(using u.txOf.bodyOf.top)
+    val scriptsNeeded = u.scriptsNeededStAnnTx[TxLevel.Top](stAnnTx)(using u.txOf.bodyOf.top)
+    val scriptsHashesNeeded = e.getScriptsHashesNeeded(scriptsNeeded)
+    val genDelegs = c.certDStateL.get(env.certState).genDelegs
+    def test[A](t: Test[A])(using inject: InjectUtxowFailure[A, E]): F[Unit] =
+      Sts.runTest[F, UtxowPredFailure[E]](t.leftMap(_.map(inject.injectFailure)))
+    def checked[A](t: Either[LedgerDefect, Test[A]])(using InjectUtxowFailure[A, E]): F[Unit] =
+      Sts.lift[F, LedgerDefect, Test[A]](t).flatMap(test(_))
+    def onSignal(fa: => F[Unit]): F[Unit] = context.validation match
+      case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.All       => fa
+      case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.NonStatic => Monad[F].unit
+    given Judge[F, UtxoPredFailure[E]] = judge.contramap(embedUtxo.wrapFailed)
+    given Tell[F, Chain[AlonzoUtxoEvent[E]]] = new Tell[F, Chain[AlonzoUtxoEvent[E]]]:
+      val functor: cats.Functor[F] = events.functor
+      def tell(l: Chain[AlonzoUtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
+    for
+      utxoState <- state.get
+      utxo <- stored.readAt(utxoState.utxo.utxo, t.bodyOf.allInputs(txBody))
+      _ <- onSignal(
+        test(
+          ShelleyUtxow.validateFailedNativeScripts[E, TxLevel.Top](scriptsProvided, tx)(using
+            t,
+            top
+          )
+        )
+      )
+      _ <- test(ShelleyUtxow.validateMissingScripts[E](scriptsHashesNeeded, scriptsProvided))
+      _ <- test(
+        missingRequiredDatums[E, TxLevel.Top](scriptsProvided, utxo, tx)(using
+          t,
+          top,
+          u,
+          u.txOf.bodyOf.top
+        )
+      )
+      _ <- test(
+        hasExactSetOfRedeemers[E, TxLevel.Top](tx, scriptsProvided, needed(scriptsNeeded))(using
+          t,
+          top,
+          sc
+        )
+      )
+      _ <- onSignal(
+        checked(ShelleyUtxow.validateVerifiedWits[E, TxLevel.Top](tx, verdicts)(using t, top))
+      )
+      _ <- test(
+        ShelleyUtxow
+          .validateNeededWitnesses[E, TxLevel.Top](witsKeyHashes, env.certState, utxo, txBody)(using
+            e,
+            e.txOf.bodyOf.top
+          )
+      )
+      globals <- ask.ask
+      _ <- test(
+        ShelleyUtxow
+          .validateMIRInsufficientGenesisSigs[E](genDelegs, globals.quorum, witsKeyHashes, tx)
+      )
+      _ <- onSignal(
+        checked(ShelleyUtxow.validateMetadata[E, TxLevel.Top](decoder, pp, stAnnTx)(using t, top))
+      )
+      _ <- test(
+        checkScriptIntegrityHash[E, TxLevel.Top](
+          tx,
+          pp,
+          ScriptIntegrity.mkScriptIntegrityWith[E, TxLevel.Top](context.languageViews)(
+            pp,
+            tx,
+            u.plutusLanguagesUsedStAnnTx[TxLevel.Top](stAnnTx)(using u.txOf.bodyOf.top)
+          )(using t, pa, w, top)
+        )(using t, summon[EraPParams[E]], era, top)
+      )
+      _ <- judge.nest(utxoRule.utxoTransition(env, stAnnTx, context))
+    yield ()
+
 /** Babbage's predicates of UTXOW (`eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxow.hs`,
   * cardano-ledger f649f975).
   */
@@ -464,6 +662,60 @@ object BabbageUtxow:
         new BabbageUtxowPredFailure.MalformedReferenceScripts[E](_)
       )
     )
+
+  /** `babbageUtxowMirTransition` (`Babbage/Rules/Utxow.hs:283-305`, cardano-ledger f649f975; the
+    * same at 9df9f98c, `:298-320`): the MIR quorum (`validateMIRInsufficientGenesisSigs`) over the
+    * genesis delegations of the certificate state of the environment and the hashes of the keys
+    * that signed (`keyHashWitnessesTxWits`), with the quorum of `Globals`, its failure recorded and
+    * injected into the era's own.
+    */
+  def babbageUtxowMirTransition[F[_]: Monad, E <: EraTag](
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E]
+  )(using
+      t: AlonzoEraTx[E],
+      c: EraCertState[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      signers: Set[Bytes] =:= MirSigners[E],
+      shelleyW: InjectUtxowFailure[ShelleyUtxowPredFailure[E], E],
+      ask: Ask[F, Globals],
+      judge: Judge[F, UtxowPredFailure[E]]
+  ): F[Unit] =
+    val top = t.bodyOf.top
+    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
+    val genDelegs = c.certDStateL.get(env.certState).genDelegs
+    val witsKeyHashes =
+      EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)(using top))(using t.witsOf)
+    ask.ask.flatMap(globals =>
+      Sts.runTest[F, UtxowPredFailure[E]](
+        ShelleyUtxow
+          .validateMIRInsufficientGenesisSigs[E](genDelegs, globals.quorum, witsKeyHashes, tx)
+          .leftMap(_.map(shelleyW.injectFailure))
+      )
+    )
+
+  /** Babbage's UTXOW (`STS (UTXOW era)`, `Babbage/Rules/Utxow.hs:395-425`, cardano-ledger f649f975;
+    * `:410-440` at 9df9f98c): `babbageUtxowMirTransition >> babbageUtxowTransition`, the MIR
+    * quorum's failure recorded before the others, with Babbage's UTXO under it
+    * ([[UtxoRule.babbageEra]]). Conway's UTXOW is [[babbageUtxowTransition]] alone.
+    */
+  def utxowTransition[F[_]: Monad](
+      env: UtxoEnv[Babbage],
+      stAnnTx: StAnnTx[TxLevel.Top, Babbage],
+      context: UtxoContext[Babbage],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      ask: Ask[F, Globals],
+      utxoRule: UtxoRule[F, Babbage],
+      state: Stateful[F, UTxOState[Babbage]],
+      judge: Judge[F, UtxowPredFailure[Babbage]],
+      events: Tell[F, Chain[UtxowEvent[Babbage]]],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, Babbage]
+  ): F[Unit] =
+    babbageUtxowMirTransition[F, Babbage](env, stAnnTx) >>
+      babbageUtxowTransition[F, Babbage](env, stAnnTx, context, verdicts, decoder)
 
   /** `babbageUtxowTransition` (`Babbage/Rules/Utxow.hs:308-391`, cardano-ledger f649f975; the same
     * at 9df9f98c, `:323-406`), the UTXOW transition Babbage and Conway run: the failing needed

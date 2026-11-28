@@ -1136,6 +1136,48 @@
     }
    ]
   },
+  "given ledger.era.rules.UtxoRule.given_alonzoEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "504b68db5d41eb55",
+   "evidence": [
+    "AlonzoUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Alonzo's UTXO (AlonzoUtxo.utxoTransition) with the capabilities it alone reads: Globals and Alonzo's governance state",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Era.hs",
+     "lines": [
+      63,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxoRule.given_babbageEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "4283ecd1ce71f8fa",
+   "evidence": [
+    "BabbageUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Babbage's UTXO (BabbageUtxo.utxoTransition) with the capabilities it alone reads: Globals and Babbage's governance state",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Era.hs",
+     "lines": [
+      60,
+      60
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
   "given ledger.era.rules.UtxoRule.given_conwayEra_F___Monad_using": {
    "class": "Mirror",
    "digest": "16c218c890771635",
