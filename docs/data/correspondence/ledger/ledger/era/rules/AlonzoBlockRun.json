@@ -46,12 +46,12 @@
   },
   "def ledger.era.rules.ShelleyGovBlockRun#program": {
    "class": "Mirror",
-   "digest": "355fa382f4c3edf8",
+   "digest": "ad5bb471fd1ecc99",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "EraBlockRun.program with the scripts' slots translated through the clock the era's LEDGERS annotates through, the caller's translation not read, so the run's own collection of a transaction's scripts for its observations and namings is UTXOS's; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "EraBlockRun.program with the scripts' slots translated through the clock the era's LEDGERS annotates through, the caller's translation not read, so the run's own collection of a transaction's scripts for its observations and namings is UTXOS's; the contexts made ahead of the rules are handed on to the era's BBODY (#1499); AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {

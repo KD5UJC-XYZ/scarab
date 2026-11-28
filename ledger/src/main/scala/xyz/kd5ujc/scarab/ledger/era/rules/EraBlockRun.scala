@@ -26,6 +26,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoTx,
   Block,
   CollectError,
+  ContextsAhead,
   EraBlockBody,
   EraBlockHeader,
   IsPhase2Valid,
@@ -100,7 +101,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
   type Held
 
   /** `EraRule "BBODY" era` on `block`, with `context`, `verdicts`, `decoder` and `slotToPOSIXTime`
-    * for its transactions, on the run's capabilities.
+    * for its transactions, and the contexts of its scripts made `ahead` of the rules, on the run's
+    * capabilities.
     */
   protected def eraBbody[H](
       env: BbodyEnv[E],
@@ -108,7 +110,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       context: UtxoContext[E],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
-      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
+      ahead: ContextsAhead[E]
   )(using
       h: EraBlockHeader[H, E],
       header: Header[H],
@@ -662,6 +665,10 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
     * (`systemStart`, `epochInfo`), and every check validated, so that no caller runs the block's
     * rules under another policy or on another network. A script the evaluator gives no verdict for
     * is named by its transaction and redeemer where the rules met it ([[scriptUnavailableDefect]]).
+    * The contexts made `ahead` of the rules are handed to the era's BBODY ([[eraBbody]]): Conway's
+    * LEDGERS takes them where they are its collection ([[ContextInputs.collected]], #1499);
+    * Alonzo's and Babbage's do not take them yet, their blocks being applied by the flat rules
+    * (#85).
     */
   def bbody[H](
       globals: Globals,
@@ -674,7 +681,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
-      observing: Option[Observing] = None
+      observing: Option[Observing] = None,
+      ahead: ContextsAhead[E] = ContextsAhead.none[E]
   )(using
       h: EraBlockHeader[H, E],
       pv: Header[H]
@@ -690,7 +698,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       verdicts,
       decoder,
       slotToPOSIXTime,
-      observing
+      observing,
+      ahead
     ).serial
 
   /** [[bbody]] as a body program ([[Body]]): run serially, or prepared for the node's bounded
@@ -707,7 +716,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
-      observing: Option[Observing] = None
+      observing: Option[Observing] = None,
+      ahead: ContextsAhead[E] = ContextsAhead.none[E]
   )(using
       h: EraBlockHeader[H, E],
       pv: Header[H]
@@ -767,7 +777,7 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       val answers = mode match
         case Mode.Evaluating(answers) => answers
         case Mode.Preparing(_)        => Nil
-      eraBbody[H](env, block, context, verdicts, decoder, slotToPOSIXTime)
+      eraBbody[H](env, block, context, verdicts, decoder, slotToPOSIXTime, ahead)
         .judge(
           RuleT.Policy.Accumulate,
           globals,
@@ -970,7 +980,8 @@ object ConwayBlockRun extends EraBlockRun[Conway](ConwayPhase2):
       context: UtxoContext[Conway],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
-      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
+      ahead: ContextsAhead[Conway]
   )(using
       h: EraBlockHeader[H, Conway],
       header: PraosEraBlockHeader[H, Conway],
@@ -978,7 +989,7 @@ object ConwayBlockRun extends EraBlockRun[Conway](ConwayPhase2):
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Conway]
   ): F[Unit] =
-    ConwayBbody.conwayBbody[F, H](env, block, context, verdicts, decoder, slotToPOSIXTime)
+    ConwayBbody.conwayBbody[F, H](env, block, context, verdicts, decoder, slotToPOSIXTime, ahead)
 
   protected def readHeld(ls: LedgerState[Conway]): Either[ConwayRuleDefect, Proposals[Conway]] =
     ProposalsRecord.conway.read(ls.utxo.gov.proposals).leftMap(ConwayRuleDefect.ProposalsRead(_))
