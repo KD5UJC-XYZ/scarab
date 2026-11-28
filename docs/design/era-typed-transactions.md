@@ -3491,7 +3491,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     transactions, as the corpora that hold them record no spent outputs. Not yet: Alonzo's own contexts and
     `PlutusTxInInfo`'s Alonzo case (`Maybe PV1.TxInInfo`), which come with Alonzo's slices; the genesis
     delegations read through `EraCertState`, with Babbage's state classes; the flat purpose of a Babbage purpose
-    (`toStored`, for `MissingRedeemers`), with Babbage's UTXOW; and `upgradePlutusPurposeAsIx`, which nothing
+    (`toStored`, for `MissingRedeemers`), with Babbage's UTXOW (done there, below); and `upgradePlutusPurposeAsIx`, which nothing
     reads yet. Nothing in the node reads these types yet.
 - **Babbage's state classes** (stage 4, fourth part; `era/babbage/BabbageState.scala`, `era/ShelleyGovState.scala`;
   cardano-ledger f649f975 `Babbage/State/Account.hs:11-29`, `Babbage/State/Stake.hs:18-23`,
@@ -3732,7 +3732,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     context. Not compared: the spending scripts and datums of the 57 stand-in transactions in the ledger suite, whose
     spent outputs are not loaded there; the 13 refusal cases among them are compared again with their recorded UTxO
     in the node suite. Not yet: the flat purpose of an Alonzo purpose (`toStored`, for `MissingRedeemers`), with
-    Alonzo's UTXOW. Nothing in the node reads these types yet.
+    Alonzo's UTXOW (done there, below). Nothing in the node reads these types yet.
 - **Alonzo's state classes, PPUP and UTXOS** (stage 4, ninth part; `era/alonzo/AlonzoState.scala`,
   `era/rules/Utxos.scala`, `era/rules/Utxo.scala`; cardano-ledger f649f975 `Alonzo/State/Account.hs:11-29`,
   `Alonzo/State/CertState.hs:11-24`, `Alonzo/State/Stake.hs:18-23`, `Alonzo/PParams.hs:389-399`,
@@ -3972,6 +3972,52 @@ Conway's rules on the classes follow as the rest of stage 2.
     predicates, 11.1's injection under every build, Babbage's order of the collateral's checks, the forecast after the
     fee, the outputs read outside the validating part), fail the suite.
     Nothing in the node runs Alonzo's UTXO yet.
+- **Alonzo's and Babbage's UTXOW** (stage 4, plan slice 3; `era/rules/Utxow.scala`, `UtxowFailures.scala`,
+  `Utxo.scala`; cardano-ledger f649f975 `Babbage/Rules/Utxow.hs:96-122, 283-439`, `Alonzo/Rules/Utxow.hs:118-138,
+  294-428`, `Shelley/Rules/Utxow.hs:366-388, 449-471`):
+  - The era's UTXO is a value UTXOW runs, `UtxoRule[F, E]` (`trans @(EraRule "UTXO" era)`), made where the
+    capabilities only that UTXO reads are in scope (Alonzo's and Babbage's governance state, `Globals`); UTXOW gives it
+    the UTxO state, the judgment and the events through its embedding at the call, inside the same `nest`. A given at
+    each era is the reference's `EraRule "UTXO"` instance. `babbageUtxowTransition` asks for `BabbageEraTxBody` and
+    `AlonzoEraScript`, as the reference's constraints do, and nothing of UTXO's. Conway's LEDGER makes Conway's rule
+    (`UtxoRule.conway`) from the capabilities it passed before, so Conway's path is unchanged: its UTXOW suites pass as
+    they did, a mutant that drops the `nest` fails two of them, and `e2e` passes.
+  - Babbage's UTXOW at Babbage (`BabbageUtxow.utxowTransition`) is `babbageUtxowMirTransition`, the MIR quorum over
+    the environment's genesis delegations and `Globals`' quorum, then `babbageUtxowTransition` with Babbage's UTXO.
+    Alonzo's is `alonzoStyleWitness`, with Shelley's `validateFailedNativeScripts` (every native script provided, on the
+    signal alone) and `validateMissingScripts` (the missing before the extraneous), the quorum after the witnesses
+    needed, then Alonzo's UTXO. Each era's cases of the UTXOW failure and event families and of `MirSigners` (a set of
+    the signers' key hashes), its injections and its embedding of UTXO. The quorum's certificates are read through
+    `ShelleyEraTxCertToBabbage`; no ranged class is new. The flat purpose of an Alonzo or Babbage purpose
+    (`AlonzoPlutusPurpose.toStored`, its certificate through `ShelleyTxCertRep.toStored`) gives `MissingRedeemers` and
+    UTXOS's `NoRedeemer` their flat form, glue for the comparisons and the refusal bytes.
+  - Against the flat UTXOW at each era (`ShelleyUtxow.sts`, with UTXO, UTXOS and PPUP), both one level below the root
+    as a submitted transaction's UTXOW runs, under each reference build and both validation policies
+    (`BabbageUtxowSuite`, `AlonzoUtxowSuite`): the same verdict, failures whole and in order (UTXO's compared as the
+    UTXO suites compare them), state after and scripts' counters on
+    - the V1-context submissions, 22 at Babbage (four accepted) and 10 at Alonzo (six accepted), where UTXOW's own
+      predicates refuse none, as the reference judged them;
+    - the refusal corpora's cases with their states, 32 at Babbage, of which UTXOW's own predicates refuse 8 (the MIR
+      quorum, key witnesses, malformed scripts, datums and redeemers, 11 of its failures in all), and 13 at Alonzo, of
+      which they refuse one (a key witness missing); the refusals of UTXOW, UTXO, UTXOS or PPUP alone, 21 at Babbage
+      and 9 at Alonzo, are the reference's bytes under 11.1 with every check, `MissingRedeemers` among them;
+    - the forecast-horizon cases, three at Babbage (the two ends past the horizon UTXOS's refusals, as the reference's
+      bytes) and two at Alonzo (both accepted);
+    - the pre-Conway UTXO corpus's bodies, 17 at Babbage and 15 at Alonzo, none witnessed, each refused for its missing
+      key witnesses under every build and policy;
+    - crafted cases: a body its witnesses do not sign (on the signal alone); a needed native script that does not hold
+      (Babbage: under both policies); the auxiliary data's hash missing, the data missing and a hash that differs (on
+      the signal alone); a spent Plutus output with no datum hash; an integrity hash that differs, from version 11 the
+      hash mismatch with its bytes; the MIR quorum met and one short, its failure naming the delegates that signed,
+      before UTXO's at Babbage; at Alonzo (P1), an unneeded native script that does not hold refused on the signal
+      alone, the missing scripts before the extraneous ones and the quorum after the key witnesses; a needed Plutus
+      script with no redeemer at Alonzo, its purpose in its flat form; and each era's injections and embedding,
+      against what the transition records.
+
+    Every comparison agrees. Four mutants, each alone, fail the suites: Babbage's quorum after its other predicates,
+    Alonzo's native scripts checked under every policy, its extraneous scripts before the missing ones, and its quorum
+    first. Not reached: `InvalidMetadata`, whose metadatum past 64 bytes does not decode at Babbage. Nothing in the
+    node runs Alonzo's or Babbage's UTXOW; the flat path stays.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
