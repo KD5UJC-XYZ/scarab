@@ -2,6 +2,8 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{Certificate, Pot}
+import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -96,6 +98,36 @@ object ShelleyTxCertRep:
     case ShelleyTxCertDelegCert(ShelleyDelegCert.ShelleyDelegCert(c, _))           => scriptHash(c)
     case ShelleyTxCertPool(_) | ShelleyTxCertGenesisDeleg(_) | ShelleyTxCertMir(_) => None
 
+  /** The node's flat certificate of a certificate of Shelley's form, which the flat failures carry
+    * ([[xyz.kd5ujc.scarab.ledger.Purpose.Certifying]]): glue until each era's failures are its own
+    * types, not a function of the reference. It is the inverse of the eras' readers of the flat
+    * certificate (`fromFlat` of [[alonzo.AlonzoTxCert]] and [[babbage.BabbageTxCert]]).
+    */
+  private[ledger] def toStored(cert: ShelleyTxCertRep): Certificate = cert match
+    case ShelleyTxCertDelegCert(ShelleyDelegCert.ShelleyRegCert(c)) =>
+      Certificate.Register(Convert.back(c), None)
+    case ShelleyTxCertDelegCert(ShelleyDelegCert.ShelleyUnRegCert(c)) =>
+      Certificate.Unregister(Convert.back(c), None)
+    case ShelleyTxCertDelegCert(ShelleyDelegCert.ShelleyDelegCert(c, pool)) =>
+      Certificate.Delegate(Convert.back(c), Some(pool.bytes), None, None)
+    case ShelleyTxCertPool(PoolCert.RegPool(params)) =>
+      Certificate.RegisterPool(Convert.poolParamsBack(params))
+    case ShelleyTxCertPool(PoolCert.RetirePool(pool, epoch)) =>
+      Certificate.RetirePool(pool.bytes, epoch.toBigInt)
+    case ShelleyTxCertGenesisDeleg(GenesisDelegCert(genesis, delegate, vrf)) =>
+      Certificate.GenesisDelegate(genesis.bytes, delegate.bytes, vrf.bytes)
+    case ShelleyTxCertMir(MIRCert(pot, rewards)) =>
+      val from = pot match
+        case MIRPot.ReservesMIR => Pot.Reserves
+        case MIRPot.TreasuryMIR => Pot.Treasury
+      Certificate.MoveRewards(
+        from,
+        rewards match
+          case MIRTarget.SendToOppositePotMIR(coin) => Left(coin.value)
+          case MIRTarget.StakeAddressesMIR(rs) =>
+            Right(rs.map((c, delta) => Convert.back(c) -> delta.value))
+      )
+
 /** The evidence that era `E` 's certificate is the representation Shelley to Babbage share (`TxCert
   * era ~ ShelleyTxCert era`, which DELPL asks for, `Shelley/Rules/Delpl.hs:184`, cardano-ledger
   * f649f975). It goes one way: it reads a certificate's representation and makes no certificate of
@@ -115,5 +147,6 @@ object IsShelleyTxCert:
 
   given alonzo: IsShelleyTxCert[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxCert.isShelleyTxCert
+
   given babbage: IsShelleyTxCert[Babbage] =
     xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxCert.isShelleyTxCert
