@@ -30,7 +30,7 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
       Rational(1, 20),
       Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-      updateQuorum = 2,
+      updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
   )
@@ -154,7 +154,14 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
     val translated = ParamUpdate.toBabbage(unread)
     assertEquals(translated, unread)
     assertEquals(ParamUpdate.typed(translated)(17), ParamUpdate.Typed.Unread(hex("6161")))
-    assertEquals(UpdateChecks.voted[Babbage](params(7), Map(Bytes.empty -> translated), 1), None)
+    assertEquals(
+      UpdateChecks.voted[Babbage](
+        params(7),
+        Map(Bytes.empty -> translated),
+        xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L)
+      ),
+      None
+    )
   }
 
   test("the largest decoded per-word cost converts exactly without narrowing") {

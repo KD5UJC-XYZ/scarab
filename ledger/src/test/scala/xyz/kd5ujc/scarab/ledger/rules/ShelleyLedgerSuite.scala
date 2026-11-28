@@ -702,6 +702,28 @@ class ShelleyLedgerSuite extends FunSuite:
     )
   }
 
+  test("MIR: the quorum is narrowed to an Int, so from 2^63 up no signature is needed (#1540)") {
+    // `Set.size genSig >= fromIntegral coreNodeQuorum` (`Shelley/Rules/Utxow.hs:470`,
+    // cardano-ledger f649f975): the `Word64` quorum as a 64-bit `Int`, negative from 2^63 up
+    val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
+    val unsigned = pay("mir", alice, certificates = Vector(cert))
+    def at(q: Word64): TxEnv = TestLedger.env.copy(updateQuorum = q)
+    forEras(
+      [E <: EraTag] =>
+        (c: Case[E]) =>
+          val s = withGenesis(c)
+          assertEquals(
+            refused(c, s, unsigned, at(Word64.fromUnsigned(Long.MaxValue))),
+            PredicateFailure.utxow(node.UtxowFailure.MIRInsufficientGenesisSigs(Set.empty)),
+            c.name
+          )
+          Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
+            val next = accepted(c, s, unsigned, at(q))
+            assertEquals(reserves(iRewards(c, next), bob), Some(7 * ada), s"${c.name} ${q.decimal}")
+        }
+    )
+  }
+
   test("MIR: a bootstrap witness counts towards the genesis quorum by its address root") {
     // `validateMIRInsufficientGenesisSigs` intersects the genesis delegates with
     // `keyHashWitnessesTxWits`, the vkey witnesses' hashes and each bootstrap witness's

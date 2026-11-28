@@ -44,7 +44,7 @@
   },
   "def ledger.era.rules.ShelleyPpup.ppupTransitionNonEmpty": {
    "class": "Mirror",
-   "digest": "ee936d44c173a686",
+   "digest": "dc33dcd44be30c95",
    "evidence": [
     "BabbageUtxosSuite"
    ],
@@ -65,7 +65,7 @@
   },
   "def ledger.era.rules.ShelleyPpup.votedFuturePParams": {
    "class": "Mirror",
-   "digest": "0895537a7756210a",
+   "digest": "919177963a1e2245",
    "evidence": [
     "BabbageUtxosSuite"
    ],

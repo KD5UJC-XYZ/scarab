@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import cats.Id
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.state.VocabError
+import xyz.kd5ujc.scarab.ledger.state.{VocabError, Word64}
 import xyz.kd5ujc.scarab.ledger.rules.Test
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
@@ -191,7 +191,7 @@ final case class TxEnv(
     firstSlotNextEpoch: BigInt = 0,
     stabilityWindow: BigInt = 0,
     txIndex: Int = 0,
-    updateQuorum: Int = 5,
+    updateQuorum: Word64 = Word64.fromUnsigned(5L),
     clock: Option[PosixClock] = None,
     evaluator: ScriptEvaluator[Id],
     decoder: ScriptDecoder[Id],

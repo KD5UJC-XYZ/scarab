@@ -135,7 +135,8 @@ class LeiosBoundsSuite extends FunSuite:
   }
 
   private def byronStart(layout: StateLayout): MirrorState =
-    val env = ConsensusMirrorEnv(MirrorEnv(42, geometry, 5), forks, byron, layout)
+    val env =
+      ConsensusMirrorEnv(MirrorEnv(42, geometry, Word64.fromUnsigned(5L)), forks, byron, layout)
     val protocol = ProtocolState.initial(Era.Byron, Bytes.fromArray(Array.fill(32)(7.toByte)))
     ByronMirror
       .of(

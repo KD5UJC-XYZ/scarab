@@ -135,7 +135,7 @@ object TestLedger:
         Rational(1, 2),
         network = Network.Testnet,
         systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-        updateQuorum = 2,
+        updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       ),
       geometry
@@ -150,7 +150,7 @@ object TestLedger:
       network = 0,
       firstSlotNextEpoch = 5000,
       stabilityWindow = 100,
-      updateQuorum = 2,
+      updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
       clock = Some(PosixClock.Total(slot => slot * 1000 + 1596059091000L)),
       evaluator = xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
       decoder = xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder

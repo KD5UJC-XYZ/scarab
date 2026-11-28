@@ -75,19 +75,17 @@ object GenesisSchema:
         )
       )
 
-  /** `updateQuorum`, a `Word64` (`Shelley/Genesis.hs:507`, cardano-ledger f649f975). A quorum above
-    * the number of genesis delegates is never reached, and that number is within `Int`, so a larger
-    * quorum is read as `Int.MaxValue`: no vote count reaches either.
+  /** `updateQuorum`, a `Word64` (`sgUpdateQuorum`, `Shelley/Genesis.hs:317,507`, cardano-ledger
+    * f649f975), kept whole as `Globals` ' `quorum` keeps it (`BaseTypes.hs:777`, `Genesis.hs:776`):
+    * PPUP compares vote counts with the word, and the MIR check narrows it to an `Int`
+    * ([[state.Word64.haskellInt]]), so a quorum from 2^63 up is not one a clamp could stand for.
     */
-  def updateQuorum(shelley: Json): Either[ConfigError, Int] =
+  def updateQuorum(shelley: Json): Either[ConfigError, state.Word64] =
     val path = Vector("updateQuorum")
     at(GenesisFile.Shelley, shelley.hcursor.downField("updateQuorum"), path).flatMap(json =>
       FromJson
         .word64(json)
-        .bimap(
-          e => fieldError(GenesisFile.Shelley, path, GenesisFieldError.Number(e)),
-          w => w.toBigInt.min(BigInt(Int.MaxValue)).toInt
-        )
+        .leftMap(e => fieldError(GenesisFile.Shelley, path, GenesisFieldError.Number(e)))
     )
 
   /** `systemStart`, the text `FromJSON UTCTime` reads (`sgSystemStart`,

@@ -20,7 +20,7 @@ A required field is required, of the type it is read with: the `Word16`, `Word32
 - the values the types decide, among them the Shelley fees, deposits and minimums, read as `CompactForm Coin` (`Word64`), and the Conway deposits, an unbounded `Coin` until the upgrade into Conway compacts them (#573);
 - the optional fields and the map entries.
 
-Scarab accepts exactly what the reference accepts. A removed field, or one of another type, is refused at its own path. Every accepted file then passes every reader the node runs after the check. For a Shelley file, the parameters and the update quorum read are the reference's.
+Scarab accepts exactly what the reference accepts. A removed field, or one of another type, is refused at its own path. Every accepted file then passes every reader the node runs after the check. For a Shelley file, the parameters and the update quorum read are the reference's. The update quorum is kept a `Word64` whole, as the reference's `Globals` keeps it (#1540).
 
 ### Bounded integer exponents
 
@@ -48,5 +48,4 @@ These are numeric-reader comparisons, not a whole-node configuration conformance
 ## Explicitly unchecked or unconfirmed
 
 - The entries of `staking`, `delegs`, `initialDReps` and the `extraConfig` injections are checked to their shape only. Their contents are read by `GenesisInjections` and not compared with the reference's entry parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)).
-- An `updateQuorum` past `Int` is read as `Int.MaxValue`, which no vote count reaches, as none reaches the larger value.
 - The cost models are [ledger-genesis-cost-models](ledger-genesis-cost-models.md).

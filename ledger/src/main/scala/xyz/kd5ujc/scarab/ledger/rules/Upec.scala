@@ -36,7 +36,7 @@ object Upec:
       ): F[Unit] =
         Sts.globals[F].flatMap(g => gov.modify(step[E](g.quorum, _)))
 
-  def step[E <: EraTag](quorum: Int, g: ShelleyGovState)(using
+  def step[E <: EraTag](quorum: Word64, g: ShelleyGovState)(using
       ShelleyBasedEra[E]
   ): ShelleyGovState =
     val adopted = g.futurePParams.definite.getOrElse(g.curPParams)

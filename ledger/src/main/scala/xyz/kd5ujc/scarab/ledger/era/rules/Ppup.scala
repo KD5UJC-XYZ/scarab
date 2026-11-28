@@ -28,7 +28,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   ShelleyGovState
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts}
-import xyz.kd5ujc.scarab.ledger.state.{EpochNo, EraTag, Genesis, KeyHash, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{EpochNo, EraTag, Genesis, KeyHash, SlotNo, Word64}
 
 // PPUP as the reference writes it (cardano-ledger f649f975
 // `eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ppup.hs`), the rule of the update proposals
@@ -87,15 +87,16 @@ object ShelleyPpup:
   /** `votedFuturePParams` (`Shelley/Rules/Ppup.hs:205-239`, cardano-ledger f649f975): the one
     * update at least `quorumN` delegates proposed with equal values (`Map (PParamsUpdate era)
     * Word64`), applied to `pp` (`applyPPUpdates`), if the new parameters' transaction and header
-    * sizes are below the block body's; none where no update, or more than one, has the quorum.
+    * sizes are below the block body's; none where no update, or more than one, has the quorum. Each
+    * count is compared with the `Word64` quorum (`Map.filter (>= quorumN)`), exactly.
     */
   def votedFuturePParams[E <: EraTag](
       proposals: ProposedPPUpdates[E],
       pp: PParams[E],
-      quorumN: BigInt
+      quorumN: Word64
   )(using p: EraPParams[E]): Option[PParams[E]] =
     val votes = proposals.updates.values.toVector.groupMapReduce(identity)(_ => BigInt(1))(_ + _)
-    votes.filter((_, n) => n >= quorumN).keys.toList match
+    votes.filter((_, n) => n >= quorumN.toBigInt).keys.toList match
       case List(ppu) =>
         val ppNew = p.applyPPUpdates(pp, ppu)
         Option.when(
@@ -184,7 +185,7 @@ object ShelleyPpup:
                 pps.copy(
                   sgsCurProposals = curProposals,
                   sgsFuturePParams = FuturePParams.PotentialPParamsUpdate(
-                    votedFuturePParams[E](curProposals.proposed, pp, BigInt(globals.quorum))
+                    votedFuturePParams[E](curProposals.proposed, pp, globals.quorum)
                   )
                 )
               }

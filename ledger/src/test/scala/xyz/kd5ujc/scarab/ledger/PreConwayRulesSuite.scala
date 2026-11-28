@@ -75,7 +75,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     Rational(1, 20),
     Network.Testnet,
     systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-    updateQuorum = 2,
+    updateQuorum = Word64.fromUnsigned(2L),
     kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
   )
 
@@ -787,7 +787,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Rational(1, 20),
       Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-      updateQuorum = 2,
+      updateQuorum = Word64.fromUnsigned(2L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
     val adopted = as[Alonzo](afterLastBlock(propose(Vector(0, 1)), globals))
@@ -962,7 +962,8 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val ls = s0.es.ls
     // the two proposals and the parameters they vote for, as PPUP leaves them (`Rules/Ppup.hs`)
     val gov = ls.utxo.gov
-    val voted = UpdateChecks.voted[Babbage](gov.curPParams, g.map(_.hash -> pv9).toMap, 2)
+    val voted = UpdateChecks
+      .voted[Babbage](gov.curPParams, g.map(_.hash -> pv9).toMap, Word64.fromUnsigned(2L))
     val proposed = gov.copy(
       curProposals = Sorted.map(g.map(k => genesisId(k) -> pv9)),
       futurePParams = FuturePParams.PotentialPParamsUpdate(voted)
@@ -975,7 +976,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Rational(1, 20),
       Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-      updateQuorum = 2,
+      updateQuorum = Word64.fromUnsigned(2L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
     val entered = as[Conway](afterLastBlock(s, globals))
@@ -1082,7 +1083,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       futurePParams = FuturePParams.DefinitePParamsUpdate(pp),
       futureProposals = Sorted.map(g.map(k => genesisId(k) -> update))
     )
-    Upec.step[Babbage](2, gov).curProposals.keySet.map(_.bytes)
+    Upec.step[Babbage](Word64.fromUnsigned(2L), gov).curProposals.keySet.map(_.bytes)
 
   test("UPEC keeps future proposals of (7, 0) over (7, 4294967295), and drops (7, 1)") {
     assertEquals(keptAtBoundary(atWrap, versionUpdate(7, 0)).size, 2)

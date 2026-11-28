@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
-import xyz.kd5ujc.scarab.ledger.state.Network
+import xyz.kd5ujc.scarab.ledger.state.{Network, Word64}
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import cats.{Eq, Monad}
 import cats.laws.discipline.MonadTests
@@ -182,8 +182,9 @@ class StsSuite extends DisciplineSuite:
   }
 
   test("nested scopes restore Globals and rollback before recovery with different result types") {
-    val read = Ask[R, Globals].ask[Globals].map(_.quorum)
-    def quorum(n: Int)(g: Globals): Globals = g.copy(ledger = g.ledger.copy(updateQuorum = n))
+    val read = Ask[R, Globals].ask[Globals].map(_.quorum.toBigInt)
+    def quorum(n: Long)(g: Globals): Globals =
+      g.copy(ledger = g.ledger.copy(updateQuorum = Word64.fromUnsigned(n)))
     val failed = Local[R, Globals].local(
       Stateful[R, Int].set(99) *> Raise[R, Fail].raise[Fail, String](Fail.Big)
     )(quorum(1))
@@ -193,10 +194,13 @@ class StsSuite extends DisciplineSuite:
       text <- Local[R, Globals].local(recovered)(quorum(2))
       after <- read
       state <- Stateful[R, Int].get
-      success <- Local[R, Globals].local(read.map(_ == 3))(quorum(3))
+      success <- Local[R, Globals].local(read.map(_ == BigInt(3)))(quorum(3))
       restored <- read
     yield (before, text, after, state, success, restored)
-    assertEquals(program.run(globals, 7), Right((7, (5, "recovered-2", 5, 7, true, 5))))
+    assertEquals(
+      program.run(globals, 7),
+      Right((7, (BigInt(5), "recovered-2", BigInt(5), 7, true, BigInt(5))))
+    )
   }
 
 object StsSuite:

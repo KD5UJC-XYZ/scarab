@@ -69,7 +69,7 @@ trait ForgeFixture:
       Rational(1, 2),
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
-      updateQuorum = 2,
+      updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
   val epochNonce = Nonce.Hash(Blake2b.hash256.hash(Bytes(Vector(7))))

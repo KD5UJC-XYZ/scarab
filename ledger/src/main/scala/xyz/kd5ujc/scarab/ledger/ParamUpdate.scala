@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.ledger.Nonce
 import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.ledger.state.Word64
 
 /** One protocol-parameter update: field index -> original CBOR bytes, which are what is stored and
   * hashed. Two proposals are "the same update" for the quorum vote when their fields have equal
@@ -260,13 +261,14 @@ object ParamUpdate:
   /** The updates that at least `quorum` of `proposals` vote for: `votedFuturePParams`
     * (`Rules/Ppup.hs:214-220`, f649f975) counts the proposals in a
     * `Map (PParamsUpdate era) Word64`, so proposals whose fields have equal values ([[typed]]) are
-    * one update, however each value is written. Of each such update the first proposal in
-    * `proposals` is returned; the proposals of one update apply alike, as they set the same fields
-    * to the same values.
+    * one update, however each value is written, and compares each count with the `Word64` quorum
+    * (`Map.filter (>= quorumN)`), exactly. Of each such update the first proposal in `proposals` is
+    * returned; the proposals of one update apply alike, as they set the same fields to the same
+    * values.
     */
-  def winners(proposals: Vector[ParamUpdate], quorum: Int): Vector[ParamUpdate] =
+  def winners(proposals: Vector[ParamUpdate], quorum: Word64): Vector[ParamUpdate] =
     proposals
       .groupBy(typed)
       .valuesIterator
-      .collect { case vs @ (first +: _) if vs.sizeIs >= quorum => first }
+      .collect { case vs @ (first +: _) if BigInt(vs.size) >= quorum.toBigInt => first }
       .toVector

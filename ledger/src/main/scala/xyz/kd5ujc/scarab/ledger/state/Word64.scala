@@ -52,6 +52,15 @@ object Word64:
     /** The decimal rendering (`Long.toUnsignedString`). */
     def decimal: String = java.lang.Long.toUnsignedString(w)
 
+    /** `fromIntegral :: Word64 -> Int` on a 64-bit build, where `Int` is 64 bits: the word's bits
+      * read as a signed number, so a word from 2^63 up wraps to a negative `Int`. The reference
+      * narrows the MIR quorum so (`Set.size genSig >= fromIntegral coreNodeQuorum`,
+      * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs:470` at cardano-ledger
+      * f649f975, `:481` at cardano-ledger 9df9f98c), and a rule that mirrors such a narrowing takes
+      * the `Int` from here. Only a comparison with another Haskell `Int` may read it.
+      */
+    def haskellInt: Long = w
+
   /** The unsigned order, as Haskell's `Ord Word64`. Explicit: the types that wrap a `Word64` are
     * aliases of it inside `Vocabulary.scala`, so they must not summon the given.
     */
