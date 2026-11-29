@@ -28,7 +28,7 @@
    "definitions": [
     "def ledger.json.FromJson.boundedScientific"
    ],
-   "reason": "aeson's withBoundedScientific' (src/Data/Aeson/Types/FromJSON.hs:791-808), the exponent bound parseIntegral and FromJSON Fixed read through, with the build's bounds (ExponentBounds); aeson is pinned by its version only (docs/data/reference-pins.json) and an upstream counterpart of the map names a revision, so the function is cited here (#1544)"
+   "reason": "aeson's withBoundedScientific' (src/Data/Aeson/Types/FromJSON.hs:791-805, aeson v2.2.5.0; :791-808, aeson v2.2.5.1), the exponent bound parseIntegral and FromJSON Fixed read through, with the build's bounds (ExponentBounds); aeson is pinned by its version only (docs/data/reference-pins.json) and an upstream counterpart of the map names a revision, so the function is cited here (#1544)"
   },
   {
    "definitions": [

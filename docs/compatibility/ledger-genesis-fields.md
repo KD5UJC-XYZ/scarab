@@ -58,9 +58,10 @@ words, `Int64`) and `FromJSON Scientific` (the decimal form of a bounded ratio) 
 either version.
 
 Scarab's readers take the bound of the configured `--reference-build` (`ExponentBounds`): the genesis
-check, the genesis and Dijkstra genesis readers, the genesis pools, the configuration's snapshot
+check, the genesis and Dijkstra genesis readers (the slot length's first reader among them), the
+initial funds, legacy and embedded, the genesis pools, the configuration's snapshot
 durations and `DiffTime` s, and the `GetGenesisConfig` and `DebugLedgerConfig` answers. `ExponentBoundsSuite`,
-`GenesisExponentBoundsSuite`, `LedgerConfigInputsSuite`, `LeiosSettingsSuite` and `ConfigSuite` check each family at
+`GenesisExponentBoundsSuite`, `GenesisStartSuite`, `LedgerConfigInputsSuite`, `LeiosSettingsSuite` and `ConfigSuite` check each family at
 -1024 (read under every build) and -1025 (read under 11.1, refused under 11.2 and Leios), the
 retained pool case `coin-exponent-below-minus-1024` among them.
 
