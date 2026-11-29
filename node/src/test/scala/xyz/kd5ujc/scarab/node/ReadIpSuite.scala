@@ -15,7 +15,10 @@ class ReadIpSuite extends FunSuite:
     case v4: Ipv4Address => "v4 " + v4.toBytes.map(b => f"${b & 0xff}%02x").mkString
     case v6: Ipv6Address => "v6 " + v6.toBytes.map(b => f"${b & 0xff}%02x").mkString
 
-  /** The input, and what the reference's `readMaybe` reads: an address, or none (a domain). */
+  /** The input, and what the reference's `readMaybe` reads: an address, or none (a domain). A
+    * no-break space after `::` is none: its UTF-8 is read as the two characters C2 and A0, and C2
+    * is not white space to `isSpace`.
+    */
   private val cases: Vector[(String, Option[String])] =
     Vector(
       "1.2.3.4" -> Some("v4 01020304"),
@@ -104,7 +107,6 @@ class ReadIpSuite extends FunSuite:
       "::ffff:256.1.1.1" -> None,
       "1:2:3:4:5::1.2.3.4" -> Some("v6 00010002000300040005000001020304"),
       "\u00a0::1" -> None,
-      // its UTF-8 is read as the two characters C2 and A0, and C2 is not white space to `isSpace`
       "::\u00a0" -> None
     )
 
