@@ -113,7 +113,11 @@ class ExponentBoundsSuite extends FunSuite:
     // `withBoundedScientific` (`:1711`, aeson v2.2.5.1); the value is exact (`realToFrac`)
     assertEquals(all(FromJson.ratio)(number("0.25")), Vector.fill(3)(Right(Rational(1, 4))))
     assertEquals(all(FromJson.ratio)(number("-3e2")), Vector.fill(3)(Right(Rational(-300))))
-    assertEquals(all(FromJson.ratio)(one(1024)), Vector.fill(3)(Right(Rational.one)))
+    // exactly the upper and the lower bound, both inclusive
+    assertEquals(
+      all(FromJson.ratio)(number("1e1024")),
+      Vector.fill(3)(Right(Rational(BigInt(10).pow(1024))))
+    )
     assertEquals(
       all(FromJson.ratio)(number("1e-1024")),
       Vector.fill(3)(Right(Rational(1, BigInt(10).pow(1024))))
