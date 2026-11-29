@@ -434,3 +434,44 @@ class GenesisReadersSuite extends FunSuite:
       }
     }
   }
+
+  /** The cost per byte the reference derives from a cost per word: `div` 8, rounded down, then
+    * `fromIntegral` into a `Word64` (`coinsPerUTxOWordToCoinsPerUTxOByte`,
+    * `Babbage/PParams.hs:389-391`, cardano-ledger f649f975).
+    */
+  private val perByte: Vector[(String, BigInt)] = Vector(
+    "34482" -> BigInt(4310),
+    "7" -> BigInt(0),
+    "8" -> BigInt(1),
+    "0" -> BigInt(0),
+    "-1" -> (BigInt(2).pow(64) - 1),
+    "-1e18446744073709551616" -> (BigInt(2).pow(64) - 1),
+    "-8" -> (BigInt(2).pow(64) - 1),
+    "-9" -> (BigInt(2).pow(64) - 2),
+    "147573952589676412928" -> BigInt(0),
+    "147573952589676412936" -> BigInt(1)
+  )
+
+  test("the cost per byte is the reference's of every cost per word, a negative one wrapping") {
+    perByte.foreach { (perWord, byte) =>
+      val (shelley, alonzo, conway) =
+        withField(row("alonzo lovelacePerUTxOWord"), Some(parse(perWord)))
+      ReferenceBuild.values.foreach { build =>
+        given ReferenceBuild = build
+        assertEquals(
+          readers(shelley, alonzo, conway).map(_.params.coinsPerUTxOByte),
+          Right(byte),
+          s"$perWord ${build.name}"
+        )
+        assertEquals(
+          ProtocolParams
+            .translatedFromGenesis(shelley, alonzo, Some(conway))
+            .map(_.coinsPerUTxOByte)
+            .left
+            .map(_.problem),
+          Right(byte),
+          s"translated $perWord ${build.name}"
+        )
+      }
+    }
+  }

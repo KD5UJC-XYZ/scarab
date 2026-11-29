@@ -385,14 +385,16 @@ object ProtocolParams:
       voting <- conway.fold(
         Right((PoolVotingThresholds.zero, DRepVotingThresholds.zero, BigInt(0), BigInt(0)))
       )(c => ConwayGenesis.votingParams(c.hcursor))
-    // Babbage translation: coinsPerUTxOByte = lovelacePerUTxOWord / 8 (8-byte words), floored.
+    // Babbage translation: `coinsPerUTxOWordToCoinsPerUTxOByte` (`Babbage/PParams.hs:389-391`,
+    // cardano-ledger f649f975), the coin per word `div` 8, rounded down, and made a `Word64`, so a
+    // negative cost per word, which the genesis's `Integer` reads, wraps as the reference's does
     yield ProtocolParams(
       minFeeA,
       minFeeB,
       maxTxSize,
       maxBlockBodySize,
       maxValueSize,
-      perWord / 8,
+      xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams.perByteOfPerWord(perWord),
       keyDeposit,
       poolDeposit,
       eMax,
