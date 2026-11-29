@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   EnvelopeError,
   HeaderError
 }
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, Scientific}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 
 class CheckpointsSuite extends FunSuite:
@@ -88,21 +89,55 @@ class CheckpointsSuite extends FunSuite:
         .map(_.entries.keySet),
       Right(Set(maximum))
     )
+    // `FromJSON Word64` refuses both as `parseBoundedIntegral` does (#1552)
     Vector(BigInt(-1), maximum + 1).foreach { invalid =>
-      assert(parsed(s"""{"checkpoints":[{"blockNo":$invalid,"hash":"$zero"}]}""") match {
-        case Left(
-              ConfigError(
-                ConfigProblem.Ancillary(xyz.kd5ujc.scarab.ledger.state.VocabError.Negative(_, _))
-              )
-            ) | Left(
-              ConfigError(
-                ConfigProblem.Ancillary(xyz.kd5ujc.scarab.ledger.state.VocabError.OutOfRange(_, _))
-              )
-            ) =>
-          true
-        case _ => false
-      })
+      assertEquals(
+        blockNumber(invalid.toString),
+        refused(0, NumberError.NotWord64(Scientific(invalid, 0)))
+      )
     }
+  }
+
+  private def blockNumber(written: String) =
+    parsed(s"""{"checkpoints":[{"blockNo":$written,"hash":"$zero"}]}""")
+      .map(_.entries.keySet)
+      .left
+      .map(_.problem)
+
+  private def refused(index: Int, cause: NumberError) =
+    Left(ConfigProblem.Ancillary(CheckpointsFile.Problem.BlockNumber(index, cause)))
+
+  test(
+    "blockNo is a BlockNo, FromJSON Word64: any notation, the exponent wrapping, no string (#1552)"
+  ) {
+    Vector("7", "7.0", "0.7e1", "7e18446744073709551616", "70e18446744073709551615").foreach(
+      written => assertEquals(blockNumber(written), Right(Set(BigInt(7))), written)
+    )
+    assertEquals(
+      blockNumber("\"7\""),
+      refused(0, NumberError.TypeMismatch(JsonKind.String))
+    )
+    assertEquals(blockNumber("null"), refused(0, NumberError.TypeMismatch(JsonKind.Null)))
+    assertEquals(blockNumber("7.5"), refused(0, NumberError.NotWord64(Scientific(75, -1))))
+    assertEquals(
+      blockNumber("7e18446744073709551615"),
+      refused(0, NumberError.NotWord64(Scientific(7, -1)))
+    )
+    // the refusal names the checkpoint, and a duplicate is of the number read
+    assertEquals(
+      parsed(
+        s"""{"checkpoints":[{"blockNo":1,"hash":"$zero"},{"blockNo":"2","hash":"$zero"}]}"""
+      ).left
+        .map(_.problem),
+      refused(1, NumberError.TypeMismatch(JsonKind.String))
+    )
+    assertEquals(
+      parsed(
+        s"""{"checkpoints":[{"blockNo":7,"hash":"$zero"},{"blockNo":7.0,"hash":"$zero"}]}"""
+      ).left
+        .map(_.problem),
+      Left(ConfigProblem.Ancillary(CheckpointsFile.Problem.DuplicateBlockNumbers(Set(BigInt(7)))))
+    )
   }
 
   test("malformed hashes, missing lists and fractional block numbers are refused") {
@@ -116,6 +151,12 @@ class CheckpointsSuite extends FunSuite:
     ).foreach(text =>
       assert(
         parsed(text) match {
+          case Left(
+                ConfigError(
+                  ConfigProblem.Ancillary(CheckpointsFile.Problem.BlockNumber(0, _))
+                )
+              ) =>
+            true
           case Left(ConfigError(ConfigProblem.ByteLength(_, _, _))) | Left(
                 ConfigError(
                   ConfigProblem.Hex(xyz.kd5ujc.scarab.codec.Bytes.HexError.InvalidCharacter(_, _))
