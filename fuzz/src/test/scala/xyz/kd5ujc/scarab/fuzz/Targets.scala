@@ -1589,7 +1589,13 @@ object Targets:
           ) ++ Corpus.tricky,
         probe("peer-snapshot") { b =>
           val text = new String(b.toArray, java.nio.charset.StandardCharsets.UTF_8)
-          seen("peer-snapshot", xyz.kd5ujc.scarab.node.PeerSnapshot.decode(text).isRight)
+          // the stakes are read with each build's aeson (#1547)
+          ReferenceBuild.values.foreach(build =>
+            seen(
+              "peer-snapshot",
+              xyz.kd5ujc.scarab.node.PeerSnapshot.decode(text)(using build).isRight
+            )
+          )
         }
       )
     )

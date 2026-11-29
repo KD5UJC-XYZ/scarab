@@ -209,6 +209,92 @@ class GenesisStartSuite extends FunSuite:
     }
   }
 
+  test(
+    "a genesis DRep's expiry and deposit are Word64s, read with aeson's word semantics (#1547)"
+  ) {
+    // `FromJSON DRepState` (`DRep.hs:213-221`, cardano-ledger f649f975): `expiry` an `EpochNo` and
+    // `deposit` a `CompactForm Coin`, both `Word64` newtypes (`parseBoundedIntegral`), under every
+    // build: no exponent bound, the exponent a machine-width `Int` that wraps at 2^64
+    val drep = "keyHash-" + "3f" * 28
+    def entry(expiry: String, deposit: String) =
+      parser
+        .parse(s"""{"expiry": $expiry, "deposit": $deposit}""")
+        .fold(e => fail(e.message), identity)
+    def conway(source: Vector[String], value: Json) = source match
+      case Vector("initialDReps") => Json.obj("initialDReps" -> Json.obj(drep -> value))
+      case _ =>
+        Json.obj(
+          "extraConfig" -> Json.obj("initialDReps" -> Json.obj("data" -> Json.obj(drep -> value)))
+        )
+    def dreps(source: Vector[String], value: Json)(using ReferenceBuild) =
+      GenesisInjections
+        .read(StateLayout.Node11_1)(
+          sourceFiles(
+            Json.obj("networkId" -> Json.fromString("Testnet"), "initialFunds" -> Json.obj())
+          )
+            .copy(conway = conway(source, value))
+        )
+        .left
+        .map(_.problem)
+        .map(parsed =>
+          (parsed.initialDReps.legacy ++ (parsed.initialDReps.extra match
+            case GenesisState.InjectionData.Embedded(entries) => entries
+            case _                                            => Vector.empty))
+            .map((_, s) => (s.expiry.toBigInt, s.deposit.toBigInt))
+        )
+    def refused(path: Vector[String], cause: xyz.kd5ujc.scarab.ledger.GenesisFieldError) =
+      Left(ConfigProblem.GenesisField(xyz.kd5ujc.scarab.ledger.GenesisFile.Conway, path, cause))
+    def number(cause: xyz.kd5ujc.scarab.ledger.json.NumberError) =
+      xyz.kd5ujc.scarab.ledger.GenesisFieldError.Number(cause)
+    Vector(Vector("initialDReps"), Vector("extraConfig", "initialDReps", "data")).foreach {
+      source =>
+        val at = source :+ drep
+        ReferenceBuild.values.foreach { build =>
+          given ReferenceBuild = build
+          val where = s"$source ${build.name}"
+          assertEquals(
+            dreps(source, entry("1e18446744073709551616", s"1${"0" * 1025}e-1025")),
+            Right(Vector(BigInt(1) -> BigInt(1))),
+            where
+          )
+          assertEquals(
+            dreps(source, entry("18446744073709551615", "0.5e1")),
+            Right(Vector(BigInt("18446744073709551615") -> BigInt(5))),
+            where
+          )
+          assertEquals(
+            dreps(source, entry("1", "18446744073709551616")),
+            refused(
+              at :+ "deposit",
+              number(
+                xyz.kd5ujc.scarab.ledger.json.NumberError.NotWord64(
+                  xyz.kd5ujc.scarab.ledger.json.Scientific(BigInt("18446744073709551616"), 0)
+                )
+              )
+            ),
+            where
+          )
+          // a numeric string, which Circe read, is refused as aeson refuses it
+          assertEquals(
+            dreps(source, entry("\"5\"", "1")),
+            refused(
+              at :+ "expiry",
+              number(
+                xyz.kd5ujc.scarab.ledger.json.NumberError
+                  .TypeMismatch(xyz.kd5ujc.scarab.ledger.json.JsonKind.String)
+              )
+            ),
+            where
+          )
+          assertEquals(
+            dreps(source, Json.obj("expiry" -> Json.fromInt(1))),
+            refused(at :+ "deposit", xyz.kd5ujc.scarab.ledger.GenesisFieldError.Missing),
+            where
+          )
+        }
+    }
+  }
+
   test("no injection preserves legacy funds, but embedded empty data conflicts with them") {
     for extra <- Vector(Json.obj(), Json.Null, Json.obj("data" -> Json.Null, "file" -> Json.Null))
     do

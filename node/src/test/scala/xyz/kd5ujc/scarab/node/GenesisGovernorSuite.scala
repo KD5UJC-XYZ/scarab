@@ -336,7 +336,9 @@ class GenesisGovernorSuite extends FailsOnUncaught:
         """{"BlockFetchGracePeriod":123456789012345678901234567890123456789.1234567891239,"GDDRateLimit":-0.0000000000001}"""
       )
       .fold(e => fail(e.message), identity)
-    val settings = GenesisSettings.parse(Some(json)).fold(e => fail(e.message), identity)
+    val settings = GenesisSettings
+      .parse(Some(json))(using xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)
+      .fold(e => fail(e.message), identity)
     assertEquals(
       settings.blockFetchGracePicos,
       BigInt("123456789012345678901234567890123456789123456789123")

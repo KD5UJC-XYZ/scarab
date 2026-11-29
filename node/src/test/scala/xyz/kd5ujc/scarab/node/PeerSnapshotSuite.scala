@@ -5,7 +5,9 @@ import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{Ipv4, Ipv6, LedgerRelay, RelayPort}
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, RatioKey, Scientific}
 import xyz.kd5ujc.scarab.network.selection.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The `peerSnapshotFile` of the topology, read as `FromJSON (LedgerPeerSnapshot BigLedgerPeers)`
   * reads it (ouroboros-network 1.2.0.0, `Type.hs:254-299`). The one real file is the snapshot of
@@ -14,6 +16,8 @@ import xyz.kd5ujc.scarab.network.selection.*
   * reference's `ToJSON` (`Type.hs:197-231`).
   */
 class PeerSnapshotSuite extends FunSuite:
+  // the build of the cases that do not depend on it; the stakes' cases name theirs
+  private given ReferenceBuild = ReferenceBuild.Default
   private def port(n: Int): RelayPort = RelayPort.fromInt(n).getOrElse(fail(s"port $n"))
 
   private def ok(text: String): LedgerPeerSnapshot[LedgerRelay] =
@@ -29,6 +33,10 @@ class PeerSnapshotSuite extends FunSuite:
     s"""{"version": $version, "slotNo": $slot, "bigLedgerPools": [$body]}"""
 
   private val host = """[{"address": "relay.example", "port": 3001}]"""
+
+  /** A version 23 file, the version every build reads. */
+  private def v23(body: String) =
+    s"""{"NodeToClientVersion": 23, "NetworkMagic": 2, "Point": {"blockPointSlot": 100, "blockPointHash": "${"ab" * 32}"}, "bigLedgerPools": [$body]}"""
 
   test("the Leios testnet file: version 23, the point, the magic, three big pools") {
     val snapshot = PeerSnapshot
@@ -145,11 +153,138 @@ class PeerSnapshotSuite extends FunSuite:
     assertEquals(p.stake.share, Rational(1, 10))
   }
 
+  test("a stake is read as aeson's Rational: a bounded number or a ratio object (#1547)") {
+    // `PoolStake` and `AccPoolStake` derive `FromJSON` from `Rational` (`Type.hs:490-501`,
+    // ouroboros-network c45735a5; `:404-414` at 4646039f and 2f1c154f)
+    def stakes(acc: String, rel: String)(using ReferenceBuild) =
+      PeerSnapshot
+        .decode(v23(pool(host, acc, rel)))
+        .map(_.pools.head)
+        .map(p => (p.accumulated.share, p.stake.share))
+    val third = """{"numerator": 1, "denominator": 3}"""
+    val component = s"""{"numerator": 1${"0" * 1025}e-1025, "denominator": 2}"""
+    ReferenceBuild.values.foreach { build =>
+      given ReferenceBuild = build
+      // the object form, which the stakes were refused in before
+      assertEquals(stakes(third, third), Right((Rational(1, 3), Rational(1, 3))), build.name)
+      // the number form, at the exponents' bounds and wrapping at 2^64
+      assertEquals(
+        stakes("1e0", "1e-1024"),
+        Right((Rational.one, Rational(1, BigInt(10).pow(1024))))
+      )
+      assertEquals(
+        stakes("1e18446744073709551616", "1e18446744073709551615"),
+        Right((Rational.one, Rational(1, 10)))
+      )
+      // refused under every build, 11.1's aeson 2.2.5.0 included
+      assertEquals(
+        PeerSnapshot.decode(v23(pool(host, rel = "0e-1025"))).left.toOption,
+        Some(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].relativeStake",
+            NumberError.ExponentBelowBound(Scientific(0, -1025))
+          )
+        ),
+        build.name
+      )
+      assertEquals(
+        PeerSnapshot.decode(v23(pool(host, acc = "1e1025"))).left.toOption,
+        Some(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].accumulatedStake",
+            NumberError.ExponentOutOfBounds(Scientific(1, 1025))
+          )
+        ),
+        build.name
+      )
+    }
+    // a component of the object form is an Integer, bounded below -1024 under 11.2 and Leios only
+    assertEquals(
+      stakes(component, "1")(using ReferenceBuild.Release11_1),
+      Right((Rational(1, 2), Rational.one))
+    )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        stakes(component, "1")(using build),
+        Left(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].accumulatedStake",
+            NumberError.InComponent(
+              RatioKey.Numerator,
+              NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+            )
+          )
+        ),
+        build.name
+      )
+    )
+  }
+
+  /** A temporary directory, removed after the test whatever its outcome. */
+  private val directory = FunFixture[Path](
+    _ => java.nio.file.Files.createTempDirectory("peer-snapshot-suite"),
+    d =>
+      java.nio.file.Files
+        .walk(d)
+        .sorted(java.util.Comparator.reverseOrder())
+        .forEach(java.nio.file.Files.delete(_))
+  )
+
+  directory.test(
+    "which versions a build reads, and what a legacy file does at start, in either mode (#1547)"
+  ) { dir =>
+    // 11.1 reads versions 1 and 2 (ouroboros-network c45735a5 `Type.hs:254-299`) and refuses them
+    // at start in either mode (cardano-node 11.1.3 `Run.hs:745`); 11.2 and Leios read version 23
+    // only (4646039f and 2f1c154f `Type.hs:230-251`), so a legacy file does not decode: Praos
+    // ignores it and Genesis stops (11.2.1 `Run.hs:767-772`, b9c1dbea `:817-822`)
+    val third = """{"numerator": 1, "denominator": 3}"""
+    val legacy = v2(pool(host, third, third))
+    val numbered =
+      s"""{"NodeToClientVersion": 2, "slotNo": 100, "bigLedgerPools": [${pool(host)}]}"""
+    def started(text: String, mode: ConsensusMode)(using ReferenceBuild) =
+      val path = java.nio.file.Files.writeString(dir.resolve("peer-snapshot.json"), text)
+      PeerSnapshot.use(Some(path), 2L, UseLedgerPeers.Use(AfterSlot.Always), mode)
+    Vector(legacy, numbered).foreach { text =>
+      assert(PeerSnapshot.decode(text)(using ReferenceBuild.Release11_1).isRight, text)
+      ConsensusMode.values.foreach(mode =>
+        assertEquals(
+          started(text, mode)(using ReferenceBuild.Release11_1),
+          Left(PeerSnapshotRefusal.LegacyVersion),
+          s"$mode $text"
+        )
+      )
+    }
+    Vector(
+      legacy -> PeerSnapshotError.Missing("NodeToClientVersion"),
+      numbered -> PeerSnapshotError.UnsupportedVersion(2)
+    ).foreach { (text, error) =>
+      Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+        given ReferenceBuild = build
+        assertEquals(PeerSnapshot.decode(text), Left(error), s"${build.name} $text")
+        assertEquals(
+          started(text, ConsensusMode.PraosMode),
+          Right(SnapshotUse.Ignored(error)),
+          s"${build.name} $text"
+        )
+        assertEquals(
+          started(text, ConsensusMode.GenesisMode),
+          Left(PeerSnapshotRefusal.UnreadableSnapshot(error)),
+          s"${build.name} $text"
+        )
+      }
+    }
+  }
+
   test("what is wrong is named") {
     import PeerSnapshotError.*
     assert(refused("{").isInstanceOf[NotJson])
-    assertEquals(refused("{}"), Missing("version"))
-    assertEquals(refused("""{"version": "2"}"""), Malformed("version"))
+    // `v .: "version" <|> v .: "NodeToClientVersion"` (11.1): the second's refusal
+    assertEquals(refused("{}"), Missing("NodeToClientVersion"))
+    assertEquals(refused("""{"version": "2"}"""), Missing("NodeToClientVersion"))
+    assertEquals(
+      refused("""{"version": "2", "NodeToClientVersion": "23"}"""),
+      Malformed("NodeToClientVersion")
+    )
     assertEquals(refused("""{"version": 3}"""), UnsupportedVersion(3))
     assertEquals(refused("""{"version": 2, "bigLedgerPools": []}"""), Missing("slotNo"))
     assertEquals(
@@ -165,7 +300,7 @@ class PeerSnapshotSuite extends FunSuite:
     )
     assertEquals(
       refused(v2(pool(host, acc = "\"1\""))),
-      Malformed("bigLedgerPools[0].accumulatedStake")
+      Number("bigLedgerPools[0].accumulatedStake", NumberError.NotRatio(JsonKind.String))
     )
     assertEquals(
       refused(v2(pool(host, rel = "-0.5"))),

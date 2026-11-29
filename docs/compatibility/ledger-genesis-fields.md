@@ -75,6 +75,32 @@ a manual whole-node check, not a retained fixture: the library oracle that recor
 `genesis-pool-fields` builds against an image whose package set has aeson 2.2.5.0, and no image in
 the repository has 2.2.5.1. Raw run output is not published.
 
+### The configuration's genesis options, the DRep injection and the peer snapshot (#1547)
+
+The readers of these numbers are the `FromJson` mirrors of the reference's types too, with the
+configured build:
+
+- `LowLevelGenesisOptions` (`FromJSON GenesisConfigFlags`, cardano-node 11.1.3
+  `cardano-node/src/Cardano/Node/Orphans.hs:48-58`): `BucketCapacity` and `BucketRate` as `Integer`,
+  `CSJJumpSize` as `SlotNo` (`Word64`), `BlockFetchGracePeriod` and `GDDRateLimit` as `DiffTime`.
+- The Conway genesis DReps, legacy and embedded (`FromJSON DRepState`, `DRep.hs:213-221`,
+  cardano-ledger f649f975): `expiry` (`EpochNo`) and `deposit` (`CompactForm Coin`) as `Word64`.
+- The peer snapshot's `accumulatedStake` and `relativeStake` (`PoolStake` and `AccPoolStake`,
+  `Rational` newtypes, `Type.hs:490-501` at ouroboros-network c45735a5): aeson's `FromJSON (Ratio
+  Integer)` ([`src/Data/Aeson/Types/FromJSON.hs:1708-1724`, aeson v2.2.5.0](https://github.com/haskell/aeson/blob/v2.2.5.0/src/Data/Aeson/Types/FromJSON.hs#L1708)),
+  whose number form is bounded at -1024 and 1024 under every build and whose object form's
+  components are `Integer` s.
+
+`MaxKnownMajorProtocolVersion` is read by no parser of the three builds, so the node no longer reads
+it. Before, these readers used Circe's decoders: the genesis options and the DReps read a numeric
+string, the genesis options and the stakes an exponent above 1024, and the stakes and `DiffTime` s
+an exponent below -1024 under every build; a stake's object form, an exponent that wraps at 2^64
+(`1e18446744073709551616` is 1) and some values of `MaxKnownMajorProtocolVersion` were refused. `ConfigSuite`, `GenesisStartSuite`,
+`PeerSnapshotSuite` and `ExponentBoundsSuite` check each at -1024 and -1025 by build, at the wrap and
+at a numeric string. A negative stake, which the reference reads, stays refused, as before: the stake
+maps take a share as not negative. That difference is tracked in
+[a comment on #1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7250989574).
+
 ## Explicitly unchecked or unconfirmed
 
 - The entries of `staking`, `delegs`, `initialDReps` and the `extraConfig` injections are checked to their shape only. Their contents are read by `GenesisInjections` and not compared with the reference's entry parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)).

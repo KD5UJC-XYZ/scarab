@@ -9,6 +9,7 @@ import io.circe.{ACursor, Json, parser}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayIp, RelayPort}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 import xyz.kd5ujc.scarab.network.selection.{
   AccPoolStake,
   AfterSlot,
@@ -20,6 +21,7 @@ import xyz.kd5ujc.scarab.network.selection.{
   UseLedgerPeers,
   WithOrigin
 }
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Why a peer snapshot file could not be read. `where` is the JSON path of the part at fault. */
 enum PeerSnapshotError extends DomainError:
@@ -31,6 +33,9 @@ enum PeerSnapshotError extends DomainError:
 
   /** A field is present and of the wrong type or outside its range. */
   case Malformed(where: String)
+
+  /** A stake at `where` that `FromJSON Rational` refuses ([[FromJson.ratio]]). */
+  case Number(where: String, cause: NumberError)
 
   /** `version` / `NodeToClientVersion` names a format this node does not read. */
   case UnsupportedVersion(version: BigInt)
@@ -102,18 +107,44 @@ enum SnapshotUse:
 enum SnapshotPhase:
   case Startup, Runtime
 
+/** The versions of the peer snapshot file a build's `FromJSON (LedgerPeerSnapshot BigLedgerPeers)`
+  * reads. A version it does not read is a decode failure, which `updateLedgerPeerSnapshot` ignores
+  * in Praos mode and is fatal at start-up in Genesis mode; a legacy version it reads is fatal in
+  * either ([[PeerSnapshotRefusal.LegacyVersion]]).
+  */
+enum SnapshotFormats derives CanEqual:
+  /** ouroboros-network c45735a5 (11.1), `Type.hs:254-299`: the version under `version` or
+    * `NodeToClientVersion`, and 1, 2 and 23 read; cardano-node 11.1.3 then refuses 1 and 2 as
+    * `"Unsupported legacy peer snapshot version."` (`cardano-node/src/Cardano/Node/Run.hs:745`).
+    */
+  case WithLegacy
+
+  /** ouroboros-network 4646039f (11.2) and 2f1c154f (the Leios build), `Type.hs:230-251`: the
+    * version under `NodeToClientVersion` only, and 23 only; a file of another version does not
+    * decode (cardano-node 11.2.1 `cardano-node/src/Cardano/Node/Run.hs:767-772`, b9c1dbea
+    * `:817-822`).
+    */
+  case V23Only
+
+object SnapshotFormats:
+  def of(build: ReferenceBuild): SnapshotFormats = build match
+    case ReferenceBuild.Release11_1                        => WithLegacy
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => V23Only
+
 /** The big ledger peer snapshot file named by `peerSnapshotFile` in the topology: the JSON
   * `FromJSON (LedgerPeerSnapshot BigLedgerPeers)` reads
   * (`Ouroboros.Network.PeerSelection.LedgerPeers.Type`, ouroboros-network 1.2.0.0,
   * `Type.hs:254-299`), with the relays of `FromJSON LedgerRelayAccessPoint`
   * (`RelayAccessPoint.hs:191-210`).
   *
-  *   - The format is named by `version` (1, 2) or, in the newer files, `NodeToClientVersion` (23).
+  *   - The format is named by `version` (1, 2) or, in the newer files, `NodeToClientVersion` (23);
+  *     which a build reads is [[SnapshotFormats]].
   *   - Versions 1 and 2 carry `slotNo` (a number, or `"origin"`); version 23 carries `Point`
   *     (`"origin"` or `{"blockPointSlot", "blockPointHash"}`) and `NetworkMagic`.
   *   - `bigLedgerPools` is a list of `{accumulatedStake, relativeStake, relays}`; the stakes are
-  *     JSON numbers and are read as the exact decimal they are written as (the reference writes
-  *     them from a `Double`, `fromRational @Double`, and reads them as a `Rational`).
+  *     read as a `Rational` is ([[FromJson.ratio]], with the build's aeson): a JSON number, as the
+  *     reference writes them (from a `Double`, `fromRational @Double`), is the exact decimal it is
+  *     written as, and the object `{"numerator", "denominator"}` is read too.
   *   - A relay is `{"address", "port"}`. With a port that is an integer, an address that is an IP
   *     address is an address and any other is a domain, written with a trailing dot added; without
   *     a port, or with a port that is not an integer, it is an SRV domain, written with the dot
@@ -124,7 +155,7 @@ enum SnapshotPhase:
 object PeerSnapshot:
   type Result[A] = Either[PeerSnapshotError, A]
 
-  def read(path: Path): Result[LedgerPeerSnapshot[LedgerRelay]] =
+  def read(path: Path)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     Either
       .catchNonFatal(new String(Files.readAllBytes(path), "UTF-8"))
       .leftMap(e => PeerSnapshotError.Unreadable(path.toString, e))
@@ -142,7 +173,7 @@ object PeerSnapshot:
       ledger: UseLedgerPeers,
       consensusMode: ConsensusMode = ConsensusMode.PraosMode,
       phase: SnapshotPhase = SnapshotPhase.Startup
-  ): Either[PeerSnapshotRefusal, SnapshotUse] =
+  )(using ReferenceBuild): Either[PeerSnapshotRefusal, SnapshotUse] =
     def oops(refusal: PeerSnapshotRefusal): Either[PeerSnapshotRefusal, SnapshotUse] = phase match
       case SnapshotPhase.Startup => Left(refusal)
       case SnapshotPhase.Runtime => Right(SnapshotUse.Dropped(refusal))
@@ -166,27 +197,33 @@ object PeerSnapshot:
                     case _ => Right(SnapshotUse.Loaded(s))
       case _ => Right(SnapshotUse.Unused)
 
-  def decode(text: String): Result[LedgerPeerSnapshot[LedgerRelay]] =
+  def decode(text: String)(using build: ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     parser.parse(text).leftMap(e => PeerSnapshotError.NotJson(e)).flatMap { json =>
       val root = json.hcursor
+      val formats = SnapshotFormats.of(build)
       for
-        version <- version(root)
-        snapshot <- version.toInt match
-          case 1 | 2 => v2(root)
-          case 23    => v23(root)
-          case _     => Left(PeerSnapshotError.UnsupportedVersion(version))
+        version <- version(formats, root)
+        snapshot <- (formats, version.toLong) match
+          case (SnapshotFormats.WithLegacy, 1L | 2L) => v2(root)
+          case (_, 23L)                              => v23(root)
+          case _ => Left(PeerSnapshotError.UnsupportedVersion(version))
       yield snapshot
     }
 
   // ---------------------------------------------------------------------------------- fields
 
-  private def version(root: ACursor): Result[BigInt] =
-    // `v .: "version" <|> v .: "NodeToClientVersion"`
-    val named = root.downField("version").focus.orElse(root.downField("NodeToClientVersion").focus)
-    named match
-      case None => Left(PeerSnapshotError.Missing("version"))
-      case Some(j) =>
-        j.asNumber.flatMap(_.toBigInt).toRight(PeerSnapshotError.Malformed("version"))
+  /** The version, an `Int` (`parseBoundedIntegral`, [[FromJson.int64]]): under 11.1
+    * `v .: "version" <|> v .: "NodeToClientVersion"`, so a `version` that does not read as an `Int`
+    * falls back to `NodeToClientVersion` and the refusal is the latter's; under the later builds
+    * `NodeToClientVersion` only.
+    */
+  private def version(formats: SnapshotFormats, root: ACursor): Result[BigInt] =
+    def at(key: String): Result[BigInt] = root.downField(key).focus match
+      case None    => Left(PeerSnapshotError.Missing(key))
+      case Some(j) => FromJson.int64(j).bimap(_ => PeerSnapshotError.Malformed(key), BigInt(_))
+    formats match
+      case SnapshotFormats.WithLegacy => at("version").orElse(at("NodeToClientVersion"))
+      case SnapshotFormats.V23Only    => at("NodeToClientVersion")
 
   private def required(c: ACursor, name: String): Result[Json] =
     c.downField(name).focus.toRight(PeerSnapshotError.Missing(name))
@@ -197,13 +234,13 @@ object PeerSnapshot:
       .filter(_.signum >= 0)
       .toRight(PeerSnapshotError.Malformed(where))
 
-  private def v2(root: ACursor): Result[LedgerPeerSnapshot[LedgerRelay]] =
+  private def v2(root: ACursor)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     for
       slot <- required(root, "slotNo").flatMap(slotOrOrigin(_, "slotNo"))
       pools <- pools(root)
     yield LedgerPeerSnapshot.V2(slot, pools)
 
-  private def v23(root: ACursor): Result[LedgerPeerSnapshot[LedgerRelay]] =
+  private def v23(root: ACursor)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     for
       point <- required(root, "Point").flatMap(point)
       magic <- required(root, "NetworkMagic").flatMap(nonNegativeInteger(_, "NetworkMagic"))
@@ -229,23 +266,32 @@ object PeerSnapshot:
           .leftMap(_ => PeerSnapshotError.Malformed("Point.blockPointHash"))
       yield SnapshotPoint.Block(slot, hash)
 
-  private def pools(root: ACursor): Result[Vector[SnapshotPool[LedgerRelay]]] =
+  private def pools(
+      root: ACursor
+  )(using ReferenceBuild): Result[Vector[SnapshotPool[LedgerRelay]]] =
     required(root, "bigLedgerPools")
       .flatMap(_.asArray.toRight(PeerSnapshotError.Malformed("bigLedgerPools")))
       .flatMap(_.zipWithIndex.traverse((j, i) => pool(j, i)))
 
-  private def stake(c: ACursor, name: String, index: Int): Result[Rational] =
+  /** A stake, a `PoolStake` or `AccPoolStake`: a `Rational` newtype deriving its `FromJSON`
+    * (`Type.hs:490-501`, ouroboros-network c45735a5; `:404-414` at 4646039f and 2f1c154f, the 11.2
+    * and Leios builds), so aeson's `FromJSON (Ratio Integer)` ([[FromJson.ratio]]): a number with
+    * an exponent within -1024 .. 1024 under every build, or the object
+    * `{"numerator", "denominator"}`, whose components take the build's exponent bounds. A negative
+    * stake, which the reference's instance reads, is refused here, as it was before: the stake maps
+    * the snapshot feeds take a share as not negative (`LedgerPeerStake.sqrtThroughDouble`).
+    */
+  private def stake(c: ACursor, name: String, index: Int)(using ReferenceBuild): Result[Rational] =
     val where = s"bigLedgerPools[$index].$name"
     c.downField(name).focus match
       case None => Left(PeerSnapshotError.Missing(where))
       case Some(j) =>
-        j.asNumber
-          .flatMap(_.toBigDecimal)
-          .map(Rational.fromDecimal)
-          .filter(_ >= Rational.zero)
-          .toRight(PeerSnapshotError.Malformed(where))
+        FromJson
+          .ratio(j)
+          .leftMap(PeerSnapshotError.Number(where, _))
+          .filterOrElse(_ >= Rational.zero, PeerSnapshotError.Malformed(where))
 
-  private def pool(j: Json, index: Int): Result[SnapshotPool[LedgerRelay]] =
+  private def pool(j: Json, index: Int)(using ReferenceBuild): Result[SnapshotPool[LedgerRelay]] =
     val c = j.hcursor
     for
       accumulated <- stake(c, "accumulatedStake", index)

@@ -59,6 +59,9 @@ enum NumberError extends DomainError:
   /** `parseIntegralFromScientific`: an `Integer` that is not whole. */
   case Floating(value: Scientific)
 
+  /** `withObject "Rational"` of `FromJSON (Ratio a)`: neither a number nor an object. */
+  case NotRatio(found: JsonKind)
+
   /** `.:` of the object form: the key is absent. */
   case MissingKey(key: RatioKey)
 
@@ -103,6 +106,7 @@ enum NumberError extends DomainError:
     case ExponentBelowBound(value) =>
       s"parsing Integer failed, found a number with exponent ${value.base10Exponent}, but it must not be less than -1024"
     case Floating(value)     => s"parsing Integer failed, unexpected floating number ${value.show}"
+    case NotRatio(found)     => s"parsing Rational failed, expected Object, but encountered $found"
     case MissingKey(key)     => s"key \"${key.key}\" not found"
     case InComponent(key, e) => s"${key.key}: ${e.message}"
     case ZeroDenominator     => "Ratio denominator was 0"
@@ -188,11 +192,16 @@ object FromJson:
     * build's [[ExponentBounds]]; the upper bound is checked first.
     */
   def boundedScientific(json: Json)(using build: ReferenceBuild): Either[NumberError, Scientific] =
+    within(ExponentBounds.of(build))(json)
+
+  /** A JSON number whose decimal exponent, as written, is within `bounds`, the upper bound first.
+    */
+  private def within(bounds: ExponentBounds)(json: Json): Either[NumberError, Scientific] =
     scientific(json).flatMap { s =>
       val exp10 = s.base10Exponent
       if exp10 > 1024 then Left(NumberError.ExponentOutOfBounds(s))
       else
-        ExponentBounds.of(build) match
+        bounds match
           case ExponentBounds.Within1024 if exp10 < -1024 => Left(NumberError.ExponentBelowBound(s))
           case ExponentBounds.Above1024 | ExponentBounds.Within1024 => Right(s)
     }
@@ -218,6 +227,27 @@ object FromJson:
       d <- component(RatioKey.Denominator)
       r <- Either.cond(d != 0, Rational(n, d), NumberError.ZeroDenominator)
     yield r
+
+  /** `FromJSON (Ratio Integer)`, a `Rational` (`src/Data/Aeson/Types/FromJSON.hs:1708-1724`, aeson
+    * v2.2.5.0, and `:1710-1719`, aeson v2.2.5.1):
+    *
+    *   - a JSON number is its exact value (`realToFrac`) when its decimal exponent, as written, is
+    *     within -1024 .. 1024. Both bounds hold under every build: aeson 2.2.5.0 checks them in the
+    *     instance (`:1709-1712`), 2.2.5.1 through `withBoundedScientific` (`:1711`, `:796-808`), so
+    *     only the refusal's wording differs;
+    *   - an object is [[rational]], whose components are `Integer` s and take the build's bounds;
+    *   - any other value is refused by `withObject "Rational"` (`:719-721`, aeson v2.2.5.0).
+    */
+  def ratio(json: Json)(using ReferenceBuild): Either[NumberError, Rational] =
+    json.asObject match
+      case Some(obj)             => rational(obj)
+      case None if json.isNumber => within(ExponentBounds.Within1024)(json).map(exactly)
+      case None                  => Left(NumberError.NotRatio(JsonKind.of(json)))
+
+  /** The exact value of a [[Scientific]] whose exponent is within -1024 .. 1024. */
+  private def exactly(s: Scientific): Rational =
+    if s.base10Exponent >= 0 then Rational(s.coefficient * BigInt(10).pow(s.base10Exponent.toInt))
+    else Rational(s.coefficient, BigInt(10).pow((-s.base10Exponent).toInt))
 
   /** `show` of a `Rational` (`GHC.Real`): `n % d`, a negative numerator in parentheses. */
   def showRational(r: Rational): String =
