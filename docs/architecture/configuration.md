@@ -8,7 +8,7 @@ Part of [Architecture](../architecture.md).
 `NodeConfig` (`NodeConfig.scala`) reads the Haskell node's `config.json` as `Cardano.Node.Configuration.POM`
 does: the genesis file names (`ByronGenesisFile` or `GenesisFile`, `ShelleyGenesisFile`, `AlonzoGenesisFile`,
 `ConwayGenesisFile`, `DijkstraGenesisFile`, `CheckpointsFile`) with their hashes, `Test<Era>HardForkAtEpoch`,
-`RequiresNetworkMagic`, `PBftSignatureThreshold`, `LastKnownBlockVersion-*`, `MaxKnownMajorProtocolVersion`,
+`RequiresNetworkMagic`, `PBftSignatureThreshold`, `LastKnownBlockVersion-*`,
 `ExperimentalHardForksEnabled`, `ConsensusMode`, `PeerSharing`, `DiffusionMode`, `SocketPath`, `DatabasePath`
 and `MempoolCapacityBytesOverride`. Parsing is pure (`NodeConfig.parse(build)(text, strict)`; `strict`, used for
 `--config`, insists on what `cardano-node run` insists on), and a failure is a `ConfigError`. The keys that do
