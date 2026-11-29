@@ -82,7 +82,9 @@ The topology needs `localRoots` and `publicRoots`; `bootstrapPeers` (a list or `
 (above 0: after that slot, `0`: always, below: never) and `peerSnapshotFile` are optional. Its numbers are read as the
 reference's `FromJSON` instances read them, the same under every build: a valency (`valency`, else `hotValency`, and
 `warmValency`) is an `Int` of 64 bits in any notation, never a numeric string, and a `valency` that is not one falls
-back to `hotValency`. An access point with a port is `{"address": <name or IP>, "port": <Int>}`; without a port, or
+back to `hotValency`. An access point with a port is `{"address": <name or IP>, "port": <Int>}`, a name kept as
+written with a `.` appended, whatever it is: one that is not a valid DNS name, or not a host name (`relay..example`,
+`relay_1.example`), is a root all the same, and only its lookup fails or answers. Without a port, or
 with one that is not an `Int` (`"3001"`, `3001.5`), the address is an SRV relay resolved through
 `_cardano._tcp.<domain>`, its name kept as written (one that is not a valid DNS name gives no peer at its lookup). The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), and an empty
 `bootstrapPeers` with no trustable local root that names an access point are `ConfigError`s. A key the reference does
