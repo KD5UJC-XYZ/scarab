@@ -131,7 +131,7 @@ class NetworkConfigSuite extends FailsOnUncaught:
   }
 
   test(
-    "the start under each build ignores a Producers key and other unknown keys, and refuses a file without localRoots"
+    "the start under 11.1 and Leios ignores a Producers key and other unknown keys and refuses a file without localRoots; 11.2 stops before"
   ) {
     // the topology as each build's start reads it (#1554): `eitherDecode` of
     // `networkTopologyFromJSON`, which reads only its own keys, and a refusal that stops the start

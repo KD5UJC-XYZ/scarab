@@ -267,8 +267,8 @@ class TopologyReadersSuite extends FunSuite:
   }
 
   test("a Producers key, and any key the reference does not read, are ignored; localRoots is not") {
-    // `networkTopologyFromJSON` reads only its own keys (`OrphanInstances.hs:205-215` at
-    // c45735a5, `:206-216` at 4646039f, `:208-218` at 2f1c154f), the same under every build (#1554)
+    // `networkTopologyFromJSON` reads only its own keys (`OrphanInstances.hs:205-216` at
+    // c45735a5, `:206-217` at 4646039f, `:208-219` at 2f1c154f), the same under every build (#1554)
     val roots =
       s"""{"localRoots": [${group(
           """, "valency": 2"""

@@ -219,7 +219,7 @@ object Topology:
     * (`cardano-diffusion/orphan-instances/Cardano/Network/OrphanInstances.hs:117-120` at
     * ouroboros-network c5117705 for 11.1, `:103-106` at 4646039f for 11.2 and 2f1c154f for Leios),
     * that is `networkTopologyFromJSON` (`ouroboros-network/orphan-instances/Ouroboros/Network/
-    * OrphanInstances.hs:205-215` at c45735a5, `:206-216` at 4646039f, `:208-218` at 2f1c154f): an
+    * OrphanInstances.hs:205-216` at c45735a5, `:206-217` at 4646039f, `:208-219` at 2f1c154f): an
     * object of which only `localRoots`, `publicRoots`, `useLedgerAfterSlot`, `peerSnapshotFile` and
     * `bootstrapPeers` are read, every other key ignored, the legacy `Producers` among them. A file
     * with `Producers` and the P2P roots is read as one without it; a file with `Producers` alone
