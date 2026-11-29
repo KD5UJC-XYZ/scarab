@@ -157,7 +157,8 @@ object PeerDns:
   /** The session from `builder` without a record cache, its lookups on `executor`. The reference
     * keeps no DNS cache of its own: ouroboros-network `c45735a5` resolves local and public roots
     * with `DNS.defaultResolvConf` (`PeerSelection/PeerSelectionActions.hs:93-98`, `180`), whose
-    * `resolvCache` is `Nothing` in the `dns-4.2.0` that cardano-node 11.1.3 links
+    * `resolvCache` is `Nothing` in the `dns-4.2.0` that cardano-node 11.1.3, 11.2.1 and b9c1dbea
+    * all link, as each release binary's unit ids name it
     * (`internal/Network/DNS/Types/Resolver.hs:104-112`). Every lookup asks the resolver, and the
     * clipped TTL only schedules the next one. dnsjava's default session caches answers for their
     * whole TTL, which would hold an address past the reference's 900 s once a record's TTL is

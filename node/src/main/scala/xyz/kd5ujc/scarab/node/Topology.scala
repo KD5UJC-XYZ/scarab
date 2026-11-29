@@ -90,7 +90,10 @@ object Topology:
     * port, the address is an IP address or a domain, and the unspecified address (0.0.0.0, ::) is
     * never a destination (`isValidDestinationIPAddr`). A port outside 0 to 65535, which the
     * reference wraps into a `PortNumber` (`fromIntegral`), is refused here, as the peer snapshot's
-    * relays' are, the standing rule on the reference's wraps (REF-2 (c)).
+    * relays' are, the standing rule on the reference's wraps (REF-2 (c)). The reference tells an
+    * address from a domain with `readMaybe` of the `Read IP` of iproute-1.7.15, which cardano-node
+    * 11.1.3, 11.2.1 and b9c1dbea all link, as each release binary's unit ids name it; this reader
+    * still tells them apart as ip4s does (#1558).
     */
   private def relayAccessPoint(j: Json): Either[ConfigError, Either[AccessPoint, DnsName]] =
     val c = j.hcursor

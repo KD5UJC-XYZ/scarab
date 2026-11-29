@@ -44,6 +44,26 @@
    ]
   },
   {
+   "name": "dns",
+   "repository": "kazu-yamamoto/dns",
+   "version": "4.2.0",
+   "urlPattern": "https://hackage.haskell.org/package/dns-{version}",
+   "role": "The DNS resolver library of cardano-node 11.1.3, 11.2.1 and the Leios build (b9c1dbea, rc-2026w47), read from each release binary's unit ids: the lookups of the local, public, bootstrap and ledger roots (lookupRaw), its refusal of a name before any query (IllegalDomain, or a DecodeError while the query is encoded), and the resolver configuration it reads (#1555).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerDns.scala"
+   ]
+  },
+  {
+   "name": "iproute",
+   "repository": "kazu-yamamoto/iproute",
+   "version": "1.7.15",
+   "urlPattern": "https://hackage.haskell.org/package/iproute-{version}",
+   "role": "The IP address library of cardano-node 11.1.3, 11.2.1 and the Leios build (b9c1dbea, rc-2026w47), read from each release binary's unit ids: its Read IP is how a topology's or a peer snapshot's relay address is told from a domain (readMaybe, RelayAccessPoint.hs; #1555, #1558).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/Topology.scala"
+   ]
+  },
+  {
    "name": "cardano-node",
    "repository": "IntersectMBO/cardano-node",
    "version": "11.1.3",
