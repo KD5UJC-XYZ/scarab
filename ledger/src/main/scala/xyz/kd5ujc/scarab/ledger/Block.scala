@@ -306,21 +306,28 @@ object Block:
   /** The entries of a block body's auxiliary data map, keyed by its transactions' indices, read by
     * `decodeIntMap` (`libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs:
     * 858-878`, cardano-ledger f649f975; `Shelley/BlockBody/Internal.hs:262-264`,
-    * `Alonzo/BlockBody/Internal.hs:227-229` at that pin), every entry's value read as the era's
-    * auxiliary data (`decodeKeyValue`, `DecCBOR (Annotator (TxAuxData era))`) in wire order before
-    * the indices are checked against the bodies (`auxDataSeqDecoder`). From decoder version 9 it is
+    * `Alonzo/BlockBody/Internal.hs:227-229` at that pin): each entry's key read by `decodeInt` and
+    * its value as the era's auxiliary data (`decodeKeyValue`, `DecCBOR (Annotator (TxAuxData
+    * era))`) in wire order, before the indices are checked against the bodies
+    * (`auxDataSeqDecoder`). From decoder version 9 it is
     * `decodeMapLikeEnforceNoDuplicatesInternal`, which refuses a map that names an index twice;
-    * every entry is then kept, and [[Tx.fromBlock]] reads each. Below 9 `IntMap.fromList` keeps the
-    * last entry of an index, as `toMap` does, once every value is read; so every entry is read
-    * here, with the reader and at the version [[Tx.fromBlock]] reads a kept one
-    * ([[AuxiliaryScripts.read]]), and a block whose overwritten entry is no auxiliary data of its
-    * era is refused, as the reference refuses it. The reference raises each such refusal while the
-    * entry is decoded, not when its `Annotator` runs, which only assembles what was decoded and
-    * slices its bytes (`Mem`, `libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs:
-    * 172-179`; `TimelockRaw`, `eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:235-245`;
-    * `guardPlutus` in `decoderByKey` and `auxDataField`,
-    * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxAuxData.hs:263-300`, cardano-ledger f649f975),
-    * so the entry it drops is refused as the one it keeps.
+    * every entry is then kept. Below 9 `IntMap.fromList` keeps the last entry of an index, as
+    * `toMap` does, after every value is read.
+    *
+    * A kept entry is read by [[Tx.fromBlock]], with the reader and at the version used here
+    * ([[AuxiliaryScripts.read]]). So only the entries the map drops are read here: those whose key
+    * has the shape `decodeInt` reads and a later entry repeats. A block whose dropped entry is no
+    * auxiliary data of its era is refused, as the reference refuses it. Reading every entry here
+    * would move the refusal of an entry an index names once ahead of the refusals of the bodies and
+    * witness sets, which [[Tx.fromBlock]] reads before its auxiliary data. A key of another shape
+    * decides nothing here; the index check refuses it, as before.
+    *
+    * The reference raises each refusal of auxiliary data while the entry is decoded, not when its
+    * `Annotator` runs, which only assembles what was decoded and slices its bytes (`Mem`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs:172-179`; `TimelockRaw`,
+    * `eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:235-245`; `guardPlutus` in
+    * `decoderByKey` and `auxDataField`, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxAuxData.hs:
+    * 263-300`, cardano-ledger f649f975), so a dropped entry is refused as a kept one is.
     */
   private def auxiliaryEntries(
       entries: Vector[(Node, Node)],
@@ -334,10 +341,22 @@ object Block:
         fail(LedgerDecodeError.DuplicateKey(DecodeField.AuxiliaryData))
       )
     else
+      val keyed = entries.map((key, value) => integer(key) -> value).zipWithIndex
+      val last = keyed.collect { case ((Some(key), _), at) => key -> at }.toMap
       given ByteStrings = ByteStrings.of(version)
-      entries.traverse_((_, value) =>
-        AuxiliaryScripts.read(value.original, era, version.value).leftMap(fail)
-      )
+      keyed.traverse_ {
+        case ((Some(key), value), at) if !last.get(key).contains(at) =>
+          AuxiliaryScripts.read(value.original, era, version.value).leftMap(fail).void
+        case _ => Right(())
+      }
+
+  /** The shape cborg's `decodeInt` reads on a 64-bit machine: an integer item, not a bignum, in the
+    * range of `Int64`.
+    */
+  private def integer(n: Node): Option[BigInt] = n.value match
+    case Value.UInt(i) if i.isValidLong => Some(i)
+    case Value.NInt(i) if i.isValidLong => Some(i)
+    case _                              => None
 
   /** The invalid transactions of a block body, Alonzo to Conway: indices in range
     * ([[LedgerDecodeError.TransactionIndex]], the reference's `fail` at
