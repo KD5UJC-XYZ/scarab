@@ -30,6 +30,9 @@ database and mempool capacity of the file as defaults of their flags).
 `Ouroboros.Network.OrphanInstances`): `localRoots` (groups with `accessPoints`, `valency` or `hotValency`,
 `warmValency`, `advertise`, `behindFirewall`, `diffusionMode`, `trustable`), `publicRoots`, `bootstrapPeers`,
 `useLedgerAfterSlot` and `peerSnapshotFile`. `Topology.peers` is what this node follows: local roots, then
-bootstrap peers, then (only if neither names one) public roots, without repeats. The reference's refusals are
-kept (no port: a DNS SRV name, here `UnsupportedTopology`; the unspecified address; an empty bootstrap list
-with no trustable local root; the legacy `Producers` format).
+bootstrap peers, then (only if neither names one) public roots, without repeats. Its numbers are read with the
+`FromJson` mirrors of the reference's types, the same under every build (#1552): the valencies as the 64-bit `Int`,
+held as `Long` until `LocalRoots.fromGroups` fits them to their group, `useLedgerAfterSlot` as any number floored
+into a `Word64` slot (`Scientific.floorWord64`), and a relay's port as an `Int` inside `parseMaybe`, so a relay
+without one, or with one that is not an `Int`, is a DNS SRV name. The reference's refusals are kept (the
+unspecified address; an empty bootstrap list with no trustable local root; the legacy `Producers` format).
