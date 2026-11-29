@@ -28,6 +28,11 @@ import xyz.kd5ujc.scarab.network.selection.{
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.log.{EventKind, Line, Log}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
+
+/** What a running build's start makes of a topology shape (#1554). */
+private enum StartShape:
+  case Read, NoLocalRoots
 
 /** The network configuration as cardano-node 11.1.3 reads it at start-up
   * (`cardano-node/src/Cardano/Node/Run.hs` 349-379): the topology, what its reading says of it, the
@@ -122,6 +127,83 @@ class NetworkConfigSuite extends FailsOnUncaught:
             s"the start stops on the snapshot, after the warning: $result"
           )
         }
+    }
+  }
+
+  test(
+    "the start under each build ignores a Producers key and other unknown keys, and refuses a file without localRoots"
+  ) {
+    // the topology as each build's start reads it (#1554): `eitherDecode` of
+    // `networkTopologyFromJSON`, which reads only its own keys, and a refusal that stops the start
+    // (cardano-node 11.1.3, 11.2.1 and b9c1dbea `TopologyP2P.hs:58-61, 145-151`)
+    val roots =
+      """"localRoots": [{"accessPoints": [{"address": "127.0.0.2", "port": 3001}], "valency": 1}], "publicRoots": []"""
+    val producers = """"Producers": [{"addr": "127.0.0.1", "port": 3001, "valency": 1}]"""
+    import StartShape.*
+    val shapes = Vector(
+      ("plain", s"{$roots}", Read),
+      ("Producers beside the roots", s"{$producers, $roots}", Read),
+      ("unknown keys beside the roots", s"""{"EnableP2P": true, "comment": [1], $roots}""", Read),
+      ("Producers alone", s"{$producers}", NoLocalRoots),
+      ("neither", "{}", NoLocalRoots)
+    )
+    temporary.use { root =>
+      val topology = root.resolve("topology.json")
+      // the setup first, then the topology, as the start reads them
+      def outcome(config: Path, build: ReferenceBuild, text: String) =
+        val requested = options(
+          List(
+            "--config",
+            config.toString,
+            "--topology",
+            topology.toString,
+            "--reference-build",
+            build.name
+          )
+        )
+        IO.blocking(Files.writeString(topology, text)) *>
+          IO.blocking(Main.nodeSetup(requested)).flatMap {
+            case Left(refused) => IO.pure(Left(refused.problem))
+            case Right(setup) =>
+              Ref
+                .of[IO, Vector[Line]](Vector.empty)
+                .flatMap(lines => Main.networkAtStart(requested, setup)(using collecting(lines)))
+                .map(_.bimap(_.problem, _._3))
+          }
+      val read = Topology.parse(s"{$roots}").fold(e => fail(e.message), identity)
+      def noLocalRoots(result: Either[ConfigProblem, Option[Topology]]) = result match
+        case Left(ConfigProblem.JsonField("topology", "localRoots", _)) => true
+        case _                                                          => false
+      IO.blocking(configured(root, "PraosMode", None))
+        .flatMap(config =>
+          ReferenceBuild.values.toVector.traverse(build =>
+            shapes.traverse((name, text, expected) =>
+              outcome(config, build, text).map(result => (name, expected, result))
+            )
+          )
+        )
+        .map(_.zip(ReferenceBuild.values).foreach { (results, build) =>
+          results.foreach { (name, expected, result) =>
+            val clue = s"${build.name}: $name"
+            build match
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
+                expected match
+                  case NoLocalRoots => assert(noLocalRoots(result), clue)
+                  case Read         => assertEquals(result, Right(Some(read)), clue)
+              // 11.2's start stops on its state layout, which Scarab does not hold yet, before it
+              // reads the topology, whatever the file holds
+              case ReferenceBuild.Release11_2 =>
+                assertEquals(
+                  result,
+                  Left(
+                    ConfigProblem.ReferenceBuildNotYet(
+                      ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+                    )
+                  ),
+                  clue
+                )
+          }
+        })
     }
   }
 
