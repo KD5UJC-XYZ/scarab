@@ -156,6 +156,48 @@ class GenesisExponentBoundsSuite extends FunSuite:
     )
   }
 
+  test("Genesis.shelley reads the slot length with the build's Fixed bounds, and never throws") {
+    // the first reader of `slotLength` at start, before the check (`NodeSetup.assemble`)
+    val file = preview("shelley")
+    def read(slotLength: Json)(using ReferenceBuild) =
+      Genesis.shelley(edit(file, List("slotLength"), slotLength).noSpaces).map(_.geometry)
+    val plain = read(parse("1"))(using earlier)
+    assert(plain.isRight, s"$plain")
+    ReferenceBuild.values.foreach { build =>
+      assertEquals(read(spelled(1, 1024))(using build), plain, build.name)
+      assertEquals(
+        read(parse("1e1025"))(using build).left.map(_.problem),
+        Left(
+          ConfigProblem.GenesisNumber(
+            GenesisNumberField.SlotLength,
+            NumberError.ExponentOutOfBounds(Scientific(1, 1025))
+          )
+        )
+      )
+      // whole milliseconds a `Long` does not hold: Scarab's slot length, the deviation of #474
+      assertEquals(
+        read(parse("1e1024"))(using build).left.map(_.problem),
+        Left(ConfigProblem.SlotMillisecondsOutOfRange(Scientific(1, 1024)))
+      )
+      assertEquals(
+        read(parse("0.0005"))(using build).left.map(_.problem),
+        Left(ConfigProblem.FractionalSlotMilliseconds(Scientific(5, -4)))
+      )
+    }
+    assertEquals(read(spelled(1, 1025))(using earlier), plain)
+    later.foreach(build =>
+      assertEquals(
+        read(spelled(1, 1025))(using build).left.map(_.problem),
+        Left(
+          ConfigProblem.GenesisNumber(
+            GenesisNumberField.SlotLength,
+            NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+          )
+        )
+      )
+    )
+  }
+
   private val poolCase: Json =
     Files
       .readAllLines(Path.of("fixtures/reference/genesis-pool-fields/cases.jsonl"))

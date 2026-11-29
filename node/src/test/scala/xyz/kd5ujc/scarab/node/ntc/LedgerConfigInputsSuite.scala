@@ -624,6 +624,68 @@ class LedgerConfigInputsSuite extends FunSuite:
     )
   }
 
+  test("GetGenesisConfig reads the slot length with the build's Fixed bounds") {
+    // `NominalDiffTimeMicro`, a `Fixed E6` (`Shelley/Genesis.hs:264-267, 316`, cardano-ledger
+    // f649f975): `withBoundedScientific'` (`src/Data/Aeson/Types/FromJSON.hs:1725-1726`, aeson
+    // v2.2.5.1)
+    def slot(value: Json) = shelley.mapObject(_.add("slotLength", value))
+    val plain = GenesisConfig.encode(slot(Json.fromInt(1)))
+    assert(plain.isRight, s"$plain")
+    ReferenceBuild.values.foreach { build =>
+      assertEquals(GenesisConfig.encode(slot(belowBound(1, 1024)))(using build), plain)
+      assertEquals(
+        GenesisConfig
+          .encode(slot(parser.parse("1e1025").fold(e => fail(e.message), identity)))(using build)
+          .left
+          .toOption,
+        Some(
+          GenesisConfig.Error.InvalidNumber(
+            "slotLength",
+            NumberError.ExponentOutOfBounds(Scientific(1, 1025))
+          )
+        )
+      )
+    }
+    assertEquals(GenesisConfig.encode(slot(belowBound(1, 1025))), plain)
+    laterBuilds.foreach(build =>
+      assertEquals(
+        GenesisConfig.encode(slot(belowBound(1, 1025)))(using build).left.toOption,
+        Some(
+          GenesisConfig.Error.InvalidNumber(
+            "slotLength",
+            NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+          )
+        )
+      )
+    )
+  }
+
+  test("the node's start refuses a slot length above exponent 1024 with a typed refusal") {
+    // `Genesis.shelley` reads the slot length first (`NodeSetup.assemble`): a refusal, not a throw
+    val edited = shelley.mapObject(
+      _.add("slotLength", parser.parse("1e1025").fold(e => fail(e.message), identity))
+    )
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        NodeSetup
+          .fromFiles(build)(name =>
+            Option
+              .when(name == "shelley-genesis.json")(edited.noSpaces.getBytes(UTF_8))
+              .orElse(file(devnet, name))
+          )
+          .left
+          .map(_.problem),
+        Left(
+          ConfigProblem.GenesisNumber(
+            xyz.kd5ujc.scarab.ledger.GenesisNumberField.SlotLength,
+            NumberError.ExponentOutOfBounds(Scientific(1, 1025))
+          )
+        ),
+        build.name
+      )
+    )
+  }
+
   test("GetGenesisConfig: a ratio object's component follows the build, a word does not") {
     // `rho` is a `UnitInterval` (`Shelley/Genesis.hs:403-424`, cardano-ledger f649f975), whose
     // object form reads its numerator as an `Integer`; `epochLength` an `EpochSize`, a `Word64`

@@ -7,7 +7,7 @@ import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, GenesisFile, GenesisSchema, Nonce}
-import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
 import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
@@ -52,7 +52,7 @@ object GenesisConfig:
 
     /** A slot length whose microseconds are not an integer this node writes: beyond 2^64 seconds.
       */
-    case SlotLengthOutOfRange(value: BigDecimal)
+    case SlotLengthOutOfRange(value: Scientific)
 
     def message: String = this match
       case InvalidField(field, detail)  => s"genesis $field: $detail"
@@ -162,14 +162,20 @@ object GenesisConfig:
 
   /** The microseconds of a slot length in seconds, truncated (`NominalDiffTimeMicro`, a `Micro`),
     * refused beyond 2^64 seconds; a length below a microsecond is zero, computed without expanding
-    * its exponent.
+    * its exponent. The length is read first with `FromJSON Fixed` 's exponent bounds
+    * (`withBoundedScientific'`, `src/Data/Aeson/Types/FromJSON.hs:1725-1726`, aeson v2.2.5.1), as
+    * the build's aeson reads it ([[FromJson.boundedScientific]]).
     */
-  private def micros(slotLength: BigDecimal): R[BigInt] =
-    val micro = BigDecimal("0.000001")
-    if slotLength.abs > BigDecimal(BigInt(1) << 64) then
-      Left(Error.SlotLengthOutOfRange(slotLength))
-    else if slotLength.abs < micro then Right(BigInt(0))
-    else Right((slotLength * 1000000).toBigInt)
+  private def micros(slotLength: Scientific): R[BigInt] =
+    val n = slotLength.normalize
+    // `|n| < 10^magnitude`, the coefficient having `digits` digits
+    val magnitude = n.base10Exponent + n.coefficient.abs.toString.length
+    if n.coefficient == 0 || magnitude <= -6 then Right(BigInt(0))
+    else if magnitude > 20 then Left(Error.SlotLengthOutOfRange(slotLength))
+    else
+      val seconds = BigDecimal(n.coefficient, (-n.base10Exponent).toInt)
+      if seconds.abs > BigDecimal(BigInt(1) << 64) then Left(Error.SlotLengthOutOfRange(slotLength))
+      else Right((seconds * 1000000).toBigInt)
 
   private def fields(shelley: Json, version: NtcVersion)(using ReferenceBuild): R[Fields] =
     val c = shelley.hcursor
@@ -190,7 +196,9 @@ object GenesisConfig:
       epochLength <- word(c, "epochLength", WordWidth.W64)
       kesPeriod <- word(c, "slotsPerKESPeriod", WordWidth.W64)
       kesEvolutions <- word(c, "maxKESEvolutions", WordWidth.W64)
-      slotMicros <- get[BigDecimal](c, "slotLength").flatMap(micros)
+      slotMicros <- get[Json](c, "slotLength")
+        .flatMap(FromJson.boundedScientific(_).leftMap(Error.InvalidNumber("slotLength", _)))
+        .flatMap(micros)
       quorum <- word(c, "updateQuorum", WordWidth.W64)
       supply <- word(c, "maxLovelaceSupply", WordWidth.W64)
       delegates <- c
