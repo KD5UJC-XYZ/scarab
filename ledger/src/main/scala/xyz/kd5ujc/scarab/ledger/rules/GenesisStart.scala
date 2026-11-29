@@ -5,13 +5,22 @@ import cats.Show
 import cats.derived.*
 import scala.annotation.tailrec
 import cats.syntax.all.*
-import io.circe.{Decoder, DecodingFailure, Json}
+import io.circe.{Decoder, Json}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.ledger as node
-import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, GenesisPoolFields, GenesisState, Ptr}
+import xyz.kd5ujc.scarab.ledger.{
+  ConfigError,
+  ConfigProblem,
+  GenesisFieldError,
+  GenesisFile,
+  GenesisPoolFields,
+  GenesisState,
+  Ptr
+}
 import xyz.kd5ujc.scarab.ledger.GenesisState.{FundAddress, InjectionData, InjectionSource}
 import xyz.kd5ujc.scarab.ledger.byron.ByronOut
 import xyz.kd5ujc.scarab.ledger.era.{CostModels, PParams, THKD}
+import xyz.kd5ujc.scarab.ledger.json.FromJson
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
@@ -107,13 +116,22 @@ final case class GenesisInjections(
 )
 
 object GenesisInjections:
-  // Coin's FromJSON is Integer (f649f975 Coin.hs:93-101), without compaction or string coercion.
-  private given Decoder[Coin] = Decoder.instance { cursor =>
-    cursor.value.asNumber
-      .flatMap(_.toBigInt)
-      .map(Coin(_))
-      .toRight(DecodingFailure("expected an integer Coin", cursor.history))
-  }
+  /** An initial fund's `Coin`, whose `FromJSON` is `Integer` 's (`Coin.hs:93-101`, cardano-ledger
+    * f649f975), without compaction or string coercion, read as the build's aeson reads it
+    * ([[FromJson.integer]]), in the legacy map (`sgInitialFunds`, `Shelley/Genesis.hs:321`) and in
+    * the embedded injection (`secInitialFunds :: InjectionData Addr Coin`, `:214-215, 833-847`); a
+    * refusal is at the field's path, as [[node.GenesisSchema]] gives it.
+    */
+  private def coin(at: Vector[String])(j: Json)(using ReferenceBuild): Either[ConfigError, Coin] =
+    FromJson
+      .integer(j)
+      .bimap(
+        e =>
+          ConfigError(
+            ConfigProblem.GenesisField(GenesisFile.Shelley, at, GenesisFieldError.Number(e))
+          ),
+        Coin(_)
+      )
 
   private def vocab[A](e: Either[VocabError, A]): Either[ConfigError, A] =
     e.leftMap(v => ConfigError(ConfigProblem.GenesisStart(GenesisStartError.Vocab(v))))
@@ -179,9 +197,8 @@ object GenesisInjections:
     def poolValue(key: KeyHash[StakePool], j: Json) =
       (GenesisState.pool(key.bytes.hex, j).map(_._2), GenesisPoolFields.blsKey(layout, j))
         .mapN(GenesisPool(_, _))
-    def fundValue(key: FundAddress, j: Json) =
-      val _ = key
-      decoded[Coin]("initialFunds")(j)
+    def fundValue(at: Vector[String])(key: FundAddress, j: Json) =
+      coin(at :+ key.canonicalBytes.hex)(j)
     def stakeValue(key: KeyHash[Staking], j: Json) =
       val _ = key
       decoded[String]("stakeCredentials")(j).flatMap(poolKey)
@@ -204,7 +221,7 @@ object GenesisInjections:
         s.downField("initialFunds"),
         "initialFunds",
         GenesisState.address,
-        fundValue
+        fundValue(Vector("initialFunds"))
       )
       staking <- GenesisState.optionalObject(s.downField("staking"), "staking")
       stakingCursor = Json.fromJsonObject(staking.getOrElse(io.circe.JsonObject.empty)).hcursor
@@ -223,7 +240,12 @@ object GenesisInjections:
         optional = staking.isEmpty
       )
       extra <- GenesisState.optionalObject(s.downField("extraConfig"), "extraConfig")
-      fundsExtra <- GenesisState.injection(extra, "initialFunds", GenesisState.address, fundValue)
+      fundsExtra <- GenesisState.injection(
+        extra,
+        "initialFunds",
+        GenesisState.address,
+        fundValue(Vector("extraConfig", "initialFunds", "data"))
+      )
       poolsExtra <- GenesisState.injection(extra, "stakePools", poolKey, poolValue)
       stakeExtra <- GenesisState.injection(extra, "stakeCredentials", stakeKey, stakeValue)
       delegs <- GenesisState.entries(
