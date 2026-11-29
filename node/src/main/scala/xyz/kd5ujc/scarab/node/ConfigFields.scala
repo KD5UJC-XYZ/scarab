@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError, Scientific}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -54,15 +54,19 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
   def diffTime(key: K)(using ReferenceBuild): Either[ConfigError, Option[DiffTime]] =
     number(key)(NodeConfig.diffTime)
 
-  /** The reference build's Int is signed 64-bit, independently of Scala's Int. */
-  def int64(key: K): Either[ConfigError, Option[Long]] =
-    number(key)(FromJson.scientific).flatMap(
-      _.traverse(s =>
-        s.toBoundedInteger(BigInt(Long.MinValue), BigInt(Long.MaxValue))
-          .map(_.toLong)
-          .toRight(ConfigFields.error(ConfigFieldError.NotInt64(name, key, s)))
-      )
-    )
+  /** `FromJSON Int` ([[FromJson.int]]): the reference's `Int` is 64 bits wide, independently of
+    * Scala's.
+    */
+  def int(key: K): Either[ConfigError, Option[Long]] = number(key)(FromJson.int)
+
+  /** `FromJSON Word8`, `Word16` and `Word32` ([[FromJson.word]]): a whole number in
+    * `0 .. 2^bits - 1`.
+    */
+  def word(bits: Int)(key: K): Either[ConfigError, Option[BigInt]] =
+    number(key)(FromJson.word(bits))
+
+  /** `FromJSON Word` ([[FromJson.machineWord]]): the reference's `Word` is 64 bits wide. */
+  def machineWord(key: K): Either[ConfigError, Option[Word64]] = number(key)(FromJson.machineWord)
 
   /** `.:?` of a `Double`: null is absent before `parseRealFloat` sees it (aeson 2.2.5.0
     * `Data/Aeson/Types/FromJSON.hs:858-859, 922-925, 1616-1618`), so its `Null` clause (`:189`) is
@@ -101,15 +105,19 @@ private[node] object ConfigFields:
 
 private[node] enum ConfigFieldError extends DomainError:
   case Number(context: String, field: String, cause: NumberError)
-  case NotInt64(context: String, field: String, value: Scientific)
   case NotDouble(context: String, field: String, found: JsonKind)
+
+  /** A key of the node's own, not the reference's, read as an `Int` of the reference, 64 bits wide,
+    * whose value is outside the 32-bit range the node holds it in.
+    */
+  case AboveIntRange(context: String, field: String, value: Long)
   case SnapshotDelayRange(minimum: BigInt, maximum: BigInt)
 
   def message: String = this match
     case Number(context, field, cause) => s"$context.$field: ${cause.message}"
-    case NotInt64(context, field, value) =>
-      s"$context.$field: not a signed 64-bit integer: ${value.show}"
     case NotDouble(context, field, found) =>
       s"$context.$field: expected a number or +/-inf, found $found"
+    case AboveIntRange(context, field, value) =>
+      s"$context.$field: $value is outside -2147483648 .. 2147483647"
     case SnapshotDelayRange(minimum, maximum) =>
       s"LedgerDB: MinDelay $minimum exceeds MaxDelay $maximum"

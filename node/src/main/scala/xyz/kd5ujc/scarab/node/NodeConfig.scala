@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
+import xyz.kd5ujc.scarab.ledger.state.Word64
 import cats.syntax.all.*
 import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -53,16 +54,19 @@ final case class GenesisHashes(
 
 /** The targets of the peer governor a configuration overrides (`TargetNumberOfRootPeers` and the
   * six that follow, `Cardano.Node.Configuration.POM` 378-391); an absent key leaves the default of
-  * the node's role.
+  * the node's role. Each is a machine `Int`, 64 bits wide (`pncDeadlineTargetOfRootPeers` and the
+  * others, `cardano-node/src/Cardano/Node/Configuration/POM.hs:276-289` at cardano-node 11.1.3,
+  * `:278-291` at 11.2.1 and `:290-303` at b9c1dbea), checked for sanity as such
+  * ([[Targets.validated]]).
   */
 final case class PeerTargetOverrides(
-    root: Option[Int] = None,
-    known: Option[Int] = None,
-    established: Option[Int] = None,
-    active: Option[Int] = None,
-    knownBig: Option[Int] = None,
-    establishedBig: Option[Int] = None,
-    activeBig: Option[Int] = None
+    root: Option[Long] = None,
+    known: Option[Long] = None,
+    established: Option[Long] = None,
+    active: Option[Long] = None,
+    knownBig: Option[Long] = None,
+    establishedBig: Option[Long] = None,
+    activeBig: Option[Long] = None
 ):
   /** The defaults with these replaced, if the result is sane. */
   def apply(
@@ -85,7 +89,11 @@ final case class PeerTargetOverrides(
   * node does not implement.
   *
   * @param lastKnownBlockVersion
-  *   `LastKnownBlockVersion-Major`, `-Minor`, `-Alt`: the Byron block version the node supports.
+  *   `LastKnownBlockVersion-Major`, `-Minor`, `-Alt`: the Byron block version the node supports,
+  *   the major and minor a `Word16` and the alternative a `Word8`
+  *   (`npcByronSupportedProtocolVersionMajor` and the others,
+  *   `cardano-node/src/Cardano/Node/Types.hs:267-269` at cardano-node 11.1.3, `:268-270` at 11.2.1
+  *   and `:271-273` at b9c1dbea).
   * @param mempoolCapacityBytes
   *   `MempoolCapacityBytesOverride` as a number of bytes, a `Word32` (`NoOverride` is `None`).
   * @param hardForkVersions
@@ -94,11 +102,17 @@ final case class PeerTargetOverrides(
   *   `TargetNumberOf...Peers`: the governor's targets, when the file sets any.
   * @param syncPeerTargets
   *   `SyncTargetNumberOf...Peers`: Genesis-mode sync targets, when the file sets any.
+  * @param minBigLedgerPeersForTrustedState
+  *   `MinBigLedgerPeersForTrustedState`, a `NumberOfBigLedgerPeers`: a machine `Int`, 64 bits wide.
   * @param maxConcurrencyDeadline
   *   `MaxConcurrencyDeadline` (`POM.hs` 345): the target number of active fetching peers in
-  *   deadline mode; preferred-peer handover follows the reference. Absent is the default, 1.
+  *   deadline mode, a `Word` (`MaxConcurrencyDeadline`,
+  *   `cardano-node/src/Cardano/Node/Types.hs:122-125` at cardano-node 11.1.3, `:123-126` at 11.2.1
+  *   and b9c1dbea); preferred-peer handover follows the reference. Absent is the default, 1
+  *   ([[ConfigSettings.deadlineConcurrency]]).
   * @param maxConcurrencyBulkSync
-  *   `MaxConcurrencyBulkSync`: the corresponding bulk-sync target (default 1).
+  *   `MaxConcurrencyBulkSync`: the corresponding bulk-sync target, a `Word` too (`Types.hs:117-120`
+  *   at 11.1.3, `:118-121` at 11.2.1 and b9c1dbea; default 1).
   * @param acceptedConnectionsLimit
   *   `AcceptedConnectionsLimit` (`POM.hs` 373-375, cardano-node 11.1.3): an object with
   *   `hardLimit`, `softLimit` and `delay` (seconds), all three required when present
@@ -131,9 +145,9 @@ final case class ConfigSettings(
     hardForkVersions: Map[Era, BigInt] = Map.empty,
     peerTargets: PeerTargetOverrides = PeerTargetOverrides(),
     syncPeerTargets: PeerTargetOverrides = PeerTargetOverrides(),
-    minBigLedgerPeersForTrustedState: Int = 5,
-    maxConcurrencyDeadline: Option[Int] = None,
-    maxConcurrencyBulkSync: Option[Int] = None,
+    minBigLedgerPeersForTrustedState: Long = 5,
+    maxConcurrencyDeadline: Option[Word64] = None,
+    maxConcurrencyBulkSync: Option[Word64] = None,
     genesis: GenesisSettings = GenesisSettings(),
     acceptedConnectionsLimit: AcceptedConnectionsLimit = AcceptedConnectionsLimit.default,
     dijkstraHardForkEpoch: Option[BigInt] = None,
@@ -178,6 +192,22 @@ final case class ConfigSettings(
 
   def syncTargets(defaults: Targets): Either[ConfigError, Targets] = syncPeerTargets(defaults)
 
+  /** `MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync` as the fetch policy's count of peers, 1
+    * when absent (`bfcMaxConcurrencyDeadline` and `bfcMaxConcurrencyBulkSync`, ouroboros-network
+    * c45735a5 `cardano-diffusion/lib/Cardano/Network/Diffusion/Configuration.hs:88-89`). The
+    * reference compares a count of peers with the `Word` (`fetchRequestDecision`,
+    * `ouroboros-network/lib/Ouroboros/Network/BlockFetch/Decision.hs:1106-1121` at c45735a5,
+    * 4646039f and 2f1c154f), so a limit above `Int.MaxValue` is one that no count of peers reaches,
+    * as `Int.MaxValue` is. From 2^63 up, its `take (fromIntegral maxConcurrentFetchPeers)`
+    * (`Decision.hs:1029-1031`) narrows the limit to a negative `Int` and prefers no peer, which a
+    * limit no count reaches leaves without effect (a preferred peer is only exempt from the limit,
+    * `:960-961`).
+    */
+  def deadlineConcurrency: Int = ConfigSettings.fetchConcurrency(maxConcurrencyDeadline)
+
+  /** [[deadlineConcurrency]] of `MaxConcurrencyBulkSync`. */
+  def bulkConcurrency: Int = ConfigSettings.fetchConcurrency(maxConcurrencyBulkSync)
+
   /** Settings that ask for something the node does not implement. */
   def unsupported: List[String] =
     List(
@@ -188,6 +218,13 @@ final case class ConfigSettings(
         "Test<Era>HardForkAtVersion: hard forks triggered by a version are not honoured"
       )
     ).flatten ++ leios.unused ++ ledgerDb.unused
+
+object ConfigSettings:
+  /** A limit of [[ConfigSettings.deadlineConcurrency]]: itself while an `Int` holds it, else
+    * `Int.MaxValue`, a limit no count of peers reaches either.
+    */
+  private def fetchConcurrency(limit: Option[Word64]): Int =
+    limit.fold(1)(w => if w.toBigInt.isValidInt then w.toBigInt.toInt else Int.MaxValue)
 
 /** The node configuration keys that shape the era history: the Byron genesis hash and the epochs at
   * which each Shelley-based era starts (`Test<Era>HardForkAtEpoch`). An absent
@@ -375,22 +412,13 @@ object NodeConfig:
           ConfigError(ConfigProblem.CardanoConfigEnvelope)
         )
 
-  /** aeson's `FromJSON Word32` (`parseBoundedIntegral`): a JSON number (not a string) with an
-    * integral value in `0 .. 2^32 - 1`, in any notation (`512`, `512.0`, `5.12e2`).
+  /** aeson's `FromJSON Word32` ([[FromJson.word]], `parseBoundedIntegral`): a JSON number (not a
+    * string) with an integral value in `0 .. 2^32 - 1`, in any notation (`512`, `512.0`, `5.12e2`,
+    * `512e18446744073709551616`, whose exponent wraps to 0).
     */
-  private val word32Decoder: Decoder[Word32] = Decoder.decodeJson.emap(json =>
-    json.asNumber
-      .flatMap(_.toLong)
-      .flatMap(Word32.fromLong)
-      .toRight("a Word32: an integral number from 0 to 4294967295")
-  )
-
-  /** A JSON number (not a string) with a whole value that an `Int` holds, in any notation (`50`,
-    * `50.0`, `5e1`): the values of the node's own keys, which no reference parser defines.
-    */
-  private val wholeDecoder: Decoder[Int] = Decoder.decodeJson.emap(json =>
-    json.asNumber.flatMap(_.toInt).toRight("a whole number from -2147483648 to 2147483647")
-  )
+  private def word32(json: Json): Either[NumberError, Word32] =
+    // the low 32 bits of a value within 0 .. 2^32 - 1 are the word
+    FromJson.word(32)(json).map(n => Word32.fromUnsigned(n.toInt))
 
   /** aeson's `FromJSON DiffTime` (`withBoundedScientific "DiffTime"` and `realToFrac`,
     * `src/Data/Aeson/Types/FromJSON.hs:796-808, 2247-2248`, aeson v2.2.5.1): a JSON number of
@@ -429,17 +457,21 @@ object NodeConfig:
         .as[Json]
         .leftMap(e => ConfigError(ConfigProblem.JsonField("AcceptedConnectionsLimit", name, e)))
         .flatMap(read)
-    def word32(name: String)(j: Json) =
-      j.as(using word32Decoder)
-        .leftMap(e => ConfigError(ConfigProblem.JsonField("AcceptedConnectionsLimit", name, e)))
+    def limit(name: String)(j: Json) =
+      word32(j)
+        .leftMap(e =>
+          ConfigFields.error(
+            ConfigFieldError.Number("configuration.AcceptedConnectionsLimit", name, e)
+          )
+        )
     for
       _ <- json
         .as[JsonObject]
         .leftMap(e =>
           ConfigError(ConfigProblem.JsonField("configuration", "AcceptedConnectionsLimit", e))
         )
-      hard <- required("hardLimit")(word32("hardLimit"))
-      soft <- required("softLimit")(word32("softLimit"))
+      hard <- required("hardLimit")(limit("hardLimit"))
+      soft <- required("softLimit")(limit("softLimit"))
       delay <- required("delay")(diffTimeAt("configuration.AcceptedConnectionsLimit", "delay"))
     yield AcceptedConnectionsLimit(hard, soft, delay)
 
@@ -447,6 +479,9 @@ object NodeConfig:
     * as absent.
     */
   private final class Keys(c: HCursor):
+    /** Whether the key is there, `null` included. */
+    def present(name: TopLevelKey): Boolean = c.downField(name).focus.isDefined
+
     def opt[A: Decoder](name: TopLevelKey): Either[ConfigError, Option[A]] =
       c.downField(name)
         .focus
@@ -545,16 +580,17 @@ object NodeConfig:
           )
       }
 
-  /** `MempoolCapacityBytesOverride` as cardano-node 11.1.3 reads it
-    * (`cardano-node/src/Cardano/Node/Configuration/POM.hs:475-487`): a number is a `Word32`
-    * ([[word32Decoder]]), 0 included, the string `NoOverride` is no override, and a `null` or
-    * absent key is no override.
+  /** `MempoolCapacityBytesOverride` as the reference reads it (`parseMempoolCapacityBytesOverride`,
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:475-487` at cardano-node 11.1.3,
+    * `:473-485` at 11.2.1 and `:500-512` at b9c1dbea): a `Word32` ([[word32]]), 0 included, or else
+    * the string `NoOverride`, which is no override; a `null` or absent key is no override, and
+    * anything else is refused.
     */
   private def capacity(k: Keys): Either[ConfigError, Option[Word32]] =
     k.opt[Json]("MempoolCapacityBytesOverride").flatMap {
       case None => Right(None)
       case Some(j) =>
-        word32Decoder.decodeJson(j).toOption match
+        word32(j).toOption match
           case Some(n)                                   => Right(Some(n))
           case None if j.asString.contains("NoOverride") => Right(None)
           case None =>
@@ -564,13 +600,14 @@ object NodeConfig:
     }
 
   /** Read a configuration (`config.json`). With `strict`, as `cardano-node run` does: the Byron,
-    * Shelley, Alonzo and Conway genesis files and `LastKnownBlockVersion-Major` and `-Minor` must
-    * be named, and a Dijkstra genesis file once experimental hard forks are enabled. Without it (a
-    * genesis directory) a missing genesis file takes the directory's standard name. In both the
-    * protocol must be `Cardano`, `GenesisFile` must not be given next to the specific name, a
-    * listed hash must be 32 bytes of hexadecimal, and the keys the parser does not read are listed
-    * ([[NodeConfig.ignoredKeys]]). A cardano-config envelope is refused where [[Dialects]] tells it
-    * apart: in a genesis directory, and with `strict` where the selected build's node tells it.
+    * Shelley, Alonzo and Conway genesis files and `LastKnownBlockVersion-Major`, `-Minor` and
+    * `-Alt` must be named (`-Alt` may be `null`, which is 0), and a Dijkstra genesis file once
+    * experimental hard forks are enabled. Without it (a genesis directory) a missing genesis file
+    * takes the directory's standard name. In both the protocol must be `Cardano`, `GenesisFile`
+    * must not be given next to the specific name, a listed hash must be 32 bytes of hexadecimal,
+    * and the keys the parser does not read are listed ([[NodeConfig.ignoredKeys]]). A
+    * cardano-config envelope is refused where [[Dialects]] tells it apart: in a genesis directory,
+    * and with `strict` where the selected build's node tells it.
     */
   def parse(
       build: ReferenceBuild
@@ -640,9 +677,12 @@ object NodeConfig:
         (),
         ConfigError(ConfigProblem.Selection("Protocol", protocol.getOrElse(""), Set("Cardano")))
       )
-      major <- k.opt[Int]("LastKnownBlockVersion-Major")
-      minor <- k.opt[Int]("LastKnownBlockVersion-Minor")
-      alt <- k.opt[Int]("LastKnownBlockVersion-Alt")
+      // `v .: "LastKnownBlockVersion-Major"` and `-Minor`, `Word16`s, and
+      // `v .: "LastKnownBlockVersion-Alt" .!= 0`, a `Maybe Word8` (`POM.hs:601-603` at cardano-node
+      // 11.1.3, `:599-601` at 11.2.1 and `:626-628` at b9c1dbea)
+      major <- fields.word(16)("LastKnownBlockVersion-Major")
+      minor <- fields.word(16)("LastKnownBlockVersion-Minor")
+      alt <- fields.word(8)("LastKnownBlockVersion-Alt")
       protocols <- renamed(
         k,
         "ExperimentalProtocolsEnabled",
@@ -671,60 +711,52 @@ object NodeConfig:
       mempool <- capacity(k)
       mempoolTimeouts <- timeouts(k)
       targets <- (
-        k.opt[Int]("TargetNumberOfRootPeers"),
-        k.opt[Int]("TargetNumberOfKnownPeers"),
-        k.opt[Int]("TargetNumberOfEstablishedPeers"),
-        k.opt[Int]("TargetNumberOfActivePeers"),
-        k.opt[Int]("TargetNumberOfKnownBigLedgerPeers"),
-        k.opt[Int]("TargetNumberOfEstablishedBigLedgerPeers"),
-        k.opt[Int]("TargetNumberOfActiveBigLedgerPeers")
+        fields.int("TargetNumberOfRootPeers"),
+        fields.int("TargetNumberOfKnownPeers"),
+        fields.int("TargetNumberOfEstablishedPeers"),
+        fields.int("TargetNumberOfActivePeers"),
+        fields.int("TargetNumberOfKnownBigLedgerPeers"),
+        fields.int("TargetNumberOfEstablishedBigLedgerPeers"),
+        fields.int("TargetNumberOfActiveBigLedgerPeers")
       ).mapN(PeerTargetOverrides.apply)
       syncTargets <- (
-        k.opt[Int]("SyncTargetNumberOfRootPeers"),
-        k.opt[Int]("SyncTargetNumberOfKnownPeers"),
-        k.opt[Int]("SyncTargetNumberOfEstablishedPeers"),
-        k.opt[Int]("SyncTargetNumberOfActivePeers"),
-        k.opt[Int]("SyncTargetNumberOfKnownBigLedgerPeers"),
-        k.opt[Int]("SyncTargetNumberOfEstablishedBigLedgerPeers"),
-        k.opt[Int]("SyncTargetNumberOfActiveBigLedgerPeers")
+        fields.int("SyncTargetNumberOfRootPeers"),
+        fields.int("SyncTargetNumberOfKnownPeers"),
+        fields.int("SyncTargetNumberOfEstablishedPeers"),
+        fields.int("SyncTargetNumberOfActivePeers"),
+        fields.int("SyncTargetNumberOfKnownBigLedgerPeers"),
+        fields.int("SyncTargetNumberOfEstablishedBigLedgerPeers"),
+        fields.int("SyncTargetNumberOfActiveBigLedgerPeers")
       ).mapN(PeerTargetOverrides.apply)
       genesisOptions <- k.opt[Json]("LowLevelGenesisOptions").flatMap(GenesisSettings.parse)
       accepted <- k.opt[Json]("AcceptedConnectionsLimit").flatMap(_.traverse(accepted))
-      maxOutbound <- k
-        .opt[Int]("MaxOutboundConnections")(using wholeDecoder)
+      // not a key of the reference: read as the reference reads its own `Int` keys, then positive and
+      // at most `Int.MaxValue` ([[OutboundLimit.Connections]])
+      maxOutbound <- fields
+        .int("MaxOutboundConnections")
         .flatMap(
           _.traverse(n =>
-            OutboundLimit.Connections
-              .from(n)
-              .leftMap(_ =>
-                ConfigError(ConfigProblem.NonPositive("MaxOutboundConnections", BigDecimal(n)))
+            Option
+              .when(n.isValidInt)(n.toInt)
+              .toRight(
+                ConfigFields.error(
+                  ConfigFieldError.AboveIntRange("configuration", "MaxOutboundConnections", n)
+                )
+              )
+              .flatMap(c =>
+                OutboundLimit.Connections
+                  .from(c)
+                  .leftMap(_ =>
+                    ConfigError(ConfigProblem.NonPositive("MaxOutboundConnections", BigDecimal(c)))
+                  )
               )
           )
         )
-      deadlineConcurrency <- k
-        .opt[Int]("MaxConcurrencyDeadline")
-        .flatMap(n =>
-          n.traverse(c =>
-            Either.cond(
-              c >= 0,
-              c,
-              ConfigError(ConfigProblem.Negative("MaxConcurrencyDeadline", BigDecimal(c)))
-            )
-          )
-        )
-      bulkConcurrency <- k
-        .opt[Int]("MaxConcurrencyBulkSync")
-        .flatMap(n =>
-          n.traverse(c =>
-            Either.cond(
-              c >= 0,
-              c,
-              ConfigError(ConfigProblem.Negative("MaxConcurrencyBulkSync", BigDecimal(c)))
-            )
-          )
-        )
-      minBigLedgerPeers <- k.opt[Int]("MinBigLedgerPeersForTrustedState").flatMap {
-        case None                     => Right(5)
+      // `Word`s (`MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync`, [[ConfigSettings]])
+      deadlineConcurrency <- fields.machineWord("MaxConcurrencyDeadline")
+      bulkConcurrency <- fields.machineWord("MaxConcurrencyBulkSync")
+      minBigLedgerPeers <- fields.int("MinBigLedgerPeersForTrustedState").flatMap {
+        case None                     => Right(5L)
         case Some(value) if value > 0 => Right(value)
         case Some(value) =>
           Left(
@@ -745,6 +777,8 @@ object NodeConfig:
       _ <- required("ConwayGenesisFile", conwayFile.isDefined)
       _ <- required("LastKnownBlockVersion-Major", major.isDefined)
       _ <- required("LastKnownBlockVersion-Minor", minor.isDefined)
+      // `.:` and then `.!= 0`: the key must be there, and only `null` is the default
+      _ <- required("LastKnownBlockVersion-Alt", k.present("LastKnownBlockVersion-Alt"))
       _ <- required("DijkstraGenesisFile", dijkstraFile.isDefined || !hardForks.contains(true))
     yield
       val standard = GenesisFiles.standard
@@ -772,7 +806,7 @@ object NodeConfig:
         ),
         ConfigSettings(
           protocol.getOrElse("Cardano"),
-          (major, minor).mapN((a, b) => (a, b, alt.getOrElse(0))),
+          (major, minor).mapN((a, b) => (a.toInt, b.toInt, alt.fold(0)(_.toInt))),
           hardForks.getOrElse(false),
           protocols.getOrElse(false),
           mode,

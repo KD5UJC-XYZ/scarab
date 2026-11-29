@@ -220,12 +220,6 @@ class LeiosSettingsSuite extends FunSuite:
           NodeConfig.parse(ReferenceBuild.Default)(config) match {
             case Left(
                   ConfigError(
-                    ConfigProblem.Ancillary(
-                      xyz.kd5ujc.scarab.node.ConfigFieldError.NotInt64(_, _, _)
-                    )
-                  )
-                ) | Left(
-                  ConfigError(
                     ConfigProblem.Ancillary(xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _))
                   )
                 ) | Left(
@@ -274,7 +268,7 @@ class LeiosSettingsSuite extends FunSuite:
                 )
               ) | Left(
                 ConfigError(
-                  ConfigProblem.Ancillary(xyz.kd5ujc.scarab.node.ConfigFieldError.NotInt64(_, _, _))
+                  ConfigProblem.Ancillary(xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _))
                 )
               ) | Left(ConfigError(ConfigProblem.JsonField(_, _, _))) =>
             true

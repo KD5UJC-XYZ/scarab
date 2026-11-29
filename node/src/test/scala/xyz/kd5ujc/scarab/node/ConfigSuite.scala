@@ -5,6 +5,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, Scientific}
+import xyz.kd5ujc.scarab.ledger.state.Word64
 import io.circe.Json
 import io.circe.parser
 import java.nio.file.{Files, Path}
@@ -203,13 +204,16 @@ class ConfigSuite extends FunSuite:
         .top
         .get
         .noSpaces
+    // `LastKnownBlockVersion-Alt` is read by `.:` and then `.!= 0`: required, though `null` is 0
+    // (#1549)
     List(
       "ConwayGenesisFile",
       "AlonzoGenesisFile",
       "ShelleyGenesisFile",
       "ByronGenesisFile",
       "LastKnownBlockVersion-Major",
-      "LastKnownBlockVersion-Minor"
+      "LastKnownBlockVersion-Minor",
+      "LastKnownBlockVersion-Alt"
     ).foreach { key =>
       assert(
         NodeConfig.parse(ReferenceBuild.Default)(without(key), strict = true).left.exists {
@@ -238,7 +242,8 @@ class ConfigSuite extends FunSuite:
       "AlonzoGenesisFile" -> Json.fromString("a"),
       "ConwayGenesisFile" -> Json.fromString("c"),
       "LastKnownBlockVersion-Major" -> Json.fromInt(3),
-      "LastKnownBlockVersion-Minor" -> Json.fromInt(0)
+      "LastKnownBlockVersion-Minor" -> Json.fromInt(0),
+      "LastKnownBlockVersion-Alt" -> Json.Null
     )
     val config = NodeConfig
       .parse(ReferenceBuild.Default)(old.noSpaces, strict = true)
@@ -663,45 +668,39 @@ class ConfigSuite extends FunSuite:
         case _                                                   => false
       }
     )
-    // Global fetching-peer targets; preferred-peer handover follows the reference.
+    // Global fetching-peer targets, `Word`s; preferred-peer handover follows the reference.
+    def concurrency(key: String, value: Json) =
+      NodeConfig.parse(ReferenceBuild.Default)(with_(key, value)).map(_.settings)
     assertEquals(
-      NodeConfig
-        .parse(ReferenceBuild.Default)(with_("MaxConcurrencyDeadline", Json.fromInt(2)))
-        .map(_.settings.maxConcurrencyDeadline),
-      Right(Some(2))
+      concurrency("MaxConcurrencyDeadline", Json.fromInt(2)).map(_.maxConcurrencyDeadline),
+      Right(Some(Word64.fromUnsigned(2)))
     )
     assertEquals(parsed("preview").settings.maxConcurrencyDeadline, None)
+    assertEquals(parsed("preview").settings.deadlineConcurrency, 1)
     assertEquals(
-      NodeConfig
-        .parse(ReferenceBuild.Default)(with_("MaxConcurrencyDeadline", Json.fromInt(0)))
-        .map(_.settings.maxConcurrencyDeadline),
-      Right(Some(0))
+      concurrency("MaxConcurrencyDeadline", Json.fromInt(0)).map(_.maxConcurrencyDeadline),
+      Right(Some(Word64.zero))
     )
     assertEquals(
-      NodeConfig
-        .parse(ReferenceBuild.Default)(with_("MaxConcurrencyDeadline", Json.fromInt(-1)))
-        .left
-        .toOption,
-      Some(ConfigError(ConfigProblem.Negative("MaxConcurrencyDeadline", BigDecimal(-1))))
+      concurrency("MaxConcurrencyBulkSync", Json.fromInt(3)).map(_.maxConcurrencyBulkSync),
+      Right(Some(Word64.fromUnsigned(3)))
     )
     assertEquals(
-      NodeConfig
-        .parse(ReferenceBuild.Default)(with_("MaxConcurrencyBulkSync", Json.fromInt(3)))
-        .map(_.settings.maxConcurrencyBulkSync),
-      Right(Some(3))
+      concurrency("MaxConcurrencyBulkSync", Json.fromInt(0)).map(_.bulkConcurrency),
+      Right(0)
     )
-    assertEquals(
-      NodeConfig
-        .parse(ReferenceBuild.Default)(with_("MaxConcurrencyBulkSync", Json.fromInt(0)))
-        .map(_.settings.maxConcurrencyBulkSync),
-      Right(Some(0))
-    )
-    assertEquals(
-      NodeConfig
-        .parse(ReferenceBuild.Default)(with_("MaxConcurrencyBulkSync", Json.fromInt(-1)))
-        .left
-        .toOption,
-      Some(ConfigError(ConfigProblem.Negative("MaxConcurrencyBulkSync", BigDecimal(-1))))
+    // -1 is refused by `FromJSON Word`, where it was refused as negative (#1549)
+    List("MaxConcurrencyDeadline", "MaxConcurrencyBulkSync").foreach(key =>
+      assertEquals(
+        concurrency(key, Json.fromInt(-1)).left.map(_.problem),
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError
+              .Number("configuration", key, NumberError.NotMachineWord(Scientific(-1, 0)))
+          )
+        ),
+        key
+      )
     )
     // `MaxOutboundConnections`, not a key of the reference: the opt-in outbound limit, a positive
     // number of connections; absent or null, none
@@ -724,11 +723,30 @@ class ConfigSuite extends FunSuite:
         Left(ConfigProblem.NonPositive("MaxOutboundConnections", BigDecimal(n)))
       )
     )
-    List(Json.fromString("50"), Json.fromDoubleOrNull(1.5), Json.fromLong(1L << 32)).foreach(v =>
-      maxOutbound(v).left.map(_.problem) match
-        case Left(ConfigProblem.JsonField("configuration", "MaxOutboundConnections", _)) => ()
-        case other => fail(s"$v was not refused as a number of connections: $other")
+    // read as the reference reads its own `Int` keys (#1549)
+    def refused(cause: NumberError) =
+      Left(
+        ConfigProblem.Ancillary(
+          ConfigFieldError.Number("configuration", "MaxOutboundConnections", cause)
+        )
+      )
+    assertEquals(
+      maxOutbound(Json.fromString("50")).left.map(_.problem),
+      refused(NumberError.TypeMismatch(JsonKind.String))
     )
+    assertEquals(
+      maxOutbound(Json.fromDoubleOrNull(1.5)).left.map(_.problem),
+      refused(NumberError.NotInt(Scientific(15, -1)))
+    )
+    assertEquals(
+      maxOutbound(Json.fromLong(1L << 32)).left.map(_.problem),
+      Left(
+        ConfigProblem.Ancillary(
+          ConfigFieldError.AboveIntRange("configuration", "MaxOutboundConnections", 1L << 32)
+        )
+      )
+    )
+    assertEquals(maxOutbound(number("5e1")), Right(Some(50)))
     // `StartAsNonProducingNode` (POM.hs 325): a Boolean, absent or null is the default
     def nonProducing(value: Json) =
       NodeConfig
@@ -755,6 +773,205 @@ class ConfigSuite extends FunSuite:
       case Left(ConfigError(ConfigProblem.JsonSyntax(_, _: io.circe.ParsingFailure))) => true
       case _                                                                          => false
     })
+  }
+
+  test(
+    "the remaining numbers are read through their reference types' FromJSON, the same under every build (#1549)"
+  ) {
+    // `parseBoundedIntegral` reads through `withScientific'`, which has no exponent bound
+    // (`src/Data/Aeson/Types/FromJSON.hs:210-212`, aeson v2.2.5.0 and v2.2.5.1), so every case
+    // below is the same under 11.1, 11.2 and Leios: -1025 included, where `Integer` differs
+    val base = parser.parse(text("preview", "config.json")).fold(e => fail(e.message), identity)
+    def number(text: String) = parser.parse(text).fold(e => fail(e.message), identity)
+    val wrap = "e18446744073709551616" // an exponent of 2^64, which wraps to 0
+    def under(build: ReferenceBuild, keys: (String, Json)*) =
+      NodeConfig.parse(build)(base.deepMerge(Json.obj(keys*)).noSpaces).map(_.settings)
+    def number_(key: String, cause: NumberError) =
+      Left(ConfigProblem.Ancillary(ConfigFieldError.Number("configuration", key, cause)))
+    ReferenceBuild.values.foreach { build =>
+      def read(key: String, value: Json) = under(build, key -> value)
+      def refused(key: String, value: Json) = read(key, value).left.map(_.problem)
+      // LastKnownBlockVersion: `Word16`, `Word16` and `Word8`
+      def version(key: String, value: Json) = read(key, value).map(_.lastKnownBlockVersion)
+      assertEquals(
+        version("LastKnownBlockVersion-Major", number(s"3$wrap")),
+        Right(Some((3, 1, 0)))
+      )
+      assertEquals(
+        version("LastKnownBlockVersion-Major", number(s"3${"0" * 1025}e-1025")),
+        Right(Some((3, 1, 0))),
+        build.name
+      )
+      assertEquals(
+        version("LastKnownBlockVersion-Minor", number("65535")),
+        Right(Some((3, 65535, 0)))
+      )
+      assertEquals(version("LastKnownBlockVersion-Alt", number("255.0")), Right(Some((3, 1, 255))))
+      assertEquals(version("LastKnownBlockVersion-Alt", Json.Null), Right(Some((3, 1, 0))))
+      assertEquals(
+        refused("LastKnownBlockVersion-Major", number("65536")),
+        number_("LastKnownBlockVersion-Major", NumberError.NotWord(16, Scientific(65536, 0)))
+      )
+      assertEquals(
+        refused("LastKnownBlockVersion-Minor", number("-1")),
+        number_("LastKnownBlockVersion-Minor", NumberError.NotWord(16, Scientific(-1, 0)))
+      )
+      assertEquals(
+        refused("LastKnownBlockVersion-Alt", number("256")),
+        number_("LastKnownBlockVersion-Alt", NumberError.NotWord(8, Scientific(256, 0)))
+      )
+      assertEquals(
+        refused("LastKnownBlockVersion-Major", Json.fromString("3")),
+        number_("LastKnownBlockVersion-Major", NumberError.TypeMismatch(JsonKind.String))
+      )
+      assertEquals(
+        refused("LastKnownBlockVersion-Major", number("3e1025")),
+        number_("LastKnownBlockVersion-Major", NumberError.NotWord(16, Scientific(3, 1025)))
+      )
+      // the peer-selection targets: `Int`s, 64 bits wide, then checked for sanity
+      def targets(key: String, value: Json) = read(key, value).map(_.peerTargets)
+      assertEquals(
+        targets("TargetNumberOfKnownPeers", number("9223372036854775807")).map(_.known),
+        Right(Some(Long.MaxValue))
+      )
+      assertEquals(
+        targets("TargetNumberOfKnownPeers", number(s"150$wrap")).map(_.known),
+        Right(Some(150L))
+      )
+      assertEquals(
+        read("SyncTargetNumberOfRootPeers", number(s"5${"0" * 1025}e-1025"))
+          .map(_.syncPeerTargets.root),
+        Right(Some(5L)),
+        build.name
+      )
+      assertEquals(
+        refused("TargetNumberOfKnownPeers", number("9223372036854775808")),
+        number_(
+          "TargetNumberOfKnownPeers",
+          NumberError.NotInt(Scientific(BigInt("9223372036854775808"), 0))
+        )
+      )
+      // every one of the fourteen targets: a string refused, the wrap read
+      val targetKeys = Vector("Root", "Known", "Established", "Active")
+        .flatMap(k => Vector(s"${k}Peers") ++ Option.when(k != "Root")(s"${k}BigLedgerPeers"))
+        .flatMap(k => Vector(s"TargetNumberOf$k", s"SyncTargetNumberOf$k"))
+      assertEquals(targetKeys.size, 14)
+      targetKeys.foreach { key =>
+        assertEquals(
+          refused(key, Json.fromString("20")),
+          number_(key, NumberError.TypeMismatch(JsonKind.String)),
+          s"${build.name} $key"
+        )
+        val read20 = read(key, number(s"20$wrap")).map(s =>
+          if key.startsWith("Sync") then s.syncPeerTargets else s.peerTargets
+        )
+        assert(read20.exists(_.productIterator.contains(Some(20L))), s"${build.name} $key $read20")
+      }
+      // a target beyond 32 bits is read, and is not sane: the start refuses it, as it did when it
+      // could not be read
+      assertEquals(
+        read("TargetNumberOfKnownPeers", Json.fromLong(1L << 40))
+          .flatMap(_.peerTargets(Targets.relay))
+          .left
+          .map(_.problem),
+        Left(
+          ConfigProblem.PeerTargets(
+            Targets.Problem.AboveCap(Targets.Kind.Ordinary, Targets.KnownCap)
+          )
+        )
+      )
+      // `MinBigLedgerPeersForTrustedState`, a `NumberOfBigLedgerPeers`: an `Int`
+      assertEquals(
+        read("MinBigLedgerPeersForTrustedState", Json.fromLong(1L << 40))
+          .map(_.minBigLedgerPeersForTrustedState),
+        Right(1L << 40)
+      )
+      assertEquals(
+        refused("MinBigLedgerPeersForTrustedState", Json.fromString("3")),
+        number_("MinBigLedgerPeersForTrustedState", NumberError.TypeMismatch(JsonKind.String))
+      )
+      // `MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync`: `Word`s
+      val maxWord = number("18446744073709551615")
+      assertEquals(
+        read("MaxConcurrencyDeadline", maxWord).map(s =>
+          (s.maxConcurrencyDeadline, s.deadlineConcurrency)
+        ),
+        Right((Some(Word64.max), Int.MaxValue))
+      )
+      assertEquals(
+        read("MaxConcurrencyBulkSync", number(s"2$wrap")).map(_.bulkConcurrency),
+        Right(2)
+      )
+      assertEquals(
+        refused("MaxConcurrencyBulkSync", number("18446744073709551616")),
+        number_(
+          "MaxConcurrencyBulkSync",
+          NumberError.NotMachineWord(Scientific(BigInt("18446744073709551616"), 0))
+        )
+      )
+      assertEquals(
+        refused("MaxConcurrencyDeadline", Json.fromString("2")),
+        number_("MaxConcurrencyDeadline", NumberError.TypeMismatch(JsonKind.String))
+      )
+      // `AcceptedConnectionsLimit`'s limits: `Word32`s
+      def limitsOf(hard: Json, soft: Json) =
+        read(
+          "AcceptedConnectionsLimit",
+          Json.obj("hardLimit" -> hard, "softLimit" -> soft, "delay" -> Json.fromInt(5))
+        )
+      def limits(hard: Json) = limitsOf(hard, Json.fromInt(384))
+      assertEquals(
+        limitsOf(Json.fromInt(512), number(s"384$wrap"))
+          .map(_.acceptedConnectionsLimit.acceptedConnectionsSoftLimit.toLong),
+        Right(384L)
+      )
+      assertEquals(
+        limitsOf(Json.fromInt(512), Json.fromString("384")).left.map(_.problem),
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError.Number(
+              "configuration.AcceptedConnectionsLimit",
+              "softLimit",
+              NumberError.TypeMismatch(JsonKind.String)
+            )
+          )
+        )
+      )
+      assertEquals(
+        limits(number(s"512$wrap"))
+          .map(_.acceptedConnectionsLimit.acceptedConnectionsHardLimit.toLong),
+        Right(512L)
+      )
+      assertEquals(
+        limits(number("4294967295"))
+          .map(_.acceptedConnectionsLimit.acceptedConnectionsHardLimit.toLong),
+        Right(4294967295L)
+      )
+      def limitRefused(cause: NumberError) =
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError.Number("configuration.AcceptedConnectionsLimit", "hardLimit", cause)
+          )
+        )
+      assertEquals(
+        limits(number("4294967296")).left.map(_.problem),
+        limitRefused(NumberError.NotWord(32, Scientific(4294967296L, 0)))
+      )
+      assertEquals(
+        limits(Json.fromString("512")).left.map(_.problem),
+        limitRefused(NumberError.TypeMismatch(JsonKind.String))
+      )
+      // `MempoolCapacityBytesOverride`: a `Word32`, or `NoOverride`
+      assertEquals(
+        read("MempoolCapacityBytesOverride", number(s"512$wrap"))
+          .map(_.mempoolCapacityBytes.map(_.toLong)),
+        Right(Some(512L))
+      )
+      assertEquals(
+        refused("MempoolCapacityBytesOverride", Json.fromString("512")),
+        Left(ConfigProblem.MempoolCapacity(Json.fromString("512")))
+      )
+    }
   }
 
   test("MempoolCapacityBytesOverride is a Word32, as cardano-node 11.1.3 reads it") {
@@ -997,7 +1214,7 @@ class ConfigSuite extends FunSuite:
       settings.syncTargets(Targets.sync),
       Right(expected)
     )
-    assertEquals(settings.minBigLedgerPeersForTrustedState, 3)
+    assertEquals(settings.minBigLedgerPeersForTrustedState, 3L)
   }
 
   test(

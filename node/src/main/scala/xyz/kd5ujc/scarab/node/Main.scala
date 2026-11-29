@@ -2316,8 +2316,8 @@ object Main extends IOApp:
     for
       fetchSalt <- cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong)
       fetchPolicy = BlockPool.FetchPolicy(
-        deadlineConcurrency = setup.config.settings.maxConcurrencyDeadline.getOrElse(1),
-        bulkConcurrency = setup.config.settings.maxConcurrencyBulkSync.getOrElse(1),
+        deadlineConcurrency = setup.config.settings.deadlineConcurrency,
+        bulkConcurrency = setup.config.settings.bulkConcurrency,
         peerSalt = fetchSalt
       )
       // a block read back from the received log in the calling session's fiber, under a scope of
