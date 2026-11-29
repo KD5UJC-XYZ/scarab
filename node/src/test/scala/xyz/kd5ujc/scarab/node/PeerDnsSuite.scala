@@ -887,8 +887,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
           keys.map(_.input),
           Vector(groups(0).members(1)._1, groups(1).members(0)._1, groups(2).members(0)._1)
         )
-        // a domain and an SRV domain alike: the SRV query, `_cardano._tcp.` in front, is no valid
-        // name either
+        // a domain and an SRV domain alike: the SRV query is the name as written, no valid name
         assertEquals(
           intervals,
           Vector(60, 125, 255, 515, 900, 900).map(s => Vector.fill(3)(s.seconds)),
@@ -966,6 +965,87 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
     yield
       assertEquals(picked, Set.empty[NodeRootProvider.Addr])
       assertEquals(names, Vector("relay..example.", "10.0.0.7."))
+  }
+
+  // `RelayAccessSRVDomain d`, with `d` the topology's name as written and a dot appended
+  // (`RelayAccessPoint.hs:70-71` at ouroboros-network c45735a5 and 2f1c154f, `:72-73` at 4646039f),
+  // is asked for as `d` (`dispatchLookupWithTTL`, `RootPeersDNS/DNSActions.hs:514` at c45735a5 and
+  // 4646039f, `:607` at 2f1c154f): a topology's SRV root, local, public or bootstrap, is queried by
+  // its name, with no `_cardano._tcp.` in front; only a ledger relay gets the prefix
+  // (`LedgerRelayResolutionSuite`)
+  test("a topology SRV root, local, public or bootstrap, is queried by its name as written") {
+    val config = RootConfig(
+      advertise = false,
+      DiffusionMode.InitiatorAndResponder,
+      xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance.Outbound,
+      trustable = false
+    )
+    val local = DnsName.fullyQualified("local.example")
+    val public = DnsName.fullyQualified("public.example")
+    val bootstrap = DnsName.fullyQualified("boot.example")
+    val prefixed = DnsName.fullyQualified("_cardano._tcp.prefixed.example")
+    for
+      asked <- Ref.of[IO, Vector[String]](Vector.empty)
+      dns = new PeerDns[IO]:
+        def addresses(_query: DnsName) = IO.pure(DnsAddressAnswer(Vector.empty, Vector.empty))
+        def services(query: DnsName) =
+          asked.update(_ :+ query.value).as(Right(Vector.empty[DnsServiceRecord]))
+      rng <- Ref.of[IO, Rng](Rng(31L))
+      _ <- NodeRootProvider.resolveLocalDns(
+        NodeRootProvider.LocalDnsEntry(
+          NodeRootProvider.LocalDnsKey(0, 0, RelayAccessPoint.Srv(local)),
+          config
+        ),
+        dns,
+        rng
+      )
+      _ <- NodeRootProvider.resolveRoots(
+        Vector(RelayAccessPoint.Srv(public) -> false, RelayAccessPoint.Srv(prefixed) -> false),
+        dns,
+        rng
+      )
+      worker <- {
+        given cats.mtl.Tell[IO, LedgerPeersTrace] = new cats.mtl.Tell[IO, LedgerPeersTrace]:
+          def functor = cats.Functor[IO]
+          def tell(_trace: LedgerPeersTrace) = IO.unit
+        LedgerPeersWorker.create[IO](
+          UseLedgerPeers.Disabled,
+          LedgerPeersSource.none[IO],
+          IO.pure(Versioned(BigInt(0), None)),
+          Rng(32L)
+        )
+      }
+      canceled <- Deferred[IO, Unit]
+      runtime <- Ref.of[IO, PeerNetwork.Runtime[IO]](
+        PeerNetwork.Runtime[IO](
+          BigInt(0),
+          PeerNetwork.Roots(
+            Nil,
+            TestRoots.none,
+            Some(Vector(RelayAccessPoint.Srv(bootstrap))),
+            UseLedgerPeers.Disabled
+          ),
+          Nil,
+          LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, NodeRootProvider.Addr],
+          worker,
+          AssociationMode.LocalRootsOnly,
+          ChurnLoop.Config(base = Targets.relay, regime = Regime.kind(_, false)),
+          snapshotCheckCanceled = canceled
+        )
+      )
+      _ <- NodeRootProvider.dynamic(runtime, dns, rng).request(5, true)
+      queries <- asked.get
+    // the public roots in the names' order, the reference's `Map.assocs`; a name that starts with
+    // the prefix is asked for as written too
+    yield assertEquals(
+      queries,
+      Vector(
+        "local.example.",
+        "_cardano._tcp.prefixed.example.",
+        "public.example.",
+        "boot.example."
+      )
+    )
   }
 
 object PeerDnsSuite:

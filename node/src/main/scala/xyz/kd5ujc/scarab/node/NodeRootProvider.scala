@@ -258,8 +258,7 @@ object NodeRootProvider:
 
     entry.key.input match
       case RelayAccessPoint.Domain(name, port) => addresses(name, port)
-      case RelayAccessPoint.Srv(domain) =>
-        val name = srvQuery(domain)
+      case RelayAccessPoint.Srv(name) =>
         dns.services(name).flatMap {
           case Left(PeerDnsError.Lookup(failures)) => Async[F].pure(failed(failures))
           case Left(_) => Async[F].pure(LookupResult.Success(Vector.empty, Vector.empty))
@@ -396,29 +395,23 @@ object NodeRootProvider:
           }
       }
 
-  /** The SRV query of a topology's SRV domain: the name with `_cardano._tcp.` in front unless it
-    * starts with it, whatever the name is, so a name that is not a valid one fails at its lookup,
-    * not as an empty answer: `PeerDns` refuses it before any query, as dns-4.2.0 does
-    * (`Network/DNS/Transport.hs:81-83, 237-245`), and a local root then backs off as the
-    * reference's does on an error that is not `NameError` (`ttlForDnsError`,
-    * `RootPeersDNS/LocalRootPeers.hs: 306-308` at ouroboros-network c45735a5). The prefix is this
-    * node's: the reference looks a topology's SRV domain up as written (`dispatchLookupWithTTL`,
-    * `RootPeersDNS/DNSActions.hs:514` at c45735a5), and puts the prefix only before a ledger
-    * relay's (`prefixLedgerRelayAccessPoint`).
+  /** A topology's SRV domain as `dispatchLookupWithTTL` takes `RelayAccessSRVDomain d`: `d`, the
+    * name as written with a `.` appended, is the SRV query, with no prefix put in front
+    * (`RootPeersDNS/DNSActions.hs:514` at ouroboros-network c45735a5 and 4646039f, `:607` at
+    * 2f1c154f), as `srvRecordLookupWithTTL` asks for it (`:427-428` at c45735a5). Only a ledger or
+    * peer-snapshot SRV relay gets `_cardano._tcp.` in front (`prefixLedgerRelayAccessPoint`,
+    * [[resolveLedger]]). A name that is not a valid one fails at its lookup: `PeerDns` refuses it
+    * before any query, as dns-4.2.0 does (`Network/DNS/Transport.hs:81-83, 237-245`), and a local
+    * root then backs off as on an error that is not `NameError` (`ttlForDnsError`,
+    * `RootPeersDNS/LocalRootPeers.hs:306-308` at c45735a5).
     */
-  private def srvQuery(domain: DnsName): DnsName =
-    val prefix = "_cardano._tcp."
-    if domain.value.startsWith(prefix) then domain
-    else DnsName.fullyQualified(s"$prefix${domain.value}")
-
   private[node] def resolveService[F[_]: Async](
       domain: DnsName,
       dns: PeerDns[F],
       rng: Ref[F, Rng]
   ): F[(Vector[Addr], Vector[FiniteDuration])] =
-    val name = srvQuery(domain)
     serviceAddresses(
-      name,
+      domain,
       dns,
       records =>
         rng.modify { current =>
