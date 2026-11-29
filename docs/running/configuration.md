@@ -103,7 +103,9 @@ one taken last.
 - **`peerSnapshotFile`.** The big ledger peer snapshot, relative to the topology file's directory, read at startup and
   when topology is reloaded while ledger peers are on (`updateLedgerPeerSnapshot`, `cardano-node` `Run.hs`): in PraosMode
   a file that cannot be read is ignored with a `ledgerPeers` event `snapshotIgnored`; in GenesisMode it stops the node at
-  start with a `ConfigError`, as the reference stops; a legacy (version 1, 2) file, a snapshot at the origin, of another network
+  start with a `ConfigError`, as the reference stops. Which versions can be read follows the build: under 11.1 a legacy
+  (version 1, 2) file is read and then refused at start in either mode; under 11.2 and the Leios build only version 23
+  (`NodeToClientVersion`) can be read, so a legacy file is one that cannot be read. A snapshot at the origin, of another network
   (`NetworkMagic`) or older than `useLedgerAfterSlot` stops the node with a `ConfigError`. At a SIGHUP once the node
   runs, the new topology is installed first; then a file that cannot be read in GenesisMode, or a legacy file, one at
   the origin or of another network, is dropped and the node goes on without a snapshot, saying nothing, as the
@@ -115,7 +117,8 @@ one taken last.
   it emits `snapshotVerified` with the nonfatal match verdict. A storage failure remains fatal. Each pool's
   `accumulatedStake` and `relativeStake` is read as the reference's `Rational`: a JSON number, as the reference writes
   them, whose exponent is within -1024 to 1024 under every build, or a `{"numerator", "denominator"}` object whose
-  components take the build's exponent bounds; a negative stake is refused.
+  components take the build's exponent bounds. A negative stake, which the reference reads, is refused
+  ([tracked](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7250989574)).
 
 ### Choosing the consensus mode
 

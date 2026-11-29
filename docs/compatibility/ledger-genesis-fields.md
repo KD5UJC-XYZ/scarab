@@ -97,8 +97,9 @@ string, the genesis options and the stakes an exponent above 1024, and the stake
 an exponent below -1024 under every build; a stake's object form, an exponent that wraps at 2^64
 (`1e18446744073709551616` is 1) and some values of `MaxKnownMajorProtocolVersion` were refused. `ConfigSuite`, `GenesisStartSuite`,
 `PeerSnapshotSuite` and `ExponentBoundsSuite` check each at -1024 and -1025 by build, at the wrap and
-at a numeric string. A negative stake, which the reference reads, stays refused: the stake maps take
-a share as not negative.
+at a numeric string. A negative stake, which the reference reads, stays refused, as before: the stake
+maps take a share as not negative. That difference is tracked in
+[a comment on #1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7250989574).
 
 ## Explicitly unchecked or unconfirmed
 
