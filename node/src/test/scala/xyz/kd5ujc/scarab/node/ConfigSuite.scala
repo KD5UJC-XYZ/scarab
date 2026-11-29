@@ -234,6 +234,27 @@ class ConfigSuite extends FunSuite:
       if key.endsWith("File") || key.startsWith("Last") then
         assert(NodeConfig.parse(ReferenceBuild.Default)(without(key)).isRight, key)
     }
+    // a `null` major or minor is there, so `.:` reads it as a `Word16` and refuses it as one; in a
+    // genesis directory it is absent, as any `null` there
+    List("LastKnownBlockVersion-Major", "LastKnownBlockVersion-Minor").foreach { key =>
+      val withNull = parser
+        .parse(text("preview", "config.json"))
+        .fold(e => fail(e.message), identity)
+        .deepMerge(Json.obj(key -> Json.Null))
+        .noSpaces
+      ReferenceBuild.values.foreach(build =>
+        assertEquals(
+          NodeConfig.parse(build)(withNull, strict = true).left.map(_.problem),
+          Left(
+            ConfigProblem.Ancillary(
+              ConfigFieldError.Number("configuration", key, NumberError.TypeMismatch(JsonKind.Null))
+            )
+          ),
+          s"${build.name} $key"
+        )
+      )
+      assert(NodeConfig.parse(ReferenceBuild.Default)(withNull).isRight, key)
+    }
     // GenesisFile is the older name of the Byron and Shelley files, and not allowed next to them
     val both = parser
       .parse(text("preview", "config.json"))

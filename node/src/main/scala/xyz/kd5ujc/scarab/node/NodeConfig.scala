@@ -482,6 +482,20 @@ object NodeConfig:
     /** Whether the key is there, `null` included. */
     def present(name: TopLevelKey): Boolean = c.downField(name).focus.isDefined
 
+    /** `LastKnownBlockVersion-Major` or `-Minor`, a `Word16` ([[FromJson.word]]). With `strict` it
+      * is read as `.:` reads it, a `null` included; without, in a genesis directory, a `null` is
+      * absent, as for the other keys.
+      */
+    def byronVersion(name: TopLevelKey, strict: Boolean): Either[ConfigError, Option[BigInt]] =
+      c.downField(name)
+        .focus
+        .filter(j => strict || !j.isNull)
+        .traverse(
+          FromJson
+            .word(16)(_)
+            .leftMap(e => ConfigFields.error(ConfigFieldError.Number("configuration", name, e)))
+        )
+
     def opt[A: Decoder](name: TopLevelKey): Either[ConfigError, Option[A]] =
       c.downField(name)
         .focus
@@ -680,8 +694,11 @@ object NodeConfig:
       // `v .: "LastKnownBlockVersion-Major"` and `-Minor`, `Word16`s, and
       // `v .: "LastKnownBlockVersion-Alt" .!= 0`, a `Maybe Word8` (`POM.hs:601-603` at cardano-node
       // 11.1.3, `:599-601` at 11.2.1 and `:626-628` at b9c1dbea)
-      major <- fields.word(16)("LastKnownBlockVersion-Major")
-      minor <- fields.word(16)("LastKnownBlockVersion-Minor")
+      // with `strict`, `.:`: a key that is there, `null` included, is read as a `Word16`, so `null`
+      // is a type mismatch and only an absent key is missing (`explicitParseField`,
+      // `src/Data/Aeson/Types/FromJSON.hs:916-919`, aeson v2.2.5.0 and v2.2.5.1)
+      major <- k.byronVersion("LastKnownBlockVersion-Major", strict)
+      minor <- k.byronVersion("LastKnownBlockVersion-Minor", strict)
       alt <- fields.word(8)("LastKnownBlockVersion-Alt")
       protocols <- renamed(
         k,
