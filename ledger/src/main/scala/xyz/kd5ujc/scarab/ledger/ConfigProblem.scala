@@ -27,7 +27,8 @@ enum ConfigProblem:
   case FractionalSlotMilliseconds(value: json.Scientific)
 
   /** A slot length whose milliseconds a signed 64-bit integer does not hold: Scarab keeps the slot
-    * length in whole milliseconds, not the reference's `Micro` (the approved deviation of #474).
+    * length in whole milliseconds, not the reference's `Micro` (a difference kept, listed in
+    * `docs/compatibility/native-genesis-start.md`).
     */
   case SlotMillisecondsOutOfRange(value: json.Scientific)
   case ByronGenesisRequired

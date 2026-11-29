@@ -90,7 +90,8 @@ object Genesis:
 
   /** The whole milliseconds of a slot length of seconds, computed without expanding its exponent: a
     * length that is not whole milliseconds, or whose milliseconds a `Long` does not hold, is
-    * refused (the approved deviation of #474: the reference holds a `Micro`).
+    * refused (a difference kept, listed in `docs/compatibility/native-genesis-start.md`: the
+    * reference holds a `Micro`).
     */
   private def slotMilliseconds(seconds: Scientific): Either[ConfigError, Long] =
     val n = seconds.normalize
