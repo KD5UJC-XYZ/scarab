@@ -314,7 +314,13 @@ object Block:
     * last entry of an index, as `toMap` does, once every value is read; so every entry is read
     * here, with the reader and at the version [[Tx.fromBlock]] reads a kept one
     * ([[AuxiliaryScripts.read]]), and a block whose overwritten entry is no auxiliary data of its
-    * era is refused, as the reference refuses it.
+    * era is refused, as the reference refuses it. The reference raises each such refusal while the
+    * entry is decoded, not when its `Annotator` runs, which only assembles what was decoded and
+    * slices its bytes (`Mem`, `libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs:
+    * 172-179`; `TimelockRaw`, `eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:235-245`;
+    * `guardPlutus` in `decoderByKey` and `auxDataField`,
+    * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxAuxData.hs:263-300`, cardano-ledger f649f975),
+    * so the entry it drops is refused as the one it keeps.
     */
   private def auxiliaryEntries(
       entries: Vector[(Node, Node)],

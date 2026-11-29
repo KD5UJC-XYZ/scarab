@@ -18,6 +18,10 @@ class BlockAuxiliaryDataSuite extends FunSuite:
 
   private val historical = Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage)
 
+  /** Each era of `eras` with every decoder version of its range. */
+  private def versions(eras: Vector[Era]): Vector[(Era, DecoderVersion)] =
+    eras.flatMap(era => DecoderVersion.range(era).versions.toVector.map(era -> _))
+
   /** A block of `era` with one transaction, its auxiliary data map `map`. The body and the witness
     * set are empty maps, which the block decoder does not read.
     */
@@ -28,26 +32,33 @@ class BlockAuxiliaryDataSuite extends FunSuite:
   /** The map naming transaction 0 twice, `first` and then `last`. */
   private def twice(first: String, last: String): String = "a2" + "00" + first + "00" + last
 
-  private def auxiliaryData(raw: Bytes): Either[ChainError, Vector[Option[Bytes]]] =
-    Block.decodeShelley(raw).map {
+  private def auxiliaryData(
+      raw: Bytes,
+      version: DecoderVersion
+  ): Either[ChainError, Vector[Option[Bytes]]] =
+    Block.decodeShelley(raw, _ => version).map {
       case b: Block.Shelley => b.transactions.map(_.auxiliaryData)
       case other            => fail(s"expected a Shelley-based block, got $other")
     }
 
-  /** The refusal of `entry` as `era` 's auxiliary data at its decoder version, as the block decoder
-    * gives it: the one [[Tx.fromBlock]] gives a transaction that keeps it.
+  /** The refusal of `entry` as `era` 's auxiliary data at `version`, as the block decoder gives it:
+    * the one [[Tx.fromBlock]] gives a transaction that keeps it.
     */
-  private def refusal(era: Era, entry: String): Either[ChainError, Vector[Option[Bytes]]] =
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(era))
-    AuxiliaryScripts.read(hex(entry), era, DecoderVersion.of(era).value) match
+  private def refusal(
+      era: Era,
+      version: DecoderVersion,
+      entry: String
+  ): Either[ChainError, Vector[Option[Bytes]]] =
+    given ByteStrings = ByteStrings.of(version)
+    AuxiliaryScripts.read(hex(entry), era, version.value) match
       case Left(e)  => Left(ChainError.Decode(DecodeField.Block, e))
       case Right(_) => fail(s"$entry is auxiliary data of $era")
 
   private val metadata = "a10001"
 
   test("an overwritten entry that is no auxiliary data refuses the block, Shelley to Babbage") {
-    for era <- historical do
-      val expected = refusal(era, "00")
+    for (era, version) <- versions(historical) do
+      val expected = refusal(era, version, "00")
       assertEquals(
         expected,
         Left(
@@ -63,29 +74,29 @@ class BlockAuxiliaryDataSuite extends FunSuite:
         ),
         s"$era"
       )
-      assertEquals(auxiliaryData(block(era, twice("00", metadata))), expected, s"$era")
+      assertEquals(auxiliaryData(block(era, twice("00", metadata)), version), expected, s"$era")
       // the same refusal when the entry is the one kept
-      assertEquals(auxiliaryData(block(era, twice(metadata, "00"))), expected, s"$era")
+      assertEquals(auxiliaryData(block(era, twice(metadata, "00")), version), expected, s"$era")
   }
 
-  test("an overwritten entry is read as the era's auxiliary data at the era's decoder version") {
+  test("an overwritten entry is read as the era's auxiliary data at the block's decoder version") {
     // `[{}, []]`: metadata and native scripts from Allegra, no Shelley auxiliary data
     val pair = "82a080"
     // metadata whose text is 65 bytes: refused above decoder version 2 (`decodeMetadatum`,
     // `libs/cardano-ledger-core/src/Cardano/Ledger/Metadata.hs:156,178-179`, cardano-ledger f649f975)
     val long = "a100" + "7841" + "61" * 65
-    for era <- historical do
+    for (era, version) <- versions(historical) do
       val kept = Right(Vector(Some(hex(metadata))))
-      val listed = if era == Era.Shelley then refusal(era, pair) else kept
-      val bounded = if era == Era.Shelley then kept else refusal(era, long)
-      assertEquals(auxiliaryData(block(era, twice(pair, metadata))), listed, s"$era")
-      assertEquals(auxiliaryData(block(era, twice(long, metadata))), bounded, s"$era")
+      val listed = if era == Era.Shelley then refusal(era, version, pair) else kept
+      val bounded = if era == Era.Shelley then kept else refusal(era, version, long)
+      assertEquals(auxiliaryData(block(era, twice(pair, metadata)), version), listed, s"$era")
+      assertEquals(auxiliaryData(block(era, twice(long, metadata)), version), bounded, s"$era")
   }
 
   test("two valid entries for one index keep the last, Shelley to Babbage") {
-    for era <- historical do
+    for (era, version) <- versions(historical) do
       assertEquals(
-        auxiliaryData(block(era, twice(metadata, "a10002"))),
+        auxiliaryData(block(era, twice(metadata, "a10002")), version),
         Right(Vector(Some(hex("a10002")))),
         s"$era"
       )
@@ -99,6 +110,7 @@ class BlockAuxiliaryDataSuite extends FunSuite:
           LedgerDecodeError.DuplicateKey(DecodeField.AuxiliaryData)
         )
       )
-    assertEquals(auxiliaryData(block(Era.Conway, twice(metadata, "a10002"))), duplicate)
-    assertEquals(auxiliaryData(block(Era.Conway, twice("00", metadata))), duplicate)
+    for (era, version) <- versions(Vector(Era.Conway)) do
+      assertEquals(auxiliaryData(block(era, twice(metadata, "a10002")), version), duplicate)
+      assertEquals(auxiliaryData(block(era, twice("00", metadata)), version), duplicate)
   }
