@@ -42,6 +42,136 @@
     }
    ]
   },
+  "def ledger.era.rules.AlonzoLedger.ledgerTransition": {
+   "class": "Mirror",
+   "digest": "90b4b26d01b6d0d8",
+   "evidence": [
+    "AlonzoLedgerSuite",
+    "BabbageLedgerSuite"
+   ],
+   "note": "generic in its era over the reference's classes; DELEGS (DELEGS.delegsTransition) and UTXOW (UtxowRule, EraRule \"UTXOW\") as sub-rules, their failures and events embedded; the state of LEDGER one capability, DELEGS run on the certificate state drained, UTXOW given the certificate state before the transaction; the slot as a SlotNo for DELEGS, outside one the node's defect; the epoch the environment's or the slot's by Globals' geometry, as Conway's",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledger.hs",
+     "lines": [
+      90,
+      139
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgerTransition"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledger.hs",
+     "lines": [
+      93,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ledgerTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.AlonzoLedgers.alonzoLedgersTransition": {
+   "class": "Mirror",
+   "digest": "d7962c8b1123bb2d",
+   "evidence": [
+    "AlonzoLedgerSuite",
+    "AlonzoLedgersBlocksSuite"
+   ],
+   "note": "at Alonzo; the epoch information and system start of Globals read from UTXO's context, which holds them, extended linearly from the environment's slot (unsafeLinearExtendEpochInfo, :129, PosixClock.Extended)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledgers.hs",
+     "lines": [
+      108,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "alonzoLedgersTransition"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledgers.hs",
+     "lines": [
+      108,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "alonzoLedgersTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.AlonzoLedgers.ledgersThrough": {
+   "class": "Mirror",
+   "digest": "8d0d4a207135cd22",
+   "evidence": [
+    "AlonzoLedgerSuite",
+    "BabbageLedgerSuite",
+    "AlonzoLedgersBlocksSuite",
+    "BabbageLedgersBlocksSuite"
+   ],
+   "note": "the body both eras' LEDGERS share, over ledgersFold: each transaction annotated by mkAlonzoStAnnTx (the eras' mkStAnnTx, Alonzo.hs:82, Babbage.hs:65) through the clock the era's entry gives, and judged by Alonzo's LEDGER",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledgers.hs",
+     "lines": [
+      120,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "alonzoLedgersTransition"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledgers.hs",
+     "lines": [
+      124,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgersTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.BabbageLedgers.ledgersTransition": {
+   "class": "Mirror",
+   "digest": "900adad24647ef0c",
+   "evidence": [
+    "BabbageLedgerSuite",
+    "BabbageLedgersBlocksSuite"
+   ],
+   "note": "at Babbage; the epoch information and system start of Globals read from UTXO's context, which holds them, as they are (:133, PosixClock.Forecast)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledgers.hs",
+     "lines": [
+      112,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgersTransition"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledgers.hs",
+     "lines": [
+      112,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ledgersTransition"
+    }
+   ]
+  },
   "def ledger.era.rules.ConwayLedger.conwayLedgerTransition": {
    "class": "Mirror",
    "digest": "18f1b2329f9d4d6e",
@@ -342,6 +472,9 @@
    "definitions": [
     "def ledger.era.rules.toldIn",
     "def ledger.era.rules.vocabDefect",
+    "object ledger.era.rules.AlonzoLedger",
+    "object ledger.era.rules.AlonzoLedgers",
+    "object ledger.era.rules.BabbageLedgers",
     "object ledger.era.rules.ConwayLedger",
     "object ledger.era.rules.ProposalsRecord",
     "object ledger.era.rules.ShelleyLedger",

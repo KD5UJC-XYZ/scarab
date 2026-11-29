@@ -478,6 +478,48 @@
      "symbol": "validateVerifiedWits"
     }
    ]
+  },
+  "given ledger.era.rules.UtxowRule.given_alonzoEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "6557ef7438f59f50",
+   "evidence": [
+    "AlonzoLedgerSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Alonzo's UTXOW (AlonzoUtxow.alonzoStyleWitness) with the capabilities it alone reads: its UTXO, Globals, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Era.hs",
+     "lines": [
+      71,
+      71
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXOW"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxowRule.given_babbageEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "de7fcbd7ace309d5",
+   "evidence": [
+    "BabbageLedgerSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Babbage's UTXOW (BabbageUtxow.utxowTransition) with the capabilities it alone reads: its UTXO, Globals, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Era.hs",
+     "lines": [
+      68,
+      68
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXOW"
+    }
+   ]
   }
  },
  "glue": [
@@ -497,6 +539,14 @@
     "type ledger.era.rules.ShelleyUtxow.ScriptsFailure"
    ],
    "reason": "the constructors of an earlier era's failure type that a rule's predicates report, each predicate declaring its own: the domain of an injection the reference leaves partial (`error \"Impossible\"`), on which it is total, so that a constructor the rule cannot reach has no injection (Dijkstra's UTXO, Dijkstra/Rules/Utxo.hs:572-573, and SUBUTXO and SUBUTXOW, Dijkstra/Rules/SubUtxo.hs:304-329 and SubUtxow.hs:337-364, SUBENTITIES, SubEntities.hs:317-338, and SUBLEDGER, SubLedger.hs:373-394, cardano-ledger 9df9f98c; #85)"
+  },
+  {
+   "definitions": [
+    "def ledger.era.rules.UtxowRule#utxowTransition",
+    "object ledger.era.rules.UtxowRule",
+    "trait ledger.era.rules.UtxowRule"
+   ],
+   "reason": "the era's UTXOW as a value LEDGER written once over the eras runs (trans @(EraRule \"UTXOW\" era), Alonzo/Rules/Ledger.hs:132-138, cardano-ledger f649f975): the reference selects it by the type family EraRule, here a value made where the capabilities only that era's UTXOW reads are, LEDGER giving it the state, the judgment and the events through its embedding at the call"
   },
   {
    "definitions": [

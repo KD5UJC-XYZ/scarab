@@ -39,16 +39,21 @@ import xyz.kd5ujc.scarab.ledger.era.babbage.{
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoPredFailure,
   AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
   BabbageUtxo,
   BabbageUtxoPredFailure,
+  BabbageUtxowPredFailure,
   FailureDescription,
   ShelleyPpupPredFailure,
+  ShelleyUtxowPredFailure,
   TagMismatchDescription,
   UtxoContext,
   UtxoPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
+  ChainAccountState,
+  Coin,
   Babbage,
   Build,
   FlatView,
@@ -118,7 +123,8 @@ object BabbageRecorded extends munit.Assertions:
       globals: Globals,
       slot: BigInt,
       clock: PosixClock,
-      epochInfo: Horizon
+      epochInfo: Horizon,
+      account: ChainAccountState = ChainAccountState(Coin.zero, Coin.zero)
   ):
     /** The flat rules' environment at `slot`, of the same geometry the era rules ask (`Globals`).
       */
@@ -220,7 +226,8 @@ object BabbageRecorded extends munit.Assertions:
             globals,
             slot,
             PosixClock.Total(_ * 1000),
-            covering(globals)
+            covering(globals),
+            ticked.es.chainAccount
           ),
           rc.reason,
           rc.families
@@ -464,6 +471,103 @@ object BabbageRecorded extends munit.Assertions:
       })
     case AlonzoUtxosPredFailure.UpdateFailure(p) => fail(s"UTXO's own failure, not UTXOS's: $p")
 
+  // ---- UTXOW's failures, compared as one type (`BabbageUtxowSuite`, `BabbageLedgerSuite`)
+
+  /** A failure of UTXOW: UTXOW's own as the flat failure, UTXO's as `BabbageUtxoSuite` sees it. */
+  enum WSeen:
+    case Own(failure: UtxowFailure)
+    case Utxo(seen: Seen)
+
+  /** The flat purpose of a missing redeemer's in `j`, of the needed purpose whose item it is
+    * ([[AlonzoPlutusPurpose.toStored]]).
+    */
+  def storedPurpose(j: Judged)(
+      p: AlonzoPlutusPurpose[AsItem, Babbage]
+  ): xyz.kd5ujc.scarab.ledger.Purpose =
+    val toAsItem = EraScript.babbage.hoistPlutusPurpose[AsIxItem, AsItem](
+      [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsItem(a)
+    )
+    needed(j, eraUtxo(j))
+      .find(toAsItem(_) == p)
+      .flatMap(AlonzoPlutusPurpose.toStored(_, eraUtxo(j)))
+      .getOrElse(fail(s"${j.name}: $p is not a needed purpose with a flat form"))
+
+  /** Shelley's failures of UTXOW as the flat failure, UTXO's apart. */
+  def shelleyOf(
+      f: ShelleyUtxowPredFailure[Babbage]
+  ): Either[UtxoPredFailure[Babbage], UtxowFailure] = f match
+    case ShelleyUtxowPredFailure.UtxoFailure(u) => Left(u)
+    case other =>
+      Right(other match
+        case ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(ks) =>
+          UtxowFailure.InvalidWitnesses(ks.toList.toVector)
+        case ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(hs) =>
+          UtxowFailure.MissingVKeyWitnesses(hs.toSortedSet.unsorted)
+        case ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(hs) =>
+          UtxowFailure.MissingScriptWitnesses(hs.toSortedSet.unsorted)
+        case ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(hs) =>
+          UtxowFailure.ScriptWitnessNotValidating(hs.toSortedSet.unsorted)
+        case ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(signers) =>
+          UtxowFailure.MIRInsufficientGenesisSigs(signers)
+        case ShelleyUtxowPredFailure.MissingTxBodyMetadataHash(h) =>
+          UtxowFailure.MissingTxBodyMetadataHash(h)
+        case ShelleyUtxowPredFailure.MissingTxMetadata(h) => UtxowFailure.MissingTxMetadata(h)
+        case ShelleyUtxowPredFailure.ConflictingMetadataHash(m) =>
+          UtxowFailure.ConflictingMetadataHash(mismatch(m)(identity))
+        case ShelleyUtxowPredFailure.InvalidMetadata() => UtxowFailure.InvalidMetadata
+        case ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(hs) =>
+          UtxowFailure.ExtraneousScriptWitnesses(hs.toSortedSet.unsorted)
+        case ShelleyUtxowPredFailure.UtxoFailure(u) => fail(s"UTXO's failure, matched above: $u"))
+
+  def alonzoOf(j: Judged)(
+      f: AlonzoUtxowPredFailure[Babbage]
+  ): Either[UtxoPredFailure[Babbage], UtxowFailure] = f match
+    case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s) => shelleyOf(s)
+    case AlonzoUtxowPredFailure.MissingRedeemers(ps) =>
+      Right(
+        UtxowFailure.MissingRedeemers(ps.toList.toVector.map((p, h) => (storedPurpose(j)(p), h)))
+      )
+    case AlonzoUtxowPredFailure.MissingRequiredDatums(missing, received) =>
+      Right(UtxowFailure.MissingRequiredDatums(missing.toSortedSet.unsorted, received))
+    case AlonzoUtxowPredFailure.NotAllowedSupplementalDatums(unallowed, acceptable) =>
+      Right(UtxowFailure.NotAllowedSupplementalDatums(unallowed.toSortedSet.unsorted, acceptable))
+    case AlonzoUtxowPredFailure.PPViewHashesDontMatch(m) =>
+      Right(UtxowFailure.PPViewHashesDontMatch(mismatch(m)(identity)))
+    case AlonzoUtxowPredFailure.UnspendableUTxONoDatumHash(ins) =>
+      Right(UtxowFailure.UnspendableUTxONoDatumHash(ins.toSortedSet.unsorted))
+    case AlonzoUtxowPredFailure.ExtraRedeemers(ps) =>
+      Right(UtxowFailure.ExtraRedeemers(ps.toList.toVector.map(p => (p.tag, p.ix.value))))
+    case AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch(m, expected) =>
+      Right(UtxowFailure.ScriptIntegrityHashMismatch(mismatch(m)(identity), expected))
+
+  /** An era failure of UTXOW as the flat failure of UTXOW's own it projects to, or UTXO's. Every
+    * constructor is named, each family matched on a value typed at Babbage.
+    */
+  def flatUtxowOf(j: Judged)(
+      f: BabbageUtxowPredFailure[Babbage]
+  ): Either[UtxoPredFailure[Babbage], UtxowFailure] =
+    f match
+      case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a) => alonzoOf(j)(a)
+      case BabbageUtxowPredFailure.UtxoFailure(u)                     => Left(u)
+      case BabbageUtxowPredFailure.MalformedScriptWitnesses(hs) =>
+        Right(UtxowFailure.MalformedScriptWitnesses(hs.toSortedSet.unsorted))
+      case BabbageUtxowPredFailure.MalformedReferenceScripts(hs) =>
+        Right(UtxowFailure.MalformedReferenceScripts(hs.toSortedSet.unsorted))
+      case BabbageUtxowPredFailure.ScriptIntegrityHashMismatch(m, expected) =>
+        Right(UtxowFailure.ScriptIntegrityHashMismatch(mismatch(m)(identity), expected))
+
+  def wseenOf(j: Judged)(f: BabbageUtxowPredFailure[Babbage]): WSeen =
+    flatUtxowOf(j)(f).fold(u => WSeen.Utxo(seenOf(needed(j, eraUtxo(j)))(u)), WSeen.Own(_))
+
+  def flatWSeenOf(f: PredicateFailure): WSeen = f match
+    case PredicateFailure.Utxow(UtxowFailure.Utxo(_)) => WSeen.Utxo(flatSeenOf(f))
+    case PredicateFailure.Utxow(own)                  => WSeen.Own(own)
+    case other                                        => fail(s"not a failure of UTXOW: $other")
+
+  /** An era failure of UTXOW as the flat failure the node's refusal encoder writes. */
+  def flatWOf(j: Judged)(f: BabbageUtxowPredFailure[Babbage]): PredicateFailure =
+    flatUtxowOf(j)(f).fold(flatOfWith(storedPurpose(j)), PredicateFailure.utxow)
+
   // ---- the judgments' inputs and the crafted cases' builders (`BabbageUtxoSuite`, `BabbageUtxowSuite`)
 
   def paramsOf(j: Judged): PParams[Babbage] =
@@ -545,7 +649,8 @@ object BabbageRecorded extends munit.Assertions:
           globals,
           tip + 1,
           clock,
-          epochInfo
+          epochInfo,
+          ticked.es.chainAccount
         ) -> Option.unless(accepted)(hex(text("reason")))
       }
     }

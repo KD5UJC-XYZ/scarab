@@ -81,10 +81,14 @@ enum ConwayLedgerPredFailure[E <: EraTag]:
     */
   case ConwayIncompleteWithdrawals(mismatches: NonEmptyMap[AccountAddress, Mismatch[RelEQ, Coin]])
 
-/** `EraRuleFailure "LEDGER" era`: Conway's is its own (`Conway/Rules/Ledger.hs:129`, cardano-ledger
-  * f649f975), and Dijkstra's its own (`Dijkstra/Rules/Ledger.hs:107`, cardano-ledger 9df9f98c).
+/** `EraRuleFailure "LEDGER" era`: Alonzo's and Babbage's are Shelley's
+  * (`Alonzo/Rules/Ledger.hs:49`, `Babbage/Rules/Ledger.hs:38`, cardano-ledger f649f975), Conway's
+  * is its own (`Conway/Rules/Ledger.hs:129`), and Dijkstra's its own
+  * (`Dijkstra/Rules/Ledger.hs:107`, cardano-ledger 9df9f98c).
   */
 type LedgerPredFailure[E <: EraTag] = E match
+  case Alonzo   => ShelleyLedgerPredFailure[Alonzo]
+  case Babbage  => ShelleyLedgerPredFailure[Babbage]
   case Conway   => ConwayLedgerPredFailure[Conway]
   case Dijkstra => DijkstraLedgerPredFailure[Dijkstra]
 
@@ -94,10 +98,22 @@ enum ConwayLedgerEvent[E <: EraTag]:
   case CertsEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.CertsEvent[E])
   case GovEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.GovEvent[E])
 
+/** `data ShelleyLedgerEvent era` (`Shelley/Rules/Ledger.hs:172-175`, cardano-ledger f649f975): the
+  * events of UTXOW and DELEGS, those of Alonzo's and Babbage's LEDGER.
+  */
+enum ShelleyLedgerEvent[E <: EraTag]:
+  case UtxowEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.UtxowEvent[E])
+  case DelegsEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.DelegsEvent[E])
+
 /** `EraRuleEvent "LEDGER" era`: Conway's is its own (`Conway/Rules/Ledger.hs:131`, cardano-ledger
   * f649f975), and Dijkstra's its own (`Dijkstra/Rules/Ledger.hs:109`, cardano-ledger 9df9f98c).
+  * Alonzo's and Babbage's LEDGER have no such instance at f649f975; their event is Shelley's all
+  * the same, the `Event` of their rule (`type Event (LEDGER era) = Shelley.ShelleyLedgerEvent era`,
+  * `Alonzo/Rules/Ledger.hs:165`, `Babbage/Rules/Ledger.hs:105`).
   */
 type LedgerEvent[E <: EraTag] = E match
+  case Alonzo   => ShelleyLedgerEvent[Alonzo]
+  case Babbage  => ShelleyLedgerEvent[Babbage]
   case Conway   => ConwayLedgerEvent[Conway]
   case Dijkstra => DijkstraLedgerEvent[Dijkstra]
 
@@ -107,11 +123,14 @@ type LedgerEvent[E <: EraTag] = E match
 enum ShelleyLedgersPredFailure[E <: EraTag]:
   case LedgerFailure(failure: LedgerPredFailure[E])
 
-/** `EraRuleFailure "LEDGERS" era`: Conway's is Shelley's (`Conway/Rules/Ledgers.hs:24`,
+/** `EraRuleFailure "LEDGERS" era`: Alonzo's, Babbage's and Conway's are Shelley's
+  * (`Alonzo/Rules/Ledgers.hs:46`, `Babbage/Rules/Ledgers.hs:44`, `Conway/Rules/Ledgers.hs:24`,
   * cardano-ledger f649f975), and Dijkstra's (`Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger
   * 9df9f98c).
   */
 type LedgersPredFailure[E <: EraTag] = E match
+  case Alonzo   => ShelleyLedgersPredFailure[Alonzo]
+  case Babbage  => ShelleyLedgersPredFailure[Babbage]
   case Conway   => ShelleyLedgersPredFailure[Conway]
   case Dijkstra => ShelleyLedgersPredFailure[Dijkstra]
 
@@ -122,9 +141,13 @@ enum ShelleyLedgersEvent[E <: EraTag]:
 
 /** `EraRuleEvent "LEDGERS" era`: Conway's is Shelley's (`Conway/Rules/Ledgers.hs:26`,
   * cardano-ledger f649f975), and Dijkstra's (`Dijkstra/Rules/Ledgers.hs:23`, cardano-ledger
-  * 9df9f98c).
+  * 9df9f98c). Alonzo's and Babbage's LEDGERS have no such instance at f649f975; their event is
+  * Shelley's all the same, the `Event` of their rule (`Alonzo/Rules/Ledgers.hs:104`,
+  * `Babbage/Rules/Ledgers.hs:108`).
   */
 type LedgersEvent[E <: EraTag] = E match
+  case Alonzo   => ShelleyLedgersEvent[Alonzo]
+  case Babbage  => ShelleyLedgersEvent[Babbage]
   case Conway   => ShelleyLedgersEvent[Conway]
   case Dijkstra => ShelleyLedgersEvent[Dijkstra]
 
@@ -138,6 +161,134 @@ trait InjectLedgerFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): LedgerPredFailure[E]
 
 object InjectLedgerFailure:
+  /** `Alonzo/Rules/Ledger.hs:51` (cardano-ledger f649f975): the identity. */
+  given alonzo: InjectLedgerFailure[ShelleyLedgerPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: ShelleyLedgerPredFailure[Alonzo]): LedgerPredFailure[Alonzo] =
+      failure
+
+  /** `Alonzo/Rules/Ledger.hs:53-72` (cardano-ledger f649f975): UTXOW's failure and each failure
+    * below it, `UtxowFailure . injectFailure`, as one instance over UTXOW's injection
+    * ([[InjectUtxowFailure]]). Shelley's UTXO failures are injected by the build's value, so theirs
+    * is [[alonzoShelleyUtxo]].
+    */
+  given alonzoUtxow[F](using inject: InjectUtxowFailure[F, Alonzo]): InjectLedgerFailure[F, Alonzo]
+  with
+    def injectFailure(failure: F): LedgerPredFailure[Alonzo] =
+      ShelleyLedgerPredFailure.UtxowFailure(inject.injectFailure(failure))
+
+  /** `Alonzo/Rules/Ledger.hs:68-69` (cardano-ledger f649f975): Shelley's UTXO failures by the
+    * build's injection into UTXO's ([[InjectUtxowFailure.alonzoShelleyUtxo]]), then wrapped.
+    */
+  def alonzoShelleyUtxo(
+      inject: InjectShelleyUtxoFailure[Alonzo]
+  ): InjectLedgerFailure[ShelleyUtxoPredFailure[Alonzo], Alonzo] =
+    new InjectLedgerFailure[ShelleyUtxoPredFailure[Alonzo], Alonzo]:
+      def injectFailure(failure: ShelleyUtxoPredFailure[Alonzo]): LedgerPredFailure[Alonzo] =
+        ShelleyLedgerPredFailure.UtxowFailure(
+          InjectUtxowFailure.alonzoShelleyUtxo(inject).injectFailure(failure)
+        )
+
+  /** `Alonzo/Rules/Ledger.hs:74-84` (cardano-ledger f649f975): DELEGS's failure and each failure
+    * below it, `DelegsFailure . injectFailure`, as one instance over DELEGS's injection
+    * ([[InjectDelegsFailure]]).
+    */
+  given alonzoDelegs[F](using inject: InjectDelegsFailure[F, Alonzo]): InjectLedgerFailure[
+    F,
+    Alonzo
+  ] with
+    def injectFailure(failure: F): LedgerPredFailure[Alonzo] =
+      ShelleyLedgerPredFailure.DelegsFailure(inject.injectFailure(failure))
+
+  /** `Alonzo/Rules/Ledger.hs:53-54` (cardano-ledger 29a7d656 and 9df9f98c): Shelley's
+    * `AccountAlreadyRegistered`, `DelegsFailure . DelplFailure . DelegFailure . injectFailure`,
+    * DELEG's injection its `DelegAccountAlreadyRegistered` (`StakeKeyAlreadyRegisteredDELEG` here,
+    * the same tag and bytes), under the builds whose ledger has the instance; the 11.1 line's
+    * (f649f975) has neither the type nor the instance. LEDGERS has none at any of them
+    * (`Alonzo/Rules/Ledgers.hs`).
+    */
+  def alonzoAccountAlreadyRegistered(
+      build: ReferenceBuild
+  ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Alonzo], Alonzo]] = build match
+    case ReferenceBuild.Release11_1 => None
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      Some(
+        new InjectLedgerFailure[AccountAlreadyRegistered[Alonzo], Alonzo]:
+          def injectFailure(failure: AccountAlreadyRegistered[Alonzo]): LedgerPredFailure[Alonzo] =
+            ShelleyLedgerPredFailure.DelegsFailure(
+              ShelleyDelegsPredFailure.DelplFailure(
+                ShelleyDelplPredFailure.DelegFailure(
+                  ShelleyDelegPredFailure.StakeKeyAlreadyRegisteredDELEG(failure.credential)
+                )
+              )
+            )
+      )
+
+  /** `Babbage/Rules/Ledger.hs:40` (cardano-ledger f649f975): the identity. */
+  given babbage: InjectLedgerFailure[ShelleyLedgerPredFailure[Babbage], Babbage] with
+    def injectFailure(failure: ShelleyLedgerPredFailure[Babbage]): LedgerPredFailure[Babbage] =
+      failure
+
+  /** `Babbage/Rules/Ledger.hs:42-67` (cardano-ledger f649f975): UTXOW's failure and each failure
+    * below it, `UtxowFailure . injectFailure`, as one instance over UTXOW's injection
+    * ([[InjectUtxowFailure]]). Shelley's UTXO failures are injected by the build's value, so theirs
+    * is [[babbageShelleyUtxo]].
+    */
+  given babbageUtxow[F](using inject: InjectUtxowFailure[F, Babbage]): InjectLedgerFailure[
+    F,
+    Babbage
+  ] with
+    def injectFailure(failure: F): LedgerPredFailure[Babbage] =
+      ShelleyLedgerPredFailure.UtxowFailure(inject.injectFailure(failure))
+
+  /** `Babbage/Rules/Ledger.hs:63-64` (cardano-ledger f649f975): Shelley's UTXO failures by the
+    * build's injection into UTXO's ([[InjectUtxowFailure.babbageShelleyUtxo]]), then wrapped.
+    */
+  def babbageShelleyUtxo(
+      inject: InjectShelleyUtxoFailure[Babbage]
+  ): InjectLedgerFailure[ShelleyUtxoPredFailure[Babbage], Babbage] =
+    new InjectLedgerFailure[ShelleyUtxoPredFailure[Babbage], Babbage]:
+      def injectFailure(failure: ShelleyUtxoPredFailure[Babbage]): LedgerPredFailure[Babbage] =
+        ShelleyLedgerPredFailure.UtxowFailure(
+          InjectUtxowFailure.babbageShelleyUtxo(inject).injectFailure(failure)
+        )
+
+  /** `Babbage/Rules/Ledger.hs:69-79` (cardano-ledger f649f975): DELEGS's failure and each failure
+    * below it, `DelegsFailure . injectFailure`, as one instance over DELEGS's injection
+    * ([[InjectDelegsFailure]]).
+    */
+  given babbageDelegs[F](using inject: InjectDelegsFailure[F, Babbage]): InjectLedgerFailure[
+    F,
+    Babbage
+  ] with
+    def injectFailure(failure: F): LedgerPredFailure[Babbage] =
+      ShelleyLedgerPredFailure.DelegsFailure(inject.injectFailure(failure))
+
+  /** `Babbage/Rules/Ledger.hs:42-43` (cardano-ledger 29a7d656 and 9df9f98c): Shelley's
+    * `AccountAlreadyRegistered`, `DelegsFailure . DelplFailure . DelegFailure . injectFailure`,
+    * DELEG's injection its `DelegAccountAlreadyRegistered` (`StakeKeyAlreadyRegisteredDELEG` here,
+    * the same tag and bytes), under the builds whose ledger has the instance; the 11.1 line's
+    * (f649f975) has neither the type nor the instance. LEDGERS has none at any of them
+    * (`Babbage/Rules/Ledgers.hs`).
+    */
+  def babbageAccountAlreadyRegistered(
+      build: ReferenceBuild
+  ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Babbage], Babbage]] = build match
+    case ReferenceBuild.Release11_1 => None
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      Some(
+        new InjectLedgerFailure[AccountAlreadyRegistered[Babbage], Babbage]:
+          def injectFailure(
+              failure: AccountAlreadyRegistered[Babbage]
+          ): LedgerPredFailure[Babbage] =
+            ShelleyLedgerPredFailure.DelegsFailure(
+              ShelleyDelegsPredFailure.DelplFailure(
+                ShelleyDelplPredFailure.DelegFailure(
+                  ShelleyDelegPredFailure.StakeKeyAlreadyRegisteredDELEG(failure.credential)
+                )
+              )
+            )
+      )
+
   /** `Conway/Rules/Ledger.hs:133` (cardano-ledger f649f975): the identity. */
   given conway: InjectLedgerFailure[ConwayLedgerPredFailure[Conway], Conway] with
     def injectFailure(failure: ConwayLedgerPredFailure[Conway]): LedgerPredFailure[Conway] =
@@ -335,6 +486,45 @@ object EmbedInLedger:
     def wrapGovEvent(event: GovEvent[Conway]): LedgerEvent[Conway] =
       ConwayLedgerEvent.GovEvent(event)
 
+/** `Embed (UTXOW era) (LEDGER era)` and `Embed (Shelley.DELEGS era) (LEDGER era)` of Alonzo's and
+  * Babbage's LEDGER (`Alonzo/Rules/Ledger.hs:174-194`, `Babbage/Rules/Ledger.hs:114-134`,
+  * cardano-ledger f649f975), whose failure is Shelley's: how the failures and events of the rules
+  * LEDGER runs sit in LEDGER's. DELEGS's are Shelley's types, its rule's at each of the two eras
+  * ([[DelegsPredFailure]], [[DelegsEvent]]).
+  */
+trait EmbedInShelleyLedger[E <: EraTag]:
+  def wrapUtxowFailed(failure: UtxowPredFailure[E]): LedgerPredFailure[E]
+  def wrapUtxowEvent(event: UtxowEvent[E]): LedgerEvent[E]
+  def wrapDelegsFailed(failure: ShelleyDelegsPredFailure[E]): LedgerPredFailure[E]
+  def wrapDelegsEvent(event: ShelleyDelegsEvent[E]): LedgerEvent[E]
+
+object EmbedInShelleyLedger:
+  /** `Alonzo/Rules/Ledger.hs:174-183, 185-194` (cardano-ledger f649f975): `DelegsFailure` with
+    * `DelegsEvent`, and `UtxowFailure` with `UtxowEvent`.
+    */
+  given alonzo: EmbedInShelleyLedger[Alonzo] with
+    def wrapUtxowFailed(failure: UtxowPredFailure[Alonzo]): LedgerPredFailure[Alonzo] =
+      ShelleyLedgerPredFailure.UtxowFailure(failure)
+    def wrapUtxowEvent(event: UtxowEvent[Alonzo]): LedgerEvent[Alonzo] =
+      ShelleyLedgerEvent.UtxowEvent(event)
+    def wrapDelegsFailed(failure: ShelleyDelegsPredFailure[Alonzo]): LedgerPredFailure[Alonzo] =
+      ShelleyLedgerPredFailure.DelegsFailure(failure)
+    def wrapDelegsEvent(event: ShelleyDelegsEvent[Alonzo]): LedgerEvent[Alonzo] =
+      ShelleyLedgerEvent.DelegsEvent(event)
+
+  /** `Babbage/Rules/Ledger.hs:114-123, 125-134` (cardano-ledger f649f975): `DelegsFailure` with
+    * `DelegsEvent`, and `UtxowFailure` with `UtxowEvent`.
+    */
+  given babbage: EmbedInShelleyLedger[Babbage] with
+    def wrapUtxowFailed(failure: UtxowPredFailure[Babbage]): LedgerPredFailure[Babbage] =
+      ShelleyLedgerPredFailure.UtxowFailure(failure)
+    def wrapUtxowEvent(event: UtxowEvent[Babbage]): LedgerEvent[Babbage] =
+      ShelleyLedgerEvent.UtxowEvent(event)
+    def wrapDelegsFailed(failure: ShelleyDelegsPredFailure[Babbage]): LedgerPredFailure[Babbage] =
+      ShelleyLedgerPredFailure.DelegsFailure(failure)
+    def wrapDelegsEvent(event: ShelleyDelegsEvent[Babbage]): LedgerEvent[Babbage] =
+      ShelleyLedgerEvent.DelegsEvent(event)
+
 /** `Embed (LEDGER era) (LEDGERS era)` (`Conway/Rules/Ledger.hs:562-587`, cardano-ledger f649f975):
   * Shelley's `LedgerFailure` and `LedgerEvent`.
   */
@@ -343,6 +533,24 @@ trait EmbedLedgerInLedgers[E <: EraTag]:
   def wrapEvent(event: LedgerEvent[E]): LedgersEvent[E]
 
 object EmbedLedgerInLedgers:
+  /** `Embed (LEDGER era) (LEDGERS era)` (`Alonzo/Rules/Ledgers.hs:140-149`, cardano-ledger
+    * f649f975): Shelley's `LedgerFailure` and `LedgerEvent`.
+    */
+  given alonzo: EmbedLedgerInLedgers[Alonzo] with
+    def wrapFailed(failure: LedgerPredFailure[Alonzo]): LedgersPredFailure[Alonzo] =
+      ShelleyLedgersPredFailure.LedgerFailure(failure)
+    def wrapEvent(event: LedgerEvent[Alonzo]): LedgersEvent[Alonzo] =
+      ShelleyLedgersEvent.LedgerEvent(event)
+
+  /** `Embed (LEDGER era) (LEDGERS era)` (`Babbage/Rules/Ledgers.hs:144-153`, cardano-ledger
+    * f649f975): Shelley's `LedgerFailure` and `LedgerEvent`.
+    */
+  given babbage: EmbedLedgerInLedgers[Babbage] with
+    def wrapFailed(failure: LedgerPredFailure[Babbage]): LedgersPredFailure[Babbage] =
+      ShelleyLedgersPredFailure.LedgerFailure(failure)
+    def wrapEvent(event: LedgerEvent[Babbage]): LedgersEvent[Babbage] =
+      ShelleyLedgersEvent.LedgerEvent(event)
+
   given conway: EmbedLedgerInLedgers[Conway] with
     def wrapFailed(failure: LedgerPredFailure[Conway]): LedgersPredFailure[Conway] =
       ShelleyLedgersPredFailure.LedgerFailure(failure)
@@ -368,6 +576,173 @@ trait InjectLedgersFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): LedgersPredFailure[E]
 
 object InjectLedgersFailure:
+  /** `Alonzo/Rules/Ledgers.hs:48` (cardano-ledger f649f975): the identity, the class's default. */
+  given alonzo: InjectLedgersFailure[ShelleyLedgersPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: ShelleyLedgersPredFailure[Alonzo]): LedgersPredFailure[Alonzo] =
+      failure
+
+  /** `LedgerFailure . injectFailure` of LEDGER's injection of a failure `F`: the instances of
+    * Alonzo's LEDGERS (`Alonzo/Rules/Ledgers.hs:50-84`, cardano-ledger f649f975), each one of the
+    * failure types the reference lists, so that no other injection into LEDGER is lifted into
+    * LEDGERS: Shelley's `AccountAlreadyRegistered`, which LEDGER injects under the later builds,
+    * has none here, as in the reference.
+    */
+  private def alonzoThrough[F](
+      inject: InjectLedgerFailure[F, Alonzo]
+  ): InjectLedgersFailure[F, Alonzo] =
+    new InjectLedgersFailure[F, Alonzo]:
+      def injectFailure(failure: F): LedgersPredFailure[Alonzo] =
+        ShelleyLedgersPredFailure.LedgerFailure(inject.injectFailure(failure))
+
+  /** `Alonzo/Rules/Ledgers.hs:50-51` (cardano-ledger f649f975): `LedgerFailure`, Shelley's LEDGER
+    * failure, which Conway's LEDGERS does not inject.
+    */
+  given alonzoLedger: InjectLedgersFailure[ShelleyLedgerPredFailure[Alonzo], Alonzo] =
+    alonzoThrough(InjectLedgerFailure.alonzo)
+
+  /** `Alonzo/Rules/Ledgers.hs:53-54` (cardano-ledger f649f975). */
+  given alonzoUtxow: InjectLedgersFailure[AlonzoUtxowPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoUtxow[AlonzoUtxowPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:56-57` (cardano-ledger f649f975). */
+  given alonzoShelleyUtxow: InjectLedgersFailure[ShelleyUtxowPredFailure[Alonzo], Alonzo] =
+    alonzoThrough(InjectLedgerFailure.alonzoUtxow[ShelleyUtxowPredFailure[Alonzo]])
+
+  /** `Alonzo/Rules/Ledgers.hs:59-60` (cardano-ledger f649f975). */
+  given alonzoUtxo: InjectLedgersFailure[AlonzoUtxoPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoUtxow[AlonzoUtxoPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:62-63` (cardano-ledger f649f975). */
+  given alonzoUtxos: InjectLedgersFailure[AlonzoUtxosPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoUtxow[AlonzoUtxosPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:65-66` (cardano-ledger f649f975). */
+  given alonzoPpup: InjectLedgersFailure[ShelleyPpupPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoUtxow[ShelleyPpupPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:71-72` (cardano-ledger f649f975). */
+  given alonzoAllegraUtxo: InjectLedgersFailure[AllegraUtxoPredFailure[Alonzo], Alonzo] =
+    alonzoThrough(InjectLedgerFailure.alonzoUtxow[AllegraUtxoPredFailure[Alonzo]])
+
+  /** `Alonzo/Rules/Ledgers.hs:74-75` (cardano-ledger f649f975). */
+  given alonzoDelegs: InjectLedgersFailure[ShelleyDelegsPredFailure[Alonzo], Alonzo] =
+    alonzoThrough(InjectLedgerFailure.alonzoDelegs[ShelleyDelegsPredFailure[Alonzo]])
+
+  /** `Alonzo/Rules/Ledgers.hs:77-78` (cardano-ledger f649f975). */
+  given alonzoDelpl: InjectLedgersFailure[ShelleyDelplPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoDelegs[ShelleyDelplPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:80-81` (cardano-ledger f649f975). */
+  given alonzoPool: InjectLedgersFailure[ShelleyPoolPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoDelegs[ShelleyPoolPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:83-84` (cardano-ledger f649f975). */
+  given alonzoDeleg: InjectLedgersFailure[ShelleyDelegPredFailure[Alonzo], Alonzo] = alonzoThrough(
+    InjectLedgerFailure.alonzoDelegs[ShelleyDelegPredFailure[Alonzo]]
+  )
+
+  /** `Alonzo/Rules/Ledgers.hs:68-69` (cardano-ledger f649f975): Shelley's UTXO failures by the
+    * build's injection into UTXO's ([[InjectLedgerFailure.alonzoShelleyUtxo]]), then wrapped.
+    */
+  def alonzoShelleyUtxo(
+      inject: InjectShelleyUtxoFailure[Alonzo]
+  ): InjectLedgersFailure[ShelleyUtxoPredFailure[Alonzo], Alonzo] =
+    new InjectLedgersFailure[ShelleyUtxoPredFailure[Alonzo], Alonzo]:
+      def injectFailure(failure: ShelleyUtxoPredFailure[Alonzo]): LedgersPredFailure[Alonzo] =
+        ShelleyLedgersPredFailure.LedgerFailure(
+          InjectLedgerFailure.alonzoShelleyUtxo(inject).injectFailure(failure)
+        )
+
+  /** `Babbage/Rules/Ledgers.hs:46` (cardano-ledger f649f975): the identity, the class's default. */
+  given babbage: InjectLedgersFailure[ShelleyLedgersPredFailure[Babbage], Babbage] with
+    def injectFailure(failure: ShelleyLedgersPredFailure[Babbage]): LedgersPredFailure[Babbage] =
+      failure
+
+  /** `LedgerFailure . injectFailure` of LEDGER's injection of a failure `F`: the instances of
+    * Babbage's LEDGERS (`Babbage/Rules/Ledgers.hs:48-88`, cardano-ledger f649f975), each one of the
+    * failure types the reference lists, so that no other injection into LEDGER is lifted into
+    * LEDGERS: Shelley's `AccountAlreadyRegistered`, which LEDGER injects under the later builds,
+    * has none here, as in the reference.
+    */
+  private def babbageThrough[F](
+      inject: InjectLedgerFailure[F, Babbage]
+  ): InjectLedgersFailure[F, Babbage] =
+    new InjectLedgersFailure[F, Babbage]:
+      def injectFailure(failure: F): LedgersPredFailure[Babbage] =
+        ShelleyLedgersPredFailure.LedgerFailure(inject.injectFailure(failure))
+
+  /** `Babbage/Rules/Ledgers.hs:48-49` (cardano-ledger f649f975): `LedgerFailure`, Shelley's LEDGER
+    * failure, which Conway's LEDGERS does not inject.
+    */
+  given babbageLedger: InjectLedgersFailure[ShelleyLedgerPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbage)
+
+  /** `Babbage/Rules/Ledgers.hs:51-52` (cardano-ledger f649f975). */
+  given babbageUtxow: InjectLedgersFailure[BabbageUtxowPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[BabbageUtxowPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:54-55` (cardano-ledger f649f975). */
+  given babbageAlonzoUtxow: InjectLedgersFailure[AlonzoUtxowPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[AlonzoUtxowPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:57-58` (cardano-ledger f649f975). */
+  given babbageShelleyUtxow: InjectLedgersFailure[ShelleyUtxowPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[ShelleyUtxowPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:60-61` (cardano-ledger f649f975). */
+  given babbageUtxo: InjectLedgersFailure[BabbageUtxoPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[BabbageUtxoPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:63-64` (cardano-ledger f649f975). */
+  given babbageAlonzoUtxo: InjectLedgersFailure[AlonzoUtxoPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[AlonzoUtxoPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:66-67` (cardano-ledger f649f975). */
+  given babbageAlonzoUtxos: InjectLedgersFailure[AlonzoUtxosPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[AlonzoUtxosPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:69-70` (cardano-ledger f649f975). */
+  given babbagePpup: InjectLedgersFailure[ShelleyPpupPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[ShelleyPpupPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:75-76` (cardano-ledger f649f975). */
+  given babbageAllegraUtxo: InjectLedgersFailure[AllegraUtxoPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageUtxow[AllegraUtxoPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:78-79` (cardano-ledger f649f975). */
+  given babbageDelegs: InjectLedgersFailure[ShelleyDelegsPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageDelegs[ShelleyDelegsPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:81-82` (cardano-ledger f649f975). */
+  given babbageDelpl: InjectLedgersFailure[ShelleyDelplPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageDelegs[ShelleyDelplPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:84-85` (cardano-ledger f649f975). */
+  given babbagePool: InjectLedgersFailure[ShelleyPoolPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageDelegs[ShelleyPoolPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:87-88` (cardano-ledger f649f975). */
+  given babbageDeleg: InjectLedgersFailure[ShelleyDelegPredFailure[Babbage], Babbage] =
+    babbageThrough(InjectLedgerFailure.babbageDelegs[ShelleyDelegPredFailure[Babbage]])
+
+  /** `Babbage/Rules/Ledgers.hs:72-73` (cardano-ledger f649f975): Shelley's UTXO failures by the
+    * build's injection into UTXO's ([[InjectLedgerFailure.babbageShelleyUtxo]]), then wrapped.
+    */
+  def babbageShelleyUtxo(
+      inject: InjectShelleyUtxoFailure[Babbage]
+  ): InjectLedgersFailure[ShelleyUtxoPredFailure[Babbage], Babbage] =
+    new InjectLedgersFailure[ShelleyUtxoPredFailure[Babbage], Babbage]:
+      def injectFailure(failure: ShelleyUtxoPredFailure[Babbage]): LedgersPredFailure[Babbage] =
+        ShelleyLedgersPredFailure.LedgerFailure(
+          InjectLedgerFailure.babbageShelleyUtxo(inject).injectFailure(failure)
+        )
+
   /** `Conway/Rules/Ledgers.hs:28` (cardano-ledger f649f975): the identity, the class's default. */
   given conway: InjectLedgersFailure[ShelleyLedgersPredFailure[Conway], Conway] with
     def injectFailure(failure: ShelleyLedgersPredFailure[Conway]): LedgersPredFailure[Conway] =
