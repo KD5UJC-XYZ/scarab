@@ -174,10 +174,11 @@ starts; a numeric string, a word out of range and, under 11.2 and Leios, an expo
 were read, but the check refused those first. `epochLength` was refused from 2^63 up and at the wrap.
 In the topology a numeric string was read for a valency and `useLedgerAfterSlot`, a valency beyond
 32 bits and the wrap were refused, a `valency` that did not read did not fall back to `hotValency`,
-a positive `useLedgerAfterSlot` was held whole rather than modulo 2^64 (and one such as `1e999999999`
-was expanded), and a port that was a string or a fraction was refused where it makes an SRV relay. A
-`blockNo` was read from a numeric string and refused at the wrap. `GenesisReadersSuite`,
-`GenesisStartSuite`, `TopologyReadersSuite` and `CheckpointsSuite` check each under every build. An
+a positive `useLedgerAfterSlot` was held whole rather than modulo 2^64, and a port that was a string or a
+fraction was refused where it makes an SRV relay. A `blockNo` was read from a numeric string and refused at
+the wrap. `GenesisReadersSuite` and `GenesisStartSuite` check the genesis readers under every build;
+`TopologyReadersSuite` and `CheckpointsSuite` check the topology and the checkpoints, whose readers are the
+bounded integrals and `Scientific` of aeson with no exponent bound, so the same under every build. An
 `Int` port outside 0 to 65535, which the reference wraps into a `PortNumber`, stays refused, as the
 peer snapshot's relays' are.
 

@@ -35,4 +35,5 @@ bootstrap peers, then (only if neither names one) public roots, without repeats.
 held as `Long` until `LocalRoots.fromGroups` fits them to their group, `useLedgerAfterSlot` as any number floored
 into a `Word64` slot (`Scientific.floorWord64`), and a relay's port as an `Int` inside `parseMaybe`, so a relay
 without one, or with one that is not an `Int`, is a DNS SRV name. The reference's refusals are kept (the
-unspecified address; an empty bootstrap list with no trustable local root; the legacy `Producers` format).
+unspecified address; an empty bootstrap list with no trustable local root). A file with the legacy `Producers`
+key is refused as unsupported, whatever else it holds.

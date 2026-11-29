@@ -23,11 +23,12 @@
   - a numeric string (`"5"`) is refused for a valency, `useLedgerAfterSlot` and `blockNo`, where
     Circe read it (for the genesis numbers the check already refused it);
   - a valency beyond 32 bits is read, up to the 64-bit `Int`, and is fitted to its group;
-  - a `valency` that `FromJSON Int` refuses, or `null`, falls back to `hotValency`, and a missing
-    or malformed `hotValency` is then the refusal (`MissingValency`, `TopologyNumber`);
+  - a `valency` that `FromJSON Int` refuses (a string, a fraction, a number beyond 64 bits) falls
+    back to `hotValency`, as a missing or `null` one did, and a missing or malformed `hotValency`
+    is then the refusal (`MissingValency`, `TopologyNumber`); before, such a `valency` was refused;
   - a positive `useLedgerAfterSlot` from 2^64 up wraps modulo 2^64, as the reference's `floor` into
-    `SlotNo` does (`18446744073709551616` is after slot 0), and a huge exponent is no longer
-    expanded;
+    `SlotNo` does (`18446744073709551616` is after slot 0), where it was held whole, and no power of
+    ten is expanded to read it;
   - a relay's `port` that is a string, a fraction or beyond 64 bits makes the relay an SRV name,
     where it was refused as `TopologyPort`; an `Int` port outside 0 to 65535 is still refused;
   - a malformed `useLedgerAfterSlot` and `blockNo` name their typed cause (`NumberError`), where
