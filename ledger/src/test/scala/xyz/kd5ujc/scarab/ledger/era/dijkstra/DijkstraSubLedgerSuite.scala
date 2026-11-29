@@ -86,6 +86,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     yet (#796), and the flat failures have no form for them.
   */
 class DijkstraSubLedgerSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private val bodies = EraTxBody.dijkstra
   private val txs = EraTx.dijkstra

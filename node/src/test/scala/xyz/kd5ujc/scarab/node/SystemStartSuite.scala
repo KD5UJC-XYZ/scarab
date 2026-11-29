@@ -27,6 +27,8 @@ import munit.FunSuite
   * (#1337).
   */
 class SystemStartSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val dir = Path.of("fixtures/eras/genesis")
 
   private def setupWith(shelleyStart: Instant): NodeSetup =

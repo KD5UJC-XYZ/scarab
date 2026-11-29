@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Primitive instances used by the configuration reader (aeson 2.2.5.0,
   * `src/Data/Aeson/Types/FromJSON.hs:187-212, 1688-1689, 1733-1744, 1814-1815`); optional fields
@@ -38,7 +39,12 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
   def nonZeroWord64(key: K): Either[ConfigError, Option[NonZero[Word64]]] =
     number(key)(FromJson.nonZeroWord64)
 
-  def integer(key: K): Either[ConfigError, Option[BigInt]] = number(key)(FromJson.integer)
+  /** `FromJSON Integer`, whose exponent bounds are those of the aeson `build` links
+    * ([[FromJson.integer]]; aeson v2.2.5.1, `src/Data/Aeson/Types/FromJSON.hs:796-808`, for 11.2
+    * and Leios).
+    */
+  def integer(key: K)(using ReferenceBuild): Either[ConfigError, Option[BigInt]] =
+    number(key)(FromJson.integer)
 
   /** The reference build's Int is signed 64-bit, independently of Scala's Int. */
   def int64(key: K): Either[ConfigError, Option[Long]] =

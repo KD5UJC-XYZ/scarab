@@ -6,11 +6,14 @@ import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError, RatioKey, Scientific}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `PositiveUnitInterval` as cardano-ledger f649f975 reads it from JSON (`BaseTypes.hs:437-531`),
   * and the aeson `FromJSON` instances the genesis numbers use.
   */
 class PositiveUnitIntervalSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private def json(text: String): Json = parser.parse(text).fold(e => fail(e.message), identity)
   private def read(text: String) = PositiveUnitInterval.fromJson(json(text)).map(_.rational)
   private val maxWord = BigInt(2).pow(64) - 1

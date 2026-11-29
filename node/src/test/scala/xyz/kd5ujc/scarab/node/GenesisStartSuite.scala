@@ -26,6 +26,8 @@ import xyz.kd5ujc.scarab.ledger.ConfigError
   * injected funds, pools, staking keys, DReps and vote delegations.
   */
 class GenesisStartSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val devnet = Path.of("fixtures/devnet/lsq/genesis")
 
   private def files(edit: (String, Json) => Json): String => Option[Array[Byte]] =
@@ -144,6 +146,69 @@ class GenesisStartSuite extends FunSuite:
     "extraConfig" -> Json.obj("initialFunds" -> extra)
   )
 
+  test(
+    "an initial fund's Coin takes the build's lower exponent bound, legacy and embedded (#1544)"
+  ) {
+    // `Coin` is read as `Integer` (`Coin.hs:93-101`, cardano-ledger f649f975), through
+    // `parseIntegral`: aeson 2.2.5.1, which the 11.2 and Leios builds link, refuses an exponent
+    // below -1024 (`src/Data/Aeson/Types/FromJSON.hs:796-808`, aeson v2.2.5.1); 2.2.5.0 reads it
+    def amount(zeros: Int) =
+      parser.parse(s"7${"0" * zeros}e-$zeros").fold(e => fail(e.message), identity)
+    def legacy(zeros: Int) =
+      sourceFiles(
+        Json.obj(
+          "networkId" -> Json.fromString("Testnet"),
+          "initialFunds" -> Json.obj(enterpriseFund -> amount(zeros))
+        )
+      )
+    def embedded(zeros: Int) = sourceFiles(
+      Json.obj(
+        "networkId" -> Json.fromString("Testnet"),
+        "initialFunds" -> Json.obj(),
+        "extraConfig" -> Json.obj(
+          "initialFunds" -> Json.obj("data" -> Json.obj(enterpriseFund -> amount(zeros)))
+        )
+      )
+    )
+    def funds(files: GenesisState.Files)(using ReferenceBuild) =
+      GenesisInjections.read(StateLayout.Node11_1)(files).map { parsed =>
+        (parsed.initialFunds.legacy ++ (parsed.initialFunds.extra match
+          case GenesisState.InjectionData.Embedded(entries) => entries
+          case _                                            => Vector.empty)).map(_._2.value)
+      }
+    val later = Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios)
+    Vector(
+      (legacy, Vector("initialFunds", enterpriseFund)),
+      (embedded, Vector("extraConfig", "initialFunds", "data", enterpriseFund))
+    ).foreach { (files, path) =>
+      ReferenceBuild.values.foreach(build =>
+        assertEquals(
+          funds(files(1024))(using build),
+          Right(Vector(BigInt(7))),
+          s"$path ${build.name}"
+        )
+      )
+      assertEquals(funds(files(1025))(using ReferenceBuild.Release11_1), Right(Vector(BigInt(7))))
+      later.foreach(build =>
+        assertEquals(
+          funds(files(1025))(using build).left.map(_.problem),
+          Left(
+            ConfigProblem.GenesisField(
+              xyz.kd5ujc.scarab.ledger.GenesisFile.Shelley,
+              path,
+              xyz.kd5ujc.scarab.ledger.GenesisFieldError.Number(
+                xyz.kd5ujc.scarab.ledger.json.NumberError.ExponentBelowBound(
+                  xyz.kd5ujc.scarab.ledger.json.Scientific(7 * BigInt(10).pow(1025), -1025)
+                )
+              )
+            )
+          ),
+          s"$path ${build.name}"
+        )
+      )
+    }
+  }
+
   test("no injection preserves legacy funds, but embedded empty data conflicts with them") {
     for extra <- Vector(Json.obj(), Json.Null, Json.obj("data" -> Json.Null, "file" -> Json.Null))
     do
@@ -187,7 +252,7 @@ class GenesisStartSuite extends FunSuite:
         .read(StateLayout.Node11_1)(sourceFiles(invalid))
         .left
         .toOption
-        .exists(_.problem.isInstanceOf[ConfigProblem.JsonField])
+        .exists(_.problem.isInstanceOf[ConfigProblem.GenesisField])
     )
     val invalidKey = fundSources(extra).mapObject(
       _.add("initialFunds", Json.obj("not-hex" -> Json.fromString("also not a Coin")))
@@ -370,7 +435,7 @@ class GenesisStartSuite extends FunSuite:
       assert(result match {
         case Left(
               ConfigError(ConfigProblem.Hex(xyz.kd5ujc.scarab.codec.Bytes.HexError.OddLength(_)))
-            ) | Left(ConfigError(ConfigProblem.JsonField(_, _, _))) =>
+            ) | Left(ConfigError(ConfigProblem.GenesisField(_, _, _))) =>
           true
         case _ => false
       })
@@ -499,8 +564,16 @@ class GenesisStartSuite extends FunSuite:
           )
       })
       result.left.toOption.map(_.problem) match
-        case Some(_: ConfigProblem.JsonField) => ()
-        case other                            => fail(s"expected Coin JSON refusal, got $other")
+        // an aeson `Integer`'s refusal at the fund's path (`Coin.hs:93-101`, cardano-ledger f649f975)
+        case Some(
+              ConfigProblem.GenesisField(
+                _,
+                path,
+                _: xyz.kd5ujc.scarab.ledger.GenesisFieldError.Number
+              )
+            ) if path == Vector("extraConfig", "initialFunds", "data", enterpriseFund) =>
+          ()
+        case other => fail(s"expected Coin JSON refusal, got $other")
     }
   }
 

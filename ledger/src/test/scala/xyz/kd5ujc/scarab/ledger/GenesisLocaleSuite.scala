@@ -5,6 +5,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.uplc.{DefaultLocale, DefaultLocaleFixture}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The Alonzo genesis files of mainnet, preprod and preview, which give the PlutusV1 cost model by
   * name, under the root, Turkish and Azeri default locales: they are read as the reference reads
@@ -16,6 +17,8 @@ import xyz.kd5ujc.scarab.uplc.{DefaultLocale, DefaultLocaleFixture}
   * `DefaultLocaleSuite` checks `ParamNames.show` itself under each locale.
   */
 class GenesisLocaleSuite extends FunSuite with DefaultLocaleFixture:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private def json(path: String): Json =
     parser.parse(Files.readString(Path.of(path))).fold(throw _, identity)
 

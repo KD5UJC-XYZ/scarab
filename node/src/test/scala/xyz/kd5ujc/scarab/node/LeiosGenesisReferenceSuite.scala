@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, UtxoCodecs, Wire}
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The genesis injection of a chain that starts in Conway, in the Leios layout, against the native
   * `injectIntoTestState` of the Leios testnet's build (`fixtures/reference/leios-genesis`): the
@@ -30,6 +31,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
   * snapshots and its pool states. No case is excluded.
   */
 class LeiosGenesisReferenceSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private given ProtVer = ProtVer(Word64.fromUnsigned(9), Word64.zero)
   private given ShelleyBasedEra[Conway] = ShelleyBasedEra.SConway
   private val codecs = LeiosStateCodecs

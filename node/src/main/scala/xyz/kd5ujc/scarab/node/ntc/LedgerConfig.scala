@@ -37,7 +37,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   VocabError
 }
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Versions}
 
 /** The answer to `DebugLedgerConfig`: the ledger configuration of the hard-fork combinator, which
@@ -138,7 +138,7 @@ object LedgerConfig:
     * it is written, so that a configuration this node read writes an answer or says why it has
     * none.
     */
-  def encode(s: Source): R[Bytes] =
+  def encode(s: Source)(using ReferenceBuild): R[Bytes] =
     for
       shape <- shape(s)
       byron <- byronConfig(s.byron, s.requiresMagic)
@@ -335,7 +335,7 @@ object LedgerConfig:
     * (`Plutus/CostModels.hs:470-471`; the map and the lists framed by their length, [[mapHead]] and
     * [[list]]).
     */
-  private def alonzoGenesis(json: Json): R[Bytes] =
+  private def alonzoGenesis(json: Json)(using ReferenceBuild): R[Bytes] =
     val a = json.hcursor
     val file = "alonzo genesis"
     def price(first: String, second: String) =
@@ -432,7 +432,7 @@ object LedgerConfig:
       json: Json,
       delegs: InjectionSource[(Credential[Staking], Delegatee)],
       initialDReps: InjectionSource[(Credential[DRepRole], DRepState)]
-  ): R[Bytes] =
+  )(using ReferenceBuild): R[Bytes] =
     given ProtVer = Versions.eraLow(ShelleyBasedEra.SConway)
     val c = json.hcursor
     val file = "conway genesis"

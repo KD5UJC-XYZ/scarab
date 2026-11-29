@@ -70,7 +70,7 @@ class MirrorAnswersSuite extends FunSuite:
     setup.mirrorEnv().ledger,
     networkMagic = setup.genesis.networkMagic.toLong,
     ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-    layout = StateLayout.Node11_1
+    reference = xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.Release11_1
   )
 
   private val raws: Vector[Bytes] =
@@ -269,7 +269,7 @@ class MirrorAnswersSuite extends FunSuite:
   ) {
     val genesis = queryEnv.shelleyGenesis
     val legacyGenesis = GenesisConfig
-      .encode(genesis, NtcVersion.V20)
+      .encode(genesis, NtcVersion.V20)(using queryEnv.referenceBuild)
       .fold(e => fail(e.message), _.hex)
     // the legacy record writes the Shelley protocol version as two fields, not as one pair: a byte
     // shorter, as the reference's answers on the devnet were (392 and 393 bytes)

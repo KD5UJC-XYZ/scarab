@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Node
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.Nonce
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Conway pool (SPO) voting thresholds, in the order of the protocol-parameter encoding. */
 final case class PoolVotingThresholds(
@@ -239,7 +240,8 @@ object ProtocolParams:
       shelley: Json,
       alonzo: Json,
       conway: Option[Json]
-  ): Either[ConfigError, ProtocolParams] = genesis(shelley, alonzo, conway, injected = true)
+  )(using ReferenceBuild): Either[ConfigError, ProtocolParams] =
+    genesis(shelley, alonzo, conway, injected = true)
 
   /** [[fromGenesis]] without the Alonzo genesis `extraConfig.costModels`: the parameters the era
     * translations make, whose cost models are the Alonzo genesis `costModels` and the Conway
@@ -250,7 +252,8 @@ object ProtocolParams:
       shelley: Json,
       alonzo: Json,
       conway: Option[Json]
-  ): Either[ConfigError, ProtocolParams] = genesis(shelley, alonzo, conway, injected = false)
+  )(using ReferenceBuild): Either[ConfigError, ProtocolParams] =
+    genesis(shelley, alonzo, conway, injected = false)
 
   /** The cost models the Alonzo genesis injects (`aecCostModels` of its `extraConfig`, which
     * `alonzoInjectCostModels` lays over the current parameters' models, cardano-ledger f649f975
@@ -266,7 +269,7 @@ object ProtocolParams:
       alonzo: Json,
       conway: Option[Json],
       injected: Boolean
-  ): Either[ConfigError, ProtocolParams] =
+  )(using ReferenceBuild): Either[ConfigError, ProtocolParams] =
     val s = shelley.hcursor.downField("protocolParams")
     val a = alonzo.hcursor
     def opt[A: Decoder](cur: ACursor, name: String): Either[ConfigError, Option[A]] =

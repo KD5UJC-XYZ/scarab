@@ -55,7 +55,9 @@ class DijkstraStateTranslationSuite extends FunSuite:
     val json = parser
       .parse(Files.readString(Path.of("fixtures/leios/state/genesis/dijkstra-genesis.json")))
       .fold(e => fail(e.message), identity)
-    DijkstraGenesis.read(json).fold(e => fail(e.message), identity)
+    DijkstraGenesis
+      .read(json)(using xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
 
   private val globals = RewardPulserFixture.globals.copy(ledger =
     RewardPulserFixture.globals.ledger.copy(dijkstra = Some(genesis))

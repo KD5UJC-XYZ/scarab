@@ -32,7 +32,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, InEra, MirrorEraRead, Read}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, StateNotWritable}
@@ -74,7 +74,11 @@ class LeiosQueryAnswersSuite extends FunSuite:
         MirrorClock.interpreter(setup.mirrorStart, placement)
       def ledger(at: Option[BlockRef]): Read[Option[InEra]] = Right(Some(native.in))
 
-  private val leios = NtcGolden.queryEnv.copy(layout = StateLayout.Leios)
+  private val leios = NtcGolden.queryEnv.copy(reference =
+    xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
+      .of(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+  )
 
   private def items(n: Node): Vector[Node] = n.value match
     case Value.Arr(xs) => xs

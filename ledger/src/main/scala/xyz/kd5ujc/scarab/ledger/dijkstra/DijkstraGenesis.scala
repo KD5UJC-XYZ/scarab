@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonKind, NumberError}
 import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The Dijkstra genesis (`DijkstraGenesis`, cardano-ledger 9df9f98c
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Genesis.hs:32-35`): a newtype of the parameters
@@ -99,7 +100,7 @@ object DijkstraGenesis:
     * except the maximum pledge leverage, `.:? .!= MaxPledgeLeverage SNothing`, absent or null being
     * none; the Peras bootstrap round is required and may be null.
     */
-  def read(json: Json): Either[ConfigError, DijkstraGenesis] =
+  def read(json: Json)(using ReferenceBuild): Either[ConfigError, DijkstraGenesis] =
     for
       o <- json.asObject.toRight(kind(Vector.empty, JsonKind.Object, json))
       blockScripts <- req(o, "maxRefScriptSizePerBlock")(FromJson.word(32))
@@ -200,7 +201,9 @@ object DijkstraGenesis:
   /** `FromJSON OrdExUnits`, a newtype of `FromJSON ExUnits` (`Plutus/ExUnits.hs:120-130, 162-164`,
     * cardano-ledger 9df9f98c): an object, each unit under either of its names, within `Word64`.
     */
-  private def exUnits(o: JsonObject, name: String): Either[ConfigError, ExUnits] =
+  private def exUnits(o: JsonObject, name: String)(using
+      ReferenceBuild
+  ): Either[ConfigError, ExUnits] =
     for
       json <- present(o, name)
       _ <- json.asObject.toRight(kind(Vector(name), JsonKind.Object, json))

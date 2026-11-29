@@ -6,11 +6,14 @@ import io.circe.parser
 import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, PositiveUnitInterval, Word64}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Test geometries from literals. The security parameter and the active slot coefficient are read
   * through the same checked constructors as a genesis file; an invalid literal is a broken test.
   */
 object TestGeometry:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   def k(n: Long): NonZero[Word64] =
     NonZero.from(Word64.fromUnsigned(n)).fold(e => sys.error(e.show), identity)
 

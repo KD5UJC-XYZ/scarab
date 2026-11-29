@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, UInt64}
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What the negotiated node-to-client version does to a query, as cardano-node 11.1.3 has it: it
   * selects the encoding of some answers, and refuses `DebugLedgerConfig` below version 20
@@ -20,6 +21,8 @@ import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
   * (`ntcversions.py`).
   */
 class QueryVersionSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   import LedgerQuery.*
   import NtcVersion.*
 

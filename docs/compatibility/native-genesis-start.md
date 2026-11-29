@@ -126,7 +126,7 @@ boundary, the `Double` case `21 / 0.7`, the `3 * k` wrap, the order of several f
 
 Not the reference's and kept: `EpochGeometry.checked` refuses a slot length or epoch length that is
 not positive (an approved deviation, recorded in #474); slot lengths are whole
-milliseconds (`FractionalSlotMilliseconds`), not `Micro`; `networkMagic`, `epochLength`,
+milliseconds (`FractionalSlotMilliseconds`) that a `Long` holds (`SlotMillisecondsOutOfRange`), not `Micro`; `networkMagic`, `epochLength`,
 `slotsPerKESPeriod`, `maxKESEvolutions` and `maxLovelaceSupply` are not read with their `Word32` or
 `Word64` instances; `NodeSetup` refuses a Byron security parameter above 2^31 - 1
 (`SecurityParamBeyondStorage`), because the chain store and the volatile chain count blocks in an

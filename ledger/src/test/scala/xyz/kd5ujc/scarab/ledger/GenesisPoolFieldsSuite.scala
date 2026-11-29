@@ -6,12 +6,15 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Native `StakePoolParams` JSON decisions and every accepted field, captured from the pinned
   * Haskell library. Each pool is read under a fixed genesis key, which the parameters do not
   * determine.
   */
 class GenesisPoolFieldsSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val cases = Files
     .readAllLines(Path.of("fixtures/reference/genesis-pool-fields/cases.jsonl"))
     .asScala

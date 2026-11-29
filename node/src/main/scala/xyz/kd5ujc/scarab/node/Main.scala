@@ -2859,7 +2859,7 @@ object Main extends IOApp:
         observed,
         genesis.networkMagic,
         ledgerConfig,
-        run.layout.layout
+        run.layout
       )
     )
     // the node-to-client server; a failure to set it up, or an accept loop that stops,

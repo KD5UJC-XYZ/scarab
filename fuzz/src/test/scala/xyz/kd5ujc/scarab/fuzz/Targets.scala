@@ -2541,18 +2541,24 @@ object Targets:
           conway,
           xyz.kd5ujc.scarab.ledger.json.CanonicalJson.Obj(Vector.empty)
         )
-        files.flatMap(GenesisInjections.read(StateLayout.Node11_1)(_).toOption).foreach { parsed =>
-          hit("genesis-injections")
-          val embedded = parsed.initialFunds.extra match
-            case InjectionData.Embedded(entries) => entries
-            case _                               => Vector.empty
-          (parsed.initialFunds.legacy ++ embedded).foreach { (address: FundAddress, _) =>
-            req(
-              GenesisState.address(address.canonicalBytes.hex) == Right(address),
-              "canonical genesis address changed when parsed again"
-            )
+        files
+          .flatMap(
+            GenesisInjections
+              .read(StateLayout.Node11_1)(_)(using ReferenceBuild.Release11_1)
+              .toOption
+          )
+          .foreach { parsed =>
+            hit("genesis-injections")
+            val embedded = parsed.initialFunds.extra match
+              case InjectionData.Embedded(entries) => entries
+              case _                               => Vector.empty
+            (parsed.initialFunds.legacy ++ embedded).foreach { (address: FundAddress, _) =>
+              req(
+                GenesisState.address(address.canonicalBytes.hex) == Right(address),
+                "canonical genesis address changed when parsed again"
+              )
+            }
           }
-        }
       }
     )
 
@@ -2645,7 +2651,7 @@ object Targets:
           json =>
             seen(
               "genesis-pool-fields",
-              GenesisPoolFields.pool("00" * 28, json).isRight
+              GenesisPoolFields.pool("00" * 28, json)(using ReferenceBuild.Release11_1).isRight
             )
         }
       }

@@ -4,8 +4,11 @@ package xyz.kd5ujc.scarab.ledger
 import java.time.Instant
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 class ConfigProblemSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   test("genesis syntax preserves the JSON parser failure") {
     Genesis.shelley("{") match
       case Left(ConfigError(ConfigProblem.JsonSyntax("shelley genesis", cause))) =>

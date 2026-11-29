@@ -5,9 +5,12 @@ import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Cost models in the genesis files. */
 class ProtocolParamsSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val shelley =
     parse(Files.readString(Path.of("fixtures/preview/genesis/shelley-genesis.json")))
       .fold(e => fail(e.getMessage), identity)

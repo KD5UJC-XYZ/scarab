@@ -7,6 +7,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.{ConfigProblem, GenesisFile}
 import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The Dijkstra genesis files against the unchanged reference parser of the Leios testnet build.
   *
@@ -18,6 +19,8 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
   * values, and refuse a field removed or of the wrong JSON type at that field.
   */
 class DijkstraGenesisSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private def parse(text: String): Json = parser.parse(text).fold(e => fail(e.message), identity)
   private def field[A: Decoder](row: Json, key: String): A =
     row.hcursor.get[A](key).fold(e => fail(e.message), identity)

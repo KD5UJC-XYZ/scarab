@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.ConfigNumberField
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
-import xyz.kd5ujc.scarab.ledger.json.NumberError
+import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 
 class LeiosSettingsSuite extends FunSuite:
   private def read(text: String): ConfigSettings =
@@ -394,6 +394,40 @@ class LeiosSettingsSuite extends FunSuite:
       case Left(ConfigError(ConfigProblem.Ancillary(ConfigFieldError.Number(_, _, _)))) => true
       case _                                                                            => false
     })
+  }
+
+  test("the snapshot durations, Integers, take the build's lower exponent bound (#1544)") {
+    // `secondsToDiffTime <$> s .:? "RateLimit"` and the delays (cardano-node b004fe0c
+    // `Configuration/POM.hs:550-552`) read an `Integer` through `parseIntegral`: aeson 2.2.5.0,
+    // which 11.1.3 links, bounds the exponent above only, and aeson 2.2.5.1, which 11.2.1 and the
+    // Leios build link, also below -1024
+    def config(zeros: Int) = s"""{"LedgerDB":{"RateLimit":7${"0" * zeros}e-$zeros}}"""
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        NodeConfig.parse(build)(config(1024)).map(_.settings.ledgerDb.snapshots.rateLimitSeconds),
+        Right(BigInt(7))
+      )
+    )
+    assertEquals(
+      NodeConfig
+        .parse(ReferenceBuild.Release11_1)(config(1025))
+        .map(_.settings.ledgerDb.snapshots.rateLimitSeconds),
+      Right(BigInt(7))
+    )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        NodeConfig.parse(build)(config(1025)).left.map(_.problem),
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError.Number(
+              "configuration.LedgerDB",
+              "RateLimit",
+              NumberError.ExponentBelowBound(Scientific(7 * BigInt(10).pow(1025), -1025))
+            )
+          )
+        )
+      )
+    )
   }
 
   test("LSM paths are read only for the LSM backend") {

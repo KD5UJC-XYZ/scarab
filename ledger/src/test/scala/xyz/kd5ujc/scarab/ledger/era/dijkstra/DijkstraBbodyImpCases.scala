@@ -107,6 +107,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     compares them: the machine's failure holds terms, equal only as the same object.
   */
 trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   /** A case, run by the suite as its test of `name`. */
   protected def register(name: String)(body: => F[Unit]): Unit
 

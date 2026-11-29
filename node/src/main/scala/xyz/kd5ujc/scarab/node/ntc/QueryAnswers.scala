@@ -7,7 +7,7 @@ import scala.collection.immutable.SortedSet
 import scala.annotation.unused
 import java.time.{Instant, ZoneOffset}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.ledger.EpochGeometry
 import xyz.kd5ujc.scarab.consensus.{BlockRef, HardForkConfig}
@@ -41,6 +41,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   LeiosStateCodecs,
   Params,
   Record,
+  ReferenceLayout,
   UtxoCodecs,
   Versions,
   Wire
@@ -50,8 +51,11 @@ import xyz.kd5ujc.scarab.codec.Rational
 /** What the answers to a query depend on besides the acquired state: the chain's static
   * configuration and the era transitions this node has seen. `ledgerConfig` is the answer to
   * `DebugLedgerConfig` ([[LedgerConfig]]), written once from the configuration, or why it has none.
-  * `layout` is the state layout of the reference build the node mirrors ([[StateLayout.of]]): a
-  * Dijkstra state's answers are written with its codecs, and the 11.1 line's has none of them.
+  * `reference` is the reference build the node mirrors with its state layout ([[ReferenceLayout]],
+  * [[StateLayout.of]]), so the two cannot disagree. `layout`, the state layout: a Dijkstra state's
+  * answers are written with its codecs, and the 11.1 line's has none of them. `referenceBuild`, the
+  * build: `GetGenesisConfig` reads the genesis numbers as its aeson reads them
+  * ([[xyz.kd5ujc.scarab.ledger.json.ExponentBounds]]).
   */
 final case class QueryEnv(
     systemStart: Instant,
@@ -64,8 +68,10 @@ final case class QueryEnv(
     observedEras: Map[Era, BigInt] = Map.empty,
     networkMagic: Long,
     ledgerConfig: Either[Unanswered, Bytes],
-    layout: StateLayout
-)
+    reference: ReferenceLayout
+):
+  def layout: StateLayout = reference.layout
+  def referenceBuild: ReferenceBuild = reference.build
 
 /** Why a query has no answer: the closed set of the reasons, where the connection then ends (as a
   * decode failure ends it on the reference).
@@ -630,7 +636,7 @@ object QueryAnswers:
       // cardano-ledger f649f975); the version selects the record (Query.hs:1019, 1113-1125).
       case GetGenesisConfig =>
         GenesisConfig
-          .encode(env.shelleyGenesis, version)
+          .encode(env.shelleyGenesis, version)(using env.referenceBuild)
           .leftMap(Unanswered.UnwritableGenesisConfig(_))
       case DebugChainDepState => chainDepState(view)
       // `snd $ getRewardProvenance globals st` (`Shelley/Ledger/Query.hs:438-439`, ouroboros-consensus

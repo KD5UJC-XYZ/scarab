@@ -46,6 +46,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NonZero,
   ShelleyBasedEra
 }
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's protocol parameters (`DijkstraPParams`, cardano-ledger 9df9f98c) against the build
   * the Leios testnet runs: each update of `fixtures/reference/dijkstra-pparams` is decoded as the
@@ -53,6 +54,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * and `modifiedPPGroups` are the build's.
   */
 class DijkstraPParamsSuite extends DisciplineSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private val instance = summon[DijkstraEraPParams[Dijkstra]]
 
   private final case class Row(id: String, update: Bytes, reference: Json)

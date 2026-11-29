@@ -24,7 +24,13 @@ enum ConfigProblem:
   case JsonField(context: String, field: String, cause: DecodingFailure)
   case MissingField(context: String, field: String)
   case InvalidTimestamp(value: String, cause: Throwable)
-  case FractionalSlotMilliseconds(value: BigDecimal)
+  case FractionalSlotMilliseconds(value: json.Scientific)
+
+  /** A slot length whose milliseconds a signed 64-bit integer does not hold: Scarab keeps the slot
+    * length in whole milliseconds, not the reference's `Micro` (a difference kept, listed in
+    * `docs/compatibility/native-genesis-start.md`).
+    */
+  case SlotMillisecondsOutOfRange(value: json.Scientific)
   case ByronGenesisRequired
   case IntegerText(context: String, value: String)
   case Base64(context: String, value: String, cause: Throwable)
@@ -301,7 +307,7 @@ enum ConfigNumberField:
 
 /** A Shelley genesis field read with a number instance of the reference. */
 enum GenesisNumberField:
-  case ActiveSlotsCoeff, SecurityParam, SlotsPerKESPeriod, MaxKESEvolutions
+  case ActiveSlotsCoeff, SecurityParam, SlotsPerKESPeriod, MaxKESEvolutions, SlotLength
 
   /** The JSON key. */
   def key: String = this match
@@ -309,6 +315,7 @@ enum GenesisNumberField:
     case SecurityParam     => "securityParam"
     case SlotsPerKESPeriod => "slotsPerKESPeriod"
     case MaxKESEvolutions  => "maxKESEvolutions"
+    case SlotLength        => "slotLength"
 
 /** Why a build that needs an endorser-block store has none to open
   * ([[ConfigProblem.LeiosStoreRequired]]).

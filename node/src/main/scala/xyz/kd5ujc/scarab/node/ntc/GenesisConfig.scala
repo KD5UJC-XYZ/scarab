@@ -5,9 +5,9 @@ import cats.syntax.all.*
 import io.circe.{ACursor, Json}
 import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.NtcVersion
+import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, GenesisFile, GenesisSchema, Nonce}
-import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
 import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
@@ -52,7 +52,7 @@ object GenesisConfig:
 
     /** A slot length whose microseconds are not an integer this node writes: beyond 2^64 seconds.
       */
-    case SlotLengthOutOfRange(value: BigDecimal)
+    case SlotLengthOutOfRange(value: Scientific)
 
     def message: String = this match
       case InvalidField(field, detail)  => s"genesis $field: $detail"
@@ -133,7 +133,9 @@ object GenesisConfig:
     * (`FromJSON (BoundedRatio b Word64)`, `BaseTypes.hs:437-442`, cardano-ledger f649f975), two
     * `Word64` s.
     */
-  private def ratio(p: ACursor, name: String, interval: BoundedRatio): R[WordRatio] =
+  private def ratio(p: ACursor, name: String, interval: BoundedRatio)(using
+      ReferenceBuild
+  ): R[WordRatio] =
     GenesisSchema
       .ratio(GenesisFile.Shelley, interval)(p.downField(name), Vector("protocolParams", name))
       .leftMap(Error.InvalidRatio(_))
@@ -160,16 +162,22 @@ object GenesisConfig:
 
   /** The microseconds of a slot length in seconds, truncated (`NominalDiffTimeMicro`, a `Micro`),
     * refused beyond 2^64 seconds; a length below a microsecond is zero, computed without expanding
-    * its exponent.
+    * its exponent. The length is read first with `FromJSON Fixed` 's exponent bounds
+    * (`withBoundedScientific'`, `src/Data/Aeson/Types/FromJSON.hs:1725-1726`, aeson v2.2.5.1), as
+    * the build's aeson reads it ([[FromJson.boundedScientific]]).
     */
-  private def micros(slotLength: BigDecimal): R[BigInt] =
-    val micro = BigDecimal("0.000001")
-    if slotLength.abs > BigDecimal(BigInt(1) << 64) then
-      Left(Error.SlotLengthOutOfRange(slotLength))
-    else if slotLength.abs < micro then Right(BigInt(0))
-    else Right((slotLength * 1000000).toBigInt)
+  private def micros(slotLength: Scientific): R[BigInt] =
+    val n = slotLength.normalize
+    // `|n| < 10^magnitude`, the coefficient having `digits` digits
+    val magnitude = n.base10Exponent + n.coefficient.abs.toString.length
+    if n.coefficient == 0 || magnitude <= -6 then Right(BigInt(0))
+    else if magnitude > 20 then Left(Error.SlotLengthOutOfRange(slotLength))
+    else
+      val seconds = BigDecimal(n.coefficient, (-n.base10Exponent).toInt)
+      if seconds.abs > BigDecimal(BigInt(1) << 64) then Left(Error.SlotLengthOutOfRange(slotLength))
+      else Right((seconds * 1000000).toBigInt)
 
-  private def fields(shelley: Json, version: NtcVersion): R[Fields] =
+  private def fields(shelley: Json, version: NtcVersion)(using ReferenceBuild): R[Fields] =
     val c = shelley.hcursor
     val p = c.downField("protocolParams")
     for
@@ -188,7 +196,9 @@ object GenesisConfig:
       epochLength <- word(c, "epochLength", WordWidth.W64)
       kesPeriod <- word(c, "slotsPerKESPeriod", WordWidth.W64)
       kesEvolutions <- word(c, "maxKESEvolutions", WordWidth.W64)
-      slotMicros <- get[BigDecimal](c, "slotLength").flatMap(micros)
+      slotMicros <- get[Json](c, "slotLength")
+        .flatMap(FromJson.boundedScientific(_).leftMap(Error.InvalidNumber("slotLength", _)))
+        .flatMap(micros)
       quorum <- word(c, "updateQuorum", WordWidth.W64)
       supply <- word(c, "maxLovelaceSupply", WordWidth.W64)
       delegates <- c
@@ -272,7 +282,9 @@ object GenesisConfig:
     w.array(2).map(0).map(0)
 
   /** The result item, from the Shelley genesis JSON. */
-  def encode(shelley: Json, version: NtcVersion = NtcVersion.LatestReleased): R[Bytes] =
+  def encode(shelley: Json, version: NtcVersion = NtcVersion.LatestReleased)(using
+      ReferenceBuild
+  ): R[Bytes] =
     fields(shelley, version).map(f =>
       CborOut.build { w =>
         w.array(15)
@@ -285,7 +297,7 @@ object GenesisConfig:
     * and its sixteenth, the extra configuration, which the compact genesis erases (`SNothing`,
     * `Shelley/Ledger/Config.hs:140-146` at ouroboros-consensus 82ecba32), written `[]`.
     */
-  private[ntc] def compact(shelley: Json): R[Bytes] =
+  private[ntc] def compact(shelley: Json)(using ReferenceBuild): R[Bytes] =
     fields(shelley, NtcVersion.V21).map(f =>
       CborOut.build { w =>
         w.array(16)
@@ -299,7 +311,7 @@ object GenesisConfig:
     * (`:102-107`) takes from the genesis: its delegates, its parameters and its maximum supply, at
     * `shelleyProtVer`, as the genesis writes them.
     */
-  private[ntc] def fromByronContext(shelley: Json): R[Bytes] =
+  private[ntc] def fromByronContext(shelley: Json)(using ReferenceBuild): R[Bytes] =
     fields(shelley, NtcVersion.V21).map(f =>
       CborOut.build { w =>
         w.array(3)
@@ -321,7 +333,7 @@ object GenesisConfig:
       shelley: Json,
       stabilityWindow: BoundedWord,
       randomnessWindow: BoundedWord
-  ): R[Bytes] =
+  )(using ReferenceBuild): R[Bytes] =
     fields(shelley, NtcVersion.V21).map(f =>
       CborOut.build { w =>
         w.word(f.kesPeriod).word(stabilityWindow).word(randomnessWindow).word(f.k)
@@ -340,7 +352,9 @@ object GenesisConfig:
     * a major version and a `Word32` minor (`BaseTypes.hs:211, 231-236`), and the minimum output and
     * pool cost zero when absent.
     */
-  private def shelleyParams(p: ACursor, version: NtcVersion): R[CborOut => Unit] =
+  private def shelleyParams(p: ACursor, version: NtcVersion)(using
+      ReferenceBuild
+  ): R[CborOut => Unit] =
     val legacy = version.number < NtcVersion.V21.number
     for
       minFeeA <- word(p, "minFeeA", WordWidth.W64)

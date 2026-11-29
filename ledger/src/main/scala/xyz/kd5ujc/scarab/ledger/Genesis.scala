@@ -13,9 +13,11 @@ import xyz.kd5ujc.scarab.ledger.json.{
   FromJson,
   HaskellRead,
   NumberError,
+  Scientific,
   StrictBase64
 }
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Network configuration read from the Shelley genesis file.
   *
@@ -47,7 +49,7 @@ object Genesis:
     * several malformed fields the same one is reported. `activeSlotsCoeff` and `securityParam` are
     * read as that instance reads them: a `PositiveUnitInterval` and a `NonZero Word64`.
     */
-  def shelley(text: String): Either[ConfigError, ShelleyGenesis] =
+  def shelley(text: String)(using ReferenceBuild): Either[ConfigError, ShelleyGenesis] =
     for
       json <- parser
         .parse(text)
@@ -69,13 +71,12 @@ object Genesis:
       // cardano-ledger f649f975)
       kesPeriod <- number(c, GenesisNumberField.SlotsPerKESPeriod)(FromJson.word64)
       kesEvolutions <- number(c, GenesisNumberField.MaxKESEvolutions)(FromJson.word64)
-      slotLength <- field[BigDecimal](c, "slotLength")
+      // `NominalDiffTimeMicro`, a `Fixed E6` (`Shelley/Genesis.hs:264-267, 316`, cardano-ledger
+      // f649f975), read first with `FromJSON Fixed`'s exponent bounds (`withBoundedScientific'`,
+      // `src/Data/Aeson/Types/FromJSON.hs:1725-1726`, aeson v2.2.5.1), before any conversion
+      slotLength <- number(c, GenesisNumberField.SlotLength)(FromJson.boundedScientific)
       supply <- field[BigInt](c, "maxLovelaceSupply")
-      millis <- Either.cond(
-        (slotLength * 1000).isWhole,
-        (slotLength * 1000).toLongExact,
-        ConfigError(ConfigProblem.FractionalSlotMilliseconds(slotLength))
-      )
+      millis <- slotMilliseconds(slotLength)
       geometry <- EpochGeometry.checked(start, millis, epochLength, k, f)
     yield ShelleyGenesis(
       SystemStart(start),
@@ -86,6 +87,25 @@ object Genesis:
       supply,
       json
     )
+
+  /** The whole milliseconds of a slot length of seconds, computed without expanding its exponent: a
+    * length that is not whole milliseconds, or whose milliseconds a `Long` does not hold, is
+    * refused (a difference kept, listed in `docs/compatibility/native-genesis-start.md`: the
+    * reference holds a `Micro`).
+    */
+  private def slotMilliseconds(seconds: Scientific): Either[ConfigError, Long] =
+    val n = seconds.normalize
+    val exponent = n.base10Exponent + 3
+    if n.coefficient == 0 then Right(0L)
+    else if exponent < 0 then Left(ConfigError(ConfigProblem.FractionalSlotMilliseconds(seconds)))
+    else if exponent > 18 then Left(ConfigError(ConfigProblem.SlotMillisecondsOutOfRange(seconds)))
+    else
+      val millis = n.coefficient * BigInt(10).pow(exponent.toInt)
+      Either.cond(
+        millis.isValidLong,
+        millis.toLong,
+        ConfigError(ConfigProblem.SlotMillisecondsOutOfRange(seconds))
+      )
 
   private def number[A](c: ACursor, name: GenesisNumberField)(
       read: Json => Either[NumberError, A]
