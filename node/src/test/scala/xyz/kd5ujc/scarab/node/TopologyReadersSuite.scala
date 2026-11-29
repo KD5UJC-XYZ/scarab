@@ -141,15 +141,28 @@ class TopologyReadersSuite extends FunSuite:
     assertEquals(ledger("1e-999999999"), after(0))
     assertEquals(ledger("5e18446744073709551616"), after(5))
     assertEquals(ledger("18446744073709551615"), after(BigInt("18446744073709551615")))
-    // `floor` into `Word64` takes the value modulo 2^64, as `fromInteger c * magnitude e` does
-    assertEquals(ledger("18446744073709551616"), after(0))
-    assertEquals(ledger("18446744073709551621"), after(5))
-    assertEquals(ledger("1e64"), after(0))
+    assertEquals(ledger("18446744073709551615.9"), after(BigInt("18446744073709551615")))
     assertEquals(ledger("1e19"), after(BigInt("10000000000000000000")))
-    assertEquals(ledger("1e20"), after(BigInt("7766279631452241920")))
-    // no power of ten is expanded
-    assertEquals(ledger("1e999999999"), after(0))
     assertEquals(ledger("123456789e-5"), after(1234))
+  }
+
+  test("useLedgerAfterSlot from 2^64 up, whose floor the reference wraps, is refused") {
+    // an Improvement of the silent wrap (REF-2 (c)), as row 23 of #474 makes the port's a refusal;
+    // `1e999999999` is compared without expanding the number
+    Vector(
+      "18446744073709551616" -> Scientific(BigInt("18446744073709551616"), 0),
+      "18446744073709551616.5" -> Scientific(BigInt("184467440737095516165"), -1),
+      "18446744073709551621" -> Scientific(BigInt("18446744073709551621"), 0),
+      "1e20" -> Scientific(1, 20),
+      "1e64" -> Scientific(1, 64),
+      "1e999999999" -> Scientific(1, 999999999)
+    ).foreach((text, value) =>
+      assertEquals(
+        ledger(text),
+        refused(TopologyNumberField.UseLedgerAfterSlot, NumberError.FloorBeyondWord64(value)),
+        text
+      )
+    )
   }
 
   test("useLedgerAfterSlot: 0 is always, a negative number never, absent or null off") {

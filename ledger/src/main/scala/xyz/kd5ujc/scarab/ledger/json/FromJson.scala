@@ -58,6 +58,12 @@ enum NumberError extends DomainError:
   /** `nonZeroM` (`BaseTypes/NonZero.hs:126-129` at cardano-ledger f649f975). */
   case Zero
 
+  /** A number from 2^64 up where a `floor` into `Word64` is taken (a topology's
+    * `useLedgerAfterSlot`, a `SlotNo`): the reference wraps it silently, and Scarab refuses it
+    * (REF-2 (c)).
+    */
+  case FloorBeyondWord64(value: Scientific)
+
   /** `withBoundedScientific'` of `FromJSON Integer`: a decimal exponent, as written, above 1024. */
   case ExponentOutOfBounds(value: Scientific)
 
@@ -115,6 +121,8 @@ enum NumberError extends DomainError:
       s"parsing Word failed, value is either floating or will cause over or underflow ${value.show}"
     case NotNatural(value) => s"parsing Natural failed, unexpected negative number ${value.show}"
     case Zero              => "Encountered zero while trying to construct a NonZero value"
+    case FloorBeyondWord64(value) =>
+      s"the floor of ${value.show} is not below 2^64, so not a Word64 (the reference wraps it)"
     case ExponentOutOfBounds(value) =>
       s"parsing Integer failed, found a number with exponent ${value.base10Exponent}, but it must not be greater than 1024"
     case ExponentBelowBound(value) =>

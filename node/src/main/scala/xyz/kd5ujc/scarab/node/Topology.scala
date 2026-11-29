@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, TopologyNumberField}
-import xyz.kd5ujc.scarab.ledger.json.FromJson
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
 import io.circe.{ACursor, Decoder, Json, parser}
@@ -188,27 +188,35 @@ object Topology:
     * ouroboros-network c45735a5, `:215, 250-257` at 4646039f, `:217, 252-259` at 2f1c154f): absent
     * or `null` is off; any JSON number, unbounded, is compared with 0 (the sign of its
     * coefficient), so a positive one is after the slot `floor` makes of it, a `SlotNo`, a `Word64`
-    * ([[json.Scientific.floorWord64]]: `0.5` is after slot 0, and `2^64` wraps to slot 0, as the
-    * reference's does); 0 is always and a negative number never. Anything else is refused.
+    * ([[json.Scientific.floorWord64]]: `0.5` is after slot 0); 0 is always and a negative number
+    * never. Anything else is refused. A number from 2^64 up, whose floor the reference wraps into
+    * the `Word64` silently (`2^64` would be after slot 0), is refused as
+    * [[json.NumberError.FloorBeyondWord64]]: an Improvement of that defect (REF-2 (c)), as the
+    * owner's row 23 of #474 made the relay port's wrap a refusal
+    * (https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460); fractional and
+    * negative values keep the reference's `floor` and sign.
     */
   private def ledgerPeers(c: ACursor): Either[ConfigError, UseLedgerPeers] =
     c.downField("useLedgerAfterSlot").focus.filterNot(_.isNull) match
       case None => Right(UseLedgerPeers.Disabled)
       case Some(j) =>
+        def refused(e: NumberError) =
+          ConfigError(ConfigProblem.TopologyNumber(TopologyNumberField.UseLedgerAfterSlot, e))
         FromJson
           .scientific(j)
-          .bimap(
-            e =>
-              ConfigError(ConfigProblem.TopologyNumber(TopologyNumberField.UseLedgerAfterSlot, e)),
-            slot =>
-              slot.coefficient.signum match
-                case 1 => UseLedgerPeers.Use(AfterSlot.After(slot.floorWord64.toBigInt))
-                case 0 => UseLedgerPeers.Use(AfterSlot.Always)
-                case _ => UseLedgerPeers.Disabled
+          .leftMap(refused)
+          .flatMap(slot =>
+            slot.coefficient.signum match
+              case 1 =>
+                slot.floorWord64
+                  .map(floor => UseLedgerPeers.Use(AfterSlot.After(floor.toBigInt)))
+                  .toRight(refused(NumberError.FloorBeyondWord64(slot)))
+              case 0 => Right(UseLedgerPeers.Use(AfterSlot.Always))
+              case _ => Right(UseLedgerPeers.Disabled)
           )
 
   /** Read a topology. The legacy format (a `Producers` list, for a node without P2P) is refused as
-    * unsupported, as the reference refuses it when P2P is on.
+    * unsupported.
     */
   def parse(text: String): Either[ConfigError, Topology] =
     for
