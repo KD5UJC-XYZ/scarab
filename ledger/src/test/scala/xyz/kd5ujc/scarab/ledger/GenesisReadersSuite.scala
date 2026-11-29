@@ -286,14 +286,15 @@ class GenesisReadersSuite extends FunSuite:
     }
     (files(0), files(1), files(2))
 
-  /** The spellings each field is read in: `None` is the key left out. */
+  /** The spellings each field is read in: `None` is the key left out. An exponent of 2^64 wraps to
+    * 0, and one of 2^64 - 1 to -1, as aeson's machine `Int` does.
+    */
   private def spellings(reader: Reader): Vector[Option[String]] =
     val common = Vector(
       Some("5"),
       Some("\"5\""),
       Some("5.0"),
       Some("0.5e1"),
-      // an exponent of 2^64 wraps to 0, and one of 2^64 - 1 to -1 (aeson's machine `Int`)
       Some("5e18446744073709551616"),
       Some("5e18446744073709551615"),
       Some("50e18446744073709551615"),
