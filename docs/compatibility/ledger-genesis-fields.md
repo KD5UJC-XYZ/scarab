@@ -165,7 +165,13 @@ at ouroboros-network c45735a5, 4646039f and 2f1c154f, so the same under every bu
 `HotValency` and `WarmValency`, 64-bit `Int` s (`State/LocalRootPeers.hs:78-87`), with
 `o .: "valency" <|> o .: "hotValency"`; `useLedgerAfterSlot` as any number, a positive one floored into
 a `Word64` slot (`OrphanInstances.hs:249-256` at c45735a5); a relay's `port` as an `Int` inside
-`parseMaybe`, without which the relay is an SRV name (`RelayAccessPoint.hs:64-85`). A checkpoint's
+`parseMaybe`, without which the relay is an SRV name, kept as written with a `.` appended
+(`RelayAccessPoint.hs:64-85`). A `useLedgerAfterSlot` from 2^64 up, whose floor the reference wraps
+silently, is refused, an Improvement of that defect (REF-2 (c)) as
+[row 23 of #474](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460) makes the
+relay port's wrap a refusal. The Babbage cost per byte is `coinsPerUTxOWordToCoinsPerUTxOByte` of the
+cost per word (`Babbage/PParams.hs:389-391`, f649f975), so the negative `lovelacePerUTxOWord` the
+genesis's `Integer` reads wraps into the `Word64` as the reference's does. A checkpoint's
 `blockNo` is a `BlockNo`, read as `Word64` (cardano-node 11.1.3 `Protocol/Checkpoints.hs:81-89`).
 
 Before, these readers used Circe's decoders. After the check had accepted the file, an exponent that
@@ -174,8 +180,9 @@ starts; a numeric string, a word out of range and, under 11.2 and Leios, an expo
 were read, but the check refused those first. `epochLength` was refused from 2^63 up and at the wrap.
 In the topology a numeric string was read for a valency and `useLedgerAfterSlot`, a valency beyond
 32 bits and the wrap were refused, a `valency` that did not read did not fall back to `hotValency`,
-a positive `useLedgerAfterSlot` was held whole rather than modulo 2^64, and a port that was a string or a
-fraction was refused where it makes an SRV relay. A `blockNo` was read from a numeric string and refused at
+a positive `useLedgerAfterSlot` from 2^64 up was held whole, a port that was a string or a fraction was
+refused where it makes an SRV relay, and an SRV name that is not a valid DNS name refused the file. A
+negative cost per word gave a cost per byte of 0 rather than the reference's wrap. A `blockNo` was read from a numeric string and refused at
 the wrap. `GenesisReadersSuite` and `GenesisStartSuite` check the genesis readers under every build;
 `TopologyReadersSuite` and `CheckpointsSuite` check the topology and the checkpoints, whose readers are the
 bounded integrals and `Scientific` of aeson with no exponent bound, so the same under every build. An

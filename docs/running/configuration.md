@@ -84,7 +84,7 @@ reference's `FromJSON` instances read them, the same under every build: a valenc
 `warmValency`) is an `Int` of 64 bits in any notation, never a numeric string, and a `valency` that is not one falls
 back to `hotValency`. An access point with a port is `{"address": <name or IP>, "port": <Int>}`; without a port, or
 with one that is not an `Int` (`"3001"`, `3001.5`), the address is an SRV relay resolved through
-`_cardano._tcp.<domain>`. The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), the
+`_cardano._tcp.<domain>`, its name kept as written (one that is not a valid DNS name gives no peer at its lookup). The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), the
 legacy `Producers` format, and an empty
 `bootstrapPeers` with no trustable local root that names an access point are `ConfigError`s. A topology with no root at
 all is not refused, as the reference does not refuse one: the node then has only its ledger peers, or no peer.
@@ -106,8 +106,8 @@ one taken last.
 
 - **`useLedgerAfterSlot`.** A number above 0: take peers from the ledger once the ledger's tip is at or past that slot;
   `0`: always; below 0, `null` or absent: never (`UseLedgerPeers`). Any JSON number is read, and a positive one is
-  floored into a 64-bit slot as the reference floors it: `0.5` is after slot 0, and a slot from 2^64 up wraps modulo
-  2^64. A value that is not a number, a numeric string among them, is a `ConfigError`. The official Preview file has
+  floored into a 64-bit slot as the reference floors it: `0.5` is after slot 0. A number from 2^64 up, whose floor the
+  reference wraps silently, and a value that is not a number, a numeric string among them, are `ConfigError`s. The official Preview file has
   119231973.
 - **`peerSnapshotFile`.** The big ledger peer snapshot, relative to the topology file's directory, read at startup and
   when topology is reloaded while ledger peers are on (`updateLedgerPeerSnapshot`, `cardano-node` `Run.hs`): in PraosMode
