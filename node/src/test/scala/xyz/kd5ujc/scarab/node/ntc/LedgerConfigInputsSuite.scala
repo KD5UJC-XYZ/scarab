@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import io.circe.{Json, parser}
+import io.circe.{Json, JsonNumber, parser}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.byron.ByronCbor
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, GenesisFieldError, GenesisFile}
+import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.VocabError
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -339,7 +341,17 @@ class LedgerConfigInputsSuite extends FunSuite:
       json("alonzo-genesis.json").deepMerge(Json.obj("maxValueSize" -> Json.fromLong(1L << 32)))
     assertEquals(
       LedgerConfig.encode(source.copy(alonzo = maxValue)).left.toOption,
-      Some(LedgerConfig.Error.OutOfRange(WordOutOfRange(BigInt(1L << 32), WordWidth.W32)))
+      Some(
+        LedgerConfig.Error.Genesis(
+          ConfigError(
+            ConfigProblem.GenesisField(
+              GenesisFile.Alonzo,
+              Vector("maxValueSize"),
+              GenesisFieldError.Number(NumberError.NotWord(32, Scientific(BigInt(1L << 32), 0)))
+            )
+          )
+        )
+      )
     )
     val big = BigInt(2).pow(65) + 1
     val bigger = BigInt(2).pow(66) + 1
@@ -353,11 +365,21 @@ class LedgerConfigInputsSuite extends FunSuite:
         )
       )
     )
+    // a threshold is a `UnitInterval`, two `Word64`s (`BoundedRatio b Word64`), refused as the
+    // genesis check refuses it, at its path
     assertEquals(
       LedgerConfig.encode(source.copy(conway = threshold)).left.toOption,
       Some(
-        LedgerConfig.Error.RatioOutOfRange(
-          RatioOutOfRange(xyz.kd5ujc.scarab.codec.Rational(big, bigger))
+        LedgerConfig.Error.Genesis(
+          ConfigError(
+            ConfigProblem.GenesisField(
+              GenesisFile.Conway,
+              Vector("poolVotingThresholds", "motionNoConfidence"),
+              GenesisFieldError.Number(
+                NumberError.OutsideOfBounds(xyz.kd5ujc.scarab.codec.Rational(big, bigger))
+              )
+            )
+          )
         )
       )
     )
@@ -371,21 +393,14 @@ class LedgerConfigInputsSuite extends FunSuite:
       Some(LedgerConfig.Error.Hash(VocabError.WrongHashLength(VocabError.Kind.Hash32, 32, 31)))
     )
     val magic = shelley.deepMerge(Json.obj("networkMagic" -> Json.fromLong(1L << 32)))
-    assertEquals(
-      GenesisConfig.encode(magic).left.toOption,
-      Some(
-        GenesisConfig.Error
-          .OutOfRange("networkMagic", WordOutOfRange(BigInt(1L << 32), WordWidth.W32))
-      )
+    val notWord32 = GenesisConfig.Error.InvalidNumber(
+      "networkMagic",
+      NumberError.NotWord(32, Scientific(BigInt(1L << 32), 0))
     )
+    assertEquals(GenesisConfig.encode(magic).left.toOption, Some(notWord32))
     assertEquals(
       LedgerConfig.encode(source.copy(shelley = magic)).left.toOption,
-      Some(
-        LedgerConfig.Error.Shelley(
-          GenesisConfig.Error
-            .OutOfRange("networkMagic", WordOutOfRange(BigInt(1L << 32), WordWidth.W32))
-        )
-      )
+      Some(LedgerConfig.Error.Shelley(notWord32))
     )
     val shortDelegate = shelley.mapObject(
       _.add(
@@ -430,5 +445,165 @@ class LedgerConfigInputsSuite extends FunSuite:
           VocabError.WrongHashLength(VocabError.Kind.Hash32, 32, 33)
         )
       )
+    )
+  }
+
+  // ---- numbers in the forms the reference reads (#1542)
+
+  /** `value` with 2^64 added to its exponent: aeson's `Scientific` keeps its exponent in a 64-bit
+    * `Int`, which wraps, so the reference reads the number as `value` (the retained
+    * `port-exponent-wraps` case of `fixtures/reference/genesis-pool-fields`). A number written
+    * without an exponent gets `e18446744073709551616`, as that case writes it.
+    */
+  private def wrapped(value: Json): Json =
+    value.asNumber.fold(fail(s"not a number: $value")) { n =>
+      val text = n.toString
+      val spelled = text.split("[eE]", 2) match
+        case Array(mantissa, exponent) => s"${mantissa}e${BigInt(exponent) + (BigInt(1) << 64)}"
+        case _                         => s"${text}e18446744073709551616"
+      Json.fromJsonNumber(JsonNumber.fromDecimalStringUnsafe(spelled))
+    }
+
+  /** `json` with the number at each of `paths` (keys from the root) respelled ([[wrapped]]). */
+  private def respelled(json: Json, paths: List[String]*): Json =
+    paths.foldLeft(json)((j, path) =>
+      path
+        .foldLeft(j.hcursor: io.circe.ACursor)(_.downField(_))
+        .withFocus(wrapped)
+        .top
+        .getOrElse(fail(s"no $path"))
+    )
+
+  /** `json` with every number respelled ([[wrapped]]), but those under the keys of `kept`. */
+  private def respelledAll(json: Json, kept: Set[String] = Set.empty): Json =
+    json.arrayOrObject(
+      json.asNumber.fold(json)(_ => wrapped(json)),
+      values => Json.fromValues(values.map(respelledAll(_, kept))),
+      fields =>
+        Json.fromFields(
+          fields.toVector.map((k, v) => k -> (if kept(k) then v else respelledAll(v, kept)))
+        )
+    )
+
+  /** The slot length, a `NominalDiffTimeMicro` and no whole number, which the ledger's reader and
+    * GetGenesisConfig's both read as a decimal (`Genesis.shelley`), is kept as written.
+    */
+  private val slotLength = Set("slotLength")
+
+  /** The devnet's Shelley genesis with nonzero minima, so that a reading of them that drops a
+    * respelled value to the default of an absent one is seen.
+    */
+  private def shelleyWithMinima: Json =
+    withParams(
+      params.deepMerge(
+        Json.obj("minUTxOValue" -> Json.fromInt(1000000), "minPoolCost" -> Json.fromInt(340000000))
+      )
+    )
+
+  /** The devnet's Conway genesis with a committee member, so that a member's expiry is read. */
+  private def conwayWithMember: Json =
+    json("conway-genesis.json").deepMerge(
+      Json.obj(
+        "committee" -> Json.obj(
+          "members" -> Json.obj(("keyHash-" + "5a" * 28) -> Json.fromInt(300)),
+          "threshold" -> Json.obj("numerator" -> Json.fromInt(2), "denominator" -> Json.fromInt(3))
+        )
+      )
+    )
+
+  test("every number of the genesis files in the reference's exponent form answers as plain") {
+    val base = source.copy(shelley = shelleyWithMinima, conway = conwayWithMember)
+    def answers(s: LedgerConfig.Source) = (
+      GenesisConfig.encode(s.shelley),
+      GenesisConfig.encode(s.shelley, xyz.kd5ujc.scarab.protocol.NtcVersion.V16),
+      LedgerConfig.encode(s)
+    )
+    val plain = answers(base)
+    assert(plain._1.isRight && plain._2.isRight && plain._3.isRight, s"$plain")
+    // the minima are read: their answer is not that of the devnet's zero minima
+    assertNotEquals(plain._1, GenesisConfig.encode(shelley))
+    val spelled = base.copy(
+      shelley = respelledAll(base.shelley, slotLength),
+      alonzo = respelledAll(base.alonzo),
+      conway = respelledAll(base.conway)
+    )
+    assertNotEquals(spelled.shelley, base.shelley)
+    assertNotEquals(spelled.alonzo, base.alonzo)
+    assertNotEquals(spelled.conway, base.conway)
+    assertEquals(answers(spelled), plain)
+  }
+
+  // `pvMajor` is `mkVersion32 =<< obj .: "major"` (`BaseTypes.hs:230-235`) and `sgSecurityParam` a
+  // `NonZero Word64` (`Shelley/Genesis.hs:312`), cardano-ledger f649f975
+  test("GetGenesisConfig refuses a zero security parameter and a major version above 13") {
+    val zero = shelley.deepMerge(Json.obj("securityParam" -> Json.fromInt(0)))
+    assertEquals(
+      GenesisConfig.encode(zero).left.toOption,
+      Some(GenesisConfig.Error.InvalidNumber("securityParam", NumberError.Zero))
+    )
+    def major(value: Json) =
+      GenesisConfig.encode(
+        withParams(params.deepMerge(Json.obj("protocolVersion" -> Json.obj("major" -> value))))
+      )
+    val above = Some(
+      GenesisConfig.Error.InvalidNumber(
+        "major",
+        NumberError.OutsideOfBounds(xyz.kd5ujc.scarab.codec.Rational(14))
+      )
+    )
+    assertEquals(major(Json.fromInt(14)).left.toOption, above)
+    assertEquals(major(wrapped(Json.fromInt(14))).left.toOption, above)
+    assert(major(Json.fromInt(13)).isRight)
+  }
+
+  test("a configuration the node starts with in the exponent form answers the reference's bytes") {
+    // the Shelley numbers the node's own readers read as the reference does (`FromJson`), so the
+    // node starts with them respelled: both answers are those of the plain spelling
+    val spelled = respelled(
+      shelley,
+      List("networkMagic"),
+      List("securityParam"),
+      List("slotsPerKESPeriod"),
+      List("maxKESEvolutions"),
+      List("updateQuorum")
+    )
+    // and the Conway genesis's voting parameters, committee and cost model, and the Alonzo
+    // genesis's cost models, which the node's readers read as the reference does too
+    val conway = json("conway-genesis.json")
+    val conwaySpelled = conway.mapObject(o =>
+      Vector(
+        "poolVotingThresholds",
+        "dRepVotingThresholds",
+        "committeeMinSize",
+        "committeeMaxTermLength",
+        "committee",
+        "plutusV3CostModel"
+      ).foldLeft(o)((o, k) => o(k).fold(o)(v => o.add(k, respelledAll(v))))
+    )
+    val alonzo = json("alonzo-genesis.json")
+    val alonzoSpelled =
+      alonzo.mapObject(o =>
+        Vector("costModels", "extraConfig").foldLeft(o)((o, k) =>
+          o(k).fold(o)(v => o.add(k, respelledAll(v)))
+        )
+      )
+    assertNotEquals(conwaySpelled, conway)
+    assertNotEquals(alonzoSpelled, alonzo)
+    assertEquals(
+      answer(
+        setupWith(
+          Map(
+            "shelley-genesis.json" -> spelled,
+            "conway-genesis.json" -> conwaySpelled,
+            "alonzo-genesis.json" -> alonzoSpelled
+          )
+        )
+      ).hex,
+      recorded.hex
+    )
+    assertEquals(
+      GenesisConfig.encode(spelled).map(_.hex),
+      GenesisConfig.encode(shelley).map(_.hex),
+      "GetGenesisConfig"
     )
   }

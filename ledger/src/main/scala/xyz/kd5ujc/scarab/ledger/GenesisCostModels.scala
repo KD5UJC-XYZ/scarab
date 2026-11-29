@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.ledger.json.FromJson
 import xyz.kd5ujc.scarab.plutus.ParamNames
 
 /** A Plutus language of the ledger (`Language`, `Cardano/Ledger/Plutus/Language.hs`), with the
@@ -292,11 +293,14 @@ object GenesisCostModels:
         Models(known.toMap, unknown.toMap)
     }
 
+  /** A cost model's value, an `Int64` (`cmValues`, `Plutus/CostModels.hs:107`, cardano-ledger
+    * f649f975), read as `FromJSON Int64` reads it ([[FromJson.int64]]).
+    */
   private def int64(
       language: Option[CostModelLanguage],
       value: Json
   ): Either[CostModelProblem, Long] =
-    value.asNumber.flatMap(_.toLong).toRight(CostModelProblem.NotInt64(language, value))
+    FromJson.int64(value).left.map(_ => CostModelProblem.NotInt64(language, value))
 
   /** A key of a `Word8` map: a number literal (`scientific` of attoparsec) that is a whole number
     * from 0 to 255, also written `04`, `+4`, `4.0` or `4e0`.

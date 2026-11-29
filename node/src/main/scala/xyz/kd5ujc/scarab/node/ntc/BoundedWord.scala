@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import io.circe.Json
 import xyz.kd5ujc.scarab.codec.{DomainError, Rational}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 
 /** The width of a Haskell `Word` type an answer writes a number as. */
 enum WordWidth(val bits: Int):
@@ -18,6 +20,9 @@ enum WordWidth(val bits: Int):
 opaque type BoundedWord = BigInt
 
 object BoundedWord:
+  /** Zero, a word of every width. */
+  val zero: BoundedWord = BigInt(0)
+
   /** `value`, if it is a word of `width`. */
   def of(value: BigInt, width: WordWidth): Either[WordOutOfRange, BoundedWord] =
     Either.cond(
@@ -25,6 +30,16 @@ object BoundedWord:
       value,
       WordOutOfRange(value, width)
     )
+
+  /** A JSON number read as the reference's `FromJSON` instance of the word type of `width` reads it
+    * (`parseBoundedIntegral`: [[FromJson.word64]], [[FromJson.word]]), from the number's text by
+    * the aeson grammar, so a spelling the reference reads (`5e18446744073709551616`, whose exponent
+    * wraps to 0) is read as the reference reads it; the value is in range, as those readers check.
+    */
+  def fromJson(width: WordWidth)(json: Json): Either[NumberError, BoundedWord] =
+    width match
+      case WordWidth.W64 => FromJson.word64(json).map(_.toBigInt)
+      case other         => FromJson.word(other.bits)(json)
 
   extension (w: BoundedWord) def value: BigInt = w
 

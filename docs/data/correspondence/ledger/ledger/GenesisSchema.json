@@ -37,6 +37,28 @@
     }
    ]
   },
+  "def ledger.GenesisSchema.protocolMajor": {
+   "class": "Mirror",
+   "digest": "a2fbac53e81ef003",
+   "evidence": [
+    "GenesisSchemaSuite",
+    "LedgerConfigInputsSuite"
+   ],
+   "note": "FromJSON Version: a Word32 (FromJSON Word32, parseBoundedIntegral) within MinVersion .. MaxVersion (mkVersion32), the major protocol version of the genesis's ProtVer (#1542)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Version.hs",
+     "lines": [
+      86,
+      87
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkVersion32"
+    }
+   ]
+  },
   "def ledger.GenesisSchema.systemStart": {
    "class": "Mirror",
    "digest": "28fe885cb5de0ff9",
@@ -69,5 +91,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.GenesisSchema.numberAt"
+   ],
+   "reason": "a number of a genesis file read, for the readers that run after the check, by the same FromJSON mirror the check reads it with (FromJson), refused at the field's path as the check refuses it, as ratio and unit are for their types (#1542)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisSchema.scala"
 }

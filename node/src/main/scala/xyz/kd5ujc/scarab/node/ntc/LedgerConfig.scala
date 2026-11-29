@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.ledger.{
   CostModelProblem,
   EpochGeometry,
   GenesisCostModels,
+  GenesisFieldError,
   GenesisFile,
   GenesisSchema,
   LedgerDecodeError
@@ -21,7 +22,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.GenesisState.{InjectionData, InjectionSource}
 import xyz.kd5ujc.scarab.ledger.byron.{ByronAddress, ByronCbor}
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
-import xyz.kd5ujc.scarab.ledger.json.BoundedRatio
+import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError}
 import xyz.kd5ujc.scarab.ledger.rules.Delegatee
 import xyz.kd5ujc.scarab.ledger.state.{
   Credential,
@@ -292,8 +293,32 @@ object LedgerConfig:
       .as[A]
       .leftMap(e => Error.Genesis(ConfigError(ConfigProblem.JsonField(file, name, e))))
 
-  private def jsonWord(c: ACursor, name: String, file: String, width: WordWidth): R[BoundedWord] =
-    get[BigInt](c, name, file).flatMap(bounded(_, width))
+  /** A number of the genesis `genesis` read by `read`, the reference's `FromJSON` of its type
+    * ([[FromJson]]), so as the ledger's readers read it; a refusal is the genesis check's, at the
+    * field's path ([[ConfigProblem.GenesisField]]).
+    */
+  private def number[A](c: ACursor, name: String, file: String, genesis: GenesisFile)(
+      read: Json => Either[NumberError, A]
+  ): R[A] =
+    get[Json](c, name, file).flatMap(
+      read(_).leftMap(e =>
+        Error.Genesis(
+          ConfigError(
+            ConfigProblem.GenesisField(genesis, Vector(name), GenesisFieldError.Number(e))
+          )
+        )
+      )
+    )
+
+  /** A word of `width` ([[BoundedWord.fromJson]]). */
+  private def jsonWord(
+      c: ACursor,
+      name: String,
+      file: String,
+      genesis: GenesisFile,
+      width: WordWidth
+  ): R[BoundedWord] =
+    number(c, name, file, genesis)(BoundedWord.fromJson(width))
 
   /** `.:?`: a key that is absent or null has no value. */
   private def present(c: ACursor, name: String): Boolean =
@@ -340,15 +365,15 @@ object LedgerConfig:
           (bounded(memory, WordWidth.W64), bounded(steps, WordWidth.W64)).tupled
         )
     for
-      perWord <- get[BigInt](a, "lovelacePerUTxOWord", file)
+      perWord <- number(a, "lovelacePerUTxOWord", file, GenesisFile.Alonzo)(FromJson.integer)
       models <- GenesisCostModels.alonzo(json).leftMap(Error.CostModels(_))
       priceMemory <- price("priceMemory", "prMem")
       priceSteps <- price("priceSteps", "prSteps")
       tx <- units("maxTxExUnits")
       block <- units("maxBlockExUnits")
-      maxValue <- jsonWord(a, "maxValueSize", file, WordWidth.W32)
-      collateral <- jsonWord(a, "collateralPercentage", file, WordWidth.W16)
-      maxCollateral <- jsonWord(a, "maxCollateralInputs", file, WordWidth.W16)
+      maxValue <- jsonWord(a, "maxValueSize", file, GenesisFile.Alonzo, WordWidth.W32)
+      collateral <- jsonWord(a, "collateralPercentage", file, GenesisFile.Alonzo, WordWidth.W16)
+      maxCollateral <- jsonWord(a, "maxCollateralInputs", file, GenesisFile.Alonzo, WordWidth.W16)
       languages <- models.extra
         .traverse(
           _.flatten.toVector
@@ -418,10 +443,10 @@ object LedgerConfig:
       drepRatios <- drep.toVector.traverse(ratio)
       committeeMinSize <- bounded(minSize, WordWidth.W16)
       committeeMaxTerm <- bounded(maxTerm, WordWidth.W32)
-      lifetime <- jsonWord(c, "govActionLifetime", file, WordWidth.W32)
-      actionDeposit <- get[BigInt](c, "govActionDeposit", file)
-      drepDeposit <- get[BigInt](c, "dRepDeposit", file)
-      drepActivity <- jsonWord(c, "dRepActivity", file, WordWidth.W32)
+      lifetime <- jsonWord(c, "govActionLifetime", file, GenesisFile.Conway, WordWidth.W32)
+      actionDeposit <- number(c, "govActionDeposit", file, GenesisFile.Conway)(FromJson.integer)
+      drepDeposit <- number(c, "dRepDeposit", file, GenesisFile.Conway)(FromJson.integer)
+      drepActivity <- jsonWord(c, "dRepActivity", file, GenesisFile.Conway, WordWidth.W32)
       refScriptCost <- GenesisSchema
         .ratio(GenesisFile.Conway, BoundedRatio.NonNegative)(
           c.downField("minFeeRefScriptCostPerByte"),
