@@ -669,7 +669,7 @@ class AlonzoUtxoSuite extends FunSuite:
     val j = withBody(plain)(put(3, uint(end)))
     val g = j.globals.geometry
     val window = g.stabilityWindow.toBigInt
-    val params = Horizon.Params(g.epochLength, g.slotLengthMillis, window, window)
+    val params = Horizon.Params(g.epochSize, g.slotLengthMillis, window, window)
     def bounded(last: BigInt) =
       Horizon(
         cats.data.NonEmptyVector.one(

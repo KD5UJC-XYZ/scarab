@@ -45,7 +45,7 @@ class DeepNestingSubmissionSuite extends CatsEffectSuite:
     EpochGeometry(
       Instant.EPOCH,
       1000,
-      epochLength = 432000,
+      epochLength = TestGeometry.slots(432000),
       securityParam = TestGeometry.k(5),
       activeSlotsCoeff = TestGeometry.f("0.05")
     )

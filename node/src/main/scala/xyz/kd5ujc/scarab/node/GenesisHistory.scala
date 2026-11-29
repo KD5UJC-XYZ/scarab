@@ -54,7 +54,7 @@ object GenesisHistory:
       era -> (if era == Era.Byron then Parameters(byron.epochSlots, 2 * byron.k, 2 * byron.k)
               else
                 Parameters(
-                  geometry.epochLength,
+                  geometry.epochSize,
                   geometry.stabilityWindow.toBigInt,
                   geometry.stabilityWindow.toBigInt
                 ))

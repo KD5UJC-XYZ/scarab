@@ -46,5 +46,13 @@
    }
   ]
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.EpochGeometry#epochSize"
+   ],
+   "reason": "the epoch length, an EpochSize (Word64) since #1552, as a BigInt for the callers' slot arithmetic, as k is the security parameter's"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/EpochGeometry.scala"
 }

@@ -307,15 +307,18 @@ enum ConfigNumberField:
 
 /** A Shelley genesis field read with a number instance of the reference. */
 enum GenesisNumberField:
-  case ActiveSlotsCoeff, SecurityParam, SlotsPerKESPeriod, MaxKESEvolutions, SlotLength
+  case ActiveSlotsCoeff, SecurityParam, EpochLength, SlotsPerKESPeriod, MaxKESEvolutions,
+    SlotLength, MaxLovelaceSupply
 
   /** The JSON key. */
   def key: String = this match
     case ActiveSlotsCoeff  => "activeSlotsCoeff"
     case SecurityParam     => "securityParam"
+    case EpochLength       => "epochLength"
     case SlotsPerKESPeriod => "slotsPerKESPeriod"
     case MaxKESEvolutions  => "maxKESEvolutions"
     case SlotLength        => "slotLength"
+    case MaxLovelaceSupply => "maxLovelaceSupply"
 
 /** Why a build that needs an endorser-block store has none to open
   * ([[ConfigProblem.LeiosStoreRequired]]).

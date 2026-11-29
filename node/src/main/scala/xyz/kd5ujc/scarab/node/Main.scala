@@ -1926,7 +1926,7 @@ object Main extends IOApp:
         case None                            => setup.defaultSnapshotPolicy
         case Some(SnapshotInterval.Slots(n)) => SnapshotPolicy.EverySlots(BigInt(n))
         case Some(SnapshotInterval.Epochs(n)) =>
-          SnapshotPolicy.EverySlots(BigInt(n) * genesis.geometry.epochLength)
+          SnapshotPolicy.EverySlots(BigInt(n) * genesis.geometry.epochSize)
       // the run's endorser-block store goes to the chain database, whose copies promote in it and
       // whose collections collect it, as the reference's ChainDB background drives its LeiosDB
       // (`copyToImmutableDB`, `garbageCollectBlocks`, `ChainDB/Impl/Background.hs:230-292,

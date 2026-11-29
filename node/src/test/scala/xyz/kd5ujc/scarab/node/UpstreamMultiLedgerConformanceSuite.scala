@@ -30,7 +30,7 @@ class UpstreamMultiLedgerConformanceSuite extends FunSuite:
     EpochGeometry(
       Instant.parse("2017-09-23T21:44:51Z"),
       1000L,
-      4320L,
+      TestGeometry.slots(4320L),
       TestGeometry.k(108),
       TestGeometry.f("0.2")
     )

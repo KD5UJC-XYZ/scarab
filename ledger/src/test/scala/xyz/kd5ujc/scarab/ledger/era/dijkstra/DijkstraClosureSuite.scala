@@ -82,7 +82,7 @@ class DijkstraClosureSuite extends FunSuite:
         .checked(
           Instant.EPOCH,
           1000L,
-          epochSize.toLong,
+          flat.TestGeometry.slots(epochSize.toLong),
           flat.TestGeometry.k(2),
           flat.TestGeometry.f("0.5")
         )

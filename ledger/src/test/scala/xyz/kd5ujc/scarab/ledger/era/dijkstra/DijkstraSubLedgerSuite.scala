@@ -108,7 +108,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
         .checked(
           Instant.ofEpochSecond(systemStart.toLong),
           (slotLength * 1000).toLong,
-          epochSize.toLong,
+          flat.TestGeometry.slots(epochSize.toLong),
           TestGeometry.k(2),
           TestGeometry.f("0.5")
         )

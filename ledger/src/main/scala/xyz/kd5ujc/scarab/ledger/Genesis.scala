@@ -66,7 +66,9 @@ object Genesis:
       networkId <- GenesisState.networkId(c)
       f <- number(c, GenesisNumberField.ActiveSlotsCoeff)(PositiveUnitInterval.fromJson)
       k <- number(c, GenesisNumberField.SecurityParam)(FromJson.nonZeroWord64)
-      epochLength <- field[Long](c, "epochLength")
+      // `EpochSize`, a `Word64` (`sgEpochLength`, `Shelley/Genesis.hs:313, 503`, cardano-ledger
+      // f649f975; `cardano-slotting/src/Cardano/Slotting/Slot.hs:140-143`, cardano-base c1e1ed8d)
+      epochLength <- number(c, GenesisNumberField.EpochLength)(FromJson.word64)
       // `Word64` both (`sgSlotsPerKESPeriod`, `sgMaxKESEvolutions`, `Shelley/Genesis.hs:314-315`,
       // cardano-ledger f649f975)
       kesPeriod <- number(c, GenesisNumberField.SlotsPerKESPeriod)(FromJson.word64)

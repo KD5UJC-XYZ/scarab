@@ -125,7 +125,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
       EpochGeometry(
         Instant.EPOCH,
         100,
-        epochLength = 200,
+        epochLength = TestGeometry.slots(200),
         securityParam = TestGeometry.k(5),
         activeSlotsCoeff = TestGeometry.f("0.2")
       )

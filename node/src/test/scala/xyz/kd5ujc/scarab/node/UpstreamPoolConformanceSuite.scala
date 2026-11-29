@@ -78,7 +78,13 @@ class UpstreamPoolConformanceSuite extends FunSuite:
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
-    EpochGeometry(Instant.EPOCH, 1000L, 1L, TestGeometry.k(1), TestGeometry.f("0.1"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000L,
+      TestGeometry.slots(1L),
+      TestGeometry.k(1),
+      TestGeometry.f("0.1")
+    )
   )
 
   private val manifestRows = parse(Files.readString(base.resolve("manifest.json")))

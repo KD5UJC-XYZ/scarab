@@ -17,6 +17,9 @@ object TestGeometry:
   def k(n: Long): NonZero[Word64] =
     NonZero.from(Word64.fromUnsigned(n)).fold(e => sys.error(e.show), identity)
 
+  /** An epoch length, an `EpochSize` (`Word64`), from a literal. */
+  def slots(n: Long): Word64 = Word64.fromUnsigned(n)
+
   /** The coefficient written as the genesis file writes it: a decimal (`"0.05"`). */
   def f(decimal: String): PositiveUnitInterval =
     parser
@@ -39,7 +42,7 @@ object TestGeometry:
     EpochGeometry(
       systemStart,
       slotLengthMillis,
-      epochLength,
+      slots(epochLength),
       k(securityParam),
       f(activeSlotsCoeff),
       byron

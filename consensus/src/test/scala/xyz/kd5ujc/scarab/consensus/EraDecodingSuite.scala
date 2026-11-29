@@ -117,7 +117,13 @@ class EraDecodingSuite extends FunSuite:
   test("Praos validation rejects TPraos headers with a typed error") {
     val tpraos = blocks("fixtures/preview/alonzo-first-20.hex").head.header
     val geometry =
-      EpochGeometry(Instant.EPOCH, 1000, 86400, TestGeometry.k(432), TestGeometry.f("0.05"))
+      EpochGeometry(
+        Instant.EPOCH,
+        1000,
+        TestGeometry.slots(86400),
+        TestGeometry.k(432),
+        TestGeometry.f("0.05")
+      )
     val config = PraosConfig(geometry, 129600, 62, Fraction.checked(1, 20).toOption.get)
     val state = ProtocolState.initial(Era.Conway, Bytes.empty)
     val result = Praos.update(state, tpraos, PoolDistribution(Map.empty, Map.empty), config)

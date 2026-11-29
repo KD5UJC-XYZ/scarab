@@ -199,7 +199,7 @@ object LedgerRulesState:
       EpochGeometry(
         Instant.EPOCH,
         era.slotLengthMillis.toLong,
-        era.epochSize.toLong,
+        Word64.fromUnsigned(era.epochSize.toLong),
         securityParam,
         coeff
       )

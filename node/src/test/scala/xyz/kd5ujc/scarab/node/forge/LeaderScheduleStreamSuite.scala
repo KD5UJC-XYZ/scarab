@@ -43,7 +43,7 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
     EpochGeometry(
       Instant.EPOCH.minusMillis(at.toMillis),
       slotMillis,
-      length,
+      TestGeometry.slots(length),
       TestGeometry.k(5),
       TestGeometry.f("0.5")
     )

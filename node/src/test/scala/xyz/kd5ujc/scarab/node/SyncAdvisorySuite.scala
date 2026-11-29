@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.node.log.NodeEvent
 class SyncAdvisorySuite extends FunSuite:
   private val start = Instant.parse("2026-01-01T00:00:00Z")
   private val geometry =
-    EpochGeometry(start, 1000L, 100L, TestGeometry.k(10), TestGeometry.f("0.5"))
+    EpochGeometry(start, 1000L, TestGeometry.slots(100L), TestGeometry.k(10), TestGeometry.f("0.5"))
   // 100 slots of 1 s per epoch
   private val now = start.plusSeconds(1000)
 

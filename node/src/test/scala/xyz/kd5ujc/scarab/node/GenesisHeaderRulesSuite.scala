@@ -89,7 +89,7 @@ class GenesisHeaderRulesSuite extends FunSuite:
           tipSlot + 1,
           tipSlot + 2 * c.setup.byronHistory.k,
           tipSlot + c.setup.geometry.stabilityWindow.toBigInt,
-          tipSlot + c.setup.geometry.epochLength
+          tipSlot + c.setup.geometry.epochSize
         )
         slots.distinct.foreach { slot =>
           val available = GenesisHistory.window(state, tipSlot, slot, c.setup).nonEmpty

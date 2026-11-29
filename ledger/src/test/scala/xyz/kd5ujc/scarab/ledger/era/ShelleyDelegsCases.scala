@@ -583,7 +583,13 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     // every slot is too late
     val short = Globals(
       g.ledger,
-      EpochGeometry(Instant.EPOCH, 1000, 100, TestGeometry.k(5), TestGeometry.f("0.05"))
+      EpochGeometry(
+        Instant.EPOCH,
+        1000,
+        TestGeometry.slots(100),
+        TestGeometry.k(5),
+        TestGeometry.f("0.05")
+      )
     )
     assertEquals(
       refused(
@@ -605,7 +611,13 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     // which the reference's Word64 product wraps to slot 0 (`fixedEpochInfoFirst`), so the cutoff
     // is 0 and the certificate is too late; an unbounded first slot would make it 2^64 - 3
     val geometry = EpochGeometry
-      .checked(Instant.EPOCH, 1000L, 16L, TestGeometry.k(1), TestGeometry.f("1"))
+      .checked(
+        Instant.EPOCH,
+        1000L,
+        TestGeometry.slots(16L),
+        TestGeometry.k(1),
+        TestGeometry.f("1")
+      )
       .fold(e => fail(e.message), identity)
     val wrapping = Globals(g.ledger, geometry)
     assertEquals(wrapping.stabilityWindow, BigInt(3))

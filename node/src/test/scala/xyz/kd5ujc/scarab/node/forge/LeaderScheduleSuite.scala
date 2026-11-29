@@ -33,7 +33,13 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
     Leader.Fraction.checked(n, d).fold(e => fail(e.message), identity)
 
   private def geometry(slotMillis: Long, epochLength: Long, start: Instant = Instant.EPOCH) =
-    EpochGeometry(start, slotMillis, epochLength, TestGeometry.k(5), TestGeometry.f("0.5"))
+    EpochGeometry(
+      start,
+      slotMillis,
+      TestGeometry.slots(epochLength),
+      TestGeometry.k(5),
+      TestGeometry.f("0.5")
+    )
 
   private val hashNonce: Nonce = Nonce.Hash(Blake2b.hash256.hash(Bytes(Vector(7))))
   private val half = fraction(1, 2)

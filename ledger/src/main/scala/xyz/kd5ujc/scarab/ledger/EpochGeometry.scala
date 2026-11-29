@@ -34,6 +34,11 @@ object ByronSpan:
   * `byron.epochs` and starts at slot `byron.epochs * byron.epochSlots`. Every value comes from the
   * genesis files and the node configuration; nothing here assumes a particular network.
   *
+  * @param epochLength
+  *   `sgEpochLength :: EpochSize`, a `Word64` (cardano-ledger f649f975,
+  *   `eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs:313`; cardano-base c1e1ed8d
+  *   `cardano-slotting/src/Cardano/Slotting/Slot.hs:140-143`), positive by
+  *   [[EpochGeometry.checked]].
   * @param securityParam
   *   `sgSecurityParam :: NonZero Word64` (cardano-ledger f649f975,
   *   `eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs:312`).
@@ -43,11 +48,14 @@ object ByronSpan:
 final case class EpochGeometry(
     systemStart: Instant,
     slotLengthMillis: Long,
-    epochLength: Long,
+    epochLength: Word64,
     securityParam: NonZero[Word64],
     activeSlotsCoeff: PositiveUnitInterval,
     byron: ByronSpan = ByronSpan.Absent
 ):
+  /** The epoch length as a number, for the callers' slot arithmetic. */
+  def epochSize: BigInt = epochLength.toBigInt
+
   /** The same history once the chain is known to enter Shelley at `firstShelleyEpoch`. */
   def resolved(firstShelleyEpoch: BigInt): EpochGeometry =
     if byron.derived then copy(byron = byron.copy(epochs = firstShelleyEpoch, derived = false))
@@ -61,14 +69,14 @@ final case class EpochGeometry(
 
   def epochOf(slot: BigInt): BigInt =
     if slot < byron.slots then slot / byron.epochSlots
-    else byron.epochs + (slot - byron.slots) / epochLength
+    else byron.epochs + (slot - byron.slots) / epochSize
 
   def firstSlot(epoch: BigInt): BigInt =
     if epoch < byron.epochs then epoch * byron.epochSlots
-    else byron.slots + (epoch - byron.epochs) * epochLength
+    else byron.slots + (epoch - byron.epochs) * epochSize
 
   def epochSlots(epoch: BigInt): BigInt =
-    if epoch < byron.epochs then byron.epochSlots else BigInt(epochLength)
+    if epoch < byron.epochs then byron.epochSlots else epochSize
 
   /** Milliseconds from the system start to the onset of `slot`. Exact for any slot number, so a
     * slot taken from a peer's header cannot overflow it (unlike [[slotStart]], which is for slots
@@ -140,14 +148,14 @@ object EpochGeometry:
   def checked(
       systemStart: Instant,
       slotLengthMillis: Long,
-      epochLength: Long,
+      epochLength: Word64,
       securityParam: NonZero[Word64],
       activeSlotsCoeff: PositiveUnitInterval
   ): Either[ConfigError, EpochGeometry] =
     if slotLengthMillis <= 0 then
       Left(ConfigError(ConfigProblem.NonPositive("slot length", BigDecimal(slotLengthMillis))))
-    else if epochLength <= 0 then
-      Left(ConfigError(ConfigProblem.NonPositive("epoch length", BigDecimal(epochLength))))
+    else if epochLength.isZero then
+      Left(ConfigError(ConfigProblem.NonPositive("epoch length", BigDecimal(0))))
     else
       Right(
         EpochGeometry(systemStart, slotLengthMillis, epochLength, securityParam, activeSlotsCoeff)

@@ -41,7 +41,7 @@ object NativeRewardFixture extends Assertions:
       EpochGeometry(
         Instant.EPOCH,
         1000,
-        slots,
+        TestGeometry.slots(slots),
         TestGeometry.k(security),
         TestGeometry.f(active)
       )

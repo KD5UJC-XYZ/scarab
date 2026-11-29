@@ -369,7 +369,7 @@ object NodeEvent:
         "peers" -> peers.map(_.toString).asJson,
         "networkMagic" -> genesis.networkMagic.asJson,
         "systemStart" -> genesis.geometry.systemStart.toString.asJson,
-        "epochLength" -> genesis.geometry.epochLength.asJson,
+        "epochLength" -> genesis.geometry.epochSize.asJson,
         "securityParam" -> genesis.geometry.k.asJson,
         "byronEpochs" -> Option
           .unless(genesis.geometry.byron.derived)(genesis.geometry.byron.epochs)

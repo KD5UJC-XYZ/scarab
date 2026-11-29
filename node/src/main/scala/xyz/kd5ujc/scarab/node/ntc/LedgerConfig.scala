@@ -188,7 +188,7 @@ object LedgerConfig:
     for
       byronSize <- bounded(s.byron.epochSlots, WordWidth.W64)
       byronWindow <- bounded((2 * s.byron.securityParam).mod(word64), WordWidth.W64)
-      shelleySize <- bounded(BigInt(s.geometry.epochLength), WordWidth.W64)
+      shelleySize <- bounded(s.geometry.epochSize, WordWidth.W64)
       window <- bounded(s.geometry.stabilityWindow.toBigInt, WordWidth.W64)
     yield CborOut.build { w =>
       w.array(Era.values.length)

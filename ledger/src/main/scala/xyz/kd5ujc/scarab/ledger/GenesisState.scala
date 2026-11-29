@@ -94,7 +94,7 @@ object GenesisState:
     ).mapN { (conwayParams, quorum, perWord) =>
       LedgerGlobals(
         genesis.maxLovelaceSupply,
-        genesis.geometry.epochLength,
+        genesis.geometry.epochSize,
         genesis.geometry.activeSlotsCoeff.rational,
         network = genesis.networkId,
         systemStart = genesis.systemStart,

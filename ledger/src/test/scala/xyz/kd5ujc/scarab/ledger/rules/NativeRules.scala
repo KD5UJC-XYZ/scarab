@@ -151,7 +151,7 @@ object NativeRules:
     val geometry = EpochGeometry(
       java.time.Instant.EPOCH,
       1000L,
-      g.epochLength.toLong,
+      TestGeometry.slots(g.epochLength.toLong),
       TestGeometry.k(k.toLong),
       TestGeometry.f(f)
     )

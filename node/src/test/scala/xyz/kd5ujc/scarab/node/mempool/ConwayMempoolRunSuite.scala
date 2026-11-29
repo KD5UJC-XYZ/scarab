@@ -358,7 +358,7 @@ class ConwayMempoolRunSuite extends FunSuite:
             Horizon.Era(
               Horizon.Edge(0, 0, 0),
               None,
-              Horizon.Params(g.epochLength, g.slotLengthMillis, 0, 0)
+              Horizon.Params(g.epochSize, g.slotLengthMillis, 0, 0)
             )
           )
         ),
@@ -621,7 +621,7 @@ class ConwayMempoolRunSuite extends FunSuite:
       case other => fail(s"no expectation of $other")
 
   test("applyTx and reapply give the reference's verdicts on the pool suites' transactions"):
-    assertEquals(kitState(3).epoch, kitSlot / TxKit.env.geometry.epochLength, "the epoch")
+    assertEquals(kitState(3).epoch, kitSlot / TxKit.env.geometry.epochSize, "the epoch")
     assertEquals(kitState(3).params.protocolMajor, BigInt(10), "the version")
     val judged = for
       s0 <- kitCases

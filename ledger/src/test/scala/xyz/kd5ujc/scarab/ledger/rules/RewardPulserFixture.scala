@@ -26,7 +26,13 @@ object RewardPulserFixture extends Assertions:
       alonzoCoinsPerUTxOWord = 34482,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
-    EpochGeometry(Instant.EPOCH, 1000, 10000, TestGeometry.k(5), TestGeometry.f("0.05"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(10000),
+      TestGeometry.k(5),
+      TestGeometry.f("0.05")
+    )
   )
 
   def bytes(n: Int, size: Int): Bytes =

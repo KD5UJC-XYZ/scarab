@@ -29,7 +29,13 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
   */
 class HeaderClockSuite extends CatsEffectSuite with ScalaCheckSuite:
   private val history =
-    EpochGeometry(Instant.EPOCH, 1000, 432000, TestGeometry.k(2160), TestGeometry.f("0.05"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(432000),
+      TestGeometry.k(2160),
+      TestGeometry.f("0.05")
+    )
   private val skew = 2.seconds
   private def at(millis: Long): Instant = Instant.ofEpochMilli(millis)
   private def judge(slot: BigInt, arrivalMillis: Long) =
@@ -76,7 +82,7 @@ class HeaderClockSuite extends CatsEffectSuite with ScalaCheckSuite:
     val derived = EpochGeometry(
       Instant.EPOCH,
       1000,
-      432000,
+      TestGeometry.slots(432000),
       TestGeometry.k(2160),
       TestGeometry.f("0.05"),
       ByronSpan.derived(21600, 20000)

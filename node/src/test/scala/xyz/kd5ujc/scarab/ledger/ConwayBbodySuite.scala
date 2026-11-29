@@ -455,7 +455,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
               Horizon.Edge(0, 0, 0),
               None,
               Horizon.Params(
-                geometry.epochLength,
+                geometry.epochSize,
                 geometry.slotLengthMillis,
                 geometry.stabilityWindow.toBigInt,
                 geometry.stabilityWindow.toBigInt

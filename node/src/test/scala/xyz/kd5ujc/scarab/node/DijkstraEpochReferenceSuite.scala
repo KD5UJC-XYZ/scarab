@@ -260,7 +260,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
       val g = globalsOf(configOf(text(c, "genesis")))
       val native = c.downField("globals")
       val at = text(c, "name")
-      assertEquals(BigInt(g.geometry.epochLength), number(native, "epochSize"), at)
+      assertEquals(g.geometry.epochSize, number(native, "epochSize"), at)
       assertEquals(g.securityParameter.value.toBigInt, number(native, "securityParameter"), at)
       assertEquals(g.stabilityWindow, number(native, "stabilityWindow"), at)
       assertEquals(

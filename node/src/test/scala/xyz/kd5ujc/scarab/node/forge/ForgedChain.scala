@@ -87,7 +87,7 @@ object ForgedChainSetup:
     EpochGeometry(
       Instant.EPOCH,
       1000,
-      epochLength = 1000,
+      epochLength = TestGeometry.slots(1000),
       securityParam = TestGeometry.k(5),
       activeSlotsCoeff = TestGeometry.f("0.5")
     )
@@ -104,7 +104,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
   val globals: LedgerGlobals =
     LedgerGlobals(
       TestLedger.Supply,
-      geometry.epochLength,
+      geometry.epochSize,
       Rational(1, 2),
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(geometry.systemStart),

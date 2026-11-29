@@ -25,7 +25,13 @@ import xyz.kd5ujc.scarab.ledger.state.*
 class ShelleyDelegsPointerSuite extends FunSuite:
   private type F[A] = RuleT[PredicateFailure, LedgerFailure, ShelleyCertState, A]
   private val geometry =
-    EpochGeometry(Instant.EPOCH, 1000, 10000, TestGeometry.k(5), TestGeometry.f("0.05"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(10000),
+      TestGeometry.k(5),
+      TestGeometry.f("0.05")
+    )
 
   private val globals = Globals(
     LedgerGlobals(

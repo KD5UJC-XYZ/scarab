@@ -33,7 +33,7 @@ class FollowerSuite extends FailsOnUncaught:
     EpochGeometry(
       java.time.Instant.EPOCH,
       1000,
-      epochLength = 100,
+      epochLength = TestGeometry.slots(100),
       securityParam = TestGeometry.k(5),
       activeSlotsCoeff = TestGeometry.f("0.5")
     )

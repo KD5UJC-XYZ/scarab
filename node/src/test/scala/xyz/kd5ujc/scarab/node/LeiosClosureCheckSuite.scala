@@ -426,7 +426,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .checked(
         java.time.Instant.parse(DijkstraCorpus.str(chainFixture, "systemStart")),
         (field[BigInt](chainFixture, "slotLength") * 1000).toLong,
-        field[BigInt](chainFixture, "epochSize").toLong,
+        TestGeometry.slots(field[BigInt](chainFixture, "epochSize").toLong),
         TestGeometry.k(2),
         TestGeometry.f("0.5")
       )
