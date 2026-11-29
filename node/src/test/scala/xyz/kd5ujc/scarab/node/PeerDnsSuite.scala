@@ -1035,16 +1035,17 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       )
       _ <- NodeRootProvider.dynamic(runtime, dns, rng).request(5, true)
       queries <- asked.get
-    // the public roots in the names' order, the reference's `Map.assocs`; a name that starts with
-    // the prefix is asked for as written too
+    // each name asked for once, as written, a name that starts with the prefix too; sorted, since
+    // the reference starts the public roots' lookups together (`withAsyncAll`) and orders only
+    // their results (`Map.assocs`)
     yield assertEquals(
-      queries,
+      queries.sorted,
       Vector(
         "local.example.",
         "_cardano._tcp.prefixed.example.",
         "public.example.",
         "boot.example."
-      )
+      ).sorted
     )
   }
 

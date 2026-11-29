@@ -400,10 +400,12 @@ object NodeRootProvider:
     * (`RootPeersDNS/DNSActions.hs:514` at ouroboros-network c45735a5 and 4646039f, `:607` at
     * 2f1c154f), as `srvRecordLookupWithTTL` asks for it (`:427-428` at c45735a5). Only a ledger or
     * peer-snapshot SRV relay gets `_cardano._tcp.` in front (`prefixLedgerRelayAccessPoint`,
-    * [[resolveLedger]]). A name that is not a valid one fails at its lookup: `PeerDns` refuses it
-    * before any query, as dns-4.2.0 does (`Network/DNS/Transport.hs:81-83, 237-245`), and a local
-    * root then backs off as on an error that is not `NameError` (`ttlForDnsError`,
-    * `RootPeersDNS/LocalRootPeers.hs:306-308` at c45735a5).
+    * [[resolveLedger]]). A name that is not a valid one fails at its lookup: `PeerDns` refuses the
+    * names it holds invalid before any query, as dns-4.2.0 does (`Network/DNS/Transport.hs:81-83,
+    * 237-245`), and a local root then backs off as on an error that is not `NameError`
+    * (`ttlForDnsError`, `RootPeersDNS/LocalRootPeers.hs:306-308` at c45735a5). The two do not
+    * refuse the same names: dnsjava sends a query for some that dns-4.2.0 refuses unsent, such as
+    * one holding `/` (#1555).
     */
   private[node] def resolveService[F[_]: Async](
       domain: DnsName,

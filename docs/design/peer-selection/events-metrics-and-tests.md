@@ -119,12 +119,12 @@ succeeded; each local-root source keeps its own deadline, as above. Fixed IP roo
 ([G1.3 as built](g1-3-as-built.md), `LedgerPeerStake.ReRequestInterval`). DNSSEC validation is not implemented or claimed.
 
 Reference: `ouroboros-network` pin `c45735a56c567fa977969173d18943bac6bb3821`,
-[`RootPeersDNS/DNSActions.hs`](https://github.com/IntersectMBO/ouroboros-network/blob/c45735a56c567fa977969173d18943bac6bb3821/ouroboros-network/src/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs#L406-L460)
+[`RootPeersDNS/DNSActions.hs`](https://github.com/IntersectMBO/ouroboros-network/blob/c45735a56c567fa977969173d18943bac6bb3821/ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs#L406-L460)
 for SRV filtering/priority/weight and selected-target TTL, the same file's lines 614–635 for TTL clipping,
-and [`RootPeersDNS/LocalRootPeers.hs`](https://github.com/IntersectMBO/ouroboros-network/blob/c45735a56c567fa977969173d18943bac6bb3821/ouroboros-network/src/Ouroboros/Network/PeerSelection/RootPeersDNS/LocalRootPeers.hs#L195-L253)
+and [`RootPeersDNS/LocalRootPeers.hs`](https://github.com/IntersectMBO/ouroboros-network/blob/c45735a56c567fa977969173d18943bac6bb3821/ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/LocalRootPeers.hs#L195-L253)
 for retaining prior addresses on failure and independent per-source monitoring, lines 295–308 for TTL selection,
 clipping, and failure retry policy. The ledger relay prefix comes from
-[`RelayAccessPoint.hs`](https://github.com/IntersectMBO/ouroboros-network/blob/c45735a56c567fa977969173d18943bac6bb3821/ouroboros-network-api/src/Ouroboros/Network/PeerSelection/RelayAccessPoint.hs#L312-L320).
+[`RelayAccessPoint.hs`](https://github.com/IntersectMBO/ouroboros-network/blob/c45735a56c567fa977969173d18943bac6bb3821/ouroboros-network/api/lib/Ouroboros/Network/PeerSelection/RelayAccessPoint.hs#L312-L321).
 The resolver dependency is pinned to `dnsjava:dnsjava:3.6.5`; this artifact is beyond the fix in the
 [GHSA-cfxw-4h78-h7fw advisory](https://github.com/dnsjava/dnsjava/security/advisories/GHSA-cfxw-4h78-h7fw)
 and corresponds to the [3.6.5 release](https://github.com/dnsjava/dnsjava/releases/tag/v3.6.5-1)
