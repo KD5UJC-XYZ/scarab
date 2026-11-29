@@ -299,6 +299,36 @@ class TopologyReadersSuite extends FunSuite:
     )
   }
 
+  test("an address is told from a domain as iproute's readMaybe tells them apart (#1558)") {
+    // `readMaybe` of iproute-1.7.15's `Read IP` (`toRelayAccessPoint`, `RelayAccessPoint.hs:78-82`
+    // at c45735a5), which the three builds link ([[ReadIp]])
+    Vector(
+      " 10.0.0.1 " -> Left("10.0.0.1:3001"),
+      "::ffff:0.0.0.0" -> Left("::ffff:0:0:3001"),
+      "10.0.0.1." -> Left("10.0.0.1.:3001"),
+      "010.0.0.1" -> Left("010.0.0.1.:3001"),
+      "\\t10.0.0.1" -> Left("\t10.0.0.1.:3001"),
+      "fe80::1%eth0" -> Left("fe80::1%eth0.:3001"),
+      "0.0.0.0." -> Left("0.0.0.0.:3001")
+    ).foreach((address, kept) =>
+      assertEquals(
+        relay(s"""{"address": "$address", "port": 3001}"""),
+        Right(Vector(kept)),
+        address
+      )
+    )
+    // an unspecified address is refused, with the spaces `readMaybe` reads around it
+    Vector("0.0.0.0", " 0.0.0.0 ", "::", "0:0:0:0:0:0:0:0").foreach(address =>
+      assert(
+        relay(s"""{"address": "$address", "port": 3001}""") match {
+          case Left(ConfigProblem.UnspecifiedDestination(_)) => true
+          case _                                             => false
+        },
+        address
+      )
+    )
+  }
+
   test("an Int port outside 0 to 65535, which the reference wraps into a PortNumber, is refused") {
     Vector("65536", "70000", "-1", "9223372036854775807").foreach(port =>
       assert(

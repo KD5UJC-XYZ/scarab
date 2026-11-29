@@ -223,6 +223,13 @@ class NetworkConfigSuite extends FailsOnUncaught:
     val shapes = Vector(
       ("a local root", local(s"$fixed, $invalid"), domain("relay..example")),
       ("a local root with an underscore", local(underscore), domain("relay_1.example")),
+      // `readMaybe` reads no address in `0.0.0.0.`, so it is a domain, never the unspecified
+      // address the start refuses (iproute-1.7.15, #1558)
+      (
+        "an unspecified address with a trailing dot",
+        local("""{"address": "0.0.0.0.", "port": 3001}"""),
+        domain("0.0.0.0.")
+      ),
       (
         "a public root",
         s"""{"localRoots": [], "publicRoots": [{"accessPoints": [$invalid]}]}""",
