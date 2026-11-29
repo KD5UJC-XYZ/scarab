@@ -107,7 +107,10 @@ after 60 seconds; a failed answer retains its last successful addresses. Name er
 and other errors retry after `clip(previous interval * 2 + 5 seconds, 60, 900)`. DNS refreshes carry a root
 generation, so a late answer cannot replace a newer topology or answer.
 
-SRV queries for topology and ledger relay names use `_cardano._tcp.<domain>`. Scarab follows the pinned
+A topology's SRV relay is queried by its name as written, a `.` appended, with no prefix, as the reference's
+`dispatchLookupWithTTL` asks for `RelayAccessSRVDomain d` (`RootPeersDNS/DNSActions.hs:514` at ouroboros-network
+c45735a5 and 4646039f, `:607` at 2f1c154f); a ledger or peer-snapshot SRV relay is queried as `_cardano._tcp.<domain>`
+(`prefixLedgerRelayAccessPoint`, #1555). Scarab follows the pinned
 `ouroboros-network` behavior: discard target `.`, retain the numerically lowest priority, choose by advertised
 weight within that priority, resolve all A/AAAA records for the chosen target, and use the chosen SRV record's
 TTL instead of target-address TTLs. Successful RR TTLs are clipped to 60–900 seconds. A request for public or
