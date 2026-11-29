@@ -101,6 +101,41 @@ at a numeric string. A negative stake, which the reference reads, stays refused,
 maps take a share as not negative. That difference is tracked in
 [a comment on #1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-7250989574).
 
+### The configuration's remaining numbers and the peer snapshot's words (#1549)
+
+The rest of the configuration's numbers, and the peer snapshot's words, are read through the `FromJson`
+mirror of each reference type as well. Each is a bounded integral (`parseBoundedIntegral`), whose
+reading has no exponent bound and is the same under every build
+([`src/Data/Aeson/Types/FromJSON.hs:210-212`, aeson v2.2.5.0](https://github.com/haskell/aeson/blob/v2.2.5.0/src/Data/Aeson/Types/FromJSON.hs#L210)):
+
+- `LastKnownBlockVersion-Major` and `-Minor` as `Word16` and `-Alt` as `Word8`
+  (`cardano-node/src/Cardano/Node/Types.hs:267-269`, cardano-node 11.1.3). With `--config`, `-Alt` is
+  required too, as `v .: "LastKnownBlockVersion-Alt" .!= 0` requires it
+  (`cardano-node/src/Cardano/Node/Configuration/POM.hs:603`, cardano-node 11.1.3), and `null` is 0.
+- The fourteen peer-selection targets and `MinBigLedgerPeersForTrustedState` as the machine `Int`,
+  64 bits wide (`POM.hs:276-289` and `:293`, cardano-node 11.1.3); a target is then checked for
+  sanity as before.
+- `MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync` as the machine `Word`, 64 bits wide
+  (`Types.hs:117-125`, cardano-node 11.1.3).
+- `AcceptedConnectionsLimit`'s `hardLimit` and `softLimit`, and `MempoolCapacityBytesOverride`, as
+  `Word32`.
+- `MaxOutboundConnections`, a key of Scarab's own, as an `Int` of the reference, then positive and
+  at most 2147483647.
+- The peer snapshot's `NetworkMagic` as `Word32`, `slotNo` and `blockPointSlot` as `Word64`, and a
+  relay's `port` as `Int` inside `parseMaybe`, so a port that is not an `Int` is an SRV relay
+  (`RelayAccessPoint.hs:191-210` at ouroboros-network c45735a5). Under 11.1 a version 1 file's
+  relays are read by `FromJSON LedgerRelayAccessPointV1` (`Type.hs:266-267`), whose reading is
+  that of `FromJSON LedgerRelayAccessPoint` (`RelayAccessPoint.hs:286-305`), so they are read as a
+  version 2 file's are.
+
+Before, Circe's decoders read the block version, the targets, `MaxConcurrency` settings and
+`MinBigLedgerPeersForTrustedState` from a numeric string (`"5"`) and as a 32-bit `Int`, so a block
+version beyond its word or negative was read and a value beyond 32 bits refused; every reader refused
+an exponent that wraps at 2^64 (`5e18446744073709551616` is 5); a port beyond 64 bits, an SRV relay
+for the reference, was refused; and a configuration without `LastKnownBlockVersion-Alt` was read under
+`--config`. `ConfigSuite`, `PeerSnapshotSuite` and `ExponentBoundsSuite` check each under every
+build. A port outside 0 to 65535, which the reference wraps into a `Word16`, stays refused.
+
 ## Explicitly unchecked or unconfirmed
 
 - The entries of `staking`, `delegs`, `initialDReps` and the `extraConfig` injections are checked to their shape only. Their contents are read by `GenesisInjections` and not compared with the reference's entry parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)).
