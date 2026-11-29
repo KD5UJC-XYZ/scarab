@@ -20,7 +20,8 @@ python3 scripts/oracle/iproute-read/inputs.py curated > cases.hex
 docker run --rm -v "$PWD/scripts/oracle/iproute-read":/w:ro -v "$PWD/cases.hex":/cases.hex:ro \
   --entrypoint sh scarab-leios-testnet:local -c '
   db=/root/.local/state/cabal/store/ghc-9.10.3-1be3/package.db
-  id=$(ghc-pkg --package-db $db field iproute id | head -1 | cut -d" " -f2)
+  id=$(ghc-pkg --package-db $db field iproute-1.7.15 id | head -1 | cut -d" " -f2)
+  ghc-pkg --package-db $db field iproute-1.7.15 depends | grep -q appar-0.1.8 || exit 1
   cd /tmp && cp /w/Main.hs . && ghc -v0 -package-db $db -package-id $id -package bytestring Main.hs -o readip &&
   ./readip < /cases.hex'
 ```

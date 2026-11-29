@@ -8,9 +8,10 @@ import scala.annotation.tailrec
 /** `readMaybe :: String -> Maybe IP` of iproute-1.7.15, as the reference tells a relay's address
   * from a domain (`toRelayAccessPoint`, `ouroboros-network/api/lib/Ouroboros/Network/
   * PeerSelection/RelayAccessPoint.hs:78-82` at ouroboros-network c45735a5 and 2f1c154f, `:80-84` at
-  * 4646039f, and the peer snapshot's `:202-206`, `:297-301`): cardano-node 11.1.3, 11.2.1 and
-  * b9c1dbea all link iproute-1.7.15 and its parser library appar-0.1.8, as each release binary's
-  * unit ids name them, so the reader is the same under every build.
+  * 4646039f, and the peer snapshot's `:202-206` and `:297-301` at c45735a5 and 2f1c154f, `:219-223`
+  * and `:314-318` at 4646039f): cardano-node 11.1.3, 11.2.1 and b9c1dbea all link iproute-1.7.15
+  * and its parser library appar-0.1.8, as each release binary's unit ids name them, so the reader
+  * is the same under every build.
   *
   * The text is read as the reference reads it, `BSC.unpack (encodeUtf8 address)`: one character per
   * byte of its UTF-8. `readsPrec` is `parseIP` (`Data/IP/Addr.hs:468-482`): the IPv4 parser on the

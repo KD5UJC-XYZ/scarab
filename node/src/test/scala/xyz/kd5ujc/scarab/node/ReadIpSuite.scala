@@ -103,7 +103,9 @@ class ReadIpSuite extends FunSuite:
       "00000::1" -> None,
       "::ffff:256.1.1.1" -> None,
       "1:2:3:4:5::1.2.3.4" -> Some("v6 00010002000300040005000001020304"),
-      "\u00a0::1" -> None
+      "\u00a0::1" -> None,
+      // its UTF-8 is read as the two characters C2 and A0, and C2 is not white space to `isSpace`
+      "::\u00a0" -> None
     )
 
   test("each input reads as the reference's readMaybe reads it, under every build") {

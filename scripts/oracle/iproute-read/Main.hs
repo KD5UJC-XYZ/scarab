@@ -26,4 +26,3 @@ unhex = BS.pack . go
   where
     go (a : b : rest) | isHexDigit a && isHexDigit b = fromIntegral (digitToInt a * 16 + digitToInt b) : go rest
     go _ = []
-
