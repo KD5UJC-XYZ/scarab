@@ -55,3 +55,11 @@ class ScientificFloorSuite extends FunSuite:
     assertEquals(Scientific(7, 64).floorWord64, None)
     assertEquals(Scientific(7, 999999999).floorWord64, None)
   }
+
+  test("an exponent at the machine word's ends is bounded as stored, never normalized first") {
+    // normalizing `10e9223372036854775807` moves its zero into the exponent and wraps it
+    assertEquals(Scientific(10, Long.MaxValue).floorWord64, None)
+    assertEquals(Scientific(10, Long.MinValue).floorWord64.map(_.toBigInt), Some(BigInt(0)))
+    assertEquals(Scientific(-10, Long.MaxValue).floorWord64, None)
+    assertEquals(Scientific(1, Long.MinValue).floorWord64.map(_.toBigInt), Some(BigInt(0)))
+  }

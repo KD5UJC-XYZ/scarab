@@ -59,24 +59,22 @@ final case class Scientific(coefficient: BigInt, base10Exponent: Long):
     * its floor a `Word64`. The reference's `fromInteger` takes any other floor modulo 2^64 silently
     * (`fromInteger c * magnitude e`, computed in `Word64`); here it is `None`, an Improvement of
     * that defect (REF-2 (c)), as the owner's row 23 of #474 made the wrap of a relay's port a
-    * refusal (https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460). The bounds
-    * are compared without expanding the number (`Ord Scientific`), and a negative exponent that
-    * `dangerouslySmall` finds is 0 without dividing.
+    * refusal (https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460). Every bound
+    * is computed on the exponent as stored, widened to a `BigInt`, never normalized or narrowed
+    * first: normalizing can wrap a machine-width exponent (`10e9223372036854775807`). A value below
+    * one is 0 without dividing, and a positive exponent above 20 is beyond 2^64 without expanding.
     */
   def floorWord64: Option[Word64] =
-    import Scientific.given
-    if cats.Order[Scientific].lt(this, Scientific.Zero) ||
-      cats.Order[Scientific].gteqv(this, Scientific.Word64Bound)
-    then None
-    else
-      val floor =
-        if coefficient == 0 then BigInt(0)
-        else if base10Exponent >= 0 then coefficient * BigInt(10).pow(base10Exponent.toInt)
-        else if base10Exponent < -Scientific.MaxExpt &&
-          base10Exponent < -Scientific.integerLog10(coefficient) - 1
-        then BigInt(0)
-        else coefficient / BigInt(10).pow((-base10Exponent).toInt)
-      Some(Word64.fromUnsigned(floor.toLong))
+    val e = BigInt(base10Exponent)
+    val floor: Option[BigInt] =
+      if coefficient < 0 then None
+      else if coefficient == 0 then Some(BigInt(0))
+      // a coefficient of at least 1 times 10^e, e above 20, is beyond 2^64
+      else if e >= 0 then Option.when(e <= 20)(coefficient * BigInt(10).pow(e.toInt))
+      // the coefficient has fewer digits than the exponent removes: the value is below one
+      else if -e >= BigInt(coefficient.toString.length) then Some(BigInt(0))
+      else Some(coefficient / BigInt(10).pow((-e).toInt))
+    floor.filter(_ < Scientific.Word64Bound).map(f => Word64.fromUnsigned(f.toLong))
 
   override def equals(other: Any): Boolean = other match
     case that: Scientific =>
@@ -100,13 +98,8 @@ final case class Scientific(coefficient: BigInt, base10Exponent: Long):
   override def toString: String = showsPrec(0)
 
 object Scientific:
-  /** `maxExpt` (`src/Utils.hs:53-54`, scientific 0.3.8.1), the `limit` of `dangerouslySmall`. */
-  private val MaxExpt: Long = 324
-
-  private val Zero: Scientific = Scientific(0, 0)
-
   /** 2^64, the first number whose floor is not a `Word64`. */
-  private val Word64Bound: Scientific = Scientific(BigInt(1) << 64, 0)
+  private val Word64Bound: BigInt = BigInt(1) << 64
 
   // The reference divides once per zero. Dividing by 10^1, 10^2, 10^4, … and then by the same
   // powers in descending order removes the same zeros in a logarithmic number of divisions.

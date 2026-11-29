@@ -17,7 +17,7 @@
  "entries": {
   "def ledger.json.Scientific#floorWord64": {
    "class": "Improvement",
-   "digest": "926f4a208cab04a1",
+   "digest": "ce9871f5b2ba0bac",
    "evidence": [
     "ScientificFloorSuite",
     "TopologyReadersSuite"
