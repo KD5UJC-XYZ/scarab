@@ -2640,7 +2640,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     - the failures are compared through the flat form and the suite's encoder: the era failures have no encoder yet
       (#796).
   - Not yet (#85): the node's mempool and block body run the flat rules until the era rules are wired in (D8).
-- **Conway's BBODY** (`era/rules/Bbody.scala`, `era/rules/ConwayBlockRun.scala`, `era/conway/ConwayBlock.scala`,
+- **Conway's BBODY** (`era/rules/Bbody.scala`, `era/rules/EraBlockRun.scala` (`ConwayBlockRun`), `era/conway/ConwayBlock.scala`,
   `era/EraBlock.scala`, `era/rules/BbodyFailures.scala`; `eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Bbody.hs`,
   cardano-ledger f649f975, with the Alonzo and Shelley BBODY functions it runs):
   - `ConwayBbody.conwayBbody` is the reference's `conwayBbodyTransition >> alonzoBbodyTransition` (`:268`), every failure
@@ -2685,7 +2685,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     two failures, the hash's first as the root reverses what its predicates recorded (`Judgment.flatten`, as the
     reference returns the pair for Dijkstra's BBODY), and the flat rule's one. Of these, the expectations are the
     reference's own only on the 53 recorded blocks it accepted; the rest are the flat rules'.
-- **Conway's block run, what the switch reads of it** (`era/rules/ConwayBlockRun.scala`, `era/rules/ConwayPhase2.scala`,
+- **Conway's block run, what the switch reads of it** (`era/rules/EraBlockRun.scala` (`ConwayBlockRun`), `era/rules/EraPhase2.scala` (`ConwayPhase2`),
   `era/rules/Ledger.scala`), the glue the Conway switch wires in (item 3 of
   https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7078449515), which the node runs since the switch
   (below):
@@ -4106,13 +4106,13 @@ Conway's rules on the classes follow as the rest of stage 2.
   - Against the run before the change, unchanged:
     - every run of `ConwayBbodySuite`, which the suite instruments for the comparison only (not kept): its 279 serial
       results (verdict, failures whole and in order, or the BBODY state and counters), the 279 results of their
-      prepared plans and the 237 observation lists and evaluation counts, on the recorded Conway blocks of
+      prepared plans and the 237 observation lists (without their clock) and evaluation counts, on the recorded Conway blocks of
       `fixtures/eras` and `fixtures/chain-dep` under the 11.1 and 11.2 builds and both networks, the crafted refusals
       and the built blocks with scripts, their one key made deterministic so that the two trees build the same
       transactions: all 1,032 digests equal, and equal again on a second run of each tree;
     - the 5,683 Conway blocks of the recorded preprod window (`EraBodiesReplaySuite`, 104,392 scripts), serial,
-      through four workers and prepared: each block's counters or refusal, its scripts, the units its redeemers
-      declare and spend and its dependency batches' widths (the footprint's) the same before and after, and each way
+      through four workers and prepared: each block's counters or refusal, its scripts, the memory and steps its redeemers
+      declare and the steps they spend and its dependency batches' widths (the footprint's) the same before and after, and each way
       equal to the serial run;
     - Conway's block-run, BBODY, Imp and node suites and the Dijkstra suites, unchanged and passing. The Leios build
       runs Conway's blocks through the same code with its own injection and header gate, both read from `Globals` as
