@@ -7,6 +7,7 @@ import io.circe.{ACursor, Decoder, Json}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.state.CompactCoin
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `[url, data_hash]` attached to certificates, proposals and the constitution. */
 final case class Anchor(url: String, hash: Bytes)
@@ -293,7 +294,9 @@ object ConwayGenesis:
     * `FromJSON (BoundedRatio b Word64)` reads it, a decimal or a rational object
     * ([[GenesisSchema.ratio]]).
     */
-  private def unitRatio(c: ACursor, path: Vector[String]): Either[ConfigError, Rational] =
+  private def unitRatio(c: ACursor, path: Vector[String])(using
+      ReferenceBuild
+  ): Either[ConfigError, Rational] =
     GenesisSchema.ratio(GenesisFile.Conway, json.BoundedRatio.Unit)(c, path)
 
   /** A whole number at `path`, read as the `FromJSON` instance of its type reads it
@@ -306,6 +309,8 @@ object ConwayGenesis:
 
   def votingParams(
       c: ACursor
+  )(using
+      ReferenceBuild
   ): Either[ConfigError, (PoolVotingThresholds, DRepVotingThresholds, BigInt, BigInt)] =
     // every field is required (`UpgradeConwayPParams`, Conway/PParams.hs:1082-1095 at cardano-ledger
     // f649f975); [[GenesisSchema.conway]] checks their types
@@ -369,7 +374,7 @@ object ConwayGenesis:
     */
   def committeeAndConstitution(
       c: ACursor
-  ): Either[ConfigError, (Option[Committee], Constitution)] =
+  )(using ReferenceBuild): Either[ConfigError, (Option[Committee], Constitution)] =
     for
       members <- c
         .downField("committee")

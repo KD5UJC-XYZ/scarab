@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The PPUP quorum counts proposals by their values: `votedFuturePParams` keys its count by
   * `PParamsUpdate era` (`Rules/Ppup.hs:214-220`, cardano-ledger f649f975), whose derived `Ord`
@@ -15,6 +16,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * ([[TxBody.decode]]), so every encoding here is one the body decoder accepts.
   */
 class PpupVoteSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   private val genesis = Genesis

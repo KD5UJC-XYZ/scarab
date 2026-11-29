@@ -353,6 +353,8 @@ object NodeSetup:
       config: NodeConfig,
       read: String => Option[Array[Byte]]
   ): Either[ConfigError, NodeSetup] =
+    // the genesis files' numbers are read as `build`'s aeson reads them (`ExponentBounds`)
+    given ReferenceBuild = build
     val names = config.files
     def required(role: String, name: String): Either[ConfigError, Array[Byte]] =
       read(name).toRight(

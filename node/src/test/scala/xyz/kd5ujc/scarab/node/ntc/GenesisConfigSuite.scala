@@ -5,12 +5,15 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Cbor, Value}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `GetGenesisConfig` on the public networks' Shelley genesis files. `cardano-cli query tip` asks
   * for it (it reads the genesis parameters from the node), so a genesis that cannot be encoded
   * breaks the command on that network.
   */
 class GenesisConfigSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private def genesis(network: String) =
     val text = Files.readString(Path.of("fixtures", network, "genesis", "shelley-genesis.json"))
     parser.parse(text).fold(e => fail(e.message), identity)

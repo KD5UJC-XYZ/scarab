@@ -689,7 +689,7 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
       }""")
       .fold(e => fail(e.message), identity)
     val (_, params) = xyz.kd5ujc.scarab.ledger.GenesisPoolFields
-      .pool(key28, genesis)
+      .pool(key28, genesis)(using xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1)
       .fold(e => fail(e.message), identity)
     val metadata = bytesOf { out =>
       out.arrayHead(2)

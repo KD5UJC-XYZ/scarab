@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import io.circe.{ACursor, Json}
 import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.NtcVersion
+import xyz.kd5ujc.scarab.protocol.{NtcVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, GenesisFile, GenesisSchema, Nonce}
 import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
@@ -133,7 +133,9 @@ object GenesisConfig:
     * (`FromJSON (BoundedRatio b Word64)`, `BaseTypes.hs:437-442`, cardano-ledger f649f975), two
     * `Word64` s.
     */
-  private def ratio(p: ACursor, name: String, interval: BoundedRatio): R[WordRatio] =
+  private def ratio(p: ACursor, name: String, interval: BoundedRatio)(using
+      ReferenceBuild
+  ): R[WordRatio] =
     GenesisSchema
       .ratio(GenesisFile.Shelley, interval)(p.downField(name), Vector("protocolParams", name))
       .leftMap(Error.InvalidRatio(_))
@@ -169,7 +171,7 @@ object GenesisConfig:
     else if slotLength.abs < micro then Right(BigInt(0))
     else Right((slotLength * 1000000).toBigInt)
 
-  private def fields(shelley: Json, version: NtcVersion): R[Fields] =
+  private def fields(shelley: Json, version: NtcVersion)(using ReferenceBuild): R[Fields] =
     val c = shelley.hcursor
     val p = c.downField("protocolParams")
     for
@@ -272,7 +274,9 @@ object GenesisConfig:
     w.array(2).map(0).map(0)
 
   /** The result item, from the Shelley genesis JSON. */
-  def encode(shelley: Json, version: NtcVersion = NtcVersion.LatestReleased): R[Bytes] =
+  def encode(shelley: Json, version: NtcVersion = NtcVersion.LatestReleased)(using
+      ReferenceBuild
+  ): R[Bytes] =
     fields(shelley, version).map(f =>
       CborOut.build { w =>
         w.array(15)
@@ -285,7 +289,7 @@ object GenesisConfig:
     * and its sixteenth, the extra configuration, which the compact genesis erases (`SNothing`,
     * `Shelley/Ledger/Config.hs:140-146` at ouroboros-consensus 82ecba32), written `[]`.
     */
-  private[ntc] def compact(shelley: Json): R[Bytes] =
+  private[ntc] def compact(shelley: Json)(using ReferenceBuild): R[Bytes] =
     fields(shelley, NtcVersion.V21).map(f =>
       CborOut.build { w =>
         w.array(16)
@@ -299,7 +303,7 @@ object GenesisConfig:
     * (`:102-107`) takes from the genesis: its delegates, its parameters and its maximum supply, at
     * `shelleyProtVer`, as the genesis writes them.
     */
-  private[ntc] def fromByronContext(shelley: Json): R[Bytes] =
+  private[ntc] def fromByronContext(shelley: Json)(using ReferenceBuild): R[Bytes] =
     fields(shelley, NtcVersion.V21).map(f =>
       CborOut.build { w =>
         w.array(3)
@@ -321,7 +325,7 @@ object GenesisConfig:
       shelley: Json,
       stabilityWindow: BoundedWord,
       randomnessWindow: BoundedWord
-  ): R[Bytes] =
+  )(using ReferenceBuild): R[Bytes] =
     fields(shelley, NtcVersion.V21).map(f =>
       CborOut.build { w =>
         w.word(f.kesPeriod).word(stabilityWindow).word(randomnessWindow).word(f.k)
@@ -340,7 +344,9 @@ object GenesisConfig:
     * a major version and a `Word32` minor (`BaseTypes.hs:211, 231-236`), and the minimum output and
     * pool cost zero when absent.
     */
-  private def shelleyParams(p: ACursor, version: NtcVersion): R[CborOut => Unit] =
+  private def shelleyParams(p: ACursor, version: NtcVersion)(using
+      ReferenceBuild
+  ): R[CborOut => Unit] =
     val legacy = version.number < NtcVersion.V21.number
     for
       minFeeA <- word(p, "minFeeA", WordWidth.W64)

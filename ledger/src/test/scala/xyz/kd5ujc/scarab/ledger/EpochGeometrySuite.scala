@@ -7,9 +7,12 @@ import munit.ScalaCheckSuite
 import org.scalacheck.Prop.forAll
 import org.scalacheck.Gen
 import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Slot/epoch arithmetic across the Byron prefix and the Shelley-based eras. */
 class EpochGeometrySuite extends ScalaCheckSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val start = Instant.parse("2026-01-01T00:00:00Z")
 
   /** Byron: `byronEpochs` epochs of `byronSlots` one-second slots; then `epochLength` 100 ms slots.

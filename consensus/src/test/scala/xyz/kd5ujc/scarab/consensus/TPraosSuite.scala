@@ -17,11 +17,14 @@ import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** TPraos validation over the first 20 real Preview blocks (the oracle: a wrong nonce, seed or
   * overlay formula makes the VRF proofs fail).
   */
 class TPraosSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val genesisFile = Path.of("fixtures/preview/genesis/shelley-genesis.json")
   private val genesisBytes = Files.readAllBytes(genesisFile)
   private val genesisText = new String(genesisBytes, "UTF-8")

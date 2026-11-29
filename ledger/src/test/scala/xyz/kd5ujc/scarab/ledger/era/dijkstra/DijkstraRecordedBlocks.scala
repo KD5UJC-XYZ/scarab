@@ -40,6 +40,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * prepared), not of a verdict against the reference.
   */
 object DijkstraRecordedBlocks extends Assertions:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private def ok[A](e: Either[?, A]): A = e.fold(v => fail(s"$v"), identity)
 
   /** A recorded block: its number, its slot, the block made of its sampled transactions, and the

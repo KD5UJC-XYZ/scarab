@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UtxoTables
 }
 import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusLanguage, ScarabEvaluator}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's UTXO and UTXOW on the era types (`DijkstraUtxo`, `DijkstraUtxow`, cardano-ledger
   * 9df9f98c), against what the reference recorded where the flat rules cannot judge:
@@ -62,6 +63,8 @@ import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusLanguage, ScarabEvaluator}
   *     https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7056846371).
   */
 class DijkstraUtxowSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private given cats.Order[TxIn] = cats.Order.fromOrdering
   private given cats.Order[xyz.kd5ujc.scarab.ledger.Address] =

@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.json.{
   StrictBase64
 }
 import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Network configuration read from the Shelley genesis file.
   *
@@ -47,7 +48,7 @@ object Genesis:
     * several malformed fields the same one is reported. `activeSlotsCoeff` and `securityParam` are
     * read as that instance reads them: a `PositiveUnitInterval` and a `NonZero Word64`.
     */
-  def shelley(text: String): Either[ConfigError, ShelleyGenesis] =
+  def shelley(text: String)(using ReferenceBuild): Either[ConfigError, ShelleyGenesis] =
     for
       json <- parser
         .parse(text)

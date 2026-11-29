@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.GenesisState.{FundAddress, InjectionData, Inject
 import xyz.kd5ujc.scarab.ledger.byron.ByronOut
 import xyz.kd5ujc.scarab.ledger.era.{CostModels, PParams, THKD}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** Why the ledger state of a chain whose first era is Shelley-based cannot be made from its
   * genesis. Each case is a refusal of the reference's own construction (cardano-ledger f649f975):
@@ -167,7 +167,9 @@ object GenesisInjections:
     * `Conway/Genesis.hs:156-164`); resolving conflicting sources is a later transition operation.
     * The pools are read as the build of `layout` reads them ([[GenesisPoolFields.blsKey]]).
     */
-  def read(layout: StateLayout)(files: GenesisState.Files): Either[ConfigError, GenesisInjections] =
+  def read(layout: StateLayout)(files: GenesisState.Files)(using
+      ReferenceBuild
+  ): Either[ConfigError, GenesisInjections] =
     def decoded[A: Decoder](name: String)(j: Json): Either[ConfigError, A] =
       j.as[A].leftMap(field("genesis injection", name))
     def poolKey(k: String) =

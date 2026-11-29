@@ -102,6 +102,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     (#796).
   */
 class DijkstraLedgerSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private val bodies = EraTxBody.dijkstra
 

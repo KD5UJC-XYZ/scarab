@@ -5,6 +5,7 @@ import cats.syntax.show.*
 import io.circe.{Json, JsonObject as CirceObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Rational}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The head constructor of a JSON value, as aeson's `typeOf` names it in a type mismatch
   * (`Data/Aeson/Types/FromJSON.hs:555-562`, aeson 2.2.5.1).
@@ -50,6 +51,11 @@ enum NumberError extends DomainError:
   /** `withBoundedScientific'` of `FromJSON Integer`: a decimal exponent, as written, above 1024. */
   case ExponentOutOfBounds(value: Scientific)
 
+  /** `withBoundedScientific'` of `FromJSON Integer` in aeson 2.2.5.1
+    * ([[ExponentBounds.Within1024]]): a decimal exponent, as written, below -1024.
+    */
+  case ExponentBelowBound(value: Scientific)
+
   /** `parseIntegralFromScientific`: an `Integer` that is not whole. */
   case Floating(value: Scientific)
 
@@ -75,7 +81,8 @@ enum NumberError extends DomainError:
   case OutsideOfBounds(value: Rational)
 
   /** Text for logs, modelled on aeson's messages (`Data/Aeson/Types/FromJSON.hs:194-212, 537-543,
-    * 799-810, 918-921, 1708-1724`, aeson 2.2.5.0) and cardano-ledger's `failWith`
+    * 799-810, 918-921, 1708-1724`, aeson 2.2.5.0; the exponent's,
+    * `src/Data/Aeson/Types/FromJSON.hs:797-807`, aeson v2.2.5.1) and cardano-ledger's `failWith`
     * (`BaseTypes.hs:464-465`, cardano-ledger f649f975); the cases, not the wording, are what mirror
     * the reference.
     */
@@ -93,6 +100,8 @@ enum NumberError extends DomainError:
     case Zero              => "Encountered zero while trying to construct a NonZero value"
     case ExponentOutOfBounds(value) =>
       s"parsing Integer failed, found a number with exponent ${value.base10Exponent}, but it must not be greater than 1024"
+    case ExponentBelowBound(value) =>
+      s"parsing Integer failed, found a number with exponent ${value.base10Exponent}, but it must not be less than -1024"
     case Floating(value)     => s"parsing Integer failed, unexpected floating number ${value.show}"
     case MissingKey(key)     => s"key \"${key.key}\" not found"
     case InComponent(key, e) => s"${key.key}: ${e.message}"
@@ -101,6 +110,28 @@ enum NumberError extends DomainError:
     case TooPrecise(value)   => s"Value is too precise: ${value.show}"
     case TooBig(value)       => s"Value is too big: ${value.show}"
     case OutsideOfBounds(r)  => s"Value is outside of bounds: ${FromJson.showRational(r)}"
+
+/** The decimal exponent bounds of aeson's `withBoundedScientific_`, which `parseIntegral` reads
+  * every `Integer` and `Natural` through, by the aeson the build links (each binary's unit ids;
+  * `docs/data/reference-pins.json`). A bound is on the exponent as written, so `1.5e-1024` has
+  * exponent -1025.
+  */
+enum ExponentBounds derives CanEqual:
+  /** aeson 2.2.5.0, which cardano-node 11.1.3 links: `exp10 > 1024` is refused, and a negative
+    * exponent has no bound (`src/Data/Aeson/Types/FromJSON.hs:796-805`, aeson v2.2.5.0).
+    */
+  case Above1024
+
+  /** aeson 2.2.5.1, which 11.2.1 and the Leios build link: `exp10 > 1024` is refused, then
+    * `exp10 < -1024` (`src/Data/Aeson/Types/FromJSON.hs:796-808`, aeson v2.2.5.1), the fix of
+    * advisory HSEC-2026-0007.
+    */
+  case Within1024
+
+object ExponentBounds:
+  def of(build: ReferenceBuild): ExponentBounds = build match
+    case ReferenceBuild.Release11_1                        => Above1024
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Within1024
 
 /** Mirrors of the aeson `FromJSON` instances the genesis numbers are read with. A number is read
   * from its text by the aeson grammar ([[NativeJson]]), so its `Scientific` (coefficient and
@@ -145,27 +176,39 @@ object FromJson:
 
   /** `FromJSON Natural` (`parseIntegral`, then the sign): a whole [[integer]] that is not negative.
     */
-  def natural(json: Json): Either[NumberError, BigInt] =
+  def natural(json: Json)(using ReferenceBuild): Either[NumberError, BigInt] =
     integer(json).flatMap(n => Either.cond(n >= 0, n, NumberError.NotNatural(Scientific(n, 0))))
 
   /** `FromJSON (NonZero Word64)` (`BaseTypes/NonZero.hs:108-109`, cardano-ledger f649f975). */
   def nonZeroWord64(json: Json): Either[NumberError, NonZero[Word64]] =
     word64(json).flatMap(w => NonZero.from(w).left.map(_ => NumberError.Zero))
 
-  /** `FromJSON Integer` (`parseIntegral`): a whole number whose exponent, as written, is at most
-    * 1024 (`withBoundedScientific_`, aeson 2.2.5.0 `Types/FromJSON.hs:796-803`); a negative
-    * exponent has no bound, so `1` followed by 1025 zeros and `e-1025` is 1.
+  /** `withBoundedScientific'` (`src/Data/Aeson/Types/FromJSON.hs:791-805`, aeson v2.2.5.0, and
+    * `:791-808`, aeson v2.2.5.1): any JSON number whose decimal exponent, as written, is within the
+    * build's [[ExponentBounds]]; the upper bound is checked first.
     */
-  def integer(json: Json): Either[NumberError, BigInt] =
+  def boundedScientific(json: Json)(using build: ReferenceBuild): Either[NumberError, Scientific] =
     scientific(json).flatMap { s =>
-      if s.base10Exponent > 1024 then Left(NumberError.ExponentOutOfBounds(s))
-      else s.wholeNumber.toRight(NumberError.Floating(s))
+      val exp10 = s.base10Exponent
+      if exp10 > 1024 then Left(NumberError.ExponentOutOfBounds(s))
+      else
+        ExponentBounds.of(build) match
+          case ExponentBounds.Within1024 if exp10 < -1024 => Left(NumberError.ExponentBelowBound(s))
+          case ExponentBounds.Above1024 | ExponentBounds.Within1024 => Right(s)
     }
+
+  /** `FromJSON Integer` (`parseIntegral`, `src/Data/Aeson/Types/FromJSON.hs:194-202, 1743-1744`,
+    * aeson v2.2.5.0, and `:194-202, 1738-1739`, aeson v2.2.5.1): a [[boundedScientific]] that is
+    * whole. Under the 11.1 build a negative exponent has no bound, so `1` followed by 1025 zeros
+    * and `e-1025` is 1; under the later builds it is refused.
+    */
+  def integer(json: Json)(using ReferenceBuild): Either[NumberError, BigInt] =
+    boundedScientific(json).flatMap(s => s.wholeNumber.toRight(NumberError.Floating(s)))
 
   /** The object form of `FromJSON (Ratio Integer)` (`FromJSON.hs:1717-1724`, aeson 2.2.5.0):
     * `{"numerator": n, "denominator": d}`, reduced, with the sign on the numerator.
     */
-  def rational(obj: CirceObject): Either[NumberError, Rational] =
+  def rational(obj: CirceObject)(using ReferenceBuild): Either[NumberError, Rational] =
     def component(key: RatioKey) =
       obj(key.key)
         .toRight(NumberError.MissingKey(key))

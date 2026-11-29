@@ -23,6 +23,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * require the typed reasons.
   */
 class LedgerConfigInputsSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val devnet = Path.of("fixtures/devnet/lsq/genesis")
 
   /** The eras capture's, whose chain starts in Byron: the Conway genesis is read, but no state is
@@ -531,6 +533,142 @@ class LedgerConfigInputsSuite extends FunSuite:
     assertNotEquals(spelled.alonzo, base.alonzo)
     assertNotEquals(spelled.conway, base.conway)
     assertEquals(answers(spelled), plain)
+  }
+
+  /** `value` written with 1024 or 1025 zeros and their exponent: the same number (#1544). */
+  private def belowBound(value: BigInt, zeros: Int): Json =
+    parser.parse(s"$value${"0" * zeros}e-$zeros").fold(e => fail(e.message), identity)
+
+  private val laterBuilds = Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios)
+
+  test(
+    "DebugLedgerConfig's Coins: exponent -1025 answers under 11.1, refused under 11.2 and Leios"
+  ) {
+    // `govActionDeposit` and `dRepDeposit` are `Coin` s (`Conway/PParams.hs:753-754`) and
+    // `lovelacePerUTxOWord` a `CoinPerWord` (`Alonzo/PParams.hs:401-403`), cardano-ledger
+    // f649f975, read with `parseIntegral`; aeson 2.2.5.1 refuses an exponent below -1024
+    val plain = LedgerConfig.encode(source)
+    assert(plain.isRight, s"$plain")
+    def respelled(json: Json, name: String, zeros: Int) =
+      val n = json.hcursor.get[BigInt](name).fold(e => fail(e.message), identity)
+      (json.mapObject(_.add(name, belowBound(n, zeros))), n)
+    Vector(
+      (GenesisFile.Conway, "govActionDeposit"),
+      (GenesisFile.Conway, "dRepDeposit"),
+      (GenesisFile.Alonzo, "lovelacePerUTxOWord")
+    ).foreach { (file, name) =>
+      def edited(zeros: Int) = file match
+        case GenesisFile.Conway =>
+          val (j, n) = respelled(source.conway, name, zeros)
+          (source.copy(conway = j), n)
+        case _ =>
+          val (j, n) = respelled(source.alonzo, name, zeros)
+          (source.copy(alonzo = j), n)
+      ReferenceBuild.values.foreach(build =>
+        assertEquals(LedgerConfig.encode(edited(1024)._1)(using build), plain, s"$name at -1024")
+      )
+      val (spelled, n) = edited(1025)
+      assertEquals(LedgerConfig.encode(spelled), plain, s"$name at -1025 under 11.1")
+      laterBuilds.foreach(build =>
+        assertEquals(
+          LedgerConfig.encode(spelled)(using build).left.toOption,
+          Some(
+            LedgerConfig.Error.Genesis(
+              ConfigError(
+                ConfigProblem.GenesisField(
+                  file,
+                  Vector(name),
+                  GenesisFieldError.Number(
+                    NumberError.ExponentBelowBound(Scientific(n * BigInt(10).pow(1025), -1025))
+                  )
+                )
+              )
+            )
+          ),
+          s"$name under ${build.name}"
+        )
+      )
+    }
+  }
+
+  test("the node's start reads the genesis numbers as its build's aeson does") {
+    // `NodeSetup.assemble` checks the files under the configured build, before any reader runs
+    val conway = json("conway-genesis.json")
+    val n = conway.hcursor.get[BigInt]("govActionDeposit").fold(e => fail(e.message), identity)
+    def start(build: ReferenceBuild, zeros: Int) =
+      val edited = conway.mapObject(_.add("govActionDeposit", belowBound(n, zeros)))
+      NodeSetup.fromFiles(build)(name =>
+        Option
+          .when(name == "conway-genesis.json")(edited.noSpaces.getBytes(UTF_8))
+          .orElse(file(devnet, name))
+      )
+    assert(start(ReferenceBuild.Release11_1, 1025).isRight)
+    assertEquals(
+      start(ReferenceBuild.Release11_1, 1025).map(_.ledgerConfig),
+      start(ReferenceBuild.Release11_1, 1024).map(_.ledgerConfig)
+    )
+    laterBuilds.foreach(build =>
+      assertEquals(
+        start(build, 1025).left.map(_.problem),
+        Left(
+          ConfigProblem.GenesisField(
+            GenesisFile.Conway,
+            Vector("govActionDeposit"),
+            GenesisFieldError.Number(
+              NumberError.ExponentBelowBound(Scientific(n * BigInt(10).pow(1025), -1025))
+            )
+          )
+        ),
+        build.name
+      )
+    )
+  }
+
+  test("GetGenesisConfig: a ratio object's component follows the build, a word does not") {
+    // `rho` is a `UnitInterval` (`Shelley/Genesis.hs:403-424`, cardano-ledger f649f975), whose
+    // object form reads its numerator as an `Integer`; `epochLength` an `EpochSize`, a `Word64`
+    def rho(numerator: Json) =
+      withParams(
+        params.deepMerge(
+          Json.obj("rho" -> Json.obj("numerator" -> numerator, "denominator" -> Json.fromInt(1000)))
+        )
+      )
+    val plain = GenesisConfig.encode(rho(Json.fromInt(3)))
+    assert(plain.isRight, s"$plain")
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(GenesisConfig.encode(rho(belowBound(3, 1024)))(using build), plain)
+    )
+    assertEquals(GenesisConfig.encode(rho(belowBound(3, 1025))), plain)
+    laterBuilds.foreach(build =>
+      assertEquals(
+        GenesisConfig.encode(rho(belowBound(3, 1025)))(using build).left.toOption,
+        Some(
+          GenesisConfig.Error.InvalidRatio(
+            ConfigError(
+              ConfigProblem.GenesisField(
+                GenesisFile.Shelley,
+                Vector("protocolParams", "rho"),
+                GenesisFieldError.Number(
+                  NumberError.InComponent(
+                    xyz.kd5ujc.scarab.ledger.json.RatioKey.Numerator,
+                    NumberError.ExponentBelowBound(Scientific(3 * BigInt(10).pow(1025), -1025))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+    val epochs = shelley.hcursor.get[BigInt]("epochLength").fold(e => fail(e.message), identity)
+    val words = shelley.mapObject(_.add("epochLength", belowBound(epochs, 1025)))
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        GenesisConfig.encode(words)(using build),
+        GenesisConfig.encode(shelley),
+        build.name
+      )
+    )
   }
 
   // `pvMajor` is `mkVersion32 =<< obj .: "major"` (`BaseTypes.hs:230-235`) and `sgSecurityParam` a

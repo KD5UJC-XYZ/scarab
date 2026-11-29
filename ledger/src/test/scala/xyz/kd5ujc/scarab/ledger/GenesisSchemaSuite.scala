@@ -7,6 +7,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.rules.GenesisInjections
 import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The Shelley, Alonzo and Conway genesis files against the unchanged reference parsers (#497).
   *
@@ -20,6 +21,8 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * parameters and the update quorum read are the ones the reference read.
   */
 class GenesisSchemaSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private def parse(text: String): Json = parser.parse(text).fold(throw _, identity)
   private def field[A: Decoder](row: Json, key: String): A =
     row.hcursor.get[A](key).fold(e => fail(e.message), identity)

@@ -70,6 +70,8 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage
   * (`EbClosureUnreadable`).
   */
 class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private given Raise[IO, StorageError] with
     def functor = cats.Functor[IO]
     def raise[E <: StorageError, A](error: E): IO[A] = IO(fail(error.message))

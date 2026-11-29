@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UtxoTables
 }
 import xyz.kd5ujc.scarab.plutus.{PlutusLanguage, ScarabEvaluator}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's SUBUTXOW and SUBUTXO on the era types (`DijkstraSubUtxow`, `DijkstraSubUtxo`,
   * cardano-ledger 9df9f98c `Rules/SubUtxow.hs`, `Rules/SubUtxo.hs`), against what the reference
@@ -65,6 +66,8 @@ import xyz.kd5ujc.scarab.plutus.{PlutusLanguage, ScarabEvaluator}
   *     yet (#796), and the flat failures have no form for them.
   */
 class DijkstraSubUtxowSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Leios
+
   private given BothLevels[TxLevel.Top] = BothLevels.Top
   private given cats.Order[TxIn] = cats.Order.fromOrdering
   private val bodies = EraTxBody.dijkstra

@@ -7,6 +7,7 @@ import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonKind, NumberError}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The Shelley, Alonzo and Conway genesis files as the reference's parsers read them: every field
   * they require is required here, of the type they read it with, and a field they read as optional
@@ -26,12 +27,13 @@ import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, JsonKind, NumberEr
   * [[GenesisFieldError.Nested]].
   */
 object GenesisSchema:
-  def shelley(json: Json): Either[ConfigError, Unit] = run(GenesisFile.Shelley, shelleyFile)(json)
+  def shelley(json: Json)(using ReferenceBuild): Either[ConfigError, Unit] =
+    run(GenesisFile.Shelley, shelleyFile)(json)
 
-  def alonzo(json: Json): Either[ConfigError, Unit] =
+  def alonzo(json: Json)(using ReferenceBuild): Either[ConfigError, Unit] =
     run(GenesisFile.Alonzo, alonzoFile)(json) *> costModels(GenesisCostModels.alonzo(json))
 
-  def conway(json: Json): Either[ConfigError, Unit] =
+  def conway(json: Json)(using ReferenceBuild): Either[ConfigError, Unit] =
     run(GenesisFile.Conway, conwayFile)(json) *> costModels(GenesisCostModels.conwayPlutusV3(json))
 
   /** A bounded ratio at `path` under `cursor` ([[BoundedRatio.fromJson]]), for the readers of the
@@ -40,7 +42,7 @@ object GenesisSchema:
   def ratio(file: GenesisFile, interval: BoundedRatio)(
       cursor: ACursor,
       path: Vector[String]
-  ): Either[ConfigError, Rational] =
+  )(using ReferenceBuild): Either[ConfigError, Rational] =
     at(file, cursor, path).flatMap(json =>
       interval.fromJson(json).leftMap(e => fieldError(file, path, GenesisFieldError.Number(e)))
     )
@@ -66,7 +68,7 @@ object GenesisSchema:
       path: Vector[String],
       first: String,
       second: String
-  ): Either[ConfigError, BigInt] =
+  )(using ReferenceBuild): Either[ConfigError, BigInt] =
     def natural(name: String) =
       at(file, cursor.downField(name), path :+ name).flatMap(json =>
         FromJson
@@ -187,11 +189,12 @@ object GenesisSchema:
   private val anything: Check = _ => Right(())
   private val text: Check = leaf(kind(JsonKind.String))
   private val anObject: Check = leaf(kind(JsonKind.Object))
-  private val integer: Check = number(FromJson.integer)
-  private val natural: Check = number(FromJson.natural)
+  private def integer(using ReferenceBuild): Check = number(FromJson.integer)
+  private def natural(using ReferenceBuild): Check = number(FromJson.natural)
   private val word64: Check = number(FromJson.word64)
   private def word(bits: Int): Check = number(FromJson.word(bits))
-  private def bounded(interval: BoundedRatio): Check = number(interval.fromJson)
+  private def bounded(interval: BoundedRatio)(using ReferenceBuild): Check =
+    number(interval.fromJson)
 
   private def string(json: Json): Either[GenesisFieldError, String] =
     json.asString.toRight(GenesisFieldError.Kind(JsonKind.String, JsonKind.of(json)))
@@ -283,7 +286,7 @@ object GenesisSchema:
     * negative value or one above `Word64` refuses the file, so no deposit of the ledger state can
     * leave that range (#573).
     */
-  private val shelleyParams: Check = obj(
+  private def shelleyParams(using ReferenceBuild): Check = obj(
     req("minFeeA", word64),
     req("minFeeB", word64),
     req("maxBlockBodySize", word(32)),
@@ -309,9 +312,16 @@ object GenesisSchema:
   // staking: `FromJSON ShelleyGenesisStaking` (`Shelley/Genesis.hs:526-531`, cardano-ledger
   // f649f975); its entries are read by [[rules.GenesisInjections]]
 
+  /** `slotLength`, a `NominalDiffTimeMicro`, which is a `Fixed E6` (`Shelley/Genesis.hs:264-267,
+    * 316, 506`, cardano-ledger f649f975): `withBoundedScientific'`
+    * (`src/Data/Aeson/Types/FromJSON.hs:1730-1731`, aeson v2.2.5.0; `:1725-1726`, aeson v2.2.5.1),
+    * the exponent bounded as the build's aeson bounds it.
+    */
+  private def slotLength(using ReferenceBuild): Check = number(FromJson.boundedScientific)
+
   // extraConfig: `FromJSON ShelleyExtraConfig` (`Shelley/Genesis.hs:255-260`, cardano-ledger
   // f649f975): an object of optional injections, read by [[rules.GenesisInjections]]
-  private val shelleyFile: Check = obj(
+  private def shelleyFile(using ReferenceBuild): Check = obj(
     req("systemStart", text),
     req("networkMagic", word(32)),
     req("networkId", choice("Mainnet", "Testnet")),
@@ -320,7 +330,7 @@ object GenesisSchema:
     req("epochLength", word64),
     req("slotsPerKESPeriod", word64),
     req("maxKESEvolutions", word64),
-    req("slotLength", number(FromJson.scientific)),
+    req("slotLength", slotLength),
     req("updateQuorum", word64),
     req("maxLovelaceSupply", word64),
     req("protocolParams", shelleyParams),
@@ -334,7 +344,7 @@ object GenesisSchema:
     * `o .: "memory" <|> o .: "exUnitsMem"` (and the steps alike) as a `Natural`, then within
     * `Word64`.
     */
-  private val exUnits: Check = obj(
+  private def exUnits(using ReferenceBuild): Check = obj(
     either("memory", "exUnitsMem", natural, word64),
     either("steps", "exUnitsSteps", natural, word64)
   )
@@ -343,7 +353,7 @@ object GenesisSchema:
 
   // extraConfig: `FromJSON AlonzoExtraConfig` (`Alonzo/Genesis.hs:110-114`, cardano-ledger
   // f649f975): an object whose optional cost models [[GenesisCostModels]] reads
-  private val alonzoFile: Check = obj(
+  private def alonzoFile(using ReferenceBuild): Check = obj(
     req("lovelacePerUTxOWord", integer),
     req("costModels", anything),
     req(
@@ -361,12 +371,12 @@ object GenesisSchema:
     opt("extraConfig", anObject)
   )
 
-  private def thresholds(names: String*): Check =
+  private def thresholds(names: String*)(using ReferenceBuild): Check =
     obj(names.map(req(_, bounded(BoundedRatio.Unit)))*)
 
   // extraConfig: `FromJSON ConwayExtraConfig` (`Conway/Genesis.hs:99-103`, cardano-ledger
   // f649f975): an object of optional injections
-  private val conwayFile: Check = obj(
+  private def conwayFile(using ReferenceBuild): Check = obj(
     req(
       "poolVotingThresholds",
       thresholds(

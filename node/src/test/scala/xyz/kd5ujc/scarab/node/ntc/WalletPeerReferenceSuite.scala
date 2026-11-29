@@ -110,7 +110,8 @@ class WalletPeerReferenceSuite extends FunSuite:
       setup.mirrorEnv().ledger,
       networkMagic = setup.genesis.networkMagic.toLong,
       ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-      layout = StateLayout.Node11_1
+      layout = StateLayout.Node11_1,
+      referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
     )
     val queries =
       json(dir.resolve("queries.json")).as[Vector[Json]].fold(e => fail(e.message), identity)

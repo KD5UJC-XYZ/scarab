@@ -6,7 +6,7 @@ import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.json.{BoundedRatio, FromJson, NumberError, Scientific}
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The genesis `StakePoolParams` as the reference's `FromJSON` reads it (cardano-ledger f649f975,
   * `State/StakePool.hs:293-360,467-483`). JSON names and URLs are unrestricted Text, unlike their
@@ -34,7 +34,7 @@ object GenesisPoolFields:
     * no refusal of a negative pledge or cost anywhere on the genesis path (`mkStakePoolState`,
     * `State/StakePool.hs:256-270`).
     */
-  def pool(id: String, j: Json): Either[ConfigError, (Bytes, PoolParams)] =
+  def pool(id: String, j: Json)(using ReferenceBuild): Either[ConfigError, (Bytes, PoolParams)] =
     val c = j.hcursor
     for
       key <- GenesisState.hex28(id)

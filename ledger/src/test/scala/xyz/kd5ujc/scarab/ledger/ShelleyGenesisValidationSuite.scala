@@ -7,12 +7,15 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.ShelleyGenesisValidation.{Input, ValidationErr}
 import xyz.kd5ujc.scarab.ledger.state.Word64
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `validateGenesis` (cardano-ledger f649f975, `Shelley/Genesis.hs:673-762`). The expected minimum
   * epoch lengths are IEEE double results, computed independently as
   * `ceil(float((3 * k) % 2**64) / float(Fraction(f))) % 2**64`.
   */
 class ShelleyGenesisValidationSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private def word(n: BigInt): Word64 =
     Word64.fromBigInt(state.VocabError.Kind.SlotNo, n).fold(e => fail(e.toString), identity)
 

@@ -43,7 +43,8 @@ class ChainDepGoldenSuite extends FunSuite:
     setup.mirrorEnv().ledger,
     networkMagic = setup.genesis.networkMagic.toLong,
     ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-    layout = StateLayout.Node11_1
+    layout = StateLayout.Node11_1,
+    referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
   )
 
   private val raws: Vector[Bytes] =

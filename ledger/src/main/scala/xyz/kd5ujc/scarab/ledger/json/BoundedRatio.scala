@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.json
 import io.circe.Json
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.Word64
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The `BoundedRatio b Word64` intervals of cardano-ledger f649f975
   * (`libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs`): a reduced rational whose numerator
@@ -56,10 +57,10 @@ enum BoundedRatio(val lower: Rational, val upper: Rational):
     else fromRational(Rational(coeff * BigInt(10).pow(exp10.toInt)))
 
   /** `FromJSON (BoundedRatio b Word64)` (`BaseTypes.hs:437-442`, cardano-ledger f649f975): an
-    * object is the rational form `{"numerator": n, "denominator": d}`, anything else a decimal
-    * number.
+    * object is the rational form `{"numerator": n, "denominator": d}`, its components read as the
+    * build's `FromJSON Integer` ([[FromJson.rational]]), anything else a decimal number.
     */
-  def fromJson(json: Json): Either[NumberError, Rational] =
+  def fromJson(json: Json)(using ReferenceBuild): Either[NumberError, Rational] =
     json.asObject match
       case Some(obj) => FromJson.rational(obj).flatMap(fromRational)
       case None      => FromJson.scientific(json).flatMap(fromScientific)

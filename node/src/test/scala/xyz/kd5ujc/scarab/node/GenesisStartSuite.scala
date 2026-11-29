@@ -26,6 +26,8 @@ import xyz.kd5ujc.scarab.ledger.ConfigError
   * injected funds, pools, staking keys, DReps and vote delegations.
   */
 class GenesisStartSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val devnet = Path.of("fixtures/devnet/lsq/genesis")
 
   private def files(edit: (String, Json) => Json): String => Option[Array[Byte]] =

@@ -466,6 +466,32 @@ class ConfigSuite extends FunSuite:
       accepted(512, 384, BigInt(10).pow(1036))
     )
     assertEquals(limit(Json.fromInt(512), Json.fromInt(384), number("1e1025")), None)
+    // below an exponent of -1024 the builds differ (#1544): aeson 2.2.5.0, which 11.1.3 links,
+    // reads it; aeson 2.2.5.1, which 11.2.1 and the Leios build link, refuses it
+    // (`withBoundedScientific_`, `src/Data/Aeson/Types/FromJSON.hs:796-808`, aeson v2.2.5.1)
+    def delayUnder(build: ReferenceBuild, zeros: Int) = NodeConfig
+      .parse(build)(
+        with_(
+          "AcceptedConnectionsLimit",
+          Json.obj(
+            "hardLimit" -> Json.fromInt(512),
+            "softLimit" -> Json.fromInt(384),
+            "delay" -> number(s"5${"0" * zeros}e-$zeros")
+          )
+        )
+      )
+      .map(_.settings.acceptedConnectionsLimit)
+      .toOption
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(delayUnder(build, 1024), accepted(512, 384, BigInt(5000000000000L)), build.name)
+    )
+    assertEquals(
+      delayUnder(ReferenceBuild.Release11_1, 1025),
+      accepted(512, 384, BigInt(5000000000000L))
+    )
+    List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(delayUnder(build, 1025), None, build.name)
+    )
     assertEquals(limit(Json.fromInt(512), Json.fromInt(384), Json.fromString("5")), None)
     assert(
       (NodeConfig

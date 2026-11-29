@@ -20,6 +20,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * `Shelley/Genesis.hs:775`), whatever the network magic is (#1334).
   */
 class GenesisNetworkIdSuite extends FunSuite:
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val dir = Path.of("fixtures/eras/genesis")
   private val MainnetMagic = 764824073L
 

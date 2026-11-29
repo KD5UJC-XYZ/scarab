@@ -84,7 +84,7 @@ object LedgerDbSettings:
             )
           )
         case Some(fields) =>
-          readDatabase(fields, interval, number, defaults).map(
+          readDatabase(fields, interval, number, defaults)(using build).map(
             _.copy(deprecated = deprecated, configured = true)
           )
     yield result
@@ -94,7 +94,7 @@ object LedgerDbSettings:
       topInterval: Option[NonZero[Word64]],
       topNumber: Option[Word64],
       defaults: LedgerSnapshotSettings
-  ): Either[ConfigError, LedgerDbSettings] =
+  )(using ReferenceBuild): Either[ConfigError, LedgerDbSettings] =
     for
       query <- k.word64("QueryBatchSize")
       name <- k.optional[String]("Backend")
@@ -147,7 +147,7 @@ object LedgerDbSettings:
       topInterval: Option[NonZero[Word64]],
       topNumber: Option[Word64],
       defaults: LedgerSnapshotSettings
-  ): Either[ConfigError, LedgerSnapshotSettings] =
+  )(using ReferenceBuild): Either[ConfigError, LedgerSnapshotSettings] =
     for
       interval <- k.nonZeroWord64("SnapshotInterval")
       number <- k.word64("NumOfDiskSnapshots")

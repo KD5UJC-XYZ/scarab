@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.FromJson
+import xyz.kd5ujc.scarab.ledger.json.{ExponentBounds, FromJson}
 import cats.syntax.all.*
 import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -396,37 +396,48 @@ object NodeConfig:
     */
   private val Number = """(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?""".r
 
-  /** aeson's `FromJSON DiffTime` (aeson 2.2 `Data/Aeson/Types/FromJSON.hs`, `withBoundedScientific`
-    * and `realToFrac`): a JSON number of seconds whose exponent is at most 1024, of any sign,
-    * floored to a picosecond (`Fixed` `fromRational`).
+  /** aeson's `FromJSON DiffTime` (`withBoundedScientific "DiffTime"` and `realToFrac`,
+    * `src/Data/Aeson/Types/FromJSON.hs:796-808, 2247-2248`, aeson v2.2.5.1): a JSON number of
+    * seconds whose exponent, as written, is within the bounds of the aeson `build` links
+    * ([[xyz.kd5ujc.scarab.ledger.json.ExponentBounds]]: at most 1024, and under 11.2 and Leios at
+    * least -1024), of any sign, floored to a picosecond (`Fixed` `fromRational`).
     */
-  private val diffTimeDecoder: Decoder[DiffTime] = Decoder.decodeJson.emap(json =>
-    json.asNumber
-      .map(_.toString)
-      .collect { case Number(sign, whole, fraction, exponent) =>
-        val digits = Option(fraction).getOrElse("")
-        val coefficient = BigInt(sign + whole + digits)
-        (coefficient, Option(exponent).fold(BigInt(0))(BigInt(_)) - digits.length)
-      }
-      .toRight("a number of seconds")
-      .filterOrElse(_._2 <= 1024, "a number of seconds with an exponent of at most 1024")
-      .map { (coefficient, exponent) =>
-        val shift = exponent + 12
-        if shift >= 0 then DiffTime.picoseconds(coefficient * BigInt(10).pow(shift.toInt))
-        else if -shift > coefficient.abs.toString.length then
-          DiffTime.picoseconds(if coefficient.signum < 0 then BigInt(-1) else BigInt(0))
-        else
-          val (quotient, remainder) = coefficient /% BigInt(10).pow((-shift).toInt)
-          DiffTime.picoseconds(if remainder.signum < 0 then quotient - 1 else quotient)
-      }
-  )
+  private def diffTimeDecoder(using build: ReferenceBuild): Decoder[DiffTime] =
+    Decoder.decodeJson.emap(json =>
+      json.asNumber
+        .map(_.toString)
+        .collect { case Number(sign, whole, fraction, exponent) =>
+          val digits = Option(fraction).getOrElse("")
+          val coefficient = BigInt(sign + whole + digits)
+          (coefficient, Option(exponent).fold(BigInt(0))(BigInt(_)) - digits.length)
+        }
+        .toRight("a number of seconds")
+        .filterOrElse(_._2 <= 1024, "a number of seconds with an exponent of at most 1024")
+        .filterOrElse(
+          (_, exponent) =>
+            ExponentBounds.of(build) match
+              case ExponentBounds.Above1024  => true
+              case ExponentBounds.Within1024 => exponent >= -1024
+          ,
+          "a number of seconds with an exponent of at least -1024"
+        )
+        .map { (coefficient, exponent) =>
+          val shift = exponent + 12
+          if shift >= 0 then DiffTime.picoseconds(coefficient * BigInt(10).pow(shift.toInt))
+          else if -shift > coefficient.abs.toString.length then
+            DiffTime.picoseconds(if coefficient.signum < 0 then BigInt(-1) else BigInt(0))
+          else
+            val (quotient, remainder) = coefficient /% BigInt(10).pow((-shift).toInt)
+            DiffTime.picoseconds(if remainder.signum < 0 then quotient - 1 else quotient)
+        }
+    )
 
   /** The reference's `FromJSON AcceptedConnectionsLimit` (ouroboros-network c45735a5,
     * `ouroboros-network/orphan-instances/Ouroboros/Network/OrphanInstances.hs:302-307`): the three
     * keys are required, the limits `Word32` and the delay a `DiffTime`
     * (`Server/RateLimiting.hs:26-42`).
     */
-  private val acceptedDecoder: Decoder[AcceptedConnectionsLimit] =
+  private def acceptedDecoder(using ReferenceBuild): Decoder[AcceptedConnectionsLimit] =
     Decoder.forProduct3[AcceptedConnectionsLimit, Word32, Word32, DiffTime](
       "hardLimit",
       "softLimit",
@@ -515,7 +526,7 @@ object NodeConfig:
     * (`.:?`); all three set, or none, which is the defaults; some and not all refuse the
     * configuration.
     */
-  private def timeouts(k: Keys): Either[ConfigError, MempoolTimeouts] =
+  private def timeouts(k: Keys)(using ReferenceBuild): Either[ConfigError, MempoolTimeouts] =
     val names: Vector[TopLevelKey] =
       Vector[TopLevelKey]("MempoolTimeoutSoft", "MempoolTimeoutHard", "MempoolTimeoutCapacity")
     names.traverse((name: TopLevelKey) => k.opt[DiffTime](name)(using diffTimeDecoder)).flatMap {
@@ -574,6 +585,8 @@ object NodeConfig:
   private def declared(
       build: ReferenceBuild
   )(json: Json, strict: Boolean): Either[ConfigError, NodeConfig] =
+    // the numbers are read as `build`'s aeson reads them (`ExponentBounds`)
+    given ReferenceBuild = build
     val k = Keys(json.hcursor)
     for
       hardForks <- renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")

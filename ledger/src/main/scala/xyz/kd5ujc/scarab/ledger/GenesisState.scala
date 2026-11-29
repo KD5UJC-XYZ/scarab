@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{ACursor, Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 
 /** The genesis files and the network constants read from them, and the readers of their injections
@@ -53,7 +54,7 @@ object GenesisState:
   def globals(
       files: Files,
       genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis
-  ): Either[ConfigError, LedgerGlobals] =
+  )(using ReferenceBuild): Either[ConfigError, LedgerGlobals] =
     val c = files.conway.hcursor
     // `FromJSON ConwayGenesis` requires every field read here: a refusal is the node's, not "no
     // Conway parameters" ([[GenesisSchema.conway]])
@@ -193,7 +194,7 @@ object GenesisState:
     }
 
   /** A genesis stake pool: [[GenesisPoolFields.pool]]. */
-  def pool(id: String, j: Json): Either[ConfigError, (Bytes, PoolParams)] =
+  def pool(id: String, j: Json)(using ReferenceBuild): Either[ConfigError, (Bytes, PoolParams)] =
     GenesisPoolFields.pool(id, j)
 
   def credential(s: String): Either[ConfigError, Credential] =

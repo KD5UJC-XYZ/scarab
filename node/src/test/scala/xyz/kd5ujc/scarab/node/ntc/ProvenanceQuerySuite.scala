@@ -38,7 +38,8 @@ class ProvenanceQuerySuite extends CatsEffectSuite:
     observed,
     setup.genesis.networkMagic.toLong,
     LedgerConfig.answer(setup.ledgerConfig),
-    StateLayout.Node11_1
+    StateLayout.Node11_1,
+    xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
   )
 
   private def view(snapshot: StateSnapshot[MirrorState]): QueryView[MirrorState] =

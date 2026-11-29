@@ -167,7 +167,8 @@ class ServiceStorageScopeSuite extends FailsOnUncaught:
       setup.mirrorEnv().ledger,
       networkMagic = setup.genesis.networkMagic.toLong,
       ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-      layout = StateLayout.Node11_1
+      layout = StateLayout.Node11_1,
+      referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
     )
     val era = QueryView(Point.Origin, None, setup.mirrorStart).era.index
     val query =
