@@ -46,6 +46,9 @@ enum BootstrapPeers:
   * @param timeout
   *   The time by which the clean state must be reached; the node stops when it passes
   *   ([[GovernorError.BootstrapPeersCriticalTimeout]]).
+  * @param minBigLedgerPeersForTrustedState
+  *   `NumberOfBigLedgerPeers`, a machine `Int`, 64 bits wide (ouroboros-network c45735a5
+  *   `cardano-diffusion/lib/Cardano/Network/PeerSelection/Governor/PeerSelectionState.hs:22-25`).
   */
 final case class Sensitivity(
     judgement: LedgerStateJudgement,
@@ -55,7 +58,7 @@ final case class Sensitivity(
     consensusMode: ConsensusMode = ConsensusMode.PraosMode,
     syncTargets: Targets = Targets.sync,
     deadlineTargets: Targets = Targets.relay,
-    minBigLedgerPeersForTrustedState: Int = 5
+    minBigLedgerPeersForTrustedState: Long = 5
 ):
   /** Whether bootstrap peers are configured (`bootstrapPeersFlag`). */
   def useBootstrapPeers: Boolean = bootstrapPeers match
@@ -83,7 +86,7 @@ object Sensitivity:
       consensusMode: ConsensusMode = ConsensusMode.PraosMode,
       syncTargets: Targets = Targets.sync,
       deadlineTargets: Targets = Targets.relay,
-      minBigLedgerPeersForTrustedState: Int = 5
+      minBigLedgerPeersForTrustedState: Long = 5
   ): Sensitivity =
     Sensitivity(
       LedgerStateJudgement.YoungEnough,

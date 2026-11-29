@@ -188,7 +188,7 @@ object GovernorState:
       case AssociationMode.Unrestricted =>
         view.state.sensitivity.consensusMode match
           case ConsensusMode.GenesisMode =>
-            if view.big.active.sizeIs >=
+            if view.big.active.size.toLong >=
                 view.state.sensitivity.minBigLedgerPeersForTrustedState
             then TrustedStateWithExternalPeers
             else UntrustedState
