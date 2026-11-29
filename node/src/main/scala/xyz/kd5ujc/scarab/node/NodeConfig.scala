@@ -697,7 +697,7 @@ object NodeConfig:
       // 11.1.3, `:599-601` at 11.2.1 and `:626-628` at b9c1dbea)
       // with `strict`, `.:`: a key that is there, `null` included, is read as a `Word16`, so `null`
       // is a type mismatch and only an absent key is missing (`explicitParseField`,
-      // `src/Data/Aeson/Types/FromJSON.hs:916-919`, aeson v2.2.5.0 and v2.2.5.1)
+      // `src/Data/Aeson/Types/FromJSON.hs:916-919`, aeson v2.2.5.0; `:918-921`, aeson v2.2.5.1)
       major <- k.byronVersion("LastKnownBlockVersion-Major", strict)
       minor <- k.byronVersion("LastKnownBlockVersion-Minor", strict)
       alt <- fields.word(8)("LastKnownBlockVersion-Alt")

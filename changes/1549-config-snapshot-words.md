@@ -24,8 +24,8 @@
   - a target or `MinBigLedgerPeersForTrustedState` beyond 32 bits is read: such a target is not
     sane, so the start still refuses it, now as `PeerTargets`;
   - `MinBigLedgerPeersForTrustedState` of 0 or below is read, where it stopped the start as
-    `NonPositive`: in Genesis mode without bootstrap peers the governor is then trusted with no big
-    ledger peer active, as the reference's comparison is;
+    `NonPositive`: in Genesis mode without bootstrap peers, in the `Unrestricted` association mode, the
+    governor is then trusted with no big ledger peer active, as the reference's comparison is;
   - a `MaxConcurrency` setting up to 2^64 - 1 is read, a value beyond 2^31 - 1 being a limit no count
     of peers reaches, and -1 is refused by `FromJSON Word` where it was refused as negative;
   - with `--config`, `LastKnownBlockVersion-Alt` is required, as the reference's `.:` requires it,
@@ -38,8 +38,10 @@
     and Genesis stops with `UnreadableSnapshot`;
   - a version 23 file whose `blockPointSlot` is beyond `Word64`, which loaded, is now unreadable:
     ignored in Praos mode, fatal at start in Genesis mode;
-  - a version that is not an `Int` is refused with its typed cause (`PeerSnapshotError.Number` of the
-    last key tried), where it was `Malformed`;
+  - under 11.1, a `version` that is not an `Int` falls through to `NodeToClientVersion`: a valid one
+    is decoded, an absent one is `Missing`, and one that is not an `Int` is refused with its typed
+    cause (`PeerSnapshotError.Number`); under 11.2 and Leios, a `NodeToClientVersion` that is not an
+    `Int` is refused the same way. Both were `Malformed`;
   - the refusals of `AcceptedConnectionsLimit`'s limits, `MaxOutboundConnections` and the snapshot's
     words name their typed cause (`NumberError`).
 - A version 1 peer snapshot's relays, which 11.1 reads with `FromJSON LedgerRelayAccessPointV1`, are
