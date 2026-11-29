@@ -1,14 +1,18 @@
 ### Fixed (node, #1555)
 
 - A topology's domain relay with a valid port is kept as written, a `.` appended, whatever its name, as
-  the reference's `RelayAccessDomain (fullyQualified address) port` is, under every build: a name that
-  is not a valid host name (`relay..example`, `relay_1.example`, a label over 63 characters) no longer
-  stops the start with `TopologyHost`, which goes. As a local, public or bootstrap root it is looked
-  up like any other: a name the resolver library refuses sends no query and fails, so a local root
-  backs off (60, 125, 255, 515, then 900 s), and a public or bootstrap root adds no address.
+  the reference's `RelayAccessDomain (fullyQualified address) port` is; the reader is the same under
+  every build. A name that is not a valid host name (`relay..example`, `relay_1.example`, a label over
+  63 characters) no longer stops the start with `TopologyHost`, which goes: the start under 11.1 and
+  Leios now goes on, as the reference's does (11.2's stops on its state layout before it reads the
+  topology). As a local, public or bootstrap root it is looked up like any other: a name the resolver
+  library refuses sends no query and fails, so a local root backs off (60, 125, 255, 515, then 900 s),
+  and a public or bootstrap root adds no address. A local SRV root whose query is no valid name backs
+  off the same way, where it was retried every 60 s as an empty answer.
 - The roots are held as the reference's providers take them (`RelayAccessPoint`: an address, a
   domain or an SRV domain, in one list per group), not as host addresses with SRV names beside them.
-  A local group's duplicate access point is one root; on a public root that two groups name, the first
+  A local group's or the bootstrap peers' duplicate access point is looked up once; on a public root
+  that two groups name, the first
   group's `advertise` is kept, and when lookups give one address the later name's (in the reference's
   order of names), over an address root's.
 - A ledger or peer-snapshot domain relay is looked up whatever its name, instead of being dropped
