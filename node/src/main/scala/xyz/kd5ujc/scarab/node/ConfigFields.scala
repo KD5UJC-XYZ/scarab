@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
+import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Primitive instances used by the configuration reader (aeson 2.2.5.0,
@@ -45,6 +46,13 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
     */
   def integer(key: K)(using ReferenceBuild): Either[ConfigError, Option[BigInt]] =
     number(key)(FromJson.integer)
+
+  /** `FromJSON DiffTime` ([[NodeConfig.diffTime]]): seconds within the exponent bounds of the aeson
+    * the build links (aeson v2.2.5.1, `src/Data/Aeson/Types/FromJSON.hs:796-808, 2247-2248`, for
+    * 11.2 and Leios), floored to a picosecond.
+    */
+  def diffTime(key: K)(using ReferenceBuild): Either[ConfigError, Option[DiffTime]] =
+    number(key)(NodeConfig.diffTime)
 
   /** The reference build's Int is signed 64-bit, independently of Scala's Int. */
   def int64(key: K): Either[ConfigError, Option[Long]] =

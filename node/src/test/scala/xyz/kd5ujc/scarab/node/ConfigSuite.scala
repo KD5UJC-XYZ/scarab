@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.JsonKind
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, Scientific}
 import io.circe.Json
 import io.circe.parser
 import java.nio.file.{Files, Path}
@@ -66,7 +66,8 @@ class ConfigSuite extends FunSuite:
     assertEquals(preprod.requiresNetworkMagic, Some(true))
     val mainnet = parsed("mainnet")
     assertEquals(mainnet.requiresNetworkMagic, Some(false))
-    assertEquals(mainnet.settings.maxKnownMajorProtocolVersion, Some(BigInt(2)))
+    // no parser of the reference builds reads it (#1547), so the node does not either
+    assert(mainnet.ignoredKeys.contains("MaxKnownMajorProtocolVersion"), mainnet.ignoredKeys)
     assertEquals(mainnet.hashes.conway.map(_.hex).map(_.take(8)), Some("15a199f8"))
   }
 
@@ -314,10 +315,120 @@ class ConfigSuite extends FunSuite:
             Json.obj(field -> Json.fromBigDecimal(BigDecimal("0.5")))
         )
       )
-      NodeConfig.parse(ReferenceBuild.Default)(fractional.noSpaces).left.map(_.problem) match
-        case Left(ConfigProblem.JsonField("LowLevelGenesisOptions", key, _)) =>
-          assertEquals(key, field)
-        case other => fail(s"fractional $field was not rejected as an integer field: $other")
+      assertEquals(
+        NodeConfig.parse(ReferenceBuild.Default)(fractional.noSpaces).left.map(_.problem),
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError.Number(
+              "LowLevelGenesisOptions",
+              field,
+              NumberError.Floating(Scientific(5, -1))
+            )
+          )
+        )
+      )
+    }
+  }
+
+  test("LowLevelGenesisOptions reads each number as the build's aeson reads its type (#1547)") {
+    // `FromJSON GenesisConfigFlags` (cardano-node 11.1.3 `Orphans.hs:48-58`): `BucketCapacity` and
+    // `BucketRate` `Integer`, `CSJJumpSize` a `SlotNo` (`Word64`), the two periods `DiffTime`
+    def genesis(build: ReferenceBuild)(field: String, text: String) =
+      NodeConfig
+        .parse(build)(s"""{"LowLevelGenesisOptions": {"$field": $text}}""")
+        .map(_.settings.genesis)
+    def refusal(field: String, cause: NumberError) = Left(
+      ConfigError(
+        ConfigProblem.Ancillary(ConfigFieldError.Number("LowLevelGenesisOptions", field, cause))
+      )
+    )
+    val one1024 = s"1${"0" * 1024}e-1024"
+    val one1025 = s"1${"0" * 1025}e-1025"
+    val written1025 = Scientific(BigInt(10).pow(1025), -1025)
+    // the settings a field of the value 1 gives
+    val oneOf: Map[String, GenesisSettings] = Map(
+      "BucketCapacity" -> GenesisSettings(bucketCapacity = 1),
+      "BucketRate" -> GenesisSettings(bucketRate = xyz.kd5ujc.scarab.codec.Rational(1)),
+      "BlockFetchGracePeriod" -> GenesisSettings(blockFetchGracePicos =
+        GenesisSettings.PicosPerSecond
+      ),
+      "GDDRateLimit" -> GenesisSettings(gddIntervalPicos = GenesisSettings.PicosPerSecond)
+    )
+    oneOf.foreach { (field, expected) =>
+      // -1024 under every build; -1025 under 11.1 only (aeson 2.2.5.1's `withBoundedScientific_`,
+      // `src/Data/Aeson/Types/FromJSON.hs:796-808`, aeson v2.2.5.1)
+      ReferenceBuild.values.foreach(build =>
+        assertEquals(genesis(build)(field, one1024), Right(expected), s"$field ${build.name}")
+      )
+      assertEquals(
+        genesis(ReferenceBuild.Release11_1)(field, one1025),
+        Right(expected),
+        field
+      )
+      Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+        assertEquals(
+          genesis(build)(field, one1025),
+          refusal(field, NumberError.ExponentBelowBound(written1025)),
+          s"$field ${build.name}"
+        )
+      )
+      // above 1024 and a numeric string, both of which Circe read, are refused under every build
+      ReferenceBuild.values.foreach { build =>
+        assertEquals(
+          genesis(build)(field, "1e1025"),
+          refusal(field, NumberError.ExponentOutOfBounds(Scientific(1, 1025))),
+          s"$field ${build.name}"
+        )
+        assertEquals(
+          genesis(build)(field, "\"5\""),
+          refusal(field, NumberError.TypeMismatch(JsonKind.String)),
+          s"$field ${build.name}"
+        )
+        // the exponent is a machine-width `Int`: 2^64 wraps to 0
+        assertEquals(
+          genesis(build)(field, "1e18446744073709551616"),
+          Right(expected),
+          s"$field ${build.name}"
+        )
+      }
+    }
+    // a `SlotNo` is a `Word64` (`parseBoundedIntegral`): no exponent bound, the wrap, and its range
+    ReferenceBuild.values.foreach { build =>
+      Vector(one1025, "1e18446744073709551616", "1.0", "0.1e1").foreach(text =>
+        assertEquals(genesis(build)("CSJJumpSize", text).map(_.jumpSlots), Right(BigInt(1)), text)
+      )
+      assertEquals(
+        genesis(build)("CSJJumpSize", "18446744073709551615").map(_.jumpSlots),
+        Right(BigInt("18446744073709551615"))
+      )
+      Vector(
+        "18446744073709551616" -> Scientific(BigInt("18446744073709551616"), 0),
+        "-1" -> Scientific(-1, 0)
+      )
+        .foreach((text, written) =>
+          assertEquals(
+            genesis(build)("CSJJumpSize", text),
+            refusal("CSJJumpSize", NumberError.NotWord64(written))
+          )
+        )
+      assertEquals(
+        genesis(build)("CSJJumpSize", "\"5\""),
+        refusal("CSJJumpSize", NumberError.TypeMismatch(JsonKind.String))
+      )
+    }
+  }
+
+  test("MaxKnownMajorProtocolVersion is not read, as no reference build reads it (#1547)") {
+    Vector("2", "\"two\"", "1e18446744073709551616", "0.5", "{}", "null").foreach { text =>
+      ReferenceBuild.values.foreach(build =>
+        assertEquals(
+          NodeConfig
+            .parse(build)(s"""{"MaxKnownMajorProtocolVersion": $text}""")
+            .map(_.ignoredKeys),
+          Right(List("MaxKnownMajorProtocolVersion")),
+          s"$text ${build.name}"
+        )
+      )
     }
   }
 

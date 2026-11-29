@@ -120,7 +120,6 @@ final case class PeerTargetOverrides(
 final case class ConfigSettings(
     protocol: String = "Cardano",
     lastKnownBlockVersion: Option[(Int, Int, Int)] = None,
-    maxKnownMajorProtocolVersion: Option[BigInt] = None,
     experimentalHardForksEnabled: Boolean = false,
     experimentalProtocolsEnabled: Boolean = false,
     consensusMode: ConsensusMode = ConsensusMode.PraosMode,
@@ -234,7 +233,10 @@ object NodeConfig:
     * [[ConfigFields]] read only these ([[TopLevelKey]]), so a read of a key not declared here does
     * not compile: a new key is added here, beside its read. The keys of a configuration outside the
     * declaration are the ones it lists as not read ([[NodeConfig.ignoredKeys]]). A test
-    * (`ConfigDialectSuite`) checks that each declared key is read.
+    * (`ConfigDialectSuite`) checks that each declared key is read. `MaxKnownMajorProtocolVersion`,
+    * which the published configurations still carry, is not declared: no parser of cardano-node
+    * 11.1.3, 11.2.1 or the Leios build (b9c1dbea) reads it (`POM.hs` reads no such key), so any
+    * value of it is accepted, and it is among the keys not read (#1547).
     */
   private[node] type TopLevel = (
       "ByronGenesisFile",
@@ -256,7 +258,6 @@ object NodeConfig:
       "LastKnownBlockVersion-Major",
       "LastKnownBlockVersion-Minor",
       "LastKnownBlockVersion-Alt",
-      "MaxKnownMajorProtocolVersion",
       "ExperimentalHardForksEnabled",
       "TestEnableDevelopmentHardForkEras",
       "ExperimentalProtocolsEnabled",
@@ -397,7 +398,7 @@ object NodeConfig:
     * bounds of the aeson the build links, at most 1024 and, under 11.2 and Leios, at least -1024),
     * of any sign, floored to a picosecond (`Fixed` `fromRational`).
     */
-  private def diffTime(json: Json)(using ReferenceBuild): Either[NumberError, DiffTime] =
+  private[node] def diffTime(json: Json)(using ReferenceBuild): Either[NumberError, DiffTime] =
     FromJson.boundedScientific(json).map { s =>
       val (coefficient, shift) = (s.coefficient, BigInt(s.base10Exponent) + 12)
       if shift >= 0 then DiffTime.picoseconds(coefficient * BigInt(10).pow(shift.toInt))
@@ -642,7 +643,6 @@ object NodeConfig:
       major <- k.opt[Int]("LastKnownBlockVersion-Major")
       minor <- k.opt[Int]("LastKnownBlockVersion-Minor")
       alt <- k.opt[Int]("LastKnownBlockVersion-Alt")
-      maxKnown <- k.opt[BigInt]("MaxKnownMajorProtocolVersion")
       protocols <- renamed(
         k,
         "ExperimentalProtocolsEnabled",
@@ -773,7 +773,6 @@ object NodeConfig:
         ConfigSettings(
           protocol.getOrElse("Cardano"),
           (major, minor).mapN((a, b) => (a, b, alt.getOrElse(0))),
-          maxKnown,
           hardForks.getOrElse(false),
           protocols.getOrElse(false),
           mode,
