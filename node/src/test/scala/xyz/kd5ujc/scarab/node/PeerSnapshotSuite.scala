@@ -484,8 +484,27 @@ class PeerSnapshotSuite extends FunSuite:
     assertEquals(refused("""{"version": "2"}"""), Missing("NodeToClientVersion"))
     assertEquals(
       refused("""{"version": "2", "NodeToClientVersion": "23"}"""),
-      Malformed("NodeToClientVersion")
+      Number("NodeToClientVersion", NumberError.TypeMismatch(JsonKind.String))
     )
+    // the last key tried keeps its typed cause, under every build (#1549)
+    ReferenceBuild.values.foreach { build =>
+      given ReferenceBuild = build
+      assertEquals(
+        PeerSnapshot.decode("""{"NodeToClientVersion": "23"}"""),
+        Left(Number("NodeToClientVersion", NumberError.TypeMismatch(JsonKind.String))),
+        build.name
+      )
+      assertEquals(
+        PeerSnapshot.decode("""{"NodeToClientVersion": 9223372036854775808}"""),
+        Left(
+          Number(
+            "NodeToClientVersion",
+            NumberError.NotInt(Scientific(BigInt("9223372036854775808"), 0))
+          )
+        ),
+        build.name
+      )
+    }
     assertEquals(refused("""{"version": 3}"""), UnsupportedVersion(3))
     assertEquals(refused("""{"version": 2, "bigLedgerPools": []}"""), Missing("slotNo"))
     assertEquals(

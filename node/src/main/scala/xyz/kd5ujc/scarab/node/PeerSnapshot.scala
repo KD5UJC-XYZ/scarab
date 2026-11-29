@@ -227,12 +227,13 @@ object PeerSnapshot:
   /** The version, an `Int` (`parseBoundedIntegral`, [[FromJson.int]]): under 11.1
     * `v .: "version" <|> v .: "NodeToClientVersion"`, so a `version` that does not read as an `Int`
     * falls back to `NodeToClientVersion` and the refusal is the latter's; under the later builds
-    * `NodeToClientVersion` only.
+    * `NodeToClientVersion` only. A refusal of the last key tried keeps its typed cause
+    * ([[PeerSnapshotError.Number]]).
     */
   private def version(formats: SnapshotFormats, root: ACursor): Result[BigInt] =
     def at(key: String): Result[BigInt] = root.downField(key).focus match
       case None    => Left(PeerSnapshotError.Missing(key))
-      case Some(j) => FromJson.int(j).bimap(_ => PeerSnapshotError.Malformed(key), BigInt(_))
+      case Some(j) => FromJson.int(j).bimap(PeerSnapshotError.Number(key, _), BigInt(_))
     formats match
       case SnapshotFormats.WithLegacy => at("version").orElse(at("NodeToClientVersion"))
       case SnapshotFormats.V23Only    => at("NodeToClientVersion")
