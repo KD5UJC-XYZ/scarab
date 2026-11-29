@@ -182,7 +182,8 @@ In the topology a numeric string was read for a valency and `useLedgerAfterSlot`
 32 bits and the wrap were refused, a `valency` that did not read did not fall back to `hotValency`,
 a positive `useLedgerAfterSlot` from 2^64 up was held whole, a port that was a string or a fraction was
 refused where it makes an SRV relay, and an SRV name that is not a valid DNS name refused the file. A
-negative cost per word gave a cost per byte of 0 rather than the reference's wrap. A `blockNo` was read from a numeric string and refused at
+negative cost per word was divided toward zero, where the reference floors it and then wraps it into a
+`Word64`: -7 to -1 gave 0 and -8 gave -1, where the reference gives 2^64 - 1 for both. A `blockNo` was read from a numeric string and refused at
 the wrap. `GenesisReadersSuite` and `GenesisStartSuite` check the genesis readers under every build;
 `TopologyReadersSuite` and `CheckpointsSuite` check the topology and the checkpoints, whose readers are the
 bounded integrals and `Scientific` of aeson with no exponent bound, so the same under every build. An
