@@ -122,10 +122,27 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   /** A block's result as the suite compares it: its failures in the era's order, or the ledger
     * state and blocks made after it with its counters, if the way counts them.
     */
+  /** The era run on a block: serially, prepared (its jobs run last batch first), the places of the
+    * transactions whose scripts each batch of the prepared plan runs, and whether the block is
+    * prepared at all (`preparable`).
+    */
+  protected final case class Ran(
+      serial: Norm,
+      planned: Norm,
+      batches: Vector[Vector[Int]],
+      preparable: Boolean
+  )
+
   protected enum Norm:
     /** The run stopped on the node's defect, before any failure was recorded. */
     case Stopped(defect: AlonzoRuleDefect)
+
+    /** The rules ran to the end of the block and recorded `failures` (`Refusal.Failed`). */
     case Refused(failures: Vector[AlonzoBbodyPredFailure[E]])
+
+    /** The rules recorded `failures`, then the defect `defect` stopped the run (`Refusal.Stopped`).
+      */
+    case Halted(failures: Vector[AlonzoBbodyPredFailure[E]], defect: AlonzoRuleDefect)
     case Applied(ls: LedgerState[E], made: BlocksMade, plutus: Option[PlutusStats])
 
   /** The era's phase-2 observations and the class of its block bodies. */
@@ -158,7 +175,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       state: ShelleyBbodyState[E],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[E] => Unit]
-  ): (Norm, Norm)
+  ): Ran
 
   /** The era's BBODY on `block` at the root under `context`, every failure recorded, the governance
     * state written back to the node's record.
@@ -339,7 +356,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     */
   private def judged(c: Case): Either[Vector[Compared], (LedgerState[E], BlocksMade, PlutusStats)] =
     val block = decodeBlock(c.raw, layoutOf(c))
-    val (serial, planned) =
+    val Ran(serial, planned, _, _) =
       eraRun(c.globals, envOf(c), block, c.start, c.horizon, bbodyStateOf(c), c.clock.posix, None)
     assertEquals(planned, serial, s"${c.what}: the prepared plan")
     // the graph a prepared block's batches are scheduled by is the flat transactions'
@@ -359,6 +376,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         Left(Vector(Compared.Stopped(cause)))
       case Norm.Stopped(defect) =>
         fail(s"${c.what}: the era run's defect $defect, the flat rules' $flat")
+      case Norm.Halted(fs, defect) =>
+        fail(s"${c.what}: the era run's defect $defect after $fs, the flat rules' $flat")
       case Norm.Refused(fs) => Left(fs.map(eraCompared))
       case Norm.Applied(ls, made, plutus) =>
         Right((ls, made, plutus.getOrElse(fail(s"${c.what}: no counters"))))
@@ -534,15 +553,19 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   /** The parts of a body of the one transaction `tx` (its body, witnesses, auxiliary data and
     * flag).
     */
-  private def bodyOf(tx: FlatBlock.Transaction): Vector[Bytes] =
-    val aux = tx.auxiliaryData.fold(Bytes.fromArray(Array(0xa0.toByte)))(a =>
-      Bytes.fromArray(Array(0xa1.toByte)) ++ encoded(Value.UInt(0)) ++ a
+  private def bodyOf(txs: Vector[FlatBlock.Transaction]): Vector[Bytes] =
+    val aux = txs.zipWithIndex.collect { case (t, i) if t.auxiliaryData.nonEmpty => i }
+    // a map of fewer than 24 entries, each index a small unsigned integer
+    val auxMap = aux.foldLeft(Bytes.fromArray(Array((0xa0 + aux.size).toByte)))((m, i) =>
+      m ++ encoded(Value.UInt(BigInt(i))) ++ txs(i).auxiliaryData.getOrElse(Bytes.empty)
     )
     Vector(
-      array(Vector(tx.body)),
-      array(Vector(tx.witnesses)),
-      aux,
-      array(if tx.isValid then Vector.empty else Vector(encoded(Value.UInt(0))))
+      array(txs.map(_.body)),
+      array(txs.map(_.witnesses)),
+      auxMap,
+      array(txs.zipWithIndex.collect {
+        case (t, i) if !t.isValid => encoded(Value.UInt(BigInt(i)))
+      })
     )
 
   // ---- refusals crafted from a recorded block ----------------------------------------------
@@ -556,51 +579,64 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       .find(_.flat.transactions.nonEmpty)
       .getOrElse(fail("no recorded block of the era with a transaction"))
 
-  private def craftedCase(what: String)(header: (Vector[Bytes], Vector[Bytes]) => Vector[Bytes]) =
-    template.copy(what = what, raw = crafted(template.raw)(identity, header))
+  private def craftedCase(what: String, base: Case = template)(
+      header: (Vector[Bytes], Vector[Bytes]) => Vector[Bytes]
+  ) =
+    base.copy(what = what, raw = crafted(base.raw)(identity, header))
+
+  /** `c` judged under the reference build `build`. */
+  private def atBuild(c: Case, build: ReferenceBuild): Case =
+    c.copy(
+      what = s"${c.what} ($build)",
+      globals = Globals(c.globals.ledger.copy(referenceBuild = build), c.globals.geometry)
+    )
 
   test(s"$name: another declared body hash, size or both, refused as the flat rules refuse it") {
-    val otherHash = encoded(Value.ByteString(Bytes(Vector.fill(32)(7.toByte))))
-    val hashed = craftedCase("another hash")((fs, _) => fs.updated(sizeField + 1, otherHash))
-    val sized = craftedCase("another size")((fs, ps) =>
-      fs.updated(sizeField, encoded(Value.UInt(BigInt(ps.map(_.size).sum + 1))))
-    )
-    val both = craftedCase("both")((fs, ps) =>
-      fs.updated(sizeField, encoded(Value.UInt(BigInt(ps.map(_.size).sum + 1))))
-        .updated(sizeField + 1, otherHash)
-    )
-    val commitment = Compared.Block(BlockFailure.BodyCommitment)
-    assertEquals(judged(hashed), Left(Vector(commitment)))
-    assertEquals(judged(sized), Left(Vector(commitment)))
-    // both recorded, the size's first (`Alonzo/Rules/Bbody.hs:194-196`, cardano-ledger f649f975), then LEDGERS and the
-    // units, which pass; the reference reports the last recorded first
-    val (serial, _) = eraRun(
-      both.globals,
-      envOf(both),
-      decodeBlock(both.raw, layoutOf(both)),
-      both.start,
-      both.horizon,
-      bbodyStateOf(both),
-      both.clock.posix,
-      None
-    )
-    serial match
-      case Norm.Refused(
-            Vector(
-              AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
-                ShelleyBbodyPredFailure.InvalidBodyHashBBODY(hash)
-              ),
-              AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
-                ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY(size)
+    builds.foreach { build =>
+      val base = atBuild(template, build)
+      val otherHash = encoded(Value.ByteString(Bytes(Vector.fill(32)(7.toByte))))
+      val hashed =
+        craftedCase("another hash", base)((fs, _) => fs.updated(sizeField + 1, otherHash))
+      val sized = craftedCase("another size", base)((fs, ps) =>
+        fs.updated(sizeField, encoded(Value.UInt(BigInt(ps.map(_.size).sum + 1))))
+      )
+      val both = craftedCase("both", base)((fs, ps) =>
+        fs.updated(sizeField, encoded(Value.UInt(BigInt(ps.map(_.size).sum + 1))))
+          .updated(sizeField + 1, otherHash)
+      )
+      val commitment = Compared.Block(BlockFailure.BodyCommitment)
+      assertEquals(judged(hashed), Left(Vector(commitment)))
+      assertEquals(judged(sized), Left(Vector(commitment)))
+      // both recorded, the size's first (`Alonzo/Rules/Bbody.hs:194-196`, cardano-ledger f649f975), then LEDGERS and the
+      // units, which pass; the reference reports the last recorded first
+      val Ran(serial, _, _, _) = eraRun(
+        both.globals,
+        envOf(both),
+        decodeBlock(both.raw, layoutOf(both)),
+        both.start,
+        both.horizon,
+        bbodyStateOf(both),
+        both.clock.posix,
+        None
+      )
+      serial match
+        case Norm.Refused(
+              Vector(
+                AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+                  ShelleyBbodyPredFailure.InvalidBodyHashBBODY(hash)
+                ),
+                AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+                  ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY(size)
+                )
               )
-            )
-          ) =>
-        assertEquals(size.supplied, both.flat.bodySize)
-        assertEquals(size.expected, both.flat.bodySize + 1)
-        assertEquals(hash.expected.bytes, Bytes(Vector.fill(32)(7.toByte)))
-        assertEquals(hash.supplied.bytes, both.flat.bodyHash)
-      case other => fail(s"both: $other")
-    assertEquals(judged(both), Left(Vector(commitment, commitment)))
+            ) =>
+          assertEquals(size.supplied, both.flat.bodySize)
+          assertEquals(size.expected, both.flat.bodySize + 1)
+          assertEquals(hash.expected.bytes, Bytes(Vector.fill(32)(7.toByte)))
+          assertEquals(hash.supplied.bytes, both.flat.bodyHash)
+        case other => fail(s"both: $other")
+      assertEquals(judged(both), Left(Vector(commitment, commitment)))
+    }
   }
 
   test(
@@ -657,7 +693,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       slot: BigInt,
       tx: FlatBlock.Transaction,
       clock: PosixClock,
-      epochInfo: Horizon
+      epochInfo: Horizon,
+      more: Vector[FlatBlock.Transaction] = Vector.empty
   ): Case =
     // the case's clock as a system start and an era history, as the slice's suites read it
     val (start, horizon) = clock match
@@ -669,13 +706,13 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         ) ->
           epochInfo
     val block = crafted(template.raw)(
-      _ => bodyOf(tx),
+      _ => bodyOf(tx +: more),
       (fs, ps) => committing(fs.updated(1, encoded(Value.UInt(slot))), ps)
     )
     Case(what, block, nes, globals, _ => None, start, horizon, StateLayout.Node11_1)
 
   test(s"$name: blocks of the accepted V1-context submissions, their scripts run and counted") {
-    val built = accepted.map(builtCase.tupled)
+    val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
     assert(built.nonEmpty)
     built.foreach { c =>
       val result = judged(c)
@@ -691,7 +728,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       // observed through the run's own clock, whatever translation its caller gives
       val observed =
         new java.util.concurrent.atomic.AtomicReference(Vector.empty[EraPhase2.Observation[E]])
-      val (serial, _) = eraRun(
+      val Ran(serial, _, _, _) = eraRun(
         c.globals,
         envOf(c),
         decodeBlock(c.raw, layoutOf(c)),
@@ -764,6 +801,53 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   /** Whether the era's transactions have reference inputs and a collateral return. */
   protected def hasReferenceInputs: Boolean
 
+  test(
+    s"$name: a block of two script transactions, prepared: its batches, observations, counters and state the serial run's"
+  ) {
+    // the first two accepted submissions flagged valid, on the first's state with the second's
+    // outputs added: their inputs are disjoint, so the plan runs their scripts in one batch
+    val valid = accepted.filter(_._5.isValid)
+    val (what, nes, globals, slot, tx, clock, epochInfo) = valid(0)
+    val (_, other, _, _, second, _, _) = valid(1)
+    val both = NewEpochState
+      .es[E]
+      .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
+      .andThen(LedgerState.utxo[E])
+      .modify(u => u.copy[E](utxo = UtxoTables(u.utxo.utxo ++ other.es.ls.utxo.utxo.utxo.toMap)))(
+        nes
+      )
+    val c = builtCase(
+      s"$what and ${valid(1)._1}",
+      both,
+      globals,
+      slot,
+      tx,
+      clock,
+      epochInfo,
+      Vector(second)
+    )
+    val counters = judged(c).fold(fs => fail(s"${c.what}: refused $fs"), _._3)
+    assertEquals((counters.succeeded, counters.failed), (2L, 0L), s"${c.what}: $counters")
+    val observed =
+      new java.util.concurrent.atomic.AtomicReference(Vector.empty[EraPhase2.Observation[E]])
+    val ran = eraRun(
+      c.globals,
+      envOf(c),
+      decodeBlock(c.raw, layoutOf(c)),
+      c.start,
+      c.horizon,
+      bbodyStateOf(c),
+      c.clock.posix,
+      Some(o => { val _ = observed.updateAndGet(_ :+ o); () })
+    )
+    assert(ran.preparable, c.what)
+    assertEquals(ran.batches, Vector(Vector(0, 1)), s"${c.what}: batches")
+    assertEquals(ran.planned, ran.serial, s"${c.what}: the plan")
+    // the serial run's observations, then the plan's, each of the two transactions in order
+    val txIds = bodies.txSeqBlockBody(decodeBlock(c.raw, layoutOf(c)).blockBody).map(phase2.txId)
+    assertEquals(observed.get.map(o => phase2.txId(o.tx)), txIds ++ txIds, s"${c.what}: observed")
+  }
+
   test(s"$name: a built block whose inputs the state does not hold, refused by LEDGERS both ways") {
     val (what, nes, globals, slot, tx, clock, epochInfo) = accepted.head
     val empty = NewEpochState
@@ -782,7 +866,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           assertEquals(fs.distinct, Vector(Compared.Ledgers), c.what)
         case other => fail(s"${c.what}: $other")
       // whole and in order: the era LEDGERS's own failures, each embedded in BBODY
-      val (serial, _) = eraRun(
+      val Ran(serial, _, _, _) = eraRun(
         c.globals,
         envOf(c),
         decodeBlock(c.raw, layoutOf(c)),
@@ -827,7 +911,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   test(
     s"$name: blocks of the forecast-horizon cases, the run's scripts' slots translated as its LEDGERS annotates them"
   ) {
-    val built = horizonCases.map(builtCase.tupled)
+    val built = horizonCases.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
     assert(built.nonEmpty)
     val verdicts = built.map { c =>
       val result = judged(c)
@@ -835,7 +919,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       // the plan for a transaction whose scripts ran, none for one refused before they ran
       val observed =
         new java.util.concurrent.atomic.AtomicReference(Vector.empty[EraPhase2.Observation[E]])
-      val (serial, _) = eraRun(
+      val Ran(serial, _, _, _) = eraRun(
         c.globals,
         envOf(c),
         decodeBlock(c.raw, layoutOf(c)),
@@ -853,7 +937,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
             c.what
           )
           observed.get.size
-        case Norm.Refused(_) | Norm.Stopped(_) => 0
+        case Norm.Refused(_) | Norm.Stopped(_) | Norm.Halted(_, _) => 0
       (c.what, result.isRight, told)
     }
     assertEquals(verdicts.count(_._2), horizonAccepted, s"accepted: $verdicts")
@@ -873,33 +957,38 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       .modify(f)(nes)
 
   test(s"$name: a built block's units past maxBlockExUnits, refused as the flat rules refuse it") {
-    val (what, nes, globals, slot, tx, clock, epochInfo) = accepted.head
-    val lowered = withParams(nes)(_.copy(maxBlockExUnits = ExUnits(1, 1)))
-    val c = builtCase(s"$what, units past 1/1", lowered, globals, slot, tx, clock, epochInfo)
-    judged(c) match
-      case Left(Vector(Compared.Block(BlockFailure.BlockExUnitsTooBig(used, max)))) =>
-        assertEquals(max, ExUnits(1, 1))
-        assert(!used.fits(max))
-      case other => fail(s"$what: $other")
-    // and another declared hash: both recorded, the hash's first, so reported last, as the flat
-    // rules' one failure
-    val rehashed = c.copy(
-      what = s"$what, units past 1/1 and another hash",
-      raw = crafted(c.raw)(
-        identity,
-        (fs, _) =>
-          fs.updated(sizeField + 1, encoded(Value.ByteString(Bytes(Vector.fill(32)(7.toByte)))))
+    builds.foreach { build =>
+      val (what, nes, globals, slot, tx, clock, epochInfo) = accepted.head
+      val lowered = withParams(nes)(_.copy(maxBlockExUnits = ExUnits(1, 1)))
+      val c = atBuild(
+        builtCase(s"$what, units past 1/1", lowered, globals, slot, tx, clock, epochInfo),
+        build
       )
-    )
-    judged(rehashed) match
-      case Left(
-            Vector(
-              Compared.Block(BlockFailure.BlockExUnitsTooBig(_, max)),
-              Compared.Block(BlockFailure.BodyCommitment)
-            )
-          ) =>
-        assertEquals(max, ExUnits(1, 1))
-      case other => fail(s"$what: $other")
+      judged(c) match
+        case Left(Vector(Compared.Block(BlockFailure.BlockExUnitsTooBig(used, max)))) =>
+          assertEquals(max, ExUnits(1, 1))
+          assert(!used.fits(max))
+        case other => fail(s"$what: $other")
+      // and another declared hash: both recorded, the hash's first, so reported last, as the flat
+      // rules' one failure
+      val rehashed = c.copy(
+        what = s"$what, units past 1/1 and another hash",
+        raw = crafted(c.raw)(
+          identity,
+          (fs, _) =>
+            fs.updated(sizeField + 1, encoded(Value.ByteString(Bytes(Vector.fill(32)(7.toByte)))))
+        )
+      )
+      judged(rehashed) match
+        case Left(
+              Vector(
+                Compared.Block(BlockFailure.BlockExUnitsTooBig(_, max)),
+                Compared.Block(BlockFailure.BodyCommitment)
+              )
+            ) =>
+          assertEquals(max, ExUnits(1, 1))
+        case other => fail(s"$what: $other")
+    }
   }
 
   test(s"$name: a body past maxBlockBodySize, admitted by both BBODYs (the envelope's check)") {
@@ -1072,8 +1161,10 @@ class AlonzoBbodySuite
     )
 
   private def norm(r: AlonzoBlockRun.Result): Norm = r match
-    case Left(defect)         => Norm.Stopped(defect)
-    case Right(Left(refusal)) => Norm.Refused(refusal.failures.toChain.toVector)
+    case Left(defect)                                   => Norm.Stopped(defect)
+    case Right(Left(AlonzoBlockRun.Refusal.Failed(fs))) => Norm.Refused(fs.toChain.toVector)
+    case Right(Left(AlonzoBlockRun.Refusal.Stopped(fs, defect))) =>
+      Norm.Halted(fs.toChain.toVector, defect)
     case Right(Right(applied)) =>
       Norm.Applied(applied.state.ls, applied.state.blocksMade, Some(applied.plutus))
 
@@ -1086,7 +1177,7 @@ class AlonzoBbodySuite
       state: ShelleyBbodyState[Alonzo],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[Alonzo] => Unit]
-  ): (Norm, Norm) =
+  ): Ran =
     val body = AlonzoBlockRun.program(
       globals,
       env,
@@ -1103,7 +1194,7 @@ class AlonzoBbodySuite
     val plan = body.prepare
     val planned =
       ok("plan")(plan.resolve(plan.batches.reverse.flatMap(_.reverse).map(plan.execute)))
-    (norm(body.serial), norm(planned))
+    Ran(norm(body.serial), norm(planned), plan.batches.map(_.map(_.index)), body.preparable)
 
   protected def eraBbody(
       globals: Globals,
@@ -1267,8 +1358,10 @@ class BabbageBbodySuite
     )
 
   private def norm(r: BabbageBlockRun.Result): Norm = r match
-    case Left(defect)         => Norm.Stopped(defect)
-    case Right(Left(refusal)) => Norm.Refused(refusal.failures.toChain.toVector)
+    case Left(defect)                                    => Norm.Stopped(defect)
+    case Right(Left(BabbageBlockRun.Refusal.Failed(fs))) => Norm.Refused(fs.toChain.toVector)
+    case Right(Left(BabbageBlockRun.Refusal.Stopped(fs, defect))) =>
+      Norm.Halted(fs.toChain.toVector, defect)
     case Right(Right(applied)) =>
       Norm.Applied(applied.state.ls, applied.state.blocksMade, Some(applied.plutus))
 
@@ -1281,7 +1374,7 @@ class BabbageBbodySuite
       state: ShelleyBbodyState[Babbage],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[Babbage] => Unit]
-  ): (Norm, Norm) =
+  ): Ran =
     val body = BabbageBlockRun.program(
       globals,
       env,
@@ -1298,7 +1391,7 @@ class BabbageBbodySuite
     val plan = body.prepare
     val planned =
       ok("plan")(plan.resolve(plan.batches.reverse.flatMap(_.reverse).map(plan.execute)))
-    (norm(body.serial), norm(planned))
+    Ran(norm(body.serial), norm(planned), plan.batches.map(_.map(_.index)), body.preparable)
 
   protected def eraBbody(
       globals: Globals,

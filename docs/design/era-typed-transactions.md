@@ -4130,7 +4130,9 @@ Conway's rules on the classes follow as the rest of stage 2.
   `BbodyFailures.scala`, `AlonzoBlockRun.scala`, `era/AlonzoBlock.scala`, `era/EraBlock.scala`; cardano-ledger f649f975
   `Alonzo/Rules/Bbody.hs:61-255`, `Babbage/Rules/Bbody.hs:22-72`, `Shelley/API/Validation.hs:89-161`):
   - BBODY, Alonzo's one transition (`STS (BBODY era)`, `Alonzo/Rules/Bbody.hs:216-243`), which Babbage's is
-    (`Babbage/Era.hs:84`): `alonzoBbodyTransition` on each era's LEDGERS from slice 5 (`AlonzoEraBbody`), with the
+    (`Babbage/Era.hs:84`): `alonzoBbodyTransition` on each era's LEDGERS from slice 5 (`AlonzoEraBbody`), each entry
+    point asking for its protocol's header class beside `EraBlockHeader` as 9df9f98c's signals do (`TPraosBbodySignal`,
+    `PraosBbodySignal`, `Block.hs:111-115`) and the shared transition generic, with the
     eras' cases of the BBODY failure and event families (Alonzo's failure; the event Alonzo's, the `Event` of the rule,
     as neither era has an `EraRuleEvent "BBODY"` instance), their injections (BBODY's own, Shelley's BBODY failure, and
     LEDGERS's and each below it as one instance over LEDGERS's injection, whose instances are exactly the types the
@@ -4176,8 +4178,11 @@ Conway's rules on the classes follow as the rest of stage 2.
     - blocks built of the V1-context submissions the reference accepted, 6 at Alonzo and 4 at Babbage (two of each era
       flagged invalid, their scripts failing), and of the forecast-horizon cases, 2 at Alonzo (both accepted, as the
       reference) and 3 at Babbage (1), their scripts run, counted and observed, the observations' outcomes their flags';
+      and a block of two of the V1-context submissions at each era, whose inputs are disjoint, so that the block is
+      prepared (`preparable`) and the plan runs both transactions' scripts in one batch, its result, counters and
+      observations the serial run's;
     - refusals: another declared hash, another declared size, both, the units of a built block past `maxBlockExUnits`,
-      the same with another declared hash, and a built block whose inputs the state does not hold, under both builds,
+      the same with another declared hash, and a built block whose inputs the state does not hold, each under both builds,
       LEDGERS's failures whole and in order those of the era's LEDGERS one level below the root, each embedded. The era
       run records every failure, which the reference reports the last recorded first; the flat BBODY stops at its
       first, which is the last of the era's (#85, the accumulation of plan question 1). The header's protocol version

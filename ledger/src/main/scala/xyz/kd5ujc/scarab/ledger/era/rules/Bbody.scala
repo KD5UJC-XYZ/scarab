@@ -6,6 +6,7 @@ import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
+import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{LedgerDefect, LedgerFailure, TranslationError, TxIn, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.RelLTEQ
@@ -188,8 +189,11 @@ object AlonzoBbody:
   * version nor the body's size against the parameters' limit: the consensus envelope does
   * (`envelopeChecks`, `Shelley/Protocol/TPraos.hs:66-76` and `Shelley/Protocol/Praos.hs:59-74`,
   * ouroboros-consensus 808e4005, the 11.2 build's), as the node's header checks do for every era.
-  * The signal is the reference's `BbodySignal`, a block whose header `H` has `EraBlockHeader`; what
-  * the era's `ApplyBlock` asks of the header beside it is the caller's ([[EraBlockRun]] `.Header`).
+  * The signal is 9df9f98c's: a block whose header `H` has `EraBlockHeader` and the class of its
+  * protocol, `TPraosEraBlockHeader` at Alonzo and `PraosEraBlockHeader` at Babbage
+  * (`TPraosBbodySignal`, `PraosBbodySignal`, `Block.hs:111-115`, cardano-ledger 9df9f98c; at
+  * f649f975 `BbodySignal` asks for `EraBlockHeader` alone, `Block.hs:144`), which no rule reads but
+  * each entry point asks for, the shared transition staying generic.
   */
 object AlonzoEraBbody:
   private val alonzoTx = EraTx.alonzo
@@ -208,6 +212,7 @@ object AlonzoEraBbody:
       decoder: ScriptDecoder[Id]
   )(using
       h: EraBlockHeader[H, Alonzo],
+      @unused tpraos: TPraosEraBlockHeader[H, Alonzo],
       ask: Ask[F, Globals],
       state: Stateful[F, ShelleyBbodyState[Alonzo]],
       judge: Judge[F, BbodyPredFailure[Alonzo]],
@@ -238,6 +243,7 @@ object AlonzoEraBbody:
       decoder: ScriptDecoder[Id]
   )(using
       h: EraBlockHeader[H, Babbage],
+      @unused praos: PraosEraBlockHeader[H, Babbage],
       ask: Ask[F, Globals],
       state: Stateful[F, ShelleyBbodyState[Babbage]],
       judge: Judge[F, BbodyPredFailure[Babbage]],

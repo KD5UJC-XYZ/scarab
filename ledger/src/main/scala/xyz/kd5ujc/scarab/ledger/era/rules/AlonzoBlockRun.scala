@@ -232,7 +232,7 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
       @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
   )(using
       h: EraBlockHeader[H, Alonzo],
-      @unused header: TPraosEraBlockHeader[H, Alonzo],
+      header: TPraosEraBlockHeader[H, Alonzo],
       evaluator: ScriptEvaluator[F],
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Alonzo]
@@ -289,7 +289,7 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
       @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
   )(using
       h: EraBlockHeader[H, Babbage],
-      @unused header: PraosEraBlockHeader[H, Babbage],
+      header: PraosEraBlockHeader[H, Babbage],
       evaluator: ScriptEvaluator[F],
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Babbage]
