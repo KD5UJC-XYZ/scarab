@@ -85,20 +85,18 @@ object Topology:
     * `{"address": ..., "port": ...}`, the port read by `parseMaybe (o .: "port")` as an `Int`
     * ([[FromJson.int]]). A port that is absent, or that `FromJSON Int` refuses (`null`, a string, a
     * fraction, a number beyond 64 bits), is no port, and the address is an SRV name, whatever it
-    * is; root parsers retain the typed DNS name. With a port, the address is an IP address or a
-    * domain, and the unspecified address (0.0.0.0, ::) is never a destination
-    * (`isValidDestinationIPAddr`). A port outside 0 to 65535, which the reference wraps into a
-    * `PortNumber` (`fromIntegral`), is refused here, as the peer snapshot's relays' are, the
-    * standing rule on the reference's wraps (REF-2 (c)).
+    * is, kept as written with a `.` appended ([[DnsName.fullyQualified]]): a name that is not a
+    * valid one is not refused here, and only its lookup fails, as the reference's does. With a
+    * port, the address is an IP address or a domain, and the unspecified address (0.0.0.0, ::) is
+    * never a destination (`isValidDestinationIPAddr`). A port outside 0 to 65535, which the
+    * reference wraps into a `PortNumber` (`fromIntegral`), is refused here, as the peer snapshot's
+    * relays' are, the standing rule on the reference's wraps (REF-2 (c)).
     */
   private def relayAccessPoint(j: Json): Either[ConfigError, Either[AccessPoint, DnsName]] =
     val c = j.hcursor
     field[String](c, "address").flatMap { address =>
       c.downField("port").focus.flatMap(p => FromJson.int(p).toOption.map(p -> _)) match
-        case None =>
-          DnsName
-            .from(address)
-            .bimap(error => ConfigError(ConfigProblem.TopologyHost(error.value)), Right(_))
+        case None => Right(Right(DnsName.fullyQualified(address)))
         case Some((written, number)) =>
           for
             port <- Option

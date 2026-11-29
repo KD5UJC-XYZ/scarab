@@ -147,6 +147,33 @@ class PeerSnapshotSuite extends FunSuite:
     )
   }
 
+  test("a relay whose name is not a valid DNS name is kept as written, with or without a port") {
+    // `FromJSON LedgerRelayAccessPoint` (`RelayAccessPoint.hs:191-210`, ouroboros-network
+    // c45735a5) appends a dot and checks nothing more: only the name's lookup fails (#1552)
+    val relays =
+      """[{"address": "relay..example", "port": 3001},
+        | {"address": "relay..example", "port": "3001"},
+        | {"address": "-bad_name"}]""".stripMargin
+    ReferenceBuild.values.foreach { build =>
+      val text = build match
+        case ReferenceBuild.Release11_1                        => v2(pool(relays))
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => v23(pool(relays))
+      assertEquals(
+        PeerSnapshot
+          .decode(text)(using build)
+          .map(_.pools.headOption.toVector.flatMap(_.relays.toVector)),
+        Right(
+          Vector(
+            LedgerRelay.Domain("relay..example.", port(3001)),
+            LedgerRelay.Srv("relay..example."),
+            LedgerRelay.Srv("-bad_name.")
+          )
+        ),
+        build.name
+      )
+    }
+  }
+
   test("the stakes are exact decimals, integers and exponents included") {
     val p = ok(v2(pool(host, acc = "0.1", rel = "1e-1"))).pools.head
     assertEquals(p.accumulated.share, Rational(1, 10))

@@ -229,6 +229,18 @@ class TopologyReadersSuite extends FunSuite:
     )
   }
 
+  test("an SRV name is kept as written, a dot appended, even one that is not a valid DNS name") {
+    // `RelayAccessSRVDomain (fullyQualified addr)` (`RelayAccessPoint.hs:70-71, 83-85`, c45735a5):
+    // the topology loads, and only the name's lookup fails (#1552)
+    Vector(
+      """{"address": "relay..example", "port": "3001"}""" -> "relay..example.",
+      """{"address": "relay..example"}""" -> "relay..example.",
+      """{"address": "-bad_name", "port": null}""" -> "-bad_name.",
+      """{"address": "srv.example."}""" -> "srv.example.",
+      """{"address": ""}""" -> "."
+    ).foreach((point, name) => assertEquals(relay(point), Right(Vector(Right(name))), point))
+  }
+
   test("an Int port outside 0 to 65535, which the reference wraps into a PortNumber, is refused") {
     Vector("65536", "70000", "-1", "9223372036854775807").foreach(port =>
       assert(
