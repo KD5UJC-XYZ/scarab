@@ -34,6 +34,10 @@ class PeerSnapshotSuite extends FunSuite:
 
   private val host = """[{"address": "relay.example", "port": 3001}]"""
 
+  /** A version 23 file, the version every build reads. */
+  private def v23(body: String) =
+    s"""{"NodeToClientVersion": 23, "NetworkMagic": 2, "Point": {"blockPointSlot": 100, "blockPointHash": "${"ab" * 32}"}, "bigLedgerPools": [$body]}"""
+
   test("the Leios testnet file: version 23, the point, the magic, three big pools") {
     val snapshot = PeerSnapshot
       .read(Path.of("fixtures/leios/testnet/config/peer-snapshot.json"))
@@ -154,7 +158,7 @@ class PeerSnapshotSuite extends FunSuite:
     // ouroboros-network c45735a5; `:404-414` at 4646039f and 2f1c154f)
     def stakes(acc: String, rel: String)(using ReferenceBuild) =
       PeerSnapshot
-        .decode(v2(pool(host, acc, rel)))
+        .decode(v23(pool(host, acc, rel)))
         .map(_.pools.head)
         .map(p => (p.accumulated.share, p.stake.share))
     val third = """{"numerator": 1, "denominator": 3}"""
@@ -174,7 +178,7 @@ class PeerSnapshotSuite extends FunSuite:
       )
       // refused under every build, 11.1's aeson 2.2.5.0 included
       assertEquals(
-        PeerSnapshot.decode(v2(pool(host, rel = "0e-1025"))).left.toOption,
+        PeerSnapshot.decode(v23(pool(host, rel = "0e-1025"))).left.toOption,
         Some(
           PeerSnapshotError.Number(
             "bigLedgerPools[0].relativeStake",
@@ -184,7 +188,7 @@ class PeerSnapshotSuite extends FunSuite:
         build.name
       )
       assertEquals(
-        PeerSnapshot.decode(v2(pool(host, acc = "1e1025"))).left.toOption,
+        PeerSnapshot.decode(v23(pool(host, acc = "1e1025"))).left.toOption,
         Some(
           PeerSnapshotError.Number(
             "bigLedgerPools[0].accumulatedStake",
@@ -216,11 +220,71 @@ class PeerSnapshotSuite extends FunSuite:
     )
   }
 
+  /** A temporary directory, removed after the test whatever its outcome. */
+  private val directory = FunFixture[Path](
+    _ => java.nio.file.Files.createTempDirectory("peer-snapshot-suite"),
+    d =>
+      java.nio.file.Files
+        .walk(d)
+        .sorted(java.util.Comparator.reverseOrder())
+        .forEach(java.nio.file.Files.delete(_))
+  )
+
+  directory.test(
+    "which versions a build reads, and what a legacy file does at start, in either mode (#1547)"
+  ) { dir =>
+    // 11.1 reads versions 1 and 2 (ouroboros-network c45735a5 `Type.hs:254-299`) and refuses them
+    // at start in either mode (cardano-node 11.1.3 `Run.hs:745`); 11.2 and Leios read version 23
+    // only (4646039f and 2f1c154f `Type.hs:230-251`), so a legacy file does not decode: Praos
+    // ignores it and Genesis stops (11.2.1 `Run.hs:767-772`, b9c1dbea `:817-822`)
+    val third = """{"numerator": 1, "denominator": 3}"""
+    val legacy = v2(pool(host, third, third))
+    val numbered =
+      s"""{"NodeToClientVersion": 2, "slotNo": 100, "bigLedgerPools": [${pool(host)}]}"""
+    def started(text: String, mode: ConsensusMode)(using ReferenceBuild) =
+      val path = java.nio.file.Files.writeString(dir.resolve("peer-snapshot.json"), text)
+      PeerSnapshot.use(Some(path), 2L, UseLedgerPeers.Use(AfterSlot.Always), mode)
+    Vector(legacy, numbered).foreach { text =>
+      assert(PeerSnapshot.decode(text)(using ReferenceBuild.Release11_1).isRight, text)
+      ConsensusMode.values.foreach(mode =>
+        assertEquals(
+          started(text, mode)(using ReferenceBuild.Release11_1),
+          Left(PeerSnapshotRefusal.LegacyVersion),
+          s"$mode $text"
+        )
+      )
+    }
+    Vector(
+      legacy -> PeerSnapshotError.Missing("NodeToClientVersion"),
+      numbered -> PeerSnapshotError.UnsupportedVersion(2)
+    ).foreach { (text, error) =>
+      Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+        given ReferenceBuild = build
+        assertEquals(PeerSnapshot.decode(text), Left(error), s"${build.name} $text")
+        assertEquals(
+          started(text, ConsensusMode.PraosMode),
+          Right(SnapshotUse.Ignored(error)),
+          s"${build.name} $text"
+        )
+        assertEquals(
+          started(text, ConsensusMode.GenesisMode),
+          Left(PeerSnapshotRefusal.UnreadableSnapshot(error)),
+          s"${build.name} $text"
+        )
+      }
+    }
+  }
+
   test("what is wrong is named") {
     import PeerSnapshotError.*
     assert(refused("{").isInstanceOf[NotJson])
-    assertEquals(refused("{}"), Missing("version"))
-    assertEquals(refused("""{"version": "2"}"""), Malformed("version"))
+    // `v .: "version" <|> v .: "NodeToClientVersion"` (11.1): the second's refusal
+    assertEquals(refused("{}"), Missing("NodeToClientVersion"))
+    assertEquals(refused("""{"version": "2"}"""), Missing("NodeToClientVersion"))
+    assertEquals(
+      refused("""{"version": "2", "NodeToClientVersion": "23"}"""),
+      Malformed("NodeToClientVersion")
+    )
     assertEquals(refused("""{"version": 3}"""), UnsupportedVersion(3))
     assertEquals(refused("""{"version": 2, "bigLedgerPools": []}"""), Missing("slotNo"))
     assertEquals(

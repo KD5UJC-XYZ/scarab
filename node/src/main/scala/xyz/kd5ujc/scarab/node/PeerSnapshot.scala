@@ -107,13 +107,38 @@ enum SnapshotUse:
 enum SnapshotPhase:
   case Startup, Runtime
 
+/** The versions of the peer snapshot file a build's `FromJSON (LedgerPeerSnapshot BigLedgerPeers)`
+  * reads. A version it does not read is a decode failure, which `updateLedgerPeerSnapshot` ignores
+  * in Praos mode and is fatal at start-up in Genesis mode; a legacy version it reads is fatal in
+  * either ([[PeerSnapshotRefusal.LegacyVersion]]).
+  */
+enum SnapshotFormats derives CanEqual:
+  /** ouroboros-network c45735a5 (11.1), `Type.hs:254-299`: the version under `version` or
+    * `NodeToClientVersion`, and 1, 2 and 23 read; cardano-node 11.1.3 then refuses 1 and 2 as
+    * `"Unsupported legacy peer snapshot version."` (`cardano-node/src/Cardano/Node/Run.hs:745`).
+    */
+  case WithLegacy
+
+  /** ouroboros-network 4646039f (11.2) and 2f1c154f (the Leios build), `Type.hs:230-251`: the
+    * version under `NodeToClientVersion` only, and 23 only; a file of another version does not
+    * decode (cardano-node 11.2.1 `cardano-node/src/Cardano/Node/Run.hs:767-772`, b9c1dbea
+    * `:817-822`).
+    */
+  case V23Only
+
+object SnapshotFormats:
+  def of(build: ReferenceBuild): SnapshotFormats = build match
+    case ReferenceBuild.Release11_1                        => WithLegacy
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => V23Only
+
 /** The big ledger peer snapshot file named by `peerSnapshotFile` in the topology: the JSON
   * `FromJSON (LedgerPeerSnapshot BigLedgerPeers)` reads
   * (`Ouroboros.Network.PeerSelection.LedgerPeers.Type`, ouroboros-network 1.2.0.0,
   * `Type.hs:254-299`), with the relays of `FromJSON LedgerRelayAccessPoint`
   * (`RelayAccessPoint.hs:191-210`).
   *
-  *   - The format is named by `version` (1, 2) or, in the newer files, `NodeToClientVersion` (23).
+  *   - The format is named by `version` (1, 2) or, in the newer files, `NodeToClientVersion` (23);
+  *     which a build reads is [[SnapshotFormats]].
   *   - Versions 1 and 2 carry `slotNo` (a number, or `"origin"`); version 23 carries `Point`
   *     (`"origin"` or `{"blockPointSlot", "blockPointHash"}`) and `NetworkMagic`.
   *   - `bigLedgerPools` is a list of `{accumulatedStake, relativeStake, relays}`; the stakes are
@@ -172,27 +197,33 @@ object PeerSnapshot:
                     case _ => Right(SnapshotUse.Loaded(s))
       case _ => Right(SnapshotUse.Unused)
 
-  def decode(text: String)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
+  def decode(text: String)(using build: ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     parser.parse(text).leftMap(e => PeerSnapshotError.NotJson(e)).flatMap { json =>
       val root = json.hcursor
+      val formats = SnapshotFormats.of(build)
       for
-        version <- version(root)
-        snapshot <- version.toInt match
-          case 1 | 2 => v2(root)
-          case 23    => v23(root)
-          case _     => Left(PeerSnapshotError.UnsupportedVersion(version))
+        version <- version(formats, root)
+        snapshot <- (formats, version.toLong) match
+          case (SnapshotFormats.WithLegacy, 1L | 2L) => v2(root)
+          case (_, 23L)                              => v23(root)
+          case _ => Left(PeerSnapshotError.UnsupportedVersion(version))
       yield snapshot
     }
 
   // ---------------------------------------------------------------------------------- fields
 
-  private def version(root: ACursor): Result[BigInt] =
-    // `v .: "version" <|> v .: "NodeToClientVersion"`
-    val named = root.downField("version").focus.orElse(root.downField("NodeToClientVersion").focus)
-    named match
-      case None => Left(PeerSnapshotError.Missing("version"))
-      case Some(j) =>
-        j.asNumber.flatMap(_.toBigInt).toRight(PeerSnapshotError.Malformed("version"))
+  /** The version, an `Int` (`parseBoundedIntegral`, [[FromJson.int64]]): under 11.1
+    * `v .: "version" <|> v .: "NodeToClientVersion"`, so a `version` that does not read as an `Int`
+    * falls back to `NodeToClientVersion` and the refusal is the latter's; under the later builds
+    * `NodeToClientVersion` only.
+    */
+  private def version(formats: SnapshotFormats, root: ACursor): Result[BigInt] =
+    def at(key: String): Result[BigInt] = root.downField(key).focus match
+      case None    => Left(PeerSnapshotError.Missing(key))
+      case Some(j) => FromJson.int64(j).bimap(_ => PeerSnapshotError.Malformed(key), BigInt(_))
+    formats match
+      case SnapshotFormats.WithLegacy => at("version").orElse(at("NodeToClientVersion"))
+      case SnapshotFormats.V23Only    => at("NodeToClientVersion")
 
   private def required(c: ACursor, name: String): Result[Json] =
     c.downField(name).focus.toRight(PeerSnapshotError.Missing(name))
