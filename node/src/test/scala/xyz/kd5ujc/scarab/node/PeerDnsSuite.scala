@@ -858,7 +858,8 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         1,
         1,
         List(RelayAccessPoint.Domain(invalid, port"3002") -> config)
-      )
+      ),
+      RootGroupSpec[RelayAccessPoint](1, 1, List(RelayAccessPoint.Srv(invalid) -> config))
     )
     val entries = NodeRootProvider.localDnsEntries(groups)
     val keys = entries.map(_.key)
@@ -871,23 +872,30 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
           Duration.Zero
         )
         // each pass runs when the last one's retry is due
-        passes <- (1 to 6).toList.foldLeftM((start, Duration.Zero, Vector.empty[FiniteDuration])) {
-          case ((cache, now, intervals), _) =>
-            refreshLocalCache(cache, keys, entries, dns, rng, now).map { next =>
-              val snapshot = LocalRootDnsCache.snapshot(next, keys.head).getOrElse(fail("no entry"))
-              (next, snapshot.refreshAt, intervals :+ snapshot.interval)
-            }
-        }
+        passes <- (1 to 6).toList
+          .foldLeftM((start, Duration.Zero, Vector.empty[Vector[FiniteDuration]])) {
+            case ((cache, now, intervals), _) =>
+              refreshLocalCache(cache, keys, entries, dns, rng, now).map { next =>
+                val snapshots =
+                  keys.map(key => LocalRootDnsCache.snapshot(next, key).getOrElse(fail("no entry")))
+                (next, snapshots.head.refreshAt, intervals :+ snapshots.map(_.interval))
+              }
+          }
         (cache, _, intervals) = passes
       yield
-        assertEquals(keys.map(_.input), Vector(groups(0).members(1)._1, groups(1).members(0)._1))
+        assertEquals(
+          keys.map(_.input),
+          Vector(groups(0).members(1)._1, groups(1).members(0)._1, groups(2).members(0)._1)
+        )
+        // a domain and an SRV domain alike: the SRV query, `_cardano._tcp.` in front, is no valid
+        // name either
         assertEquals(
           intervals,
-          Vector(60, 125, 255, 515, 900, 900).map(_.seconds),
+          Vector(60, 125, 255, 515, 900, 900).map(s => Vector.fill(3)(s.seconds)),
           "the backoff of a failure that is not NameError"
         )
         val resolved = NodeRootProvider.localGroupsFromCache(groups, cache)
-        assertEquals(resolved.map(_.members.map(_._1)), List(List(fixed), Nil))
+        assertEquals(resolved.map(_.members.map(_._1)), List(List(fixed), Nil, Nil))
         assertEquals(
           LocalRoots.fromGroups(resolved).groups.map(g => (g.hot.value, g.warm.value, g.members)),
           Vector((1, 1, scala.collection.immutable.SortedSet(fixed)))

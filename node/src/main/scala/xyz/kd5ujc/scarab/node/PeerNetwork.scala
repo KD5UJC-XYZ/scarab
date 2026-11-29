@@ -177,8 +177,9 @@ object PeerNetwork:
     *   with whether it may be advertised: the first group's, when two groups name it (`foldMap
     *   Map.fromList`, a left-biased union).
     * @param bootstrap
-    *   The bootstrap peers, the only source in the sensitive state; none when not configured
-    *   (`UseBootstrapPeers`).
+    *   The bootstrap peers, the only source in the sensitive state, as the file lists them; none
+    *   when not configured (`UseBootstrapPeers`, compared whole; its lookups take each once,
+    *   `Map.fromList`).
     * @param ledger
     *   `useLedgerAfterSlot`: whether and after which slot the node takes ledger peers.
     * @param snapshotFile
@@ -317,7 +318,7 @@ object PeerNetwork:
     Roots(
       local = cli.toList ++ file,
       public = public,
-      bootstrap = topology.flatMap(_.bootstrapPeers).map(_.distinct),
+      bootstrap = topology.flatMap(_.bootstrapPeers),
       ledger = topology.fold[UseLedgerPeers](UseLedgerPeers.Disabled)(_.useLedgerAfterSlot)
     )
 

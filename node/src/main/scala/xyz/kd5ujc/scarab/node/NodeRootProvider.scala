@@ -97,7 +97,7 @@ object NodeRootProvider:
         val roots = runtime.roots
         if bootstrap then
           resolveRoots(
-            roots.bootstrap.getOrElse(Vector.empty).map(_ -> false),
+            roots.bootstrap.getOrElse(Vector.empty).distinct.map(_ -> false),
             dns,
             rng
           )
@@ -259,39 +259,33 @@ object NodeRootProvider:
     entry.key.input match
       case RelayAccessPoint.Domain(name, port) => addresses(name, port)
       case RelayAccessPoint.Srv(domain) =>
-        val prefix = "_cardano._tcp."
-        val query =
-          if domain.value.startsWith(prefix) then Right(domain)
-          else DnsName.from(s"$prefix${domain.value}")
-        query match
+        val name = srvQuery(domain)
+        dns.services(name).flatMap {
+          case Left(PeerDnsError.Lookup(failures)) => Async[F].pure(failed(failures))
           case Left(_) => Async[F].pure(LookupResult.Success(Vector.empty, Vector.empty))
-          case Right(name) =>
-            dns.services(name).flatMap {
-              case Left(PeerDnsError.Lookup(failures)) => Async[F].pure(failed(failures))
-              case Left(_) => Async[F].pure(LookupResult.Success(Vector.empty, Vector.empty))
-              case Right(records) =>
-                rng
-                  .modify { current =>
-                    PeerDns.selectService(records, current) match
-                      case Left(_)                => current -> Option.empty[DnsServiceRecord]
-                      case Right((service, next)) => next -> Some(service)
+          case Right(records) =>
+            rng
+              .modify { current =>
+                PeerDns.selectService(records, current) match
+                  case Left(_)                => current -> Option.empty[DnsServiceRecord]
+                  case Right((service, next)) => next -> Some(service)
+              }
+              .flatMap {
+                case None => Async[F].pure(LookupResult.Success(Vector.empty, Vector.empty))
+                case Some(service) =>
+                  dns.addresses(service.target).map { answer =>
+                    val peers = answer.records.flatMap { record =>
+                      Port
+                        .fromInt(service.port)
+                        .map(port => SocketAddress[Host](record.address, port))
+                    }
+                    if peers.nonEmpty then
+                      LookupResult.Success(peers, Vector.fill(peers.size)(service.ttl))
+                    else if answer.failures.nonEmpty then failed(answer.failures)
+                    else LookupResult.Success(Vector.empty, Vector.empty)
                   }
-                  .flatMap {
-                    case None => Async[F].pure(LookupResult.Success(Vector.empty, Vector.empty))
-                    case Some(service) =>
-                      dns.addresses(service.target).map { answer =>
-                        val peers = answer.records.flatMap { record =>
-                          Port
-                            .fromInt(service.port)
-                            .map(port => SocketAddress[Host](record.address, port))
-                        }
-                        if peers.nonEmpty then
-                          LookupResult.Success(peers, Vector.fill(peers.size)(service.ttl))
-                        else if answer.failures.nonEmpty then failed(answer.failures)
-                        else LookupResult.Success(Vector.empty, Vector.empty)
-                      }
-                  }
-            }
+              }
+        }
 
   /** A domain's addresses, each with `port`, and their TTLs (`dispatchLookupWithTTL`,
     * `RootPeersDNS/DNSActions.hs:509-513` at ouroboros-network c45735a5): none when both lookups
@@ -402,28 +396,37 @@ object NodeRootProvider:
           }
       }
 
+  /** The SRV query of a topology's SRV domain: the name with `_cardano._tcp.` in front unless it
+    * starts with it, whatever the name is, so a name that is not a valid one fails at its lookup,
+    * not as an empty answer: `PeerDns` refuses it before any query, as dns-4.2.0 does
+    * (`Network/DNS/Transport.hs:81-83, 237-245`), and a local root then backs off as the
+    * reference's does on an error that is not `NameError` (`ttlForDnsError`,
+    * `RootPeersDNS/LocalRootPeers.hs: 306-308` at ouroboros-network c45735a5). The prefix is this
+    * node's: the reference looks a topology's SRV domain up as written (`dispatchLookupWithTTL`,
+    * `RootPeersDNS/DNSActions.hs:514` at c45735a5), and puts the prefix only before a ledger
+    * relay's (`prefixLedgerRelayAccessPoint`).
+    */
+  private def srvQuery(domain: DnsName): DnsName =
+    val prefix = "_cardano._tcp."
+    if domain.value.startsWith(prefix) then domain
+    else DnsName.fullyQualified(s"$prefix${domain.value}")
+
   private[node] def resolveService[F[_]: Async](
       domain: DnsName,
       dns: PeerDns[F],
       rng: Ref[F, Rng]
   ): F[(Vector[Addr], Vector[FiniteDuration])] =
-    val prefix = "_cardano._tcp."
-    val query =
-      if domain.value.startsWith(prefix) then Right(domain)
-      else DnsName.from(s"$prefix${domain.value}")
-    query match
-      case Left(_) => Async[F].pure(Vector.empty[Addr] -> Vector.empty[FiniteDuration])
-      case Right(name) =>
-        serviceAddresses(
-          name,
-          dns,
-          records =>
-            rng.modify { current =>
-              PeerDns.selectService(records, current) match
-                case Left(_)                => current -> Option.empty[DnsServiceRecord]
-                case Right((service, next)) => next -> Some(service)
-            }
-        )
+    val name = srvQuery(domain)
+    serviceAddresses(
+      name,
+      dns,
+      records =>
+        rng.modify { current =>
+          PeerDns.selectService(records, current) match
+            case Left(_)                => current -> Option.empty[DnsServiceRecord]
+            case Right((service, next)) => next -> Some(service)
+        }
+    )
 
   /** The addresses of the SRV target `select` chooses among `query` 's records, each with the
     * record's port and TTL (`srvRecordLookupWithTTL`, `DNSActions.hs` 427-477): none when the
