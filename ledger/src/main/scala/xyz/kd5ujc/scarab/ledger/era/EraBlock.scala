@@ -6,6 +6,8 @@ import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{LeiosBlock, Nonce, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.state.{
+  Alonzo,
+  Babbage,
   BlockIssuer,
   Conway,
   Dijkstra,
@@ -24,10 +26,15 @@ import xyz.kd5ujc.scarab.ledger.state.{
 // `blockHeaderSizeBlockHeaderG`, `ebReferencesAnnouncementBlockHeaderL`) come with their readers.
 
 /** The block body of era `E` (`type BlockBody era`, `Core.hs:654`, cardano-ledger 9df9f98c):
+  * Alonzo's own and Babbage's Alonzo's (`AlonzoBlockBody era`,
+  * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/BlockBody/Internal.hs:98`,
+  * `eras/babbage/impl/src/Cardano/Ledger/Babbage/BlockBody.hs:15`, cardano-ledger f649f975),
   * Conway's Alonzo's (`eras/conway/impl/src/Cardano/Ledger/Conway/BlockBody.hs:14-15`,
   * cardano-ledger f649f975) and Dijkstra's own.
   */
 type BlockBody[E <: EraTag] = E match
+  case Alonzo   => AlonzoBlockBody[Alonzo]
+  case Babbage  => AlonzoBlockBody[Babbage]
   case Conway   => conway.ConwayBlockBody
   case Dijkstra => dijkstra.DijkstraBlockBody
 
@@ -91,6 +98,8 @@ trait DijkstraEraBlockBody[E <: EraTag] extends EraBlockBody[E]:
   def perasCertBlockBody(body: BlockBody[E]): Option[PerasCert]
 
 object EraBlockBody:
+  given alonzo: EraBlockBody[Alonzo] = AlonzoBlockBody.alonzo
+  given babbage: EraBlockBody[Babbage] = AlonzoBlockBody.babbage
   given conway: EraBlockBody[Conway] = xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockBody.instance
 
   given dijkstra: DijkstraEraBlockBody[Dijkstra] =
@@ -115,6 +124,15 @@ trait EraBlockHeader[H, E <: EraTag]:
   /** `slotNoBlockHeaderL`. */
   def slotNoBlockHeader(block: Block[H, E]): SlotNo
 
+/** `class Era era => TPraosEraBlockHeader h era` (`Block.hs:127`, cardano-ledger 9df9f98c): the
+  * class of a TPraos header, which has no member, as Alonzo's `ApplyBlock` asks for it beside
+  * `EraBlockHeader` (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs:122`, cardano-ledger 9df9f98c).
+  * At f649f975 there is no such class and Alonzo asks for `EraBlockHeader` alone (`Alonzo.hs:119`);
+  * the class marks the header of the TPraos eras, as [[PraosEraBlockHeader]] marks the Praos eras'
+  * with the protocol version they read.
+  */
+trait TPraosEraBlockHeader[H, E <: EraTag]
+
 /** `class Era era => PraosEraBlockHeader h era` (`Block.hs:129-130`, cardano-ledger 9df9f98c): the
   * protocol version a Praos header declares. At f649f975 the member is `EraBlockHeader` 's
   * (`Block.hs:146-152`), and its one reader is Conway's BBODY (`Conway/Rules/Bbody.hs:295`); a
@@ -137,6 +155,10 @@ trait LeiosEraBlockHeader[H, E <: EraTag]:
   def versionInfoBlockHeader(block: Block[H, E]): BlockHeaderVersionInfo
 
 object EraBlockHeader:
+  given alonzo: EraBlockHeader[TPraosBlockHeader, Alonzo] = TPraosBlockHeader.alonzo
+
+  given babbage: EraBlockHeader[PraosBlockHeader, Babbage] = PraosBlockHeader.babbage
+
   given conway: EraBlockHeader[xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockHeader, Conway] =
     xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockHeader.instance
 
@@ -151,6 +173,11 @@ object LeiosEraBlockHeader:
     Dijkstra
   ] = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlockHeader.instance
 
+object TPraosEraBlockHeader:
+  given alonzo: TPraosEraBlockHeader[TPraosBlockHeader, Alonzo] = TPraosBlockHeader.alonzo
+
 object PraosEraBlockHeader:
+  given babbage: PraosEraBlockHeader[PraosBlockHeader, Babbage] = PraosBlockHeader.babbage
+
   given conway: PraosEraBlockHeader[xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockHeader, Conway] =
     xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockHeader.instance

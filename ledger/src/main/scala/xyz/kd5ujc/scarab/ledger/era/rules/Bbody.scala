@@ -12,6 +12,8 @@ import xyz.kd5ujc.scarab.ledger.era.Relation.RelLTEQ
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayUTxO
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
+  Alonzo,
+  Babbage,
   BlocksMade,
   ChainAccountState,
   Conway,
@@ -177,6 +179,82 @@ object AlonzoBbody:
         s.copy(blocksMade = ShelleyBbody.incrBlocks(block, firstSlot, p.ppDG.get(pp), s.blocksMade))
       )
     yield ()
+
+/** BBODY of Alonzo and of Babbage, which runs Alonzo's (`type instance EraRule "BBODY" BabbageEra =
+  * Alonzo.BBODY BabbageEra`, `Babbage/Era.hs:84`, cardano-ledger f649f975): the one transition of
+  * `STS (BBODY era)` (`Alonzo/Rules/Bbody.hs:216-243`), [[AlonzoBbody.alonzoBbodyTransition]], with
+  * the era's LEDGERS, its failures and events embedded ([[EmbedLedgersInBbody]], `Embed ledgers
+  * (BBODY era)`, `:245-255`). Alonzo's BBODY and Babbage's check neither the header's protocol
+  * version nor the body's size against the parameters' limit: the consensus envelope does
+  * (`envelopeChecks`, `Shelley/Protocol/TPraos.hs:66-76` and `Shelley/Protocol/Praos.hs:59-74`,
+  * ouroboros-consensus 808e4005, the 11.2 build's), as the node's header checks do for every era.
+  * The signal is the reference's `BbodySignal`, a block whose header `H` has `EraBlockHeader`; what
+  * the era's `ApplyBlock` asks of the header beside it is the caller's ([[EraBlockRun]] `.Header`).
+  */
+object AlonzoEraBbody:
+  private val alonzoTx = EraTx.alonzo
+  private val babbageTx = EraTx.babbage
+
+  /** Alonzo's BBODY, LEDGERS Alonzo's (`alonzoLedgersTransition`, which `EraRule "LEDGERS"
+    * AlonzoEra` names, `Alonzo/Era.hs:47`, cardano-ledger f649f975): its transactions annotated
+    * through UTXO's context's epoch information extended linearly from the block's slot
+    * ([[AlonzoLedgers.alonzoLedgersTransition]]).
+    */
+  def alonzoBbody[F[_]: Monad, H](
+      env: BbodyEnv[Alonzo],
+      block: Block[H, Alonzo],
+      context: UtxoContext[Alonzo],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      h: EraBlockHeader[H, Alonzo],
+      ask: Ask[F, Globals],
+      state: Stateful[F, ShelleyBbodyState[Alonzo]],
+      judge: Judge[F, BbodyPredFailure[Alonzo]],
+      events: Tell[F, Chain[BbodyEvent[Alonzo]]],
+      utxow: UtxowRule[F, Alonzo],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, Alonzo]
+  ): F[Unit] =
+    val embed = EmbedLedgersInBbody.alonzo
+    given alonzoTx.bodyOf.Level[TxLevel.Top] = alonzoTx.bodyOf.top
+    given EraBlockBody[Alonzo] = EraBlockBody.alonzo
+    AlonzoBbody.alonzoBbodyTransition[F, H, Alonzo](env, block) { (ledgersEnv, txs) =>
+      given Stateful[F, LedgerState[Alonzo]] = state.focus(ShelleyBbodyState.ls[Alonzo])
+      given Judge[F, LedgersPredFailure[Alonzo]] = judge.contramap(embed.wrapFailed)
+      given Tell[F, Chain[LedgersEvent[Alonzo]]] = told(events)(embed.wrapEvent)
+      AlonzoLedgers.alonzoLedgersTransition[F](ledgersEnv, txs, context, verdicts, decoder)
+    }
+
+  /** Babbage's BBODY, LEDGERS Babbage's (`EraRule "LEDGERS" BabbageEra`, `Babbage/Era.hs:80`,
+    * cardano-ledger f649f975): its transactions annotated through UTXO's context's epoch
+    * information as it is ([[BabbageLedgers.ledgersTransition]]).
+    */
+  def babbageBbody[F[_]: Monad, H](
+      env: BbodyEnv[Babbage],
+      block: Block[H, Babbage],
+      context: UtxoContext[Babbage],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      h: EraBlockHeader[H, Babbage],
+      ask: Ask[F, Globals],
+      state: Stateful[F, ShelleyBbodyState[Babbage]],
+      judge: Judge[F, BbodyPredFailure[Babbage]],
+      events: Tell[F, Chain[BbodyEvent[Babbage]]],
+      utxow: UtxowRule[F, Babbage],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, Babbage]
+  ): F[Unit] =
+    val embed = EmbedLedgersInBbody.babbage
+    given babbageTx.bodyOf.Level[TxLevel.Top] = babbageTx.bodyOf.top
+    given EraBlockBody[Babbage] = EraBlockBody.babbage
+    AlonzoBbody.alonzoBbodyTransition[F, H, Babbage](env, block) { (ledgersEnv, txs) =>
+      given Stateful[F, LedgerState[Babbage]] = state.focus(ShelleyBbodyState.ls[Babbage])
+      given Judge[F, LedgersPredFailure[Babbage]] = judge.contramap(embed.wrapFailed)
+      given Tell[F, Chain[LedgersEvent[Babbage]]] = told(events)(embed.wrapEvent)
+      BabbageLedgers.ledgersTransition[F](ledgersEnv, txs, context, verdicts, decoder)
+    }
 
 /** Where Conway's BBODY checks the header's protocol version (`HeaderProtVerTooHigh`), by the
   * reference build: on mainnet, or on any network once the parameters' major version is 12 (`netId ==

@@ -1,0 +1,115 @@
+{
+ "entries": {
+  "def ledger.era.rules.AlonzoBlockRun.clockOf": {
+   "class": "Mirror",
+   "digest": "54ec462aa109e32e",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the epoch information extended linearly from the block's slot, as Alonzo's LEDGERS annotates through it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledgers.hs",
+     "lines": [
+      129,
+      129
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "unsafeLinearExtendEpochInfo"
+    }
+   ]
+  },
+  "def ledger.era.rules.BabbageBlockRun.clockOf": {
+   "class": "Mirror",
+   "digest": "1c77fee64c153df3",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the epoch information as it is, as Babbage's LEDGERS annotates through it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledgers.hs",
+     "lines": [
+      133,
+      133
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkStAnnTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyGovBlockRun#program": {
+   "class": "Mirror",
+   "digest": "355fa382f4c3edf8",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "EraBlockRun.program with the scripts' slots translated through the clock the era's LEDGERS annotates through, the caller's translation not read, so the run's own collection of a transaction's scripts for its observations and namings is UTXOS's; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Validation.hs",
+     "lines": [
+      89,
+      143
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyBlock"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.era.rules.ShelleyGovBlockRun",
+    "def ledger.era.rules.AlonzoBlockRun.eraBbody",
+    "def ledger.era.rules.AlonzoBlockRun.injectShelley",
+    "def ledger.era.rules.AlonzoBlockRun.readHeld",
+    "def ledger.era.rules.AlonzoBlockRun.told",
+    "def ledger.era.rules.AlonzoBlockRun.writeHeld",
+    "def ledger.era.rules.AlonzoPhase2.collateralCreated",
+    "def ledger.era.rules.AlonzoPhase2.pointer",
+    "def ledger.era.rules.AlonzoPhase2.referenceInputs",
+    "def ledger.era.rules.AlonzoPhase2.storedParams",
+    "def ledger.era.rules.AlonzoScriptsTold.alonzo",
+    "def ledger.era.rules.AlonzoScriptsTold.babbage",
+    "def ledger.era.rules.AlonzoScriptsTold.ofUtxos",
+    "def ledger.era.rules.BabbageBlockRun.eraBbody",
+    "def ledger.era.rules.BabbageBlockRun.injectShelley",
+    "def ledger.era.rules.BabbageBlockRun.readHeld",
+    "def ledger.era.rules.BabbageBlockRun.told",
+    "def ledger.era.rules.BabbageBlockRun.writeHeld",
+    "def ledger.era.rules.BabbagePhase2.collateralCreated",
+    "def ledger.era.rules.BabbagePhase2.pointer",
+    "def ledger.era.rules.BabbagePhase2.referenceInputs",
+    "def ledger.era.rules.BabbagePhase2.storedParams",
+    "def ledger.era.rules.ShelleyGovBlockRun#clockOf",
+    "def ledger.era.rules.ShelleyGovBlockRun#ledgerDefect",
+    "def ledger.era.rules.ShelleyGovBlockRun#scriptUnavailableDefect",
+    "def ledger.era.rules.ShelleyGovBlockRun#unavailableDefect",
+    "def ledger.era.rules.ShelleyGovBlockRun#utxoStateDefect",
+    "enum ledger.era.rules.AlonzoRuleDefect",
+    "object ledger.era.rules.AlonzoBlockRun",
+    "object ledger.era.rules.AlonzoPhase2",
+    "object ledger.era.rules.AlonzoScriptsTold",
+    "object ledger.era.rules.BabbageBlockRun",
+    "object ledger.era.rules.BabbagePhase2",
+    "type ledger.era.rules.AlonzoBlockRun.Header",
+    "type ledger.era.rules.BabbageBlockRun.Header",
+    "type ledger.era.rules.ShelleyGovBlockRun#Held",
+    "type ledger.era.rules.ShelleyGovBlockRun#RuleDefect"
+   ],
+   "reason": "Alonzo's and Babbage's instances of the era block run (#85), not yet wired: each era's BBODY (Alonzo's, on the era's LEDGERS) on the header class its ApplyBlock asks for (TPraosEraBlockHeader, PraosEraBlockHeader), Shelley's governance state held through ShelleyGovStateRecord and written back over the record it was read from, what the counters read of their events (UTXOS's scripts and UTXO's deposits), the build's injection of Shelley's UTXO failures, the phase-2 observations' flat forms (the recorded parameters, the redeemer's pointer, Babbage's reference inputs and collateral return, which Alonzo has neither of), and their defects (AlonzoRuleDefect), each typed as its rule raises it, a governance record the era cannot read among them"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/AlonzoBlockRun.scala"
+}
