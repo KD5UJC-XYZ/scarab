@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import io.circe.parser
 import java.nio.file.{Files, Path}
@@ -46,8 +45,7 @@ class QueryGoldenSuite extends FunSuite:
     setup.mirrorEnv().ledger,
     networkMagic = setup.genesis.networkMagic.toLong,
     ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-    layout = StateLayout.Node11_1,
-    referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+    reference = xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.Release11_1
   )
 
   // The state's tip is the point the reference answered at, as for every state the node acquires.

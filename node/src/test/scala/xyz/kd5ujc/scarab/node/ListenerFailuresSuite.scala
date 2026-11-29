@@ -31,13 +31,7 @@ import xyz.kd5ujc.scarab.network.{
   SystemCallError
 }
 import xyz.kd5ujc.scarab.ledger.{ChainError, StorageError, TxIn, TxOut}
-import xyz.kd5ujc.scarab.protocol.{
-  Handshake,
-  LocalStateQuery,
-  NtcVersion,
-  ReferenceBuild,
-  StateLayout
-}
+import xyz.kd5ujc.scarab.protocol.{Handshake, LocalStateQuery, NtcVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, Role, Tip}
 import xyz.kd5ujc.scarab.node.log.NodeEvent
@@ -75,8 +69,7 @@ class ListenerFailuresSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     setup.mirrorEnv().ledger,
     networkMagic = setup.genesis.networkMagic.toLong,
     ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-    layout = StateLayout.Node11_1,
-    referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+    reference = xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.Release11_1
   )
 
   /** Sockets whose clients are the test's in-memory connections, accepted in turn. */

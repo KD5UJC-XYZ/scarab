@@ -41,6 +41,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   LeiosStateCodecs,
   Params,
   Record,
+  ReferenceLayout,
   UtxoCodecs,
   Versions,
   Wire
@@ -50,10 +51,11 @@ import xyz.kd5ujc.scarab.codec.Rational
 /** What the answers to a query depend on besides the acquired state: the chain's static
   * configuration and the era transitions this node has seen. `ledgerConfig` is the answer to
   * `DebugLedgerConfig` ([[LedgerConfig]]), written once from the configuration, or why it has none.
-  * `layout` is the state layout of the reference build the node mirrors ([[StateLayout.of]]): a
-  * Dijkstra state's answers are written with its codecs, and the 11.1 line's has none of them.
-  * `referenceBuild` is that build: `GetGenesisConfig` reads the genesis numbers as its aeson reads
-  * them ([[xyz.kd5ujc.scarab.ledger.json.ExponentBounds]]).
+  * `reference` is the reference build the node mirrors with its state layout ([[ReferenceLayout]],
+  * [[StateLayout.of]]), so the two cannot disagree. `layout`, the state layout: a Dijkstra state's
+  * answers are written with its codecs, and the 11.1 line's has none of them. `referenceBuild`, the
+  * build: `GetGenesisConfig` reads the genesis numbers as its aeson reads them
+  * ([[xyz.kd5ujc.scarab.ledger.json.ExponentBounds]]).
   */
 final case class QueryEnv(
     systemStart: Instant,
@@ -66,9 +68,10 @@ final case class QueryEnv(
     observedEras: Map[Era, BigInt] = Map.empty,
     networkMagic: Long,
     ledgerConfig: Either[Unanswered, Bytes],
-    layout: StateLayout,
-    referenceBuild: ReferenceBuild
-)
+    reference: ReferenceLayout
+):
+  def layout: StateLayout = reference.layout
+  def referenceBuild: ReferenceBuild = reference.build
 
 /** Why a query has no answer: the closed set of the reasons, where the connection then ends (as a
   * decode failure ends it on the reference).
