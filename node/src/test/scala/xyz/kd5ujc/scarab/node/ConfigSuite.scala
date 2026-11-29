@@ -1319,6 +1319,78 @@ class ConfigSuite extends FunSuite:
     })
   }
 
+  /** A temporary directory, removed after the test whatever its outcome. */
+  private val directory = FunFixture[Path](
+    _ => Files.createTempDirectory("config-suite-snapshot"),
+    d => Files.walk(d).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))
+  )
+
+  directory.test(
+    "the build of the options reaches the peer snapshot's stakes through the start's topology roots (#1547)"
+  ) { root =>
+    // a stake object's numerator at exponent -1025 is read under 11.1 and refused under 11.2 and
+    // Leios, which in PraosMode (this configuration's) ignores the file
+    List("byron", "shelley", "alonzo", "conway").foreach { n =>
+      Files.copy(dir("preview").resolve(s"$n-genesis.json"), root.resolve(s"$n-genesis.json"))
+    }
+    Files.copy(dir("preview").resolve("checkpoints.json"), root.resolve("checkpoints.json"))
+    val preview = parser
+      .parse(text("preview", "config.json"))
+      .fold(error => fail(error.toString), identity)
+    val config = Files.writeString(
+      root.resolve("config.json"),
+      preview.deepMerge(Json.obj("ConsensusMode" -> Json.fromString("PraosMode"))).noSpaces
+    )
+    Files.writeString(
+      root.resolve("peer-snapshot.json"),
+      s"""{"NodeToClientVersion": 23, "NetworkMagic": 2, "Point": {"blockPointSlot": 1, "blockPointHash": "${"ab" * 32}"}, "bigLedgerPools": [{"accumulatedStake": {"numerator": 1${"0" * 1025}e-1025, "denominator": 1}, "relativeStake": 1, "relays": [{"address": "127.0.0.1", "port": 3001}]}]}"""
+    )
+    val topology = Files.writeString(
+      root.resolve("topology.json"),
+      """{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": 0, "peerSnapshotFile": "peer-snapshot.json"}"""
+    )
+    val options = Main
+      .parse(
+        List(
+          "follow",
+          "--config",
+          config.toString,
+          "--topology",
+          topology.toString,
+          "--peer",
+          "127.0.0.1:9"
+        )
+      )
+      .fold(e => fail(e.message), identity)
+    val (_, setup, _) = Main.configured(options).fold(e => fail(e.message), identity)
+    def snapshotUnder(build: ReferenceBuild) =
+      val requested = options.copy(referenceBuild = build)
+      Main
+        .readTopology(requested, setup)
+        .flatMap(read => Main.topologyRoots(requested, setup, read.map(_.topology)))
+        .map(_._2)
+        .fold(e => fail(e.message), identity)
+    assertEquals(
+      snapshotUnder(ReferenceBuild.Release11_1).snapshot.map(_.pools.map(_.accumulated.share)),
+      Some(Vector(xyz.kd5ujc.scarab.codec.Rational.one))
+    )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        snapshotUnder(build),
+        SnapshotUse.Ignored(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].accumulatedStake",
+            NumberError.InComponent(
+              xyz.kd5ujc.scarab.ledger.json.RatioKey.Numerator,
+              NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+            )
+          )
+        ),
+        build.name
+      )
+    )
+  }
+
   test(
     "the options are completed from the files: peers after the flags' ones, socket and database only with --config"
   ) {
@@ -1395,45 +1467,6 @@ class ConfigSuite extends FunSuite:
         .left
         .map(_.message),
       Left("config: cannot name the file snap\u0000.json: Nul character not allowed")
-    )
-    // the peer snapshot's stakes are read with the build of the options (#1547): a stake object's
-    // numerator at exponent -1025 is read under 11.1 and refused under 11.2 and Leios, which in
-    // PraosMode (this configuration's) ignores the file
-    val snapshotDir = Files.createTempDirectory("config-suite-snapshot")
-    Files.writeString(
-      snapshotDir.resolve("peer-snapshot.json"),
-      s"""{"NodeToClientVersion": 23, "NetworkMagic": 2, "Point": {"blockPointSlot": 1, "blockPointHash": "${"ab" * 32}"}, "bigLedgerPools": [{"accumulatedStake": {"numerator": 1${"0" * 1025}e-1025, "denominator": 1}, "relativeStake": 1, "relays": [{"address": "127.0.0.1", "port": 3001}]}]}"""
-    )
-    val topologySnapshot = snapshotDir.resolve("topology.json")
-    Files.writeString(
-      topologySnapshot,
-      """{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": 0, "peerSnapshotFile": "peer-snapshot.json"}"""
-    )
-    def snapshotUnder(build: ReferenceBuild) =
-      val requested = requestedA.copy(topologyFile = Some(topologySnapshot), referenceBuild = build)
-      Main
-        .readTopology(requested, reloadSetup)
-        .flatMap(read => Main.topologyRoots(requested, reloadSetup, read.map(_.topology)))
-        .map(_._2)
-        .fold(e => fail(e.message), identity)
-    assertEquals(
-      snapshotUnder(ReferenceBuild.Release11_1).snapshot.map(_.pools.map(_.accumulated.share)),
-      Some(Vector(xyz.kd5ujc.scarab.codec.Rational.one))
-    )
-    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
-      assertEquals(
-        snapshotUnder(build),
-        SnapshotUse.Ignored(
-          PeerSnapshotError.Number(
-            "bigLedgerPools[0].accumulatedStake",
-            NumberError.InComponent(
-              xyz.kd5ujc.scarab.ledger.json.RatioKey.Numerator,
-              NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
-            )
-          )
-        ),
-        build.name
-      )
     )
     // the file's defaults for the flags (here none are set), and a flag wins over the file
     val withSettings = Files.createTempDirectory("config-suite-settings")
