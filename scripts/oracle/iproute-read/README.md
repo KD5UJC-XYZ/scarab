@@ -12,9 +12,11 @@ It links `iproute-1.7.15` and its parser library `appar-0.1.8`, the versions car
 11.2.1 and the Leios build link (each release binary's unit ids name them; both are registered in
 [the reference registry](../../../docs/data/reference-pins.json)). Those units are in the cabal store of
 the Leios reference image (`scarab-leios-testnet:local`, [the Leios decoder image](../leios-testnet/README.md)),
-whose GHC 9.10.3 compiles the program. With the inputs in `cases.hex`, one hex line each:
+whose GHC 9.10.3 compiles the program. [inputs.py](inputs.py) writes its inputs, one hex line each:
+`curated` the table's, `random` 6,000 more drawn with a fixed seed.
 
 ```sh
+python3 scripts/oracle/iproute-read/inputs.py curated > cases.hex
 docker run --rm -v "$PWD/scripts/oracle/iproute-read":/w:ro -v "$PWD/cases.hex":/cases.hex:ro \
   --entrypoint sh scarab-leios-testnet:local -c '
   db=/root/.local/state/cabal/store/ghc-9.10.3-1be3/package.db
@@ -23,6 +25,6 @@ docker run --rm -v "$PWD/scripts/oracle/iproute-read":/w:ro -v "$PWD/cases.hex":
   ./readip < /cases.hex'
 ```
 
-The suite's table was printed this way, and 6,000 further inputs, drawn at random from address
-characters, spaces and mutations of addresses, read the same in Scarab and in the oracle. The output
-itself is not committed.
+The suite's table was printed this way. The `random` inputs, strings of address characters and spaces
+and mutations of addresses, were read by `ReadIp` and by the oracle once, when the reader was written,
+with no difference (#1558). The output itself is not committed.
