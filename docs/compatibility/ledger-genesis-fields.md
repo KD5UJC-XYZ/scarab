@@ -111,10 +111,12 @@ reading has no exponent bound and is the same under every build
 - `LastKnownBlockVersion-Major` and `-Minor` as `Word16` and `-Alt` as `Word8`
   (`cardano-node/src/Cardano/Node/Types.hs:267-269`, cardano-node 11.1.3). With `--config`, `-Alt` is
   required too, as `v .: "LastKnownBlockVersion-Alt" .!= 0` requires it
-  (`cardano-node/src/Cardano/Node/Configuration/POM.hs:603`, cardano-node 11.1.3), and `null` is 0.
+  (`cardano-node/src/Cardano/Node/Configuration/POM.hs:603`, cardano-node 11.1.3), and `null` is 0;
+  a `null` `-Major` or `-Minor` is a type mismatch, as `.:` reads a key that is there.
 - The fourteen peer-selection targets and `MinBigLedgerPeersForTrustedState` as the machine `Int`,
   64 bits wide (`POM.hs:276-289` and `:293`, cardano-node 11.1.3); a target is then checked for
-  sanity as before.
+  sanity as before, and `MinBigLedgerPeersForTrustedState` is taken as read, 0 and negative values
+  included (`POM.hs:862-864`), where Scarab refused them.
 - `MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync` as the machine `Word`, 64 bits wide
   (`Types.hs:117-125`, cardano-node 11.1.3).
 - `AcceptedConnectionsLimit`'s `hardLimit` and `softLimit`, and `MempoolCapacityBytesOverride`, as
