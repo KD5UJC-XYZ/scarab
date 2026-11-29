@@ -1101,7 +1101,7 @@ object Main extends IOApp:
         .as(outcome)
     def snapshotRead(topology: PeerNetwork.Roots): IO[NetworkReload] =
       network.update(_.copy(roots = topology)) *> install(topology) *>
-        IO.blocking(ledgerPeerSnapshot(topology, loaded, phase)).flatMap {
+        IO.blocking(ledgerPeerSnapshot(topology, loaded, phase, options.referenceBuild)).flatMap {
           case Left(refusal) =>
             refused(
               "peer snapshot reload refused, the snapshot in force is kept",
@@ -1206,7 +1206,7 @@ object Main extends IOApp:
       topology: Option[Topology]
   ): Either[ConfigError, (PeerNetwork.Roots, SnapshotUse)] =
     networkRoots(options, topology).flatMap(roots =>
-      ledgerPeerSnapshot(roots, setup, SnapshotPhase.Startup)
+      ledgerPeerSnapshot(roots, setup, SnapshotPhase.Startup, options.referenceBuild)
         .bimap(r => ConfigError(ConfigProblem.PeerSnapshot(r)), roots -> _)
     )
 
@@ -1272,14 +1272,16 @@ object Main extends IOApp:
         }
 
   /** The peer snapshot of the file `roots` name, as the reference's `updateLedgerPeerSnapshot`
-    * reads it in `phase` (`Run.hs` 705-757; [[PeerSnapshot.use]]), or why it is refused: the
-    * snapshot in force then stays.
+    * reads it in `phase` (`Run.hs` 705-757; [[PeerSnapshot.use]]) with the aeson of `build`, or why
+    * it is refused: the snapshot in force then stays.
     */
   private[node] def ledgerPeerSnapshot(
       roots: PeerNetwork.Roots,
       setup: NodeSetup,
-      phase: SnapshotPhase
+      phase: SnapshotPhase,
+      build: ReferenceBuild
   ): Either[PeerSnapshotRefusal, SnapshotUse] =
+    given ReferenceBuild = build
     PeerSnapshot.use(
       roots.snapshotFile,
       setup.genesis.networkMagic,

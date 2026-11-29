@@ -4,12 +4,15 @@ package xyz.kd5ujc.scarab.node
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.network.selection.{AfterSlot, ConsensusMode, UseLedgerPeers}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What the node does with `peerSnapshotFile` (`updateLedgerPeerSnapshot`, `cardano-node` `Run.hs`
   * 705-760): used only with ledger peers on; Praos ignores an unreadable file, Genesis refuses it,
   * and a legacy version, the origin, another network and an old snapshot stop the node.
   */
 class PeerSnapshotUseSuite extends FunSuite:
+  // the stakes are read with the default build's aeson; PeerSnapshotSuite reads them by build
+  private given ReferenceBuild = ReferenceBuild.Default
   private val Always = UseLedgerPeers.Use(AfterSlot.Always)
   private def after(n: Int) = UseLedgerPeers.Use(AfterSlot.After(BigInt(n)))
 

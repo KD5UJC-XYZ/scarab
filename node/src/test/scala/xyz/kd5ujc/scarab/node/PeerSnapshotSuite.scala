@@ -5,7 +5,9 @@ import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{Ipv4, Ipv6, LedgerRelay, RelayPort}
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, RatioKey, Scientific}
 import xyz.kd5ujc.scarab.network.selection.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The `peerSnapshotFile` of the topology, read as `FromJSON (LedgerPeerSnapshot BigLedgerPeers)`
   * reads it (ouroboros-network 1.2.0.0, `Type.hs:254-299`). The one real file is the snapshot of
@@ -14,6 +16,8 @@ import xyz.kd5ujc.scarab.network.selection.*
   * reference's `ToJSON` (`Type.hs:197-231`).
   */
 class PeerSnapshotSuite extends FunSuite:
+  // the build of the cases that do not depend on it; the stakes' cases name theirs
+  private given ReferenceBuild = ReferenceBuild.Default
   private def port(n: Int): RelayPort = RelayPort.fromInt(n).getOrElse(fail(s"port $n"))
 
   private def ok(text: String): LedgerPeerSnapshot[LedgerRelay] =
@@ -145,6 +149,73 @@ class PeerSnapshotSuite extends FunSuite:
     assertEquals(p.stake.share, Rational(1, 10))
   }
 
+  test("a stake is read as aeson's Rational: a bounded number or a ratio object (#1547)") {
+    // `PoolStake` and `AccPoolStake` derive `FromJSON` from `Rational` (`Type.hs:490-501`,
+    // ouroboros-network c45735a5; `:404-414` at 4646039f and 2f1c154f)
+    def stakes(acc: String, rel: String)(using ReferenceBuild) =
+      PeerSnapshot
+        .decode(v2(pool(host, acc, rel)))
+        .map(_.pools.head)
+        .map(p => (p.accumulated.share, p.stake.share))
+    val third = """{"numerator": 1, "denominator": 3}"""
+    val component = s"""{"numerator": 1${"0" * 1025}e-1025, "denominator": 2}"""
+    ReferenceBuild.values.foreach { build =>
+      given ReferenceBuild = build
+      // the object form, which the stakes were refused in before
+      assertEquals(stakes(third, third), Right((Rational(1, 3), Rational(1, 3))), build.name)
+      // the number form, at the exponents' bounds and wrapping at 2^64
+      assertEquals(
+        stakes("1e0", "1e-1024"),
+        Right((Rational.one, Rational(1, BigInt(10).pow(1024))))
+      )
+      assertEquals(
+        stakes("1e18446744073709551616", "1e18446744073709551615"),
+        Right((Rational.one, Rational(1, 10)))
+      )
+      // refused under every build, 11.1's aeson 2.2.5.0 included
+      assertEquals(
+        PeerSnapshot.decode(v2(pool(host, rel = "0e-1025"))).left.toOption,
+        Some(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].relativeStake",
+            NumberError.ExponentBelowBound(Scientific(0, -1025))
+          )
+        ),
+        build.name
+      )
+      assertEquals(
+        PeerSnapshot.decode(v2(pool(host, acc = "1e1025"))).left.toOption,
+        Some(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].accumulatedStake",
+            NumberError.ExponentOutOfBounds(Scientific(1, 1025))
+          )
+        ),
+        build.name
+      )
+    }
+    // a component of the object form is an Integer, bounded below -1024 under 11.2 and Leios only
+    assertEquals(
+      stakes(component, "1")(using ReferenceBuild.Release11_1),
+      Right((Rational(1, 2), Rational.one))
+    )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        stakes(component, "1")(using build),
+        Left(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].accumulatedStake",
+            NumberError.InComponent(
+              RatioKey.Numerator,
+              NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+            )
+          )
+        ),
+        build.name
+      )
+    )
+  }
+
   test("what is wrong is named") {
     import PeerSnapshotError.*
     assert(refused("{").isInstanceOf[NotJson])
@@ -165,7 +236,7 @@ class PeerSnapshotSuite extends FunSuite:
     )
     assertEquals(
       refused(v2(pool(host, acc = "\"1\""))),
-      Malformed("bigLedgerPools[0].accumulatedStake")
+      Number("bigLedgerPools[0].accumulatedStake", NumberError.NotRatio(JsonKind.String))
     )
     assertEquals(
       refused(v2(pool(host, rel = "-0.5"))),
