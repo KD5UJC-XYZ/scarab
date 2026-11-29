@@ -36,5 +36,5 @@ held as `Long` until `LocalRoots.fromGroups` fits them to their group, `useLedge
 into a `Word64` slot (`Scientific.floorWord64`, which refuses a number from 2^64 up that the reference wraps), and
 a relay's port as an `Int` inside `parseMaybe`, so a relay without one, or with one that is not an `Int`, is a DNS
 SRV name, kept as written with a `.` appended (`DnsName.fullyQualified`). The reference's refusals are kept (the
-unspecified address; an empty bootstrap list with no trustable local root). A file with the legacy `Producers`
-key is refused as unsupported, whatever else it holds.
+unspecified address; an empty bootstrap list with no trustable local root). A key `networkTopologyFromJSON` does
+not read, the legacy `Producers` among them, is ignored under every build (#1554).

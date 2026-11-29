@@ -84,9 +84,10 @@ reference's `FromJSON` instances read them, the same under every build: a valenc
 `warmValency`) is an `Int` of 64 bits in any notation, never a numeric string, and a `valency` that is not one falls
 back to `hotValency`. An access point with a port is `{"address": <name or IP>, "port": <Int>}`; without a port, or
 with one that is not an `Int` (`"3001"`, `3001.5`), the address is an SRV relay resolved through
-`_cardano._tcp.<domain>`, its name kept as written (one that is not a valid DNS name gives no peer at its lookup). The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), the
-legacy `Producers` format, and an empty
-`bootstrapPeers` with no trustable local root that names an access point are `ConfigError`s. A topology with no root at
+`_cardano._tcp.<domain>`, its name kept as written (one that is not a valid DNS name gives no peer at its lookup). The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), and an empty
+`bootstrapPeers` with no trustable local root that names an access point are `ConfigError`s. A key the reference does
+not read, the legacy `Producers` among them, is ignored, as every build's reference ignores it: a file with `Producers`
+and the two roots is read as one without it, and a file with `Producers` alone is refused for its missing `localRoots`. A topology with no root at
 all is not refused, as the reference does not refuse one: the node then has only its ledger peers, or no peer.
 As the reference's `readTopologyFile` does, at start-up and at each reload the node logs what it makes of the topology
 (`networkConfigUpdateWarning`, or `networkConfigUpdateInfo`, with the reference's text): for a block producer
