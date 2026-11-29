@@ -755,16 +755,10 @@ object NodeConfig:
       // `Word`s (`MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync`, [[ConfigSettings]])
       deadlineConcurrency <- fields.machineWord("MaxConcurrencyDeadline")
       bulkConcurrency <- fields.machineWord("MaxConcurrencyBulkSync")
-      minBigLedgerPeers <- fields.int("MinBigLedgerPeersForTrustedState").flatMap {
-        case None                     => Right(5L)
-        case Some(value) if value > 0 => Right(value)
-        case Some(value) =>
-          Left(
-            ConfigError(
-              ConfigProblem.NonPositive("MinBigLedgerPeersForTrustedState", BigDecimal(value))
-            )
-          )
-      }
+      // any `Int`, 0 and negative ones included: the reference resolves it as read
+      // (`POM.hs:862-864` at cardano-node 11.1.3) and only compares the active big ledger peers
+      // with it (`GovernorState.outboundConnectionsState`); absent is its default, 5
+      minBigLedgerPeers <- fields.int("MinBigLedgerPeersForTrustedState").map(_.getOrElse(5L))
       required = (name: String, present: Boolean) =>
         Either.cond(
           present || !strict,

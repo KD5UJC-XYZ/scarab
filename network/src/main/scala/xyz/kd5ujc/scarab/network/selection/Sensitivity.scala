@@ -47,8 +47,11 @@ enum BootstrapPeers:
   *   The time by which the clean state must be reached; the node stops when it passes
   *   ([[GovernorError.BootstrapPeersCriticalTimeout]]).
   * @param minBigLedgerPeersForTrustedState
-  *   `NumberOfBigLedgerPeers`, a machine `Int`, 64 bits wide (ouroboros-network c45735a5
-  *   `cardano-diffusion/lib/Cardano/Network/PeerSelection/Governor/PeerSelectionState.hs:22-25`).
+  *   `NumberOfBigLedgerPeers`, a machine `Int`, 64 bits wide, of any sign
+  *   (`cardano-diffusion/lib/Cardano/Network/PeerSelection/Governor/PeerSelectionState.hs:22-25` at
+  *   ouroboros-network c5117705, 4646039f and 2f1c154f); trusted in Genesis mode once at least that
+  *   many big ledger peers are active (`Governor/Types.hs:110-116` at all three), so 0 or a
+  *   negative one is met with none.
   */
 final case class Sensitivity(
     judgement: LedgerStateJudgement,

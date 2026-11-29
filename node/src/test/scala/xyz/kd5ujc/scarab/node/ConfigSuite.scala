@@ -14,11 +14,18 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion}
 import xyz.kd5ujc.scarab.network.selection.{
   AfterSlot,
+  AssociationMode,
+  BootstrapPeers,
   ConsensusMode,
   DiffusionMode,
+  GovernorState,
+  LocalRoots,
+  OutboundConnectionsState,
+  Sensitivity,
   Targets,
   UseLedgerPeers
 }
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.{AcceptedConnectionsLimit, DiffTime, Word32}
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 import munit.FunSuite
@@ -890,6 +897,29 @@ class ConfigSuite extends FunSuite:
         refused("MinBigLedgerPeersForTrustedState", Json.fromString("3")),
         number_("MinBigLedgerPeersForTrustedState", NumberError.TypeMismatch(JsonKind.String))
       )
+      // of any sign, as the reference reads it (`POM.hs:862-864`, cardano-node 11.1.3), and carried
+      // to the governor, which is trusted in Genesis mode without bootstrap peers once at least
+      // that many big ledger peers are active (`Governor/Types.hs:110-116`, ouroboros-network
+      // c5117705): with none active, 0 and -1 are met and 1 is not
+      Vector(0L -> true, -1L -> true, Long.MinValue -> true, 1L -> false).foreach {
+        (threshold, trusted) =>
+          val minimum = read("MinBigLedgerPeersForTrustedState", Json.fromLong(threshold))
+            .map(_.minBigLedgerPeersForTrustedState)
+          assertEquals(minimum, Right(threshold), s"${build.name} $threshold")
+          val sensitivity = Sensitivity.initial(
+            bootstrapPeers = BootstrapPeers.DontUse,
+            consensusMode = ConsensusMode.GenesisMode,
+            minBigLedgerPeersForTrustedState = minimum.getOrElse(fail("not read"))
+          )
+          val state = GovernorState.initial[Int](7L, LocalRoots.empty, Targets.relay, sensitivity)
+          assertEquals(
+            GovernorState
+              .outboundConnectionsState(AssociationMode.Unrestricted, state.view(0.seconds)),
+            if trusted then OutboundConnectionsState.TrustedStateWithExternalPeers
+            else OutboundConnectionsState.UntrustedState,
+            s"${build.name} $threshold"
+          )
+      }
       // `MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync`: `Word`s
       val maxWord = number("18446744073709551615")
       assertEquals(
