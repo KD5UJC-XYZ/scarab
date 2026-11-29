@@ -123,6 +123,27 @@
     }
    ]
   },
+  "def ledger.era.rules.AlonzoUtxo.feesOK": {
+   "class": "Mirror",
+   "digest": "59555bc52ae1f1b6",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "the reference's predicate generic in its era over the reference's classes, its failure Alonzo's own type, which the rule injects into its own; the collateral restricted from the outputs read for the predicates",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      278,
+      302
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "feesOK"
+    }
+   ]
+  },
   "def ledger.era.rules.AlonzoUtxo.sumAllCoin": {
    "class": "Mirror",
    "digest": "84011f4793d0b0a4",
@@ -165,6 +186,37 @@
     }
    ]
   },
+  "def ledger.era.rules.AlonzoUtxo.utxoTransition": {
+   "class": "Mirror",
+   "digest": "2158c3f531cf67ba",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "the environment, the annotated transaction and UtxoContext are arguments; the UTxO state, the era's governance state UTXOS runs on (held by the caller beside the stored form, which UTXO leaves as it was), the judgment, the events, the evaluator, where the scripts are evaluated (Phase2Deferral) and the defects are capabilities; the predicates, one runTest each in the reference, are one test of every failure in the reference's order, as Babbage's and Dijkstra's are; no validateTooManyCollateralInputs, which the reference does not run here (:570, a comment alone); UTXOS runs as a sub-rule (Judge.nest), its failures and events embedded by EmbedUtxosInUtxo; the predicates read the outputs of the spent and collateral inputs, read from the store into the era (design §3.6); a script with no verdict, a damaged store, an output outside the state's vocabulary and a slot outside a SlotNo (UtxosEnv's) are raised; not run by the node yet",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      486,
+      576
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "utxoTransition"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      497,
+      587
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "utxoTransition"
+    }
+   ]
+  },
   "def ledger.era.rules.AlonzoUtxo.vKeyLocked": {
    "class": "Mirror",
    "digest": "5addaf9c76b6cf98",
@@ -193,6 +245,48 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "vKeyLocked"
+    }
+   ]
+  },
+  "def ledger.era.rules.AlonzoUtxo.validateCollateral": {
+   "class": "Mirror",
+   "digest": "391b9f6a2d200fa9",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "the collateral locked by keys, enough, ada only and not empty, in the reference's order (the balance before the assets, where Babbage's checks the assets first); the balance is sumAllCoin's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      304,
+      324
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateCollateral"
+    }
+   ]
+  },
+  "def ledger.era.rules.AlonzoUtxo.validateCollateralContainsNonADA": {
+   "class": "Mirror",
+   "digest": "2258c3c3a4733ef6",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "Alonzo's, with no collateral return: every output ada only, the failure naming their sumAllValue; its failure the constructor it reports, declared as its result type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      353,
+      359
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateCollateralContainsNonADA"
     }
    ]
   },
@@ -269,6 +363,37 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "validateOutputTooBigUTxO"
+    }
+   ]
+  },
+  "def ledger.era.rules.AlonzoUtxo.validateOutputTooSmallUTxO": {
+   "class": "Mirror",
+   "digest": "05bad6936e538fbd",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "Alonzo's least lovelace by the words of the entry (getMinCoinTxOut of Alonzo's EraTxOut, AlonzoTxOuts.getMinCoinTxOut, which asks for the cost per word's class of Alonzo alone, AlonzoEraPParamsExactAlonzo); `pointwise (>=)` against `inject` of the least lovelace written out, as Babbage's is; its failure the constructor it reports, declared as its result type",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      390,
+      405
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateOutputTooSmallUTxO"
+    },
+    {
+     "file": "libs/cardano-data/src/Data/CanonicalMaps.hs",
+     "lines": [
+      98,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "pointWise"
     }
    ]
   },
@@ -1011,6 +1136,78 @@
     }
    ]
   },
+  "val ledger.era.rules.AlonzoUtxo.injectShelleyFailure11_1": {
+   "class": "Mirror",
+   "digest": "0305af728e4da241",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "allegraToAlonzoUtxoPredFailure after Allegra's shelleyToAllegraUtxoPredFailure of 11.1 (the bootstrap attributes' failure as OutputTooBigUTxO); the pre-Conway UTXO corpus's bootstrap attributes verdicts under 11.1 (AlonzoUtxoSuite)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      183,
+      184
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXO\" Shelley.ShelleyUtxoPredFailure AlonzoEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxo.hs",
+     "lines": [
+      374,
+      387
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "shelleyToAllegraUtxoPredFailure"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      730,
+      750
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "allegraToAlonzoUtxoPredFailure"
+    }
+   ]
+  },
+  "val ledger.era.rules.AlonzoUtxo.injectShelleyFailure11_2": {
+   "class": "Mirror",
+   "digest": "84e4051c0fa71ee9",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "note": "the injection at the Leios pin (and the 11.2 build's), through Allegra's shelleyToAllegraUtxoPredFailure of that pin, which keeps the bootstrap attributes' failure; the pre-Conway UTXO corpus's bootstrap attributes verdicts under 11.2 and Leios (AlonzoUtxoSuite)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      188,
+      189
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"UTXO\" Shelley.ShelleyUtxoPredFailure AlonzoEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxo.hs",
+     "lines": [
+      381,
+      394
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "shelleyToAllegraUtxoPredFailure"
+    }
+   ]
+  },
   "val ledger.era.rules.BabbageUtxo.injectShelleyFailure11_1": {
    "class": "Mirror",
    "digest": "c38822cb57ef312a",
@@ -1226,6 +1423,7 @@
   {
    "definitions": [
     "class ledger.era.rules.UtxoContext",
+    "def ledger.era.rules.AlonzoUtxo.injectShelleyFailure",
     "def ledger.era.rules.BabbageUtxo.injectShelleyFailure",
     "def ledger.era.rules.ConwayUtxo.injectShelleyFailure",
     "def ledger.era.rules.InjectShelleyUtxoFailure.apply",
@@ -1233,7 +1431,7 @@
     "object ledger.era.rules.ConwayUtxo",
     "object ledger.era.rules.InjectShelleyUtxoFailure"
    ],
-   "reason": "the context the era-typed UTXO reads besides its environment: what the reference asks of Globals (the network, the system start, the era history at the tip, which the node's Globals does not hold), the STS policy runTestOnSignal reads, and the era's injection of Shelley's failures; the choice of Babbage's and Conway's injections by reference build until the builds are types (BuildRules, docs/design/reference-builds-as-types.md, #1063); and the module object of Conway's UTXO functions; and the private constructor of an era's injection, which only this package calls"
+   "reason": "the context the era-typed UTXO reads besides its environment: what the reference asks of Globals (the network, the system start, the era history at the tip, which the node's Globals does not hold), the STS policy runTestOnSignal reads, and the era's injection of Shelley's failures; the choice of Alonzo's, Babbage's and Conway's injections by reference build until the builds are types (BuildRules, docs/design/reference-builds-as-types.md, #1063); and the module object of Conway's UTXO functions; and the private constructor of an era's injection, which only this package calls"
   },
   {
    "definitions": [

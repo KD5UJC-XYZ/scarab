@@ -5,8 +5,6 @@ import cats.{Functor, Id, Monad}
 import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
-import io.circe.parser.parse
-import java.nio.file.{Files, Path}
 import monocle.Lens
 import munit.FunSuite
 import scala.collection.immutable.{SortedMap, TreeMap}
@@ -36,6 +34,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ParamUpdate,
   Utxo
 }
+import xyz.kd5ujc.scarab.ledger.era.AlonzoRecorded.Verdict
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
@@ -71,7 +70,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
-  Build,
   EpochNo,
   FuturePParams as StoredFuturePParams,
   Genesis,
@@ -84,16 +82,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UTxOState
 }
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Sts, Tick}
+import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{SlotNo, UtxoTables}
-import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite
-import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.{Family, RefusalEra}
+import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ScarabEvaluator, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, StateLayout}
-import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Alonzo's PPUP and UTXOS on the era types (`era/rules/Ppup.scala`, `AlonzoUtxos.utxosTransition`;
   * cardano-ledger f649f975 `Shelley/Rules/Ppup.hs`, `Alonzo/Rules/Utxos.hs`), with the change of
@@ -516,41 +511,24 @@ class AlonzoUtxosSuite extends FunSuite:
 
   // ---- the recorded V1-context submissions
 
-  private final case class Verdict(accepted: Boolean, text: String)
+  private lazy val v1: Vector[(PlutusCase, Verdict)] = AlonzoRecorded.v1
 
-  private lazy val v1: Vector[(PlutusCase, Verdict)] =
-    Vector("alonzo-pv5", "alonzo-pv6").flatMap { name =>
-      val path = Path.of(s"fixtures/reference/v1-context/$name.json")
-      if !Files.isRegularFile(path) then fail(s"missing committed fixture $path")
-      right(name)(parse(Files.readString(path))).asArray
-        .getOrElse(fail(s"$name: not an array"))
-        .map { j =>
-          val reference = j.hcursor.downField("reference")
-          PlutusCase.fromJson(j) -> Verdict(
-            right("accepted")(reference.get[Boolean]("accepted")),
-            right("error")(reference.get[String]("error"))
-          )
-        }
-    }
-
-  private def v1Judged(c: PlutusCase): Judged =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
-    val known = c.spent ++ c.references ++ c.collateral
-    val nes: NewEpochState[Alonzo] = Build.funded(Build.nes[Alonzo](5, c.params), known)
-    val ls = nes.es.ls
+  /** A recorded case of the kit as this suite judges it: its clock as a total function. */
+  private def local(j: AlonzoRecorded.Judged): Judged =
     Judged(
-      c.name,
-      c.tx,
-      right(s"${c.name} typed")(AlonzoTx.decode(parts, StateLayout.Node11_1)),
-      known,
-      c.params,
-      ls.cert,
-      ls.utxo,
-      TestLedger.globals,
-      TestLedger.env.slot,
-      TestLedger.env.clock.getOrElse(fail("no clock")).posix(_).getOrElse(fail("no time"))
+      j.name,
+      j.flat,
+      j.typed,
+      j.known,
+      j.pp,
+      j.cert,
+      j.state,
+      j.globals,
+      j.slot,
+      slot => right(s"${j.name} time")(j.clock.posix(slot))
     )
+
+  private def v1Judged(c: PlutusCase): Judged = local(AlonzoRecorded.v1Judged(c))
 
   /** The cause the reference's refusal names, as the era rule gives it: every refused Alonzo
     * submission of the V1 contexts is a tag mismatch, with the description the reference recorded.
@@ -966,50 +944,7 @@ class AlonzoUtxosSuite extends FunSuite:
   private final case class Refused(judged: Judged, reason: Bytes, families: Vector[Family])
 
   private lazy val refusals: Vector[Refused] =
-    val loaded = right("the refusal corpus")(
-      ReferenceRefusalSuite.load(Path.of("fixtures/reference/refusals"))
-    )
-    loaded.corpora.filter(_.era == RefusalEra.Alonzo).flatMap { c =>
-      val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
-      )
-      val globals = Globals(setup.globals, setup.geometry)
-      val codecs = right(s"${c.path} layout")(ReferenceRefusalSuite.stateCodecs(c.build))
-      c.cases.map { rc =>
-        val what = s"${c.path}/${rc.label}"
-        val nes = right(s"$what state")(
-          codecs.newEpochState[Alonzo].decodeBytes(c.states(rc.state), HaskellState.limits)
-        )
-        val known = right(s"$what UTxO")(UtxoCodecs.utxo.decodeBytes(c.utxos(rc.utxo)))
-        val funded = NewEpochState
-          .ledger[Alonzo]
-          .modify(ls =>
-            ls.copy[Alonzo](utxo = ls.utxo.copy(utxo = UtxoTables(Utxo.fromMap(known))))
-          )(nes)
-        val slot = rc.tipSlot + 1
-        val ticked = right(s"$what tick")(
-          Sts(Tick.sts[Alonzo])(globals, (), funded, right("slot")(SlotNo.fromBigInt(slot)))
-        )
-        val ls = ticked.es.ls
-        val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
-        Refused(
-          Judged(
-            what,
-            right(s"$what flat")(FlatTx.fromEnvelope(bytes, ProtocolEra.Alonzo)),
-            right(s"$what typed")(AlonzoTx.fromEnvelope(bytes, StateLayout.Node11_1)),
-            known,
-            ls.utxo.gov.curPParams,
-            ls.cert,
-            ls.utxo,
-            globals,
-            slot,
-            _ * 1000
-          ),
-          rc.reason,
-          rc.families
-        )
-      }
-    }
+    AlonzoRecorded.refusals.map(r => Refused(local(r.judged), r.reason, r.families))
 
   test(
     "the refusal corpora's Alonzo cases: the flat rules' judgment and state, deposits among it"

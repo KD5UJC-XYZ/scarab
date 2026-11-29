@@ -166,6 +166,26 @@
     }
    ]
   },
+  "given ledger.era.rules.EmbedUtxosInUtxo.alonzo": {
+   "class": "Mirror",
+   "digest": "d238aeeca62c5ce1",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      613,
+      622
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXOS era) (UTXO era)"
+    }
+   ]
+  },
   "given ledger.era.rules.EmbedUtxosInUtxo.babbage": {
    "class": "Mirror",
    "digest": "719c54cdb4d9364a",
@@ -220,6 +240,86 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Embed (Conway.UTXOS era) (UTXO era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxoFailure.alonzo": {
+   "class": "Mirror",
+   "digest": "39071a0a84185dc9",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      178,
+      178
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXO\" AlonzoUtxoPredFailure AlonzoEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxoFailure.alonzoAllegra": {
+   "class": "Mirror",
+   "digest": "58272ac01e0712d3",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      186,
+      187
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXO\" Allegra.AllegraUtxoPredFailure AlonzoEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxoFailure.alonzoPpup": {
+   "class": "Mirror",
+   "digest": "33b2758514410280",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      180,
+      181
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXO\" Shelley.ShelleyPpupPredFailure AlonzoEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxoFailure.alonzoUtxos": {
+   "class": "Mirror",
+   "digest": "5ec607c2c1d0ae73",
+   "evidence": [
+    "AlonzoUtxoSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      189,
+      190
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXO\" AlonzoUtxosPredFailure AlonzoEra"
     }
    ]
   },
@@ -645,10 +745,11 @@
   },
   "type ledger.era.rules.UtxoPredFailure": {
    "class": "Mirror",
-   "digest": "14bc0094338798f8",
+   "digest": "221f8d52e3262fe0",
    "evidence": [
-    "EraUtxoSuite",
-    "BabbageUtxoSuite"
+    "AlonzoUtxoSuite",
+    "BabbageUtxoSuite",
+    "EraUtxoSuite"
    ],
    "note": "the type family EraRuleFailure at the rule UTXO as a match type with the eras whose UTXO is typed",
    "structure": "differs",
@@ -692,6 +793,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"UTXO\" BabbageEra"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      176,
+      176
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"UTXO\" AlonzoEra"
     }
    ]
   }

@@ -3920,6 +3920,58 @@ Conway's rules on the classes follow as the rest of stage 2.
     judged with an era history that never ends, and a crafted history that ends before the slot gives
     `OutsideForecast` with the transaction's end, as the reference's extension from the slot does. Nothing in the
     node runs Babbage's UTXO yet.
+- **Alonzo's UTXO** (stage 4, plan slice 2; `era/rules/Utxo.scala`, `UtxoFailures.scala`, `Utxos.scala`;
+  cardano-ledger f649f975 `Alonzo/Rules/Utxo.hs:176-190, 278-405, 486-576, 613-622`, `Alonzo/Rules/Utxos.hs:342-343`):
+  - Alonzo's cases of the UTXO failure and event families, its injections (its own, PPUP's through UTXOS's,
+    Allegra's through `allegraToAlonzoUtxoPredFailure`, UTXOS's), Shelley's chosen by reference build as Babbage's is,
+    and `EmbedUtxosInUtxo[Alonzo]`. No ranged class is new: Alonzo's least lovelace of an output asks for the cost per
+    word's class of Alonzo alone (`AlonzoEraPParamsExactAlonzo`), and its UTXOS for `EraPParamsToBabbage`.
+  - Alonzo's own predicates: `feesOK` and `validateCollateral`, the collateral's balance checked before its assets
+    (Babbage checks the assets first) and no return; `validateCollateralContainsNonADA`, every collateral output ada
+    only; and `validateOutputTooSmallUTxO`, by the words of the entry.
+  - `AlonzoUtxo.utxoTransition`: the predicates in the reference's order, every failure recorded, then Alonzo's UTXOS as
+    a sub-rule on the governance state, then Alonzo's `updateUTxOState`, the governance state, the reads of stored
+    outputs (the spent and collateral inputs', for the predicates only) and the slot as in Babbage's. It runs no
+    `validateTooManyCollateralInputs`: the reference's Alonzo UTXO has only its comment (`:570`; `:581` at 9df9f98c),
+    as the flat UTXO has. Babbage's checks over its body or parameters ask for classes Alonzo has no instance of, so
+    they do not compile at Alonzo; `disjointRefInputs` asks only for the parameters, but an Alonzo body has no reference
+    inputs and Alonzo's versions are below its gate; and an Alonzo body with a collateral return, a total collateral
+    or reference inputs does not decode, either way, where the same body decodes at Babbage.
+  - Against the flat UTXO at Alonzo, both two levels below the root, under each reference build and both validation
+    policies (`AlonzoUtxoSuite`): the same verdict, failures whole and in order, state after and scripts' counters on
+    the cases below. The reference recorded its verdicts on submissions judged with every check (`All`), and its
+    refusal corpora at 11.1, so each recorded result is held where it was recorded, and the other builds and the
+    policy that applies a transaction again (`NonStatic`) are asserted as the rules give them:
+    - the 10 V1-context submissions: under `All` and each build, six accepted (two flagged invalid), every refusal
+      UTXOS's tag mismatch as the reference described it; under `NonStatic` all ten accepted, no script evaluated;
+    - the 13 Alonzo cases of the refusal corpora with their states: under 11.1 and `All`, 9 refused by UTXO, and the 8
+      refused by UTXO, UTXOS or PPUP alone are the reference's refusals byte for byte; under 11.2 and Leios the
+      bootstrap attributes' refusal is `OutputBootAddrAttrsTooBig`; under `NonStatic` the bootstrap attributes, the
+      body's network and the tag mismatch are not refused, as they are checked on the signal or by the scripts;
+    - the two cases of the Alonzo forecast-horizon corpus, judged on the clock extended from the slot as Alonzo's
+      ledger extends it, both accepted as the reference accepted them, one with an end past the history: under `All`
+      and each build with their scripts run, under `NonStatic` with none;
+    - the 15 Alonzo bodies of `fixtures/reference/pre-conway-utxo`, the bootstrap attributes and the networks refusing
+      as the reference measured them under each build's injection, and the collateral count never, though the corpus
+      measured the predicate refusing two of them;
+    - crafted cases: every predicate of the parameters and the UTxO set at once in the reference's order, the number of
+      collateral inputs not among them; each collateral failure, and the balance before the assets; the validity
+      interval either side; an empty input set; the networks of the outputs, the body and the withdrawals; a phase-1
+      failure beside a script that contradicts its flag, no script evaluated; and each injection on its own.
+    - The checks Babbage adds (P1): more collateral inputs than allowed accepted, where the predicate Babbage runs
+      refuses the same body; an output's least lovelace by words both ways, a long bootstrap output accepted where
+      Babbage's least by bytes would refuse it and a short one refused where Babbage's would accept it.
+    - Of the era rule alone: `OutsideForecast` from a slot past a crafted history, under each build and both policies
+      (`runTest`), after the validity interval and before the fee; a slot outside a `SlotNo`, a defect under both ways of recording failures; and `ValidateNone`,
+      which evaluates no script and does not reach a collateral input's stored output the era cannot read, the
+      state's defect when checked.
+    - A spent input the set does not hold: the same failures of UTXO, but the translation failure of the scripts'
+      context (the input unresolved) that the flat UTXOS records and Alonzo's does not (above).
+
+    Every comparison agrees but that one; six mutants, each alone (the collateral count run, UTXOS before the
+    predicates, 11.1's injection under every build, Babbage's order of the collateral's checks, the forecast after the
+    fee, the outputs read outside the validating part), fail the suite.
+    Nothing in the node runs Alonzo's UTXO yet.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis

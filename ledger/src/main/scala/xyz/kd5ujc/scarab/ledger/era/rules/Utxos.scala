@@ -196,6 +196,13 @@ trait InjectUtxosFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): UtxosPredFailure[E]
 
 object InjectUtxosFailure:
+  /** `instance InjectRuleFailure "UTXOS" Shelley.ShelleyPpupPredFailure AlonzoEra`
+    * (`Alonzo/Rules/Utxos.hs:342-343`, cardano-ledger f649f975): `UpdateFailure`.
+    */
+  given alonzoPpup: InjectUtxosFailure[ShelleyPpupPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: ShelleyPpupPredFailure[Alonzo]): UtxosPredFailure[Alonzo] =
+      AlonzoUtxosPredFailure.UpdateFailure(failure)
+
   /** `instance InjectRuleFailure "UTXOS" Shelley.ShelleyPpupPredFailure BabbageEra`
     * (`Babbage/Rules/Utxos.hs:54-55`, cardano-ledger f649f975): `Alonzo.UpdateFailure`.
     */

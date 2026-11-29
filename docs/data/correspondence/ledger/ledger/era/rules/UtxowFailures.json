@@ -565,12 +565,13 @@
   },
   "type ledger.era.rules.UtxoEvent": {
    "class": "Mirror",
-   "digest": "f870659ae0dbd513",
+   "digest": "da8a01bf205c4638",
    "evidence": [
-    "EraUtxoSuite",
-    "BabbageUtxoSuite"
+    "AlonzoUtxoSuite",
+    "BabbageUtxoSuite",
+    "EraUtxoSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule UTXO as a match type; Babbage's, which has no EraRuleEvent instance at the pin, the Event of its UTXO",
+   "note": "the type family EraRuleEvent at the rule UTXO as a match type; Alonzo's and Babbage's, which have no EraRuleEvent instance at the pin, the Event of their UTXO",
    "structure": "differs",
    "upstream": [
     {
@@ -598,6 +599,16 @@
      "lines": [
       522,
       522
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Event (UTXO era)"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      607,
+      607
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
