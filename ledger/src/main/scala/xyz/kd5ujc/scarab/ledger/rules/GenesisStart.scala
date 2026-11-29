@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.GenesisState.{FundAddress, InjectionData, InjectionSource}
 import xyz.kd5ujc.scarab.ledger.byron.ByronOut
 import xyz.kd5ujc.scarab.ledger.era.{CostModels, PParams, THKD}
-import xyz.kd5ujc.scarab.ledger.json.FromJson
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
@@ -160,16 +160,28 @@ object GenesisInjections:
           Left(ConfigError(ConfigProblem.MissingField("genesis delegation", "dRep")))
     yield result
 
-  /** `DRepState` from its JSON (`DRep.hs:213-221`): the expiry, the anchor and the deposit, and no
-    * delegators.
+  /** `DRepState` from its JSON (`DRep.hs:213-221`, the same at cardano-ledger f649f975, 29a7d656
+    * and 9df9f98c), at the path `at` of the Conway genesis: an object whose `expiry`, an `EpochNo`
+    * (cardano-base c1e1ed8d `cardano-slotting/src/Cardano/Slotting/Slot.hs:135-138`), and
+    * `deposit`, a `CompactForm Coin` (`Coin.hs:148-150`, cardano-ledger f649f975), are both
+    * `Word64` newtypes, read by `parseBoundedIntegral` ([[FromJson.word64]]: any notation of a
+    * whole number in `0 .. 2^64 - 1`, on aeson's machine-width exponent, under every build); then
+    * the anchor, and no delegators.
     */
-  private def drepState(j: Json): Either[ConfigError, DRepState] =
-    val c = j.hcursor
+  private def drepState(at: Vector[String])(j: Json): Either[ConfigError, DRepState] =
+    def refused(path: Vector[String])(cause: GenesisFieldError) =
+      ConfigError(ConfigProblem.GenesisField(GenesisFile.Conway, path, cause))
+    def word(c: io.circe.HCursor, name: String) =
+      c.downField(name)
+        .focus
+        .toRight(GenesisFieldError.Missing)
+        .flatMap(FromJson.word64(_).leftMap(GenesisFieldError.Number(_)))
+        .leftMap(refused(at :+ name))
     for
-      expiry <- GenesisState.get[BigInt](c, "expiry").flatMap(e => vocab(EpochNo.fromBigInt(e)))
-      deposit <- GenesisState
-        .get[BigInt](c, "deposit")
-        .flatMap(d => vocab(CompactCoin.fromBigInt(d)))
+      c <- j.asObject
+        .map(_ => j.hcursor)
+        .toRight(refused(at)(GenesisFieldError.Kind(JsonKind.Object, JsonKind.of(j))))
+      expiry <- word(c, "expiry")
       anchor <- c.downField("anchor").focus.filterNot(_.isNull).traverse { a =>
         (
           GenesisState.get[String](a.hcursor, "url"),
@@ -178,7 +190,20 @@ object GenesisInjections:
             .flatMap(h => Bytes.fromHex(h).leftMap(e => ConfigError(ConfigProblem.Hex(e))))
         ).mapN(node.Anchor(_, _))
       }
-    yield DRepState(expiry, anchor, deposit, Sorted.emptySet[Credential[Staking]])
+      deposit <- word(c, "deposit")
+    yield DRepState(
+      EpochNo.fromUnsigned(expiry.bits),
+      anchor,
+      CompactCoin.fromUnsigned(deposit.bits),
+      Sorted.emptySet[Credential[Staking]]
+    )
+
+  /** The key of a DRep credential as the genesis writes it (`keyHash-` or `scriptHash-` and the
+    * hash), for the path of a refusal.
+    */
+  private def drepKeyText(key: Credential[DRepRole]): String = key match
+    case Credential.KeyHashObj(h)    => s"keyHash-${h.bytes.hex}"
+    case Credential.ScriptHashObj(h) => s"scriptHash-${h.bytes.hex}"
 
   /** Parse every supplied source before era selection, including sources a Byron start ignores.
     * Legacy and extra objects retain the native parse order (`Shelley/Genesis.hs:511-513,526-531`,
@@ -202,9 +227,8 @@ object GenesisInjections:
     def stakeValue(key: KeyHash[Staking], j: Json) =
       val _ = key
       decoded[String]("stakeCredentials")(j).flatMap(poolKey)
-    def drepValue(key: Credential[DRepRole], j: Json) =
-      val _ = key
-      drepState(j)
+    def drepValue(at: Vector[String])(key: Credential[DRepRole], j: Json) =
+      drepState(at :+ drepKeyText(key))(j)
     def delegValue(key: Credential[Staking], j: Json) =
       val _ = key
       delegatee(j)
@@ -259,12 +283,17 @@ object GenesisInjections:
         c.downField("initialDReps"),
         "initialDReps",
         drepKey,
-        drepValue,
+        drepValue(Vector("initialDReps")),
         optional = true
       )
       conwayExtra <- GenesisState.optionalObject(c.downField("extraConfig"), "extraConfig")
       delegsExtra <- GenesisState.injection(conwayExtra, "delegs", delegKey, delegValue)
-      drepsExtra <- GenesisState.injection(conwayExtra, "initialDReps", drepKey, drepValue)
+      drepsExtra <- GenesisState.injection(
+        conwayExtra,
+        "initialDReps",
+        drepKey,
+        drepValue(Vector("extraConfig", "initialDReps", "data"))
+      )
       costModels <- node.ProtocolParams.injectedCostModels(files.alonzo)
     yield GenesisInjections(
       mainnet,
