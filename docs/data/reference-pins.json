@@ -14,6 +14,17 @@
   {
    "name": "aeson",
    "repository": "haskell/aeson",
+   "version": "2.2.5.1",
+   "urlPattern": "https://hackage.haskell.org/package/aeson-{version}",
+   "role": "JSON primitive instances of cardano-node 11.2.1 and the Leios build (rc-2026w44 and rc-2026w47), read from each release binary's unit ids: withBoundedScientific_ also refuses an exponent below -1024 (advisory HSEC-2026-0007), which the integral and Fixed readers take under those builds (#1544).",
+   "dependents": [
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/FromJson.scala",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisSchema.scala"
+   ]
+  },
+  {
+   "name": "aeson",
+   "repository": "haskell/aeson",
    "version": "2.3.1.0",
    "urlPattern": "https://hackage.haskell.org/package/aeson-{version}",
    "role": "Historical oracle version cited by the dated 2026-11-04 bounded-integer experiment; not the aeson dependency of either reference node build.",

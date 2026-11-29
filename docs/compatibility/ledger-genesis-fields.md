@@ -45,6 +45,35 @@ cabal exec --offline -- ghc -package aeson -e '(Data.Aeson.eitherDecode (Data.By
 
 These are numeric-reader comparisons, not a whole-node configuration conformance claim.
 
+### Exponents below -1024, by build (#1544)
+
+The builds link different aeson versions (`docs/data/reference-pins.json`): 11.1.3 links aeson
+2.2.5.0, whose `withBoundedScientific_` refuses only an exponent above 1024; 11.2.1 and the Leios
+build link aeson 2.2.5.1, which also refuses one below -1024
+([`src/Data/Aeson/Types/FromJSON.hs:796-808`, aeson v2.2.5.1](https://github.com/haskell/aeson/blob/v2.2.5.1/src/Data/Aeson/Types/FromJSON.hs#L796)).
+The bound is on the exponent as written, so `1.0e-1024` has exponent -1025. It reaches every reader
+of `parseIntegral` (`Integer`, `Natural` and the `Coin` s read through them, the components of a
+ratio's object form) and `FromJSON Fixed` (the Shelley `slotLength`); `parseBoundedIntegral` (the
+words, `Int64`) and `FromJSON Scientific` (the decimal form of a bounded ratio) take neither bound in
+either version.
+
+Scarab's readers take the bound of the configured `--reference-build` (`ExponentBounds`): the genesis
+check, the genesis and Dijkstra genesis readers, the genesis pools, the configuration's snapshot
+durations and `DiffTime` s, and the `GetGenesisConfig` and `DebugLedgerConfig` answers. `ExponentBoundsSuite`,
+`GenesisExponentBoundsSuite`, `LedgerConfigInputsSuite`, `LeiosSettingsSuite` and `ConfigSuite` check each family at
+-1024 (read under every build) and -1025 (read under 11.1, refused under 11.2 and Leios), the
+retained pool case `coin-exponent-below-minus-1024` among them.
+
+On 2026-11-29 the released binaries were started on the Conway devnet's genesis files
+(`fixtures/devnet/lsq/genesis`) with `govActionDeposit` respelled with 1024 or 1025 trailing zeros
+and that exponent. 11.1.3 (`cardano-reference-11.1.3:local`) started with both; 11.2.1
+(`cardano-reference-11.2.1:local`) and the Leios release rc-2026w47 started with -1024 and refused
+-1025 with `Error in $.govActionDeposit: parsing Integer failed, found a number with exponent -1025,
+but it must not be less than -1024`, the text `NumberError.ExponentBelowBound` renders. That run is
+a manual whole-node check, not a retained fixture: the library oracle that recorded
+`genesis-pool-fields` builds against an image whose package set has aeson 2.2.5.0, and no image in
+the repository has 2.2.5.1. Raw run output is not published.
+
 ## Explicitly unchecked or unconfirmed
 
 - The entries of `staking`, `delegs`, `initialDReps` and the `extraConfig` injections are checked to their shape only. Their contents are read by `GenesisInjections` and not compared with the reference's entry parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)).
