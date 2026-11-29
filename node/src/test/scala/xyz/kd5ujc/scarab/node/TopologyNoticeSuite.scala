@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import com.comcast.ip4s.{host, port}
+import com.comcast.ip4s.{ip, port}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.network.selection.{AfterSlot, ConsensusMode, UseLedgerPeers}
 
@@ -15,21 +15,20 @@ class TopologyNoticeSuite extends FunSuite:
   import TopologyNotice.*
 
   private val on = UseLedgerPeers.Use(AfterSlot.After(BigInt(100)))
-  private val relay = AccessPoint(host"127.0.0.1", port"3001")
-  private val srv = DnsName.from("srv.example").fold(e => fail(e.toString), identity)
+  private val relay: RelayAccessPoint = RelayAccessPoint.Address(ip"127.0.0.1", port"3001")
+  private val srv: RelayAccessPoint = RelayAccessPoint.Srv(DnsName.fullyQualified("srv.example"))
 
   private def topology(
       ledger: UseLedgerPeers,
       snapshot: Boolean,
-      bootstrap: Option[Vector[AccessPoint]] = None
+      bootstrap: Option[Vector[RelayAccessPoint]] = None
   ): Topology =
     Topology(
       Vector.empty,
       Vector.empty,
       bootstrap,
       ledger,
-      Option.when(snapshot)("peer-snapshot.json"),
-      bootstrap.fold(Vector.empty[DnsName])(_ => Vector(srv))
+      Option.when(snapshot)("peer-snapshot.json")
     )
 
   private def said(t: Topology, mode: ConsensusMode, role: NodeRole) =
@@ -83,7 +82,7 @@ class TopologyNoticeSuite extends FunSuite:
   }
 
   test("Genesis mode drops the bootstrap peers, an empty list too, and says so last") {
-    List(Vector(relay), Vector.empty[AccessPoint]).foreach { listed =>
+    List(Vector(relay), Vector(srv), Vector.empty[RelayAccessPoint]).foreach { listed =>
       val read = TopologyNotice.read(
         topology(UseLedgerPeers.Disabled, snapshot = false, Some(listed)),
         GenesisMode,
@@ -95,7 +94,6 @@ class TopologyNoticeSuite extends FunSuite:
         s"bootstrap $listed"
       )
       assertEquals(read.topology.bootstrapPeers, None, "the bootstrap peers dropped")
-      assertEquals(read.topology.bootstrapSrvPeers, Vector.empty, "the SRV bootstrap peers dropped")
     }
     val praos = topology(on, snapshot = true, Some(Vector(relay)))
     assertEquals(

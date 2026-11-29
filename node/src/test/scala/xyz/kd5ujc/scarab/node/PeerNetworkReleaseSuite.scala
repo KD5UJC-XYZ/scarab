@@ -95,8 +95,8 @@ class PeerNetworkReleaseSuite extends FailsOnUncaught:
             def geometry = IO.pure(ForgedChain.geometry)
           local = RootConfig(false, DiffusionMode.InitiatorOnly, Provenance.Outbound, false)
           roots = PeerNetwork.Roots(
-            List(RootGroupSpec(addresses.size, addresses.size, addresses.toList.map(_ -> local))),
-            Set.empty,
+            List(TestRoots.group(addresses.size, addresses.size, addresses.toList.map(_ -> local))),
+            TestRoots.none,
             None,
             UseLedgerPeers.Disabled
           )

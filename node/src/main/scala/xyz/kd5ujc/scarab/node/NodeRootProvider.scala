@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.Applicative
 import cats.data.NonEmptyVector
 import cats.effect.{Async, Ref}
 import cats.syntax.all.*
@@ -42,87 +41,39 @@ enum LocalRootsTrace:
 object NodeRootProvider:
   type Addr = SocketAddress[Host]
 
-  private[node] enum LocalDnsInput:
-    case Host(name: DnsName, port: Port)
-    case Service(name: DnsName)
-
-    def domain: DnsName = this match
-      case Host(name, _) => name
-      case Service(name) => name
-
-  /** Includes source position for duplicate entries and the configured name for stale pruning. */
+  /** A local root's name in its configured position: the group and the member, so a duplicate entry
+    * of another group and a changed name each have a lookup of their own.
+    */
   private[node] final case class LocalDnsKey(
       groupIndex: Int,
       sourceIndex: Int,
-      input: LocalDnsInput
+      input: RelayAccessPoint.Named
   )
 
   private[node] final case class LocalDnsEntry(key: LocalDnsKey, config: RootConfig)
 
-  private[node] enum RootOrigin:
-    case Host(peer: Addr)
-    case Service(domain: DnsName, advertise: Boolean)
-
   /** Roots supplied without DNS records use native `ttlForResults []`. */
   val ConfiguredTtl: FiniteDuration = PeerDns.ttlForResults(Vector.empty)
 
-  /** The peer address of a ledger relay, none for one this node does not connect to: an SRV domain,
-    * a name that is not a host name, the unspecified address.
+  /** A ledger relay as an access point (`prefixLedgerRelayAccessPoint`, `RelayAccessPoint.hs:
+    * 312-321` at ouroboros-network c45735a5), none for one this node does not connect to: an SRV
+    * domain, which [[resolveLedger]] prefixes and looks up itself, and the unspecified address. A
+    * domain is a domain whatever its name: the reference makes `RelayAccessDomain` of a ledger
+    * `SingleHostName` with its bytes (`relayToLedgerRelayAccessPoint`, ouroboros-consensus
+    * 2416493b, `Shelley/Ledger/PeerSelection.hs:50-51`), and of a snapshot's domain with a `.`
+    * appended, and looks it up, so a name that is not a host name, or one written as an IP address,
+    * is looked up as any other.
     */
-  def address(relay: LedgerRelay): Option[Addr] = relay match
+  private[node] def accessPoint(relay: LedgerRelay): Option[RelayAccessPoint] = relay match
     case LedgerRelay.Address(ip, port) =>
       for
         a <- IpAddress.fromBytes(ip.octets.toArray)
         if !a.toBytes.forall(_ == 0)
         p <- Port.fromInt(port.toInt)
-      yield SocketAddress[Host](a, p)
+      yield RelayAccessPoint.Address(a, p)
     case LedgerRelay.Domain(name, port) =>
-      // a snapshot writes a domain with a trailing dot; the topology's spelling has none
-      for
-        h <- Host.fromString(name.stripSuffix("."))
-        p <- Port.fromInt(port.toInt)
-      yield SocketAddress[Host](h, p)
+      Port.fromInt(port.toInt).map(RelayAccessPoint.Domain(DnsName.fullyQualified(name), _))
     case LedgerRelay.Srv(_) => None
-
-  def apply[F[_]: Applicative](
-      public: Set[Addr],
-      bootstrap: Vector[Addr],
-      worker: LedgerPeersWorker[F],
-      advertise: Map[Addr, Boolean] = Map.empty
-  ): RootProvider[F, Addr] = new RootProvider[F, Addr]:
-    def request(max: Int, sensitive: Boolean) =
-      if sensitive then
-        Applicative[F].pure(
-          Some(PublicRoots(Set.empty[Addr], bootstrap.toSet) -> ConfiguredTtl)
-        )
-      else
-        worker.request[LedgerKind.All](max).map {
-          case LedgerAnswer.FallBackToPublicRoots() =>
-            Some(PublicRoots(public, Set.empty[Addr], advertise = advertise) -> ConfiguredTtl)
-          case LedgerAnswer.Picked(relays, _) =>
-            Some(
-              PublicRoots(Set.empty[Addr], Set.empty[Addr], relays.flatMap(address).toSet) ->
-                LedgerPeerStake.ReRequestInterval
-            )
-        }
-
-    def requestBigLedger(max: Int) =
-      worker.request[LedgerKind.Big](max).map {
-        case LedgerAnswer.FallBackToPublicRoots() =>
-          Some(
-            BigLedgerRoots.fromLedger(
-              None,
-              PublicRoots(public, Set.empty[Addr], advertise = advertise)
-            ) -> ConfiguredTtl
-          )
-        case LedgerAnswer.Picked(relays, _) =>
-          Some(
-            BigLedgerRoots.fromLedger(
-              Some(relays.flatMap(address).toSet),
-              PublicRoots(Set.empty[Addr], Set.empty[Addr])
-            ) -> LedgerPeerStake.ReRequestInterval
-          )
-      }
 
   /** Read one complete topology/worker snapshot for each request. Reload swaps this pair only after
     * the replacement topology, peer snapshot and worker have all been constructed. The configured
@@ -131,7 +82,10 @@ object NodeRootProvider:
     * ouroboros-network c45735a5,
     * `ouroboros-network/lib/Ouroboros/Network/PeerSelection/PeerSelectionActions.hs` 155-184, and
     * `RootPeersDNS/PublicRootPeers.hs` 82): an answer completes into the governor's state whatever
-    * reload came while it was asked for (issue 810).
+    * reload came while it was asked for (issue 810). The bootstrap peers are looked up as the
+    * public roots are, none of them advertised (`requestConfiguredBootstrapPeers`,
+    * `cardano-diffusion/lib/Cardano/Network/PeerSelection/PeerSelectionActions.hs:92-109` at
+    * c45735a5, 4646039f and 2f1c154f).
     */
   def dynamic[F[_]: Async](
       current: Ref[F, PeerNetwork.Runtime[F]],
@@ -143,27 +97,22 @@ object NodeRootProvider:
         val roots = runtime.roots
         if bootstrap then
           resolveRoots(
-            roots.bootstrap.getOrElse(Vector.empty).toSet,
-            roots.bootstrapSrv.map(_ -> false),
+            roots.bootstrap.getOrElse(Vector.empty).map(_ -> false),
             dns,
             rng
           )
-            .map { case (addresses, ttl, _) =>
-              Some(PublicRoots(Set.empty, addresses, advertise = Map.empty) -> ttl)
+            .map { case (addresses, ttl) =>
+              Some(PublicRoots(Set.empty, addresses.keySet, advertise = Map.empty) -> ttl)
             }
         else
           runtime.worker.request[LedgerKind.All](max).flatMap {
             case LedgerAnswer.FallBackToPublicRoots() =>
               current.get.map(_.roots).flatMap { latest =>
-                resolveRoots(latest.public, latest.publicSrv, dns, rng).map {
-                  case (addresses, ttl, source) =>
-                    Some(
-                      PublicRoots(
-                        addresses,
-                        Set.empty,
-                        advertise = advertiseFromSources(source, latest.advertise)
-                      ) -> ttl
-                    )
+                resolveRoots(latest.public.toVector, dns, rng).map { case (addresses, ttl) =>
+                  Some(
+                    PublicRoots(addresses.keySet, Set.empty, advertise = advertised(addresses)) ->
+                      ttl
+                  )
                 }
               }
             case LedgerAnswer.Picked(relays, _) =>
@@ -180,15 +129,15 @@ object NodeRootProvider:
         runtime.worker.request[LedgerKind.Big](max).flatMap {
           case LedgerAnswer.FallBackToPublicRoots() =>
             current.get.map(_.roots).flatMap { latest =>
-              resolveRoots(latest.public, latest.publicSrv, dns, rng)
-                .map { case (addresses, ttl, source) =>
+              resolveRoots(latest.public.toVector, dns, rng)
+                .map { case (addresses, ttl) =>
                   Some(
                     BigLedgerRoots.fromLedger(
                       None,
                       PublicRoots(
-                        addresses,
+                        addresses.keySet,
                         Set.empty[Addr],
-                        advertise = advertiseFromSources(source, latest.advertise)
+                        advertise = advertised(addresses)
                       )
                     ) -> ttl
                   )
@@ -206,99 +155,80 @@ object NodeRootProvider:
         }
       }
 
+  /** The governor's advertise map: the addresses that may be advertised. */
+  private def advertised(addresses: Map[Addr, Boolean]): Map[Addr, Boolean] =
+    addresses.filter(_._2)
+
+  /** `requestPublicRootPeers` (`RootPeersDNS/PublicRootPeers.hs:81-126` at ouroboros-network
+    * c45735a5, `:80-119` at 4646039f): the addresses of `roots`, each with whether it may be
+    * advertised, and the answer's TTL. An address root is taken as it is; a name root is looked up,
+    * in the order of the names (`Map.assocs`, the `Ordering` of [[RelayAccessPoint.Named]]), and a
+    * failed lookup adds nothing, whatever the name. When lookups give one address, the later name's
+    * advertise is kept (`Map.fromList`), and a name's is kept over an address root's (`Map.union`,
+    * left-biased). The TTL is the successful lookups' (`ttlForResults`): 60 s when none succeeded,
+    * after which the governor backs off when the answer is empty.
+    */
   private[node] def resolveRoots[F[_]: Async](
-      peers: Set[Addr],
-      services: Vector[(DnsName, Boolean)],
+      roots: Vector[(RelayAccessPoint, Boolean)],
       dns: PeerDns[F],
       rng: Ref[F, Rng]
-  ): F[(Set[Addr], FiniteDuration, Map[Addr, Set[RootOrigin]])] =
-    for
-      fixed <- peers.toVector.traverse(peer => resolveOne(peer, dns).map(peer -> _))
-      srv <- services.traverse { case (service, advertise) =>
-        resolveService(service, dns, rng).map(result => (service, advertise) -> result)
-      }
-      addresses = fixed.flatMap { case (_, (found, _)) => found }.toSet ++
-        srv.flatMap(_._2._1)
-      ttls = fixed.flatMap(_._2._2) ++ srv.flatMap(_._2._2)
-      source = fixed.flatMap { case (original, (found, _)) =>
-        found.map(_ -> RootOrigin.Host(original))
-      }.toList ++ srv.flatMap { case ((domain, advertise), (found, _)) =>
-        found.map(_ -> RootOrigin.Service(domain, advertise))
-      }
-      provenance = source
-        .groupMap(_._1)(_._2)
-        .view
-        .mapValues(_.toSet)
-        .toMap
-    yield (addresses, PeerDns.ttlForResults(ttls), provenance)
-
-  private[node] def advertiseFromSources(
-      source: Map[Addr, Set[RootOrigin]],
-      hosts: Map[Addr, Boolean]
-  ): Map[Addr, Boolean] =
-    source.flatMap { case (peer, origins) =>
-      Option.when(origins.exists {
-        case RootOrigin.Host(original)        => hosts.getOrElse(original, false)
-        case RootOrigin.Service(_, advertise) => advertise
-      })(peer -> true)
+  ): F[(Map[Addr, Boolean], FiniteDuration)] =
+    val fixed = roots.collect { case (address: RelayAccessPoint.Address, advertise) =>
+      address.socketAddress -> advertise
     }
+    val named = roots
+      .collect { case (name: RelayAccessPoint.Named, advertise) => name -> advertise }
+      .sortBy(_._1)
+    named
+      .traverse { case (root, advertise) =>
+        resolveNamed(root, dns, rng).map((addresses, ttls) => (addresses.map(_ -> advertise), ttls))
+      }
+      .map { results =>
+        val looked = results.flatMap(_._1).toMap
+        (fixed.toMap ++ looked, PeerDns.ttlForResults(results.flatMap(_._2)))
+      }
 
-  /** The DNS lookups named by the current topology. The key preserves configured source identity,
-    * including duplicate entries and group membership, so a changed name cannot inherit an old
-    * address set.
+  /** One name root's addresses and their TTLs: none when its lookup fails. */
+  private def resolveNamed[F[_]: Async](
+      root: RelayAccessPoint.Named,
+      dns: PeerDns[F],
+      rng: Ref[F, Rng]
+  ): F[(Vector[Addr], Vector[FiniteDuration])] = root match
+    case RelayAccessPoint.Domain(name, port) => resolveDomain(name, port, dns)
+    case RelayAccessPoint.Srv(name)          => resolveService(name, dns, rng)
+
+  /** The DNS lookups named by the current topology: every name of every group, whatever it is, in
+    * its configured position. The key preserves configured source identity, including duplicate
+    * entries and group membership, so a changed name cannot inherit an old address set.
     */
   private[node] def localDnsEntries(
-      groups: List[RootGroupSpec[Addr]],
-      services: List[List[(DnsName, RootConfig)]]
+      groups: List[RootGroupSpec[RelayAccessPoint]]
   ): Vector[LocalDnsEntry] =
     groups.zipWithIndex.toVector.flatMap { case (group, groupIndex) =>
-      val hosts = group.members.zipWithIndex.toVector.flatMap {
-        case ((peer, config), sourceIndex) =>
-          peer.host match
-            case _: IpAddress => Vector.empty
-            case host =>
-              DnsName.from(host.toString).toOption.toVector.map { name =>
-                LocalDnsEntry(
-                  LocalDnsKey(groupIndex, sourceIndex, LocalDnsInput.Host(name, peer.port)),
-                  config
-                )
-              }
+      group.members.zipWithIndex.toVector.collect {
+        case ((named: RelayAccessPoint.Named, config), sourceIndex) =>
+          LocalDnsEntry(LocalDnsKey(groupIndex, sourceIndex, named), config)
       }
-      val srv =
-        services.lift(groupIndex).getOrElse(Nil).zipWithIndex.map { case ((name, config), index) =>
-          LocalDnsEntry(LocalDnsKey(groupIndex, index, LocalDnsInput.Service(name)), config)
-        }
-      hosts ++ srv
     }
 
-  /** Rebuild the resolved groups from configured static addresses and the last successful DNS value
-    * for each source. A failed source therefore retains its previous peers independently.
+  /** The groups as the governor takes them (`getLocalRootPeersGroups`,
+    * `RootPeersDNS/LocalRootPeers.hs:261-290` at ouroboros-network c45735a5): each address root as
+    * it is, and each name replaced by the last successful answer of its lookup, none before one or
+    * when every lookup failed. A failed source therefore retains its previous peers independently.
     */
   private[node] def localGroupsFromCache(
-      groups: List[RootGroupSpec[Addr]],
-      services: List[List[(DnsName, RootConfig)]],
+      groups: List[RootGroupSpec[RelayAccessPoint]],
       cache: LocalRootDnsCache.State[LocalDnsKey, Addr]
   ): List[RootGroupSpec[Addr]] =
-    val cached = localDnsEntries(groups, services).map(entry => entry.key -> entry.config).toMap
     groups.zipWithIndex.map { case (group, groupIndex) =>
-      val fixed = group.members.zipWithIndex.flatMap { case (root @ (peer, config), sourceIndex) =>
-        peer.host match
-          case _: IpAddress => Some(root)
-          case host =>
-            DnsName.from(host.toString).toOption.toList.flatMap { name =>
-              val key = LocalDnsKey(groupIndex, sourceIndex, LocalDnsInput.Host(name, peer.port))
-              LocalRootDnsCache.snapshot(cache, key).toList.flatMap(_.values.map(_ -> config))
-            }
+      val members = group.members.zipWithIndex.flatMap {
+        case ((address: RelayAccessPoint.Address, config), _) =>
+          List(address.socketAddress -> config)
+        case ((named: RelayAccessPoint.Named, config), sourceIndex) =>
+          val key = LocalDnsKey(groupIndex, sourceIndex, named)
+          LocalRootDnsCache.snapshot(cache, key).toList.flatMap(_.values.map(_ -> config))
       }
-      val srv = services.lift(groupIndex).getOrElse(Nil).zipWithIndex.flatMap {
-        case ((name, _), sourceIndex) =>
-          val key = LocalDnsKey(groupIndex, sourceIndex, LocalDnsInput.Service(name))
-          val config = cached.get(key)
-          LocalRootDnsCache.snapshot(cache, key).toList.flatMap { snapshot =>
-            snapshot.values.flatMap(address => config.map(address -> _))
-          }
-      }
-      group.copy(members = fixed ++ srv)
+      RootGroupSpec(group.hot, group.warm, members)
     }
 
   /** Resolve one configured local-root source into cache data. A partial A/AAAA answer succeeds;
@@ -327,8 +257,8 @@ object NodeRootProvider:
       }
 
     entry.key.input match
-      case LocalDnsInput.Host(name, port) => addresses(name, port)
-      case LocalDnsInput.Service(domain) =>
+      case RelayAccessPoint.Domain(name, port) => addresses(name, port)
+      case RelayAccessPoint.Srv(domain) =>
         val prefix = "_cardano._tcp."
         val query =
           if domain.value.startsWith(prefix) then Right(domain)
@@ -363,22 +293,21 @@ object NodeRootProvider:
                   }
             }
 
-  private def resolveOne[F[_]: Async](
-      peer: Addr,
+  /** A domain's addresses, each with `port`, and their TTLs (`dispatchLookupWithTTL`,
+    * `RootPeersDNS/DNSActions.hs:509-513` at ouroboros-network c45735a5): none when both lookups
+    * fail, a name that cannot be looked up among them ([[PeerDns]]).
+    */
+  private def resolveDomain[F[_]: Async](
+      name: DnsName,
+      port: Port,
       dns: PeerDns[F]
   ): F[(Vector[Addr], Vector[FiniteDuration])] =
-    peer.host match
-      case ip: IpAddress =>
-        Async[F].pure((Vector(SocketAddress[Host](ip, peer.port)), Vector.empty))
-      case host =>
-        DnsName.from(host.toString) match
-          case Left(_) => Async[F].pure((Vector.empty, Vector.empty))
-          case Right(name) =>
-            dns.addresses(name).map { answer =>
-              val values =
-                answer.records.map(record => SocketAddress[Host](record.address, peer.port))
-              (values, answer.records.map(_.ttl))
-            }
+    dns.addresses(name).map { answer =>
+      (
+        answer.records.map(record => SocketAddress[Host](record.address, port)),
+        answer.records.map(_.ttl)
+      )
+    }
 
   /** The SRV prefix put in front of a ledger relay's SRV domain (`srvPrefix`,
     * `Cardano/Network/Diffusion/Configuration.hs` 84, ouroboros-network 4646039f).
@@ -437,12 +366,15 @@ object NodeRootProvider:
                       Async[F].pure(PeerDns.selectService(records, resolver).toOption.map(_._1))
                   ).map((addresses, _) => Some(Drawn.Named(domain, addresses)))
             case relay @ LedgerRelay.Address(_, _) =>
-              Async[F].pure(Some(Drawn.Address(address(relay))))
+              Async[F].pure(Some(Drawn.Address(accessPoint(relay).collect {
+                case address: RelayAccessPoint.Address => address.socketAddress
+              })))
             case relay @ LedgerRelay.Domain(name, _) =>
-              address(relay).fold(Async[F].pure(Option.empty[Drawn])) { peer =>
-                resolveOne(peer, dns)
-                  .map((addresses, _) => Some(Drawn.Named(LedgerDomain(name), addresses)))
-              }
+              accessPoint(relay).collect { case domain: RelayAccessPoint.Domain => domain } match
+                case None => Async[F].pure(Option.empty[Drawn])
+                case Some(domain) =>
+                  resolveDomain(domain.name, domain.port, dns)
+                    .map((addresses, _) => Some(Drawn.Named(LedgerDomain(name), addresses)))
           }
           .map { results =>
             val drawn = results.flatten

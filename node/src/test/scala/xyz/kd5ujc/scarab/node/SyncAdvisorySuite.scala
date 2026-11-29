@@ -17,14 +17,14 @@ class SyncAdvisorySuite extends FunSuite:
   // 100 slots of 1 s per epoch
   private val now = start.plusSeconds(1000)
 
-  private def point = AccessPoint(host"10.0.0.1", port"3001")
+  private def point: RelayAccessPoint = RelayAccessPoint.Address(ip"10.0.0.1", port"3001")
 
   private def roots(trustable: Boolean) =
     LocalRoots(Vector(point), false, 1, 1, trustable, false, DiffusionMode.InitiatorAndResponder)
 
   private def topology(
       local: Vector[LocalRoots] = Vector.empty,
-      bootstrap: Option[Vector[AccessPoint]] = None
+      bootstrap: Option[Vector[RelayAccessPoint]] = None
   ) = Topology(local, Vector.empty, bootstrap, UseLedgerPeers.Disabled, None)
 
   test("no block is an origin start; a tip an epoch or less behind is near") {

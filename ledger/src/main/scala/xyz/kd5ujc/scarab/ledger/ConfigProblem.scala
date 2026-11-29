@@ -128,7 +128,6 @@ enum ConfigProblem:
   case MissingGenesisParameters
   case MissingChunkSize
   case TopologyPort(actual: io.circe.Json)
-  case TopologyHost(value: String)
   case UnspecifiedDestination(value: String)
   case SrvAccessPoint(value: String)
   case UntrustedBootstrap

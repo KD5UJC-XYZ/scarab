@@ -121,7 +121,7 @@ class FortyBearersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         view = new PeerNetwork.ChainView[IO]:
           def tip = chainRef.get.map(c => c.tipRef.map(t => (t.slot, t.hash.hashCode.toLong)))
           def geometry = IO.pure(clock)
-        roots = PeerNetwork.Roots(Nil, all.toSet, None, UseLedgerPeers.Disabled)
+        roots = PeerNetwork.Roots(Nil, TestRoots.public(all), None, UseLedgerPeers.Disabled)
         modeRef <- SignallingRef[IO, FetchMode](FetchMode.BulkSync)
         network = PeerNetwork.resource[IO](
           PeerNetwork.Settings(roots, Targets.relay, seed = 11L),
@@ -235,7 +235,7 @@ class FortyBearersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           def geometry = IO.pure(clock)
         network = PeerNetwork.resource[IO](
           PeerNetwork.Settings(
-            PeerNetwork.Roots(Nil, all.toSet, None, UseLedgerPeers.Disabled),
+            PeerNetwork.Roots(Nil, TestRoots.public(all), None, UseLedgerPeers.Disabled),
             Targets.relay,
             seed = 3L
           ),

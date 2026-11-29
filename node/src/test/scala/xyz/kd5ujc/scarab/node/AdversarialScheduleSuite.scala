@@ -22,7 +22,6 @@ import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode,
   FetchMode,
   RootConfig,
-  RootGroupSpec,
   Targets,
   UseLedgerPeers
 }
@@ -191,8 +190,8 @@ class AdversarialScheduleSuite extends FailsOnUncaught:
       mode <- Resource.eval(Ref.of[IO, FetchMode](FetchMode.BulkSync))
       root = RootConfig(false, DiffusionMode.InitiatorAndResponder, Provenance.Outbound, false)
       roots = PeerNetwork.Roots(
-        List(RootGroupSpec(others.size, others.size, others.map(_ -> root))),
-        Set.empty,
+        List(TestRoots.group(others.size, others.size, others.map(_ -> root))),
+        TestRoots.none,
         None,
         UseLedgerPeers.Disabled
       )

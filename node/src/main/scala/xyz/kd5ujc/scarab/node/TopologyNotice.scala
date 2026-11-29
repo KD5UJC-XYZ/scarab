@@ -121,6 +121,6 @@ object TopologyNotice:
       Option.when(bootstrap)(BootstrapPeersInGenesisMode)
     ).flatten
     val used =
-      if bootstrap then topology.copy(bootstrapPeers = None, bootstrapSrvPeers = Vector.empty)
+      if bootstrap then topology.copy(bootstrapPeers = None)
       else topology
     Read(used, notices)

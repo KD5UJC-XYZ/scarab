@@ -207,6 +207,89 @@ class NetworkConfigSuite extends FailsOnUncaught:
     }
   }
 
+  test(
+    "the start under 11.1 and Leios keeps a domain root whose name is not a valid DNS name; 11.2 stops before"
+  ) {
+    // `RelayAccessDomain (fullyQualified address) port` (`RelayAccessPoint.hs:78-85` at
+    // ouroboros-network c45735a5 and 2f1c154f, `:80-87` at 4646039f): no name is refused at the
+    // start, as a local, a public or a bootstrap root, and only its lookup fails (#1555)
+    val invalid = """{"address": "relay..example", "port": 3001}"""
+    val underscore = """{"address": "relay_1.example", "port": 3001}"""
+    val fixed = """{"address": "127.0.0.2", "port": 3001}"""
+    def local(points: String) =
+      s"""{"localRoots": [{"accessPoints": [$points], "valency": 1}], "publicRoots": []}"""
+    def domain(name: String): RelayAccessPoint =
+      RelayAccessPoint.Domain(DnsName.fullyQualified(name), port"3001")
+    val shapes = Vector(
+      ("a local root", local(s"$fixed, $invalid"), domain("relay..example")),
+      ("a local root with an underscore", local(underscore), domain("relay_1.example")),
+      (
+        "a public root",
+        s"""{"localRoots": [], "publicRoots": [{"accessPoints": [$invalid]}]}""",
+        domain("relay..example")
+      ),
+      (
+        "the only bootstrap peer",
+        s"""{"localRoots": [], "publicRoots": [], "bootstrapPeers": [$invalid]}""",
+        domain("relay..example")
+      )
+    )
+    temporary.use { root =>
+      val topology = root.resolve("topology.json")
+      def outcome(config: Path, build: ReferenceBuild, text: String) =
+        val requested = options(
+          List(
+            "--config",
+            config.toString,
+            "--topology",
+            topology.toString,
+            "--reference-build",
+            build.name
+          )
+        )
+        IO.blocking(Files.writeString(topology, text)) *>
+          IO.blocking(Main.nodeSetup(requested)).flatMap {
+            case Left(refused) => IO.pure(Left(refused.problem))
+            case Right(setup) =>
+              Ref
+                .of[IO, Vector[Line]](Vector.empty)
+                .flatMap(lines => Main.networkAtStart(requested, setup)(using collecting(lines)))
+                .map(_.bimap(_.problem, _._3))
+          }
+      IO.blocking(configured(root, "PraosMode", None))
+        .flatMap(config =>
+          ReferenceBuild.values.toVector.traverse(build =>
+            shapes.traverse((name, text, expected) =>
+              outcome(config, build, text).map(r => (name, text, expected, r))
+            )
+          )
+        )
+        .map(_.zip(ReferenceBuild.values).foreach { (results, build) =>
+          results.foreach { (name, text, expected, result) =>
+            val clue = s"${build.name}: $name"
+            build match
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
+                val read = Topology.parse(text).fold(e => fail(s"$clue: ${e.message}"), identity)
+                assertEquals(result, Right(Some(read)), clue)
+                val points = read.localRoots.flatMap(_.accessPoints) ++
+                  read.publicRoots.flatMap(_.accessPoints) ++ read.bootstrapPeers.toVector.flatten
+                assert(points.contains(expected), clue)
+              // 11.2's start stops on its state layout before it reads the topology (#1554)
+              case ReferenceBuild.Release11_2 =>
+                assertEquals(
+                  result,
+                  Left(
+                    ConfigProblem.ReferenceBuildNotYet(
+                      ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+                    )
+                  ),
+                  clue
+                )
+          }
+        })
+    }
+  }
+
   test("only a producer with peer sharing on is warned, with a topology or without one") {
     temporary.use { root =>
       val on = root.resolve("on")
@@ -366,7 +449,8 @@ class NetworkConfigSuite extends FailsOnUncaught:
   private def slotOf(s: Snapshot) = s.map(_.slot)
   private def at(slot: Int) = Some(WithOrigin.At(BigInt(slot)))
 
-  private def publicRoots(roots: PeerNetwork.Roots): Set[String] = roots.public.map(_.toString)
+  private def publicRoots(roots: PeerNetwork.Roots): Set[String] =
+    roots.public.keySet.map(_.toString)
 
   private val refusalLine = EventKind.Slf4j
   private val snapshotLoaded = EventKind.LedgerPeers -> Some("snapshotLoaded")
@@ -639,7 +723,9 @@ class NetworkConfigSuite extends FailsOnUncaught:
           magic = 42L,
           network = NodeToNode.Settings(),
           peer = Peer.Settings(
-            roots.public.headOption.getOrElse(fail("no public root")),
+            roots.public.keys
+              .collectFirst { case address: RelayAccessPoint.Address => address.socketAddress }
+              .getOrElse(fail("no public root")),
             42L,
             byronEpochSlots = ForgedChain.geometry.byron.epochSlots
           ),
@@ -859,7 +945,7 @@ class NetworkConfigSuite extends FailsOnUncaught:
 
   private val genesisRoots = PeerNetwork.Roots(
     Nil,
-    Set(SocketAddress[Host](ipv4"127.0.0.1", port"3001")),
+    TestRoots.public(Set(SocketAddress[Host](ipv4"127.0.0.1", port"3001"))),
     None,
     xyz.kd5ujc.scarab.network.selection.UseLedgerPeers.Disabled
   )

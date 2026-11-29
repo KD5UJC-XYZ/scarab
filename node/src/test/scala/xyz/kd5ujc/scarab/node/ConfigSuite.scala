@@ -6,6 +6,7 @@ import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.Word64
+import com.comcast.ip4s.port
 import io.circe.Json
 import io.circe.parser
 import java.nio.file.{Files, Path}
@@ -1268,12 +1269,19 @@ class ConfigSuite extends FunSuite:
     assertEquals(settings.minBigLedgerPeersForTrustedState, 3L)
   }
 
+  /** The access points of the local roots and the bootstrap peers, in order, without repeats. */
+  private def configuredPoints(topology: Topology): Vector[String] =
+    (topology.localRoots.flatMap(_.accessPoints) ++ topology.bootstrapPeers.getOrElse(
+      Vector.empty
+    )).distinct
+      .map(_.toString)
+
   test(
     "the public topologies: the peers are the bootstrap peers, the ledger peers start at a slot"
   ) {
     val preview =
       Topology.parse(text("preview", "topology.json")).fold(e => fail(e.message), identity)
-    assertEquals(preview.peers.map(_.toString), Vector("preview-node.play.dev.cardano.org:3001"))
+    assertEquals(configuredPoints(preview), Vector("preview-node.play.dev.cardano.org.:3001"))
     assertEquals(preview.useLedgerAfterSlot, UseLedgerPeers.Use(AfterSlot.After(119231973)))
     assertEquals(preview.peerSnapshotFile, Some("peer-snapshot.json"))
     assertEquals(preview.localRoots.map(_.accessPoints), Vector(Vector.empty))
@@ -1281,13 +1289,13 @@ class ConfigSuite extends FunSuite:
     val mainnet =
       Topology.parse(text("mainnet", "topology.json")).fold(e => fail(e.message), identity)
     assertEquals(
-      mainnet.peers.map(_.toString),
-      Vector("backbone.cardano.iog.io:3001", "backbone.mainnet.cardanofoundation.org:3001")
+      configuredPoints(mainnet),
+      Vector("backbone.cardano.iog.io.:3001", "backbone.mainnet.cardanofoundation.org.:3001")
     )
     assertEquals(mainnet.useLedgerAfterSlot, UseLedgerPeers.Use(AfterSlot.After(194140785)))
     val preprod =
       Topology.parse(text("preprod", "topology.json")).fold(e => fail(e.message), identity)
-    assertEquals(preprod.peers.size, 1)
+    assertEquals(configuredPoints(preprod).size, 1)
   }
 
   test(
@@ -1304,8 +1312,8 @@ class ConfigSuite extends FunSuite:
       )
       .fold(e => fail(e.message), identity)
     assertEquals(
-      topology.peers.map(_.toString),
-      Vector("127.0.0.1:3001", "relay.example:3002", "10.0.0.5:3003", "boot.example:3005")
+      configuredPoints(topology),
+      Vector("127.0.0.1:3001", "relay.example.:3002", "10.0.0.5:3003", "boot.example.:3005")
     )
     assertEquals(topology.localRoots.map(_.hotValency), Vector(2L, 1L))
     assertEquals(topology.localRoots.map(_.warmValency), Vector(2L, 2L))
@@ -1318,13 +1326,16 @@ class ConfigSuite extends FunSuite:
     assertEquals(topology.useLedgerAfterSlot, UseLedgerPeers.Use(AfterSlot.Always))
   }
 
-  test("the public roots are the peers only when nothing else names one") {
+  test("the public roots are read with their access points; no bootstrap peers is none") {
     val topology = Topology
       .parse(
         """{"localRoots": [], "publicRoots": [{"accessPoints": [{"address": "public.example", "port": 3004}]}], "bootstrapPeers": null}"""
       )
       .fold(e => fail(e.message), identity)
-    assertEquals(topology.peers.map(_.toString), Vector("public.example:3004"))
+    assertEquals(
+      topology.publicRoots.flatMap(_.accessPoints).map(_.toString),
+      Vector("public.example.:3004")
+    )
     assertEquals(topology.bootstrapPeers, None)
     assertEquals(topology.useLedgerAfterSlot, UseLedgerPeers.Disabled)
   }
@@ -1336,10 +1347,13 @@ class ConfigSuite extends FunSuite:
       )
       .fold(e => fail(e.message), identity)
     assertEquals(
-      topology.publicRoots.flatMap(_.srvAccessPoints).map(_.value),
-      Vector("relay.example.")
+      topology.publicRoots.flatMap(_.accessPoints),
+      Vector(RelayAccessPoint.Srv(DnsName.fullyQualified("relay.example")))
     )
-    assertEquals(topology.bootstrapSrvPeers.map(_.value), Vector("boot.example."))
+    assertEquals(
+      topology.bootstrapPeers,
+      Some(Vector(RelayAccessPoint.Srv(DnsName.fullyQualified("boot.example"))))
+    )
   }
 
   test("each local root group's diffusion mode reaches its root configs; another mode is refused") {
@@ -1358,14 +1372,10 @@ class ConfigSuite extends FunSuite:
     assertEquals(
       roots.local.map(_.members.map(_._2.diffusionMode)),
       List(
-        List(DiffusionMode.InitiatorAndResponder),
-        List(DiffusionMode.InitiatorOnly),
+        List(DiffusionMode.InitiatorAndResponder, DiffusionMode.InitiatorAndResponder),
+        List(DiffusionMode.InitiatorOnly, DiffusionMode.InitiatorOnly),
         List(DiffusionMode.InitiatorAndResponder)
       )
-    )
-    assertEquals(
-      roots.localSrv.map(_.map(_._2.diffusionMode)),
-      List(List(DiffusionMode.InitiatorAndResponder), List(DiffusionMode.InitiatorOnly), Nil)
     )
     val other = Topology.parse(
       """{"localRoots": [{"accessPoints": [], "valency": 1, "diffusionMode": "ResponderOnly"}], "publicRoots": []}"""
@@ -1416,9 +1426,10 @@ class ConfigSuite extends FunSuite:
         """{"localRoots": [{"accessPoints": [{"address": "local.example"}], "valency": 1}], "publicRoots": []}"""
       )
     val parsed = srv.fold(e => fail(e.message), identity)
-    assertEquals(parsed.localRoots.head.srvAccessPoints.map(_.value), Vector("local.example."))
+    val local: RelayAccessPoint = RelayAccessPoint.Srv(DnsName.fullyQualified("local.example"))
+    assertEquals(parsed.localRoots.head.accessPoints, Vector(local))
     val roots = PeerNetwork.roots(Nil, Some(parsed))
-    assertEquals(roots.localSrv.head.map(_._1.value), List("local.example."))
+    assertEquals(roots.local.head.members.map(_._1), List(local))
     assert(roots.hasPeers)
     assert(topology(group("""{"address": "relay.example", "port": 70000}""")) match {
       case Left(ConfigError(ConfigProblem.TopologyPort(_))) => true
@@ -1427,17 +1438,21 @@ class ConfigSuite extends FunSuite:
     // a port `FromJSON Int` refuses is no port: `parseMaybe` makes the relay an SRV name (#1552)
     assertEquals(
       topology(group("""{"address": "relay.example", "port": "3001"}"""))
-        .map(_.localRoots.flatMap(_.srvAccessPoints).map(_.value)),
-      Right(Vector("relay.example."))
+        .map(_.localRoots.flatMap(_.accessPoints)),
+      Right(Vector(RelayAccessPoint.Srv(DnsName.fullyQualified("relay.example"))))
     )
     assert(topology(group("""{"address": "0.0.0.0", "port": 3001}""")) match {
       case Left(ConfigError(ConfigProblem.UnspecifiedDestination(_))) => true
       case _                                                          => false
     })
-    assert(topology(group("""{"address": "", "port": 3001}""")) match {
-      case Left(ConfigError(ConfigProblem.TopologyHost(_))) => true
-      case _                                                => false
-    })
+    // a domain is kept as written, a dot appended, whatever its name, as `RelayAccessDomain
+    // (fullyQualified address) port` (`RelayAccessPoint.hs:78-85` at ouroboros-network c45735a5):
+    // only its lookup fails (#1555)
+    assertEquals(
+      topology(group("""{"address": "", "port": 3001}"""))
+        .map(_.localRoots.flatMap(_.accessPoints)),
+      Right(Vector(RelayAccessPoint.Domain(DnsName.fullyQualified(""), port"3001")))
+    )
     assert(
       topology("""{"accessPoints": []}""") match {
         case Left(ConfigError(ConfigProblem.MissingValency)) => true
@@ -1716,7 +1731,12 @@ class ConfigSuite extends FunSuite:
     val (completed, setup, loaded) = Main.configured(options).fold(e => fail(e.message), identity)
     assertEquals(
       completed.peers.map(_.toString),
-      List("127.0.0.1:9", "preview-node.play.dev.cardano.org:3001")
+      List("127.0.0.1:9")
+    )
+    assertEquals(
+      completed.roots.flatMap(_.bootstrap).map(_.map(_.toString)),
+      Some(Vector("preview-node.play.dev.cardano.org.:3001")),
+      "the topology's peers are roots, not command-line peers"
     )
     assertEquals(setup.identity.magic, 2L)
     assert(loaded.isDefined)
@@ -1739,8 +1759,8 @@ class ConfigSuite extends FunSuite:
     val (_, rootsB) = Main
       .topologyRoots(requestedB, reloadSetup)
       .fold(e => fail(e.message), identity)
-    assertEquals(rootsA.public.map(_.toString), Set("a.example:3001"))
-    assertEquals(rootsB.public.map(_.toString), Set("b.example:3002"))
+    assertEquals(rootsA.public.keySet.map(_.toString), Set("a.example.:3001"))
+    assertEquals(rootsB.public.keySet.map(_.toString), Set("b.example.:3002"))
     assertEquals(
       rootsB.local.flatMap(_.members.map(_._1.toString)),
       List("127.0.0.1:9")
@@ -1826,7 +1846,7 @@ class ConfigSuite extends FunSuite:
     val aloneRoots = alone.roots.getOrElse(fail("no roots"))
     assertEquals(
       (aloneRoots.local.flatMap(_.members), aloneRoots.public, aloneRoots.bootstrap),
-      (Nil, Set.empty, None),
+      (Nil, TestRoots.none, None),
       "no root of any kind"
     )
     // Genesis mode with bootstrap peers: they are dropped, as the reference reverts to

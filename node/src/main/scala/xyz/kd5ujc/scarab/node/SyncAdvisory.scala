@@ -31,14 +31,11 @@ object SyncAdvisory:
     /** The tip is within an epoch of the clock. */
     case Near
 
-  /** Whether the topology names a source the node may trust: bootstrap peers (addresses or SRV
-    * names) or a local root marked `trustable`. No topology file names none.
+  /** Whether the topology names a source the node may trust: bootstrap peers (addresses or names,
+    * whatever the names are) or a local root marked `trustable`. No topology file names none.
     */
   def hasTrustedRoots(topology: Option[Topology]): Boolean =
-    topology.exists(t =>
-      t.bootstrapPeers.exists(_.nonEmpty) || t.bootstrapSrvPeers.nonEmpty ||
-        t.localRoots.exists(_.trustable)
-    )
+    topology.exists(t => t.bootstrapPeers.exists(_.nonEmpty) || t.localRoots.exists(_.trustable))
 
   /** The position of `tipSlot` (the slot of the chain's last block, if any) at `now`. */
   def position(tipSlot: Option[BigInt], now: Instant, geometry: EpochGeometry): Position =
