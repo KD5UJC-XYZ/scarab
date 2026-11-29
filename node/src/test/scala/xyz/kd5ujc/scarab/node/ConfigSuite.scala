@@ -490,7 +490,54 @@ class ConfigSuite extends FunSuite:
       accepted(512, 384, BigInt(5000000000000L))
     )
     List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
-      assertEquals(delayUnder(build, 1025), None, build.name)
+      assertEquals(
+        NodeConfig
+          .parse(build)(
+            with_(
+              "AcceptedConnectionsLimit",
+              Json.obj(
+                "hardLimit" -> Json.fromInt(512),
+                "softLimit" -> Json.fromInt(384),
+                "delay" -> number(s"5${"0" * 1025}e-1025")
+              )
+            )
+          )
+          .left
+          .map(_.problem),
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError.Number(
+              "configuration.AcceptedConnectionsLimit",
+              "delay",
+              xyz.kd5ujc.scarab.ledger.json.NumberError.ExponentBelowBound(
+                xyz.kd5ujc.scarab.ledger.json.Scientific(5 * BigInt(10).pow(1025), -1025)
+              )
+            )
+          )
+        ),
+        build.name
+      )
+    )
+    // the exponent is aeson's machine-width `Int`, read as attoparsec reads it, which wraps:
+    // `1e-18446744073709551616` is one second under every build
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        NodeConfig
+          .parse(build)(
+            with_(
+              "AcceptedConnectionsLimit",
+              Json.obj(
+                "hardLimit" -> Json.fromInt(512),
+                "softLimit" -> Json.fromInt(384),
+                "delay" -> number("1e-18446744073709551616")
+              )
+            )
+          )
+          .map(_.settings.acceptedConnectionsLimit)
+          .toOption,
+        accepted(512, 384, BigInt(1000000000000L)),
+        build.name
+      )
     )
     assertEquals(limit(Json.fromInt(512), Json.fromInt(384), Json.fromString("5")), None)
     assert(
@@ -692,17 +739,26 @@ class ConfigSuite extends FunSuite:
       ConfigProblem.MempoolTimeouts(Set("MempoolTimeoutSoft")).message,
       "Mempool timeouts must be either all set or all unset"
     )
-    // a value aeson's `FromJSON DiffTime` refuses refuses the configuration
-    List(Json.fromString("1"), number("1e1025"), Json.True, Json.obj()).foreach(bad =>
-      assert(
+    // a value aeson's `FromJSON DiffTime` refuses refuses the configuration, as its typed cause
+    List(
+      Json.fromString("1") -> xyz.kd5ujc.scarab.ledger.json.NumberError
+        .TypeMismatch(JsonKind.String),
+      number("1e1025") -> xyz.kd5ujc.scarab.ledger.json.NumberError
+        .ExponentOutOfBounds(xyz.kd5ujc.scarab.ledger.json.Scientific(1, 1025)),
+      Json.True -> xyz.kd5ujc.scarab.ledger.json.NumberError.TypeMismatch(JsonKind.Boolean),
+      Json.obj() -> xyz.kd5ujc.scarab.ledger.json.NumberError.TypeMismatch(JsonKind.Object)
+    ).foreach((bad, cause) =>
+      assertEquals(
         read(
           "MempoolTimeoutSoft" -> bad,
           "MempoolTimeoutHard" -> Json.fromInt(2),
           "MempoolTimeoutCapacity" -> Json.fromInt(5)
-        ) match {
-          case Left(ConfigError(ConfigProblem.JsonField(_, _, _))) => true
-          case _                                                   => false
-        },
+        ).left.map(_.problem),
+        Left(
+          ConfigProblem.Ancillary(
+            ConfigFieldError.Number("configuration", "MempoolTimeoutSoft", cause)
+          )
+        ),
         bad.noSpaces
       )
     )
