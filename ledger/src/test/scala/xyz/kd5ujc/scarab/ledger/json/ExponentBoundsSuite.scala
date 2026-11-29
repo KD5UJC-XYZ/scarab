@@ -107,6 +107,67 @@ class ExponentBoundsSuite extends FunSuite:
     }
   }
 
+  test("a Rational's number form is bounded at -1024 and 1024 under every build (#1547)") {
+    // `FromJSON (Ratio a)`: aeson 2.2.5.0 checks both bounds in the instance
+    // (`src/Data/Aeson/Types/FromJSON.hs:1709-1712`, aeson v2.2.5.0), 2.2.5.1 through
+    // `withBoundedScientific` (`:1711`, aeson v2.2.5.1); the value is exact (`realToFrac`)
+    assertEquals(all(FromJson.ratio)(number("0.25")), Vector.fill(3)(Right(Rational(1, 4))))
+    assertEquals(all(FromJson.ratio)(number("-3e2")), Vector.fill(3)(Right(Rational(-300))))
+    assertEquals(all(FromJson.ratio)(one(1024)), Vector.fill(3)(Right(Rational.one)))
+    assertEquals(
+      all(FromJson.ratio)(number("1e-1024")),
+      Vector.fill(3)(Right(Rational(1, BigInt(10).pow(1024))))
+    )
+    assertEquals(
+      all(FromJson.ratio)(number("0e-1025")),
+      Vector.fill(3)(Left(NumberError.ExponentBelowBound(Scientific(0, -1025))))
+    )
+    assertEquals(
+      all(FromJson.ratio)(number("1e1025")),
+      Vector.fill(3)(Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025))))
+    )
+    // the exponent is aeson's machine-width `Int`, which wraps: 2^64 is 0 and 2^64 - 1 is -1
+    assertEquals(
+      all(FromJson.ratio)(number("1e18446744073709551616")),
+      Vector.fill(3)(Right(Rational.one))
+    )
+    assertEquals(
+      all(FromJson.ratio)(number("1e18446744073709551615")),
+      Vector.fill(3)(Right(Rational(1, 10)))
+    )
+  }
+
+  test("a Rational's object form takes the build's component bounds; nothing else is read") {
+    val third = Json.obj("numerator" -> number("-1"), "denominator" -> number("-3"))
+    assertEquals(all(FromJson.ratio)(third), Vector.fill(3)(Right(Rational(1, 3))))
+    val component = Json.obj("numerator" -> one(1025), "denominator" -> number("2"))
+    assertEquals(FromJson.ratio(component)(using earlier), Right(Rational(1, 2)))
+    later.foreach(build =>
+      assertEquals(
+        FromJson.ratio(component)(using build),
+        Left(
+          NumberError.InComponent(
+            RatioKey.Numerator,
+            NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+          )
+        )
+      )
+    )
+    assertEquals(
+      all(FromJson.ratio)(Json.obj("numerator" -> number("1"), "denominator" -> number("0"))),
+      Vector.fill(3)(Left(NumberError.ZeroDenominator))
+    )
+    // `withObject "Rational"` (`:719-721`, aeson v2.2.5.0)
+    Vector(Json.fromString("1") -> JsonKind.String, Json.Null -> JsonKind.Null).foreach {
+      (json, kind) =>
+        assertEquals(all(FromJson.ratio)(json), Vector.fill(3)(Left(NumberError.NotRatio(kind))))
+    }
+    assertEquals(
+      NumberError.NotRatio(JsonKind.String).message,
+      "parsing Rational failed, expected Object, but encountered String"
+    )
+  }
+
   test("the decimal form of a bounded ratio is a Scientific, unbounded under every build") {
     // `fromScientificBoundedRatioWord64 <=< parseJSON` (`BaseTypes.hs:437-442`, cardano-ledger
     // f649f975): `FromJSON Scientific` has no exponent bound; the normalized zero is 0

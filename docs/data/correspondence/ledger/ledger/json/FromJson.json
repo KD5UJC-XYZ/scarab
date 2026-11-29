@@ -26,6 +26,12 @@
   },
   {
    "definitions": [
+    "def ledger.json.FromJson.ratio"
+   ],
+   "reason": "aeson's FromJSON (Ratio a) at Integer, the Rational a peer snapshot's stakes derive their FromJSON from (src/Data/Aeson/Types/FromJSON.hs:1708-1724, aeson v2.2.5.0; :1710-1719, aeson v2.2.5.1): the number form bounded at -1024 and 1024 under every build, the object form through rational; aeson is pinned by its version only (docs/data/reference-pins.json) and an upstream counterpart of the map names a revision, so the instance is cited here (#1547)"
+  },
+  {
+   "definitions": [
     "def ledger.json.FromJson.boundedScientific"
    ],
    "reason": "aeson's withBoundedScientific' (src/Data/Aeson/Types/FromJSON.hs:791-805, aeson v2.2.5.0; :791-808, aeson v2.2.5.1), the exponent bound parseIntegral and FromJSON Fixed read through, with the build's bounds (ExponentBounds); aeson is pinned by its version only (docs/data/reference-pins.json) and an upstream counterpart of the map names a revision, so the function is cited here (#1544)"
