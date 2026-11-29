@@ -710,7 +710,7 @@
     {
       "module": "ledger",
       "path": "ledger/era",
-      "responsibility": "Era-specific transaction types (#85): the type families as match types, the reference's era classes with one instance per era, what the eras share (output and script representations, certificate parts), the protocol parameters as higher-kinded data, the governance state with its classes, read from the node's flat record where the chain enters Dijkstra (`GovStateRecord`) and held whole in Dijkstra's state (`StoredGov`), Alonzo's and Babbage's read from the flat record and written back over it (`ShelleyGovStateRecord`), the voting thresholds and environment of ratification, and the DRep pulser computed where it starts",
+      "responsibility": "Era-specific transaction types (#85): the type families as match types, the reference's era classes with one instance per era, what the eras share (output and script representations, certificate parts), the protocol parameters as higher-kinded data, the governance state with its classes, read from the node's flat record where the chain enters Dijkstra (`GovStateRecord`) and held whole in Dijkstra's state (`StoredGov`), Alonzo's and Babbage's read from the flat record and written back over it (`ShelleyGovStateRecord`), the voting thresholds and environment of ratification, the DRep pulser computed where it starts, and the blocks of Alonzo and Babbage read from their bytes, their body Alonzo's (`AlonzoBlock`) and their headers TPraos's and Praos's as the ledger reads them",
       "entryPoints": [
         "Tx",
         "TxOut",
@@ -744,7 +744,8 @@
         "VotingThreshold",
         "RatifyEnv",
         "Committee",
-        "DRepPulser"
+        "DRepPulser",
+        "AlonzoBlock"
       ],
       "suites": [
         "EraCoreSuite",
@@ -756,7 +757,9 @@
         "EraGovStateStoredSuite",
         "BabbageStateStoredSuite",
         "EraRatifySuite",
-        "EraEpochGovSuite"
+        "EraEpochGovSuite",
+        "AlonzoBbodySuite",
+        "BabbageBbodySuite"
       ],
       "docs": [
         "docs/design/era-typed-transactions.md"
@@ -911,7 +914,7 @@
     {
       "module": "ledger",
       "path": "ledger/era/rules",
-      "responsibility": "The reference's rule predicates on the era types, each generic in its era over the reference's classes, in objects named after the reference's Rules modules (among them RATIFY, ENACT and Dijkstra's TICK, NEWEPOCH and EPOCH, which the node's tick of a Dijkstra state runs); their verdicts were compared with the flat rules' (#85, stage 2), and are held to the flat rules' recorded judgments where those were deleted (stage 3), and Alonzo's and Babbage's UTXOS with their PPUP step, each era's UTXO over it, its UTXOW over that and its LEDGER and LEDGERS over those, compared with the flat rules while they run; Dijkstra's BBODY and closure application, run by the node on a block; the block run and its phase-2 observations generic in their era (EraBlockRun, EraPhase2), Conway's instances run by the node on a Conway block",
+      "responsibility": "The reference's rule predicates on the era types, each generic in its era over the reference's classes, in objects named after the reference's Rules modules (among them RATIFY, ENACT and Dijkstra's TICK, NEWEPOCH and EPOCH, which the node's tick of a Dijkstra state runs); their verdicts were compared with the flat rules' (#85, stage 2), and are held to the flat rules' recorded judgments where those were deleted (stage 3), and Alonzo's and Babbage's UTXOS with their PPUP step, each era's UTXO over it, its UTXOW over that and its LEDGER and LEDGERS over those, compared with the flat rules while they run; Dijkstra's BBODY and closure application, run by the node on a block; the block run and its phase-2 observations generic in their era (EraBlockRun, EraPhase2), Conway's instances run by the node on a Conway block, and Alonzo's and Babbage's BBODY with their instances, which the node does not run yet",
       "entryPoints": [
         "ShelleyUtxo",
         "AllegraUtxo",
@@ -939,7 +942,10 @@
         "AlonzoLedger",
         "AlonzoLedgers",
         "BabbageLedgers",
-        "EraBlockRun"
+        "EraBlockRun",
+        "AlonzoEraBbody",
+        "AlonzoBlockRun",
+        "BabbageBlockRun"
       ],
       "suites": [
         "ConwayUtxoChecksSuite",
@@ -970,7 +976,10 @@
         "AlonzoLedgerSuite",
         "BabbageLedgersBlocksSuite",
         "AlonzoLedgersBlocksSuite",
-        "PreConwayLedgerInjectionSuite"
+        "PreConwayLedgerInjectionSuite",
+        "AlonzoBbodySuite",
+        "BabbageBbodySuite",
+        "PreConwayBbodyInjectionSuite"
       ],
       "docs": [
         "docs/design/era-typed-transactions.md"
