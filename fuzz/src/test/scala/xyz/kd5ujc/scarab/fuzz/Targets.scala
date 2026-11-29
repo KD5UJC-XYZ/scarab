@@ -2337,11 +2337,12 @@ object Targets:
     )
 
   /** The operator's `topology.json`, as the reference reads a P2P topology: whatever the input
-    * mutates to, an accepted topology keeps as many fixed access points as the document declares,
-    * group by group - the document is counted from its JSON tree rather than from the parse under
-    * test, so a reader that drops, invents or duplicates one disagrees here - and a document that
-    * declares local roots or bootstrap peers still yields peers to follow. That last check guards
-    * `Topology.peers`, not the parse: `peers` builds its configured set from those same two groups.
+    * mutates to, an accepted topology keeps as many access points as the document declares, group
+    * by group - the document is counted from its JSON tree rather than from the parse under test,
+    * so a reader that drops, invents or duplicates one disagrees here: every access point with an
+    * address is one, whatever its name (#1555) - and a document that declares local roots or
+    * bootstrap peers still yields roots. That last check guards `PeerNetwork.roots`, not the parse:
+    * it builds the roots from those same two groups.
     */
   private val nodeTopologyFile: Vector[Target] =
     import java.nio.charset.StandardCharsets.UTF_8
@@ -2350,15 +2351,10 @@ object Targets:
       .map(network => s"fixtures/$network/genesis/topology.json") :+
       "fixtures/leios/testnet/config/topology.json"
     val topologies = paths.map(path => Files.readAllBytes(java.nio.file.Path.of(path)))
-    // The fixed `{"address": ..., "port": <number>}` pairs a document declares, counted straight
-    // from its JSON tree: an address without a numeric port is an SRV name, which the parse records
-    // apart from a fixed access point.
+    // The access points a document declares, counted straight from its JSON tree: every one with
+    // an address, a domain, an IP address or an SRV domain alike.
     def fixedPoints(points: Vector[io.circe.Json]): Int =
-      points.count { point =>
-        val c = point.hcursor
-        c.downField("address").as[String].isRight &&
-        c.downField("port").focus.exists(_.isNumber)
-      }
+      points.count(_.hcursor.downField("address").as[String].isRight)
     def pointsIn(c: io.circe.HCursor, name: String): Vector[io.circe.Json] =
       c.downField(name).as[Vector[io.circe.Json]].getOrElse(Vector.empty)
     def declaredCounts(text: String): Option[(Int, Int, Int)] =
@@ -2392,8 +2388,8 @@ object Targets:
             }
             if local + bootstrap > 0 then
               req(
-                topology.peers.nonEmpty,
-                "a topology that declares local roots or bootstrap peers follows no peer"
+                xyz.kd5ujc.scarab.node.PeerNetwork.roots(Nil, Some(topology)).hasPeers,
+                "a topology that declares local roots or bootstrap peers has no root"
               )
           }
         }
