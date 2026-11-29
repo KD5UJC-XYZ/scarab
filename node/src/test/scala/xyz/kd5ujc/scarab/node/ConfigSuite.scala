@@ -1396,6 +1396,45 @@ class ConfigSuite extends FunSuite:
         .map(_.message),
       Left("config: cannot name the file snap\u0000.json: Nul character not allowed")
     )
+    // the peer snapshot's stakes are read with the build of the options (#1547): a stake object's
+    // numerator at exponent -1025 is read under 11.1 and refused under 11.2 and Leios, which in
+    // PraosMode (this configuration's) ignores the file
+    val snapshotDir = Files.createTempDirectory("config-suite-snapshot")
+    Files.writeString(
+      snapshotDir.resolve("peer-snapshot.json"),
+      s"""{"NodeToClientVersion": 23, "NetworkMagic": 2, "Point": {"blockPointSlot": 1, "blockPointHash": "${"ab" * 32}"}, "bigLedgerPools": [{"accumulatedStake": {"numerator": 1${"0" * 1025}e-1025, "denominator": 1}, "relativeStake": 1, "relays": [{"address": "127.0.0.1", "port": 3001}]}]}"""
+    )
+    val topologySnapshot = snapshotDir.resolve("topology.json")
+    Files.writeString(
+      topologySnapshot,
+      """{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": 0, "peerSnapshotFile": "peer-snapshot.json"}"""
+    )
+    def snapshotUnder(build: ReferenceBuild) =
+      val requested = requestedA.copy(topologyFile = Some(topologySnapshot), referenceBuild = build)
+      Main
+        .readTopology(requested, reloadSetup)
+        .flatMap(read => Main.topologyRoots(requested, reloadSetup, read.map(_.topology)))
+        .map(_._2)
+        .fold(e => fail(e.message), identity)
+    assertEquals(
+      snapshotUnder(ReferenceBuild.Release11_1).snapshot.map(_.pools.map(_.accumulated.share)),
+      Some(Vector(xyz.kd5ujc.scarab.codec.Rational.one))
+    )
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        snapshotUnder(build),
+        SnapshotUse.Ignored(
+          PeerSnapshotError.Number(
+            "bigLedgerPools[0].accumulatedStake",
+            NumberError.InComponent(
+              xyz.kd5ujc.scarab.ledger.json.RatioKey.Numerator,
+              NumberError.ExponentBelowBound(Scientific(BigInt(10).pow(1025), -1025))
+            )
+          )
+        ),
+        build.name
+      )
+    )
     // the file's defaults for the flags (here none are set), and a flag wins over the file
     val withSettings = Files.createTempDirectory("config-suite-settings")
     Files.copy(dir("preview").resolve("checkpoints.json"), withSettings.resolve("checkpoints.json"))
