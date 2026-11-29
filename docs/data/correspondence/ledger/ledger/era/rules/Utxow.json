@@ -1,5 +1,26 @@
 {
  "entries": {
+  "def ledger.era.rules.AlonzoUtxow.alonzoStyleWitness": {
+   "class": "Mirror",
+   "digest": "0bca850bd691c4f0",
+   "evidence": [
+    "AlonzoUtxowSuite"
+   ],
+   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, Globals (the quorum) and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era); UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs and collateral inputs read from the store, as Babbage's UTXOW; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
+     "lines": [
+      294,
+      374
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "alonzoStyleWitness"
+    }
+   ]
+  },
   "def ledger.era.rules.AlonzoUtxow.checkScriptIntegrityHash": {
    "class": "Mirror",
    "digest": "f3244b062a55ee41",
@@ -133,26 +154,68 @@
     }
    ]
   },
+  "def ledger.era.rules.BabbageUtxow.babbageUtxowMirTransition": {
+   "class": "Mirror",
+   "digest": "7967c5b63c230b33",
+   "evidence": [
+    "BabbageUtxowSuite"
+   ],
+   "note": "the environment and the annotated transaction are arguments, the quorum asked of Globals (Ask), the judgment a capability; its failure injected into the era's own",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxow.hs",
+     "lines": [
+      283,
+      305
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "babbageUtxowMirTransition"
+    }
+   ]
+  },
   "def ledger.era.rules.BabbageUtxow.babbageUtxowTransition": {
    "class": "Mirror",
-   "digest": "ffbaed8d1764f066",
+   "digest": "8984b2a499ae6989",
    "evidence": [
     "EraUtxoSuite",
     "ConwayUtxoChecksSuite",
     "RedeemerIndexReferenceSuite"
    ],
-   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, evaluator, where the scripts are evaluated (Phase2Deferral) and defects are capabilities; UTXO runs as a sub-rule (Judge.nest), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs, collateral inputs and reference inputs read from the store, as UTXO's; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
+   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era), made with what that UTXO alone reads; the classes asked are the reference's constraints' (BabbageEraTxBody, AlonzoEraUTxO, AlonzoEraTx, AlonzoEraScript for the redeemers' purposes) and none of UTXO's; UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs, collateral inputs and reference inputs read from the store, as UTXO's; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxow.hs",
      "lines": [
       308,
-      390
+      391
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "babbageUtxowTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.BabbageUtxow.utxowTransition": {
+   "class": "Mirror",
+   "digest": "217c1658c9468635",
+   "evidence": [
+    "BabbageUtxowSuite"
+   ],
+   "note": "Babbage's STS (UTXOW era) at Babbage: the MIR quorum, then babbageUtxowTransition with Babbage's UTXO (UtxoRule.babbageEra)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxow.hs",
+     "lines": [
+      395,
+      425
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "babbageUtxowMirTransition @era >> babbageUtxowTransition @era"
     }
    ]
   },
@@ -286,6 +349,48 @@
     }
    ]
   },
+  "def ledger.era.rules.ShelleyUtxow.validateFailedNativeScripts": {
+   "class": "Mirror",
+   "digest": "67571c6542a8de7b",
+   "evidence": [
+    "AlonzoUtxowSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      366,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateFailedNativeScripts"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyUtxow.validateMIRInsufficientGenesisSigs": {
+   "class": "Mirror",
+   "digest": "8aaded13910c1a4d",
+   "evidence": [
+    "AlonzoUtxowSuite",
+    "BabbageUtxowSuite"
+   ],
+   "note": "the certificates read through ShelleyEraTxCertToBabbage's getMirTxCert (isInstantaneousRewards, AtMostEra \"Babbage\"); the signers MirSigners of the era, a set where the era has MIR certificates; the quorum Globals', an Int as the reference's fromIntegral reads it",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      449,
+      471
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateMIRInsufficientGenesisSigs"
+    }
+   ]
+  },
   "def ledger.era.rules.ShelleyUtxow.validateMetadata": {
    "class": "Mirror",
    "digest": "0133b2217097d8bb",
@@ -305,6 +410,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "validateMetadata"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyUtxow.validateMissingScripts": {
+   "class": "Mirror",
+   "digest": "9c58fd435b3c8e46",
+   "evidence": [
+    "AlonzoUtxowSuite"
+   ],
+   "note": "the hashes of Shelley's scripts needed (ShelleyScriptsNeeded) as a set, the only form its caller gives it, Alonzo's UTXOW (getScriptsHashesNeeded)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      378,
+      388
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateMissingScripts"
     }
    ]
   },
@@ -367,7 +493,8 @@
     "type ledger.era.rules.AlonzoUtxow.IntegrityFailure",
     "type ledger.era.rules.AlonzoUtxow.RedeemersFailure",
     "type ledger.era.rules.BabbageUtxow.WellFormedFailure",
-    "type ledger.era.rules.ShelleyUtxow.MetadataFailure"
+    "type ledger.era.rules.ShelleyUtxow.MetadataFailure",
+    "type ledger.era.rules.ShelleyUtxow.ScriptsFailure"
    ],
    "reason": "the constructors of an earlier era's failure type that a rule's predicates report, each predicate declaring its own: the domain of an injection the reference leaves partial (`error \"Impossible\"`), on which it is total, so that a constructor the rule cannot reach has no injection (Dijkstra's UTXO, Dijkstra/Rules/Utxo.hs:572-573, and SUBUTXO and SUBUTXOW, Dijkstra/Rules/SubUtxo.hs:304-329 and SubUtxow.hs:337-364, SUBENTITIES, SubEntities.hs:317-338, and SUBLEDGER, SubLedger.hs:373-394, cardano-ledger 9df9f98c; #85)"
   },

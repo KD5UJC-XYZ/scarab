@@ -43,7 +43,8 @@
    "digest": "00044ee2f0355d86",
    "evidence": [
     "AlonzoDelegsCorpusSuite",
-    "AlonzoDelegsSuite"
+    "AlonzoDelegsSuite",
+    "AlonzoUtxowSuite"
    ],
    "note": "made in the file of the opaque type, where it is the representation",
    "structure": "same",

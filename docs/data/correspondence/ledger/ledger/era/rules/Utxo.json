@@ -1136,6 +1136,70 @@
     }
    ]
   },
+  "given ledger.era.rules.UtxoRule.given_alonzoEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "504b68db5d41eb55",
+   "evidence": [
+    "AlonzoUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Alonzo's UTXO (AlonzoUtxo.utxoTransition) with the capabilities it alone reads: Globals and Alonzo's governance state",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Era.hs",
+     "lines": [
+      63,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxoRule.given_babbageEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "4283ecd1ce71f8fa",
+   "evidence": [
+    "BabbageUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Babbage's UTXO (BabbageUtxo.utxoTransition) with the capabilities it alone reads: Globals and Babbage's governance state",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Era.hs",
+     "lines": [
+      60,
+      60
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxoRule.given_conwayEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "16c218c890771635",
+   "evidence": [
+    "ConwayUtxoChecksSuite",
+    "EraUtxoSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Conway's UTXO (ConwayUtxo.conwayUtxoTransition) with the capabilities it alone reads",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Era.hs",
+     "lines": [
+      216,
+      216
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
   "val ledger.era.rules.AlonzoUtxo.injectShelleyFailure11_1": {
    "class": "Mirror",
    "digest": "0305af728e4da241",
@@ -1432,6 +1496,15 @@
     "object ledger.era.rules.InjectShelleyUtxoFailure"
    ],
    "reason": "the context the era-typed UTXO reads besides its environment: what the reference asks of Globals (the network, the system start, the era history at the tip, which the node's Globals does not hold), the STS policy runTestOnSignal reads, and the era's injection of Shelley's failures; the choice of Alonzo's, Babbage's and Conway's injections by reference build until the builds are types (BuildRules, docs/design/reference-builds-as-types.md, #1063); and the module object of Conway's UTXO functions; and the private constructor of an era's injection, which only this package calls"
+  },
+  {
+   "definitions": [
+    "def ledger.era.rules.UtxoRule#utxoTransition",
+    "def ledger.era.rules.UtxoRule.conway",
+    "object ledger.era.rules.UtxoRule",
+    "trait ledger.era.rules.UtxoRule"
+   ],
+   "reason": "the era's UTXO as a value UTXOW written once over the eras runs (trans @(EraRule \"UTXO\" era), Babbage/Rules/Utxow.hs:391 and Alonzo/Rules/Utxow.hs:374, cardano-ledger f649f975): the reference selects it by the type family EraRule, here a value made where the capabilities only that era's UTXO reads are in scope (Alonzo's and Babbage's governance state, Globals), its embedding's capabilities given by UTXOW at the call; Conway's for an era whose UTXO is Conway's, as LEDGER, generic in its era, makes it (#85)"
   },
   {
    "definitions": [

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{TxIn, Unsigned}
+import xyz.kd5ujc.scarab.ledger.{Purpose, TxIn, Unsigned}
+import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{AccountAddress, EraTag}
 
 /** An Alonzo Plutus purpose in the form `F`, of the eras Alonzo and Babbage (`data
@@ -87,6 +89,29 @@ object AlonzoPlutusPurpose:
   ): Option[F[Ix, AccountAddress]] = purpose match
     case AlonzoWithdrawing(i)                                       => Some(i)
     case AlonzoSpending(_) | AlonzoMinting(_) | AlonzoCertifying(_) => None
+
+  /** The node's flat purpose of an Alonzo purpose with its index and item, of Alonzo or Babbage,
+    * which the flat `MissingRedeemers` carries
+    * ([[xyz.kd5ujc.scarab.ledger.UtxowFailure.MissingRedeemers]]): glue until each era's failures
+    * are its own types, not a function of the reference, as Conway's is
+    * ([[conway.ConwayPlutusPurpose.toStored]]). A spending purpose carries the output `utxo` holds
+    * at its input, so none comes of an input `utxo` lacks; none comes either of an index past
+    * `Int`, which the flat purpose holds. A certificate is read through its representation
+    * ([[ShelleyTxCertRep.toStored]]).
+    */
+  private[ledger] def toStored[E <: EraTag](
+      purpose: AlonzoPlutusPurpose[AsIxItem, E],
+      utxo: UTxO[E]
+  )(using s: StoredTxOut[E], c: IsShelleyTxCert[E]): Option[Purpose] =
+    def index(ix: Ix): Option[Int] = Option.when(ix.value.isValidInt)(ix.value.toInt)
+    purpose match
+      case AlonzoSpending(AsIxItem(ix, in)) =>
+        (index(ix), utxo.unUTxO.get(in)).mapN((i, out) => Purpose.Spending(i, in, s.toStored(out)))
+      case AlonzoMinting(AsIxItem(ix, policy)) => index(ix).map(Purpose.Minting(_, policy))
+      case AlonzoCertifying(AsIxItem(ix, cert)) =>
+        index(ix).map(Purpose.Certifying(_, ShelleyTxCertRep.toStored(c.shelleyTxCert(cert))))
+      case AlonzoWithdrawing(AsIxItem(ix, account)) =>
+        index(ix).map(Purpose.Rewarding(_, Convert.rewardAccountBack(account)))
 
   extension [E <: EraTag](p: AlonzoPlutusPurpose[AsIx, E])
     /** The index of the item the purpose names. */
