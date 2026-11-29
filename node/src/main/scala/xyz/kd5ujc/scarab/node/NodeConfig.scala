@@ -193,9 +193,10 @@ final case class ConfigSettings(
   def syncTargets(defaults: Targets): Either[ConfigError, Targets] = syncPeerTargets(defaults)
 
   /** `MaxConcurrencyDeadline` and `MaxConcurrencyBulkSync` as the fetch policy's count of peers, 1
-    * when absent (`bfcMaxConcurrencyDeadline` and `bfcMaxConcurrencyBulkSync`, ouroboros-network
-    * c45735a5 `cardano-diffusion/lib/Cardano/Network/Diffusion/Configuration.hs:88-89`). The
-    * reference compares a count of peers with the `Word` (`fetchRequestDecision`,
+    * when absent (`bfcMaxConcurrencyDeadline` and `bfcMaxConcurrencyBulkSync`,
+    * `cardano-diffusion/lib/Cardano/Network/Diffusion/Configuration.hs:88-89` at ouroboros-network
+    * c5117705, `:92-93` at 4646039f and `:111-112` at 2f1c154f). The reference compares a count of
+    * peers with the `Word` (`fetchRequestDecision`,
     * `ouroboros-network/lib/Ouroboros/Network/BlockFetch/Decision.hs:1106-1121` at c45735a5,
     * 4646039f and 2f1c154f), so a limit above `Int.MaxValue` is one that no count of peers reaches,
     * as `Int.MaxValue` is. From 2^63 up, its `take (fromIntegral maxConcurrentFetchPeers)`
