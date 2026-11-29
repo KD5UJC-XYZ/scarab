@@ -220,11 +220,11 @@ class NetworkConfigSuite extends FailsOnUncaught:
       s"""{"localRoots": [{"accessPoints": [$points], "valency": 1}], "publicRoots": []}"""
     def domain(name: String): RelayAccessPoint =
       RelayAccessPoint.Domain(DnsName.fullyQualified(name), port"3001")
+    // `readMaybe` reads no address in `0.0.0.0.`, so it is a domain, never the unspecified address
+    // the start refuses (iproute-1.7.15, #1558)
     val shapes = Vector(
       ("a local root", local(s"$fixed, $invalid"), domain("relay..example")),
       ("a local root with an underscore", local(underscore), domain("relay_1.example")),
-      // `readMaybe` reads no address in `0.0.0.0.`, so it is a domain, never the unspecified
-      // address the start refuses (iproute-1.7.15, #1558)
       (
         "an unspecified address with a trailing dot",
         local("""{"address": "0.0.0.0.", "port": 3001}"""),
