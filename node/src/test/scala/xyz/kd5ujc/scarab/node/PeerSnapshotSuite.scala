@@ -275,6 +275,207 @@ class PeerSnapshotSuite extends FunSuite:
     }
   }
 
+  directory.test(
+    "the magic, the slots and the relay ports are read as their reference types, per build and mode (#1549)"
+  ) { dir =>
+    // `NetworkMagic` a `Word32`, `slotNo` and `blockPointSlot` `Word64`s, a relay's port an `Int`
+    // inside `parseMaybe`: `parseBoundedIntegral`, whose reading no build changes
+    // (`src/Data/Aeson/Types/FromJSON.hs:210-212`, aeson v2.2.5.0 and v2.2.5.1)
+    val wrap = "e18446744073709551616" // an exponent of 2^64, which wraps to 0
+    val hash = "ab" * 32
+    def file(magic: String, slot: String, relays: String = host) =
+      s"""{"NodeToClientVersion": 23, "NetworkMagic": $magic, "Point": {"blockPointSlot": $slot, "blockPointHash": "$hash"}, "bigLedgerPools": [${pool(
+          relays
+        )}]}"""
+    def started(text: String, mode: ConsensusMode)(using ReferenceBuild) =
+      val path = java.nio.file.Files.writeString(dir.resolve("peer-snapshot.json"), text)
+      PeerSnapshot.use(Some(path), 2L, UseLedgerPeers.Use(AfterSlot.Always), mode)
+    def point(text: String)(using ReferenceBuild) =
+      PeerSnapshot.decode(text).map {
+        case LedgerPeerSnapshot.V23(SnapshotPoint.Block(slot, _), magic, _) => (magic, slot)
+        case other                                                          => fail(s"$other")
+      }
+    ReferenceBuild.values.foreach { build =>
+      given ReferenceBuild = build
+      val name = build.name
+      // read: any integral notation, the exponent's wrap and -1025, the words' maxima
+      assertEquals(point(file(s"2$wrap", s"100$wrap")), Right((2L, BigInt(100))), name)
+      assertEquals(
+        point(file(s"2${"0" * 1025}e-1025", s"1${"0" * 1025}e-1025")),
+        Right((2L, BigInt(1))),
+        name
+      )
+      assertEquals(
+        point(file("4294967295", "18446744073709551615")),
+        Right((4294967295L, BigInt("18446744073709551615"))),
+        name
+      )
+      assertEquals(point(file("2.0", "1e2")), Right((2L, BigInt(100))), name)
+      // refused: a string, past the word, a negative number, a fraction
+      val refusals = Vector(
+        file("\"2\"", "100") -> PeerSnapshotError.Number(
+          "NetworkMagic",
+          NumberError.TypeMismatch(JsonKind.String)
+        ),
+        file("4294967296", "100") -> PeerSnapshotError.Number(
+          "NetworkMagic",
+          NumberError.NotWord(32, Scientific(4294967296L, 0))
+        ),
+        file("-1", "100") -> PeerSnapshotError.Number(
+          "NetworkMagic",
+          NumberError.NotWord(32, Scientific(-1, 0))
+        ),
+        file("2", "\"100\"") -> PeerSnapshotError.Number(
+          "Point.blockPointSlot",
+          NumberError.TypeMismatch(JsonKind.String)
+        ),
+        file("2", "18446744073709551616") -> PeerSnapshotError.Number(
+          "Point.blockPointSlot",
+          NumberError.NotWord64(Scientific(BigInt("18446744073709551616"), 0))
+        ),
+        file("2", "100.5") -> PeerSnapshotError.Number(
+          "Point.blockPointSlot",
+          NumberError.NotWord64(Scientific(1005, -1))
+        )
+      )
+      refusals.foreach { (text, error) =>
+        assertEquals(PeerSnapshot.decode(text), Left(error), s"$name $text")
+        // a file the reference cannot read: Praos ignores it, Genesis stops
+        assertEquals(
+          started(text, ConsensusMode.PraosMode),
+          Right(SnapshotUse.Ignored(error)),
+          name
+        )
+        assertEquals(
+          started(text, ConsensusMode.GenesisMode),
+          Left(PeerSnapshotRefusal.UnreadableSnapshot(error)),
+          name
+        )
+      }
+      // the wrapped magic is the network's, so the file is used in either mode
+      ConsensusMode.values.foreach(mode =>
+        assert(
+          started(file(s"2$wrap", "100"), mode).exists(_.snapshot.isDefined),
+          s"$name $mode"
+        )
+      )
+      // a port is an `Int`: the wrap reads, and one `FromJSON Int` refuses is no port (SRV)
+      val ports =
+        s"""[{"address": "a.example", "port": 3001$wrap},
+           | {"address": "b.example", "port": 3001.0},
+           | {"address": "c.example", "port": 1e30},
+           | {"address": "d.example", "port": 9223372036854775808},
+           | {"address": "e.example", "port": null}]""".stripMargin
+      assertEquals(
+        PeerSnapshot.decode(file("2", "100", ports)).map(_.pools.head.relays.toVector),
+        Right(
+          Vector(
+            LedgerRelay.Domain("a.example.", port(3001)),
+            LedgerRelay.Domain("b.example.", port(3001)),
+            LedgerRelay.Srv("c.example."),
+            LedgerRelay.Srv("d.example."),
+            LedgerRelay.Srv("e.example.")
+          )
+        ),
+        name
+      )
+      // an `Int` port outside a `Word16`, which the reference wraps, is refused (REF-2 (c))
+      assertEquals(
+        PeerSnapshot.decode(file("2", "100", """[{"address": "a.example", "port": -1}]""")),
+        Left(PeerSnapshotError.Malformed("bigLedgerPools[0].relays[0].port")),
+        name
+      )
+    }
+    // 11.1: a legacy file's `slotNo` is a `Word64` as well, so its wrap is read and a string is not
+    {
+      given ReferenceBuild = ReferenceBuild.Release11_1
+      assertEquals(ok(v2(pool(host), slot = s"100$wrap")).slot, WithOrigin.At(BigInt(100)))
+      val stringSlot = v2(pool(host), slot = "\"100\"")
+      val error = PeerSnapshotError.Number("slotNo", NumberError.TypeMismatch(JsonKind.String))
+      assertEquals(PeerSnapshot.decode(stringSlot), Left(error))
+      assertEquals(started(stringSlot, ConsensusMode.PraosMode), Right(SnapshotUse.Ignored(error)))
+      assertEquals(
+        started(stringSlot, ConsensusMode.GenesisMode),
+        Left(PeerSnapshotRefusal.UnreadableSnapshot(error))
+      )
+    }
+  }
+
+  test(
+    "a version 1 file's relays are read by LedgerRelayAccessPointV1, as a version 2 file's are (#1549)"
+  ) {
+    // 11.1 reads a version 1 file's relays with `FromJSON LedgerRelayAccessPointV1`
+    // (ouroboros-network c45735a5 `Type.hs:266-267`), whose reading is the one of
+    // `FromJSON LedgerRelayAccessPoint` (`RelayAccessPoint.hs:286-305` and `:191-210`), so a
+    // version 1 file reads as a version 2 file does, and is refused at start as legacy
+    val relays =
+      """[{"address": "192.0.2.1", "port": 3001},
+        | {"address": "2001:db8::1", "port": 3002},
+        | {"address": "a.example", "port": 3003},
+        | {"address": "srv.example"},
+        | {"address": "c.example", "port": "3005"},
+        | {"address": "d.example", "port": 30.5},
+        | {"address": "e.example", "port": 3006e18446744073709551616}]""".stripMargin
+    // the relays a V2-shaped version 1 file and a version 2 file hold
+    given ReferenceBuild = ReferenceBuild.Release11_1
+    val one = ok(v2(pool(relays), version = 1))
+    val two = ok(v2(pool(relays), version = 2))
+    assertEquals(one, two)
+    assertEquals(
+      one.pools.head.relays.toVector,
+      Vector(
+        LedgerRelay.Address(Ipv4(0xc0000201), port(3001)),
+        LedgerRelay.Address(Ipv6(0x20010db800000000L, 1L), port(3002)),
+        LedgerRelay.Domain("a.example.", port(3003)),
+        LedgerRelay.Srv("srv.example."),
+        LedgerRelay.Srv("c.example."),
+        LedgerRelay.Srv("d.example."),
+        LedgerRelay.Domain("e.example.", port(3006))
+      )
+    )
+    // one the reference cannot read: a relay without an address
+    assertEquals(
+      PeerSnapshot.decode(v2(pool("""[{"port": 1}]"""), version = 1)),
+      Left(PeerSnapshotError.Missing("address"))
+    )
+    // the later builds do not read version 1 at all (#1547)
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach(build =>
+      assertEquals(
+        PeerSnapshot.decode(v2(pool(relays), version = 1))(using build),
+        Left(PeerSnapshotError.Missing("NodeToClientVersion")),
+        build.name
+      )
+    )
+  }
+
+  directory.test("a version 1 file at start, per build and mode (#1549)") { dir =>
+    // 11.1 reads it and refuses it as legacy in either mode (cardano-node 11.1.3 `Run.hs:745`);
+    // 11.2 and Leios cannot read it: Praos ignores it, Genesis stops (11.2.1 `Run.hs:767-772`,
+    // b9c1dbea `:817-822`)
+    val one =
+      v2(pool("""[{"address": "a.example", "port": 3001e18446744073709551616}]"""), version = 1)
+    def started(mode: ConsensusMode)(using ReferenceBuild) =
+      val path = java.nio.file.Files.writeString(dir.resolve("peer-snapshot.json"), one)
+      PeerSnapshot.use(Some(path), 2L, UseLedgerPeers.Use(AfterSlot.Always), mode)
+    ConsensusMode.values.foreach(mode =>
+      assertEquals(
+        started(mode)(using ReferenceBuild.Release11_1),
+        Left(PeerSnapshotRefusal.LegacyVersion),
+        s"$mode"
+      )
+    )
+    val unread = PeerSnapshotError.Missing("NodeToClientVersion")
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+      given ReferenceBuild = build
+      assertEquals(started(ConsensusMode.PraosMode), Right(SnapshotUse.Ignored(unread)), build.name)
+      assertEquals(
+        started(ConsensusMode.GenesisMode),
+        Left(PeerSnapshotRefusal.UnreadableSnapshot(unread)),
+        build.name
+      )
+    }
+  }
+
   test("what is wrong is named") {
     import PeerSnapshotError.*
     assert(refused("{").isInstanceOf[NotJson])
@@ -283,13 +484,32 @@ class PeerSnapshotSuite extends FunSuite:
     assertEquals(refused("""{"version": "2"}"""), Missing("NodeToClientVersion"))
     assertEquals(
       refused("""{"version": "2", "NodeToClientVersion": "23"}"""),
-      Malformed("NodeToClientVersion")
+      Number("NodeToClientVersion", NumberError.TypeMismatch(JsonKind.String))
     )
+    // the last key tried keeps its typed cause, under every build (#1549)
+    ReferenceBuild.values.foreach { build =>
+      given ReferenceBuild = build
+      assertEquals(
+        PeerSnapshot.decode("""{"NodeToClientVersion": "23"}"""),
+        Left(Number("NodeToClientVersion", NumberError.TypeMismatch(JsonKind.String))),
+        build.name
+      )
+      assertEquals(
+        PeerSnapshot.decode("""{"NodeToClientVersion": 9223372036854775808}"""),
+        Left(
+          Number(
+            "NodeToClientVersion",
+            NumberError.NotInt(Scientific(BigInt("9223372036854775808"), 0))
+          )
+        ),
+        build.name
+      )
+    }
     assertEquals(refused("""{"version": 3}"""), UnsupportedVersion(3))
     assertEquals(refused("""{"version": 2, "bigLedgerPools": []}"""), Missing("slotNo"))
     assertEquals(
       refused("""{"version": 2, "slotNo": -1, "bigLedgerPools": []}"""),
-      Malformed("slotNo")
+      Number("slotNo", NumberError.NotWord64(Scientific(-1, 0)))
     )
     assertEquals(refused("""{"version": 2, "slotNo": 1}"""), Missing("bigLedgerPools"))
     assertEquals(refused(v2(pool("[]"))), NoRelays(0))
@@ -319,7 +539,7 @@ class PeerSnapshotSuite extends FunSuite:
       refused(
         """{"version": 23, "Point": "origin", "NetworkMagic": 4294967296, "bigLedgerPools": []}"""
       ),
-      Malformed("NetworkMagic")
+      Number("NetworkMagic", NumberError.NotWord(32, Scientific(4294967296L, 0)))
     )
   }
 

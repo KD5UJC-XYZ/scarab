@@ -42,6 +42,16 @@ enum NumberError extends DomainError:
   /** `parseBoundedIntegral "Int64"`: floating, or outside `-2^63 .. 2^63 - 1`. */
   case NotInt64(value: Scientific)
 
+  /** `parseBoundedIntegral "Int"`, the machine `Int`, 64 bits wide on the platforms the reference
+    * is built for: floating, or outside `-2^63 .. 2^63 - 1`.
+    */
+  case NotInt(value: Scientific)
+
+  /** `parseBoundedIntegral "Word"`, the machine `Word`, 64 bits wide on the platforms the reference
+    * is built for: floating, or outside `0 .. 2^64 - 1`.
+    */
+  case NotMachineWord(value: Scientific)
+
   /** `FromJSON Natural`: a negative whole number. */
   case NotNatural(value: Scientific)
 
@@ -99,6 +109,10 @@ enum NumberError extends DomainError:
       s"parsing Word$bits failed, value is either floating or will cause over or underflow ${value.show}"
     case NotInt64(value) =>
       s"parsing Int64 failed, value is either floating or will cause over or underflow ${value.show}"
+    case NotInt(value) =>
+      s"parsing Int failed, value is either floating or will cause over or underflow ${value.show}"
+    case NotMachineWord(value) =>
+      s"parsing Word failed, value is either floating or will cause over or underflow ${value.show}"
     case NotNatural(value) => s"parsing Natural failed, unexpected negative number ${value.show}"
     case Zero              => "Encountered zero while trying to construct a NonZero value"
     case ExponentOutOfBounds(value) =>
@@ -176,6 +190,29 @@ object FromJson:
       s.toBoundedInteger(BigInt(Long.MinValue), BigInt(Long.MaxValue))
         .toRight(NumberError.NotInt64(s))
         .map(_.toLong)
+    )
+
+  /** `FromJSON Int` (`parseBoundedIntegral "Int"`, `src/Data/Aeson/Types/FromJSON.hs:1733-1734`,
+    * aeson v2.2.5.0, and `:1728-1729`, aeson v2.2.5.1): as [[int64]], the machine `Int` being 64
+    * bits wide. A bounded integral is read through `withScientific'`, not `withBoundedScientific_`
+    * (`:210-212` in both), so its reading is the same under every build.
+    */
+  def int(json: Json): Either[NumberError, Long] =
+    scientific(json).flatMap(s =>
+      s.toBoundedInteger(BigInt(Long.MinValue), BigInt(Long.MaxValue))
+        .toRight(NumberError.NotInt(s))
+        .map(_.toLong)
+    )
+
+  /** `FromJSON Word` (`parseBoundedIntegral "Word"`, `src/Data/Aeson/Types/FromJSON.hs:1790-1791`,
+    * aeson v2.2.5.0, and `:1785-1786`, aeson v2.2.5.1): as [[word64]], the machine `Word` being 64
+    * bits wide.
+    */
+  def machineWord(json: Json): Either[NumberError, Word64] =
+    scientific(json).flatMap(s =>
+      s.toBoundedInteger(0, Word64.max.toBigInt)
+        .toRight(NumberError.NotMachineWord(s))
+        .map(n => Word64.fromUnsigned(n.toLong))
     )
 
   /** `FromJSON Natural` (`parseIntegral`, then the sign): a whole [[integer]] that is not negative.

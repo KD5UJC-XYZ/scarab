@@ -213,7 +213,7 @@ object PeerNetwork:
       targets: Targets,
       consensusMode: ConsensusMode = ConsensusMode.PraosMode,
       syncTargets: Targets = Targets.sync,
-      minBigLedgerPeersForTrustedState: Int = 5,
+      minBigLedgerPeersForTrustedState: Long = 5,
       policy: Policy = Policy(),
       peerSharing: Boolean = false,
       intervals: Churn.Intervals = Churn.Intervals(),

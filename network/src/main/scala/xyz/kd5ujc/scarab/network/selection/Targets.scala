@@ -72,16 +72,20 @@ object Targets:
   val EstablishedCap = 1000
   val KnownCap = 10000
 
+  /** The targets, if they are sane (`sanePeerSelectionTargets`). Each of the reference's targets is
+    * a machine `Int`, 64 bits wide, so a target the configuration sets is checked as the `Long` it
+    * is read as; a sane one is within 0 and its cap, which a Scala `Int` holds.
+    */
   def validated(
-      root: Int,
-      known: Int,
-      established: Int,
-      active: Int,
-      knownBig: Int,
-      establishedBig: Int,
-      activeBig: Int
+      root: Long,
+      known: Long,
+      established: Long,
+      active: Long,
+      knownBig: Long,
+      establishedBig: Long,
+      activeBig: Long
   ): Either[Problem, Targets] =
-    def check(kind: Kind, k: Int, e: Int, a: Int, r: Option[Int]): Either[Problem, Unit] =
+    def check(kind: Kind, k: Long, e: Long, a: Long, r: Option[Long]): Either[Problem, Unit] =
       if a < 0 || r.exists(_ < 0) then Left(Problem.Negative(kind))
       else if !(a <= e && e <= k && r.forall(_ <= k)) then Left(Problem.NotNested(kind))
       else if a > ActiveCap then Left(Problem.AboveCap(kind, ActiveCap))
@@ -91,7 +95,17 @@ object Targets:
     for
       _ <- check(Kind.Ordinary, known, established, active, Some(root))
       _ <- check(Kind.BigLedger, knownBig, establishedBig, activeBig, None)
-    yield Targets(root, known, established, active, knownBig, establishedBig, activeBig)
+    // both checks passed: 0 <= active <= established <= known <= KnownCap, and root and the big
+    // ledger targets likewise, so every value is within 0 .. KnownCap
+    yield Targets(
+      root.toInt,
+      known.toInt,
+      established.toInt,
+      active.toInt,
+      knownBig.toInt,
+      establishedBig.toInt,
+      activeBig.toInt
+    )
 
   /** `nullPeerSelectionTargets`: the governor works towards nothing (it is sane). */
   val zero: Targets = Targets(0, 0, 0, 0, 0, 0, 0)

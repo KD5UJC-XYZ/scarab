@@ -13,7 +13,7 @@ class WarmPromotionSuite extends FunSuite:
     RootConfig(false, DiffusionMode.InitiatorAndResponder, Provenance.Outbound, false)
 
   private def targets(big: Boolean): Targets =
-    val values = if big then (0, 0, 0, 0, 2, 2, 1) else (0, 2, 2, 1, 0, 0, 0)
+    val values = if big then (0L, 0L, 0L, 0L, 2L, 2L, 1L) else (0L, 2L, 2L, 1L, 0L, 0L, 0L)
     Targets.validated.tupled(values).fold(e => fail(e.message), identity)
 
   private def warm(origin: Origin, tepid: Boolean): PeerRecord =

@@ -205,6 +205,49 @@ class ExponentBoundsSuite extends FunSuite:
       assertEquals(FromJson.word(16)(json), Right(value))
       assertEquals(FromJson.word(32)(json), Right(value))
       assertEquals(FromJson.int64(json), Right(value.toLong))
+      assertEquals(FromJson.int(json), Right(value.toLong))
+      assertEquals(FromJson.machineWord(json).map(_.toBigInt), Right(value))
+      assertEquals(FromJson.word(8)(json), Right(value))
     }
     assertEquals(FromJson.nonZeroWord64(one(1025)).map(_.value), Right(Word64.fromUnsigned(1)))
+  }
+
+  test(
+    "Int and Word are the machine's, 64 bits wide, read as parseBoundedIntegral reads them (#1549)"
+  ) {
+    // `FromJSON Int` and `FromJSON Word` (`src/Data/Aeson/Types/FromJSON.hs:1733-1734, 1790-1791`,
+    // aeson v2.2.5.0; `:1728-1729, 1785-1786`, aeson v2.2.5.1)
+    assertEquals(FromJson.int(number("9223372036854775807")), Right(Long.MaxValue))
+    assertEquals(FromJson.int(number("-9223372036854775808")), Right(Long.MinValue))
+    assertEquals(
+      FromJson.int(number("9223372036854775808")),
+      Left(NumberError.NotInt(Scientific(BigInt("9223372036854775808"), 0)))
+    )
+    assertEquals(FromJson.int(number("1.5")), Left(NumberError.NotInt(Scientific(15, -1))))
+    assertEquals(
+      FromJson.int(Json.fromString("5")),
+      Left(NumberError.TypeMismatch(JsonKind.String))
+    )
+    // the exponent is a machine `Int` too, so 2^64 wraps to 0 and 2^64 - 1 to -1
+    assertEquals(FromJson.int(number("5e18446744073709551616")), Right(5L))
+    assertEquals(
+      FromJson.int(number("50e18446744073709551615")),
+      Right(5L)
+    )
+    assertEquals(FromJson.machineWord(number("18446744073709551615")), Right(Word64.max))
+    assertEquals(
+      FromJson.machineWord(number("18446744073709551616")),
+      Left(NumberError.NotMachineWord(Scientific(BigInt("18446744073709551616"), 0)))
+    )
+    assertEquals(
+      FromJson.machineWord(number("-1")),
+      Left(NumberError.NotMachineWord(Scientific(-1, 0)))
+    )
+    assertEquals(FromJson.word(8)(number("255")), Right(BigInt(255)))
+    assertEquals(FromJson.word(8)(number("256")), Left(NumberError.NotWord(8, Scientific(256, 0))))
+    // a word's bound is its range, not the exponent's: `1e1025` is past it, refused as a word
+    assertEquals(
+      FromJson.int(number("1e1025")),
+      Left(NumberError.NotInt(Scientific(1, 1025)))
+    )
   }

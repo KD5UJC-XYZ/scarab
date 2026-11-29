@@ -769,6 +769,27 @@ class PeerSelectionSuite extends FunSuite:
     )
   }
 
+  test("a Genesis threshold of 0 or below is met with no active big ledger peer (#1549)") {
+    // `activeNumBigLedgerPeers >= getNumberOfBigLedgerPeers minNumberOfBigLedgerPeers`, a signed
+    // `Int` (`cardano-diffusion/lib/Cardano/Network/PeerSelection/Governor/Types.hs:110-116` at
+    // ouroboros-network c5117705, 4646039f and 2f1c154f)
+    Vector(0L -> true, -1L -> true, Long.MinValue -> true, 1L -> false).foreach {
+      (threshold, trusted) =>
+        val sensitivity = Sensitivity.initial(
+          bootstrapPeers = BootstrapPeers.DontUse,
+          consensusMode = ConsensusMode.GenesisMode,
+          minBigLedgerPeersForTrustedState = threshold
+        )
+        val initial = GovernorState.initial[Int](7L, LocalRoots.empty, Targets.relay, sensitivity)
+        assertEquals(
+          GovernorState.outboundConnectionsState(AssociationMode.Unrestricted, initial.view(t0)),
+          if trusted then OutboundConnectionsState.TrustedStateWithExternalPeers
+          else OutboundConnectionsState.UntrustedState,
+          s"$threshold"
+        )
+    }
+  }
+
   test("Genesis LocalRootsOnly trust is decided before the big-ledger threshold") {
     val trustable = config.copy(trustable = true)
     val roots = LocalRoots.fromGroups(

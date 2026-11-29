@@ -97,7 +97,7 @@ object LeiosSettings:
       attack <- k.realFloat("Attack")
       release <- k.realFloat("Release")
       scale <- k.realFloat("MinScale")
-      alive <- k.int64("AliveWindow")
+      alive <- k.int("AliveWindow")
     yield Option.when(enabled.getOrElse(true))(
       LeiosAdaptiveSettings(
         gain.getOrElse(2),
