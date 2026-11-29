@@ -91,6 +91,47 @@ class LedgerRulesSuite extends FunSuite:
     assertEquals(result(verdict), None)
   }
 
+  /** The era history with `epoch_size_slots` set to `size`. */
+  private def withEpochSize(size: BigInt): Map[String, String] =
+    Documents.updated(
+      EraRef,
+      io.circe.parser
+        .parse(Documents(EraRef))
+        .fold(e => fail(e.message), identity)
+        .hcursor
+        .downField("eras")
+        .downArray
+        .downField("params")
+        .withFocus(_.mapObject(_.add("epoch_size_slots", size.asJson)))
+        .top
+        .getOrElse(fail("no era history"))
+        .noSpaces
+    )
+
+  test("an epoch size is an EpochSize, a Word64, over its whole unsigned range (#1552)") {
+    val geometry = (size: BigInt) =>
+      for
+        fixture <- LedgerRulesFixture.read(
+          "fixture.json",
+          SimpleTransfer.noSpaces,
+          withEpochSize(size).get
+        )
+        built <- LedgerRulesState.build(fixture, backend)
+      yield built.judging.globals.geometry.epochSize
+    Vector(BigInt(2).pow(63), BigInt(2).pow(64) - 1).foreach(size =>
+      assertEquals(geometry(size), Right(size), size.toString)
+    )
+    Vector(BigInt(2).pow(64), BigInt(-1)).foreach(size =>
+      assert(
+        geometry(size) match {
+          case Left(FixtureError.Unsupported(_)) => true
+          case _                                 => false
+        },
+        size.toString
+      )
+    )
+  }
+
   test("the clock of an open-ended era ends at the start of the epoch after the point's") {
     val context = for
       fixture <- LedgerRulesFixture.read("fixture.json", SimpleTransfer.noSpaces, Documents.get)
