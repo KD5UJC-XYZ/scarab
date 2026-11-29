@@ -34,7 +34,10 @@ enum PeerSnapshotError extends DomainError:
   /** A field is present and of the wrong type or outside its range. */
   case Malformed(where: String)
 
-  /** A stake at `where` that `FromJSON Rational` refuses ([[FromJson.ratio]]). */
+  /** A number at `where` that its reference type's `FromJSON` refuses: a stake's `Rational`
+    * ([[FromJson.ratio]]), the `NetworkMagic` 's `Word32` ([[FromJson.word]]) or a slot's `Word64`
+    * ([[FromJson.word64]]).
+    */
   case Number(where: String, cause: NumberError)
 
   /** `version` / `NodeToClientVersion` names a format this node does not read. */
@@ -139,18 +142,27 @@ object SnapshotFormats:
   *
   *   - The format is named by `version` (1, 2) or, in the newer files, `NodeToClientVersion` (23);
   *     which a build reads is [[SnapshotFormats]].
-  *   - Versions 1 and 2 carry `slotNo` (a number, or `"origin"`); version 23 carries `Point`
-  *     (`"origin"` or `{"blockPointSlot", "blockPointHash"}`) and `NetworkMagic`.
+  *   - Versions 1 and 2 carry `slotNo` (a `SlotNo`, a `Word64`, or `"origin"`); version 23 carries
+  *     `Point` (`"origin"` or `{"blockPointSlot", "blockPointHash"}`, the slot a `Word64`) and
+  *     `NetworkMagic`, a `Word32`. Each is read through the `FromJSON` of its type
+  *     ([[FromJson.word64]], [[FromJson.word]]), which reads a number in any notation, its exponent
+  *     wrapping as aeson's machine `Int` does, and refuses a number written as a string; a refusal
+  *     is [[PeerSnapshotError.Number]].
   *   - `bigLedgerPools` is a list of `{accumulatedStake, relativeStake, relays}`; the stakes are
   *     read as a `Rational` is ([[FromJson.ratio]], with the build's aeson): a JSON number, as the
   *     reference writes them (from a `Double`, `fromRational @Double`), is the exact decimal it is
   *     written as, and the object `{"numerator", "denominator"}` is read too.
-  *   - A relay is `{"address", "port"}`. With a port that is an integer, an address that is an IP
-  *     address is an address and any other is a domain, written with a trailing dot added; without
-  *     a port, or with a port that is not an integer, it is an SRV domain, written with the dot
-  *     added too. (The ledger's own relays do not get the dot: `PeerSelection.hs:50-57` of
-  *     ouroboros-consensus.) A port outside 0 to 65535, which the reference wraps into a `Word16`,
-  *     is refused here.
+  *   - A relay is `{"address", "port"}`. With a port that is an `Int` ([[FromJson.int]]), an
+  *     address that is an IP address is an address and any other is a domain, written with a
+  *     trailing dot added; without a port, or with a port that `FromJSON Int` refuses (a string, a
+  *     fraction, a number beyond 64 bits), it is an SRV domain, written with the dot added too.
+  *     (The ledger's own relays do not get the dot: `PeerSelection.hs:50-57` of
+  *     ouroboros-consensus.) A version 1 file's relays are read by `FromJSON
+  *     LedgerRelayAccessPointV1` under 11.1 (c45735a5 `Type.hs:266-267`,
+  *     `RelayAccessPoint.hs:286-305`), whose reading is the same as `FromJSON
+  *     LedgerRelayAccessPoint`'s (`:191-210`), so the same reader reads both. A port outside 0 to
+  *     65535, which the reference wraps into a `Word16` (`fromIntegral`), is refused here, as the
+  *     standing rule on the reference's wraps has it (REF-2 (c)).
   */
 object PeerSnapshot:
   type Result[A] = Either[PeerSnapshotError, A]
@@ -212,7 +224,7 @@ object PeerSnapshot:
 
   // ---------------------------------------------------------------------------------- fields
 
-  /** The version, an `Int` (`parseBoundedIntegral`, [[FromJson.int64]]): under 11.1
+  /** The version, an `Int` (`parseBoundedIntegral`, [[FromJson.int]]): under 11.1
     * `v .: "version" <|> v .: "NodeToClientVersion"`, so a `version` that does not read as an `Int`
     * falls back to `NodeToClientVersion` and the refusal is the latter's; under the later builds
     * `NodeToClientVersion` only.
@@ -220,7 +232,7 @@ object PeerSnapshot:
   private def version(formats: SnapshotFormats, root: ACursor): Result[BigInt] =
     def at(key: String): Result[BigInt] = root.downField(key).focus match
       case None    => Left(PeerSnapshotError.Missing(key))
-      case Some(j) => FromJson.int64(j).bimap(_ => PeerSnapshotError.Malformed(key), BigInt(_))
+      case Some(j) => FromJson.int(j).bimap(_ => PeerSnapshotError.Malformed(key), BigInt(_))
     formats match
       case SnapshotFormats.WithLegacy => at("version").orElse(at("NodeToClientVersion"))
       case SnapshotFormats.V23Only    => at("NodeToClientVersion")
@@ -228,11 +240,9 @@ object PeerSnapshot:
   private def required(c: ACursor, name: String): Result[Json] =
     c.downField(name).focus.toRight(PeerSnapshotError.Missing(name))
 
-  private def nonNegativeInteger(j: Json, where: String): Result[BigInt] =
-    j.asNumber
-      .flatMap(_.toBigInt)
-      .filter(_.signum >= 0)
-      .toRight(PeerSnapshotError.Malformed(where))
+  /** A number of the type `read` reads, refused at `where` with its typed cause. */
+  private def number[A](j: Json, where: String)(read: Json => Either[NumberError, A]): Result[A] =
+    read(j).leftMap(PeerSnapshotError.Number(where, _))
 
   private def v2(root: ACursor)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     for
@@ -243,22 +253,29 @@ object PeerSnapshot:
   private def v23(root: ACursor)(using ReferenceBuild): Result[LedgerPeerSnapshot[LedgerRelay]] =
     for
       point <- required(root, "Point").flatMap(point)
-      magic <- required(root, "NetworkMagic").flatMap(nonNegativeInteger(_, "NetworkMagic"))
-      _ <- Either.cond(magic <= 0xffffffffL, (), PeerSnapshotError.Malformed("NetworkMagic"))
+      // `v .: "NetworkMagic"`, the `Word32` of `NetworkMagic` (`Type.hs:286` at c45735a5, `:236` at
+      // 4646039f and 2f1c154f; `Ouroboros/Network/Magic.hs:16` at all three)
+      magic <- required(root, "NetworkMagic").flatMap(number(_, "NetworkMagic")(FromJson.word(32)))
       pools <- pools(root)
     yield LedgerPeerSnapshot.V23(point, magic.toLong, pools)
 
-  /** `WithOrigin SlotNo`: the string `"origin"` or a slot number (`Cardano.Slotting.Slot`). */
+  /** `WithOrigin SlotNo`: the string `"origin"` or, any other value, a `SlotNo`, a `Word64`
+    * ([[FromJson.word64]]; `FromJSON (WithOrigin a)` and `SlotNo` 's derived `FromJSON`,
+    * `cardano-slotting/src/Cardano/Slotting/Slot.hs:103-106` and `:44-47` at cardano-base c1e1ed8d
+    * and 5813d211, `:86-89` and `:38-41` at 060819b5).
+    */
   private def slotOrOrigin(j: Json, where: String): Result[WithOrigin[BigInt]] =
     if j.asString.contains("origin") then Right(WithOrigin.Origin)
-    else nonNegativeInteger(j, where).map(WithOrigin.At(_))
+    else number(j, where)(FromJson.word64).map(slot => WithOrigin.At(slot.toBigInt))
 
   private def point(j: Json): Result[SnapshotPoint] =
     if j.asString.contains("origin") then Right(SnapshotPoint.Origin)
     else
       val c = j.hcursor
       for
-        slot <- required(c, "blockPointSlot").flatMap(nonNegativeInteger(_, "Point.blockPointSlot"))
+        slot <- required(c, "blockPointSlot")
+          .flatMap(number(_, "Point.blockPointSlot")(FromJson.word64))
+          .map(_.toBigInt)
         hashText <- required(c, "blockPointHash")
           .flatMap(_.asString.toRight(PeerSnapshotError.Malformed("Point.blockPointHash")))
         hash <- Bytes
@@ -311,8 +328,9 @@ object PeerSnapshot:
     for
       address <- required(c, "address")
         .flatMap(_.asString.toRight(PeerSnapshotError.Malformed(s"$where.address")))
-      // `parseMaybe (o .: "port")`: a port that is not an integer is no port
-      port = c.downField("port").focus.flatMap(_.asNumber).flatMap(_.toBigInt)
+      // `parseMaybe (o .: "port")` of an `Int` ([[FromJson.int]]): a port that is absent, or that
+      // `FromJSON Int` refuses, is no port
+      port = c.downField("port").focus.flatMap(FromJson.int(_).toOption)
       relay <- port match
         case None => Right(LedgerRelay.Srv(fullyQualified(address)))
         case Some(p) =>
