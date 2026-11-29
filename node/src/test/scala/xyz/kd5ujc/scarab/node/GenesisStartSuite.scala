@@ -1077,13 +1077,17 @@ class GenesisStartSuite extends FunSuite:
         )
         .left
         .map(_.problem)
-    assertEquals(minFeeA(probe)(ReferenceBuild.Release11_1), Right(Some(BigInt(44))))
-    // a build that starts from these files reads 44, and one that refuses them refuses them alike
+    // each build's own outcome: 11.1 and Leios start with 44; 11.2 is refused at start for its
+    // state layout, before any genesis reader runs
     ReferenceBuild.values.foreach(build =>
-      assertEquals(
-        minFeeA(probe)(build),
-        minFeeA(unchanged)(build).map(_.map(_ => BigInt(44))),
-        build.name
-      )
+      val expected = build match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(Some(BigInt(44)))
+        case ReferenceBuild.Release11_2 =>
+          Left(
+            ConfigProblem.ReferenceBuildNotYet(
+              xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)
+            )
+          )
+      assertEquals(minFeeA(probe)(build), expected, build.name)
     )
   }
