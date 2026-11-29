@@ -118,6 +118,13 @@ class CheckpointsSuite extends FunSuite:
       refused(0, NumberError.TypeMismatch(JsonKind.String))
     )
     assertEquals(blockNumber("null"), refused(0, NumberError.TypeMismatch(JsonKind.Null)))
+    // a missing key is the field read's refusal, as before
+    assert(
+      parsed(s"""{"checkpoints":[{"hash":"$zero"}]}""").left.map(_.problem) match {
+        case Left(ConfigProblem.JsonField(_, "blockNo", _)) => true
+        case _                                              => false
+      }
+    )
     assertEquals(blockNumber("7.5"), refused(0, NumberError.NotWord64(Scientific(75, -1))))
     assertEquals(
       blockNumber("7e18446744073709551615"),

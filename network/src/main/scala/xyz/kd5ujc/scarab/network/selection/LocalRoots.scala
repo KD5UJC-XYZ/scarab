@@ -79,14 +79,15 @@ object LocalRoots:
         case ((seen, acc, cfg), spec) =>
           val fresh = spec.members.filterNot((peer, _) => seen(peer))
           val members = SortedSet.from(fresh.map(_._1))
-          // `min w (WarmValency (Map.size g'))` and `min h w'`: within the group's size, so an `Int`
-          val warm = spec.warm.min(members.size.toLong).toInt
-          val hot = spec.hot.min(warm.toLong).toInt
+          // `min w (WarmValency (Map.size g'))` and `min h w'`, compared with 0 at the reference's
+          // 64-bit width; a kept group's valencies are within its size, so an `Int` each
+          val warm = spec.warm.min(members.size.toLong)
+          val hot = spec.hot.min(warm)
           val seen2 = seen ++ spec.members.map(_._1)
           if warm > 0 && hot > 0 then
             (
               seen2,
-              acc :+ RootGroup(HotValency.of(hot), WarmValency.of(warm), members),
+              acc :+ RootGroup(HotValency.of(hot.toInt), WarmValency.of(warm.toInt), members),
               cfg ++ fresh
             )
           else (seen2, acc, cfg)

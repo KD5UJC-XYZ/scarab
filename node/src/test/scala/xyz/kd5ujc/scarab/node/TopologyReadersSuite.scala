@@ -101,20 +101,32 @@ class TopologyReadersSuite extends FunSuite:
     )
   }
 
-  test(
-    "valencies beyond 32 bits reach the governor fitted to their group, as fromGroups fits them"
-  ) {
+  private def fitted(fields: String) =
     val parsed = Topology
-      .parse(
-        s"""{"localRoots": [${group(
-            """, "hotValency": 9223372036854775807"""
-          )}], "publicRoots": []}"""
-      )
+      .parse(s"""{"localRoots": [${group(fields)}], "publicRoots": []}""")
       .fold(e => fail(e.message), identity)
     val roots = PeerNetwork.roots(Nil, Some(parsed))
-    assertEquals(roots.local.map(g => (g.hot, g.warm)), List(Long.MaxValue -> Long.MaxValue))
-    val fitted = xyz.kd5ujc.scarab.network.selection.LocalRoots.fromGroups(roots.local)
-    assertEquals(fitted.groups.map(g => (g.hot.value, g.warm.value)), Vector(1 -> 1))
+    (
+      roots.local.map(g => (g.hot, g.warm)),
+      xyz.kd5ujc.scarab.network.selection.LocalRoots
+        .fromGroups(roots.local)
+        .groups
+        .map(g => (g.hot.value, g.warm.value))
+    )
+
+  test("valencies beyond 32 bits reach the governor whole, and fromGroups fits them at 64 bits") {
+    assertEquals(
+      fitted(""", "hotValency": 9223372036854775807"""),
+      (List(Long.MaxValue -> Long.MaxValue), Vector(1 -> 1))
+    )
+    // a negative valency drops the group, as the reference's `w' > 0 && h' > 0` does, however its
+    // low 32 bits read
+    Vector(
+      """, "hotValency": -4294967295""",
+      """, "hotValency": -2147483649""",
+      """, "hotValency": 1, "warmValency": -4294967295""",
+      """, "hotValency": 4294967296, "warmValency": -4294967295"""
+    ).foreach(fields => assertEquals(fitted(fields)._2, Vector.empty, fields))
   }
 
   private def ledger(value: String) =
