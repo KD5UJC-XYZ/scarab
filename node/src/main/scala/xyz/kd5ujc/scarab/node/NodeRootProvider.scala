@@ -85,7 +85,7 @@ object NodeRootProvider:
     * reload came while it was asked for (issue 810). The bootstrap peers are looked up as the
     * public roots are, none of them advertised (`requestConfiguredBootstrapPeers`,
     * `cardano-diffusion/lib/Cardano/Network/PeerSelection/PeerSelectionActions.hs:92-109` at
-    * c45735a5, 4646039f and 2f1c154f).
+    * c5117705, 4646039f and 2f1c154f).
     */
   def dynamic[F[_]: Async](
       current: Ref[F, PeerNetwork.Runtime[F]],

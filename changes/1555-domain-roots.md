@@ -18,7 +18,8 @@
 - A ledger or peer-snapshot domain relay is looked up whatever its name, instead of being dropped
   when it is not a host name, and a ledger name written as an IP address is looked up as a name, as
   the reference makes `RelayAccessDomain` of a pool's `SingleHostName`, instead of being dialled.
-- The start's log line lists the command line's `--peer` peers under `peers`; the topology's roots
-  are in its `topology` field, as before.
+- The start's log line lists only the command line's `--peer` peers under `peer` and `peers`, so a
+  start with a topology and no `--peer` shows none there, where both showed the topology's roots
+  before; the topology's roots are in its `topology` field, as before.
 - dns-4.2.0 and iproute-1.7.15 are recorded as what cardano-node 11.1.3, 11.2.1 and b9c1dbea all
   link, read from each release binary's unit ids.
