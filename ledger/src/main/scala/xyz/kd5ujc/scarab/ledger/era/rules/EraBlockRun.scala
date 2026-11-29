@@ -28,7 +28,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
   CollectError,
   EraBlockBody,
   EraBlockHeader,
-  EraTx,
   IsPhase2Valid,
   LanguageViews,
   PParams,
@@ -41,13 +40,15 @@ import xyz.kd5ujc.scarab.ledger.era.{
   ScriptResult,
   ScriptVerdictUnavailable,
   StAnnTx,
+  StoredTxOut,
   Tx,
   TxLevel,
   TxOut,
   UTxO
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, RuleT, TxDependencies, contramap, focus}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, LedgerState, UTxOState}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, EraTag, LedgerState, UTxOState}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.plutus.{
   EvalFailure,
   EvalRequest,
@@ -57,79 +58,132 @@ import xyz.kd5ujc.scarab.plutus.{
   ScriptEvaluator
 }
 
-/** What ends a run of Conway's rules on a block without a verdict: the defects the rules raise,
-  * each typed as its rule raises it, GOV's proposals the node's record cannot give among them
-  * ([[ProposalsRecord]]).
-  */
-enum ConwayRuleDefect:
-  case Unavailable(cause: ScriptVerdictUnavailable)
-
-  /** A script of the block's the evaluator gave no verdict for ([[ScriptVerdictUnavailable]]),
-    * named as the flat rules name it, by its transaction and its redeemer ([[ConwayPhase2.named]]),
-    * so that the node withholds the block as it withholds the flat rules'
-    * (`BlockNoVerdict.Evaluation`).
-    */
-  case ScriptUnavailable(failure: LedgerFailure.Unavailable)
-  case UtxoState(cause: UtxoStateDefect)
-  case Ledger(cause: LedgerDefect)
-  case Gov(cause: GovDefect)
-  case ProposalsRead(cause: ProposalsReadError)
-
-/** Conway's rules on a block, run as the node applies the block (`applyBlockEither` with
-  * `ValidateAll`, cardano-ledger f649f975 `Shelley/API/Validation.hs`): BBODY in one judgment
-  * ([[ConwayBbody.conwayBbody]]), every failure accumulated (`RuleT.Policy.Accumulate`), every
-  * check of its transactions validated (`TxEnv.Validation.All`, the `ValidateAll` of
-  * `applyBlockEither`); of the events, only what the node's phase-2 counters read is kept
-  * ([[ScriptsTold]], [[ConwayPhase2.counted]]). The proposals are held beside the BBODY state, read
-  * from the node's record in the governance state once, where a rule first reads them, and written
-  * back once, after the block ([[Held]]), as Dijkstra's run holds its own ([[DijkstraBlockRun]]).
+/** An era's rules on a block, run as the node applies the block: the reference's `applyBlock`, the
+  * default of `class ApplyBlock h era`, generic in the era (`Shelley/API/Validation.hs:89-143`,
+  * cardano-ledger f649f975), through `applyBlockEither` (`:147-161`) with `ValidateAll`: the era's
+  * BBODY (`applySTSOptsResult @(EraRule "BBODY" era)`, `:137-139`; [[eraBbody]]) in one judgment,
+  * every failure accumulated (`RuleT.Policy.Accumulate`), every check of its transactions validated
+  * (`TxEnv.Validation.All`, the `ValidateAll` of `applyBlockEither`); of the events, only what the
+  * node's phase-2 counters read is kept ([[ScriptsTold]], [[EraPhase2.counted]]). The part of the
+  * governance state the era's rules read from the node's record ([[Held]]) is held beside the BBODY
+  * state, read from the record once, where a rule first reads it, and written back once, after the
+  * block ([[Holding]]), as Dijkstra's run holds its proposals ([[DijkstraBlockRun]]).
   *
   * The run is serial ([[bbody]]), the executable reference, or a body program ([[program]]) whose
   * scripts the node can evaluate in bounded parallel workers after an ordered preparation (ADR
   * 0018): the same rules run once, in order, deferring each transaction's scripts where UTXOS
   * collects them ([[Phase2Deferral]]), then the plan lands their verdicts in order ([[Plan]]), and
-  * its result is the serial run's. The node applies Conway blocks with it (`MirrorRules`, #85).
+  * its result is the serial run's.
+  *
+  * Generic in its era over the reference's classes of its block body, transactions (through
+  * `phase2` 's), parameters and stored outputs, as `ApplyBlock` 's default is over `EraRule "BBODY"
+  * era`. What is the era's own is a member its instance gives: its BBODY ([[eraBbody]]) and the
+  * evidence of the header that BBODY reads ([[Header]]), the defects of its rules ([[RuleDefect]])
+  * and the injections of the shared ones, what it holds of the governance state ([[Held]]), what of
+  * its BBODY's events the counters read ([[told]]), and its injection of Shelley's UTXO failures by
+  * build ([[injectShelley]]). Conway's is [[ConwayBlockRun]].
   */
-object ConwayBlockRun:
-  /** The proposals of a run: not yet read from the node's record, or the era's, as the rules left
-    * them.
+abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
+    bb: EraBlockBody[E],
+    p: AlonzoEraPParams[E],
+    stored: StoredTxOut[E]
+):
+  /** What ends a run of the era's rules on a block without a verdict, each defect typed as its rule
+    * raises it.
     */
-  private enum Held:
+  type RuleDefect
+
+  /** The evidence of the header `H` the era's BBODY reads beyond `EraBlockHeader`. */
+  type Header[H]
+
+  /** What of the governance state the era's rules read from the node's record and the run holds. */
+  type Held
+
+  /** `EraRule "BBODY" era` on `block`, with `context`, `verdicts`, `decoder` and `slotToPOSIXTime`
+    * for its transactions, on the run's capabilities.
+    */
+  protected def eraBbody[H](
+      env: BbodyEnv[E],
+      block: Block[H, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id],
+      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+  )(using
+      h: EraBlockHeader[H, E],
+      header: Header[H],
+      evaluator: ScriptEvaluator[F],
+      unavailable: Raise[F, ScriptVerdictUnavailable],
+      deferral: Phase2Deferral[F, E]
+  ): F[Unit]
+
+  /** What the run holds of the governance state, read from the ledger state `ls` 's record: one the
+    * era cannot read is the defect.
+    */
+  protected def readHeld(ls: LedgerState[E]): Either[RuleDefect, Held]
+
+  /** `bbody` with `held` written back into the node's record. */
+  protected def writeHeld(held: Held)(bbody: ShelleyBbodyState[E]): ShelleyBbodyState[E]
+
+  /** What of the era's BBODY event `event` the node's phase-2 counters read, if they read it. */
+  protected def told(event: BbodyEvent[E]): Option[ScriptsTold]
+
+  /** The era's injection of the failures of Shelley's UTXO predicates under `build`. */
+  protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[E]
+
+  protected def utxoStateDefect(cause: UtxoStateDefect): RuleDefect
+  protected def ledgerDefect(cause: LedgerDefect): RuleDefect
+
+  /** A script the evaluator gave no verdict for, not named. */
+  protected def unavailableDefect(cause: ScriptVerdictUnavailable): RuleDefect
+
+  /** A script the evaluator gave no verdict for, named as the flat rules name it, by its
+    * transaction and its redeemer ([[EraPhase2.named]]), so that the node withholds the block as it
+    * withholds the flat rules' (`BlockNoVerdict.Evaluation`).
+    */
+  protected def scriptUnavailableDefect(failure: LedgerFailure.Unavailable): RuleDefect
+
+  private val eraTx = phase2.eraTx
+
+  /** What a run holds of the governance state ([[Held]]): not yet read from the node's record, or
+    * the era's, as the rules left it.
+    */
+  protected enum Holding:
     case Unread
-    case Read(proposals: Proposals[Conway])
+    case Read(held: Held)
 
   /** The scripts of the transaction a run observes ([[Observing]]): none between two transactions,
     * or the transaction's, located, with the evaluations of those run so far; or none ever again,
     * once a transaction whose scripts UTXOS could not collect was observed ([[uncollecting]]),
     * after which the judgment is failing, and so no script runs (`whenFailureFree`).
     */
-  private enum Observed:
+  protected enum Observed:
     case Between
-    case In(located: ConwayPhase2.Located, done: Vector[Phase2.Evaluation])
+    case In(located: EraPhase2.Located[E], done: Vector[Phase2.Evaluation])
     case Ended
 
   /** What of a run's events its result reads, in their order: those the counters read
     * ([[ScriptsTold]]), and, in a block the node prepares, the place of each transaction whose
     * scripts it deferred, where the events of its scripts land once the plan has their verdict.
     */
-  private enum Told:
+  protected enum Told:
     case Event(told: ScriptsTold)
     case At(job: Deferred)
 
-  /** The state of a run: BBODY's, the proposals it holds, the stored outputs it read into the era
-    * (`read`, each with the stored output it read, [[StoredOutputs]]), what of its events its
-    * result reads ([[Told]]), the scripts it observes, how many scripts of the transaction whose
-    * scripts run now ran so far (`ran`), and the results it is answered with (`answers`): a
-    * transaction's UTXOS runs its scripts in the order its annotation collects them
+  /** The state of a run: BBODY's, what it holds of the governance state, the stored outputs it read
+    * into the era (`read`, each with the stored output it read, [[StoredOutputs]]), what of its
+    * events its result reads ([[Told]]), the scripts it observes, how many scripts of the
+    * transaction whose scripts run now ran so far (`ran`), and the results it is answered with
+    * (`answers`): a transaction's UTXOS runs its scripts in the order its annotation collects them
     * (`evalPlutusScripts`, `Alonzo/Plutus/Evaluate.hs:188-207`, cardano-ledger f649f975) and then
     * tells them ([[ScriptsTold]]), which ends them; one whose scripts it does not tell records a
     * failure, after which no script runs (`whenFailureFree`). So the `ran` th script of the
     * transaction is the one running, which two scripts with the same request tell apart.
     */
-  private final case class S(
-      bbody: ShelleyBbodyState[Conway],
-      held: Held,
-      read: Map[TxIn, (FlatTxOut, TxOut[Conway])],
+  protected final case class S(
+      bbody: ShelleyBbodyState[E],
+      held: Holding,
+      read: Map[TxIn, (FlatTxOut, TxOut[E])],
       told: Chain[Told],
       observed: Observed,
       ran: Int,
@@ -150,36 +204,36 @@ object ConwayBlockRun:
     * transaction whose scripts UTXOS could not collect ([[uncollecting]]), which the plan tells at
     * its place among the deferred scripts' observations.
     */
-  private[ConwayBlockRun] enum Recorded:
+  private[EraBlockRun] enum Recorded:
     case Scripts(job: Deferred)
-    case Uncollected(observation: ConwayPhase2.Observation)
+    case Uncollected(observation: EraPhase2.Observation[E])
 
   /** The node's phase-2 observer (`--plutus-cases`) of a run, told of the era's observations
-    * ([[ConwayPhase2.Observation]]), with the clock its observations hold: told of each transaction
+    * ([[EraPhase2.Observation]]), with the clock its observations hold: told of each transaction
     * whose scripts the run evaluates ([[observed]]) and of one whose scripts UTXOS could not
     * collect ([[uncollecting]]), as the flat rules tell theirs of each
     * (`EraBlock.Context.observer`).
     */
   final case class Observing(
-      observer: ConwayPhase2.Observation => Unit,
+      observer: EraPhase2.Observation[E] => Unit,
       clock: Option[PosixClock]
   )
 
-  private type F[A] = RuleT[BbodyPredFailure[Conway], ConwayRuleDefect, S, A]
+  protected type F[A] = RuleT[BbodyPredFailure[E], RuleDefect, S, A]
   import RuleT.given
 
-  private given Stateful[F, ShelleyBbodyState[Conway]] =
+  protected given Stateful[F, ShelleyBbodyState[E]] =
     summon[Stateful[F, S]].focus(
-      Lens[S, ShelleyBbodyState[Conway]](_.bbody)(b => _.copy(bbody = b))
+      Lens[S, ShelleyBbodyState[E]](_.bbody)(b => _.copy(bbody = b))
     )
 
   // the events of a block applied by the node are not kept (`ComputeLedgerEvents` off) but for
   // what the node's phase-2 counters read of them
-  private given Tell[F, Chain[BbodyEvent[Conway]]] = new Tell[F, Chain[BbodyEvent[Conway]]]:
+  protected given Tell[F, Chain[BbodyEvent[E]]] = new Tell[F, Chain[BbodyEvent[E]]]:
     val functor: Functor[F] = summon[Monad[F]]
-    def tell(events: Chain[BbodyEvent[Conway]]): F[Unit] =
+    def tell(events: Chain[BbodyEvent[E]]): F[Unit] =
       summon[Stateful[F, S]].modify(s =>
-        val now = events.flatMap(e => Chain.fromOption(ScriptsTold.of(e)))
+        val now = events.flatMap(e => Chain.fromOption(told(e)))
         val ended = now.exists {
           case ScriptsTold.Passed(_) | ScriptsTold.Failed(_) => true
           case ScriptsTold.Applied                           => false
@@ -188,46 +242,42 @@ object ConwayBlockRun:
       )
 
   /** What a block the rules admitted comes to: the BBODY state after it, and the node's phase-2
-    * counters of its scripts, from zero ([[ConwayPhase2.counted]]).
+    * counters of its scripts, from zero ([[EraPhase2.counted]]).
     */
-  final case class Applied(state: ShelleyBbodyState[Conway], plutus: PlutusStats)
+  final case class Applied(state: ShelleyBbodyState[E], plutus: PlutusStats)
 
   /** Why the rules refused a block: its failures, every one the rules recorded, or those recorded
     * before a defect of this implementation stopped the run.
     */
   enum Refusal:
-    def failures: NonEmptyChain[BbodyPredFailure[Conway]]
+    def failures: NonEmptyChain[BbodyPredFailure[E]]
 
     /** The rules ran to the end of the block and recorded `failures`. */
-    case Failed(failures: NonEmptyChain[BbodyPredFailure[Conway]])
+    case Failed(failures: NonEmptyChain[BbodyPredFailure[E]])
 
     /** The rules recorded `failures`, then raised `defect`, which ended the run (#85): the block is
       * refused on those failures, as the reference, which has no such defect, refuses it. The
       * failures end where the defect stopped the run; what the rules would have recorded after it
       * is not known. The defect is this implementation's, kept to be logged, not a failure of the
       * block. A defect with nothing recorded before it leaves no verdict ([[Result]]'s `Left`). The
-      * node refuses the block as any invalid block (`BlockFailure.ConwayBbody`), the peer that
-      * served it treated as for any invalid block, and the defect is in the refusal's reason.
+      * node refuses the block as any invalid block (`BlockFailure.ConwayBbody`, Conway's), the peer
+      * that served it treated as for any invalid block, and the defect is in the refusal's reason.
       */
-    case Stopped(failures: NonEmptyChain[BbodyPredFailure[Conway]], defect: ConwayRuleDefect)
+    case Stopped(failures: NonEmptyChain[BbodyPredFailure[E]], defect: RuleDefect)
 
   /** What a run on a block comes to: a defect with no failure recorded before it, the refusal
     * ([[Refusal]]), or the block admitted.
     */
-  type Result = Either[ConwayRuleDefect, Either[Refusal, Applied]]
+  type Result = Either[RuleDefect, Either[Refusal, Applied]]
 
   /** A run before its counters: the BBODY state after an admitted block with its events. */
   private type Ran =
-    Either[ConwayRuleDefect, Either[Refusal, (ShelleyBbodyState[Conway], Chain[Told])]]
+    Either[RuleDefect, Either[Refusal, (ShelleyBbodyState[E], Chain[Told])]]
 
-  private given Raise[F, UtxoStateDefect] =
-    summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.UtxoState(_))
-  private given Raise[F, LedgerDefect] =
-    summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Ledger(_))
-  private given Raise[F, GovDefect] =
-    summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Gov(_))
-  private given Raise[F, ProposalsReadError] =
-    summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.ProposalsRead(_))
+  protected given Raise[F, UtxoStateDefect] =
+    summon[Raise[F, RuleDefect]].contramap(utxoStateDefect)
+  protected given Raise[F, LedgerDefect] =
+    summon[Raise[F, RuleDefect]].contramap(ledgerDefect)
 
   /** One more script of the transaction whose scripts run now ran ([[S]]). */
   private val oneRan: F[Unit] = summon[Stateful[F, S]].modify(s => s.copy(ran = s.ran + 1))
@@ -251,7 +301,7 @@ object ConwayBlockRun:
     * `request`.
     */
   private def redeemerOf(
-      located: ConwayPhase2.Located,
+      located: EraPhase2.Located[E],
       place: Int,
       request: EvalRequest
   ): Option[Redeemer] =
@@ -265,14 +315,14 @@ object ConwayBlockRun:
     */
   private def observation(
       observing: Observing,
-      located: ConwayPhase2.Located,
-      ls: LedgerState[Conway],
+      located: EraPhase2.Located[E],
+      ls: LedgerState[E],
       slot: BigInt,
       outcome: Phase2.Outcome
-  ): ConwayPhase2.Observation =
-    ConwayPhase2.Observation(
+  ): EraPhase2.Observation[E] =
+    EraPhase2.Observation[E](
       located.tx,
-      ls.utxo.gov.curPParams,
+      phase2.storedParams(ls),
       slot,
       located.spent,
       located.references,
@@ -282,30 +332,30 @@ object ConwayBlockRun:
 
   /** `evaluator` with each script it runs of the block of transactions `txs` observed by
     * `observing`, as the flat rules observe a transaction's (`TxChecks.phase2`): the script's
-    * transaction located in the ledger state the rules run it in ([[ConwayPhase2.locate]]), its
-    * script the one at its place among them ([[S]]`.ran`, its request the one it is asked to run),
-    * its evaluations held until the last of its scripts or the one the evaluator gives no verdict
-    * for, then its observation told ([[observation]]). A script of no transaction of the block,
-    * which the rules never run, is not observed.
+    * transaction located in the ledger state the rules run it in ([[EraPhase2.locate]]), its script
+    * the one at its place among them ([[S]]`.ran`, its request the one it is asked to run), its
+    * evaluations held until the last of its scripts or the one the evaluator gives no verdict for,
+    * then its observation told ([[observation]]). A script of no transaction of the block, which
+    * the rules never run, is not observed.
     */
   private def observed(
       evaluator: ScriptEvaluator[Id],
       observing: Observing,
-      txs: Vector[Tx[TxLevel.Top, Conway]],
-      pp: PParams[Conway],
+      txs: Vector[Tx[TxLevel.Top, E]],
+      pp: PParams[E],
       slot: BigInt,
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
   ): ScriptEvaluator[F] =
     val state = summon[Stateful[F, S]]
-    def told(located: ConwayPhase2.Located, s: S, outcome: Phase2.Outcome): F[Unit] =
+    def told(located: EraPhase2.Located[E], s: S, outcome: Phase2.Outcome): F[Unit] =
       Monad[F].unit.map(_ =>
         observing.observer(observation(observing, located, s.bbody.ls, slot, outcome))
       )
     request =>
       (state.get <* oneRan).flatMap { s =>
         answered(evaluator)(request).flatMap { result =>
-          def fresh: Option[(ConwayPhase2.Located, Vector[Phase2.Evaluation], Redeemer)] =
-            ConwayPhase2
+          def fresh: Option[(EraPhase2.Located[E], Vector[Phase2.Evaluation], Redeemer)] =
+            phase2
               .locate(txs, s.bbody.ls, pp, slotToPOSIXTime)(pwc =>
                 PlutusWithContext.evalRequest(pwc) == request
               )
@@ -322,12 +372,12 @@ object ConwayBlockRun:
               val between = state.modify(_.copy(observed = Observed.Between))
               result match
                 case EvalResult.Failure(reason: EvalFailure.Unsupported, _, _) =>
-                  told(located, s, ConwayPhase2.outcome(done, Some(redeemer -> reason)))
+                  told(located, s, phase2.outcome(done, Some(redeemer -> reason)))
                     *> between.as(result)
                 case EvalResult.Success(_, _) | EvalResult.Failure(_, _, _) =>
                   val now = done :+ Phase2.Evaluation(redeemer, request, result)
                   if now.sizeIs == located.scripts.size then
-                    told(located, s, ConwayPhase2.outcome(now, None)) *> between.as(result)
+                    told(located, s, phase2.outcome(now, None)) *> between.as(result)
                   else state.modify(_.copy(observed = Observed.In(located, now))).as(result)
             }
         }
@@ -336,27 +386,26 @@ object ConwayBlockRun:
   /** UTXOS's notice of a transaction `tx` whose scripts it could not collect, with the failures
     * `errors` of the era's collection ([[Phase2Deferral.uncollected]]), observed by `observing` as
     * the flat rules observe it (`TxChecks.phase2`), in the ledger state the rules judge it in
-    * ([[ConwayPhase2.observation]]), and told by `tell`: once, where the run observes no
-    * transaction's scripts ([[Observed]]), and only if nothing failed so far in the judgment, which
-    * the flat rules evaluate a transaction's scripts under (`whenFailureFree`) and observe it only
-    * then. Its failures recorded after it, the judgment is failing, so no script runs after it, and
-    * the run observes nothing more ([[Observed.Ended]]).
+    * ([[EraPhase2.observation]]), and told by `tell`: once, where the run observes no transaction's
+    * scripts ([[Observed]]), and only if nothing failed so far in the judgment, which the flat
+    * rules evaluate a transaction's scripts under (`whenFailureFree`) and observe it only then. Its
+    * failures recorded after it, the judgment is failing, so no script runs after it, and the run
+    * observes nothing more ([[Observed.Ended]]).
     */
   private def uncollecting(
       observing: Option[Observing],
       slot: BigInt,
-      tell: ConwayPhase2.Observation => Unit
-  )(tx: Tx[TxLevel.Top, Conway], errors: NonEmptyList[CollectError[Conway]]): F[Unit] =
+      tell: EraPhase2.Observation[E] => Unit
+  )(tx: Tx[TxLevel.Top, E], errors: NonEmptyList[CollectError[E]]): F[Unit] =
     val state = summon[Stateful[F, S]]
     observing.fold(Monad[F].unit) { o =>
-      (summon[Judge[F, BbodyPredFailure[Conway]]].failing, state.get).tupled.flatMap {
-        (failing, s) =>
-          s.observed match
-            case Observed.Between if !failing =>
-              Monad[F].unit.map(_ =>
-                tell(ConwayPhase2.observation(tx, s.bbody.ls, slot, o.clock, Left(errors)))
-              ) *> state.set(s.copy(observed = Observed.Ended))
-            case Observed.Between | Observed.In(_, _) | Observed.Ended => Monad[F].unit
+      (summon[Judge[F, BbodyPredFailure[E]]].failing, state.get).tupled.flatMap { (failing, s) =>
+        s.observed match
+          case Observed.Between if !failing =>
+            Monad[F].unit.map(_ =>
+              tell(phase2.observation(tx, s.bbody.ls, slot, o.clock, Left(errors)))
+            ) *> state.set(s.copy(observed = Observed.Ended))
+          case Observed.Between | Observed.In(_, _) | Observed.Ended => Monad[F].unit
       }
     }
 
@@ -366,19 +415,19 @@ object ConwayBlockRun:
     * them in, as [[observed]] makes it then. Identity is intentional, as the flat rules' jobs'
     * (`Phase2.Job`): completed values cannot be reused for another block.
     */
-  final class Deferred private[ConwayBlockRun] (
+  final class Deferred private[EraBlockRun] (
       val index: Int,
-      private[ConwayBlockRun] val flag: IsPhase2Valid,
-      private[ConwayBlockRun] val scripts: NonEmptyList[PlutusWithContext],
-      private[ConwayBlockRun] val observation: Option[Evaluated => Option[ConwayPhase2.Observation]]
+      private[EraBlockRun] val flag: IsPhase2Valid,
+      private[EraBlockRun] val scripts: NonEmptyList[PlutusWithContext],
+      private[EraBlockRun] val observation: Option[Evaluated => Option[EraPhase2.Observation[E]]]
   ):
-    private[ConwayBlockRun] def requests: List[EvalRequest] =
+    private[EraBlockRun] def requests: List[EvalRequest] =
       scripts.toList.map(PlutusWithContext.evalRequest)
 
   /** A deferred transaction's scripts run, as `evalPlutusScripts` runs them: each one's result, in
     * order, to the first the evaluator gave no verdict for, and what they come to.
     */
-  private[ConwayBlockRun] final case class Evaluated(
+  private[EraBlockRun] final case class Evaluated(
       results: Vector[EvalResult],
       verdict: Either[ScriptVerdictUnavailable, ScriptResult]
   )
@@ -432,14 +481,14 @@ object ConwayBlockRun:
     * they were deferred, by the verdict `landed` gives them.
     */
   private def settled(
-      txs: Vector[Tx[TxLevel.Top, Conway]],
+      txs: Vector[Tx[TxLevel.Top, E]],
       ran: Ran,
       landed: Map[Deferred, ScriptResult]
   ): Result =
     ran.map(_.map { (state, told) =>
       Applied(
         state,
-        ConwayPhase2.counted(
+        phase2.counted(
           txs,
           told.flatMap {
             case Told.Event(event) => Chain.one(event)
@@ -458,26 +507,26 @@ object ConwayBlockRun:
     */
   private def deferring(
       recorder: Phase2.Recorder[Recorded],
-      txs: Vector[Tx[TxLevel.Top, Conway]],
+      txs: Vector[Tx[TxLevel.Top, E]],
       observing: Option[Observing],
-      pp: PParams[Conway],
+      pp: PParams[E],
       slot: BigInt,
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
-  ): Phase2Deferral[F, Conway] =
+  ): Phase2Deferral[F, E] =
     val state = summon[Stateful[F, S]]
-    val places = ConwayPhase2.places(txs)
-    new Phase2Deferral[F, Conway]:
+    val places = phase2.places(txs)
+    new Phase2Deferral[F, E]:
       def evalScripts(
-          stAnnTx: StAnnTx[TxLevel.Top, Conway],
+          stAnnTx: StAnnTx[TxLevel.Top, E],
           scripts: NonEmptyList[PlutusWithContext]
       )(now: F[Unit]): F[Unit] =
-        val tx = EraTx.conway.txStAnnTx[TxLevel.Top](stAnnTx)(using EraTx.conway.bodyOf.top)
-        places.get(ConwayPhase2.txId(tx)).fold(now) { index =>
+        val tx = eraTx.txStAnnTx[TxLevel.Top](stAnnTx)(using eraTx.bodyOf.top)
+        places.get(phase2.txId(tx)).fold(now) { index =>
           state.get.flatMap { s =>
             val ls = s.bbody.ls
             val job = Deferred(
               index,
-              EraTx.conway.isValid(tx),
+              eraTx.isValid(tx),
               scripts,
               observing
                 .map(o => deferredObservation(o, txs, ls, pp, slot, slotToPOSIXTime, scripts))
@@ -487,8 +536,8 @@ object ConwayBlockRun:
           }
         }
       def uncollected(
-          tx: Tx[TxLevel.Top, Conway],
-          errors: NonEmptyList[CollectError[Conway]]
+          tx: Tx[TxLevel.Top, E],
+          errors: NonEmptyList[CollectError[E]]
       ): F[Unit] =
         uncollecting(observing, slot, o => recorder.append(Recorded.Uncollected(o)))(tx, errors)
 
@@ -497,15 +546,15 @@ object ConwayBlockRun:
     */
   private def deferredObservation(
       observing: Observing,
-      txs: Vector[Tx[TxLevel.Top, Conway]],
-      ls: LedgerState[Conway],
-      pp: PParams[Conway],
+      txs: Vector[Tx[TxLevel.Top, E]],
+      ls: LedgerState[E],
+      pp: PParams[E],
       slot: BigInt,
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
       scripts: NonEmptyList[PlutusWithContext]
-  ): Evaluated => Option[ConwayPhase2.Observation] = evaluated =>
+  ): Evaluated => Option[EraPhase2.Observation[E]] = evaluated =>
     val first = PlutusWithContext.evalRequest(scripts.head)
-    ConwayPhase2
+    phase2
       .locate(txs, ls, pp, slotToPOSIXTime)(pwc => PlutusWithContext.evalRequest(pwc) == first)
       .flatMap { located =>
         scripts.toList
@@ -524,34 +573,33 @@ object ConwayBlockRun:
                       _,
                       EvalResult.Failure(reason: EvalFailure.Unsupported, _, _)
                     ) =>
-                  ConwayPhase2.outcome(all.dropRight(1), Some(r -> reason))
+                  phase2.outcome(all.dropRight(1), Some(r -> reason))
               }
               .orElse(
-                Option.when(all.sizeIs == located.scripts.size)(ConwayPhase2.outcome(all, None))
+                Option.when(all.sizeIs == located.scripts.size)(phase2.outcome(all, None))
               )
               .map(observation(observing, located, ls, slot, _))
           }
       }
 
-  /** The proposals the rules judge: read from the ledger state's record at the first read
-    * ([[ProposalsRecord.read]]; one the era cannot read is raised, [[ConwayRuleDefect]]), then
-    * held, so that a block reads them once and a block whose rules never reach GOV not at all.
+  /** What the rules read of the governance state ([[Held]]): read from the ledger state's record at
+    * the first read ([[readHeld]]; one the era cannot read is raised, [[RuleDefect]]), then held,
+    * so that a block reads it once and a block whose rules never read it not at all.
     */
-  private given Stateful[F, Proposals[Conway]] = new Stateful[F, Proposals[Conway]]:
+  protected given Stateful[F, Held] = new Stateful[F, Held]:
     val monad: Monad[F] = summon[Monad[F]]
-    def get: F[Proposals[Conway]] = summon[Stateful[F, S]].get.flatMap { s =>
+    def get: F[Held] = summon[Stateful[F, S]].get.flatMap { s =>
       s.held match
-        case Held.Read(proposals) => Monad[F].pure(proposals)
-        case Held.Unread =>
-          ProposalsRecord.conway
-            .read(s.bbody.ls.utxo.gov.proposals)
+        case Holding.Read(held) => Monad[F].pure(held)
+        case Holding.Unread =>
+          readHeld(s.bbody.ls)
             .fold(
-              summon[Raise[F, ProposalsReadError]].raise[ProposalsReadError, Proposals[Conway]],
-              proposals => set(proposals).as(proposals)
+              summon[Raise[F, RuleDefect]].raise[RuleDefect, Held],
+              held => set(held).as(held)
             )
     }
-    def set(proposals: Proposals[Conway]): F[Unit] =
-      summon[Stateful[F, S]].modify(_.copy(held = Held.Read(proposals)))
+    def set(held: Held): F[Unit] =
+      summon[Stateful[F, S]].modify(_.copy(held = Holding.Read(held)))
 
   /** The stored outputs the rules read, each read into the era once in a run: a stored output the
     * run read before is given as it was read, where the set holds the very output it read; the
@@ -560,8 +608,8 @@ object ConwayBlockRun:
     * read a transaction's inputs at BBODY, LEDGERS, LEDGER, UTXOW, UTXO and the set's update, each
     * read the same (#85).
     */
-  private given StoredOutputs[F, Conway] with
-    def read(stored: Map[TxIn, FlatTxOut]): F[UTxO[Conway]] = kept(stored)
+  protected given StoredOutputs[F, E] with
+    def read(stored: Map[TxIn, FlatTxOut]): F[UTxO[E]] = kept(stored)
 
     // the set's entries at the keys looked up as they are sorted into those read and the others,
     // not first gathered into a map of their own; a view, so each run of the step looks them up
@@ -569,43 +617,38 @@ object ConwayBlockRun:
     override def readAt(
         utxo: xyz.kd5ujc.scarab.ledger.Utxo,
         keys: Iterable[TxIn]
-    ): F[UTxO[Conway]] =
+    ): F[UTxO[E]] =
       kept(keys.view.flatMap(in => utxo.get(in).map(in -> _)))
 
-    private def kept(stored: Iterable[(TxIn, FlatTxOut)]): F[UTxO[Conway]] =
+    private def kept(stored: Iterable[(TxIn, FlatTxOut)]): F[UTxO[E]] =
       val state = summon[Stateful[F, S]]
       state.get.flatMap { s =>
         val (known, unread) =
-          stored.foldLeft((Map.empty[TxIn, TxOut[Conway]], Map.empty[TxIn, FlatTxOut])) {
+          stored.foldLeft((Map.empty[TxIn, TxOut[E]], Map.empty[TxIn, FlatTxOut])) {
             case ((known, unread), (in, out)) =>
               s.read.get(in) match
                 case Some((held, read)) if held eq out => (known.updated(in, read), unread)
                 case _                                 => (known, unread.updated(in, out))
           }
-        if unread.isEmpty then Monad[F].pure(UTxO[Conway](known))
+        if unread.isEmpty then Monad[F].pure(UTxO[E](known))
         else
-          ShelleyUtxo.readStored[F, Conway](unread).flatMap { fresh =>
+          ShelleyUtxo.readStored[F, E](unread).flatMap { fresh =>
             val kept =
               unread.flatMap((in, out) => fresh.unUTxO.get(in).map(read => in -> (out, read)))
             state
               .modify(now => now.copy(read = now.read ++ kept))
-              .as(UTxO[Conway](fresh.unUTxO ++ known))
+              .as(UTxO[E](fresh.unUTxO ++ known))
           }
       }
 
-  /** The BBODY state with the proposals the run holds written back into the node's record
-    * ([[ProposalsRecord.write]]), the record as it was if the rules never read them.
+  /** The BBODY state with what the run holds of the governance state written back into the node's
+    * record ([[writeHeld]]), the record as it was if the rules never read it.
     */
-  private def written(after: S): ShelleyBbodyState[Conway] =
+  private def written(after: S): ShelleyBbodyState[E] =
     val bbody = after.bbody
     after.held match
-      case Held.Unread => bbody
-      case Held.Read(proposals) =>
-        ShelleyBbodyState
-          .ls[Conway]
-          .andThen(LedgerState.utxo[Conway])
-          .andThen(UTxOState.gov[Conway])
-          .modify(_.copy(proposals = ProposalsRecord.conway.write(proposals)))(bbody)
+      case Holding.Unread     => bbody
+      case Holding.Read(held) => writeHeld(held)(bbody)
 
   /** BBODY on `block` from `state`: a defect, the refusal ([[Refusal]]), or the BBODY state after
     * with the block's phase-2 counters ([[Applied]]). Every failure is accumulated, and a defect
@@ -613,27 +656,26 @@ object ConwayBlockRun:
     * ([[Refusal.Stopped]]); one raised before any leaves no verdict. The context of its
     * transactions' rules is made here from `globals`, as the reference's rules read it from theirs:
     * the network (`networkId`, the Shelley genesis's) and the build's injection of Shelley's UTXO
-    * failures ([[ConwayUtxo.injectShelleyFailure]]), with the system start and the epoch
-    * information the caller gives (`systemStart`, `epochInfo`), and every check validated, so that
-    * no caller runs the block's rules under another policy or on another network. A script the
-    * evaluator gives no verdict for is named by its transaction and redeemer where the rules met it
-    * ([[ConwayRuleDefect.ScriptUnavailable]]).
+    * failures ([[injectShelley]]), with the system start and the epoch information the caller gives
+    * (`systemStart`, `epochInfo`), and every check validated, so that no caller runs the block's
+    * rules under another policy or on another network. A script the evaluator gives no verdict for
+    * is named by its transaction and redeemer where the rules met it ([[scriptUnavailableDefect]]).
     */
   def bbody[H](
       globals: Globals,
-      env: BbodyEnv[Conway],
-      block: Block[H, Conway],
+      env: BbodyEnv[E],
+      block: Block[H, E],
       systemStart: SystemStart,
       epochInfo: Horizon,
-      state: ShelleyBbodyState[Conway],
+      state: ShelleyBbodyState[E],
       evaluator: ScriptEvaluator[Id],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
       observing: Option[Observing] = None
   )(using
-      h: EraBlockHeader[H, Conway],
-      pv: PraosEraBlockHeader[H, Conway]
+      h: EraBlockHeader[H, E],
+      pv: Header[H]
   ): Result =
     program(
       globals,
@@ -654,21 +696,21 @@ object ConwayBlockRun:
     */
   def program[H](
       globals: Globals,
-      env: BbodyEnv[Conway],
-      block: Block[H, Conway],
+      env: BbodyEnv[E],
+      block: Block[H, E],
       systemStart: SystemStart,
       epochInfo: Horizon,
-      state: ShelleyBbodyState[Conway],
+      state: ShelleyBbodyState[E],
       evaluator: ScriptEvaluator[Id],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
       observing: Option[Observing] = None
   )(using
-      h: EraBlockHeader[H, Conway],
-      pv: PraosEraBlockHeader[H, Conway]
+      h: EraBlockHeader[H, E],
+      pv: Header[H]
   ): Body =
-    val txs = EraBlockBody.conway.txSeqBlockBody(block.blockBody)
+    val txs = bb.txSeqBlockBody(block.blockBody)
     val slot = h.slotNoBlockHeader(block).toBigInt
     def run(mode: Mode): Ran =
       given ScriptEvaluator[F] = mode match
@@ -677,16 +719,16 @@ object ConwayBlockRun:
             observed(evaluator, _, txs, env.bbodyPp, slot, slotToPOSIXTime)
           )
         case Mode.Preparing(_) => lifted(evaluator)
-      given Phase2Deferral[F, Conway] = mode match
+      given Phase2Deferral[F, E] = mode match
         case Mode.Evaluating(_) =>
-          new Phase2Deferral[F, Conway]:
+          new Phase2Deferral[F, E]:
             def evalScripts(
-                stAnnTx: StAnnTx[TxLevel.Top, Conway],
+                stAnnTx: StAnnTx[TxLevel.Top, E],
                 scripts: NonEmptyList[PlutusWithContext]
             )(now: F[Unit]): F[Unit] = now
             def uncollected(
-                tx: Tx[TxLevel.Top, Conway],
-                errors: NonEmptyList[CollectError[Conway]]
+                tx: Tx[TxLevel.Top, E],
+                errors: NonEmptyList[CollectError[E]]
             ): F[Unit] =
               uncollecting(observing, slot, o => observing.foreach(_.observer(o)))(tx, errors)
         case Mode.Preparing(recorder) =>
@@ -698,8 +740,8 @@ object ConwayBlockRun:
         val functor: Functor[F] = summon[Monad[F]]
         def raise[E2 <: ScriptVerdictUnavailable, A](cause: E2): F[A] =
           summon[Stateful[F, S]].get.flatMap(s =>
-            summon[Raise[F, ConwayRuleDefect]].raise[ConwayRuleDefect, A](
-              ConwayPhase2
+            summon[Raise[F, RuleDefect]].raise[RuleDefect, A](
+              phase2
                 .named(
                   txs,
                   s.bbody.ls,
@@ -708,27 +750,26 @@ object ConwayBlockRun:
                   cause,
                   s.ran - 1
                 )
-                .fold(ConwayRuleDefect.Unavailable(cause))(ConwayRuleDefect.ScriptUnavailable(_))
+                .fold(unavailableDefect(cause))(scriptUnavailableDefect)
             )
           )
       val netId = globals.networkId
-      val context = UtxoContext[Conway](
+      val context = UtxoContext[E](
         netId,
         systemStart,
         epochInfo,
         TxEnv.Validation.All,
-        ConwayUtxo.injectShelleyFailure(globals.ledger.referenceBuild),
+        injectShelley(globals.ledger.referenceBuild),
         LanguageViews.of(env.bbodyPp)
       )
       val answers = mode match
         case Mode.Evaluating(answers) => answers
         case Mode.Preparing(_)        => Nil
-      ConwayBbody
-        .conwayBbody[F, H](env, block, context, verdicts, decoder, slotToPOSIXTime)
+      eraBbody[H](env, block, context, verdicts, decoder, slotToPOSIXTime)
         .judge(
           RuleT.Policy.Accumulate,
           globals,
-          S(state, Held.Unread, Map.empty, Chain.empty, Observed.Between, 0, answers)
+          S(state, Holding.Unread, Map.empty, Chain.empty, Observed.Between, 0, answers)
         ) match
         case RuleT.Outcome.Raised(defect) => Left(defect)
         // an established refusal wins over a later defect of ours (#85)
@@ -738,20 +779,21 @@ object ConwayBlockRun:
         case RuleT.Outcome.Passed(after, _)  => Right(Right(written(after) -> after.told))
     // BBODY's own check of the block's units (`validateExUnits`, after LEDGERS): a body past
     // them is never prepared
-    given EraTx.conway.bodyOf.Level[TxLevel.Top] = EraTx.conway.bodyOf.top
     val withinUnits = AlonzoBbody
-      .validateExUnits[Conway](
-        txs,
-        AlonzoEraPParams.ppMaxBlockExUnitsL[Conway].get(env.bbodyPp).units
+      .validateExUnits[E](txs, AlonzoEraPParams.ppMaxBlockExUnitsL[E].get(env.bbodyPp).units)(using
+        eraTx,
+        eraTx.bodyOf.top
       )
       .isValid
     // the units the redeemers declare, which decide whether preparing the body pays (#85)
-    val declared = txs.foldLeft(ExUnits.zero)(_ + AlonzoTx.totExUnits[Conway, TxLevel.Top](_))
+    val declared = txs.foldLeft(ExUnits.zero)(
+      _ + AlonzoTx.totExUnits[E, TxLevel.Top](_)(using eraTx, eraTx.bodyOf.top)
+    )
     Body(txs, evaluator, observing, withinUnits, declared, run)
 
-  /** Conway's run on a block as a body program (`Phase2.Program`): [[serial]] is the run with every
-    * script evaluated where UTXOS collects it; [[prepare]] runs the same rules once, in order, with
-    * the scripts of each transaction deferred, and its [[Plan]] lands their verdicts.
+  /** The era's run on a block as a body program (`Phase2.Program`): [[serial]] is the run with
+    * every script evaluated where UTXOS collects it; [[prepare]] runs the same rules once, in
+    * order, with the scripts of each transaction deferred, and its [[Plan]] lands their verdicts.
     *
     * A body whose transactions declare more execution units than the block may hold (`withinUnits`
     * false: BBODY's `validateExUnits`, `TooManyExUnits`, which it checks only after LEDGERS) is
@@ -764,8 +806,8 @@ object ConwayBlockRun:
     * needs to pay (`Phase2.pays`, #85): it is not [[worthwhile]] and runs serially, though it may
     * be prepared ([[preparable]]), to the same result.
     */
-  final class Body private[ConwayBlockRun] (
-      txs: Vector[Tx[TxLevel.Top, Conway]],
+  final class Body private[EraBlockRun] (
+      txs: Vector[Tx[TxLevel.Top, E]],
       evaluator: ScriptEvaluator[Id],
       observing: Option[Observing],
       withinUnits: Boolean,
@@ -773,8 +815,8 @@ object ConwayBlockRun:
       run: Mode => Ran
   ) extends Phase2.Program[Result]:
     def serial: Result = settled(txs, run(Mode.Evaluating(Nil)), Map.empty)
-    def hasScripts: Boolean = txs.exists(ConwayPhase2.redeeming)
-    def preparable: Boolean = withinUnits && txs.count(ConwayPhase2.redeeming) > 1
+    def hasScripts: Boolean = txs.exists(phase2.redeeming)
+    def preparable: Boolean = withinUnits && txs.count(phase2.redeeming) > 1
     def prepare: Plan =
       val replay: List[(EvalRequest, EvalResult)] => Result =
         answers => settled(txs, run(Mode.Evaluating(answers)), Map.empty)
@@ -817,10 +859,10 @@ object ConwayBlockRun:
     *
     * Missing or foreign completed values are evaluated directly, never treated as a success.
     */
-  final class Plan private[ConwayBlockRun] (
+  final class Plan private[EraBlockRun] (
       tentative: Either[Phase2.Defect, Ran],
       recorded: Vector[Recorded],
-      txs: Vector[Tx[TxLevel.Top, Conway]],
+      txs: Vector[Tx[TxLevel.Top, E]],
       evaluator: ScriptEvaluator[Id],
       observing: Option[Observing],
       replay: List[(EvalRequest, EvalResult)] => Result
@@ -840,7 +882,7 @@ object ConwayBlockRun:
     )
 
     def batches: Vector[Vector[Deferred]] =
-      TxDependencies.scheduled(txs.map(ConwayPhase2.footprint), jobs)(_.index)
+      TxDependencies.scheduled(txs.map(phase2.footprint), jobs)(_.index)
     def execute(job: Deferred): Completed = Completed(job, evaluated(job, evaluator))
 
     def resolve(completed: Vector[Completed]): Either[Phase2.Defect, Result] =
@@ -883,3 +925,79 @@ object ConwayBlockRun:
         case Right(landed) =>
           observe(landed.map((j, e, _) => j -> e))
           tentative.map(settled(txs, _, landed.iterator.map((j, _, v) => j -> v).toMap))
+
+/** What ends a run of Conway's rules on a block without a verdict: the defects the rules raise,
+  * each typed as its rule raises it, GOV's proposals the node's record cannot give among them
+  * ([[ProposalsRecord]]).
+  */
+enum ConwayRuleDefect:
+  case Unavailable(cause: ScriptVerdictUnavailable)
+
+  /** A script of the block's the evaluator gave no verdict for ([[ScriptVerdictUnavailable]]),
+    * named as the flat rules name it, by its transaction and its redeemer ([[ConwayPhase2.named]]),
+    * so that the node withholds the block as it withholds the flat rules'
+    * (`BlockNoVerdict.Evaluation`).
+    */
+  case ScriptUnavailable(failure: LedgerFailure.Unavailable)
+  case UtxoState(cause: UtxoStateDefect)
+  case Ledger(cause: LedgerDefect)
+  case Gov(cause: GovDefect)
+  case ProposalsRead(cause: ProposalsReadError)
+
+/** Conway's rules on a block, run as the node applies the block ([[EraBlockRun]], `instance
+  * EraBlockHeader h ConwayEra => ApplyBlock h ConwayEra`, `Conway.hs:63`, cardano-ledger f649f975):
+  * Conway's BBODY ([[ConwayBbody.conwayBbody]]), the header's protocol version read through
+  * `PraosEraBlockHeader`, the proposals held of the governance state, read from the node's record
+  * ([[ProposalsRecord]]) and written back. The node applies Conway blocks with it (`MirrorRules`,
+  * #85).
+  */
+object ConwayBlockRun extends EraBlockRun[Conway](ConwayPhase2):
+  type RuleDefect = ConwayRuleDefect
+  type Header[H] = PraosEraBlockHeader[H, Conway]
+  type Held = Proposals[Conway]
+
+  import RuleT.given
+
+  private given Raise[F, GovDefect] =
+    summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Gov(_))
+
+  protected def eraBbody[H](
+      env: BbodyEnv[Conway],
+      block: Block[H, Conway],
+      context: UtxoContext[Conway],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id],
+      slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+  )(using
+      h: EraBlockHeader[H, Conway],
+      header: PraosEraBlockHeader[H, Conway],
+      evaluator: ScriptEvaluator[F],
+      unavailable: Raise[F, ScriptVerdictUnavailable],
+      deferral: Phase2Deferral[F, Conway]
+  ): F[Unit] =
+    ConwayBbody.conwayBbody[F, H](env, block, context, verdicts, decoder, slotToPOSIXTime)
+
+  protected def readHeld(ls: LedgerState[Conway]): Either[ConwayRuleDefect, Proposals[Conway]] =
+    ProposalsRecord.conway.read(ls.utxo.gov.proposals).leftMap(ConwayRuleDefect.ProposalsRead(_))
+
+  protected def writeHeld(
+      proposals: Proposals[Conway]
+  )(bbody: ShelleyBbodyState[Conway]): ShelleyBbodyState[Conway] =
+    ShelleyBbodyState
+      .ls[Conway]
+      .andThen(LedgerState.utxo[Conway])
+      .andThen(UTxOState.gov[Conway])
+      .modify(_.copy(proposals = ProposalsRecord.conway.write(proposals)))(bbody)
+
+  protected def told(event: BbodyEvent[Conway]): Option[ScriptsTold] = ScriptsTold.of(event)
+
+  protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Conway] =
+    ConwayUtxo.injectShelleyFailure(build)
+
+  protected def utxoStateDefect(cause: UtxoStateDefect): ConwayRuleDefect =
+    ConwayRuleDefect.UtxoState(cause)
+  protected def ledgerDefect(cause: LedgerDefect): ConwayRuleDefect = ConwayRuleDefect.Ledger(cause)
+  protected def unavailableDefect(cause: ScriptVerdictUnavailable): ConwayRuleDefect =
+    ConwayRuleDefect.Unavailable(cause)
+  protected def scriptUnavailableDefect(failure: LedgerFailure.Unavailable): ConwayRuleDefect =
+    ConwayRuleDefect.ScriptUnavailable(failure)

@@ -1,0 +1,88 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.ConwayBlockRun.eraBbody",
+    "def ledger.era.rules.ConwayBlockRun.injectShelley",
+    "def ledger.era.rules.ConwayBlockRun.ledgerDefect",
+    "def ledger.era.rules.ConwayBlockRun.readHeld",
+    "def ledger.era.rules.ConwayBlockRun.scriptUnavailableDefect",
+    "def ledger.era.rules.ConwayBlockRun.told",
+    "def ledger.era.rules.ConwayBlockRun.unavailableDefect",
+    "def ledger.era.rules.ConwayBlockRun.utxoStateDefect",
+    "def ledger.era.rules.ConwayBlockRun.writeHeld",
+    "enum ledger.era.rules.ConwayRuleDefect",
+    "object ledger.era.rules.ConwayBlockRun",
+    "type ledger.era.rules.ConwayBlockRun.Header",
+    "type ledger.era.rules.ConwayBlockRun.Held",
+    "type ledger.era.rules.ConwayBlockRun.RuleDefect"
+   ],
+   "reason": "Conway's instance of the era block run (#85), with which the node applies Conway blocks (MirrorRules): Conway's BBODY (ConwayBbody.conwayBbody, conwayBbodyTransition >> alonzoBbodyTransition) on PraosEraBlockHeader, the proposals held of the governance state through ProposalsRecord, what the counters read of its events (ScriptsTold.of), the build's injection of Shelley's UTXO failures (ConwayUtxo.injectShelleyFailure), and its defects (ConwayRuleDefect), each typed as its rule raises it, GOV's proposals the node's record cannot give among them"
+  },
+  {
+   "definitions": [
+    "def ledger.era.rules.EraBlockRun#Refusal#failures",
+    "enum ledger.era.rules.EraBlockRun#Refusal"
+   ],
+   "reason": "the refusal of an era's block run (#85; Conway's, ConwayBlockRun.Refusal), Scarab's own, since the reference's rules raise nothing: every failure the rules recorded (Failed), or the failures recorded before a defect of this implementation stopped the run, with that defect kept to be logged (Stopped), so that a refusal already established is not withheld (the reference records those failures and refuses the block); a defect with nothing recorded before it leaves no verdict"
+  },
+  {
+   "definitions": [
+    "class ledger.era.rules.EraBlockRun",
+    "class ledger.era.rules.EraBlockRun#Applied",
+    "class ledger.era.rules.EraBlockRun#Body",
+    "class ledger.era.rules.EraBlockRun#Deferred",
+    "class ledger.era.rules.EraBlockRun#Evaluated",
+    "class ledger.era.rules.EraBlockRun#Observing",
+    "class ledger.era.rules.EraBlockRun#Plan",
+    "class ledger.era.rules.EraBlockRun#Plan#Completed",
+    "class ledger.era.rules.EraBlockRun#S",
+    "def ledger.era.rules.EraBlockRun#Body#hasScripts",
+    "def ledger.era.rules.EraBlockRun#Body#preparable",
+    "def ledger.era.rules.EraBlockRun#Body#prepare",
+    "def ledger.era.rules.EraBlockRun#Body#serial",
+    "def ledger.era.rules.EraBlockRun#Deferred#requests",
+    "def ledger.era.rules.EraBlockRun#Plan#batches",
+    "def ledger.era.rules.EraBlockRun#Plan#execute",
+    "def ledger.era.rules.EraBlockRun#Plan#resolve",
+    "def ledger.era.rules.EraBlockRun#bbody",
+    "def ledger.era.rules.EraBlockRun#eraBbody",
+    "def ledger.era.rules.EraBlockRun#injectShelley",
+    "def ledger.era.rules.EraBlockRun#ledgerDefect",
+    "def ledger.era.rules.EraBlockRun#program",
+    "def ledger.era.rules.EraBlockRun#readHeld",
+    "def ledger.era.rules.EraBlockRun#scriptUnavailableDefect",
+    "def ledger.era.rules.EraBlockRun#told",
+    "def ledger.era.rules.EraBlockRun#unavailableDefect",
+    "def ledger.era.rules.EraBlockRun#utxoStateDefect",
+    "def ledger.era.rules.EraBlockRun#writeHeld",
+    "enum ledger.era.rules.EraBlockRun#Holding",
+    "enum ledger.era.rules.EraBlockRun#Observed",
+    "enum ledger.era.rules.EraBlockRun#Recorded",
+    "enum ledger.era.rules.EraBlockRun#Told",
+    "given ledger.era.rules.EraBlockRun#given_Raise_F_LedgerDefect",
+    "given ledger.era.rules.EraBlockRun#given_Raise_F_UtxoStateDefect",
+    "given ledger.era.rules.EraBlockRun#given_Stateful_F_Held",
+    "given ledger.era.rules.EraBlockRun#given_Stateful_F_ShelleyBbodyState_E",
+    "given ledger.era.rules.EraBlockRun#given_StoredOutputs_F_E",
+    "given ledger.era.rules.EraBlockRun#given_Tell_F_Chain_BbodyEvent_E",
+    "type ledger.era.rules.EraBlockRun#F",
+    "type ledger.era.rules.EraBlockRun#Header",
+    "type ledger.era.rules.EraBlockRun#Held",
+    "type ledger.era.rules.EraBlockRun#Plan#Job",
+    "type ledger.era.rules.EraBlockRun#Result",
+    "type ledger.era.rules.EraBlockRun#RuleDefect",
+    "val ledger.era.rules.EraBlockRun#Body#declared",
+    "val ledger.era.rules.EraBlockRun#Deferred#flag",
+    "val ledger.era.rules.EraBlockRun#Deferred#index",
+    "val ledger.era.rules.EraBlockRun#Deferred#observation",
+    "val ledger.era.rules.EraBlockRun#Deferred#scripts",
+    "val ledger.era.rules.EraBlockRun#Plan#Completed#job",
+    "val ledger.era.rules.EraBlockRun#Plan#Completed#outcome",
+    "val ledger.era.rules.EraBlockRun#Plan#jobs"
+   ],
+   "reason": "the run of an era's rules on a block as the node applies it (#85), generic in the era over the reference's classes of its block body, transactions, parameters and stored outputs as the reference's applyBlock (the default of class ApplyBlock h era, Shelley/API/Validation.hs, cardano-ledger f649f975) is over EraRule \"BBODY\" era, with the era's own as members its instance gives (its BBODY, the header evidence it reads, its defects and the injections of the shared ones, what it holds of the governance state, what the counters read of its events, its injection of Shelley's UTXO failures): BBODY with every failure accumulated and every check validated, the context of its transactions' rules made from the judgment's Globals (network, the build's injection), on the fused interpreter with the events discarded but for what the node's phase-2 counters read (applyBlockEither with ValidateAll, ComputeLedgerEvents off), what it holds of the governance state read from the node's record once a block and written back once (Holding), the stored outputs read into the era once (StoredOutputs), its state (S) and capabilities (F and the givens), what an admitted block comes to with its counters, and the node's phase-2 observer of its scripts (Observing), told of a transaction whose scripts UTXOS could not collect as the flat rules tell it; and the same run as a body program (program, Body, its Plan, a transaction's deferred scripts, Deferred, run by a worker, Evaluated, recorded in order with the observation of a transaction whose scripts UTXOS could not collect, Recorded, Observed and Told), which the node can evaluate in bounded parallel workers after an ordered preparation under ADR 0018, its result the serial run's"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/EraBlockRun.scala"
+}

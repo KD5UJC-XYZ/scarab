@@ -2640,7 +2640,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     - the failures are compared through the flat form and the suite's encoder: the era failures have no encoder yet
       (#796).
   - Not yet (#85): the node's mempool and block body run the flat rules until the era rules are wired in (D8).
-- **Conway's BBODY** (`era/rules/Bbody.scala`, `era/rules/ConwayBlockRun.scala`, `era/conway/ConwayBlock.scala`,
+- **Conway's BBODY** (`era/rules/Bbody.scala`, `era/rules/EraBlockRun.scala` (`ConwayBlockRun`), `era/conway/ConwayBlock.scala`,
   `era/EraBlock.scala`, `era/rules/BbodyFailures.scala`; `eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Bbody.hs`,
   cardano-ledger f649f975, with the Alonzo and Shelley BBODY functions it runs):
   - `ConwayBbody.conwayBbody` is the reference's `conwayBbodyTransition >> alonzoBbodyTransition` (`:268`), every failure
@@ -2685,7 +2685,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     two failures, the hash's first as the root reverses what its predicates recorded (`Judgment.flatten`, as the
     reference returns the pair for Dijkstra's BBODY), and the flat rule's one. Of these, the expectations are the
     reference's own only on the 53 recorded blocks it accepted; the rest are the flat rules'.
-- **Conway's block run, what the switch reads of it** (`era/rules/ConwayBlockRun.scala`, `era/rules/ConwayPhase2.scala`,
+- **Conway's block run, what the switch reads of it** (`era/rules/EraBlockRun.scala` (`ConwayBlockRun`), `era/rules/EraPhase2.scala` (`ConwayPhase2`),
   `era/rules/Ledger.scala`), the glue the Conway switch wires in (item 3 of
   https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7078449515), which the node runs since the switch
   (below):
@@ -4082,6 +4082,50 @@ Conway's rules on the classes follow as the rest of stage 2.
     DELEGS given it undrained, DELEGS run for a transaction whose scripts fail, each era's LEDGERS given the other's
     epoch information, and an instance of LEDGERS over any injection into LEDGER. UTXOW given the drained state is not observable: its refunds read the deposits, not the
     balances. Nothing in the node runs Alonzo's or Babbage's LEDGER or LEDGERS; the flat path stays.
+- **The block run generic in its era** (stage 4, plan slice 6a; `era/rules/EraBlockRun.scala`, `era/rules/EraPhase2.scala`;
+  cardano-ledger f649f975 `Shelley/API/Validation.hs:89-161`, `Conway.hs:63`):
+  - The seam is the reference's: `applyBlock`, the default of `class ApplyBlock h era`, is generic in the era and runs
+    `EraRule "BBODY" era` (`Validation.hs:137-139`), and each era's instance gives only its header's class (`Conway.hs:63`,
+    `Alonzo.hs:119`, `Babbage.hs:73`). `EraBlockRun[E]` is that default with Scarab's own around it (the proposals or
+    other governance state read from the node's record once a block and written back once, the stored outputs read into
+    the era once, the phase-2 counters and observations, and the prepared plan of ADR 0018), generic over the classes of
+    the era's block body, transactions, parameters and stored outputs. What is the era's own is a member of its instance:
+    its BBODY (`eraBbody`, Conway's `conwayBbodyTransition >> alonzoBbodyTransition`), the header evidence that BBODY
+    reads (`Header`, Conway's `PraosEraBlockHeader`), its defects and their injections, what it holds of the governance
+    state (`Held`, Conway's proposals through `ProposalsRecord`), what the counters read of its BBODY's events (`told`,
+    `ScriptsTold.of` at Conway) and its injection of Shelley's UTXO failures by build. `EraPhase2[E]` locates, names and
+    observes a block's scripts over the reference's transaction, UTxO, Plutus-context, parameter and script classes; the
+    node's flat forms (the parameters as recorded, a redeemer's pointer), the reference inputs and the outputs of a
+    transaction flagged invalid are the era's, since Alonzo has neither of the last two. The case files' flat names of a
+    collection's failures (`storedErrors`) stay Conway's.
+  - `ConwayBlockRun` and `ConwayPhase2` are the Conway instances, under their names, so the node, its tools and the
+    suites call them as before. Nothing else changes: the same rules are called with the same instances (the class
+    members Conway's run now reaches through the classes are the instances it called by name, `EraTx.conway.bodyOf`
+    being `EraTxBody.conway` and `ConwayScript`'s `hoistPlutusPurpose` being `ConwayPlutusPurpose`'s). No ranged class is
+    new; no Alonzo or Babbage instance is given. Dijkstra's run is unchanged.
+  - Against the run before the change, unchanged:
+    - every run of `ConwayBbodySuite`, which the suite instruments for the comparison only (not kept): its 279 serial
+      results (verdict, failures whole and in order, or the BBODY state and counters), the 279 results of their
+      prepared plans and the 237 observation lists (without their clock) and evaluation counts, on the recorded Conway blocks of
+      `fixtures/eras` and `fixtures/chain-dep` under the 11.1 and 11.2 builds and both networks, the crafted refusals
+      and the built blocks with scripts, their one key made deterministic so that the two trees build the same
+      transactions: all 1,032 digests equal, and equal again on a second run of each tree;
+    - the 5,683 Conway blocks of the recorded preprod window (`EraBodiesReplaySuite`, 104,392 scripts), serial,
+      through four workers and prepared: each block's counters or refusal, its scripts, the memory and steps its redeemers
+      declare and the steps they spend and its dependency batches' widths (the footprint's) the same before and after, and each way
+      equal to the serial run;
+    - Conway's block-run, BBODY, Imp and node suites and the Dijkstra suites, unchanged and passing. The Leios build
+      runs Conway's blocks through the same code with its own injection and header gate, both read from `Globals` as
+      before; no suite compares its Conway runs before and after.
+  - Speed, `EraBodiesReplaySuite` on the preprod window, median of three rounds a block, summed, one run each on an
+    otherwise idle host: serial 15.26 s before and 14.50 s after, through four workers 14.12 s and 13.48 s, prepared
+    14.37 s and 13.67 s, about 5% faster after, within the noise of one run.
+  - Slice 6b needs Alonzo's and Babbage's instances: their BBODY (`alonzoBbodyTransition` with their LEDGERS), the
+    TPraos and Praos header evidence, their defects, `ShelleyGovState` held through `ShelleyGovStateRecord`, their
+    counters' reading of their events, and `EraPhase2` instances (no reference inputs and no collateral return at
+    Alonzo). The node's construction of BBODY's environment and state from the new-epoch state and its update after
+    the block (`mkBbodyEnv`, `updateNewEpochState`, `Validation.hs:213-232`), generic in the reference, are still
+    Conway's in `MirrorRules`; they move with the switch (slice 7).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
