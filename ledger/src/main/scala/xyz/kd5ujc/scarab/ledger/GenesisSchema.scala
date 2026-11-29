@@ -59,6 +59,17 @@ object GenesisSchema:
       read(json).leftMap(e => fieldError(file, path, GenesisFieldError.Number(e)))
     )
 
+  /** An optional number at `path` under `cursor` (`.:? ... .!= default`): absent or `null` is
+    * `default`, any other value is read as [[numberAt]] reads it.
+    */
+  def optionalNumberAt[A](file: GenesisFile, read: Json => Either[NumberError, A], default: A)(
+      cursor: ACursor,
+      path: Vector[String]
+  ): Either[ConfigError, A] =
+    cursor.focus
+      .filterNot(_.isNull)
+      .fold(Right(default))(_ => numberAt(file, read)(cursor, path))
+
   /** A unit of `FromJSON ExUnits` (`Plutus/ExUnits.hs:118-128`, cardano-ledger f649f975):
     * `o .: first <|> o .: second` as a `Natural`, then within `Word64` (so a first name out of
     * bounds does not fall back).

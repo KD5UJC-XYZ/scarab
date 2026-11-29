@@ -1054,3 +1054,36 @@ class GenesisStartSuite extends FunSuite:
     )
     assert(drepState.delegators.contains(staking(loner)))
   }
+
+  test("the probe of #1552: a minFeeA of 44e18446744073709551616 starts the node with 44") {
+    // aeson's exponent is a machine `Int`, so 2^64 wraps to 0 and the reference reads 44; the
+    // parameters' reader refused the number through Circe after the check had accepted it
+    val plain = "\"minFeeA\": 1,"
+    val probe: String => Option[Array[Byte]] = name =>
+      unchanged(name).map(bytes =>
+        if name != "shelley-genesis.json" then bytes
+        else
+          val text = new String(bytes, "UTF-8")
+          assert(text.contains(plain), "the devnet's minFeeA")
+          text.replace(plain, "\"minFeeA\": 44e18446744073709551616,").getBytes("UTF-8")
+      )
+    def minFeeA(read: String => Option[Array[Byte]])(build: ReferenceBuild) =
+      NodeSetup
+        .fromFiles(build)(read)
+        .map(s =>
+          MirrorSteps.ledger(s.mirrorStart) match
+            case Some(xyz.kd5ujc.scarab.node.read.InEra.Of(_, l)) => Some(l.params.minFeeA)
+            case None                                             => None
+        )
+        .left
+        .map(_.problem)
+    assertEquals(minFeeA(probe)(ReferenceBuild.Release11_1), Right(Some(BigInt(44))))
+    // a build that starts from these files reads 44, and one that refuses them refuses them alike
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        minFeeA(probe)(build),
+        minFeeA(unchanged)(build).map(_.map(_ => BigInt(44))),
+        build.name
+      )
+    )
+  }

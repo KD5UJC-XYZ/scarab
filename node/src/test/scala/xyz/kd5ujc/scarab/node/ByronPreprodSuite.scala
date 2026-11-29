@@ -165,7 +165,7 @@ class ByronPreprodSuite extends CatsEffectSuite:
     val reserves = MirrorSteps
       .ledger(after)
       .flatMap { case InEra.Of(_, l) => l.scalars.toOption.map(_.chainAccount.reserves.value) }
-    assertEquals(reserves, Some(setup.genesis.maxLovelaceSupply - byronTotal))
+    assertEquals(reserves, Some(setup.genesis.maxLovelaceSupply.toBigInt - byronTotal))
   }
 
   test("the era entered is Shelley at epoch 4, observed once") {
