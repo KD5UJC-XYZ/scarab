@@ -1277,7 +1277,7 @@ class ConfigSuite extends FunSuite:
     assertEquals(preview.useLedgerAfterSlot, UseLedgerPeers.Use(AfterSlot.After(119231973)))
     assertEquals(preview.peerSnapshotFile, Some("peer-snapshot.json"))
     assertEquals(preview.localRoots.map(_.accessPoints), Vector(Vector.empty))
-    assertEquals(preview.localRoots.map(_.hotValency), Vector(1))
+    assertEquals(preview.localRoots.map(_.hotValency), Vector(1L))
     val mainnet =
       Topology.parse(text("mainnet", "topology.json")).fold(e => fail(e.message), identity)
     assertEquals(
@@ -1307,8 +1307,8 @@ class ConfigSuite extends FunSuite:
       topology.peers.map(_.toString),
       Vector("127.0.0.1:3001", "relay.example:3002", "10.0.0.5:3003", "boot.example:3005")
     )
-    assertEquals(topology.localRoots.map(_.hotValency), Vector(2, 1))
-    assertEquals(topology.localRoots.map(_.warmValency), Vector(2, 2))
+    assertEquals(topology.localRoots.map(_.hotValency), Vector(2L, 1L))
+    assertEquals(topology.localRoots.map(_.warmValency), Vector(2L, 2L))
     assertEquals(topology.localRoots.map(_.trustable), Vector(true, false))
     assertEquals(topology.localRoots.map(_.behindFirewall), Vector(false, true))
     assertEquals(
@@ -1409,10 +1409,12 @@ class ConfigSuite extends FunSuite:
       case Left(ConfigError(ConfigProblem.TopologyPort(_))) => true
       case _                                                => false
     })
-    assert(topology(group("""{"address": "relay.example", "port": "3001"}""")) match {
-      case Left(ConfigError(ConfigProblem.TopologyPort(_))) => true
-      case _                                                => false
-    })
+    // a port `FromJSON Int` refuses is no port: `parseMaybe` makes the relay an SRV name (#1552)
+    assertEquals(
+      topology(group("""{"address": "relay.example", "port": "3001"}"""))
+        .map(_.localRoots.flatMap(_.srvAccessPoints).map(_.value)),
+      Right(Vector("relay.example."))
+    )
     assert(topology(group("""{"address": "0.0.0.0", "port": 3001}""")) match {
       case Left(ConfigError(ConfigProblem.UnspecifiedDestination(_))) => true
       case _                                                          => false
@@ -1442,11 +1444,17 @@ class ConfigSuite extends FunSuite:
       },
       "publicRoots is required"
     )
-    assert(
-      Topology.parse("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": "x"}""") match {
-        case Left(ConfigError(ConfigProblem.JsonField(_, _, _))) => true
-        case _                                                   => false
-      }
+    assertEquals(
+      Topology
+        .parse("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": "x"}""")
+        .left
+        .map(_.problem),
+      Left(
+        ConfigProblem.TopologyNumber(
+          xyz.kd5ujc.scarab.ledger.TopologyNumberField.UseLedgerAfterSlot,
+          NumberError.TypeMismatch(JsonKind.String)
+        )
+      )
     )
     assert(Topology.parse("[]") match {
       case Left(ConfigError(ConfigProblem.ExpectedObject(_, _))) => true

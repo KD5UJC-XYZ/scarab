@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, TopologyNumberField}
+import xyz.kd5ujc.scarab.ledger.json.FromJson
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
 import io.circe.{ACursor, Decoder, Json, parser}
@@ -15,12 +16,15 @@ final case class AccessPoint(host: Host, port: Port):
 
 /** A group of `localRoots`: peers the operator names. `hotValency` (`valency` in the older
   * spelling) is how many of them the reference keeps active; this node follows every one of them.
+  * Both valencies are the reference's `Int`, 64 bits wide, of any sign, as the file writes them
+  * (`HotValency` and `WarmValency`, `State/LocalRootPeers.hs:78-87`, ouroboros-network c45735a5,
+  * 4646039f and 2f1c154f); the governor fits them to the group ([[RootGroupSpec]]).
   */
 final case class LocalRoots(
     accessPoints: Vector[AccessPoint],
     advertise: Boolean,
-    hotValency: Int,
-    warmValency: Int,
+    hotValency: Long,
+    warmValency: Long,
     trustable: Boolean,
     behindFirewall: Boolean,
     diffusionMode: DiffusionMode,
@@ -76,32 +80,40 @@ object Topology:
       j.as[A].leftMap(e => ConfigError(ConfigProblem.JsonField("topology", name, e)))
     }
 
-  /** `{"address": ..., "port": ...}`. An address without a port is an SRV name; fixed socket
-    * addresses reject it here, while root parsers retain the typed DNS name. The unspecified
-    * address (0.0.0.0, ::) is never a destination.
+  /** `FromJSON RelayAccessPoint` (`ouroboros-network/api/lib/Ouroboros/Network/PeerSelection/
+    * RelayAccessPoint.hs:64-89` at ouroboros-network c45735a5 and 2f1c154f, `:66-106` at 4646039f):
+    * `{"address": ..., "port": ...}`, the port read by `parseMaybe (o .: "port")` as an `Int`
+    * ([[FromJson.int]]). A port that is absent, or that `FromJSON Int` refuses (`null`, a string, a
+    * fraction, a number beyond 64 bits), is no port, and the address is an SRV name, whatever it
+    * is; root parsers retain the typed DNS name. With a port, the address is an IP address or a
+    * domain, and the unspecified address (0.0.0.0, ::) is never a destination
+    * (`isValidDestinationIPAddr`). A port outside 0 to 65535, which the reference wraps into a
+    * `PortNumber` (`fromIntegral`), is refused here, as the peer snapshot's relays' are, the
+    * standing rule on the reference's wraps (REF-2 (c)).
     */
-  private[node] def accessPoint(j: Json): Either[ConfigError, AccessPoint] =
+  private def relayAccessPoint(j: Json): Either[ConfigError, Either[AccessPoint, DnsName]] =
     val c = j.hcursor
-    for
-      address <- field[String](c, "address")
-      given_ <- optional[Json](c, "port")
-      port <- given_ match
+    field[String](c, "address").flatMap { address =>
+      c.downField("port").focus.flatMap(p => FromJson.int(p).toOption.map(p -> _)) match
         case None =>
-          bad(ConfigProblem.SrvAccessPoint(address))
-        case Some(p) =>
-          // a number, as for the reference ("The port and valency fields should be numerical")
-          p.asNumber
-            .flatMap(_.toInt)
-            .flatMap(Port.fromInt)
-            .toRight(ConfigError(ConfigProblem.TopologyPort(p)))
-      host <- Host
-        .fromString(address.stripSuffix("."))
-        .toRight(ConfigError(ConfigProblem.TopologyHost(address)))
-      _ <- host match
-        case ip: IpAddress if ip.toBytes.forall(_ == 0) =>
-          bad(ConfigProblem.UnspecifiedDestination(ip.toString))
-        case _ => Right(())
-    yield AccessPoint(host, port)
+          DnsName
+            .from(address)
+            .bimap(error => ConfigError(ConfigProblem.TopologyHost(error.value)), Right(_))
+        case Some((written, number)) =>
+          for
+            port <- Option
+              .when(number.isValidInt)(number.toInt)
+              .flatMap(Port.fromInt)
+              .toRight(ConfigError(ConfigProblem.TopologyPort(written)))
+            host <- Host
+              .fromString(address.stripSuffix("."))
+              .toRight(ConfigError(ConfigProblem.TopologyHost(address)))
+            _ <- host match
+              case ip: IpAddress if ip.toBytes.forall(_ == 0) =>
+                bad(ConfigProblem.UnspecifiedDestination(ip.toString))
+              case _ => Right(())
+          yield Left(AccessPoint(host, port))
+    }
 
   private def mixedAccessPoints(
       c: ACursor
@@ -112,37 +124,38 @@ object Topology:
       json: Vector[Json]
   ): Either[ConfigError, (Vector[AccessPoint], Vector[DnsName])] =
     json
-      .traverse { json =>
-        val cursor = json.hcursor
-        optional[Json](cursor, "port").flatMap {
-          case Some(_) => accessPoint(json).map(Left(_))
-          case None =>
-            field[String](cursor, "address").flatMap { address =>
-              DnsName
-                .from(address)
-                .leftMap(error => ConfigError(ConfigProblem.TopologyHost(error.value)))
-                .map(Right(_))
-            }
-        }
-      }
+      .traverse(relayAccessPoint)
       .map { points =>
         (points.collect { case Left(point) => point }, points.collect { case Right(name) => name })
       }
 
+  /** `localRootPeersGroupFromJSON` (`ouroboros-network/orphan-instances/Ouroboros/Network/
+    * OrphanInstances.hs:142-160` at ouroboros-network c45735a5, `:143-161` at 4646039f, `:145-163`
+    * at 2f1c154f), in its order: the hot valency first, `o .: "valency" <|> o .: "hotValency"`, so
+    * a `valency` that is absent or that `FromJSON Int` refuses falls back to `hotValency`, whose
+    * refusal is the group's; then the access points, and `o .:? "warmValency" .!= WarmValency v`,
+    * absent or `null` the hot valency. The valencies are `FromJSON HotValency` and `WarmValency`,
+    * an `Int` each (`:274-281` at c45735a5; [[FromJson.int]]).
+    */
   private def localRoots(j: Json): Either[ConfigError, LocalRoots] =
     val c = j.hcursor
+    def hotAt(key: String): Either[ConfigError, Long] =
+      c.downField(key)
+        .focus
+        .toRight(ConfigError(ConfigProblem.MissingValency))
+        .flatMap(valency(TopologyNumberField.HotValency))
     for
+      hot <- hotAt("valency").orElse(hotAt("hotValency"))
       accessPoints <- mixedAccessPoints(c)
       points = accessPoints._1
       srv = accessPoints._2
-      hot <- (optional[Int](c, "valency"), optional[Int](c, "hotValency")).tupled.flatMap {
-        case (Some(v), _) => Right(v)
-        case (_, Some(v)) => Right(v)
-        case _            => bad(ConfigProblem.MissingValency)
-      }
       advertise <- optional[Boolean](c, "advertise").map(_.getOrElse(false))
       firewall <- optional[Boolean](c, "behindFirewall").map(_.getOrElse(false))
-      warm <- optional[Int](c, "warmValency").map(_.getOrElse(hot))
+      warm <- c
+        .downField("warmValency")
+        .focus
+        .filterNot(_.isNull)
+        .fold(Right(hot))(valency(TopologyNumberField.WarmValency))
       mode <- optional[String](c, "diffusionMode").flatMap(m =>
         diffusionMode(m.getOrElse("InitiatorAndResponder"))
       )
@@ -169,13 +182,32 @@ object Topology:
     (mixedAccessPoints(c), optional[Boolean](c, "advertise").map(_.getOrElse(false)))
       .mapN { case ((points, srv), advertise) => PublicRoots(points, advertise, srv) }
 
+  private def valency(field: TopologyNumberField)(j: Json): Either[ConfigError, Long] =
+    FromJson.int(j).leftMap(e => ConfigError(ConfigProblem.TopologyNumber(field, e)))
+
+  /** `o .:? "useLedgerAfterSlot" .!= DontUseLedgerPeers` and `FromJSON UseLedgerPeers`
+    * (`ouroboros-network/orphan-instances/Ouroboros/Network/OrphanInstances.hs:214, 249-256` at
+    * ouroboros-network c45735a5, `:215, 250-257` at 4646039f, `:217, 252-259` at 2f1c154f): absent
+    * or `null` is off; any JSON number, unbounded, is compared with 0 (the sign of its
+    * coefficient), so a positive one is after the slot `floor` makes of it, a `SlotNo`, a `Word64`
+    * ([[json.Scientific.floorWord64]]: `0.5` is after slot 0, and `2^64` wraps to slot 0, as the
+    * reference's does); 0 is always and a negative number never. Anything else is refused.
+    */
   private def ledgerPeers(c: ACursor): Either[ConfigError, UseLedgerPeers] =
-    optional[BigDecimal](c, "useLedgerAfterSlot").map {
-      case None                     => UseLedgerPeers.Disabled
-      case Some(n) if n > 0         => UseLedgerPeers.Use(AfterSlot.After(n.toBigInt))
-      case Some(n) if n.signum == 0 => UseLedgerPeers.Use(AfterSlot.Always)
-      case Some(_)                  => UseLedgerPeers.Disabled
-    }
+    c.downField("useLedgerAfterSlot").focus.filterNot(_.isNull) match
+      case None => Right(UseLedgerPeers.Disabled)
+      case Some(j) =>
+        FromJson
+          .scientific(j)
+          .bimap(
+            e =>
+              ConfigError(ConfigProblem.TopologyNumber(TopologyNumberField.UseLedgerAfterSlot, e)),
+            slot =>
+              slot.coefficient.signum match
+                case 1 => UseLedgerPeers.Use(AfterSlot.After(slot.floorWord64.toBigInt))
+                case 0 => UseLedgerPeers.Use(AfterSlot.Always)
+                case _ => UseLedgerPeers.Disabled
+          )
 
   /** Read a topology. The legacy format (a `Producers` list, for a node without P2P) is refused as
     * unsupported, as the reference refuses it when P2P is on.

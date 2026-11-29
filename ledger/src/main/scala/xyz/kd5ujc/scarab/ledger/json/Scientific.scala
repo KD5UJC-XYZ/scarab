@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.json
 import cats.{Order, Show}
 import cats.data.NonEmptyList
 import scala.annotation.tailrec
+import xyz.kd5ujc.scarab.ledger.state.Word64
 
 /** scientific 0.3.8.1 `Scientific` (`Data/Scientific.hs:139-167`):
   * `coefficient * 10^base10Exponent` with a machine-Int exponent, stored as parsed and never
@@ -52,6 +53,30 @@ final case class Scientific(coefficient: BigInt, base10Exponent: Long):
       val n = normalize
       Option.when(n.base10Exponent >= 0)(n.coefficient * BigInt(10).pow(n.base10Exponent.toInt))
 
+  /** `floor` at `Word64` (`instance RealFrac Scientific`, `Data/Scientific.hs:594-600`, with
+    * `whenFloating` and `toIntegral` at `:656-665`, `dangerouslySmall` at `:644-649` and
+    * `magnitude` at `src/Utils.hs:76-83`, scientific 0.3.8.1): the greatest whole number not above
+    * the value, taken modulo 2^64 as `fromInteger` takes it. A stored exponent that is not negative
+    * is `fromInteger c * magnitude e`, computed in `Word64`, so from an exponent of 64, where
+    * `10^e` is a multiple of 2^64, the result is 0; a negative one divides, unless
+    * `dangerouslySmall` finds the value within -0.1 .. 0.1. No power of ten is expanded beyond the
+    * coefficient's digits.
+    */
+  def floorWord64: Word64 =
+    val modulus = BigInt(1) << 64
+    val floor =
+      if coefficient == 0 then BigInt(0)
+      else if base10Exponent >= 0 then
+        if base10Exponent >= 64 then BigInt(0)
+        else coefficient * BigInt(10).pow(base10Exponent.toInt)
+      else if base10Exponent < -Scientific.MaxExpt &&
+        base10Exponent < -Scientific.integerLog10(coefficient.abs) - 1
+      then if coefficient < 0 then BigInt(-1) else BigInt(0)
+      else
+        val (q, r) = coefficient /% BigInt(10).pow((-base10Exponent).toInt)
+        if r < 0 then q - 1 else q
+    Word64.fromUnsigned(floor.mod(modulus).toLong)
+
   override def equals(other: Any): Boolean = other match
     case that: Scientific =>
       val (a, b) = (normalize, that.normalize)
@@ -74,6 +99,9 @@ final case class Scientific(coefficient: BigInt, base10Exponent: Long):
   override def toString: String = showsPrec(0)
 
 object Scientific:
+  /** `maxExpt` (`src/Utils.hs:53-54`, scientific 0.3.8.1), the `limit` of `dangerouslySmall`. */
+  private val MaxExpt: Long = 324
+
   // The reference divides once per zero. Dividing by 10^1, 10^2, 10^4, … and then by the same
   // powers in descending order removes the same zeros in a logarithmic number of divisions.
   private def stripZeros(c: BigInt): (BigInt, Long) =

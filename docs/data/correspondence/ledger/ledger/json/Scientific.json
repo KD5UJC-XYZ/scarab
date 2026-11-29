@@ -14,5 +14,13 @@
   "given ledger.json.Scientific.given_Show_Scientific": null,
   "object ledger.json.Scientific": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.json.Scientific#floorWord64"
+   ],
+   "reason": "scientific 0.3.8.1's floor of instance RealFrac Scientific at Word64 (Data/Scientific.hs:594-600, whenFloating and toIntegral :656-665, dangerouslySmall :644-649, magnitude src/Utils.hs:76-83), the SlotNo FromJSON UseLedgerPeers floors a topology's useLedgerAfterSlot into; scientific is pinned by its version only, as the class's other mirrors are, so the instance is cited here (#1552)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/Scientific.scala"
 }

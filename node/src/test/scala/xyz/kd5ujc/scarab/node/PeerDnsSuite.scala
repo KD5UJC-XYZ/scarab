@@ -542,7 +542,9 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       cache1 <- refreshLocalCache(initialCache, keys, entries, dns, rng, Duration.Zero)
       resolved = NodeRootProvider.localGroupsFromCache(groups, services, cache1)
       sameAddress = SocketAddress[Host](first, port)
-      _ <- IO(assertEquals(resolved.map(group => (group.hot, group.warm)), List(1 -> 2, 2 -> 3)))
+      _ <- IO(
+        assertEquals(resolved.map(group => (group.hot, group.warm)), List(1L -> 2L, 2L -> 3L))
+      )
       _ <- IO(
         assertEquals(
           resolved.map(_.members.map(_._1).toSet),
