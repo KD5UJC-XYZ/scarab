@@ -331,23 +331,34 @@ final class MirrorRules[F[_]: Monad](
   ] =
     MirrorStep.nesOf(state).traverse { nes =>
       MirrorDijkstra.committeeBasis(nes) match
-        case Left(defect) => Left(defect).pure[F]
-        case Right(None)  => Right(None).pure[F]
-        case Right(Some(key)) =>
-          leios.fold(
-            xyz.kd5ujc.scarab.consensus.leios.LeiosCertification.tipCommittee
-              .tupled(key)
-              .map(Some(_))
-              .pure[F]
-          ) { l =>
-            l.committees.get.flatMap {
-              case Some((kept, committee)) if kept == key => Right(Some(committee)).pure[F]
-              case _ =>
-                xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
-                  .tipCommittee(key._1, key._2)
-                  .traverse(c => l.committees.set(Some((key, c))).as(Some(c)))
-            }
-          }
+        case Left(defect)     => Left(defect).pure[F]
+        case Right(None)      => Right(None).pure[F]
+        case Right(Some(key)) => seated(key._1, key._2).map(_.map(Some(_)))
+    }
+
+  /** The committee of a seated ledger committee and its quorum
+    * ([[xyz.kd5ujc.scarab.consensus.leios.LeiosCertification.tipCommittee]]), the one kept for an
+    * equal basis where there is one: of a state's ledger ([[committeeOf]]) or of a ledger view
+    * (`getLeiosCommitteeFromView`, `Shelley/Ledger/Ledger.hs:980-993` at ouroboros-consensus
+    * 2416493b), whose committee is the same as the ledger's it was forecast from.
+    */
+  private[node] def seated(
+      committee: xyz.kd5ujc.scarab.ledger.state.LeiosCommittee,
+      quorum: xyz.kd5ujc.scarab.codec.Rational
+  ): F[Either[LeiosCertificationDefect, TipCommittee]] =
+    val key = (committee, quorum)
+    leios.fold(
+      xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
+        .tipCommittee(committee, quorum)
+        .pure[F]
+    ) { l =>
+      l.committees.get.flatMap {
+        case Some((kept, held)) if kept == key => Right(held).pure[F]
+        case _ =>
+          xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
+            .tipCommittee(committee, quorum)
+            .traverse(c => l.committees.set(Some((key, c))).as(c))
+      }
     }
 
 object MirrorRules:

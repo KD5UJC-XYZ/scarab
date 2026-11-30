@@ -167,7 +167,7 @@ private[node] final class BlockSelection[F[_]: Async] private (
                   pool.processedForest.flatMap { processed =>
                     if processed.contains(header.hash) then before.passed(header)
                     else
-                      before.prepare(header, admission.taken.block) *> pool
+                      before.prepare(header, admission.taken.block, admission.predecessor) *> pool
                         .processAdmission(admission)
                         .flatMap(_.fold(_.raise[F, Boolean], F.pure)) *>
                         selectLocked(BlockSelection.Cause.Admitted(admission))
@@ -318,13 +318,17 @@ private[node] object BlockSelection:
     * does not prepare (older than the immutable tip, or already processed) is `passed` by.
     */
   trait Before[F[_]]:
-    def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit]
+    def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+        Raise[F, NodeError]
+    ): F[Unit]
 
     /** What runs once, after the start's selection and under its lock, before any other selection
       * (none by default).
       */
     def started: Option[F[Unit]] = None
-    def store(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit]
+    def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+        Raise[F, NodeError]
+    ): F[Unit]
     def ahead(header: Header, raw: Bytes): F[Unit]
     def passed(header: Header): F[Unit]
 
@@ -348,12 +352,14 @@ private[node] object BlockSelection:
         verifyAhead: VerifyAhead[F],
         reads: (Header, Bytes) => F[Unit],
         scriptsAhead: Option[ScriptsAhead[F]] = None,
-        precheck: Option[(Header, Bytes) => F[Unit]] = None,
+        precheck: Option[(Header, Bytes, BlockPool.Predecessor) => F[Unit]] = None,
         atStart: Option[F[Unit]] = None
     ): Before[F] = new Before[F]:
       override def started: Option[F[Unit]] = atStart
-      def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
-        store(header, raw) *> (header match
+      def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+          Raise[F, NodeError]
+      ): F[Unit] =
+        store(header, raw, predecessor) *> (header match
           case _: Header.Shelley =>
             scriptsAhead.traverse_(_.reached(header.hash)) *>
               verifyAhead.reached(header.hash) *>
@@ -361,10 +367,12 @@ private[node] object BlockSelection:
           case _ => preverify(Vector(raw)))
       // a block forged here is stored by this too, and prechecked as one delivered is, as the
       // reference adds a forged block by `chainSelAddBlock` (`NodeKernel/Forge.hs:553` at 2416493b)
-      def store(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
+      def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+          Raise[F, NodeError]
+      ): F[Unit] =
         received.traverse_(
           _.put(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary), raw)
-        ) *> precheck.traverse_(_(header, raw))
+        ) *> precheck.traverse_(_(header, raw, predecessor))
       def ahead(header: Header, raw: Bytes): F[Unit] = header match
         case _: Header.Shelley =>
           reads(header, raw) *> verifyAhead.ahead(header, raw) *>
@@ -374,12 +382,16 @@ private[node] object BlockSelection:
         verifyAhead.passed(header.hash) *> scriptsAhead.traverse_(_.passed(header.hash))
 
     def noop[F[_]: cats.Applicative]: Before[F] = new Before[F]:
-      def prepare(@scala.annotation.unused header: Header, @scala.annotation.unused raw: Bytes)(
-          using Raise[F, NodeError]
-      ): F[Unit] = cats.Applicative[F].unit
-      def store(@scala.annotation.unused header: Header, @scala.annotation.unused raw: Bytes)(using
-          Raise[F, NodeError]
-      ): F[Unit] = cats.Applicative[F].unit
+      def prepare(
+          @scala.annotation.unused header: Header,
+          @scala.annotation.unused raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using Raise[F, NodeError]): F[Unit] = cats.Applicative[F].unit
+      def store(
+          @scala.annotation.unused header: Header,
+          @scala.annotation.unused raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using Raise[F, NodeError]): F[Unit] = cats.Applicative[F].unit
       def ahead(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes

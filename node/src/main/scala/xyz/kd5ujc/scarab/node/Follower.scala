@@ -237,10 +237,13 @@ final class Follower[F[_]: Async, S] private (
             if !Follower.youngerThanImmutable(current, header) then Left(Follower.Retention.TooOld)
             else if forest.contains(header.hash) then Left(Follower.Retention.Present)
             else if invalid.isDefined then Left(Follower.Retention.KnownInvalid)
-            else BlockPool.Delivered.checked(header, raw).leftMap(Follower.Retention.Unmatched(_))
+            else
+              BlockPool.Delivered
+                .checked(header, raw, BlockPool.Predecessor.Selected)
+                .leftMap(Follower.Retention.Unmatched(_))
         }
       private def stored(block: BlockPool.Delivered)(using Raise[F, NodeError]): F[Unit] =
-        before.store(block.header, block.block) *> pool
+        before.store(block.header, block.block, block.predecessor) *> pool
           .processForged(block)
           .flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
       def keep(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Follower.Retention] =

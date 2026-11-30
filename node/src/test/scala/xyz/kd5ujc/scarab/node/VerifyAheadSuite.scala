@@ -316,7 +316,9 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         (_, _) => IO.unit
       )
       _ <- Handle
-        .allow[NodeError](List(2, 0).traverse_(i => prep.prepare(header(i), raw(i))))
+        .allow[NodeError](
+          List(2, 0).traverse_(i => prep.prepare(header(i), raw(i), BlockPool.Predecessor.Unknown))
+        )
         .rescue(e => IO(fail(e.message)))
       preverified <- asked.get
       counts <- idle.counts
@@ -649,9 +651,17 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** The preparation as it was before checks were made ahead: the checks of the block alone. */
   private def baseline(preverify: Peer.Prepare[IO]): BlockSelection.Before[IO] =
     new BlockSelection.Before[IO]:
-      def prepare(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] =
+      def prepare(
+          header: Header,
+          raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using Raise[IO, NodeError]): IO[Unit] =
         preverify(Vector(raw))
-      def store(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] = IO.unit
+      def store(
+          header: Header,
+          raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using Raise[IO, NodeError]): IO[Unit] = IO.unit
       def ahead(header: Header, raw: Bytes): IO[Unit] = IO.unit
       def passed(header: Header): IO[Unit] = IO.unit
 
@@ -661,10 +671,14 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       first: Header => IO[Unit]
   ): BlockSelection.Before[IO] =
     new BlockSelection.Before[IO]:
-      def prepare(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] =
-        first(header) *> before.prepare(header, raw)
-      def store(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] =
-        before.store(header, raw)
+      def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+          Raise[IO, NodeError]
+      ): IO[Unit] =
+        first(header) *> before.prepare(header, raw, predecessor)
+      def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+          Raise[IO, NodeError]
+      ): IO[Unit] =
+        before.store(header, raw, predecessor)
       def ahead(header: Header, raw: Bytes): IO[Unit] = before.ahead(header, raw)
       def passed(header: Header): IO[Unit] = before.passed(header)
 

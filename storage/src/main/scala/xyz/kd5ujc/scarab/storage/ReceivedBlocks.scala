@@ -84,6 +84,13 @@ trait ReceivedBlocks[F[_]]:
     */
   def links: F[Bytes => Option[ReceivedBlocks.Linked]]
 
+  /** The fields of the blocks held, as the index stands now, a forgotten block's not among them:
+    * the reference's VolatileDB's `getBlockInfo` (`getBlockInfoImpl`,
+    * `Storage/VolatileDB/Impl.hs:600-608` at ouroboros-consensus 2416493b), held invalid included.
+    * A block whose header could not be read has none.
+    */
+  def info: F[Bytes => Option[ReceivedBlocks.Fields]]
+
   /** The blocks held, oldest slot first. */
   def refs: F[Vector[BlockRef]]
   def hashes: F[Set[Bytes]]
@@ -425,6 +432,9 @@ object ReceivedBlocks:
                 .visible(hash)
                 .flatMap(entry => entry.fields.map(f => Linked(entry.ref, f.predecessor)))
           )
+
+        def info: F[Bytes => Option[Fields]] =
+          index.get.map(known => hash => known.visible(hash).flatMap(_.fields))
 
         def refs: F[Vector[BlockRef]] =
           (index.get, invalid.get).mapN { (known, refused) =>

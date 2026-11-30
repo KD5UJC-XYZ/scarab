@@ -128,9 +128,17 @@ private[node] object ForgedRetention extends munit.Assertions:
     new BlockSelection.Before[IO]:
       private def put(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] =
         received.traverse_(_.put(ref(header), raw))
-      def prepare(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] =
+      def prepare(
+          header: Header,
+          raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using Raise[IO, NodeError]): IO[Unit] =
         prepared.update(_ :+ header.hash) *> put(header, raw)
-      def store(header: Header, raw: Bytes)(using Raise[IO, NodeError]): IO[Unit] =
+      def store(
+          header: Header,
+          raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using Raise[IO, NodeError]): IO[Unit] =
         stored.update(_ :+ header.hash) *> (preparation match
           case Preparation.Records       => put(header, raw)
           case Preparation.Raises(error) => error.raise[IO, Unit]

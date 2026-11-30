@@ -730,11 +730,19 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
       prepared <- Ref.of[IO, Vector[Bytes]](Vector.empty)
       passedBy <- Ref.of[IO, Vector[Bytes]](Vector.empty)
       preparation = new BlockSelection.Before[IO]:
-        def prepare(header: Header, @scala.annotation.unused raw: Bytes)(using
+        def prepare(
+            header: Header,
+            @scala.annotation.unused raw: Bytes,
+            @scala.annotation.unused predecessor: BlockPool.Predecessor
+        )(using
             Raise[IO, NodeError]
         ): IO[Unit] = prepared.update(_ :+ header.hash)
-        def store(@scala.annotation.unused header: Header, @scala.annotation.unused raw: Bytes)(
-            using Raise[IO, NodeError]
+        def store(
+            @scala.annotation.unused header: Header,
+            @scala.annotation.unused raw: Bytes,
+            @scala.annotation.unused predecessor: BlockPool.Predecessor
+        )(using
+            Raise[IO, NodeError]
         ): IO[Unit] = IO.unit
         def ahead(
             @scala.annotation.unused header: Header,
@@ -765,10 +773,18 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
   test("node-owned preparation resolves its own typed storage capability") {
     val failure = StorageError.Io("worker-receipt", new java.io.IOException("receipt test fault"))
     val preparation = new BlockSelection.Before[IO]:
-      def prepare(@scala.annotation.unused header: Header, @scala.annotation.unused raw: Bytes)(
-          using Raise[IO, NodeError]
+      def prepare(
+          @scala.annotation.unused header: Header,
+          @scala.annotation.unused raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using
+          Raise[IO, NodeError]
       ): IO[Unit] = Raise[IO, StorageError].raise(failure)
-      def store(@scala.annotation.unused header: Header, @scala.annotation.unused raw: Bytes)(using
+      def store(
+          @scala.annotation.unused header: Header,
+          @scala.annotation.unused raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using
           Raise[IO, NodeError]
       ): IO[Unit] = Raise[IO, StorageError].raise(failure)
       def ahead(

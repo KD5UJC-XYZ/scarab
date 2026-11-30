@@ -82,6 +82,28 @@
     }
    ]
   },
+  "def storage.ReceivedBlocks#info": {
+   "class": "Mirror",
+   "digest": "4f31cb777865e138",
+   "evidence": [
+    "ReceivedBlocksSuite",
+    "LeiosClaimCheckSuite"
+   ],
+   "note": "getBlockInfo: the fields the index keeps of a held block, none for a block forgotten or not held; held invalid included, as the VolatileDB answers without the ChainDB's invalid set",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/VolatileDB/Impl.hs",
+     "lines": [
+      600,
+      608
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "getBlockInfoImpl"
+    }
+   ]
+  },
   "def storage.ReceivedBlocks#links": {
    "class": "Mirror",
    "digest": "873fa035516e1be9",
@@ -105,7 +127,7 @@
   },
   "def storage.ReceivedBlocks.recovering": {
    "class": "Gap",
-   "digest": "cc83b5536fb6a0ee",
+   "digest": "e49c489bdb595a3b",
    "note": "the open of the received log, as openDB opens the VolatileDB from its files (VolatileStore.openIndexWith): the names it does not read traced, each file validated in order and each cut traced just before it is made, the index built; the store answers a put of a held block with BlockAlreadyHere, after ReadmittedForgottenBlock for a forgotten one, whose readmission is published once both are traced as appendOpenState publishes on return (State.hs 157-197 at 2416493b), and keeps the forgotten set beside its index as OpenState keeps currentForgotten (State.hs 113-115 at 2416493b), every read hiding it and a collection retiring it with its file. Beside the reference's state it keeps Scarab-only state, a cache of recent bodies and the set of blocks refused since the open, and hands back the open's report (#1247) Where it differs: besides openDB's work it keeps a cache and the set of blocks refused since the open, and hands back the open's report; no differential comparison covers it (#1261).",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1261",
    "structure": "differs",
