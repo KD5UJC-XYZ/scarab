@@ -714,7 +714,7 @@
     {
       "module": "ledger",
       "path": "ledger/era",
-      "responsibility": "Era-specific transaction types (#85): the type families as match types, the reference's era classes with one instance per era, what the eras share (output and script representations, certificate parts), the protocol parameters as higher-kinded data, the governance state with its classes, read from the node's flat record where the chain enters Dijkstra (`GovStateRecord`) and held whole in Dijkstra's state (`StoredGov`), Alonzo's and Babbage's read from the flat record and written back over it (`ShelleyGovStateRecord`), the voting thresholds and environment of ratification, the DRep pulser computed where it starts, and the blocks of Alonzo and Babbage read from their bytes, their body Alonzo's (`AlonzoBlock`) and their headers TPraos's and Praos's as the ledger reads them",
+      "responsibility": "Era-specific transaction types (#85): the type families as match types, the reference's era classes with one instance per era, what the eras share (output and script representations, certificate parts), the protocol parameters as higher-kinded data, the governance state with its classes, read from the node's flat record where the chain enters Dijkstra (`GovStateRecord`) and held whole in Dijkstra's state (`StoredGov`), Alonzo's and Babbage's read from the flat record, every stored proposal as the flat rule applies it, and written back over it (`ShelleyGovStateRecord`), the voting thresholds and environment of ratification, the DRep pulser computed where it starts, and the blocks of Alonzo and Babbage read from their bytes, their body Alonzo's (`AlonzoBlock`) and their headers TPraos's and Praos's as the ledger reads them",
       "entryPoints": [
         "Tx",
         "TxOut",
@@ -749,7 +749,8 @@
         "RatifyEnv",
         "Committee",
         "DRepPulser",
-        "AlonzoBlock"
+        "AlonzoBlock",
+        "DecodedBlock"
       ],
       "suites": [
         "EraCoreSuite",
@@ -763,7 +764,8 @@
         "EraRatifySuite",
         "EraEpochGovSuite",
         "AlonzoBbodySuite",
-        "BabbageBbodySuite"
+        "BabbageBbodySuite",
+        "LegacyProposalRecordSuite"
       ],
       "docs": [
         "docs/design/era-typed-transactions.md"
@@ -1348,7 +1350,7 @@
     {
       "module": "node",
       "path": "node",
-      "responsibility": "Node wiring: config, setup, follower, block pool, fetch coordination, governors, header gate, the block rules (Dijkstra's on the era types under the Leios build), Main",
+      "responsibility": "Node wiring: config, setup, follower, block pool, fetch coordination, governors, header gate, the block rules (Alonzo's, Babbage's and Conway's by their era runs, Dijkstra's on the era types under the Leios build), Main",
       "entryPoints": [
         "Main",
         "NodeConfig",
@@ -1366,6 +1368,7 @@
       "suites": [
         "FollowerSuite",
         "MirrorDijkstraSuite",
+        "AlonzoSwitchSuite",
         "DijkstraParallelSuite",
         "DijkstraBbodyImpWorkersSuite",
         "ConwayBbodyImpWorkersSuite",
