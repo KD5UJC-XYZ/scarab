@@ -20,7 +20,7 @@ is selected. Reporting instructions below apply before, during and after any eng
 
 ## Supported versions
 
-Only the `main` branch (and the latest tagged pre-release) receives fixes.
+Only the `main` branch (and the latest tagged release) receives fixes.
 
 ## Scope
 

@@ -21,9 +21,9 @@ tagless-final cats-effect · cats-mtl · checked against the Haskell node, block
 </p>
 
 > [!WARNING]
-> **Pre-release.** Scarab is under active development and is not yet ready for mainnet block production. Use
-> it on testnets and devnets, or as a mainnet follower; do not give it keys that hold real funds. It has not
-> had an external audit. See [SECURITY.md](SECURITY.md).
+> **Pre-release.** Scarab is under active development and has not had an external audit. Use it on testnets
+> and devnets, or as a mainnet follower. Do not use it with mainnet funds or to run production stake pools.
+> See [SECURITY.md](SECURITY.md).
 
 Scarab is an independent implementation of a Cardano node, written so that it can be read and reasoned
 about: effects are abstract (`F[_]`), domain errors are closed types raised through cats-mtl, the rules
