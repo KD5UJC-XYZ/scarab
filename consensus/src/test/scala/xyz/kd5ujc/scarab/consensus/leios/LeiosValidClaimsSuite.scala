@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.ledger.state.{LeiosCommittee, LeiosSeat}
 import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+
 import LeiosValidClaims.{Announcing, Rejection, Verdict}
 
 /** The certified claims of the ChainDB (`LeiosValidClaims.hs` at ouroboros-consensus 2416493b): a
