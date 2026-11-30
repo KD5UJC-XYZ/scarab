@@ -1,0 +1,3 @@
+### Fixed (Leios, #1566)
+
+- A node restarted with its tip announcing an endorser block it had not fetched now fetches it, instead of parking on the block that certifies it, as the reference recovers: the certificate of each block added (a forged one too) is prechecked and its claim recorded, each certified endorser block is listed to fetch (`precheckLeiosCert` and the Recovery Path, `NodeKernel.leiosFocus`), and at the start the certifying blocks not selected are forgotten so that they are fetched and prechecked again (`forgetLeiosCertsAtStartUpExcept`). New events: `forgotLeiosCertBlocks` (Info) and `leiosValidClaim` (Debug).

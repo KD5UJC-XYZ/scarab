@@ -241,8 +241,15 @@ private[node] final class BlockSelection[F[_]: Async] private (
     Fibers
       .scoped[F, Fatal, Unit](Fatal.Defect(_)) {
         given Raise[F, NodeError] = Peer.contramapped(summon[Handle[F, Fatal]])(Fatal.of)
+        // the start's selection, and what follows it under the same lock before anything else may
+        // select (`started`: the forgetting of the certifying blocks not selected, as the reference's
+        // `forgetLeiosCertsAtStartUpExcept` follows initial chain selection, `ChainDB/Impl.hs:249-274`
+        // at ouroboros-consensus 2416493b)
         application
-          .locked(selectLocked(BlockSelection.Cause.Reselection, Phase.Startup)) *>
+          .locked(
+            selectLocked(BlockSelection.Cause.Reselection, Phase.Startup) *>
+              before.started.getOrElse(F.unit)
+          ) *>
           ready.complete(Right(())).void *>
           F.both(consume, F.both(reselect, F.both(retries, acquiring))).void
       }
@@ -312,6 +319,11 @@ private[node] object BlockSelection:
     */
   trait Before[F[_]]:
     def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit]
+
+    /** What runs once, after the start's selection and under its lock, before any other selection
+      * (none by default).
+      */
+    def started: Option[F[Unit]] = None
     def store(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit]
     def ahead(header: Header, raw: Bytes): F[Unit]
     def passed(header: Header): F[Unit]
@@ -324,7 +336,10 @@ private[node] object BlockSelection:
       * queue its store reads (`reads`, #1484) and its signature checks are asked for ahead of the
       * worker, and its Plutus scripts evaluated ahead of it (`scriptsAhead`, [[ScriptsAhead]]); one
       * passed by is the verifier's and the speculator's no longer, and the results of a block the
-      * worker reached are dropped when it reaches the next.
+      * worker reached are dropped when it reaches the next. Once written to the log a block's
+      * certificate, a forged block's too, is prechecked (`precheck`, [[LeiosClaimCheck]]), as the
+      * reference runs `precheckLeiosCert` after `putBlock` and before the block's chain selection
+      * (`chainSelAddBlock`, ouroboros-consensus 2416493b `ChainSel.hs:484-506`).
       */
     def delivered[F[_]: cats.Monad](
         received: Option[ReceivedBlocks[F]],
@@ -332,8 +347,11 @@ private[node] object BlockSelection:
         holds: Bytes => F[Boolean],
         verifyAhead: VerifyAhead[F],
         reads: (Header, Bytes) => F[Unit],
-        scriptsAhead: Option[ScriptsAhead[F]] = None
+        scriptsAhead: Option[ScriptsAhead[F]] = None,
+        precheck: Option[(Header, Bytes) => F[Unit]] = None,
+        atStart: Option[F[Unit]] = None
     ): Before[F] = new Before[F]:
+      override def started: Option[F[Unit]] = atStart
       def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
         store(header, raw) *> (header match
           case _: Header.Shelley =>
@@ -341,10 +359,12 @@ private[node] object BlockSelection:
               verifyAhead.reached(header.hash) *>
               holds(header.hash).ifM(verifyAhead.skipped, preverify(Vector(raw)))
           case _ => preverify(Vector(raw)))
+      // a block forged here is stored by this too, and prechecked as one delivered is, as the
+      // reference adds a forged block by `chainSelAddBlock` (`NodeKernel/Forge.hs:553` at 2416493b)
       def store(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
         received.traverse_(
           _.put(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary), raw)
-        )
+        ) *> precheck.traverse_(_(header, raw))
       def ahead(header: Header, raw: Bytes): F[Unit] = header match
         case _: Header.Shelley =>
           reads(header, raw) *> verifyAhead.ahead(header, raw) *>

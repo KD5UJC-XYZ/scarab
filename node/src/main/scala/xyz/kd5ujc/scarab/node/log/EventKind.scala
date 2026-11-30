@@ -349,6 +349,16 @@ enum EventKind(val area: Area, val severity: Severity):
   case LeiosVoted extends EventKind(Area.Chain, Severity.Info)
   case LeiosNotVoted extends EventKind(Area.Chain, Severity.Info)
 
+  /** A certifying block's claim recorded by the certificate precheck (`TraceLeiosValidClaim`, Debug
+    * as the reference's, `LeiosDemoTypes.hs:2684-2687` at 2416493b).
+    */
+  case LeiosValidClaim extends EventKind(Area.Chain, Severity.Debug)
+
+  /** The certifying blocks the start did not select, forgotten (`ForgotLeiosCertBlocks`, Info as
+    * the reference's, `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:3350` at 2416493b).
+    */
+  case ForgotLeiosCertBlocks extends EventKind(Area.Storage, Severity.Info)
+
   // Leios forging, the `TraceLeiosKernel` cases the forge loop traces, with their `kind` s and
   // severities (`LeiosDemoTypes.hs:2019-2047, 2133-2137, 2341-2344, 2402` at ouroboros-consensus 2416493b)
   case LeiosBlockForged extends EventKind(Area.Chain, Severity.Info)
