@@ -325,8 +325,8 @@ private[node] object BlockSelection:
       * worker, and its Plutus scripts evaluated ahead of it (`scriptsAhead`, [[ScriptsAhead]]); one
       * passed by is the verifier's and the speculator's no longer, and the results of a block the
       * worker reached are dropped when it reaches the next. Once written to the log a block's
-      * certificate is prechecked (`precheck`, [[LeiosClaimCheck]]), as the reference runs
-      * `precheckLeiosCert` after `putBlock` and before the block's chain selection
+      * certificate, a forged block's too, is prechecked (`precheck`, [[LeiosClaimCheck]]), as the
+      * reference runs `precheckLeiosCert` after `putBlock` and before the block's chain selection
       * (`chainSelAddBlock`, ouroboros-consensus 2416493b `ChainSel.hs:484-506`).
       */
     def delivered[F[_]: cats.Monad](
@@ -339,16 +339,18 @@ private[node] object BlockSelection:
         precheck: Option[(Header, Bytes) => F[Unit]] = None
     ): Before[F] = new Before[F]:
       def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
-        store(header, raw) *> precheck.traverse_(_(header, raw)) *> (header match
+        store(header, raw) *> (header match
           case _: Header.Shelley =>
             scriptsAhead.traverse_(_.reached(header.hash)) *>
               verifyAhead.reached(header.hash) *>
               holds(header.hash).ifM(verifyAhead.skipped, preverify(Vector(raw)))
           case _ => preverify(Vector(raw)))
+      // a block forged here is stored by this too, and prechecked as one delivered is, as the
+      // reference adds a forged block by `chainSelAddBlock` (`NodeKernel/Forge.hs:553` at 2416493b)
       def store(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
         received.traverse_(
           _.put(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary), raw)
-        )
+        ) *> precheck.traverse_(_(header, raw))
       def ahead(header: Header, raw: Bytes): F[Unit] = header match
         case _: Header.Shelley =>
           reads(header, raw) *> verifyAhead.ahead(header, raw) *>

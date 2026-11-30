@@ -37,9 +37,11 @@ object LeiosFocus:
   ): Vector[AnnouncementFields] =
     now.iterator.collect { case (el, fields) if !last.get(el).contains(fields) => fields }.toVector
 
-  /** The loop over `claims`, each change of the claims a pass (`blockUntilChanged` on their
-    * fingerprint), for as long as the stream runs: what [[arrived]] folds into `outstanding`, and
-    * the decision woken after every pass (`tryPutMVar getLeiosReady ()`).
+  /** The loop over `claims`, each change of their fingerprint ([[LeiosValidClaims.revision]]) a
+    * pass (`blockUntilChanged` from fingerprint 0), for as long as the stream runs: what
+    * [[arrived]] folds into `outstanding`, and the decision woken after every pass (`tryPutMVar
+    * getLeiosReady ()`). The empty claims of the start and a pruning are no pass; claims recorded
+    * before the loop starts are its first.
     */
   def run[F[_]: Async, P](
       claims: Stream[F, LeiosValidClaims],
@@ -47,7 +49,8 @@ object LeiosFocus:
       wake: F[Unit]
   ): F[Unit] =
     claims
-      .changes(using Eq.fromUniversalEquals)
+      .filter(_.revision != 0L)
+      .changesBy(_.revision)(using Eq.fromUniversalEquals)
       .evalScan(SortedMap.empty[ElId, AnnouncementFields]) { (last, now) =>
         val certified = now.certifiedEbs
         outstanding

@@ -8,32 +8,36 @@ import xyz.kd5ujc.scarab.crypto.bls.{BlsError, Certificate, RbHash, Verification
 import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
-/** What a claim records (`Claim`, `LeiosValidClaims.hs` 58-65 at ouroboros-consensus 2416493b): the
+/** What a claim records (`Claim`, `LeiosValidClaims.hs` 65-66 at ouroboros-consensus 2416493b): the
   * slot of the announcing block, and the endorser block it announced, none when it could not be
   * named (the announcing block is no longer held, or announced nothing). A claim without one still
   * spares its certificate a second check; it cannot list an endorser block to fetch.
   */
 final case class ValidClaim(slot: Word64, fields: Option[AnnouncementFields]) derives CanEqual
 
-/** The claims known to be certified (`ValidClaims`, `LeiosValidClaims.hs` 67-90 at 2416493b): each
+/** The claims known to be certified (`ValidClaims`, `LeiosValidClaims.hs` 76-89 at 2416493b): each
   * by the hash of its announcing block (an ordered map, as the keys a peer chooses are kept, never
   * hashed), the same hashes by the announcing block's slot (so that pruning takes a range), and the
   * endorser block certified for each election, which the fetch logic moves that election's focus
   * onto ([[LeiosOutstanding.focusCertifiedEb]]). The three agree by construction: the constructor
-  * is private, and [[inserted]] and [[pruned]] change all three in one step.
+  * is private, and [[inserted]] and [[pruned]] change all three in one step. `revision` is the
+  * fingerprint the ChainDB keeps with them (`WithFingerprint`, `ChainSel.hs:809-816` at 2416493b):
+  * 0 when empty at the start, one more at each insertion, and kept by a pruning
+  * (`Background.hs:585-590`), so that the Recovery Path wakes only for a new claim.
   */
 final case class LeiosValidClaims private (
     slotOfClaim: SortedMap[RbHash, ValidClaim],
     claimsBySlot: SortedMap[Word64, NonEmptySet[RbHash]],
-    certifiedEbs: SortedMap[ElId, AnnouncementFields]
+    certifiedEbs: SortedMap[ElId, AnnouncementFields],
+    revision: Long
 ):
   import LeiosOrders.given
   import LeiosValidClaims.rbHashOrder
 
-  /** `insertValidClaim` (`LeiosValidClaims.hs` 98-113): the claim of `rbHash`, as of the announcing
-    * block's `slot`, with what that block announced; a claim already recorded is kept as it is. A
-    * second endorser block certified for an election replaces the first, the last-claim-wins of
-    * `focusElection`.
+  /** `insertValidClaim` (`LeiosValidClaims.hs` 101-115): the claim of `rbHash`, as of the
+    * announcing block's `slot`, with what that block announced; a claim already recorded is kept as
+    * it is. A second endorser block certified for an election replaces the first, the
+    * last-claim-wins of `focusElection`.
     */
   def inserted(slot: Word64, fields: Option[AnnouncementFields], rbHash: RbHash): LeiosValidClaims =
     if slotOfClaim.contains(rbHash) then this
@@ -44,19 +48,20 @@ final case class LeiosValidClaims private (
           case Some(held) => Some(held.add(rbHash))
           case None       => Some(NonEmptySet.one(rbHash))
         },
-        fields.fold(certifiedEbs)(f => certifiedEbs.updated(f.election, f))
+        fields.fold(certifiedEbs)(f => certifiedEbs.updated(f.election, f)),
+        revision + 1
       )
 
-  /** `memberValidClaim` (`LeiosValidClaims.hs` 115-116). */
+  /** `memberValidClaim` (`LeiosValidClaims.hs` 117-118). */
   def contains(rbHash: RbHash): Boolean = slotOfClaim.contains(rbHash)
 
-  /** `isCertifiedEb` (`LeiosValidClaims.hs` 118-122): whether a certified claim announced `ebHash`
+  /** `isCertifiedEb` (`LeiosValidClaims.hs` 122-124): whether a certified claim announced `ebHash`
     * for `election`.
     */
   def isCertifiedEb(election: ElId, ebHash: EbHash): Boolean =
     certifiedEbs.get(election).exists(_.ebHash == ebHash)
 
-  /** `pruneValidClaims` (`LeiosValidClaims.hs` 124-154): the claims announced strictly before
+  /** `pruneValidClaims` (`LeiosValidClaims.hs` 132-153): the claims announced strictly before
     * `immutableSlot` are forgotten, with the certified endorser block of each one's election; the
     * immutable tip's own announcement is kept.
     */
@@ -67,24 +72,25 @@ final case class LeiosValidClaims private (
     LeiosValidClaims(
       slotOfClaim -- hashes,
       kept,
-      claims.foldLeft(certifiedEbs)((ebs, claim) => claim.fields.fold(ebs)(f => ebs - f.election))
+      claims.foldLeft(certifiedEbs)((ebs, claim) => claim.fields.fold(ebs)(f => ebs - f.election)),
+      revision
     )
 
-  /** `sizeValidClaims` (`LeiosValidClaims.hs` 156-157). */
+  /** `sizeValidClaims` (`LeiosValidClaims.hs` 155-156). */
   def size: Int = slotOfClaim.size
 
 object LeiosValidClaims:
-  /** `emptyValidClaims` (`LeiosValidClaims.hs` 94-95). */
+  /** `emptyValidClaims` (`LeiosValidClaims.hs` 96-97). */
   val empty: LeiosValidClaims =
     import LeiosOrders.given
-    LeiosValidClaims(SortedMap.empty, SortedMap.empty, SortedMap.empty)
+    LeiosValidClaims(SortedMap.empty, SortedMap.empty, SortedMap.empty, 0L)
 
   /** `RbHash`'s order (`Leios/Types.hs` 147-148 at 2416493b), for the sets of hashes by slot. */
   private[leios] given rbHashOrder: Order[RbHash] =
     Order.fromOrdering(using LeiosOrders.rbHashOrdering)
 
   /** What is known of the block that announced the endorser block a certifying block certifies,
-    * which is that block's predecessor (`Announcing`, `LeiosValidClaims.hs` 163-175).
+    * which is that block's predecessor (`Announcing`, `LeiosValidClaims.hs` 164-172).
     */
   enum Announcing:
     /** The certifying block's predecessor is genesis: it would certify at genesis. */
@@ -110,7 +116,7 @@ object LeiosValidClaims:
     case Established(slot: Word64, rbHash: RbHash)
     case Rejected(rejection: Rejection)
 
-  /** `decideClaim` (`LeiosValidClaims.hs` 193-211): the whole of what the certificate precheck
+  /** `decideClaim` (`LeiosValidClaims.hs` 200-211): the whole of what the certificate precheck
     * decides, reading and writing nothing. A recorded claim skips the check, so several certifying
     * blocks making one claim cost one check. A failure of the native BLS backend is no verdict.
     */

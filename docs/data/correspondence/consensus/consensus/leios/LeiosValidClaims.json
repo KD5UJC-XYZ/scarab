@@ -1,0 +1,235 @@
+{
+ "entries": {
+  "class consensus.leios.LeiosValidClaims": {
+   "class": "Mirror",
+   "digest": "a62f53115144ee02",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      76,
+      89
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "ValidClaims"
+    }
+   ]
+  },
+  "class consensus.leios.ValidClaim": {
+   "class": "Mirror",
+   "digest": "553cea9f8ecc504c",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      65,
+      66
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "Claim"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosValidClaims#contains": {
+   "class": "Mirror",
+   "digest": "21c7aee3de30c3a9",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      117,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "memberValidClaim"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosValidClaims#inserted": {
+   "class": "Mirror",
+   "digest": "3753f30a6d7b4190",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      101,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "insertValidClaim"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosValidClaims#isCertifiedEb": {
+   "class": "Mirror",
+   "digest": "8cde89b1b8cb82fe",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      122,
+      124
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "isCertifiedEb"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosValidClaims#pruned": {
+   "class": "Mirror",
+   "digest": "5370c09f7fba66fc",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      132,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "pruneValidClaims"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosValidClaims#size": {
+   "class": "Mirror",
+   "digest": "099a63223f172fa2",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      155,
+      156
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "sizeValidClaims"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosValidClaims.decide": {
+   "class": "Mirror",
+   "digest": "05d0d780494197f0",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      200,
+      211
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "decideClaim"
+    }
+   ]
+  },
+  "enum consensus.leios.LeiosValidClaims.Announcing": {
+   "class": "Mirror",
+   "digest": "cb9d94b9943dda85",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      164,
+      172
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "Announcing"
+    }
+   ]
+  },
+  "enum consensus.leios.LeiosValidClaims.Verdict": {
+   "class": "Mirror",
+   "digest": "7584687262336938",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      177,
+      191
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "ClaimVerdict"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosValidClaims.empty": {
+   "class": "Mirror",
+   "digest": "a8b8469498c23668",
+   "evidence": [
+    "LeiosValidClaimsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosValidClaims.hs",
+     "lines": [
+      96,
+      97
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "emptyValidClaims"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "enum consensus.leios.LeiosValidClaims.Rejection",
+    "given consensus.leios.LeiosValidClaims.rbHashOrder",
+    "object consensus.leios.LeiosValidClaims"
+   ],
+   "reason": "the claims' Scala plumbing with no counterpart of its own: the companion, RbHash's order as a cats Order for the sets by slot, and the verdict's rejections as a closed enum of LeiosForecastRejection's three cases that decideClaim reaches (#1566)"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosValidClaims.scala"
+}

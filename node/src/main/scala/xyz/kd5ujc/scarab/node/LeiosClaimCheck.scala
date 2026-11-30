@@ -32,11 +32,13 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * committee not known exactly could part the node from the reference.
   */
 object LeiosClaimCheck:
-  /** The announcing block of a block whose predecessor is `previous`, when it is on `chain`: its
-    * slot, hash and state. None at genesis or for a predecessor off the selection.
+  /** The announcing block of a block whose predecessor is `previous`, when it is on `chain`, its
+    * anchor (the immutable tip, whose state the chain keeps) included: its slot, hash and state.
+    * None at genesis or for a predecessor off the selection.
     */
   def onSelection[S](chain: VolatileChain[S], previous: Bytes): Option[(Word64, RbHash, S)] =
-    chain.blocks
+    val anchor = chain.anchor.block.map(_ -> chain.anchor.state)
+    (anchor.toVector ++ chain.blocks)
       .findLast(_._1.hash == previous)
       .flatMap((ref, state) =>
         RbHash.fromBytes(ref.hash).map(rb => (Word64.clamped(ref.slot), rb, state))
@@ -73,7 +75,7 @@ object LeiosClaimCheck:
     case AnnouncerUnknown
 
     /** The claim is established and recorded, the claims numbering `size`. */
-    case Recorded(announcing: Word64, size: Int)
+    case Recorded(announcing: Word64, announcingHash: RbHash, size: Int)
 
     /** A verdict that records nothing: the claim was recorded already, or is not established. */
     case Decided(verdict: LeiosValidClaims.Verdict)
@@ -104,26 +106,33 @@ object LeiosClaimCheck:
       protocol: S => ChainDepState,
       committee: S => F[Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]]
   )(cert: Certificate, previous: Option[Bytes]): F[Outcome] =
+    def decided(slot: Word64, rbHash: RbHash, state: S): F[Outcome] =
+      committee(state).flatMap {
+        case Some(Left(defect)) => Outcome.Undecided(Left(defect)).pure[F]
+        case found =>
+          val seated = found.flatMap(_.toOption.flatten)
+          claims.get.flatMap(held =>
+            LeiosValidClaims.decide(
+              held,
+              LeiosValidClaims.Announcing.Block(slot, rbHash, seated),
+              cert
+            ) match
+              case Left(native) => Outcome.Undecided(Right(native.cause)).pure[F]
+              case Right(LeiosValidClaims.Verdict.Established(at, rb)) =>
+                claims
+                  .updateAndGet(_.inserted(at, announced(protocol(state)), rb))
+                  .map(now => Outcome.Recorded(at, rb, now.size))
+              case Right(other) => Outcome.Decided(other).pure[F]
+          )
+      }
     chain.flatMap(c =>
       previous.flatMap(onSelection(c, _)) match
-        case None => Outcome.AnnouncerUnknown.pure[F]
+        case None                        => Outcome.AnnouncerUnknown.pure[F]
         case Some((slot, rbHash, state)) =>
-          committee(state).flatMap {
-            case Some(Left(defect)) => Outcome.Undecided(Left(defect)).pure[F]
-            case found =>
-              val seated = found.flatMap(_.toOption.flatten)
-              claims.get.flatMap(held =>
-                LeiosValidClaims.decide(
-                  held,
-                  LeiosValidClaims.Announcing.Block(slot, rbHash, seated),
-                  cert
-                ) match
-                  case Left(native) => Outcome.Undecided(Right(native.cause)).pure[F]
-                  case Right(LeiosValidClaims.Verdict.Established(at, rb)) =>
-                    claims
-                      .updateAndGet(_.inserted(at, announced(protocol(state)), rb))
-                      .map(now => Outcome.Recorded(at, now.size))
-                  case Right(other) => Outcome.Decided(other).pure[F]
-              )
-          }
+          // a recorded claim is not checked again, nor its committee asked for (`decideClaim`)
+          claims.get.flatMap(held =>
+            if held.contains(rbHash) then
+              Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished).pure[F]
+            else decided(slot, rbHash, state)
+          )
     )

@@ -101,7 +101,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
       again <- recorded(claims, certify(rb, Set(1, 3, 4)), Some(announcer))
       held <- claims.get
     yield
-      assertEquals(first, LeiosClaimCheck.Outcome.Recorded(Word64.clamped(BigInt(100)), 1))
+      assertEquals(first, LeiosClaimCheck.Outcome.Recorded(Word64.clamped(BigInt(100)), rb, 1))
       assertEquals(
         again,
         LeiosClaimCheck.Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished)
@@ -153,7 +153,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
       )
       woken <- Ref.of[IO, Int](0)
       _ <- LeiosFocus.run(
-        Stream(LeiosValidClaims.empty, claims, claims),
+        Stream(LeiosValidClaims.empty, claims, claims, claims.pruned(Word64.clamped(BigInt(101)))),
         outstanding,
         woken.update(_ + 1)
       )
@@ -162,5 +162,5 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
     yield
       assertEquals(after.elFocus.get(el), Some(fields.ebHash))
       assert(after.ebState.contains(fields.ebHash))
-      // the repeated claims are one change: two passes
-      assertEquals(wakes, 2)
+      // the start's empty claims, the repeated claims and a pruning are no pass: one
+      assertEquals(wakes, 1)

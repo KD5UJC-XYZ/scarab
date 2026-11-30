@@ -288,6 +288,30 @@ class LeiosEbGateSuite extends FailsOnUncaught:
     }
   }
 
+  test(
+    "after a start that parks it, the certifying block is forgotten, so that it is fetched again (#1566)"
+  ) {
+    announcingAndCertifying.flatMap { (announcing, certifying) =>
+      node(Vector(announcing, certifying), _ => IO.unit) { n =>
+        for
+          selected <- n.state.get
+          keep = (selected.anchor.block.map(_.hash).toVector ++ selected.blocks.map(
+            _._1.hash
+          )).toSet
+          gone <- n.pool.forgetLeiosCertsExcept(keep)
+          forest <- n.pool.processedForest
+          again <- n.pool.forgetLeiosCertsExcept(keep)
+        yield
+          // `forgetLeiosCertsAtStartUpExcept`: the certifying block the start did not select
+          // leaves the forest, the selected announcing block stays, and nothing is forgotten twice
+          assertEquals(gone, Vector(certifying.header.hash))
+          assert(!forest.contains(certifying.header.hash))
+          assert(forest.contains(announcing.header.hash))
+          assertEquals(again, Vector.empty)
+      }
+    }
+  }
+
   test("the acquired set is pruned below the immutable tip with the collection") {
     LeiosAcquired.create[IO].flatMap { acquired =>
       for

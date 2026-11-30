@@ -54,7 +54,12 @@ class LeiosValidClaimsSuite extends ScalaCheckSuite:
     assert(!pastTen.isCertifiedEb(el(10, 'p'), eb('a')))
     assert(pastTen.contains(rbHash(2)))
     assert(pastTen.isCertifiedEb(el(20, 'q'), eb('b')))
-    assertEquals(c.pruned(slot(21)), LeiosValidClaims.empty)
+    val all = c.pruned(slot(21))
+    assertEquals(all.size, 0)
+    assert(all.certifiedEbs.isEmpty && all.claimsBySlot.isEmpty)
+    // a pruning keeps the fingerprint, which only an insertion moves
+    assertEquals(all.revision, c.revision)
+    assertEquals(c.revision, 2L)
 
   property("the claims by hash and by slot hold the same claims after any inserts and prunes"):
     val step: Gen[Either[Long, (Long, Int, Option[(Char, Char)])]] = Gen.oneOf(

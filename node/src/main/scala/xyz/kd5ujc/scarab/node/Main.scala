@@ -3065,22 +3065,24 @@ object Main extends IOApp:
           rules.rules.committeeOf
         )(header, raw)
         .flatMap {
-          case LeiosClaimCheck.Outcome.Recorded(at, size) =>
-            logged(NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, size))
+          case LeiosClaimCheck.Outcome.Recorded(at, rb, size) =>
+            logged(
+              NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, rb.bytes, size)
+            )
           case _ => IO.unit
         }
-    // Improvement on the reference (issue 1566, approved 2026-11-30): once the start's chain
-    // selection is done, the certifying blocks the received log held already are prechecked as
-    // the blocks added since are. The reference checks a certificate only for a block added in this
-    // run (`chainSelAddBlock`), so one stored before a restart, whose announcing block's header
-    // never rolls forward again, never lists its endorser block to fetch, and the chain parks on it.
-    val storedClaims: IO[Unit] =
-      blockPool.processedForest.flatMap(forest =>
-        forest.byHash.toVector
-          .filter((_, p) => p.delivered.leios.cert == xyz.kd5ujc.scarab.consensus.LeiosCert.Carried)
-          .traverse_((hash, p) =>
-            blockPool.body(hash, p).flatMap(_.traverse_(precheck(p.delivered.header, _)))
+    // the certifying blocks the start does not select are forgotten, once the start's chain
+    // selection is done (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b
+    // `Storage/ChainDB/Impl.hs:266-274`; `docs/website/contents/explanations/valid_claims_startup.md`):
+    // block fetch fetches one again when a candidate needs it, and its admission prechecks its
+    // certificate, which no block stored before the start would otherwise meet (issue 1566)
+    val forgetCertifying: IO[Unit] =
+      ref.get.flatMap(c =>
+        blockPool
+          .forgetLeiosCertsExcept(
+            (c.anchor.block.map(_.hash).toVector ++ c.blocks.map(_._1.hash)).toSet
           )
+          .flatMap(gone => logged(NodeEvent.ForgotLeiosCertBlocks(gone.size)))
       )
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
@@ -3109,7 +3111,7 @@ object Main extends IOApp:
             fatalSink,
             setup.origin,
             precheck
-          ).evalTap(_ => storedClaims)
+          ).evalTap(_ => forgetCertifying)
         )
         .surround(network.use { net =>
           val reloadTopology: IO[Unit] =
