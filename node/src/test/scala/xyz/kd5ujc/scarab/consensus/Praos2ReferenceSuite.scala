@@ -69,7 +69,9 @@ class Praos2ReferenceSuite extends munit.FunSuite:
     word32(4000),
     word32(7000),
     word32(40000),
-    word32(260000)
+    word32(260000),
+    xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty,
+    xyz.kd5ujc.scarab.codec.Rational.zero
   )
   private val config = Praos2.Config(
     setup.praos,

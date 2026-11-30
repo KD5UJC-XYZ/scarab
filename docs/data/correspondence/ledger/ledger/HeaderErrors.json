@@ -13,12 +13,12 @@
  "entries": {
   "enum ledger.CrossingForecastFailure": {
    "class": "Mirror",
-   "digest": "0d6ab94ff3111254",
+   "digest": "7a7d42b99caf5dca",
    "evidence": [
     "DijkstraCrossingSuite",
     "DijkstraHeaderRulesSuite"
    ],
-   "note": "OutsideForecastRange with its three fields as the reference's; beside it the cases where the reference's forecast of a Dijkstra view cannot fail but the node's can (the translation into Dijkstra refused, a parameter that does not fit its word, a word of the vocabulary), each a defect of the node's own state that the header rules report as no verdict (HeaderDefect.DijkstraView). Moved from consensus so that a header defect can carry it (#54)",
+   "note": "OutsideForecastRange with its three fields as the reference's; beside it the cases where the reference's forecast of a Dijkstra view cannot fail but the node's can (the translation into Dijkstra refused, a parameter that does not fit its word, a word of the vocabulary), each a defect of the node's own state that the header rules report as no verdict (HeaderDefect.DijkstraView). Moved from consensus so that a header defect can carry it (#54); Committee and CommitteeOfNode11_1: the committee of the view (plvCommittee) cannot be made, the next epoch's seating from the mark refusing a parameter (selectLeiosCommittee's sizes), or a Dijkstra state of the 11.1 layout, which holds none: defects of the node's own state with no reference counterpart, where the reference's forecast is total",
    "structure": "differs",
    "upstream": [
     {

@@ -27,6 +27,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Diff,
   EpochNo,
   KeyHash,
+  LeiosCommittee,
   ProtVer,
   SlotNo,
   StakePool,
@@ -51,8 +52,11 @@ object Praos2:
   /** The fields of PolyPraosLedgerView read by header validation (Praos2.hs:136-159 and
     * Praos/Views.hs:70-93, ouroboros-consensus 2416493b), and `plvMaxEbTxsSize`, the bound on the
     * bytes of the transactions an endorser block references (Praos/Views.hs:90-91), which the Leios
-    * fetch reads (`getLeiosMaxEbTxsSizeFromView`, `Shelley/Ledger/Leios.hs:161-163`). The committee
-    * and the quorum belong to vote validation and are not consulted by these header predicates.
+    * fetch reads (`getLeiosMaxEbTxsSizeFromView`, `Shelley/Ledger/Leios.hs:161-163`), and the
+    * committee and its quorum (`plvCommittee`, `plvQuorumStakeThreshold`, Praos/Views.hs:79-80),
+    * which no header predicate consults: the certificate precheck reads them from the view its
+    * certifying block's predecessor was validated against (`getLeiosCommitteeFromView`,
+    * `Shelley/Ledger/Ledger.hs:980-993`; `precheckLeiosCert`, `ChainDB/Impl/ChainSel.hs:762-835`).
     */
   final case class LedgerView(
       pools: Map[KeyHash[StakePool], PoolStake],
@@ -63,7 +67,9 @@ object Praos2:
       votePeriodMillis: Word32,
       diffusionPeriodMillis: Word32,
       maxEbReferencesSize: Word32,
-      maxEbTxsSize: Word32
+      maxEbTxsSize: Word32,
+      committee: LeiosCommittee,
+      quorum: Rational
   )
 
   /** The epoch queries made by tick, certification and nonce freezing. A forecast failure is no

@@ -11,6 +11,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochNo,
   FuturePParams,
+  LeiosCommittee,
+  LeiosCommitteeSelection,
   NewEpochState,
   PoolDistr,
   ProtVer,
@@ -165,8 +167,18 @@ object DijkstraCrossing:
       basis: Basis
   ): Either[CrossingForecastFailure, Praos2.LedgerView] =
     if tip == WithOrigin.At(forecastFor) then
-      ledgerView(PoolDistr.of(basis.snapshots.set), basis.current)
-    else (ledgerView.tupled)(tickf(dijkstra, forecastFor, basis))
+      seated(basis.snapshots).flatMap(
+        ledgerView(PoolDistr.of(basis.snapshots.set), basis.current, _)
+      )
+    else tickf(dijkstra, forecastFor, basis).flatMap(ledgerView.tupled)
+
+  /** The committee the set snapshot seats (`ssStakeSet . ssLeiosCommittee`, the forecast's
+    * `dfLeiosCommittee`, `Dijkstra/Forecast.hs:134`, cardano-ledger 9df9f98c).
+    */
+  private def seated(snapshots: SnapShots): Either[CrossingForecastFailure, LeiosCommittee] =
+    snapshots.layout match
+      case SnapShots.Layout.Leios(_, _, _, set) => Right(set)
+      case SnapShots.Layout.Node11_1            => Left(CrossingForecastFailure.CommitteeOfNode11_1)
 
   /** TICKF of Dijkstra, Conway's (`EraRule "TICKF" DijkstraEra = Conway.TICKF`,
     * `Dijkstra/Era.hs:224`; `Conway/Rules/Tickf.hs:59-85`; cardano-ledger 9df9f98c), as far as the
@@ -175,32 +187,44 @@ object DijkstraCrossing:
     * `Slot.hs:106-114`), and only into the epoch after the state's the snapshots rotated by
     * Dijkstra's SNAP, the old mark becoming the set whose pool distribution the forecast reads
     * (`Dijkstra/Rules/Snap.hs:103-143`, `nesStakePoolDistrG`,
-    * `Shelley/LedgerState/Types.hs:643-644`), and the parameters of the next epoch in force
-    * (`nextEpochPParams`, `State/Governance.hs:121-133`). The new mark and the Leios committee it
-    * seats are not in the header view.
+    * `Shelley/LedgerState/Types.hs:643-644`) with the committee the old mark seats as it becomes
+    * the set (`mkSetSnapShot`, `State/SnapShots.hs:453-467, 544-550`;
+    * [[LeiosCommitteeSelection.ofMark]]), and the parameters of the next epoch in force
+    * (`nextEpochPParams`, `State/Governance.hs:121-133`). The new mark is not in the view.
     */
   private def tickf(
       globals: Globals,
       slot: SlotNo,
       basis: Basis
-  ): (PoolDistr, ProtocolParams) =
+  ): Either[CrossingForecastFailure, (PoolDistr, ProtocolParams, LeiosCommittee)] =
     val now = slot.toBigInt
     val epoch = globals.epochOf(now)
     val pointOfNoReturn = globals.slotOfNoReturn(epoch)
     val future = basis.future
     val solid = if now < pointOfNoReturn then future else EraLedger.solidify(future)
-    if epoch != basis.epoch.toBigInt + 1 then (PoolDistr.of(basis.snapshots.set), basis.current)
-    else (PoolDistr.of(basis.snapshots.mark), solid.definite.getOrElse(basis.current))
+    if epoch != basis.epoch.toBigInt + 1 then
+      seated(basis.snapshots).map((PoolDistr.of(basis.snapshots.set), basis.current, _))
+    else
+      (basis.snapshots.layout match
+        case l: SnapShots.Layout.Leios =>
+          LeiosCommitteeSelection
+            .ofMark(basis.snapshots.mark, l)
+            .leftMap(CrossingForecastFailure.Committee(_))
+        case SnapShots.Layout.Node11_1 => Left(CrossingForecastFailure.CommitteeOfNode11_1)
+      ).map((PoolDistr.of(basis.snapshots.mark), solid.definite.getOrElse(basis.current), _))
 
   /** `forecastToPolyPraosLedgerView` of Praos2 (`Protocol/Praos2.hs:136-159`, ouroboros-consensus
     * 2416493b) over `mkDijkstraForecast` (`Dijkstra/Forecast.hs:124-152`, cardano-ledger 9df9f98c),
-    * the fields header validation and the Leios fetch read ([[Praos2.LedgerView]]): the bound on an
-    * endorser block's transactions is `maxEndorserBlockTxsSize` (`plvMaxEbTxsSize`,
-    * `Protocol/Praos2.hs:155-156`).
+    * the fields header validation, the Leios fetch and the certificate precheck read
+    * ([[Praos2.LedgerView]]): the bound on an endorser block's transactions is
+    * `maxEndorserBlockTxsSize` (`plvMaxEbTxsSize`, `Protocol/Praos2.hs:155-156`), the committee the
+    * set snapshot seats and the quorum `leiosQuorumStakeThreshold` (`plvCommittee`,
+    * `plvQuorumStakeThreshold`, `Protocol/Praos2.hs:143-146`; `Dijkstra/Forecast.hs:134-136`).
     */
   private def ledgerView(
       pools: PoolDistr,
-      pp: ProtocolParams
+      pp: ProtocolParams,
+      committee: LeiosCommittee
   ): Either[CrossingForecastFailure, Praos2.LedgerView] =
     def word16(n: BigInt) = Word16.from(n).leftMap(CrossingForecastFailure.Parameter(_))
     def word32(n: BigInt) = Word32.from(n).leftMap(CrossingForecastFailure.Parameter(_))
@@ -225,7 +249,9 @@ object DijkstraCrossing:
         _,
         _,
         _,
-        _
+        _,
+        committee,
+        pp.leiosQuorumStakeThreshold
       )
     )
 

@@ -323,7 +323,8 @@ private[node] final class Praos2Headers private ():
       f match
         case _: CrossingForecastFailure.OutsideForecastRange => Unforecast.Horizon
         case other @ (_: CrossingForecastFailure.Translation |
-            _: CrossingForecastFailure.Parameter | _: CrossingForecastFailure.Vocabulary) =>
+            _: CrossingForecastFailure.Parameter | _: CrossingForecastFailure.Vocabulary |
+            _: CrossingForecastFailure.Committee | CrossingForecastFailure.CommitteeOfNode11_1) =>
           Unforecast.View(other)
     val unread = (e: HeaderStructureProblem) => Unforecast.Unread(e)
     ledger.era match
