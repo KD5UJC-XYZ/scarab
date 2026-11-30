@@ -4285,9 +4285,16 @@ Conway's rules on the classes follow as the rest of stage 2.
       the parameters into the era's, the rest the judgment), which is fixed per block. With the
       `--plutus-cases` observer on both sides, the Babbage window is 1.15. Decoding the window's blocks into
       the era's types is 0.91 to 0.93 of the flat decoder's time.
-    - Devnet `e2e`: 1,665 blocks into Conway epoch 17, every ledger and node-to-client comparison matched
+    - Devnet `e2e`: 1,650 blocks into Conway epoch 17, every ledger and node-to-client comparison matched
       (Alonzo and Babbage 138 each), no validation or fatal error. `restart` (a cluster that starts in
-      Conway): stops 1.4 s and 1.2 s, no failure.
+      Conway, so its stored tail holds no Alonzo or Babbage block; `ChainStorageSuite` holds those routes):
+      stops 1.4 s and 1.2 s, no failure.
+    - The K1 Preview acceptance from genesis (`K1OfflineMain`, the 2026-10-14 archive and reference
+      projections), on the switch's first commit: through Preview's last Babbage block (block 2,360,000), the
+      Haskell projections of all 653 epochs reached, every pre-Conway one among them, equal; no refusal,
+      withheld block or exception. The whole replay to there took 1.07 times the 2026-11-23 run's (the Conway
+      switch's, flat Alonzo and Babbage blocks), 0.95 to 1.03 times on its later segments, when the host was
+      not loaded by this change's other gates.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
