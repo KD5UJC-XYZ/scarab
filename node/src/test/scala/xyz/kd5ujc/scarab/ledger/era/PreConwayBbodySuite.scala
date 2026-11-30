@@ -819,6 +819,63 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
   }
 
+  // `--plutus-cases` (#85): a transaction the era run observes is written as the case the flat
+  // rules' observation of it writes, byte for byte
+  test(s"$name: the case file of an observed transaction is the flat rules' observation's") {
+    val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
+    assert(built.nonEmpty)
+    built.foreach { c =>
+      def written(record: xyz.kd5ujc.scarab.node.tools.PlutusCases => Unit): Map[String, String] =
+        val dir = Files.createTempDirectory("plutus-cases")
+        try
+          val cases = xyz.kd5ujc.scarab.node.tools.PlutusCases(dir, 100, 100)
+          record(cases)
+          assertEquals(cases.failed(), Vector.empty, s"${c.what}: cases not written")
+          Files
+            .list(dir)
+            .iterator
+            .asScala
+            .toVector
+            .map(f => f.getFileName.toString -> Files.readString(f))
+            .toMap
+        finally
+          Files.list(dir).iterator.asScala.foreach(Files.delete)
+          Files.delete(dir)
+      val era = written(cases =>
+        val _ = eraRun(
+          c.globals,
+          envOf(c),
+          decodeBlock(c.raw, layoutOf(c)),
+          c.start,
+          c.horizon,
+          bbodyStateOf(c),
+          c.clock.posix,
+          Some(recordCase(cases))
+        )
+      )
+      val flat = written { cases =>
+        val ctx = EraBlock.Context(
+          c.globals,
+          c.transition,
+          0L,
+          evaluator = ScarabEvaluator.default,
+          decoder = ScarabEvaluator.defaultDecoder,
+          observer = Some(cases.observe),
+          clock = Some(c.clock)
+        )
+        val _ = EraBlock.body(ctx)(
+          c.ticked,
+          c.flat.header,
+          c.flat,
+          EraBlock.decode(c.flat),
+          PlutusStats.zero
+        )
+      }
+      assertEquals(era.size, 1, s"${c.what}: era cases")
+      assertEquals(era, flat, s"${c.what}: the case files")
+    }
+  }
+
   test(s"$name: every recorded transaction's footprint is the flat transaction's") {
     val txs = recordedTxs
     txs.foreach((what, tx, flat) =>
@@ -855,6 +912,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
 
   /** Whether the era's transactions have reference inputs and a collateral return. */
   protected def hasReferenceInputs: Boolean
+
+  /** The node's case recorder told of an observation of the era's run (`--plutus-cases`). */
+  protected def recordCase(cases: xyz.kd5ujc.scarab.node.tools.PlutusCases)(
+      o: EraPhase2.Observation[E]
+  ): Unit
 
   test(
     s"$name: a block of two script transactions, prepared: its batches, observations, counters and state the serial run's"
@@ -1481,6 +1543,10 @@ class AlonzoBbodySuite
       Set(LangDepView.getLanguageView(pparamsOf(ls), xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1))
     )
 
+  protected def recordCase(cases: xyz.kd5ujc.scarab.node.tools.PlutusCases)(
+      o: EraPhase2.Observation[Alonzo]
+  ): Unit = cases.observeAlonzo(o)
+
   protected def recordedTxs
       : Vector[(String, Tx[TxLevel.Top, Alonzo], xyz.kd5ujc.scarab.ledger.Tx)] =
     (AlonzoRecorded.v1.map(c => AlonzoRecorded.v1Judged(c._1)) ++ AlonzoRecorded.refusals.map(
@@ -1683,6 +1749,10 @@ class BabbageBbodySuite
     LangDepView.encodeLangViews(
       Set(LangDepView.getLanguageView(pparamsOf(ls), xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1))
     )
+
+  protected def recordCase(cases: xyz.kd5ujc.scarab.node.tools.PlutusCases)(
+      o: EraPhase2.Observation[Babbage]
+  ): Unit = cases.observeBabbage(o)
 
   protected def recordedTxs
       : Vector[(String, Tx[TxLevel.Top, Babbage], xyz.kd5ujc.scarab.ledger.Tx)] =
