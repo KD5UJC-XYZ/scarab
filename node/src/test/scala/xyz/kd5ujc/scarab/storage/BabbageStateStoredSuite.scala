@@ -18,9 +18,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Obligations,
   PParamsUpdate,
   ShelleyEraAccounts,
-  ShelleyGovStateReadError,
-  ShelleyGovStateRecord,
-  ShelleyProposals
+  ShelleyGovStateRecord
 }
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
 import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, ShelleyCertOps}
@@ -508,15 +506,15 @@ class BabbageStateStoredSuite extends FunSuite:
 
   /** A field an earlier build kept unread (key 17 before the Babbage translation,
     * `ProtocolParamProposalTranslationGapSuite`), which the flat path keeps and never adopts: the
-    * era's read refuses the proposal and so the record, a known gap (#85,
-    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7222565136).
+    * era's decoder refuses the proposal, and the record's glue reads it as the flat rule applies
+    * it, the field kept apart and the record written back as it is stored (#85, owner decision of
+    * 2026-11-30; `LegacyProposalRecordSuite` votes with it).
     */
-  test("a stored proposal with a legacy unread field is refused, the record with it") {
+  test("a stored proposal with a legacy unread field is read by the record's glue as stored") {
     val unread = ParamUpdate(
       Map(0 -> right("hex")(Bytes.fromHex("01")), 17 -> right("hex")(Bytes.fromHex("6161")))
     )
-    val refused = KeptPParamsUpdate.fromStored[Babbage](unread)
-    assert(refused.isLeft, refused.toString)
+    assert(KeptPParamsUpdate.fromStored[Babbage](unread).isLeft)
     val genesis =
       right("genesis key hash")(KeyHash.fromBytes[Genesis](Bytes(Vector.fill[Byte](28)(9))))
     val g = StoredShelleyGovState(
@@ -526,16 +524,12 @@ class BabbageStateStoredSuite extends FunSuite:
       sentinel,
       StoredFuturePParams.NoPParamsUpdate
     )
+    val era = right("read")(ShelleyGovStateRecord.fromStored[Babbage](g))
     assertEquals(
-      ShelleyGovStateRecord.fromStored[Babbage](g),
-      Left(
-        ShelleyGovStateReadError.Proposal(
-          ShelleyProposals.Current,
-          genesis,
-          refused.left.getOrElse(fail("not refused"))
-        )
-      )
+      era.sgsCurProposals.updates.get(genesis).map(_.unread.keys.toVector),
+      Some(Vector(17))
     )
+    assertEquals(ShelleyGovStateRecord.toStored[Babbage](era, g), g)
   }
 
   test("a delegate's proposal is read only at an era up to Babbage") {

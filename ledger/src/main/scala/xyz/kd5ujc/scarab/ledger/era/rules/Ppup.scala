@@ -95,16 +95,44 @@ object ShelleyPpup:
       pp: PParams[E],
       quorumN: Word64
   )(using p: EraPParams[E]): Option[PParams[E]] =
-    val votes = proposals.updates.values.toVector.groupMapReduce(identity)(_ => BigInt(1))(_ + _)
+    voted(proposals.updates.values.toVector, quorumN).flatMap(applied(pp, _))
+
+  /** [[votedFuturePParams]] on the proposals as the node keeps them ([[KeptProposedPPUpdates]]):
+    * the same vote where no proposal holds a field kept unread, which a proposal of the node's
+    * record alone may ([[KeptPParamsUpdate.fromRecord]]); otherwise the vote as the flat rule casts
+    * it (`UpdateChecks.voted`, through `ParamUpdate.winners`), the proposals counted with their
+    * unread fields compared by their bytes, and a winning update that holds one not applied (#85,
+    * owner decision of 2026-11-30 on the plan's question 2,
+    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
+    */
+  def votedKeptFuturePParams[E <: EraTag](
+      proposals: KeptProposedPPUpdates[E],
+      pp: PParams[E],
+      quorumN: Word64
+  )(using p: EraPParams[E]): Option[PParams[E]] =
+    voted(proposals.updates.values.toVector, quorumN)
+      .filter(_.unread.isEmpty)
+      .flatMap(kept => applied(pp, kept.update))
+
+  /** The one update at least `quorumN` of `proposals` propose, counted by equality. */
+  private def voted[U](proposals: Vector[U], quorumN: Word64): Option[U] =
+    val votes = proposals.groupMapReduce(identity)(_ => BigInt(1))(_ + _)
     votes.filter((_, n) => n >= quorumN.toBigInt).keys.toList match
-      case List(ppu) =>
-        val ppNew = p.applyPPUpdates(pp, ppu)
-        Option.when(
-          EraPParams.ppMaxTxSizeL[E].get(ppNew).value +
-            PParams.lensHKD[E].andThen(p.hkdMaxBHSizeL[Identity]).get(ppNew).value <
-            PParams.lensHKD[E].andThen(p.hkdMaxBBSizeL[Identity]).get(ppNew).value
-        )(ppNew)
-      case _ => None
+      case List(ppu) => Some(ppu)
+      case _         => None
+
+  /** `applyPPUpdates pp ppu`, if the new parameters' transaction and header sizes are below the
+    * block body's (`votedFuturePParams`, `Shelley/Rules/Ppup.hs:205-239`, cardano-ledger f649f975).
+    */
+  private def applied[E <: EraTag](pp: PParams[E], ppu: PParamsUpdate[E])(using
+      p: EraPParams[E]
+  ): Option[PParams[E]] =
+    val ppNew = p.applyPPUpdates(pp, ppu)
+    Option.when(
+      EraPParams.ppMaxTxSizeL[E].get(ppNew).value +
+        PParams.lensHKD[E].andThen(p.hkdMaxBHSizeL[Identity]).get(ppNew).value <
+        PParams.lensHKD[E].andThen(p.hkdMaxBBSizeL[Identity]).get(ppNew).value
+    )(ppNew)
 
   /** `ppupTransitionNonEmpty` (`Shelley/Rules/Ppup.hs:146-200`, cardano-ledger f649f975): nothing
     * without an update; otherwise, each recording its failure and going on:
@@ -117,8 +145,9 @@ object ShelleyPpup:
     *     epoch told (`PpupNewEpoch`);
     *   - before the point of no return, an update for this epoch, its proposals put over the
     *     current ones and the prediction of the next parameters voted from them
-    *     (`votedFuturePParams`, with `Globals` ' quorum); from it on, an update for the next epoch,
-    *     its proposals put over the future ones (`PPUpdateWrongEpoch` otherwise).
+    *     (`votedFuturePParams`, with `Globals` ' quorum, on the proposals as the node keeps them,
+    *     [[votedKeptFuturePParams]]); from it on, an update for the next epoch, its proposals put
+    *     over the future ones (`PPUpdateWrongEpoch` otherwise).
     *
     * The state changes whatever was recorded, as the reference's does. A new proposal of a delegate
     * replaces its earlier one (`Map.union pup pupS`). An epoch outside `EpochNo` is raised
@@ -185,7 +214,7 @@ object ShelleyPpup:
                 pps.copy(
                   sgsCurProposals = curProposals,
                   sgsFuturePParams = FuturePParams.PotentialPParamsUpdate(
-                    votedFuturePParams[E](curProposals.proposed, pp, globals.quorum)
+                    votedKeptFuturePParams[E](curProposals, pp, globals.quorum)
                   )
                 )
               }
