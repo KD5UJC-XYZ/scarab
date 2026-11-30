@@ -24,7 +24,7 @@
   },
   "def ledger.era.AlonzoBlock.alonzoOf": {
    "class": "Mirror",
-   "digest": "e081c666cb60d4c6",
+   "digest": "50e5b9b8f437d5c9",
    "evidence": [
     "AlonzoBbodySuite",
     "AlonzoSwitchSuite",
@@ -47,7 +47,7 @@
   },
   "def ledger.era.AlonzoBlock.babbageOf": {
    "class": "Mirror",
-   "digest": "314fbda840442164",
+   "digest": "ec6a5894fae7ebec",
    "evidence": [
     "AlonzoBbodySuite",
     "AlonzoSwitchSuite",
@@ -184,7 +184,8 @@
     "class ledger.era.TPraosBlockHeader",
     "def ledger.era.AlonzoBlock.Read#inputs",
     "def ledger.era.AlonzoBlockBody#toString",
-    "def ledger.era.AlonzoBlockBody.ofDecoded",
+    "def ledger.era.AlonzoBlockBody.alonzoOf",
+    "def ledger.era.AlonzoBlockBody.babbageOf",
     "def ledger.era.AlonzoBlockError.of",
     "def ledger.era.HeaderFields.of",
     "def ledger.era.PraosBlockHeader#toString",

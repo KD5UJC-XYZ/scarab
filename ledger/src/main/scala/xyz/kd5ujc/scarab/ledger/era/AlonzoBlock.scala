@@ -48,18 +48,40 @@ final class AlonzoBlockBody[E <: EraTag] private (
 object AlonzoBlockBody:
   /** The body of a block the flat block decoder read from its bytes (`Block.decodeShelley`, the
     * reference's `DecCBOR (Annotator (AlonzoBlockBody era))`, `Internal.hs:212-256`, cardano-ledger
-    * f649f975), its transactions `txs` read by the era's decoders: the hash is the Blake2b-256
-    * digest of its segments' digests (`hashAlonzoSegWits`) and the size their bytes' length, both
-    * of which the decoder computed from the segments it read: only a block the decoder read reaches
-    * it ([[DecodedBlock]]).
+    * f649f975), each of its transactions read by `tx`, the era's decoder, in the pool parameters'
+    * `layout`: the hash is the Blake2b-256 digest of its segments' digests (`hashAlonzoSegWits`)
+    * and the size their bytes' length, both of which the decoder computed from the segments it
+    * read, and the transactions are read here from the same block ([[DecodedBlock]]), so its
+    * contents, size and hash are those of one encoding. Only [[alonzoOf]] and [[babbageOf]] give
+    * the decoder.
     */
-  private[era] def ofDecoded[E <: EraTag](
+  private def ofDecoded[E <: EraTag](
       decoded: DecodedBlock,
-      txs: Vector[Tx[TxLevel.Top, E]]
+      layout: StateLayout,
+      tx: (FlatBlock.Transaction, StateLayout) => Either[EraTxError, Tx[TxLevel.Top, E]]
   ): Either[EraTxError, AlonzoBlockBody[E]] =
-    Hash32
-      .fromBytes(decoded.block.bodyHash)
-      .bimap(EraTxError.Vocab(_), new AlonzoBlockBody[E](txs, decoded.block.bodySize, _))
+    for
+      txs <- decoded.block.transactions.traverse(tx(_, layout))
+      hash <- Hash32.fromBytes(decoded.block.bodyHash).leftMap(EraTxError.Vocab(_))
+    yield new AlonzoBlockBody[E](txs, decoded.block.bodySize, hash)
+
+  /** Alonzo's body of the block the decoder read, its transactions read by Alonzo's decoder
+    * ([[AlonzoTx.decode]]).
+    */
+  private[era] def alonzoOf(
+      decoded: DecodedBlock,
+      layout: StateLayout
+  ): Either[EraTxError, AlonzoBlockBody[Alonzo]] =
+    ofDecoded[Alonzo](decoded, layout, AlonzoTx.decode)
+
+  /** Babbage's body of the block the decoder read, its transactions read by Babbage's decoder
+    * ([[BabbageTx.decode]]).
+    */
+  private[era] def babbageOf(
+      decoded: DecodedBlock,
+      layout: StateLayout
+  ): Either[EraTxError, AlonzoBlockBody[Babbage]] =
+    ofDecoded[Babbage](decoded, layout, BabbageTx.decode)
 
   /** `instance EraBlockBody AlonzoEra` (`Internal.hs:97-103`, cardano-ledger f649f975).
     * `blockBodySize` encodes the body's segments again at the version (`encCBORGroup`,
@@ -254,16 +276,16 @@ object AlonzoBlock:
     def inputs: Set[TxIn] = block.fold(_ => Set.empty, AlonzoBlock.inputs)
 
   /** The block the decoder read ([[DecodedBlock]]): a block of `era` as [[Read]], its header read
-    * by `header` and each transaction by `tx` in the pool parameters' `layout`, the two made a
-    * block of the era by `block` (the era's body is `AlonzoBlockBody` at its own type); a block of
-    * another era as the decoder read it.
+    * by `header` and its body by `body` in the pool parameters' `layout`, the two made a block of
+    * the era by `block` (the era's body is `AlonzoBlockBody` at its own type); a block of another
+    * era as the decoder read it.
     */
   private def readAs[H, E <: EraTag](
       decoded: DecodedBlock,
       layout: StateLayout,
       era: ChainEra,
       header: Header.Shelley => Either[AlonzoBlockError, H],
-      tx: (FlatBlock.Transaction, StateLayout) => Either[EraTxError, Tx[TxLevel.Top, E]],
+      body: (DecodedBlock, StateLayout) => Either[EraTxError, AlonzoBlockBody[E]],
       block: (H, AlonzoBlockBody[E]) => Block[H, E]
   )(using EraBlockBody[E]): Either[FlatBlock, Read[H, E]] =
     val b = decoded.block
@@ -274,15 +296,14 @@ object AlonzoBlock:
           layout,
           for
             h <- header(b.header)
-            txs <- b.transactions.traverse(tx(_, layout)).leftMap(AlonzoBlockError.of)
-            body <- AlonzoBlockBody.ofDecoded[E](decoded, txs).leftMap(AlonzoBlockError.of)
-          yield block(h, body)
+            eraBody <- body(decoded, layout).leftMap(AlonzoBlockError.of)
+          yield block(h, eraBody)
         )
       )
     else Left(b)
 
-  /** The Alonzo block the decoder read ([[readAs]]), its header TPraos's, each transaction read by
-    * Alonzo's decoder ([[AlonzoTx.decode]]).
+  /** The Alonzo block the decoder read ([[readAs]]), its header TPraos's, its body Alonzo's
+    * ([[AlonzoBlockBody.alonzoOf]]).
     */
   def alonzoOf(
       decoded: DecodedBlock,
@@ -293,12 +314,12 @@ object AlonzoBlock:
       layout,
       ChainEra.Alonzo,
       TPraosBlockHeader.fromHeader,
-      AlonzoTx.decode,
+      AlonzoBlockBody.alonzoOf,
       Block[TPraosBlockHeader, Alonzo](_, _)
     )
 
-  /** The Babbage block the decoder read ([[readAs]]), its header Praos's, each transaction read by
-    * Babbage's decoder ([[BabbageTx.decode]]).
+  /** The Babbage block the decoder read ([[readAs]]), its header Praos's, its body Babbage's
+    * ([[AlonzoBlockBody.babbageOf]]).
     */
   def babbageOf(
       decoded: DecodedBlock,
@@ -309,7 +330,7 @@ object AlonzoBlock:
       layout,
       ChainEra.Babbage,
       PraosBlockHeader.fromHeader,
-      BabbageTx.decode,
+      AlonzoBlockBody.babbageOf,
       Block[PraosBlockHeader, Babbage](_, _)
     )
 
