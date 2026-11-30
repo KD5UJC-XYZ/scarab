@@ -50,18 +50,16 @@ object AlonzoBlockBody:
     * reference's `DecCBOR (Annotator (AlonzoBlockBody era))`, `Internal.hs:212-256`, cardano-ledger
     * f649f975), its transactions `txs` read by the era's decoders: the hash is the Blake2b-256
     * digest of its segments' digests (`hashAlonzoSegWits`) and the size their bytes' length, both
-    * of which the decoder computed from the segments it read. Only [[AlonzoBlock]] holds the
-    * evidence ([[AlonzoBlock.Decoded]]).
+    * of which the decoder computed from the segments it read: only a block the decoder read reaches
+    * it ([[DecodedBlock]]).
     */
   private[era] def ofDecoded[E <: EraTag](
-      block: FlatBlock.Shelley,
+      decoded: DecodedBlock,
       txs: Vector[Tx[TxLevel.Top, E]]
-  )(using
-      AlonzoBlock.Decoded
   ): Either[EraTxError, AlonzoBlockBody[E]] =
     Hash32
-      .fromBytes(block.bodyHash)
-      .bimap(EraTxError.Vocab(_), new AlonzoBlockBody[E](txs, block.bodySize, _))
+      .fromBytes(decoded.block.bodyHash)
+      .bimap(EraTxError.Vocab(_), new AlonzoBlockBody[E](txs, decoded.block.bodySize, _))
 
   /** `instance EraBlockBody AlonzoEra` (`Internal.hs:97-103`, cardano-ledger f649f975).
     * `blockBodySize` encodes the body's segments again at the version (`encCBORGroup`,
@@ -241,13 +239,6 @@ object AlonzoBlockError:
 
 /** The blocks of Alonzo and Babbage in the era's types, read from their bytes. */
 object AlonzoBlock:
-  /** The evidence that a flat block is one a reader here read from bytes: only this object makes
-    * one, so the era's body is made from no other.
-    */
-  final class Decoded private[AlonzoBlock] ()
-
-  private given Decoded = Decoded()
-
   /** A block's bytes read once: the block decoder's reading of them (`envelope`, which the node's
     * checks of the header and the body's commitment read) and, made from it, the block in the era's
     * types in the pool parameters' `layout`, or why its contents are not one.
@@ -262,44 +253,43 @@ object AlonzoBlock:
       */
     def inputs: Set[TxIn] = block.fold(_ => Set.empty, AlonzoBlock.inputs)
 
-  /** The block encoded as `raw` read by the block decoder (`Block.decodeShelley`, whose failure is
-    * the `Left`): a block of `era` as [[Read]], its header read by `header` and each transaction by
-    * `tx` in the pool parameters' `layout`, the two made a block of the era by `block` (the era's
-    * body is `AlonzoBlockBody` at its own type); a block of another era as the decoder read it.
+  /** The block the decoder read ([[DecodedBlock]]): a block of `era` as [[Read]], its header read
+    * by `header` and each transaction by `tx` in the pool parameters' `layout`, the two made a
+    * block of the era by `block` (the era's body is `AlonzoBlockBody` at its own type); a block of
+    * another era as the decoder read it.
     */
   private def readAs[H, E <: EraTag](
-      raw: Bytes,
+      decoded: DecodedBlock,
       layout: StateLayout,
       era: ChainEra,
       header: Header.Shelley => Either[AlonzoBlockError, H],
       tx: (FlatBlock.Transaction, StateLayout) => Either[EraTxError, Tx[TxLevel.Top, E]],
       block: (H, AlonzoBlockBody[E]) => Block[H, E]
-  )(using EraBlockBody[E]): Either[ChainError, Either[FlatBlock, Read[H, E]]] =
-    FlatBlock.decodeShelley(raw).map {
-      case b: FlatBlock.Shelley if b.era == era =>
-        Right(
-          Read[H, E](
-            b,
-            layout,
-            for
-              h <- header(b.header)
-              txs <- b.transactions.traverse(tx(_, layout)).leftMap(AlonzoBlockError.of)
-              body <- AlonzoBlockBody.ofDecoded[E](b, txs).leftMap(AlonzoBlockError.of)
-            yield block(h, body)
-          )
+  )(using EraBlockBody[E]): Either[FlatBlock, Read[H, E]] =
+    val b = decoded.block
+    if b.era == era then
+      Right(
+        Read[H, E](
+          b,
+          layout,
+          for
+            h <- header(b.header)
+            txs <- b.transactions.traverse(tx(_, layout)).leftMap(AlonzoBlockError.of)
+            body <- AlonzoBlockBody.ofDecoded[E](decoded, txs).leftMap(AlonzoBlockError.of)
+          yield block(h, body)
         )
-      case other => Left(other)
-    }
+      )
+    else Left(b)
 
-  /** An Alonzo block's bytes read ([[readAs]]), its header TPraos's, each transaction read by
+  /** The Alonzo block the decoder read ([[readAs]]), its header TPraos's, each transaction read by
     * Alonzo's decoder ([[AlonzoTx.decode]]).
     */
-  def readAlonzo(
-      raw: Bytes,
+  def alonzoOf(
+      decoded: DecodedBlock,
       layout: StateLayout
-  ): Either[ChainError, Either[FlatBlock, Read[TPraosBlockHeader, Alonzo]]] =
+  ): Either[FlatBlock, Read[TPraosBlockHeader, Alonzo]] =
     readAs[TPraosBlockHeader, Alonzo](
-      raw,
+      decoded,
       layout,
       ChainEra.Alonzo,
       TPraosBlockHeader.fromHeader,
@@ -307,21 +297,39 @@ object AlonzoBlock:
       Block[TPraosBlockHeader, Alonzo](_, _)
     )
 
-  /** A Babbage block's bytes read ([[readAs]]), its header Praos's, each transaction read by
+  /** The Babbage block the decoder read ([[readAs]]), its header Praos's, each transaction read by
     * Babbage's decoder ([[BabbageTx.decode]]).
     */
-  def readBabbage(
-      raw: Bytes,
+  def babbageOf(
+      decoded: DecodedBlock,
       layout: StateLayout
-  ): Either[ChainError, Either[FlatBlock, Read[PraosBlockHeader, Babbage]]] =
+  ): Either[FlatBlock, Read[PraosBlockHeader, Babbage]] =
     readAs[PraosBlockHeader, Babbage](
-      raw,
+      decoded,
       layout,
       ChainEra.Babbage,
       PraosBlockHeader.fromHeader,
       BabbageTx.decode,
       Block[PraosBlockHeader, Babbage](_, _)
     )
+
+  /** An Alonzo block's bytes read by the block decoder (`Block.decodeShelley`, whose failure is the
+    * `Left`) and then as [[alonzoOf]] reads them.
+    */
+  def readAlonzo(
+      raw: Bytes,
+      layout: StateLayout
+  ): Either[ChainError, Either[FlatBlock, Read[TPraosBlockHeader, Alonzo]]] =
+    DecodedBlock.decode(raw).map(_.flatMap(alonzoOf(_, layout)))
+
+  /** A Babbage block's bytes read by the block decoder (`Block.decodeShelley`, whose failure is the
+    * `Left`) and then as [[babbageOf]] reads them.
+    */
+  def readBabbage(
+      raw: Bytes,
+      layout: StateLayout
+  ): Either[ChainError, Either[FlatBlock, Read[PraosBlockHeader, Babbage]]] =
+    DecodedBlock.decode(raw).map(_.flatMap(babbageOf(_, layout)))
 
   private def decoded[H, E <: EraTag](
       read: Either[ChainError, Either[FlatBlock, Read[H, E]]]

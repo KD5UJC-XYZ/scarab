@@ -19,8 +19,9 @@ import xyz.kd5ujc.scarab.ledger.era.{
   IsPhase2Valid,
   TxLevel
 }
-import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayPhase2, DijkstraPhase2}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, EraTag}
+import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayPhase2, DijkstraPhase2, EraPhase2}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag}
+import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, EvalRequest, EvalResult}
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 
@@ -59,6 +60,36 @@ final class PlutusCases(dir: Path, perKind: Int, max: Int):
   /** Records the observation of a transaction of an era before Conway; never fails. */
   def observe(o: Phase2.Observation): Unit = contained(recordFlat(o))
 
+  /** Records the observation of an Alonzo transaction ([[recordAlonzoBased]]); never fails. */
+  def observeAlonzo(o: EraPhase2.Observation[Alonzo]): Unit =
+    contained(
+      recordAlonzoBased(
+        o,
+        Era.Alonzo,
+        Block.Transaction(
+          o.tx.body.raw,
+          o.tx.wits.raw,
+          o.tx.auxData.map(_.raw),
+          o.tx.isValid == IsPhase2Valid.Phase2Valid
+        )
+      )
+    )
+
+  /** Records the observation of a Babbage transaction ([[recordAlonzoBased]]); never fails. */
+  def observeBabbage(o: EraPhase2.Observation[Babbage]): Unit =
+    contained(
+      recordAlonzoBased(
+        o,
+        Era.Babbage,
+        Block.Transaction(
+          o.tx.body.raw,
+          o.tx.wits.raw,
+          o.tx.auxData.map(_.raw),
+          o.tx.isValid == IsPhase2Valid.Phase2Valid
+        )
+      )
+    )
+
   /** Records the observation of a Conway transaction ([[recordConway]]); never fails. */
   def observeConway(o: ConwayPhase2.Observation): Unit = contained(recordConway(o))
 
@@ -88,35 +119,84 @@ final class PlutusCases(dir: Path, perKind: Int, max: Int):
     * transaction it holds.
     */
   private def recordFlat(o: Phase2.Observation): Option[PlutusCases.Failure] =
-    val body = o.tx.body
-    val outs = (o.spent.values ++ o.references.values ++ body.outputs).toVector
     recordShelley(
-      PlutusCases.Shelley(
-        o.tx.witnesses.scripts.filter(_.kind.isPlutus).map(_.kind.tag).distinct.sorted,
-        o.tx.isValid,
-        PlutusCases.Features(
-          ref = body.referenceInputs.nonEmpty,
-          inline = outs.exists(PlutusCases.inline),
-          refscript = outs.exists(_.scriptRef.isDefined),
-          mint = body.mint.nonEmpty,
-          cert = body.certificates.nonEmpty,
-          wdrl = body.withdrawals.nonEmpty,
-          signers = body.requiredSigners.nonEmpty,
-          ttl = body.ttl.isDefined || body.validityStart.isDefined,
-          multi = o.tx.witnesses.redeemers.sizeIs > 1
-        ),
+      shelleyOf(
+        o.tx,
         o.outcome.leftMap(_.toVector.map(_.message)),
-        body.id,
         o.slot,
         o.params,
-        body.raw,
-        o.tx.witnesses.raw,
-        o.tx.auxiliary,
         o.spent,
         o.references,
-        (body.validityStart ++ body.ttl).toVector,
         o.clock
       )
+    )
+
+  /** Records the observation of an Alonzo or Babbage transaction, whose parts are `parts`, as the
+    * flat transaction of the same bytes gives its case ([[recordFlat]]): the parts read by the flat
+    * decoder of `era` for the languages and features of its kind, case-file glue of this tool's,
+    * which the node's rules do not read (#85). Its collection's failures are named as the era's
+    * collection names them, as a Dijkstra batch's are. Parts the flat decoder does not read, which
+    * the block decoder read, are not written ([[PlutusCases.Failure.Unread]]).
+    */
+  private def recordAlonzoBased[E <: EraTag](
+      o: EraPhase2.Observation[E],
+      era: Era,
+      parts: Block.Transaction
+  ): Option[PlutusCases.Failure] =
+    Tx.fromBlock(parts, era)
+      .fold(
+        cause => Some(PlutusCases.Failure.Unread(parts.id, cause)),
+        tx =>
+          recordShelley(
+            shelleyOf(
+              tx,
+              o.outcome.leftMap(_.toList.toVector.map(PlutusCases.collectError)),
+              o.slot,
+              o.params,
+              o.spent,
+              o.references,
+              o.clock
+            )
+          )
+      )
+
+  /** The case of the flat transaction `tx` ([[PlutusCases.Shelley]]). */
+  private def shelleyOf(
+      tx: Tx,
+      outcome: Either[Vector[String], Phase2.Outcome],
+      slot: BigInt,
+      params: ProtocolParams,
+      spent: Map[TxIn, TxOut],
+      references: Map[TxIn, TxOut],
+      clock: Option[PosixClock]
+  ): PlutusCases.Shelley =
+    val body = tx.body
+    val outs = (spent.values ++ references.values ++ body.outputs).toVector
+    PlutusCases.Shelley(
+      tx.witnesses.scripts.filter(_.kind.isPlutus).map(_.kind.tag).distinct.sorted,
+      tx.isValid,
+      PlutusCases.Features(
+        ref = body.referenceInputs.nonEmpty,
+        inline = outs.exists(PlutusCases.inline),
+        refscript = outs.exists(_.scriptRef.isDefined),
+        mint = body.mint.nonEmpty,
+        cert = body.certificates.nonEmpty,
+        wdrl = body.withdrawals.nonEmpty,
+        signers = body.requiredSigners.nonEmpty,
+        ttl = body.ttl.isDefined || body.validityStart.isDefined,
+        multi = tx.witnesses.redeemers.sizeIs > 1
+      ),
+      outcome,
+      body.id,
+      slot,
+      params,
+      body.raw,
+      tx.witnesses.raw,
+      tx.auxiliary,
+      spent,
+      references,
+      (body.validityStart ++ body.ttl).toVector,
+      clock
     )
 
   /** Records the observation of a Conway transaction, read from the era's transaction it holds as
@@ -402,11 +482,16 @@ object PlutusCases:
   )
 
   /** Why a case was not written: its file could not be written (`Write`), or the recorder failed
-    * otherwise (`Recorder`, a defect of this tool). Neither changes the block's result.
+    * otherwise (`Recorder`, `Unread`, a defect of this tool). None changes the block's result.
     */
   enum Failure:
     case Write(file: Path, cause: IOException)
     case Recorder(cause: Throwable)
+
+    /** The parts of an observed Alonzo or Babbage transaction of id `id` the flat decoder does not
+      * read, which the block decoder read: a defect of this tool.
+      */
+    case Unread(id: Bytes, cause: LedgerDecodeError)
 
   /** Whether the output `out`, as the node records it, holds an inline datum. */
   private def inline(out: TxOut): Boolean = out.datum match
@@ -422,7 +507,8 @@ object PlutusCases:
     case ScriptLocation.Phase1(scriptHash) => s"native ${scriptHash.hex.take(8)}"
 
   /** A failure of the collection of an era's scripts, as a case describes it: a Dijkstra batch's,
-    * and a Conway transaction's that has no flat form ([[ConwayPhase2.storedErrors]]).
+    * an Alonzo or Babbage transaction's, and a Conway transaction's that has no flat form
+    * ([[ConwayPhase2.storedErrors]]).
     */
   private def collectError[E <: EraTag](error: EraCollectError[E]): String = error match
     case EraCollectError.NoRedeemer(purpose)     => s"no redeemer for ${purpose.toString}"

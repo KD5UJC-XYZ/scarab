@@ -7,7 +7,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the transactions and the size and hash of the segments the body was read from, made only from a block's bytes, where the reference keeps the four segments' bytes and their hash; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the transactions and the size and hash of the segments the body was read from, made only from a block's bytes, where the reference keeps the four segments' bytes and their hash; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -22,6 +22,52 @@
     }
    ]
   },
+  "def ledger.era.AlonzoBlock.alonzoOf": {
+   "class": "Mirror",
+   "digest": "e081c666cb60d4c6",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "AlonzoSwitchSuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "an Alonzo block the block decoder read (DecodedBlock), its header and body in the era's types, read once for the rules of its era (Prepared, the node's verification cache and rules, #85); AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY; AlonzoSwitchSuite shows the node applies the block so read by its era's BBODY",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.AlonzoBlock.babbageOf": {
+   "class": "Mirror",
+   "digest": "314fbda840442164",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "AlonzoSwitchSuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "a Babbage block the block decoder read (DecodedBlock), its header and body in the era's types, read once for the rules of its era (Prepared, the node's verification cache and rules, #85); AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY; AlonzoSwitchSuite shows the node applies the block so read by its era's BBODY",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
   "def ledger.era.AlonzoBlock.decodeAlonzo": {
    "class": "Mirror",
    "digest": "8f594035b42352ac",
@@ -29,7 +75,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "an Alonzo block's bytes as the flat block decoder reads them, its TPraos header and body in the era's types; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "an Alonzo block's bytes as the flat block decoder reads them, its TPraos header and body in the era's types; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -51,7 +97,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "a Babbage block's bytes as the flat block decoder reads them, its Praos header and body in the era's types; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "a Babbage block's bytes as the flat block decoder reads them, its Praos header and body in the era's types; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -86,12 +132,12 @@
   },
   "def ledger.era.AlonzoBlock.readAlonzo": {
    "class": "Mirror",
-   "digest": "fb73c5aa3052be9e",
+   "digest": "431018e65c9b3ba1",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "a block's bytes as the flat block decoder reads them, an Alonzo block's header and body also in the era's types, read once for the rules of its era; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "a block's bytes as the flat block decoder reads them, an Alonzo block's header and body also in the era's types, read once for the rules of its era; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -108,12 +154,12 @@
   },
   "def ledger.era.AlonzoBlock.readBabbage": {
    "class": "Mirror",
-   "digest": "13ae3469e12d28d6",
+   "digest": "e0dc6553e9766cd6",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "a block's bytes as the flat block decoder reads them, a Babbage block's header and body also in the era's types, read once for the rules of its era; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "a block's bytes as the flat block decoder reads them, a Babbage block's header and body also in the era's types, read once for the rules of its era; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -132,7 +178,6 @@
  "glue": [
   {
    "definitions": [
-    "class ledger.era.AlonzoBlock.Decoded",
     "class ledger.era.AlonzoBlock.Read",
     "class ledger.era.HeaderFields",
     "class ledger.era.PraosBlockHeader",

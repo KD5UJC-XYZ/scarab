@@ -44,7 +44,7 @@
   },
   "def ledger.era.rules.ShelleyPpup.ppupTransitionNonEmpty": {
    "class": "Mirror",
-   "digest": "dc33dcd44be30c95",
+   "digest": "c4be322f23d7833d",
    "evidence": [
     "BabbageUtxosSuite"
    ],
@@ -65,7 +65,7 @@
   },
   "def ledger.era.rules.ShelleyPpup.votedFuturePParams": {
    "class": "Mirror",
-   "digest": "919177963a1e2245",
+   "digest": "d5f2823b5ca31bfd",
    "evidence": [
     "BabbageUtxosSuite"
    ],
@@ -126,6 +126,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.ShelleyPpup.votedKeptFuturePParams"
+   ],
+   "reason": "PPUP's prediction on the proposals as the node keeps them: votedFuturePParams where no proposal holds a field an earlier build kept unread, which only the node's record holds; otherwise the vote as the flat rule casts it (owner decision of 2026-11-30 on #85's stage 4 plan, question 2; LegacyProposalRecordSuite)"
+  },
   {
    "definitions": [
     "object ledger.era.rules.ShelleyPpup"

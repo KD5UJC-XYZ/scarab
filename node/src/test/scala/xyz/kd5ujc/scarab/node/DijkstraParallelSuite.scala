@@ -117,7 +117,9 @@ class DijkstraParallelSuite extends FailsOnUncaught:
               assert(
                 failed.forall {
                   case tools.PlutusCases.Failure.Write(_, _) => true
-                  case tools.PlutusCases.Failure.Recorder(_) => false
+                  case tools.PlutusCases.Failure.Recorder(_) |
+                      tools.PlutusCases.Failure.Unread(_, _) =>
+                    false
                 },
                 s"${failed.headOption}"
               )

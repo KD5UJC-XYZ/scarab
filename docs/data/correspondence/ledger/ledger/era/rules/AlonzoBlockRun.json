@@ -2,12 +2,12 @@
  "entries": {
   "def ledger.era.rules.AlonzoBlockRun.clockOf": {
    "class": "Mirror",
-   "digest": "54ec462aa109e32e",
+   "digest": "0fe99a3d2d154fb1",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the epoch information extended linearly from the block's slot, as Alonzo's LEDGERS annotates through it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the epoch information extended linearly from the block's slot, as Alonzo's LEDGERS annotates through it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -24,12 +24,12 @@
   },
   "def ledger.era.rules.BabbageBlockRun.clockOf": {
    "class": "Mirror",
-   "digest": "1c77fee64c153df3",
+   "digest": "7e91162b77a1ea0b",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the epoch information as it is, as Babbage's LEDGERS annotates through it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the epoch information as it is, as Babbage's LEDGERS annotates through it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -51,7 +51,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "EraBlockRun.program with the scripts' slots translated through the clock the era's LEDGERS annotates through, the caller's translation not read, so the run's own collection of a transaction's scripts for its observations and namings is UTXOS's; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "EraBlockRun.program with the scripts' slots translated through the clock the era's LEDGERS annotates through, the caller's translation not read, so the run's own collection of a transaction's scripts for its observations and namings is UTXOS's; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {

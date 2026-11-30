@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, Header, TxIn, U
 import xyz.kd5ujc.scarab.ledger.era.{
   Block,
   BlockBody,
+  DecodedBlock,
   EraBlockBody,
   EraBlockHeader,
   EraTx,
@@ -41,13 +42,14 @@ object ConwayBlockBody:
     * f649f975), each transaction read by Conway's decoders in the pool parameters' `layout`
     * ([[ConwayTx.decode]]): the hash is the Blake2b-256 digest of its segments' digests
     * (`hashAlonzoSegWits`), and the size their bytes' length, both of which the decoder computed
-    * from the segments it read. Only [[ConwayBlock.decode]] holds the evidence
-    * ([[ConwayBlock.Decoded]]), on the block it decoded, so no copied block, whose contents differ
-    * from its size and hash, reaches it.
+    * from the segments it read. Only a block the decoder read reaches it ([[DecodedBlock]]), so no
+    * copied block, whose contents differ from its size and hash, does.
     */
-  private[conway] def ofDecoded(block: FlatBlock.Shelley, layout: StateLayout)(using
-      ConwayBlock.Decoded
+  private[conway] def ofDecoded(
+      decoded: DecodedBlock,
+      layout: StateLayout
   ): Either[EraTxError, ConwayBlockBody] =
+    val block = decoded.block
     for
       txs <- block.transactions.traverse(ConwayTx.decode(_, layout))
       hash <- Hash32.fromBytes(block.bodyHash).leftMap(EraTxError.Vocab(_))
@@ -158,17 +160,10 @@ object ConwayBlockError:
 
 /** A Conway block in the era's types. */
 object ConwayBlock:
-  /** The evidence that a flat block is one [[decode]] read from bytes: only this object makes one,
-    * so the era's body is made from no other.
-    */
-  final class Decoded private[ConwayBlock] ()
-
-  private given Decoded = Decoded()
-
   /** A Conway block's bytes read once: the block decoder's reading of them (`envelope`, which the
     * node's checks of the header and the body's commitment read) and, made from it, the block in
-    * the era's types in the pool parameters' `layout`, or why its contents are not one. Only
-    * [[read]] makes one, from the bytes it decoded.
+    * the era's types in the pool parameters' `layout`, or why its contents are not one. Only [[of]]
+    * makes one, from a block the decoder read ([[DecodedBlock]]).
     */
   final class Read private[ConwayBlock] (
       val envelope: FlatBlock.Shelley,
@@ -185,20 +180,25 @@ object ConwayBlock:
     * `layout`; a block of another era as the decoder read it.
     */
   def read(raw: Bytes, layout: StateLayout): Either[ChainError, Either[FlatBlock, Read]] =
-    FlatBlock.decodeShelley(raw).map {
-      case b: FlatBlock.Shelley if b.era == ChainEra.Conway =>
-        Right(
-          Read(
-            b,
-            layout,
-            for
-              header <- ConwayBlockHeader.fromHeader(b.header)
-              body <- ConwayBlockBody.ofDecoded(b, layout).leftMap(ConwayBlockError.of)
-            yield Block[ConwayBlockHeader, Conway](header, body)
-          )
+    DecodedBlock.decode(raw).map(_.flatMap(of(_, layout)))
+
+  /** The block the decoder read ([[DecodedBlock]]): a Conway block as [[Read]], each transaction
+    * read in the pool parameters' `layout`; a block of another era as the decoder read it.
+    */
+  def of(decoded: DecodedBlock, layout: StateLayout): Either[FlatBlock, Read] =
+    val b = decoded.block
+    if b.era == ChainEra.Conway then
+      Right(
+        Read(
+          b,
+          layout,
+          for
+            header <- ConwayBlockHeader.fromHeader(b.header)
+            body <- ConwayBlockBody.ofDecoded(decoded, layout).leftMap(ConwayBlockError.of)
+          yield Block[ConwayBlockHeader, Conway](header, body)
         )
-      case other => Left(other)
-    }
+      )
+    else Left(b)
 
   /** The block encoded as `raw` (`[7, [header, bodies, witnesses, auxiliary data, invalid]]`), as
     * the block decoder reads it (`Block.decodeShelley`): its header

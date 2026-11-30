@@ -60,9 +60,30 @@
     }
    ]
   },
+  "def ledger.era.conway.ConwayBlock.of": {
+   "class": "Mirror",
+   "digest": "2e8e149fbe34997b",
+   "evidence": [
+    "ConwayBbodySuite"
+   ],
+   "note": "a Conway block the block decoder read (DecodedBlock), its header and body also in the era's types, read once for the rules of its era; read is it on the block decoder's reading of a block's bytes; ConwayBbodySuite runs the era block",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
   "def ledger.era.conway.ConwayBlock.read": {
    "class": "Mirror",
-   "digest": "97dcab8810de8234",
+   "digest": "f899dd69313e2245",
    "evidence": [
     "ConwayBbodySuite"
    ],
@@ -83,7 +104,7 @@
   },
   "def ledger.era.conway.ConwayBlockBody.ofDecoded": {
    "class": "Mirror",
-   "digest": "809c73dd5ac56c60",
+   "digest": "10aa23a9b3d4e292",
    "evidence": [
     "ConwayBbodySuite"
    ],
@@ -231,7 +252,6 @@
   },
   {
    "definitions": [
-    "class ledger.era.conway.ConwayBlock.Decoded",
     "class ledger.era.conway.ConwayBlockHeader",
     "def ledger.era.conway.ConwayBlockBody#toString",
     "def ledger.era.conway.ConwayBlockError.of",

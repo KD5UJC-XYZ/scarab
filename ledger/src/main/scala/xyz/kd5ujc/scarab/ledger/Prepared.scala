@@ -2,16 +2,26 @@
 package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.{AlonzoBlock, DecodedBlock, PraosBlockHeader, TPraosBlockHeader}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A block decoded once for both the read-set fetch and the rules, as the rules of its era read it:
-  * a Conway block in the era's types, which Conway's era rules apply (#85); a block of another era
-  * with its transactions read by the node's flat decoder, which the flat rules apply.
+  * an Alonzo, Babbage or Conway block in the era's types, which its era's rules apply (#85); a
+  * block of another era with its transactions read by the node's flat decoder, which the flat rules
+  * apply.
   */
 enum Prepared:
-  /** A block of an era before or after Conway, its transactions decoded by the flat decoder. */
+  /** A block of Shelley, Allegra or Mary, or one the flat decoder reads as of an era after Conway,
+    * its transactions decoded by the flat decoder.
+    */
   case Flat(block: Block.Shelley, txs: Vector[Either[LedgerDecodeError, Tx]])
+
+  /** An Alonzo block, read into the era's types ([[AlonzoBlock.Read]]). */
+  case Alonzo(read: AlonzoBlock.Read[TPraosBlockHeader, xyz.kd5ujc.scarab.ledger.state.Alonzo])
+
+  /** A Babbage block, read into the era's types ([[AlonzoBlock.Read]]). */
+  case Babbage(read: AlonzoBlock.Read[PraosBlockHeader, xyz.kd5ujc.scarab.ledger.state.Babbage])
 
   /** A Conway block, read into the era's types ([[ConwayBlock.Read]]). */
   case Conway(read: ConwayBlock.Read)
@@ -19,6 +29,8 @@ enum Prepared:
   /** The block as the block decoder read it. */
   def envelope: Block.Shelley = this match
     case Flat(block, _) => block
+    case Alonzo(read)   => read.envelope
+    case Babbage(read)  => read.envelope
     case Conway(read)   => read.envelope
 
   /** Everything the transactions can read from the UTxO set (not what the block itself creates). */
@@ -32,16 +44,30 @@ enum Prepared:
           )
         case Left(_) => Vector.empty
       }.toSet
-    case Conway(read) => read.inputs
+    case Alonzo(read)  => read.inputs
+    case Babbage(read) => read.inputs
+    case Conway(read)  => read.inputs
 
 object Prepared:
-  /** The block encoded as `raw`, decoded as the rules of its era read it, a Conway block's
-    * transactions in the pool parameters' `layout`; none where the bytes are not a block of a
-    * Shelley-based era the flat decoder reads (the rules then decode them and give their verdict).
+  /** The block encoded as `raw`, decoded once ([[DecodedBlock]]) and read as the rules of its era
+    * read it, an Alonzo, Babbage or Conway block's transactions in the pool parameters' `layout`;
+    * none where the bytes are not a block of a Shelley-based era the flat decoder reads (the rules
+    * then decode them and give their verdict).
     */
   def decode(raw: Bytes, layout: StateLayout): Option[Prepared] =
-    ConwayBlock.read(raw, layout).toOption.flatMap {
-      case Right(read)            => Some(Conway(read))
-      case Left(b: Block.Shelley) => Some(Flat(b, b.transactions.map(t => Tx.fromBlock(t, b.era))))
-      case Left(_)                => None
-    }
+    DecodedBlock.decode(raw).toOption.flatMap(_.toOption).map(of(_, layout))
+
+  /** The block the decoder read, as the rules of its era read it ([[decode]]). */
+  def of(decoded: DecodedBlock, layout: StateLayout): Prepared =
+    val b = decoded.block
+    b.era match
+      case Era.Alonzo =>
+        AlonzoBlock.alonzoOf(decoded, layout).fold(_ => flat(b), Alonzo(_))
+      case Era.Babbage =>
+        AlonzoBlock.babbageOf(decoded, layout).fold(_ => flat(b), Babbage(_))
+      case Era.Conway =>
+        ConwayBlock.of(decoded, layout).fold(_ => flat(b), Conway(_))
+      case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra => flat(b)
+
+  private def flat(b: Block.Shelley): Prepared =
+    Flat(b, b.transactions.map(t => Tx.fromBlock(t, b.era)))

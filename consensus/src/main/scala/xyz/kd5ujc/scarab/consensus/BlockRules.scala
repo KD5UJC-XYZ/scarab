@@ -72,6 +72,11 @@ enum BlockNoVerdict:
     */
   case ConwayRules(cause: xyz.kd5ujc.scarab.ledger.ConwayBlockDefect)
 
+  /** The node reaches no verdict on an Alonzo or Babbage block its era rules apply, for a state or
+    * a store of its own (`ChainError.AlonzoBlock`, [[BlockNoVerdict.ofAlonzo]]).
+    */
+  case AlonzoRules(cause: xyz.kd5ujc.scarab.ledger.AlonzoBlockDefect)
+
   /** The rules threw while they judged the block. */
   case Defect(cause: Throwable)
 
@@ -86,6 +91,7 @@ enum BlockNoVerdict:
     case Verification(defect)   => s"verification failed: ${defect.message}"
     case StateOutOfRange(error) => error.message
     case ConwayRules(cause)     => cause.message
+    case AlonzoRules(cause)     => cause.message
     case Defect(cause)          => s"the rules threw: $cause"
 
   /** Whether the cause can pass on its own, so that the block is judged again (issue 693). A total
@@ -108,6 +114,12 @@ enum BlockNoVerdict:
           // the same build reads the same bytes and the same state again
           case C.Projection(_) | C.Params(_) | C.UtxoState(_) | C.Gov(_) | C.ProposalsRead(_) =>
             Deterministic
+      case AlonzoRules(cause) =>
+        import xyz.kd5ujc.scarab.ledger.AlonzoBlockDefect as A
+        cause match
+          case A.Unavailable(unavailable) => BlockNoVerdict.recoveryOf(unavailable.reason)
+          // the same build reads the same bytes and the same state again
+          case A.Projection(_) | A.Params(_) | A.UtxoState(_) | A.GovStateRead(_) => Deterministic
       case Defect(_) => Passing
 
 object BlockNoVerdict:
@@ -136,6 +148,17 @@ object BlockNoVerdict:
       case C.Projection(cause)  => Projection(cause)
       case C.Params(_) | C.UtxoState(_) | C.Gov(_) | C.ProposalsRead(_) =>
         ConwayRules(defect)
+
+  /** The no verdict an Alonzo or Babbage block's defect is (#85), as [[ofConway]] for a Conway
+    * block's: every one, as the follower withholds the block for each and never stops for one
+    * (issue 567). A total match with no default, so a new defect must be placed here.
+    */
+  def ofAlonzo(defect: xyz.kd5ujc.scarab.ledger.AlonzoBlockDefect): BlockNoVerdict =
+    import xyz.kd5ujc.scarab.ledger.AlonzoBlockDefect as A
+    defect match
+      case A.Unavailable(cause)                             => ScriptUnavailable(cause)
+      case A.Projection(cause)                              => Projection(cause)
+      case A.Params(_) | A.UtxoState(_) | A.GovStateRead(_) => AlonzoRules(defect)
 
   /** Whether an evaluator's missing verdict can pass on its own, by its cause. */
   private def recoveryOf(

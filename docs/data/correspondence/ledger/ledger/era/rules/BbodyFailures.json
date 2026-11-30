@@ -291,7 +291,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "ShelleyInAlonzoBbodyPredFailure . LedgersFailure and ShelleyInAlonzoEvent . LedgersEvent; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "ShelleyInAlonzoBbodyPredFailure . LedgersFailure and ShelleyInAlonzoEvent . LedgersEvent; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -313,7 +313,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "Alonzo's embedding at Babbage, which runs Alonzo's BBODY; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "Alonzo's embedding at Babbage, which runs Alonzo's BBODY; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -377,7 +377,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the identity; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the identity; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -399,7 +399,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "ShelleyInAlonzoBbodyPredFailure; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "ShelleyInAlonzoBbodyPredFailure; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -421,7 +421,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the identity; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the identity; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -443,7 +443,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "ShelleyInAlonzoBbodyPredFailure; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "ShelleyInAlonzoBbodyPredFailure; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -614,7 +614,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the reference's thirteen instances as one over Alonzo's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the reference's thirteen instances as one over Alonzo's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -636,7 +636,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the reference's fifteen instances as one over Babbage's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the reference's fifteen instances as one over Babbage's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {

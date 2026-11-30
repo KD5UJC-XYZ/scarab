@@ -446,10 +446,17 @@ enum ChainError extends NodeError:
     */
   case ConwayBlock(slot: BigInt, cause: ConwayBlockDefect)
 
+  /** The node reaches no verdict on the Alonzo or Babbage block (of `era`) of `slot`, which its era
+    * rules apply ([[AlonzoBlockDefect]]), as [[ConwayBlock]] for a Conway block's: the follower
+    * withholds the block and goes on (`BlockNoVerdict.ofAlonzo`, issue 567).
+    */
+  case AlonzoBlock(slot: BigInt, era: xyz.kd5ujc.scarab.protocol.Era, cause: AlonzoBlockDefect)
+
   def message: String = this match
-    case DijkstraBlock(slot, cause) => s"the Dijkstra block of slot $slot: ${cause.message}"
-    case ConwayBlock(slot, cause)   => s"the Conway block of slot $slot: ${cause.message}"
-    case MempoolTick(slot, cause)   => s"cannot tick mempool ledger to slot $slot: $cause"
+    case AlonzoBlock(slot, era, cause) => s"the $era block of slot $slot: ${cause.message}"
+    case DijkstraBlock(slot, cause)    => s"the Dijkstra block of slot $slot: ${cause.message}"
+    case ConwayBlock(slot, cause)      => s"the Conway block of slot $slot: ${cause.message}"
+    case MempoolTick(slot, cause)      => s"cannot tick mempool ledger to slot $slot: $cause"
     case CommitDefect(cause) =>
       s"the node's own code threw while committing a chain: ${NetworkError.describe(cause)}"
     case LeiosCommittee(slot, cause) =>

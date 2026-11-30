@@ -176,6 +176,29 @@ enum BlockFailure:
     */
   case ConwayBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.ConwayBlockRun.Refusal)
 
+  /** A field of a decoded Alonzo block the era's types refuse, one the era does not have or bytes
+    * they do not decode (`era.AlonzoBlockError.Era`); the node's own readings that disagree are no
+    * refusal (`AlonzoBlockDefect.Projection`).
+    */
+  case AlonzoEra(cause: xyz.kd5ujc.scarab.ledger.era.EraTxError)
+
+  /** A field of a decoded Babbage block the era's types refuse, as [[AlonzoEra]] for Alonzo's. */
+  case BabbageEra(cause: xyz.kd5ujc.scarab.ledger.era.EraTxError)
+
+  /** Alonzo's BBODY refused the block (`Alonzo/Rules/Bbody.hs`, cardano-ledger f649f975), every
+    * failure accumulated in the reference's order
+    * ([[xyz.kd5ujc.scarab.ledger.era.rules.AlonzoBlockRun]] 's `Refusal`), as [[ConwayBbody]] for
+    * Conway's: those of a run to the end of the block, or those recorded before a defect of this
+    * node stopped the run, the defect in the reason (#85, owner decision of 2026-11-30 on the
+    * plan's question 1).
+    */
+  case AlonzoBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.AlonzoBlockRun.Refusal)
+
+  /** Babbage's BBODY, which is Alonzo's (`Babbage/Era.hs:84`, cardano-ledger f649f975), refused the
+    * block, as [[AlonzoBbody]] for Alonzo's.
+    */
+  case BabbageBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.BabbageBlockRun.Refusal)
+
   /** Dijkstra's BBODY refused the block (`Dijkstra/Rules/Bbody.hs`, cardano-ledger 9df9f98c), its
     * failures in the reference's order.
     */
@@ -191,7 +214,9 @@ enum BlockFailure:
           _
         ) | LedgerEra(_, _) | ByronAfterShelley | ByronAfterTransition(_, _) | HeaderStructure(_) =>
       BlockRule.Structure
-    case Decode(_) | TxDecode(_, _) | DijkstraEra(_) | ConwayEra(_) => BlockRule.Decode
+    case Decode(_) | TxDecode(_, _) | DijkstraEra(_) | ConwayEra(_) | AlonzoEra(_) |
+        BabbageEra(_) =>
+      BlockRule.Decode
     case NoByronGenesis | TransitionUndecided(_) | ShelleyBeforeTransition(_, _, _) | Byron(_) =>
       BlockRule.Byron
     case Envelope(_)          => BlockRule.Envelope
@@ -200,7 +225,7 @@ enum BlockFailure:
     case Unverifiable(r, _)   => r
     case Handover(_) | SupplyInvariant(_, _, _) | RefScriptsTooLarge(_) | BlockExUnitsTooBig(_, _) |
         Tx(_) | Tick(_) | Mirror(_) | NotYet(_) | LeiosCertificate(_) | DijkstraBbody(_) |
-        ConwayBbody(_) =>
+        ConwayBbody(_) | AlonzoBbody(_) | BabbageBbody(_) =>
       BlockRule.Ledger
 
   /** The reason, as the log renders it (the text of the old `(rule, reason)` pair, unchanged). */
@@ -248,11 +273,30 @@ enum BlockFailure:
       import xyz.kd5ujc.scarab.ledger.era.rules.ConwayBlockRun.Refusal
       val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
       refusal match
-        case Refusal.Failed(_) => refused
-        case Refusal.Stopped(_, defect) =>
-          s"$refused; the rules then stopped on a defect of this node, after which no failure is known: $defect"
+        case Refusal.Failed(_)          => refused
+        case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
+    case AlonzoEra(cause)  => s"a field of the Alonzo block is outside its type: $cause"
+    case BabbageEra(cause) => s"a field of the Babbage block is outside its type: $cause"
+    case AlonzoBbody(refusal) =>
+      import xyz.kd5ujc.scarab.ledger.era.rules.AlonzoBlockRun.Refusal
+      val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
+      refusal match
+        case Refusal.Failed(_)          => refused
+        case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
+    case BabbageBbody(refusal) =>
+      import xyz.kd5ujc.scarab.ledger.era.rules.BabbageBlockRun.Refusal
+      val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
+      refusal match
+        case Refusal.Failed(_)          => refused
+        case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
 
 object BlockFailure:
+  /** The reason of a block refused on the failures its era rules recorded before a defect of this
+    * node stopped them (`Refusal.Stopped`): the refusal, then the defect.
+    */
+  private def stoppedReason(refused: String, defect: String): String =
+    s"$refused; the rules then stopped on a defect of this node, after which no failure is known: $defect"
+
   extension (failure: BlockFailure)
     /** The quantity of the ledger state outside its vocabulary type that `failure` reports, when it
       * reports one: the tick's ([[TickFailure.Vocab]]) or a transaction rule's

@@ -22,9 +22,9 @@ import xyz.kd5ujc.scarab.ledger.{
   ValidationError,
   Verdicts
 }
-import xyz.kd5ujc.scarab.ledger.era.{EraBlockBody, EraTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{BlockBody, EraBlockBody, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxow
-import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -774,18 +774,21 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (k, s) => (k, s, tx.body.id)
         }
       }
-    case Prepared.Conway(read) =>
-      read.block.toOption.toVector.flatMap(block =>
-        EraBlockBody.conway
-          .txSeqBlockBody(block.blockBody)
-          .flatMap(tx =>
-            ShelleyUtxow
-              .verifiedWitsAsked[Conway, TxLevel.Top](tx)(using
-                EraTx.conway,
-                EraTx.conway.bodyOf.top
-              )
-              .map(c => (c.vkey, c.signature, c.message))
-          )
+    case Prepared.Alonzo(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+    case Prepared.Babbage(read) => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+    case Prepared.Conway(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+
+  /** The witness checks the era's UTXOW asks of the transactions of `body` (`verifiedWitsAsked`).
+    */
+  private def asked[E <: EraTag](body: BlockBody[E])(using
+      bb: EraBlockBody[E]
+  ): Vector[(Bytes, Bytes, Bytes)] =
+    val t = bb.txOf
+    bb.txSeqBlockBody(body)
+      .flatMap(tx =>
+        ShelleyUtxow
+          .verifiedWitsAsked[E, TxLevel.Top](tx)(using t, t.bodyOf.top)
+          .map(c => (c.vkey, c.signature, c.message))
       )
 
   /** The real verifiers, except that `bad` is not a valid witness; `asked` counts its checks. */
