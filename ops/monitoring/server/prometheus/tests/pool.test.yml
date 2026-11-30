@@ -122,7 +122,7 @@ tests:
       - eval_time: 20m
         alertname: PoolForgedBlockNotAdopted
         exp_alerts: []
-      - eval_time: 25m
+      - eval_time: 21m
         alertname: PoolForgedBlockNotAdopted
         exp_alerts:
           - exp_labels: {severity: critical, container: n, host: h, role: pool}
