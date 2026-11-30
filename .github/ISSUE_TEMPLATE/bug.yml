@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        A chain split, or a critical or high exploit against running nodes: do not file here, report it privately as SECURITY.md says. Everything else belongs here. This is unofficial, pre-release software.
+        A chain split, or a critical or high exploit against running nodes: do not file here, report it privately as SECURITY.md says. Everything else belongs here. This is unofficial research software.
   - type: dropdown
     id: area
     attributes:
