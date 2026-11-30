@@ -3054,6 +3054,34 @@ object Main extends IOApp:
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val decisionMaintenance = maintainDecisions(blockPool, genesisRuntime, fatalSink)
+    // the certificate precheck's claim recording, on the committee of the announcing block's state
+    // where it is on the selection ([[LeiosClaimCheck]]), a recorded claim traced
+    def precheck(header: Header, raw: xyz.kd5ujc.scarab.codec.Bytes): IO[Unit] =
+      LeiosClaimCheck
+        .precheck[IO, MirrorState](
+          supply.leiosClaims,
+          ref.get,
+          _.protocol.dep,
+          rules.rules.committeeOf
+        )(header, raw)
+        .flatMap {
+          case LeiosClaimCheck.Outcome.Recorded(at, size) =>
+            logged(NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, size))
+          case _ => IO.unit
+        }
+    // Improvement on the reference (issue 1566, approved 2026-11-30): once the start's chain
+    // selection is done, the certifying blocks the received log held already are prechecked as
+    // the blocks added since are. The reference checks a certificate only for a block added in this
+    // run (`chainSelAddBlock`), so one stored before a restart, whose announcing block's header
+    // never rolls forward again, never lists its endorser block to fetch, and the chain parks on it.
+    val storedClaims: IO[Unit] =
+      blockPool.processedForest.flatMap(forest =>
+        forest.byHash.toVector
+          .filter((_, p) => p.delivered.leios.cert == xyz.kd5ujc.scarab.consensus.LeiosCert.Carried)
+          .traverse_((hash, p) =>
+            blockPool.body(hash, p).flatMap(_.traverse_(precheck(p.delivered.header, _)))
+          )
+      )
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
         .flatMap(_ => blockPool.maintenance)
@@ -3080,24 +3108,8 @@ object Main extends IOApp:
             collectors,
             fatalSink,
             setup.origin,
-            // the certificate precheck's claim recording, on the committee of the announcing
-            // block's state where it is on the selection ([[LeiosClaimCheck]])
-            (header, raw) =>
-              LeiosClaimCheck
-                .precheck[IO, MirrorState](
-                  supply.leiosClaims,
-                  ref.get,
-                  _.protocol.dep,
-                  rules.rules.committeeOf
-                )(header, raw)
-                .flatMap {
-                  case LeiosClaimCheck.Outcome.Recorded(at, size) =>
-                    logged(
-                      NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, size)
-                    )
-                  case _ => IO.unit
-                }
-          )
+            precheck
+          ).evalTap(_ => storedClaims)
         )
         .surround(network.use { net =>
           val reloadTopology: IO[Unit] =
