@@ -8,13 +8,16 @@ import xyz.kd5ujc.scarab.node.MirrorRules
 
 /** Interpreter of the existing synchronous tooling callback. Observation and drain run in the
   * ordered validation owner, after joined workers land their values. One block's immutable
-  * observations are retained; draining at afterBlock releases them before the next block. A block
-  * of an era the flat rules apply is observed by them (`Phase2.Observation`), an Alonzo, Babbage or
-  * Conway block by its era run (`EraPhase2.Observation`).
+  * observations are retained; draining at afterBlock releases them before the next block. An
+  * Alonzo, Babbage or Conway block is observed by its era run (`EraPhase2.Observation`); the blocks
+  * the flat rules apply hold no Plutus script.
   */
 final class ReplayObservations:
   private val pending = Vector.newBuilder[ReplayObservations.Observed]
 
+  /** A flat rules' observation (`Phase2.Observation`), which no block the node applies makes now
+    * (#85): the suites' own.
+    */
   def observe(observation: Phase2.Observation): Unit =
     val _ = pending.addOne(ReplayObservations.Observed.Flat(observation))
 
@@ -29,7 +32,7 @@ final class ReplayObservations:
 
   /** The node's phase-2 observer that tells this one of each. */
   def observer: MirrorRules.Phase2Observer =
-    MirrorRules.Phase2Observer(observe, observeAlonzo, observeBabbage, observeConway)
+    MirrorRules.Phase2Observer(observeAlonzo, observeBabbage, observeConway)
 
   private[preview] def drainRaw(): Vector[ReplayObservations.Observed] =
     val observations = pending.result()

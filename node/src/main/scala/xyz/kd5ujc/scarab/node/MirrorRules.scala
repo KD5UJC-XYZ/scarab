@@ -385,14 +385,12 @@ final class MirrorRules[F[_]: Monad](
 
 object MirrorRules:
   /** The node's phase-2 observer (`--plutus-cases`) of the blocks of the eras before Dijkstra, told
-    * of each transaction whose scripts the rules evaluate or could not collect: of the flat rules'
-    * observation of a block of an era they apply (`Phase2.Observation`, `flat`), and of Alonzo's,
-    * Babbage's and Conway's era runs', made from the era's transaction (`EraPhase2.Observation`,
-    * `alonzo`, `babbage`, `conway`, #85). Each is given, so that an observer of one is an observer
-    * of the others.
+    * of each transaction whose scripts the rules evaluate or could not collect: of Alonzo's,
+    * Babbage's and Conway's era runs' observations, made from the era's transaction
+    * (`EraPhase2.Observation`, #85). Each is given, so that an observer of one is an observer of
+    * the others. The blocks the flat rules still apply hold no Plutus script.
     */
   final case class Phase2Observer(
-      flat: Phase2.Observation => Unit,
       alonzo: EraPhase2.Observation[Alonzo] => Unit,
       babbage: EraPhase2.Observation[Babbage] => Unit,
       conway: ConwayPhase2.Observation => Unit
@@ -739,6 +737,8 @@ object MirrorRules:
   ): Ready =
     val geometry = config.geometry
     val placement = Placement(geometry, byronParams, config.forks)
+    // no block the flat rules apply holds a Plutus script (Shelley, Allegra, Mary; a release
+    // build's Dijkstra block is refused before its body), so their context has no observer
     def context(clock: PosixClock): EraBlock.Context =
       EraBlock.Context(
         Globals(globals, geometry),
@@ -746,7 +746,7 @@ object MirrorRules:
         MirrorStep.afterVotingOf(state),
         verdicts = config.verdicts,
         evaluator = backend.evaluator,
-        observer = phase2Observer.map(_.flat),
+        observer = None,
         decoder = backend.decoder,
         clock = Some(clock)
       )

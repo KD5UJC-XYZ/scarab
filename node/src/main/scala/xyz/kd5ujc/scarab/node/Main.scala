@@ -1892,7 +1892,7 @@ object Main extends IOApp:
         setup.byronHistory,
         run.plutus.copy(evaluator = scripts.evaluator(run.plutus.evaluator)),
         phase2Observer = cases.map(c =>
-          MirrorRules.Phase2Observer(c.observe, c.observeAlonzo, c.observeBabbage, c.observeConway)
+          MirrorRules.Phase2Observer(c.observeAlonzo, c.observeBabbage, c.observeConway)
         ),
         utxoStore = Some(store),
         afterBlock = Some(afterBlock),
