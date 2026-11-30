@@ -1,0 +1,12 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def uplc.builtin.core.CoreFastPath.of",
+    "object uplc.builtin.core.CoreFastPath"
+   ],
+   "reason": "The success-only forms of #1582, an Optimisation beside the held forms of the core builtins that scripts apply most: one pure function per builtin of the arguments as the machine holds them, made only with the core unlifting of its own variant, that reads the arguments as that unlifting does, spends the cost by the held costing before it computes the result, and gives the result `toBuiltinMeaning` gives (`PlutusCore/Default/Builtins.hs`, plutus 1.70.0.0, each builtin's line cited at its form) for the plain success case alone, declining every other. The reference suites of the held forms are unchanged, and FastApplicationSuite compares each form with the held forms"
+  }
+ ],
+ "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/core/CoreFastPath.scala"
+}

@@ -8,7 +8,10 @@ import xyz.kd5ujc.scarab.uplc.builtin.{
   BuiltinFailure,
   DataShape,
   Denotation,
+  FastApplication,
+  HeldCosting,
   HeldDenotation,
+  HeldUnlifting,
   EvaluationFailure,
   MachineValue,
   Outcome,
@@ -57,6 +60,12 @@ object CoreDenotations:
           MachineValue[V]
       ): Outcome[V] =
         Reading.outcome(body[V](Reading(arity, bounds, arguments)))
+
+      override def fast(
+          unlifting: HeldUnlifting,
+          costing: HeldCosting
+      ): Option[FastApplication] =
+        CoreFastPath.of(variant, function, unlifting, costing)
 
   private def constant1[A: Reader](f: A => Either[BuiltinFailure, Constant]): Body =
     [V] =>
@@ -111,7 +120,7 @@ object CoreDenotations:
     if r.signum != 0 && r.signum != y.signum then q - 1 else q
 
   /** Haskell's `mod`, of the sign of `y`. */
-  private def floorModulus(x: BigInt, y: BigInt): BigInt =
+  private[core] def floorModulus(x: BigInt, y: BigInt): BigInt =
     val r = x % y
     if r.signum != 0 && r.signum != y.signum then r + y else r
 
