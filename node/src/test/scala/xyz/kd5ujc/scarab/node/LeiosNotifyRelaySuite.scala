@@ -344,7 +344,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       None,
       None,
       None,
-      LeiosBound.Of(Word32.wrap(260000))
+      LeiosViews.bounded(Word32.wrap(260000))
     )
 
   /** Peer A's ChainSync handling over `central` and `store`, as the node runs it. */

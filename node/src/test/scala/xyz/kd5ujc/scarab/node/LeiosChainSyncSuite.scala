@@ -70,7 +70,8 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     */
   private def after(
       header: LeiosHeader,
-      bound: LeiosBound = LeiosBound.Of(xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(260000))
+      bound: LeiosView =
+        LeiosViews.bounded(xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(260000))
   ): NodeHeaderState =
     val initial = ProtocolState.initial(Era.Conway, setup.identity.shelleyGenesis)
     val praos = initial.dep match
@@ -177,7 +178,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     fixture(dir).use { f =>
       for
         result <- peer(
-          f.handling.rolledForward(certifying.dijkstraView, after(announcing, LeiosBound.Unknown))
+          f.handling.rolledForward(certifying.dijkstraView, after(announcing, LeiosView.Unknown))
         )
         offers <- f.vars.offerings.get
         claims <- f.vars.certificationClaims.get
