@@ -109,7 +109,12 @@ class TopologyReadersSuite extends FunSuite:
     (
       roots.local.map(g => (g.hot, g.warm)),
       xyz.kd5ujc.scarab.network.selection.LocalRoots
-        .fromGroups(roots.local)
+        .fromGroups(
+          NodeRootProvider.localGroupsFromCache(
+            roots.local,
+            LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, NodeRootProvider.Addr]
+          )
+        )
         .groups
         .map(g => (g.hot.value, g.warm.value))
     )
@@ -193,9 +198,10 @@ class TopologyReadersSuite extends FunSuite:
 
   private def relay(point: String) =
     topology(s"""{"accessPoints": [$point], "hotValency": 1}""").map(t =>
-      t.localRoots.flatMap(g =>
-        g.accessPoints.map(p => Left(p.toString)) ++ g.srvAccessPoints.map(n => Right(n.value))
-      )
+      t.localRoots.flatMap(_.accessPoints.map {
+        case RelayAccessPoint.Srv(name) => Right(name.value)
+        case point                      => Left(point.toString)
+      })
     )
 
   test("a relay's port is an Int; a port FromJSON Int refuses, or none, makes an SRV name") {
@@ -205,11 +211,11 @@ class TopologyReadersSuite extends FunSuite:
     )
     assertEquals(
       relay("""{"address": "relay.example", "port": 3001e18446744073709551616}"""),
-      Right(Vector(Left("relay.example:3001")))
+      Right(Vector(Left("relay.example.:3001")))
     )
     assertEquals(
       relay("""{"address": "relay.example", "port": 3001.0}"""),
-      Right(Vector(Left("relay.example:3001")))
+      Right(Vector(Left("relay.example.:3001")))
     )
     Vector(
       "",
@@ -237,7 +243,9 @@ class TopologyReadersSuite extends FunSuite:
         .parse(
           """{"localRoots": [], "publicRoots": [], "bootstrapPeers": [{"address": "boot.example", "port": "3001"}]}"""
         )
-        .map(_.bootstrapSrvPeers.map(_.value)),
+        .map(_.bootstrapPeers.toVector.flatten.collect { case RelayAccessPoint.Srv(name) =>
+          name.value
+        }),
       Right(Vector("boot.example."))
     )
   }
@@ -252,6 +260,43 @@ class TopologyReadersSuite extends FunSuite:
       """{"address": "srv.example."}""" -> "srv.example.",
       """{"address": ""}""" -> "."
     ).foreach((point, name) => assertEquals(relay(point), Right(Vector(Right(name))), point))
+  }
+
+  test(
+    "a domain with a port is kept as written, a dot appended, as a local, public or bootstrap root"
+  ) {
+    // `RelayAccessDomain (fullyQualified address) port` (`RelayAccessPoint.hs:78-85` at
+    // c45735a5): no name is refused, and only its lookup fails (#1555)
+    val names = Vector(
+      "relay..example" -> "relay..example.",
+      "relay_1.example" -> "relay_1.example.",
+      "-a.example" -> "-a.example.",
+      "has space.example" -> "has space.example.",
+      ("x" * 64) + ".example" -> (("x" * 64) + ".example."),
+      "relay.example." -> "relay.example.",
+      "" -> "."
+    )
+    names.foreach { (written, kept) =>
+      val point = s"""{"address": "$written", "port": 3001}"""
+      val expected: RelayAccessPoint =
+        RelayAccessPoint.Domain(
+          DnsName.fullyQualified(written),
+          com.comcast.ip4s.Port.fromInt(3001).getOrElse(fail("port"))
+        )
+      assertEquals(relay(point), Right(Vector(Left(s"$kept:3001"))), written)
+      val parsed = Topology
+        .parse(
+          s"""{"localRoots": [], "publicRoots": [{"accessPoints": [$point]}], "bootstrapPeers": [$point]}"""
+        )
+        .fold(e => fail(s"$written: ${e.message}"), identity)
+      assertEquals(parsed.publicRoots.flatMap(_.accessPoints), Vector(expected), written)
+      assertEquals(parsed.bootstrapPeers, Some(Vector(expected)), written)
+    }
+    // an IP address is an address
+    assertEquals(
+      relay("""{"address": "10.0.0.1", "port": 3001}"""),
+      Right(Vector(Left("10.0.0.1:3001")))
+    )
   }
 
   test("an Int port outside 0 to 65535, which the reference wraps into a PortNumber, is refused") {

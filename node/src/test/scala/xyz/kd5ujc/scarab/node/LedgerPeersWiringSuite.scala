@@ -486,32 +486,85 @@ class LedgerPeersWiringSuite extends FailsOnUncaught:
   private type Addr = SocketAddress[Host]
   private val configured: Addr = SocketAddress[Host](host"pub.example", port"3001")
   private val boot: Addr = SocketAddress[Host](host"boot.example", port"3001")
+  private val configuredAt: Addr = SocketAddress[Host](ip"10.9.0.1", port"3001")
+  private val bootAt: Addr = SocketAddress[Host](ip"10.9.0.2", port"3001")
+  private val bAt: Addr = SocketAddress[Host](ip"10.0.0.2", port"3001")
 
   test(
-    "a ledger relay is a peer address; an SRV relay, a bad name and the unspecified address are none"
+    "a ledger relay is an access point; a domain is one whatever its name, an SRV relay and the unspecified address are none"
   ) {
+    def domain(name: String) = RelayAccessPoint.Domain(DnsName.fullyQualified(name), port"3001")
     assertEquals(
-      NodeRootProvider.address(relayA),
-      Some(SocketAddress[Host](ip"10.0.0.1", port"3001"))
+      NodeRootProvider.accessPoint(relayA),
+      Some(RelayAccessPoint.Address(ip"10.0.0.1", port"3001"))
     )
     assertEquals(
-      NodeRootProvider.address(LedgerRelay.Domain("b.example.", port(3001))),
-      Some(SocketAddress[Host](host"b.example", port"3001"))
+      NodeRootProvider.accessPoint(LedgerRelay.Domain("b.example.", port(3001))),
+      Some(domain("b.example."))
     )
-    assertEquals(NodeRootProvider.address(LedgerRelay.Srv("s.example")), None)
-    assertEquals(NodeRootProvider.address(LedgerRelay.Address(v4(0, 0, 0, 0), port(3001))), None)
-    assertEquals(NodeRootProvider.address(LedgerRelay.Domain("not a host", port(3001))), None)
+    assertEquals(NodeRootProvider.accessPoint(LedgerRelay.Srv("s.example")), None)
+    assertEquals(
+      NodeRootProvider.accessPoint(LedgerRelay.Address(v4(0, 0, 0, 0), port(3001))),
+      None
+    )
+    // `RelayAccessDomain` of a ledger `SingleHostName`'s bytes (`relayToLedgerRelayAccessPoint`,
+    // ouroboros-consensus 2416493b, `Shelley/Ledger/PeerSelection.hs:50-51`): a name that is not a
+    // host name, and one written as an IP address, are looked up as names (#1555)
+    assertEquals(
+      NodeRootProvider.accessPoint(LedgerRelay.Domain("not a host", port(3001))),
+      Some(domain("not a host"))
+    )
+    assertEquals(
+      NodeRootProvider.accessPoint(LedgerRelay.Domain("10.0.0.7", port(3001))),
+      Some(domain("10.0.0.7"))
+    )
     val v6 = xyz.kd5ujc.scarab.ledger.Ipv6(0x2a02c20622422138L, 1L)
     assertEquals(
-      NodeRootProvider.address(LedgerRelay.Address(v6, port(3001))).map(_.host.toString),
-      Some("2a02:c206:2242:2138::1")
+      NodeRootProvider.accessPoint(LedgerRelay.Address(v6, port(3001))).map(_.toString),
+      Some("2a02:c206:2242:2138::1:3001")
     )
   }
 
-  private def provider(use: UseLedgerPeers, ledger: LedgerPools) =
-    worker(use, WithOrigin.At(BigInt(10)), ledger).map((w, _, _) =>
-      NodeRootProvider[IO](Set(configured), Vector(boot), w)
+  /** A resolver of the suite's names, every answer at 60 s; any other name has no address. */
+  private val names = new PeerDns[IO]:
+    private val known = Map(
+      "pub.example." -> ip"10.9.0.1",
+      "boot.example." -> ip"10.9.0.2",
+      "b.example." -> ip"10.0.0.2"
     )
+    def addresses(name: DnsName) =
+      IO.pure(
+        DnsAddressAnswer(
+          known.get(name.value).toVector.map(DnsAddressRecord(_, 60.seconds)),
+          Vector.empty
+        )
+      )
+    def services(name: DnsName) = IO.raiseError(new AssertionError("no SRV name configured"))
+
+  private def provider(use: UseLedgerPeers, ledger: LedgerPools) =
+    for
+      built <- worker(use, WithOrigin.At(BigInt(10)), ledger)
+      (w, _, _) = built
+      canceled <- Deferred[IO, Unit]
+      runtime <- Ref.of[IO, PeerNetwork.Runtime[IO]](
+        PeerNetwork.Runtime(
+          generation = BigInt(0),
+          roots = PeerNetwork.Roots(
+            Nil,
+            TestRoots.public(Set(configured)),
+            Some(Vector(TestRoots.access(boot))),
+            use
+          ),
+          resolvedLocalRoots = Nil,
+          localDnsCache = LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, Addr],
+          worker = w,
+          association = AssociationMode.Unrestricted,
+          churn = ChurnLoop.Config(Targets.relay, Regime.kind(_, false)),
+          snapshotCheckCanceled = canceled
+        )
+      )
+      rng <- Ref.of[IO, Rng](Rng(1L))
+    yield NodeRootProvider.dynamic(runtime, names, rng)
 
   test(
     "the sensitive state gets the bootstrap peers; otherwise the ledger, else the public roots"
@@ -526,17 +579,14 @@ class LedgerPeersWiringSuite extends FailsOnUncaught:
       fallback <- off.request(5, false)
       noBig <- off.requestBigLedger(5)
     yield
-      assertEquals(sensitive.map(_._1), Some(PublicRoots(Set.empty[Addr], Set(boot))))
+      assertEquals(sensitive.map(_._1), Some(PublicRoots(Set.empty[Addr], Set(bootAt))))
       ledger match
         case Some((roots, ttl)) =>
           assertEquals(roots.ordinary, Set.empty[Addr])
           assertEquals(roots.bootstrap, Set.empty[Addr])
           assert(
             roots.ledger.nonEmpty && roots.ledger.subsetOf(
-              Set(
-                SocketAddress[Host](ip"10.0.0.1", port"3001"),
-                SocketAddress[Host](host"b.example", port"3001")
-              )
+              Set(SocketAddress[Host](ip"10.0.0.1", port"3001"), bAt)
             )
           )
           assertEquals(ttl, LedgerPeerStake.ReRequestInterval)
@@ -548,12 +598,12 @@ class LedgerPeersWiringSuite extends FailsOnUncaught:
         emptyBig,
         Some(BigLedgerRoots.Ledger(Set.empty[Addr]) -> LedgerPeerStake.ReRequestInterval)
       )
-      assertEquals(fallback.map(_._1), Some(PublicRoots(Set(configured), Set.empty[Addr])))
+      assertEquals(fallback.map(_._1), Some(PublicRoots(Set(configuredAt), Set.empty[Addr])))
       assertEquals(
         noBig,
         Some(
           BigLedgerRoots.Fallback(
-            PublicRoots(Set(configured), Set.empty[Addr])
+            PublicRoots(Set(configuredAt), Set.empty[Addr])
           ) -> 60.seconds
         )
       )
@@ -570,10 +620,9 @@ class LedgerPeersWiringSuite extends FailsOnUncaught:
           generation = BigInt(0),
           roots = PeerNetwork.Roots(
             Nil,
-            Set(literal),
+            TestRoots.public(Set(literal), Map(literal -> true)),
             None,
-            UseLedgerPeers.Disabled,
-            advertise = Map(literal -> true)
+            UseLedgerPeers.Disabled
           ),
           resolvedLocalRoots = Nil,
           localDnsCache = LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, Addr],
@@ -615,7 +664,7 @@ class LedgerPeersWiringSuite extends FailsOnUncaught:
     def runtimeOf(public: Set[Addr], w: LedgerPeersWorker[IO], canceled: Deferred[IO, Unit]) =
       PeerNetwork.Runtime(
         generation = BigInt(0),
-        roots = PeerNetwork.Roots(Nil, public, None, UseLedgerPeers.Disabled),
+        roots = PeerNetwork.Roots(Nil, TestRoots.public(public), None, UseLedgerPeers.Disabled),
         resolvedLocalRoots = Nil,
         localDnsCache = LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, Addr],
         worker = w,
@@ -677,7 +726,7 @@ class LedgerPeersWiringSuite extends FailsOnUncaught:
       runtime <- Ref.of[IO, PeerNetwork.Runtime[IO]](
         PeerNetwork.Runtime(
           generation = BigInt(0),
-          roots = PeerNetwork.Roots(Nil, public, None, use),
+          roots = PeerNetwork.Roots(Nil, TestRoots.public(public), None, use),
           resolvedLocalRoots = Nil,
           localDnsCache = LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, Addr],
           worker = w,

@@ -129,7 +129,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         trustable = true
       )
       groups = List(
-        RootGroupSpec(
+        TestRoots.group(
           1,
           1,
           List(
@@ -138,7 +138,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
           )
         )
       )
-      roots = PeerNetwork.Roots(groups, Set.empty, None, UseLedgerPeers.Disabled)
+      roots = PeerNetwork.Roots(groups, TestRoots.none, None, UseLedgerPeers.Disabled)
       dns = new PeerDns[IO]:
         def addresses(query: DnsName) =
           if query == good then
@@ -160,7 +160,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       _ <- IO(
         assertEquals(
           NodeRootProvider
-            .localGroupsFromCache(groups, List.empty, kept)
+            .localGroupsFromCache(groups, kept)
             .flatMap(_.members.map(_._1))
             .toSet,
           Set(SocketAddress[Host](ipv4"192.0.2.30", port"3100"))
@@ -336,30 +336,18 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         def services(_query: DnsName) =
           IO.pure(Left(PeerDnsError.Lookup(Vector.empty)))
       rng <- Ref.of[IO, Rng](Rng(9L))
-      root = SocketAddress[Host](host"relay.example", port"3001")
-      aliasRoot = SocketAddress[Host](host"alias.example", port"3001")
-      resolved <- NodeRootProvider.resolveRoots(Set(root, aliasRoot), Vector.empty, dns, rng)
-      (addresses, ttl, source) = resolved
-      _ <- IO(
-        assertEquals(
-          addresses,
-          Set(SocketAddress[Host](first, root.port), SocketAddress[Host](second, root.port))
-        )
-      )
+      root = RelayAccessPoint.Domain(domain, port"3001")
+      aliasRoot = RelayAccessPoint.Domain(alias, port"3001")
+      resolved <- NodeRootProvider.resolveRoots(Vector(root -> false, aliasRoot -> true), dns, rng)
+      (addresses, ttl) = resolved
+      both = Set(SocketAddress[Host](first, root.port), SocketAddress[Host](second, root.port))
+      // both names give both addresses: the later name's advertise is kept, `relay.example.` after
+      // `alias.example.` (`Map.fromList` over `Map.assocs`, `RootPeersDNS/PublicRootPeers.hs:91,
+      // 122` at ouroboros-network c45735a5)
+      _ <- IO(assertEquals(addresses, both.map(_ -> false).toMap))
       _ <- IO(assertEquals(ttl, 240.seconds))
-      _ <- IO(
-        assertEquals(
-          source,
-          addresses
-            .map(
-              _ -> Set(
-                NodeRootProvider.RootOrigin.Host(root),
-                NodeRootProvider.RootOrigin.Host(aliasRoot)
-              )
-            )
-            .toMap
-        )
-      )
+      swapped <- NodeRootProvider.resolveRoots(Vector(root -> true, aliasRoot -> false), dns, rng)
+      _ <- IO(assertEquals(swapped._1, both.map(_ -> true).toMap))
     yield ()
   }
 
@@ -372,9 +360,9 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         )
         def services(_query: DnsName) = IO.pure(Left(PeerDnsError.Lookup(Vector.empty)))
       rng <- Ref.of[IO, Rng](Rng(13L))
-      named = SocketAddress[Host](host"relay.example", port"3001")
-      fixed = SocketAddress[Host](ipv4"192.0.2.61", port"3001")
-      resolved <- NodeRootProvider.resolveRoots(Set(named, fixed), Vector.empty, dns, rng)
+      named = TestRoots.access(SocketAddress[Host](host"relay.example", port"3001"))
+      fixed = TestRoots.access(SocketAddress[Host](ipv4"192.0.2.61", port"3001"))
+      resolved <- NodeRootProvider.resolveRoots(Vector(named -> false, fixed -> false), dns, rng)
       _ <- IO(assertEquals(resolved._1.size, 2))
       _ <- IO(assertEquals(resolved._2, 60.seconds))
     yield ()
@@ -401,75 +389,34 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       expected = SocketAddress[Host](address, port"3005")
       _ <- IO(assertEquals(resolved, Vector(expected) -> Vector(75.seconds)))
       public <- NodeRootProvider.resolveRoots(
-        Set.empty,
-        Vector(serviceName -> true),
+        Vector(RelayAccessPoint.Srv(serviceName) -> true),
         dns,
         rng
       )
-      _ <- IO(assertEquals(public._1, Set(expected)))
-      _ <- IO(
-        assertEquals(
-          public._3,
-          Map(expected -> Set(NodeRootProvider.RootOrigin.Service(serviceName, true)))
-        )
-      )
+      _ <- IO(assertEquals(public._1, Map(expected -> true)))
     yield ()
   }
 
-  test(
-    "repeated SRV domains keep the advertise flag of the service entry that resolved each peer"
-  ) {
+  test("a name root's advertise is kept over an address root's that gives the same address") {
+    // `Map.fromList successes `Map.union` Map.fromList domainsIps`, left-biased
+    // (`RootPeersDNS/PublicRootPeers.hs:120-122` at ouroboros-network c45735a5)
     for
-      serviceName <- name("_cardano._tcp.pool.example")
-      privateTarget <- name("private-target.example")
-      publicTarget <- name("public-target.example")
-      privateAddress <- IO.fromOption(Some(ipv4"192.0.2.70"))(new AssertionError("private address"))
-      publicAddress <- IO.fromOption(Some(ipv4"192.0.2.71"))(new AssertionError("public address"))
-      serviceCall <- Ref.of[IO, Int](0)
+      address <- IO.pure(ipv4"192.0.2.72")
       dns = new PeerDns[IO]:
-        def addresses(query: DnsName) = IO.pure(
-          DnsAddressAnswer(
-            Vector(
-              DnsAddressRecord(
-                if query == privateTarget then privateAddress else publicAddress,
-                120.seconds
-              )
-            ),
-            Vector.empty
-          )
-        )
-        def services(_query: DnsName) =
-          serviceCall.getAndUpdate(_ + 1).map { call =>
-            val target = if call == 0 then privateTarget else publicTarget
-            Right(Vector(DnsServiceRecord(0, 1, 3001, target, 75.seconds)))
-          }
+        def addresses(_query: DnsName) =
+          IO.pure(DnsAddressAnswer(Vector(DnsAddressRecord(address, 120.seconds)), Vector.empty))
+        def services(_query: DnsName) = IO.pure(Left(PeerDnsError.Lookup(Vector.empty)))
       rng <- Ref.of[IO, Rng](Rng(14L))
+      peer = SocketAddress[Host](address, port"3001")
       resolved <- NodeRootProvider.resolveRoots(
-        Set.empty,
-        Vector(serviceName -> false, serviceName -> true),
+        Vector(
+          TestRoots.access(peer) -> true,
+          RelayAccessPoint.Domain(DnsName.fullyQualified("same.example"), port"3001") -> false
+        ),
         dns,
         rng
       )
-      (addresses, _, source) = resolved
-      privatePeer = SocketAddress[Host](privateAddress, port"3001")
-      publicPeer = SocketAddress[Host](publicAddress, port"3001")
-      _ <- IO(assertEquals(addresses, Set(privatePeer, publicPeer)))
-      _ <- IO(
-        assertEquals(
-          source,
-          Map(
-            privatePeer -> Set(NodeRootProvider.RootOrigin.Service(serviceName, false)),
-            publicPeer -> Set(NodeRootProvider.RootOrigin.Service(serviceName, true))
-          )
-        )
-      )
-      _ <- IO(
-        assertEquals(
-          NodeRootProvider.advertiseFromSources(source, Map.empty),
-          Map(publicPeer -> true)
-        )
-      )
-    yield ()
+    yield assertEquals(resolved, Map(peer -> false) -> 120.seconds)
   }
 
   test(
@@ -494,7 +441,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         NodeRootProvider.LocalDnsKey(
           0,
           0,
-          NodeRootProvider.LocalDnsInput.Service(domain)
+          RelayAccessPoint.Srv(domain)
         ),
         config
       )
@@ -528,11 +475,10 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         def services(_query: DnsName) = IO.pure(Left(PeerDnsError.Lookup(Vector.empty)))
       rng <- Ref.of[IO, Rng](Rng(12L))
       groups = List(
-        RootGroupSpec(1, 2, List(SocketAddress[Host](host"first.example", port) -> firstConfig)),
-        RootGroupSpec(2, 3, List(SocketAddress[Host](host"alias.example", port) -> secondConfig))
+        TestRoots.group(1, 2, List(SocketAddress[Host](host"first.example", port) -> firstConfig)),
+        TestRoots.group(2, 3, List(SocketAddress[Host](host"alias.example", port) -> secondConfig))
       )
-      services = List(Nil, Nil)
-      entries = NodeRootProvider.localDnsEntries(groups, services)
+      entries = NodeRootProvider.localDnsEntries(groups)
       keys = entries.map(_.key)
       initialCache = LocalRootDnsCache.track(
         LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, NodeRootProvider.Addr],
@@ -540,7 +486,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         Duration.Zero
       )
       cache1 <- refreshLocalCache(initialCache, keys, entries, dns, rng, Duration.Zero)
-      resolved = NodeRootProvider.localGroupsFromCache(groups, services, cache1)
+      resolved = NodeRootProvider.localGroupsFromCache(groups, cache1)
       sameAddress = SocketAddress[Host](first, port)
       _ <- IO(
         assertEquals(resolved.map(group => (group.hot, group.warm)), List(1L -> 2L, 2L -> 3L))
@@ -567,7 +513,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         )
       )
       cache2 <- refreshLocalCache(cache1, keys, entries, dns, rng, 120.seconds)
-      afterPartialFailure = NodeRootProvider.localGroupsFromCache(groups, services, cache2)
+      afterPartialFailure = NodeRootProvider.localGroupsFromCache(groups, cache2)
       newAddress = SocketAddress[Host](second, port)
       _ <- IO(
         assertEquals(
@@ -577,7 +523,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       )
       _ <- answers.update(_.updated(firstName, DnsAddressAnswer(Vector.empty, Vector.empty)))
       cache3 <- refreshLocalCache(cache2, keys, entries, dns, rng, 240.seconds)
-      afterEmpty <- IO.pure(NodeRootProvider.localGroupsFromCache(groups, services, cache3))
+      afterEmpty <- IO.pure(NodeRootProvider.localGroupsFromCache(groups, cache3))
       _ <- IO(
         assertEquals(afterEmpty.map(_.members.map(_._1).toSet), List(Set.empty, Set(sameAddress)))
       )
@@ -596,20 +542,20 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         trustable = true
       )
       oldGroups = List(
-        RootGroupSpec(
+        TestRoots.group(
           1,
           1,
           List(SocketAddress[Host](host"old-root.example", port"3100") -> config)
         )
       )
       newGroups = List(
-        RootGroupSpec(
+        TestRoots.group(
           1,
           1,
           List(SocketAddress[Host](host"new-root.example", port"3100") -> config)
         )
       )
-      oldEntry = NodeRootProvider.localDnsEntries(oldGroups, Nil).head
+      oldEntry = NodeRootProvider.localDnsEntries(oldGroups).head
       oldCache = LocalRootDnsCache.track(
         LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, NodeRootProvider.Addr],
         Vector(oldEntry.key),
@@ -627,7 +573,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
           )
         )
         .fold(error => fail(s"unexpected cache completion failure: $error"), IO.pure)
-      newEntry = NodeRootProvider.localDnsEntries(newGroups, Nil).head
+      newEntry = NodeRootProvider.localDnsEntries(newGroups).head
       trackedNew = LocalRootDnsCache.track(populated, Vector(newEntry.key), 1.second)
       _ <- IO(assertNotEquals(oldName, newName))
       _ <- IO(assertNotEquals(oldEntry.key, newEntry.key))
@@ -677,11 +623,15 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         trustable = true
       )
       groups = List(
-        RootGroupSpec(1, 1, List(SocketAddress[Host](host"runtime-first.example", port) -> config)),
-        RootGroupSpec(1, 1, List(SocketAddress[Host](host"runtime-alias.example", port) -> config))
+        TestRoots
+          .group(1, 1, List(SocketAddress[Host](host"runtime-first.example", port) -> config)),
+        TestRoots.group(
+          1,
+          1,
+          List(SocketAddress[Host](host"runtime-alias.example", port) -> config)
+        )
       )
-      services = List(Nil, Nil)
-      entries = NodeRootProvider.localDnsEntries(groups, services)
+      entries = NodeRootProvider.localDnsEntries(groups)
       keys = entries.map(_.key)
       now <- Clock[IO].monotonic
       past = now - 1.hour
@@ -709,20 +659,14 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       rng <- Ref.of[IO, Rng](Rng(5L))
       refreshed <- PeerNetwork
         .refreshLocalDnsCache(
-          PeerNetwork.Roots(groups, Set.empty, None, UseLedgerPeers.Disabled, localSrv = services),
+          PeerNetwork.Roots(groups, TestRoots.none, None, UseLedgerPeers.Disabled),
           seeded,
           dns,
           rng
         )
         .map(_._1)
-      roots = PeerNetwork.Roots(
-        groups,
-        Set.empty,
-        None,
-        UseLedgerPeers.Disabled,
-        localSrv = services
-      )
-      resolved = NodeRootProvider.localGroupsFromCache(groups, services, refreshed)
+      roots = PeerNetwork.Roots(groups, TestRoots.none, None, UseLedgerPeers.Disabled)
+      resolved = NodeRootProvider.localGroupsFromCache(groups, refreshed)
       worker <- {
         given cats.mtl.Tell[IO, LedgerPeersTrace] = new cats.mtl.Tell[IO, LedgerPeersTrace]:
           def functor = cats.Functor[IO]
@@ -739,7 +683,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       initial = PeerNetwork.Runtime[IO](
         BigInt(0),
         roots,
-        NodeRootProvider.localGroupsFromCache(groups, services, seeded),
+        NodeRootProvider.localGroupsFromCache(groups, seeded),
         seeded,
         worker,
         AssociationMode.LocalRootsOnly,
@@ -846,6 +790,182 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       _ <- IO(assertEquals(Option(ours), theirs, "the servers, timeouts and retries"))
       _ <- IO(assert(ours.servers.nonEmpty, "the system configuration names a server"))
     yield ()
+  }
+
+  /** A session over `resolver`, on its own lookup thread, as the production session is built. */
+  private def answering(resolver: Resolver): Resource[IO, PeerDns[IO]] =
+    Resource
+      .make(IO(Executors.newSingleThreadExecutor()))(e => IO(e.shutdownNow()).void)
+      .evalMap(lookups => IO(PeerDns.uncached(PeerDns.sessionBuilder(resolver), lookups)))
+      .map(PeerDns.fromSession[IO])
+
+  private val invalid = DnsName.fullyQualified("relay..example")
+
+  // #1555: dns-4.2.0, which 11.1.3, 11.2.1 and b9c1dbea link, sends no query for a name with an
+  // empty label: encoding the question fails (`putDomain`, `Encode/Builders.hs:332-352`), inside
+  // `resolveOne`'s `E.try` (`Network/DNS/Transport.hs:124-126`), a `DecodeError` and not a
+  // `NameError`. A name only a host name's rules refuse, such as one with an underscore, is asked.
+  test("a domain whose name is not a valid DNS name sends no query and fails, not as NameError") {
+    val resolver = PeerDnsSuite.Answering(InetAddress.getByAddress(Array[Byte](-64, 0, 2, 11)), 60L)
+    answering(resolver).use { dns =>
+      for
+        refused <- dns.addresses(invalid)
+        before <- IO(resolver.asked.get)
+        underscore <- dns.addresses(DnsName.fullyQualified("relay_1.example"))
+        after <- IO(resolver.asked.get)
+      yield
+        assertEquals(refused.records, Vector.empty)
+        assertEquals(
+          refused.failures.map(_.recordType),
+          Vector(DnsRecordType.A, DnsRecordType.AAAA)
+        )
+        assertEquals(
+          refused.failures.map(PeerDns.failureKind).distinct,
+          Vector(LocalRootDnsCache.DnsFailureKind.Other)
+        )
+        assertEquals(before, 0, "no query reached the resolver")
+        assertEquals(underscore.records, Vector(DnsAddressRecord(ipv4"192.0.2.11", 60.seconds)))
+        assertEquals(after, 1, "the underscore name is asked")
+    }
+  }
+
+  // `monitorDomain` (`RootPeersDNS/LocalRootPeers.hs:184-253` at ouroboros-network c45735a5): a
+  // failed lookup keeps the domain's `[]` and is retried after `ttlForDnsError` (`:306-308`), not
+  // 900 s as a `NameError` is but `ttl * 2 + 5` clipped to 60 to 900 s; `getLocalRootPeersGroups`
+  // (`:261-290`) leaves the domain out of its group, and `fromGroups` fits the valencies to the
+  // rest and drops a group left with none
+  test(
+    "a local root that cannot be looked up holds no peer, its group fits the rest, and its retries back off"
+  ) {
+    val resolver = PeerDnsSuite.Answering(InetAddress.getByAddress(Array[Byte](-64, 0, 2, 12)), 60L)
+    val config = RootConfig(
+      advertise = false,
+      DiffusionMode.InitiatorAndResponder,
+      xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance.Outbound,
+      trustable = false
+    )
+    val fixed = SocketAddress[Host](ipv4"192.0.2.90", port"3001")
+    val groups = List(
+      RootGroupSpec[RelayAccessPoint](
+        2,
+        2,
+        List(
+          TestRoots.access(fixed) -> config,
+          RelayAccessPoint.Domain(invalid, port"3001") -> config
+        )
+      ),
+      RootGroupSpec[RelayAccessPoint](
+        1,
+        1,
+        List(RelayAccessPoint.Domain(invalid, port"3002") -> config)
+      ),
+      RootGroupSpec[RelayAccessPoint](1, 1, List(RelayAccessPoint.Srv(invalid) -> config))
+    )
+    val entries = NodeRootProvider.localDnsEntries(groups)
+    val keys = entries.map(_.key)
+    answering(resolver).use { dns =>
+      for
+        rng <- Ref.of[IO, Rng](Rng(21L))
+        start = LocalRootDnsCache.track(
+          LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, NodeRootProvider.Addr],
+          keys,
+          Duration.Zero
+        )
+        // each pass runs when the last one's retry is due
+        passes <- (1 to 6).toList
+          .foldLeftM((start, Duration.Zero, Vector.empty[Vector[FiniteDuration]])) {
+            case ((cache, now, intervals), _) =>
+              refreshLocalCache(cache, keys, entries, dns, rng, now).map { next =>
+                val snapshots =
+                  keys.map(key => LocalRootDnsCache.snapshot(next, key).getOrElse(fail("no entry")))
+                (next, snapshots.head.refreshAt, intervals :+ snapshots.map(_.interval))
+              }
+          }
+        (cache, _, intervals) = passes
+      yield
+        assertEquals(
+          keys.map(_.input),
+          Vector(groups(0).members(1)._1, groups(1).members(0)._1, groups(2).members(0)._1)
+        )
+        // a domain and an SRV domain alike: the SRV query, `_cardano._tcp.` in front, is no valid
+        // name either
+        assertEquals(
+          intervals,
+          Vector(60, 125, 255, 515, 900, 900).map(s => Vector.fill(3)(s.seconds)),
+          "the backoff of a failure that is not NameError"
+        )
+        val resolved = NodeRootProvider.localGroupsFromCache(groups, cache)
+        assertEquals(resolved.map(_.members.map(_._1)), List(List(fixed), Nil, Nil))
+        assertEquals(
+          LocalRoots.fromGroups(resolved).groups.map(g => (g.hot.value, g.warm.value, g.members)),
+          Vector((1, 1, scala.collection.immutable.SortedSet(fixed)))
+        )
+        assertEquals(resolver.asked.get, 0, "no query reached the resolver")
+    }
+  }
+
+  // `requestPublicRootPeers` (`RootPeersDNS/PublicRootPeers.hs:81-126` at ouroboros-network
+  // c45735a5): a failed lookup adds no address and no TTL; with none successful the answer's TTL is
+  // `ttlForResults []`, 60 s, and an empty answer leaves the governor to back off. The bootstrap
+  // peers are looked up the same way (`requestConfiguredBootstrapPeers`).
+  test("a public or bootstrap root that cannot be looked up adds no address and no TTL") {
+    val resolver =
+      PeerDnsSuite.Answering(InetAddress.getByAddress(Array[Byte](-64, 0, 2, 13)), 600L)
+    val fixed = SocketAddress[Host](ipv4"192.0.2.91", port"3001")
+    answering(resolver).use { dns =>
+      for
+        rng <- Ref.of[IO, Rng](Rng(22L))
+        withFixed <- NodeRootProvider.resolveRoots(
+          Vector(
+            TestRoots.access(fixed) -> true,
+            RelayAccessPoint.Domain(invalid, port"3001") -> false,
+            RelayAccessPoint.Srv(invalid) -> false
+          ),
+          dns,
+          rng
+        )
+        alone <- NodeRootProvider.resolveRoots(
+          Vector(RelayAccessPoint.Domain(invalid, port"3001") -> false),
+          dns,
+          rng
+        )
+      yield
+        assertEquals(withFixed, Map(fixed -> true) -> 60.seconds)
+        assertEquals(alone, Map.empty[NodeRootProvider.Addr, Boolean] -> 60.seconds)
+        assertEquals(resolver.asked.get, 0, "no query reached the resolver")
+    }
+  }
+
+  // `resolveLedgerPeers` (`RootPeersDNS/LedgerPeers.hs:72-109` at ouroboros-network c45735a5) looks
+  // every drawn domain up, whatever its name: a ledger `SingleHostName` is `RelayAccessDomain` of its
+  // bytes (`relayToLedgerRelayAccessPoint`, ouroboros-consensus 2416493b,
+  // `Shelley/Ledger/PeerSelection.hs:50-51`), so a name written as an IP address is a name too, and
+  // a failed lookup gives its domain no address (`addFn`, `:103`)
+  test(
+    "a ledger domain relay is looked up whatever its name, an IP-like one too, and a failure adds none"
+  ) {
+    for
+      asked <- Ref.of[IO, Vector[String]](Vector.empty)
+      dns = new PeerDns[IO]:
+        def addresses(query: DnsName) =
+          asked.update(_ :+ query.value).as(DnsAddressAnswer(Vector.empty, Vector.empty))
+        def services(_query: DnsName) = IO.pure(Left(PeerDnsError.Lookup(Vector.empty)))
+      rng <- Ref.of[IO, Rng](Rng(23L))
+      relayPort <- IO.fromOption(xyz.kd5ujc.scarab.ledger.RelayPort.fromInt(3001))(
+        new AssertionError("port")
+      )
+      picked <- NodeRootProvider.resolveLedger(
+        Vector(
+          xyz.kd5ujc.scarab.ledger.LedgerRelay.Domain("relay..example.", relayPort),
+          xyz.kd5ujc.scarab.ledger.LedgerRelay.Domain("10.0.0.7", relayPort)
+        ),
+        dns,
+        rng
+      )
+      names <- asked.get
+    yield
+      assertEquals(picked, Set.empty[NodeRootProvider.Addr])
+      assertEquals(names, Vector("relay..example.", "10.0.0.7."))
   }
 
 object PeerDnsSuite:

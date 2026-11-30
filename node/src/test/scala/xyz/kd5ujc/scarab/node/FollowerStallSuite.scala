@@ -41,7 +41,6 @@ import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode,
   FetchMode,
   RootConfig,
-  RootGroupSpec,
   Targets,
   UseLedgerPeers
 }
@@ -296,8 +295,8 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               false
             )
             roots = PeerNetwork.Roots(
-              List(RootGroupSpec(2, 2, List(first -> local, second -> local))),
-              Set.empty,
+              List(TestRoots.group(2, 2, List(first -> local, second -> local))),
+              TestRoots.none,
               None,
               UseLedgerPeers.Disabled
             )
@@ -435,8 +434,8 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             def geometry = IO.pure(ForgedChain.geometry)
           local = RootConfig(false, DiffusionMode.InitiatorAndResponder, Provenance.Outbound, false)
           roots = PeerNetwork.Roots(
-            List(RootGroupSpec(2, 2, List(first -> local, second -> local))),
-            Set.empty,
+            List(TestRoots.group(2, 2, List(first -> local, second -> local))),
+            TestRoots.none,
             None,
             UseLedgerPeers.Disabled
           )
@@ -619,8 +618,8 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               false
             )
             roots = PeerNetwork.Roots(
-              List(RootGroupSpec(1, 1, List(first -> local))),
-              Set.empty,
+              List(TestRoots.group(1, 1, List(first -> local))),
+              TestRoots.none,
               None,
               UseLedgerPeers.Disabled
             )
@@ -777,8 +776,8 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           def geometry = IO.pure(ForgedChain.geometry)
         local = RootConfig(false, DiffusionMode.InitiatorAndResponder, Provenance.Outbound, false)
         roots = PeerNetwork.Roots(
-          List(RootGroupSpec(1, 1, List(first -> local))),
-          Set.empty,
+          List(TestRoots.group(1, 1, List(first -> local))),
+          TestRoots.none,
           None,
           UseLedgerPeers.Disabled
         )

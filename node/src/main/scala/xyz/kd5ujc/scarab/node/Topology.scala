@@ -4,15 +4,10 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, TopologyNumberField}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 import cats.syntax.all.*
-import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
+import com.comcast.ip4s.{IpAddress, Port}
 import io.circe.{ACursor, Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.network.selection.{AfterSlot, DiffusionMode, UseLedgerPeers}
-
-/** A relay as a topology file writes it: `{"address": "host-or-ip", "port": 3001}`. */
-final case class AccessPoint(host: Host, port: Port):
-  def socketAddress: SocketAddress[Host] = SocketAddress(host, port)
-  override def toString: String = s"$host:$port"
 
 /** A group of `localRoots`: peers the operator names. `hotValency` (`valency` in the older
   * spelling) is how many of them the reference keeps active; this node follows every one of them.
@@ -21,22 +16,20 @@ final case class AccessPoint(host: Host, port: Port):
   * 4646039f and 2f1c154f); the governor fits them to the group ([[RootGroupSpec]]).
   */
 final case class LocalRoots(
-    accessPoints: Vector[AccessPoint],
+    accessPoints: Vector[RelayAccessPoint],
     advertise: Boolean,
     hotValency: Long,
     warmValency: Long,
     trustable: Boolean,
     behindFirewall: Boolean,
-    diffusionMode: DiffusionMode,
-    srvAccessPoints: Vector[DnsName] = Vector.empty
+    diffusionMode: DiffusionMode
 )
 
-/** A group of `publicRoots`. */
-final case class PublicRoots(
-    accessPoints: Vector[AccessPoint],
-    advertise: Boolean,
-    srvAccessPoints: Vector[DnsName] = Vector.empty
-)
+/** A group of `publicRoots`: its access points, in the file's order, and whether they may be
+  * advertised (`RootConfig`, `ouroboros-network/lib/Ouroboros/Network/Diffusion/Topology.hs:68-75`
+  * at ouroboros-network c45735a5).
+  */
+final case class PublicRoots(accessPoints: Vector[RelayAccessPoint], advertise: Boolean)
 
 /** A P2P topology (`topology.json`), as `cardano-node` reads it (`Cardano.Node.Configuration.
   * TopologyP2P`): `localRoots` and `publicRoots` are required, `bootstrapPeers` (a list, or null
@@ -53,20 +46,10 @@ final case class PublicRoots(
 final case class Topology(
     localRoots: Vector[LocalRoots],
     publicRoots: Vector[PublicRoots],
-    bootstrapPeers: Option[Vector[AccessPoint]],
+    bootstrapPeers: Option[Vector[RelayAccessPoint]],
     useLedgerAfterSlot: UseLedgerPeers,
-    peerSnapshotFile: Option[String],
-    bootstrapSrvPeers: Vector[DnsName] = Vector.empty
-):
-  /** The peers to follow, in order and without repeats: local roots, bootstrap peers, and, when
-    * there are none of either, the public roots.
-    */
-  def peers: Vector[SocketAddress[Host]] =
-    val configured = localRoots.flatMap(_.accessPoints) ++ bootstrapPeers.getOrElse(Vector.empty)
-    val hasConfigured = configured.nonEmpty || localRoots.exists(_.srvAccessPoints.nonEmpty) ||
-      bootstrapSrvPeers.nonEmpty
-    val all = if hasConfigured then configured else publicRoots.flatMap(_.accessPoints)
-    all.map(_.socketAddress).distinct
+    peerSnapshotFile: Option[String]
+)
 
 object Topology:
   private def bad[A](problem: ConfigProblem): Either[ConfigError, A] =
@@ -81,51 +64,42 @@ object Topology:
     }
 
   /** `FromJSON RelayAccessPoint` (`ouroboros-network/api/lib/Ouroboros/Network/PeerSelection/
-    * RelayAccessPoint.hs:64-89` at ouroboros-network c45735a5 and 2f1c154f, `:66-106` at 4646039f):
+    * RelayAccessPoint.hs:64-85` at ouroboros-network c45735a5 and 2f1c154f, `:66-87` at 4646039f):
     * `{"address": ..., "port": ...}`, the port read by `parseMaybe (o .: "port")` as an `Int`
     * ([[FromJson.int]]). A port that is absent, or that `FromJSON Int` refuses (`null`, a string, a
-    * fraction, a number beyond 64 bits), is no port, and the address is an SRV name, whatever it
-    * is, kept as written with a `.` appended ([[DnsName.fullyQualified]]): a name that is not a
-    * valid one is not refused here, and only its lookup fails, as the reference's does. With a
-    * port, the address is an IP address or a domain, and the unspecified address (0.0.0.0, ::) is
-    * never a destination (`isValidDestinationIPAddr`). A port outside 0 to 65535, which the
-    * reference wraps into a `PortNumber` (`fromIntegral`), is refused here, as the peer snapshot's
-    * relays' are, the standing rule on the reference's wraps (REF-2 (c)).
+    * fraction, a number beyond 64 bits), is no port, and the address is an SRV domain. With a port,
+    * the address is an IP address, and the unspecified address (0.0.0.0, ::) is never a destination
+    * (`isValidDestinationIPAddr`), or else a domain. A name, of an SRV domain or a domain, is kept
+    * as written with a `.` appended ([[DnsName.fullyQualified]]), whatever it is: a name that is
+    * not a valid one is not refused here, and only its lookup fails, as the reference's does
+    * ([[PeerDns]]). A port outside 0 to 65535, which the reference wraps into a `PortNumber`
+    * (`fromIntegral`), is refused here, as the peer snapshot's relays' are, the standing rule on
+    * the reference's wraps (REF-2 (c)). The reference tells an address from a domain with
+    * `readMaybe` of the `Read IP` of iproute-1.7.15, which cardano-node 11.1.3, 11.2.1 and b9c1dbea
+    * all link, as each release binary's unit ids name it; this reader still tells them apart as
+    * ip4s does (#1558).
     */
-  private def relayAccessPoint(j: Json): Either[ConfigError, Either[AccessPoint, DnsName]] =
+  private def relayAccessPoint(j: Json): Either[ConfigError, RelayAccessPoint] =
     val c = j.hcursor
     field[String](c, "address").flatMap { address =>
       c.downField("port").focus.flatMap(p => FromJson.int(p).toOption.map(p -> _)) match
-        case None => Right(Right(DnsName.fullyQualified(address)))
+        case None => Right(RelayAccessPoint.Srv(DnsName.fullyQualified(address)))
         case Some((written, number)) =>
-          for
-            port <- Option
-              .when(number.isValidInt)(number.toInt)
-              .flatMap(Port.fromInt)
-              .toRight(ConfigError(ConfigProblem.TopologyPort(written)))
-            host <- Host
-              .fromString(address.stripSuffix("."))
-              .toRight(ConfigError(ConfigProblem.TopologyHost(address)))
-            _ <- host match
-              case ip: IpAddress if ip.toBytes.forall(_ == 0) =>
-                bad(ConfigProblem.UnspecifiedDestination(ip.toString))
-              case _ => Right(())
-          yield Left(AccessPoint(host, port))
+          Option
+            .when(number.isValidInt)(number.toInt)
+            .flatMap(Port.fromInt)
+            .toRight(ConfigError(ConfigProblem.TopologyPort(written)))
+            .flatMap { port =>
+              IpAddress.fromString(address.stripSuffix(".")) match
+                case Some(ip) if ip.toBytes.forall(_ == 0) =>
+                  bad(ConfigProblem.UnspecifiedDestination(ip.toString))
+                case Some(ip) => Right(RelayAccessPoint.Address(ip, port))
+                case None => Right(RelayAccessPoint.Domain(DnsName.fullyQualified(address), port))
+            }
     }
 
-  private def mixedAccessPoints(
-      c: ACursor
-  ): Either[ConfigError, (Vector[AccessPoint], Vector[DnsName])] =
-    field[Vector[Json]](c, "accessPoints").flatMap(parseMixedAccessPoints)
-
-  private def parseMixedAccessPoints(
-      json: Vector[Json]
-  ): Either[ConfigError, (Vector[AccessPoint], Vector[DnsName])] =
-    json
-      .traverse(relayAccessPoint)
-      .map { points =>
-        (points.collect { case Left(point) => point }, points.collect { case Right(name) => name })
-      }
+  private def accessPoints(c: ACursor): Either[ConfigError, Vector[RelayAccessPoint]] =
+    field[Vector[Json]](c, "accessPoints").flatMap(_.traverse(relayAccessPoint))
 
   /** `localRootPeersGroupFromJSON` (`ouroboros-network/orphan-instances/Ouroboros/Network/
     * OrphanInstances.hs:142-160` at ouroboros-network c45735a5, `:143-161` at 4646039f, `:145-163`
@@ -144,9 +118,7 @@ object Topology:
         .flatMap(valency(TopologyNumberField.HotValency))
     for
       hot <- hotAt("valency").orElse(hotAt("hotValency"))
-      accessPoints <- mixedAccessPoints(c)
-      points = accessPoints._1
-      srv = accessPoints._2
+      points <- accessPoints(c)
       advertise <- optional[Boolean](c, "advertise").map(_.getOrElse(false))
       firewall <- optional[Boolean](c, "behindFirewall").map(_.getOrElse(false))
       warm <- c
@@ -158,7 +130,7 @@ object Topology:
         diffusionMode(m.getOrElse("InitiatorAndResponder"))
       )
       trustable <- optional[Boolean](c, "trustable").map(_.getOrElse(false))
-    yield LocalRoots(points, advertise, hot, warm, trustable, firewall, mode, srv)
+    yield LocalRoots(points, advertise, hot, warm, trustable, firewall, mode)
 
   /** `diffusionMode` of a local root group, as `cardano-node` names the two modes. */
   private def diffusionMode(name: String): Either[ConfigError, DiffusionMode] = name match
@@ -177,8 +149,8 @@ object Topology:
 
   private def publicRoots(j: Json): Either[ConfigError, PublicRoots] =
     val c = j.hcursor
-    (mixedAccessPoints(c), optional[Boolean](c, "advertise").map(_.getOrElse(false)))
-      .mapN { case ((points, srv), advertise) => PublicRoots(points, advertise, srv) }
+    (accessPoints(c), optional[Boolean](c, "advertise").map(_.getOrElse(false)))
+      .mapN(PublicRoots.apply)
 
   private def valency(field: TopologyNumberField)(j: Json): Either[ConfigError, Long] =
     FromJson.int(j).leftMap(e => ConfigError(ConfigProblem.TopologyNumber(field, e)))
@@ -241,28 +213,18 @@ object Topology:
       locals <- field[Vector[Json]](c, "localRoots").flatMap(_.traverse(localRoots))
       publics <- field[Vector[Json]](c, "publicRoots").flatMap(_.traverse(publicRoots))
       bootstrap <- optional[Vector[Json]](c, "bootstrapPeers")
-        .flatMap(_.traverse(parseMixedAccessPoints))
+        .flatMap(_.traverse(_.traverse(relayAccessPoint)))
       ledger <- ledgerPeers(c)
       snapshot <- optional[String](c, "peerSnapshotFile")
       // as `isValidTrustedPeerConfiguration` (cardano-diffusion 1.1.1.0, c5117705f,
       // `cardano-diffusion/lib/Cardano/Network/Diffusion/Topology.hs` 19-40): an empty bootstrap
       // list needs a trustable local root group that names at least one access point
       _ <- Either.cond(
-        bootstrap.forall { case (fixed, srv) => fixed.nonEmpty || srv.nonEmpty } ||
-          locals.exists(g =>
-            g.trustable && (g.accessPoints.nonEmpty || g.srvAccessPoints.nonEmpty)
-          ),
+        bootstrap.forall(_.nonEmpty) || locals.exists(g => g.trustable && g.accessPoints.nonEmpty),
         (),
         ConfigError(ConfigProblem.UntrustedBootstrap)
       )
-    yield Topology(
-      locals,
-      publics,
-      bootstrap.map(_._1),
-      ledger,
-      snapshot,
-      bootstrap.fold(Vector.empty[DnsName])(_._2)
-    )
+    yield Topology(locals, publics, bootstrap, ledger, snapshot)
 
   def read(path: Path): Either[ConfigError, Topology] =
     Either

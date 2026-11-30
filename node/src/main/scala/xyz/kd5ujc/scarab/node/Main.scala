@@ -968,8 +968,8 @@ object Main extends IOApp:
     checkpoints.fold(StateBacking.none[IO, MirrorState])(new UtxoBacking[IO, MirrorState](store, _))
 
   /** The node configuration and topology the options point to, and the options completed from them:
-    * the peers of the topology follow the `--peer` ones, and, with `--config`, the socket, database
-    * and mempool capacity the file names are the defaults of the flags.
+    * the roots of `--peer` and of the topology, and, with `--config`, the socket, database and
+    * mempool capacity the file names are the defaults of the flags.
     */
   private[node] def configured(
       options: Options
@@ -1020,10 +1020,8 @@ object Main extends IOApp:
       (roots, snapshot) <- topologyRoots(options, setup, topology)
       settings = setup.config.settings
       fromFile = options.configFile.isDefined
-      peers = (options.peers ++ topology.toList.flatMap(_.peers)).distinct
     yield (
       options.copy(
-        peers = peers,
         roots = Some(roots),
         snapshot = snapshot,
         db =
@@ -1079,9 +1077,9 @@ object Main extends IOApp:
     *     [[SnapshotPhase.Runtime]]) is logged and writes nothing, so the snapshot in force stays
     *     (721, 755).
     *
-    * Without `--topology` there is nothing to read again. `options.peers` includes the topology
-    * loaded at start-up, so the roots are read with the command line's own peers only (`cliPeers`):
-    * a peer removed from the topology does not become permanent.
+    * Without `--topology` there is nothing to read again. The roots are read with the command
+    * line's own peers (`cliPeers`) and the topology read again, so a peer removed from the topology
+    * does not stay.
     */
   private[node] def reloadNetwork(
       options: Options,
@@ -1487,7 +1485,12 @@ object Main extends IOApp:
           Ref.of[IO, NetworkConfig](
             NetworkConfig(
               options.roots.getOrElse(
-                PeerNetwork.Roots(Nil, Set.empty, None, UseLedgerPeers.Disabled)
+                PeerNetwork.Roots(
+                  Nil,
+                  scala.collection.immutable.ListMap.empty,
+                  None,
+                  UseLedgerPeers.Disabled
+                )
               ),
               options.snapshot.snapshot
             )

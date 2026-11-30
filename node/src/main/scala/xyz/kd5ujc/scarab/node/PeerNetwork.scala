@@ -8,6 +8,7 @@ import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, IpAddress, SocketAddress}
 import java.time.Instant
+import scala.collection.immutable.ListMap
 import scala.concurrent.duration.*
 import io.circe.Json
 import io.circe.syntax.*
@@ -164,14 +165,21 @@ object PeerNetwork:
     case GovernorFault.LocalDnsRefreshDefect(cause) => Some(Fatal.Defect(cause))
     case _                                          => None
 
-  /** The roots of the node, from `--peer` and the topology.
+  /** The roots of the node, from `--peer` and the topology, as the reference's providers take them
+    * (`producerAddresses`, `ouroboros-network/lib/Ouroboros/Network/Diffusion/Topology.hs: 94-125`
+    * at ouroboros-network c45735a5): access points, the names not yet looked up.
     *
     * @param local
-    *   The local root groups: `--peer` as one group first, then the topology's.
+    *   The local root groups: `--peer` as one group first, then the topology's, each without
+    *   repeats (`Map.fromList`).
     * @param public
-    *   The public roots of the topology, used when the node is not in the sensitive state.
+    *   The public roots of the topology, used when the node is not in the sensitive state, each
+    *   with whether it may be advertised: the first group's, when two groups name it (`foldMap
+    *   Map.fromList`, a left-biased union).
     * @param bootstrap
-    *   The bootstrap peers, the only source in the sensitive state; none when not configured.
+    *   The bootstrap peers, the only source in the sensitive state, as the file lists them; none
+    *   when not configured (`UseBootstrapPeers`, compared whole; its lookups take each once,
+    *   `Map.fromList`).
     * @param ledger
     *   `useLedgerAfterSlot`: whether and after which slot the node takes ledger peers.
     * @param snapshotFile
@@ -180,21 +188,20 @@ object PeerNetwork:
     *   it.
     */
   final case class Roots(
-      local: List[RootGroupSpec[Addr]],
-      public: Set[Addr],
-      bootstrap: Option[Vector[Addr]],
+      local: List[RootGroupSpec[RelayAccessPoint]],
+      public: ListMap[RelayAccessPoint, Boolean],
+      bootstrap: Option[Vector[RelayAccessPoint]],
       ledger: UseLedgerPeers,
-      snapshotFile: Option[java.nio.file.Path] = None,
-      advertise: Map[Addr, Boolean] = Map.empty,
-      publicSrv: Vector[(DnsName, Boolean)] = Vector.empty,
-      bootstrapSrv: Vector[DnsName] = Vector.empty,
-      localSrv: List[List[(DnsName, RootConfig)]] = Nil
+      snapshotFile: Option[java.nio.file.Path] = None
   ):
     /** Whether the topology enables ledger peers (it matters for the association mode). */
     def ledgerPeers: Boolean = ledger.isEnabled
 
-    /** An explicitly empty bootstrap list still enables the policy, as does an SRV-only source. */
-    def bootstrapConfigured: Boolean = bootstrap.isDefined || bootstrapSrv.nonEmpty
+    /** An explicitly empty bootstrap list still enables the policy. */
+    def bootstrapConfigured: Boolean = bootstrap.isDefined
+
+    /** An explicitly empty bootstrap list, the association mode's `bootstrapEmpty`. */
+    def bootstrapEmpty: Boolean = bootstrap.exists(_.isEmpty)
 
   /** @param targets
     *   The targets of the node when it is not syncing: the relay or producer defaults, as
@@ -288,7 +295,9 @@ object PeerNetwork:
       trustable = false
     )
     val cli =
-      Option.when(peers.nonEmpty)(RootGroupSpec(peers.size, peers.size, peers.map(_ -> given_)))
+      Option.when(peers.nonEmpty)(
+        RootGroupSpec(peers.size, peers.size, peers.map(RelayAccessPoint.of(_) -> given_))
+      )
     val file = topology.toList.flatMap(_.localRoots).map { g =>
       val config = RootConfig(
         g.advertise,
@@ -297,48 +306,27 @@ object PeerNetwork:
         else xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance.Outbound,
         g.trustable
       )
-      RootGroupSpec(
-        g.hotValency,
-        g.warmValency,
-        g.accessPoints.toList.map(_.socketAddress -> config)
-      )
+      RootGroupSpec(g.hotValency, g.warmValency, g.accessPoints.distinct.toList.map(_ -> config))
     }
-    val fileSrv = topology.toList.flatMap(_.localRoots).map { group =>
-      val config = RootConfig(
-        group.advertise,
-        group.diffusionMode,
-        if group.behindFirewall then xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance.Inbound
-        else xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance.Outbound,
-        group.trustable
-      )
-      group.srvAccessPoints.toList.map(_ -> config)
-    }
+    val public =
+      topology.toList.flatMap(_.publicRoots).foldLeft(ListMap.empty[RelayAccessPoint, Boolean]) {
+        (named, group) =>
+          group.accessPoints.foldLeft(named)((acc, point) =>
+            if acc.contains(point) then acc else acc.updated(point, group.advertise)
+          )
+      }
     Roots(
       local = cli.toList ++ file,
-      public =
-        topology.toList.flatMap(_.publicRoots).flatMap(_.accessPoints).map(_.socketAddress).toSet,
-      bootstrap = topology.flatMap(_.bootstrapPeers).map(_.map(_.socketAddress)),
-      ledger = topology.fold[UseLedgerPeers](UseLedgerPeers.Disabled)(_.useLedgerAfterSlot),
-      advertise = topology.toList
-        .flatMap(_.publicRoots)
-        .flatMap(g => g.accessPoints.map(_.socketAddress -> g.advertise))
-        .toMap,
-      publicSrv = topology.toList
-        .flatMap(_.publicRoots)
-        .flatMap(group => group.srvAccessPoints.map(_ -> group.advertise))
-        .toVector,
-      bootstrapSrv = topology.toList.flatMap(_.bootstrapSrvPeers).toVector,
-      localSrv = cli.toList.map(_ => List.empty) ++ fileSrv
+      public = public,
+      bootstrap = topology.flatMap(_.bootstrapPeers),
+      ledger = topology.fold[UseLedgerPeers](UseLedgerPeers.Disabled)(_.useLedgerAfterSlot)
     )
 
   /** Whether there is anything to start from: a local root, a public root or a bootstrap peer. */
   extension (roots: Roots)
     def hasPeers: Boolean =
       roots.local.exists(_.members.nonEmpty) || roots.public.nonEmpty ||
-        roots.bootstrap.exists(
-          _.nonEmpty
-        ) || roots.publicSrv.nonEmpty || roots.bootstrapSrv.nonEmpty ||
-        roots.localSrv.exists(_.nonEmpty)
+        roots.bootstrap.exists(_.nonEmpty)
 
   /** The peers the governor knows, with their temperature, for `GET /connections`. */
   def json(state: GovernorState[Addr], now: Time): Json =
@@ -391,7 +379,6 @@ object PeerNetwork:
     )
 
   /** The local roots as the governor takes them: `--peer` and the topology, repaired. */
-  def configuredRoots(roots: Roots): LocalRoots[Addr] = LocalRoots.fromGroups(roots.local)
 
   /** @param fetchMode
     *   The fetch mode, written here every second and read by BlockFetch ([[BlockPool]]) and by the
@@ -432,8 +419,7 @@ object PeerNetwork:
       useLedgerPeers = settings.roots.ledgerPeers,
       peerSharing = settings.peerSharing,
       useBootstrapPeers = bootstrapOn,
-      bootstrapEmpty =
-        settings.roots.bootstrap.exists(_.isEmpty) && settings.roots.bootstrapSrv.isEmpty
+      bootstrapEmpty = settings.roots.bootstrapEmpty
     )
     val workerTrace = new Tell[F, LedgerPeersTrace]:
       def functor = F
@@ -457,12 +443,11 @@ object PeerNetwork:
       initialDnsTime <- Resource.eval(Clock[F].monotonic)
       initialLocalDnsCache = LocalRootDnsCache.track(
         LocalRootDnsCache.empty[NodeRootProvider.LocalDnsKey, Addr],
-        NodeRootProvider.localDnsEntries(settings.roots.local, settings.roots.localSrv).map(_.key),
+        NodeRootProvider.localDnsEntries(settings.roots.local).map(_.key),
         initialDnsTime
       )
       initialLocal = NodeRootProvider.localGroupsFromCache(
         settings.roots.local,
-        settings.roots.localSrv,
         initialLocalDnsCache
       )
       roots = LocalRoots.fromGroups(initialLocal)
@@ -473,7 +458,7 @@ object PeerNetwork:
       )
       nextRootGeneration <- Resource.eval(Ref.of[F, BigInt](BigInt(0)))
       bootstrapIds <- Resource.eval(
-        Ref.of[F, Map[(Option[Vector[Addr]], Vector[DnsName]), BootstrapSources]](Map.empty)
+        Ref.of[F, Map[Option[Vector[RelayAccessPoint]], BootstrapSources]](Map.empty)
       )
       // the governor's value of the configured bootstrap peers: one identity per configuration,
       // the relays in their order, so that it compares them whole as the reference compares its
@@ -482,7 +467,7 @@ object PeerNetwork:
         if !configured.bootstrapConfigured then F.pure(BootstrapPeers.DontUse)
         else
           bootstrapIds.modify { ids =>
-            val key = (configured.bootstrap, configured.bootstrapSrv)
+            val key = configured.bootstrap
             val id = ids.getOrElse(key, BootstrapSources(BigInt(ids.size)))
             (ids.updated(key, id), BootstrapPeers.Use(id))
           }
@@ -799,20 +784,16 @@ object PeerNetwork:
           now <- Clock[F].monotonic
           nextLocalDnsCache = LocalRootDnsCache.reconfigure(
             previous.localDnsCache,
-            NodeRootProvider.localDnsEntries(next.local, next.localSrv).map(_.key),
+            NodeRootProvider.localDnsEntries(next.local).map(_.key),
             _.input,
             now
           )
-          resolvedLocal = NodeRootProvider.localGroupsFromCache(
-            next.local,
-            next.localSrv,
-            nextLocalDnsCache
-          )
+          resolvedLocal = NodeRootProvider.localGroupsFromCache(next.local, nextLocalDnsCache)
           nextAssociation = AssociationMode.of(
             useLedgerPeers = next.ledgerPeers,
             peerSharing = settings.peerSharing,
             useBootstrapPeers = next.bootstrapConfigured,
-            bootstrapEmpty = next.bootstrap.exists(_.isEmpty) && next.bootstrapSrv.isEmpty
+            bootstrapEmpty = next.bootstrapEmpty
           )
           generation <- nextRootGeneration.modify(value => (value + 1, value + 1))
           snapshotCheckCanceled <- Deferred[F, Unit]
@@ -847,11 +828,7 @@ object PeerNetwork:
             ).flatMap {
               case Right(_) => F.pure(Left(()))
               case Left((cache, error)) =>
-                val resolved = NodeRootProvider.localGroupsFromCache(
-                  captured.roots.local,
-                  captured.roots.localSrv,
-                  cache
-                )
+                val resolved = NodeRootProvider.localGroupsFromCache(captured.roots.local, cache)
                 // The groups are compared as local roots, whose members are sets: the reference's
                 // provider writes its groups, whose members are a map, only when they changed
                 // (`monitorDomain`, LocalRootPeers.hs 236-246, the groups' type 261-267, of
@@ -965,7 +942,7 @@ object PeerNetwork:
     val F = Async[F]
     for
       now <- Clock[F].monotonic
-      entries = NodeRootProvider.localDnsEntries(roots.local, roots.localSrv)
+      entries = NodeRootProvider.localDnsEntries(roots.local)
       activeKeys = entries.map(_.key)
       tracked = LocalRootDnsCache.track(previous, activeKeys, now)
       requests = LocalRootDnsCache.due(tracked, activeKeys, now)
@@ -978,7 +955,7 @@ object PeerNetwork:
             .attempt
             .map(
               _.bimap(
-                cause => LocalRootsTrace.Error(entry.key.input.domain, cause),
+                cause => LocalRootsTrace.Error(entry.key.input.name, cause),
                 (result, at) => (request, result, at)
               )
             )
