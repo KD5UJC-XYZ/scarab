@@ -69,9 +69,9 @@ groups:
     rules:
       - alert: PoolForgedBlockNotAdopted
         expr: >-
-          cardano_node_metrics_Forge_forged_counter{role="pool"}
-          - cardano_node_metrics_Forge_adopted_counter{role="pool"}
-          - cardano_node_metrics_Forge_didnt_adopt_counter{role="pool"} > 0
+          last_over_time(cardano_node_metrics_Forge_forged_counter{role="pool"}[30m])
+          - last_over_time(cardano_node_metrics_Forge_adopted_counter{role="pool"}[30m])
+          - last_over_time(cardano_node_metrics_Forge_didnt_adopt_counter{role="pool"}[30m]) > 0
         for: 10m
         labels: {severity: critical}
         annotations:
@@ -82,7 +82,8 @@ groups:
             the node log.
         # the counters' totals, not increase() over a window: increase() extrapolates each counter by its own
         # samples, so a lost block left 3.05 - 2.03 - 1.007 > 0 with every block accounted for. The three
-        # counters start together at zero when the process starts, so their totals stay comparable.
+        # counters start together at zero when the process starts, so their totals stay comparable; the
+        # latest of each over 30 m keeps the difference across a scrape gap longer than the 5 m lookback.
       - alert: PoolBlockLost
         expr: increase(cardano_node_metrics_Forge_didnt_adopt_counter{role="pool"}[15m]) > 0
         for: 0m

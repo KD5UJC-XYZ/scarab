@@ -119,6 +119,9 @@ tests:
               description: >-
                 The node keeps forging with the key in memory but the file still holds an earlier period (kesPersistFailed):
                 check the key directory (permissions, space, mount) before the next restart.
+      - eval_time: 20m
+        alertname: PoolForgedBlockNotAdopted
+        exp_alerts: []
       - eval_time: 25m
         alertname: PoolForgedBlockNotAdopted
         exp_alerts:
@@ -226,5 +229,50 @@ tests:
         alertname: PoolForgedBlockNotAdopted
         exp_alerts: []
       - eval_time: 30m
+        alertname: PoolForgedBlockNotAdopted
+        exp_alerts: []
+
+  # sparse scrapes: one block missing from 10m, seen every ten minutes
+  - interval: 10m
+    input_series:
+      - series: 'cardano_node_metrics_Forge_forged_counter{container="n", host="h", role="pool"}'
+        values: '6 8 8 8 8'
+      - series: 'cardano_node_metrics_Forge_adopted_counter{container="n", host="h", role="pool"}'
+        values: '6 6 6 6 6'
+      - series: 'cardano_node_metrics_Forge_didnt_adopt_counter{container="n", host="h", role="pool"}'
+        values: '0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PoolForgedBlockNotAdopted
+        exp_alerts:
+          - exp_labels: {severity: critical, container: n, host: h, role: pool}
+            exp_annotations:
+              summary: "n: a forged block has neither been adopted nor lost"
+              description: >-
+                A block was forged and ten minutes later is neither adopted nor counted as lost (a block our own rules
+                refused, forged_invalid, also counts, until the node restarts). Look for `forged` without `adopted` in
+                the node log.
+
+  # a missing block fires past the old 30 m window, and a restart (every counter back to zero) clears it
+  - interval: 1m
+    input_series:
+      - series: 'cardano_node_metrics_Forge_forged_counter{container="n", host="h", role="pool"}'
+        values: '1+0x50 0+0x10'
+      - series: 'cardano_node_metrics_Forge_adopted_counter{container="n", host="h", role="pool"}'
+        values: '0+0x60'
+      - series: 'cardano_node_metrics_Forge_didnt_adopt_counter{container="n", host="h", role="pool"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: PoolForgedBlockNotAdopted
+        exp_alerts:
+          - exp_labels: {severity: critical, container: n, host: h, role: pool}
+            exp_annotations:
+              summary: "n: a forged block has neither been adopted nor lost"
+              description: >-
+                A block was forged and ten minutes later is neither adopted nor counted as lost (a block our own rules
+                refused, forged_invalid, also counts, until the node restarts). Look for `forged` without `adopted` in
+                the node log.
+      - eval_time: 52m
         alertname: PoolForgedBlockNotAdopted
         exp_alerts: []
