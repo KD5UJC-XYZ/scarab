@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.codec.DomainError
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
-import com.comcast.ip4s.IpAddress
 import io.circe.{ACursor, Json, parser}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
@@ -153,12 +152,12 @@ object SnapshotFormats:
   *     reference writes them (from a `Double`, `fromRational @Double`), is the exact decimal it is
   *     written as, and the object `{"numerator", "denominator"}` is read too.
   *   - A relay is `{"address", "port"}`. With a port that is an `Int` ([[FromJson.int]]), an
-  *     address that is an IP address is an address and any other is a domain, written with a
-  *     trailing dot added; without a port, or with a port that `FromJSON Int` refuses (a string, a
-  *     fraction, a number beyond 64 bits), it is an SRV domain, written with the dot added too.
-  *     (The ledger's own relays do not get the dot: `PeerSelection.hs:50-57` of
-  *     ouroboros-consensus.) A version 1 file's relays are read by `FromJSON
-  *     LedgerRelayAccessPointV1` under 11.1 (c45735a5 `Type.hs:266-267`,
+  *     address that is an IP address, as iproute's `readMaybe` reads one ([[ReadIp]]), is an
+  *     address and any other is a domain, written with a trailing dot added; without a port, or
+  *     with a port that `FromJSON Int` refuses (a string, a fraction, a number beyond 64 bits), it
+  *     is an SRV domain, written with the dot added too. (The ledger's own relays do not get the
+  *     dot: `PeerSelection.hs:50-57` of ouroboros-consensus.) A version 1 file's relays are read by
+  *     `FromJSON LedgerRelayAccessPointV1` under 11.1 (c45735a5 `Type.hs:266-267`,
   *     `RelayAccessPoint.hs:286-305`), whose reading is the same as `FromJSON
   *     LedgerRelayAccessPoint`'s (`:191-210`), so the same reader reads both. A port outside 0 to
   *     65535, which the reference wraps into a `Word16` (`fromIntegral`), is refused here, as the
@@ -340,8 +339,8 @@ object PeerSnapshot:
             .flatMap(RelayPort.fromInt)
             .toRight(PeerSnapshotError.Malformed(s"$where.port"))
             .map { port =>
-              IpAddress
-                .fromString(address)
+              ReadIp
+                .readMaybe(address)
                 .flatMap(ip => RelayIp.fromOctets(Bytes.fromArray(ip.toBytes))) match
                 case Some(ip) => LedgerRelay.Address(ip, port)
                 case None     => LedgerRelay.Domain(fullyQualified(address), port)

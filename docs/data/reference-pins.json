@@ -58,9 +58,20 @@
    "repository": "kazu-yamamoto/iproute",
    "version": "1.7.15",
    "urlPattern": "https://hackage.haskell.org/package/iproute-{version}",
-   "role": "The IP address library of cardano-node 11.1.3, 11.2.1 and the Leios build (b9c1dbea, rc-2026w47), read from each release binary's unit ids: its Read IP is how a topology's or a peer snapshot's relay address is told from a domain (readMaybe, RelayAccessPoint.hs; #1555, #1558).",
+   "role": "The IP address library of cardano-node 11.1.3, 11.2.1 and the Leios build (b9c1dbea, rc-2026w47), read from each release binary's unit ids: its Read IP is how a topology's or a peer snapshot's relay address is told from a domain (readMaybe, RelayAccessPoint.hs), which ReadIp transcribes (#1555, #1558).",
    "dependents": [
-    "node/src/main/scala/xyz/kd5ujc/scarab/node/Topology.scala"
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/Topology.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/ReadIp.scala"
+   ]
+  },
+  {
+   "name": "appar",
+   "repository": "kazu-yamamoto/appar",
+   "version": "0.1.8",
+   "urlPattern": "https://hackage.haskell.org/package/appar-{version}",
+   "role": "The parser library of iproute-1.7.15, as cardano-node 11.1.3, 11.2.1 and the Leios build (b9c1dbea, rc-2026w47) link it, read from each release binary's unit ids: the combinators whose semantics ReadIp keeps (a failed parser's input is where the next alternative starts, unless under try) (#1558).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/ReadIp.scala"
    ]
   },
   {

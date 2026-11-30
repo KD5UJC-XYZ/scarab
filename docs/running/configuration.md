@@ -84,7 +84,9 @@ reference's `FromJSON` instances read them, the same under every build: a valenc
 `warmValency`) is an `Int` of 64 bits in any notation, never a numeric string, and a `valency` that is not one falls
 back to `hotValency`. An access point with a port is `{"address": <name or IP>, "port": <Int>}`, a name kept as
 written with a `.` appended, whatever it is: one that is not a valid DNS name, or not a host name (`relay..example`,
-`relay_1.example`), is a root all the same, and only its lookup fails or answers. Without a port, or
+`relay_1.example`), is a root all the same, and only its lookup fails or answers. The address is an IP address when the
+reference's `readMaybe` (iproute's `Read IP`) reads one: spaces around it are read, while `1.2.3.4.`, `01.2.3.4` and
+`fe80::1%eth0` are domains. Without a port, or
 with one that is not an `Int` (`"3001"`, `3001.5`), the address is an SRV relay resolved through
 `_cardano._tcp.<domain>`, its name kept as written (one that is not a valid DNS name gives no peer at its lookup). The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), and an empty
 `bootstrapPeers` with no trustable local root that names an access point are `ConfigError`s. A key the reference does

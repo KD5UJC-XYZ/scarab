@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, TopologyNumberField}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 import cats.syntax.all.*
-import com.comcast.ip4s.{IpAddress, Port}
+import com.comcast.ip4s.Port
 import io.circe.{ACursor, Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.network.selection.{AfterSlot, DiffusionMode, UseLedgerPeers}
@@ -74,10 +74,10 @@ object Topology:
     * not a valid one is not refused here, and only its lookup fails, as the reference's does
     * ([[PeerDns]]). A port outside 0 to 65535, which the reference wraps into a `PortNumber`
     * (`fromIntegral`), is refused here, as the peer snapshot's relays' are, the standing rule on
-    * the reference's wraps (REF-2 (c)). The reference tells an address from a domain with
-    * `readMaybe` of the `Read IP` of iproute-1.7.15, which cardano-node 11.1.3, 11.2.1 and b9c1dbea
-    * all link, as each release binary's unit ids name it; this reader still tells them apart as
-    * ip4s does (#1558).
+    * the reference's wraps (REF-2 (c)). An address is told from a domain as the reference tells
+    * them apart, with `readMaybe` of the `Read IP` of iproute-1.7.15, which cardano-node 11.1.3,
+    * 11.2.1 and b9c1dbea all link ([[ReadIp]], #1558): `1.2.3.4.` and `0.0.0.0.` are domains, and
+    * `" 1.2.3.4"` is an address.
     */
   private def relayAccessPoint(j: Json): Either[ConfigError, RelayAccessPoint] =
     val c = j.hcursor
@@ -90,7 +90,7 @@ object Topology:
             .flatMap(Port.fromInt)
             .toRight(ConfigError(ConfigProblem.TopologyPort(written)))
             .flatMap { port =>
-              IpAddress.fromString(address.stripSuffix(".")) match
+              ReadIp.readMaybe(address) match
                 case Some(ip) if ip.toBytes.forall(_ == 0) =>
                   bad(ConfigProblem.UnspecifiedDestination(ip.toString))
                 case Some(ip) => Right(RelayAccessPoint.Address(ip, port))

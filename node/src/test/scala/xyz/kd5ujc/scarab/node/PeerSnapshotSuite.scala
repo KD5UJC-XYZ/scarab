@@ -174,6 +174,39 @@ class PeerSnapshotSuite extends FunSuite:
     }
   }
 
+  test("a relay's address is told from a domain as iproute's readMaybe tells them apart") {
+    // `readMaybe` of iproute-1.7.15's `Read IP` (`toRelayAccessPoint`, `RelayAccessPoint.hs:202-206`,
+    // ouroboros-network c45735a5), which the three builds link (#1558): spaces around an address
+    // are read, a trailing dot or a leading zero makes a domain, and an unspecified address is an
+    // address, which a snapshot's relays do not refuse
+    val relays =
+      """[{"address": " 192.0.2.1 ", "port": 3001},
+        | {"address": "192.0.2.1.", "port": 3002},
+        | {"address": "01.2.3.4", "port": 3003},
+        | {"address": "0.0.0.0", "port": 3004},
+        | {"address": "::ffff:1.2.3.4", "port": 3005}]""".stripMargin
+    ReferenceBuild.values.foreach { build =>
+      val text = build match
+        case ReferenceBuild.Release11_1                        => v2(pool(relays))
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => v23(pool(relays))
+      assertEquals(
+        PeerSnapshot
+          .decode(text)(using build)
+          .map(_.pools.headOption.toVector.flatMap(_.relays.toVector)),
+        Right(
+          Vector(
+            LedgerRelay.Address(Ipv4(0xc0000201), port(3001)),
+            LedgerRelay.Domain("192.0.2.1.", port(3002)),
+            LedgerRelay.Domain("01.2.3.4.", port(3003)),
+            LedgerRelay.Address(Ipv4(0), port(3004)),
+            LedgerRelay.Address(Ipv6(0L, 0xffff01020304L), port(3005))
+          )
+        ),
+        build.name
+      )
+    }
+  }
+
   test("the stakes are exact decimals, integers and exponents included") {
     val p = ok(v2(pool(host, acc = "0.1", rel = "1e-1"))).pools.head
     assertEquals(p.accumulated.share, Rational(1, 10))
