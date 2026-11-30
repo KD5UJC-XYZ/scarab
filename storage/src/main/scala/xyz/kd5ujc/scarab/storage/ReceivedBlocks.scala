@@ -8,7 +8,8 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import scala.collection.immutable.Queue
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.{BlockRef, LeiosCert}
+import xyz.kd5ujc.scarab.consensus.leios.AnnouncementFields
 import xyz.kd5ujc.scarab.ledger.StorageError
 
 /** Original received bodies, including forks and blocks whose selection LoE postpones.
@@ -32,8 +33,18 @@ import xyz.kd5ujc.scarab.ledger.StorageError
   * bodies leave it first, and its residency is reported ([[residency]]). The bound covers this
   * index's own bodies; the block pool holds a body only until its admission is processed, when it
   * is in this log.
+  *
+  * A block can be forgotten ([[ReceivedBlocks.forgetLeiosCertsAtStartUpExcept]]): its record stays
+  * and the index knows its hash, but every read answers as though the log did not hold it, until it
+  * is put again, as the reference's VolatileDB keeps its forgotten blocks (`currentForgotten`,
+  * `Storage/VolatileDB/Impl/State.hs:113-115`; `Storage/VolatileDB/API.hs:97-120`,
+  * ouroboros-consensus 2416493b).
   */
 trait ReceivedBlocks[F[_]]:
+  /** Log `raw` unless the index holds its block, which writes nothing; a forgotten block put again
+    * is no longer forgotten, which is traced first (`putBlockImpl`,
+    * `Storage/VolatileDB/Impl.hs:395-410` at ouroboros-consensus 2416493b).
+    */
   def put(ref: BlockRef, raw: Bytes)(using Raise[F, StorageError]): F[Unit]
 
   /** Add a block of the selected chain, already validated by its resume, that the log lacks, and
@@ -99,6 +110,17 @@ trait ReceivedBlocks[F[_]]:
     */
   def collect(durableSlot: BigInt)(using Raise[F, StorageError]): F[Unit]
 
+  /** Forget every block the index holds whose body carries a Leios certificate, but those of `keep`
+    * (`forgetLeiosCertsAtStartUpExceptImpl`, `Storage/VolatileDB/Impl.hs:610-627`, and its
+    * contract, `Storage/VolatileDB/API.hs:97-120`, at ouroboros-consensus 2416493b): [[get]],
+    * [[original]], [[links]], [[refs]], [[hashes]] and [[holds]] answer as though the log did not
+    * hold them, until [[put]] or [[restoreSelected]] adds one again, and a collection that deletes
+    * a block's file drops its forgetting with it. Returns the blocks forgotten. Called once, at the
+    * start, before the node's chain selection is revealed to anything; the blocks of that selection
+    * and its anchor are in `keep`.
+    */
+  def forgetLeiosCertsAtStartUpExcept(keep: Set[Bytes]): F[Set[Bytes]]
+
   /** What the index holds in memory now, and what its cache has done since it was opened. */
   def residency: F[ReceivedBlocks.Residency]
 
@@ -144,14 +166,38 @@ object ReceivedBlocks:
   /** A held block and the predecessor its header names. */
   final case class Linked(ref: BlockRef, predecessor: Predecessor)
 
-  /** An index entry: the block, where its record is, and its predecessor, none when the header
+  /** What the index keeps of a block's header: the predecessor it names, whether its body carries a
+    * Leios certificate and what it announces, the reference's VolatileDB `BlockInfo` fields
+    * `biPrevHash`, `biHasLeiosCert` and `biLeiosAnnouncedEb` (`Storage/VolatileDB/API.hs:189-215`
+    * at ouroboros-consensus 2416493b).
+    */
+  final case class Fields(
+      predecessor: Predecessor,
+      cert: LeiosCert,
+      announced: Option[AnnouncementFields]
+  )
+
+  object Fields:
+    /** A block without Leios fields: of an era before Dijkstra. */
+    def withoutLeios(predecessor: Predecessor): Fields = Fields(predecessor, LeiosCert.Absent, None)
+
+  /** An index entry: the block, where its record is, and its header's fields, none when the header
     * could not be read.
     */
   private final case class Entry(
       ref: BlockRef,
       at: VolatileStore.Location,
-      predecessor: Option[Predecessor]
-  )
+      fields: Option[Fields]
+  ):
+    def certifying: Boolean = fields.exists(_.cert == LeiosCert.Carried)
+
+  /** Every block the log holds, and those of them forgotten, which no read sees. */
+  private final case class Index(entries: Map[Bytes, Entry], forgotten: Set[Bytes]):
+    def visible(hash: Bytes): Option[Entry] =
+      if forgotten(hash) then None else entries.get(hash)
+    def shown: Iterator[Entry] =
+      entries.iterator.collect { case (hash, entry) if !forgotten(hash) => entry }
+    def without(hash: Bytes): Index = Index(entries - hash, forgotten - hash)
 
   /** @param blocks
     *   blocks in the index
@@ -232,17 +278,17 @@ object ReceivedBlocks:
       dir: Path,
       blocksPerFile: Int = DefaultBlocksPerFile,
       cacheBytes: Long = DefaultCacheBytes
-  )(predecessorOf: Bytes => Option[Predecessor], check: Check)(using
+  )(fieldsOf: Bytes => Option[Fields], check: Check)(using
       Raise[F, StorageError]
   ): Resource[F, ReceivedBlocks[F]] =
-    recovering[F](dir, blocksPerFile, cacheBytes)(predecessorOf, check, _ => Async[F].unit)
+    recovering[F](dir, blocksPerFile, cacheBytes)(fieldsOf, check, _ => Async[F].unit)
       .map(_._1)
 
   /** Open the log in `dir`, and what the open found.
     *
-    * @param predecessorOf
-    *   The predecessor a block's header names, none when the header cannot be read: applied to each
-    *   body as it is logged, and to each record the open indexes.
+    * @param fieldsOf
+    *   The fields of a block's header the index keeps, none when the header cannot be read: applied
+    *   to each body as it is logged, and to each record the open indexes.
     * @param check
     *   The start-up check of each record the open reads: the file is cut at the first one refused.
     * @param trace
@@ -255,26 +301,28 @@ object ReceivedBlocks:
       blocksPerFile: Int = DefaultBlocksPerFile,
       cacheBytes: Long = DefaultCacheBytes
   )(
-      predecessorOf: Bytes => Option[Predecessor],
+      fieldsOf: Bytes => Option[Fields],
       check: Check,
       trace: VolatileStore.Trace => F[Unit]
   )(using
       Raise[F, StorageError]
   ): Resource[F, (ReceivedBlocks[F], Recovery)] =
     for
-      // the open rebuilds the index and keeps no body, but the predecessor each header names; the
-      // cache fills with the bodies received after it. The recovered chain is the index, a block
-      // once.
-      opened <- VolatileStore.openIndexWith[F, Option[Predecessor]](dir, blocksPerFile)(
-        (ref, raw) => check(ref, raw).map(_ => predecessorOf(raw)),
+      // the open rebuilds the index and keeps no body, but the fields of each header; the cache
+      // fills with the bodies received after it. The recovered chain is the index, a block once.
+      opened <- VolatileStore.openIndexWith[F, Option[Fields]](dir, blocksPerFile)(
+        (ref, raw) => check(ref, raw).map(_ => fieldsOf(raw)),
         trace
       )
       (log, recovered) = opened
       index <- Resource.eval(
-        Ref.of[F, Map[Bytes, Entry]](
-          recovered.chain.map { case (ref, (at, predecessor)) =>
-            ref.hash -> Entry(ref, at, predecessor)
-          }.toMap
+        Ref.of[F, Index](
+          Index(
+            recovered.chain.map { case (ref, (at, fields)) =>
+              ref.hash -> Entry(ref, at, fields)
+            }.toMap,
+            Set.empty
+          )
         )
       )
       cache <- Resource.eval(Ref.of[F, Cache](Cache.empty))
@@ -289,17 +337,19 @@ object ReceivedBlocks:
           log
             .append(ref, raw)
             .flatMap(at =>
-              index.update(_.updated(ref.hash, Entry(ref, at, predecessorOf(raw)))) *>
+              index.update(i =>
+                i.copy(entries = i.entries.updated(ref.hash, Entry(ref, at, fieldsOf(raw))))
+              ) *>
                 cache.update(_.added(ref.hash, raw, cacheBytes))
             )
 
-        /** The body of an indexed block, from the cache or the log; the caller holds `lock`, so the
-          * file cannot be collected under the read.
+        /** The body of an indexed block not forgotten, from the cache or the log; the caller holds
+          * `lock`, so the file cannot be collected under the read.
           */
         private def body(hash: Bytes)(using
             Raise[F, StorageError]
         ): F[Option[(BlockRef, Bytes)]] =
-          index.get.map(_.get(hash)).flatMap {
+          index.get.map(_.visible(hash)).flatMap {
             case None => F.pure(None)
             case Some(Entry(ref, at, _)) =>
               cache.get.map(_.bodies.get(hash)).flatMap {
@@ -310,20 +360,25 @@ object ReceivedBlocks:
                       counters.update(c => c.copy(reads = c.reads + 1)).as(Some(ref -> raw))
                     case _ =>
                       F.uncancelable(_ =>
-                        index.update(_ - hash) *>
+                        index.update(_.without(hash)) *>
                           counters.update(c => c.copy(unreadable = c.unreadable + 1))
                       ).as(None)
                   }
               }
           }
 
-        /** `ref` logged unless the index holds it, which is traced instead; the caller holds `lock`
-          * (`BlockAlreadyHere`, `putBlockImpl`, `Storage/VolatileDB/Impl.hs` 387-399,
-          * ouroboros-consensus 82ecba329).
+        /** `ref` logged unless the index holds it, which is traced instead, and a forgotten block
+          * no longer forgotten, traced before; the caller holds `lock` (`BlockAlreadyHere`,
+          * `ReadmittedForgottenBlock`, `putBlockImpl`, `Storage/VolatileDB/Impl.hs:395-410` at
+          * ouroboros-consensus 2416493b).
           */
         private def added(ref: BlockRef, raw: Bytes)(using Raise[F, StorageError]): F[Unit] =
           index.get.flatMap(known =>
-            if known.contains(ref.hash) then trace(VolatileStore.Trace.BlockAlreadyHere(ref.hash))
+            if known.entries.contains(ref.hash) then
+              (trace(VolatileStore.Trace.ReadmittedForgottenBlock(ref.hash)) *>
+                index.update(i => i.copy(forgotten = i.forgotten - ref.hash)))
+                .whenA(known.forgotten(ref.hash)) *>
+                trace(VolatileStore.Trace.BlockAlreadyHere(ref.hash))
             else stored(ref, raw)
           )
 
@@ -343,12 +398,15 @@ object ReceivedBlocks:
 
         def links: F[Bytes => Option[Linked]] =
           index.get.map(known =>
-            hash => known.get(hash).flatMap(entry => entry.predecessor.map(Linked(entry.ref, _)))
+            hash =>
+              known
+                .visible(hash)
+                .flatMap(entry => entry.fields.map(f => Linked(entry.ref, f.predecessor)))
           )
 
         def refs: F[Vector[BlockRef]] =
           (index.get, invalid.get).mapN { (known, refused) =>
-            known.valuesIterator
+            known.shown
               .map(_.ref)
               .filterNot(ref => refused(ref.hash))
               .toVector
@@ -356,11 +414,13 @@ object ReceivedBlocks:
           }
 
         def hashes: F[Set[Bytes]] =
-          (index.get, invalid.get).mapN((known, refused) => known.keySet -- refused)
+          (index.get, invalid.get).mapN((known, refused) =>
+            known.entries.keySet -- known.forgotten -- refused
+          )
 
         def holds: F[Bytes => Boolean] =
           (index.get, invalid.get).mapN((known, refused) =>
-            hash => known.contains(hash) && !refused(hash)
+            hash => known.visible(hash).isDefined && !refused(hash)
           )
 
         def invalidate(hash: Bytes): F[Unit] = invalid.update(_ + hash)
@@ -371,20 +431,34 @@ object ReceivedBlocks:
               log
                 .collect(durableSlot)
                 .flatMap(gone =>
+                  // a forgotten block is no longer forgotten once its file is deleted
+                  // (`garbageCollectFile`, `Storage/VolatileDB/Impl.hs:545-583` at
+                  // ouroboros-consensus 2416493b)
                   index
-                    .updateAndGet(_.filter((_, entry) => !gone(entry.at.seq)))
+                    .updateAndGet { i =>
+                      val entries = i.entries.filter((_, entry) => !gone(entry.at.seq))
+                      Index(entries, i.forgotten.filter(entries.contains))
+                    }
                     .flatMap(remaining =>
-                      cache.update(_.without(hash => !remaining.contains(hash))) *>
-                        invalid.update(_ intersect remaining.keySet)
+                      cache.update(_.without(hash => !remaining.entries.contains(hash))) *>
+                        invalid.update(_.filter(remaining.entries.contains))
                     )
                 )
             )
           }
 
+        def forgetLeiosCertsAtStartUpExcept(keep: Set[Bytes]): F[Set[Bytes]] =
+          lock.lock.surround(index.modify { i =>
+            val gone = i.entries.collect {
+              case (hash, entry) if entry.certifying && !keep(hash) => hash
+            }.toSet
+            i.copy(forgotten = i.forgotten ++ gone) -> gone
+          })
+
         def residency: F[Residency] =
           (index.get, cache.get, counters.get).mapN { (known, c, n) =>
             Residency(
-              known.size,
+              known.entries.size,
               c.bodies.size,
               c.bytes,
               cacheBytes,

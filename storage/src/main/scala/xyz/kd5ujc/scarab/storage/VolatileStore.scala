@@ -279,6 +279,13 @@ object VolatileStore:
       */
     case BlockAlreadyHere(hash: Bytes)
 
+    /** A forgotten block put again, which the log no longer forgets
+      * ([[ReceivedBlocks.forgetLeiosCertsAtStartUpExcept]]; `ReadmittedForgottenBlock`,
+      * `Storage/VolatileDB/Impl/Types.hs:103-105` at ouroboros-consensus 2416493b): the received
+      * log's only.
+      */
+    case ReadmittedForgottenBlock(hash: Bytes)
+
   private final case class FileInfo(seq: Int, blocks: Int, maxSlot: BigInt)
 
   /** What the scan at open has found so far: references and locations, and of each block on the

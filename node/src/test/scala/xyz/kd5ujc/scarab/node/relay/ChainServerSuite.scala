@@ -882,6 +882,8 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def collect(durableSlot: BigInt)(using cats.mtl.Raise[IO, StorageError]) =
       received.collect(durableSlot)
     def residency = received.residency
+    def forgetLeiosCertsAtStartUpExcept(keep: Set[Bytes]) =
+      received.forgetLeiosCertsAtStartUpExcept(keep)
 
   /** A node over a store and a received log: main blocks are received and then adopted as the node
     * adopts a fetched block, each storing the block `k` before it; other blocks only received.
@@ -917,7 +919,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     ok {
       FileImmutableStore.open[IO](dir / "immutable", 30L).use { (store, _) =>
         ReceivedBlocks
-          .open[IO](dir / "received", blocksPerFile)(predecessorOf, StorageTestKit.decodes)
+          .open[IO](dir / "received", blocksPerFile)(
+            raw => predecessorOf(raw).map(ReceivedBlocks.Fields.withoutLeios),
+            StorageTestKit.decodes
+          )
           .use { log =>
             val received = hook.fold(log)(Hooked(log, _))
             for
@@ -1231,7 +1236,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         restarted <- ok {
           FileImmutableStore.open[IO](dir / "immutable", 30L).use { (store, _) =>
             ReceivedBlocks
-              .open[IO](dir / "received")(predecessors(forks), StorageTestKit.decodes)
+              .open[IO](dir / "received")(
+                raw => predecessors(forks)(raw).map(ReceivedBlocks.Fields.withoutLeios),
+                StorageTestKit.decodes
+              )
               .use { received =>
                 for
                   anchor <- store.tip

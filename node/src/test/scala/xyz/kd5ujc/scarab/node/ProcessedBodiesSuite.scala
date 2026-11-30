@@ -58,7 +58,8 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
       stored.get.map(held => hash => held.contains(hash)),
       h => (stored.get, refused.get).mapN((s, r) => s.get(h).filterNot(_ => r(h))),
       h => stored.get.map(_.get(h)),
-      h => refused.update(_ + h)
+      h => refused.update(_ + h),
+      _ => IO.pure(Set.empty)
     )
 
   /** `delivered` admitted through `pool`'s admission queue and processed, as selection does. */
@@ -323,14 +324,15 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
   private def opened(dir: Path, check: ReceivedBlocks.Check)(using
       Raise[IO, StorageError]
   ): Resource[IO, ReceivedBlocks[IO]] =
-    ReceivedBlocks.open[IO](dir)(ChainStorage.predecessorOf(epochSlots), check)
+    ReceivedBlocks.open[IO](dir)(ChainStorage.fieldsOf(epochSlots), check)
 
   private def recovered(log: ReceivedBlocks[IO])(using Raise[IO, StorageError]) =
     BlockPool.Recovered[IO](
       log.holds,
       hash => log.get(hash).map(_.map(_._2)),
       hash => log.original(hash).map(_.map(_._2)),
-      log.invalidate
+      log.invalidate,
+      log.forgetLeiosCertsAtStartUpExcept
     )
 
   test(

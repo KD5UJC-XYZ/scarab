@@ -356,7 +356,8 @@ class BlockPoolSuite extends FailsOnUncaught:
           persisted.get.map(held => hash => held.contains(hash)),
           h => persisted.get.map(_.get(h)),
           h => persisted.get.map(_.get(h)),
-          h => persisted.update(_ - h)
+          h => persisted.update(_ - h),
+          _ => IO.pure(Set.empty)
         )
       )
       _ <- pool.session.use { session =>
@@ -424,7 +425,8 @@ class BlockPoolSuite extends FailsOnUncaught:
           durable.get.map(held => hash => held.contains(hash)),
           h => durable.get.map(_.get(h)),
           h => durable.get.map(_.get(h)),
-          h => durable.update(_ - h)
+          h => durable.update(_ - h),
+          _ => IO.pure(Set.empty)
         )
       )
       _ <- pool.fetchCoordinator.installGenesis(

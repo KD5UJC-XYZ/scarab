@@ -58,7 +58,8 @@ class LeiosEbGateSuite extends FailsOnUncaught:
   private def node(
       recovered: Vector[BlockPool.Delivered],
       before: BlockPool[IO] => IO[Unit],
-      resumed: Vector[ChainStorage.Resumed[BigInt]] = Vector.empty
+      resumed: Vector[ChainStorage.Resumed[BigInt]] = Vector.empty,
+      log: Option[BlockPool.Recovered[IO]] = None
   )(
       use: Node => IO[Unit]
   ): IO[Unit] =
@@ -68,7 +69,8 @@ class LeiosEbGateSuite extends FailsOnUncaught:
         VolatileChain(5, Anchor(None, BigInt(-1)), resumed.map(r => r.ref -> r.state), None)
       )
       given Stateful[IO, VolatileChain[BigInt]] = RefStateful(state)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool
+        .create[IO](BlockPool.FetchPolicy(), BlockPool.AttributionPolicy(), None, log)
       _ <- pool.seedRecoveredHeaders(recovered)
       _ <- before(pool)
       follower <- Follower.create[IO, BigInt](
@@ -288,27 +290,69 @@ class LeiosEbGateSuite extends FailsOnUncaught:
     }
   }
 
+  /** `body`, its storage errors failing the test. */
+  private def allowed[A](body: Handle[IO, StorageError] ?=> IO[A]): IO[A] =
+    Handle.allow[StorageError](body).rescue(e => IO(fail(e.message)))
+
   test(
-    "after a start that parks it, the certifying block is forgotten, so that it is fetched again (#1566)"
+    "after a start that parks it, the received log forgets the certifying block, so that it is fetched again (#1566)"
   ) {
     announcingAndCertifying.flatMap { (announcing, certifying) =>
-      node(Vector(announcing, certifying), _ => IO.unit) { n =>
-        for
-          selected <- n.state.get
-          keep = (selected.anchor.block.map(_.hash).toVector ++ selected.blocks.map(
-            _._1.hash
-          )).toSet
-          gone <- n.pool.forgetLeiosCertsExcept(keep)
-          forest <- n.pool.processedForest
-          again <- n.pool.forgetLeiosCertsExcept(keep)
-        yield
-          // `forgetLeiosCertsAtStartUpExcept`: the certifying block the start did not select
-          // leaves the forest, the selected announcing block stays, and nothing is forgotten twice
-          assertEquals(gone, Vector(certifying.header.hash))
-          assert(!forest.contains(certifying.header.hash))
-          assert(forest.contains(announcing.header.hash))
-          assertEquals(again, Vector.empty)
-      }
+      val blocks = Vector(announcing, certifying)
+      def ref(d: BlockPool.Delivered) =
+        BlockRef(d.header.slot, d.header.hash, d.header.blockNo, d.header.isBoundary)
+      // the log's index keeps the Leios fields the blocks were given
+      val fields: Bytes => Option[ReceivedBlocks.Fields] = raw =>
+        blocks
+          .find(_.block == raw)
+          .map(d =>
+            ReceivedBlocks.Fields(
+              d.header.predecessor.fold(ReceivedBlocks.Predecessor.Genesis)(
+                ReceivedBlocks.Predecessor.Block(_)
+              ),
+              d.metadata.leios.cert,
+              None
+            )
+          )
+      Files
+        .forAsync[IO]
+        .tempDirectory
+        .flatMap(dir =>
+          allowingStorage(ReceivedBlocks.open[IO](dir / "received")(fields, StorageTestKit.decodes))
+        )
+        .use { received =>
+          val log = BlockPool.Recovered[IO](
+            received.holds,
+            h => allowed(received.get(h).map(_.map(_._2))),
+            h => allowed(received.original(h).map(_.map(_._2))),
+            received.invalidate,
+            received.forgetLeiosCertsAtStartUpExcept
+          )
+          allowed(blocks.traverse_(d => received.put(ref(d), d.block))) *>
+            node(blocks, _ => IO.unit, log = Some(log)) { n =>
+              for
+                selected <- n.state.get
+                keep = (selected.anchor.block.map(_.hash).toVector ++ selected.blocks.map(
+                  _._1.hash
+                )).toSet
+                gone <- n.pool.forgetLeiosCertsExcept(keep)
+                forest <- n.pool.processedForest
+                held <- received.holds
+                _ <- allowed(received.put(ref(certifying), certifying.block))
+                heldAgain <- received.holds
+              yield
+                // `forgetLeiosCertsAtStartUpExcept`: the certifying block the start did not select
+                // is forgotten by the log, which block fetch reads, and leaves the forest; the
+                // selected announcing block stays; a delivery of it again readmits it
+                assertEquals(selected.tipRef.map(_.hash), Some(announcing.header.hash))
+                assertEquals(gone, Set(certifying.header.hash))
+                assert(!forest.contains(certifying.header.hash))
+                assert(forest.contains(announcing.header.hash))
+                assert(!held(certifying.header.hash), "the log answers it as absent")
+                assert(held(announcing.header.hash))
+                assert(heldAgain(certifying.header.hash), "readmitted when it is put again")
+            }
+        }
     }
   }
 

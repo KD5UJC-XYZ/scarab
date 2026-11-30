@@ -916,10 +916,10 @@ object Main extends IOApp:
           StorageEvent.NetworkRecorded(_, _, _) | StorageEvent.VolatileOpened(_) |
           StorageEvent.ReceivedOpened(_) | StorageEvent.ReceivedTruncated(_) |
           StorageEvent.ReceivedInvalidFileNames(_) | StorageEvent.ReceivedBlockAlreadyHere(_) |
-          StorageEvent.ScheduledGC(_, _) | StorageEvent.PerformedGC(_) |
-          StorageEvent.VolatileResumed(_, _, _) | StorageEvent.ShutdownSnapshot(_, _) |
-          StorageEvent.SnapshotDeleted(_) | StorageEvent.SnapshotNotDeleted(_, _) |
-          StorageEvent.CheckpointNotDeleted(_, _) =>
+          StorageEvent.ReceivedReadmittedForgottenBlock(_) | StorageEvent.ScheduledGC(_, _) |
+          StorageEvent.PerformedGC(_) | StorageEvent.VolatileResumed(_, _, _) |
+          StorageEvent.ShutdownSnapshot(_, _) | StorageEvent.SnapshotDeleted(_) |
+          StorageEvent.SnapshotNotDeleted(_, _) | StorageEvent.CheckpointNotDeleted(_, _) =>
         IO.unit
 
   private def faulted(fatal: Fatal): (NodeEvent, ExitCode) =
@@ -2356,7 +2356,8 @@ object Main extends IOApp:
             received.holds,
             readBack(received.get),
             readBack(received.original),
-            received.invalidate
+            received.invalidate,
+            received.forgetLeiosCertsAtStartUpExcept
           )
         )
       )
