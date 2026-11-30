@@ -93,7 +93,7 @@ object MirrorStep:
     val (epochSize, slotLengthMillis) =
       if previous.epoch < placement.geometry.firstShelleyEpoch then
         (placement.byron.epochSlots, placement.byron.slotLengthMillis)
-      else (BigInt(placement.geometry.epochLength), BigInt(placement.geometry.slotLengthMillis))
+      else (placement.geometry.epochSize, BigInt(placement.geometry.slotLengthMillis))
     EraHistory.unroundedUpperBound(previous, epochSize, slotLengthMillis, epoch.max(previous.epoch))
 
   /** The telescope with `next` as the state of `era`. In the era the telescope is in, the state is

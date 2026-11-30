@@ -56,15 +56,21 @@ object GenesisState:
       genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis
   )(using ReferenceBuild): Either[ConfigError, LedgerGlobals] =
     val c = files.conway.hcursor
+    // each number with the `FromJSON` instance of its reference type, the check's
+    // ([[GenesisSchema.numberAt]], #1552): the deposits `Coin` s, so `Integer` s, and the periods
+    // `EpochInterval` s, `Word32` s (`UpgradeConwayPParams`, `Conway/PParams.hs:749-754`, the same at
+    // cardano-ledger f649f975, 29a7d656 and 9df9f98c)
+    def conwayNumber(read: Json => Either[json.NumberError, BigInt])(name: String) =
+      GenesisSchema.numberAt(GenesisFile.Conway, read)(c.downField(name), Vector(name))
     // `FromJSON ConwayGenesis` requires every field read here: a refusal is the node's, not "no
     // Conway parameters" ([[GenesisSchema.conway]])
     val conway =
       for
         base <- (
-          get[BigInt](c, "dRepDeposit"),
-          get[BigInt](c, "dRepActivity"),
-          get[BigInt](c, "govActionDeposit"),
-          get[BigInt](c, "govActionLifetime"),
+          conwayNumber(json.FromJson.integer)("dRepDeposit"),
+          conwayNumber(json.FromJson.word(32))("dRepActivity"),
+          conwayNumber(json.FromJson.integer)("govActionDeposit"),
+          conwayNumber(json.FromJson.word(32))("govActionLifetime"),
           GenesisSchema.ratio(GenesisFile.Conway, json.BoundedRatio.NonNegative)(
             c.downField("minFeeRefScriptCostPerByte"),
             Vector("minFeeRefScriptCostPerByte")
@@ -90,11 +96,16 @@ object GenesisState:
     (
       conway,
       GenesisSchema.updateQuorum(files.shelley),
-      get[BigInt](files.alonzo.hcursor, "lovelacePerUTxOWord")
+      // a `CoinPerWord`, a `Coin`, so an `Integer` (`Alonzo/Genesis.hs:118-128`,
+      // `Alonzo/PParams.hs:401-403`, cardano-ledger f649f975)
+      GenesisSchema.numberAt(GenesisFile.Alonzo, json.FromJson.integer)(
+        files.alonzo.hcursor.downField("lovelacePerUTxOWord"),
+        Vector("lovelacePerUTxOWord")
+      )
     ).mapN { (conwayParams, quorum, perWord) =>
       LedgerGlobals(
-        genesis.maxLovelaceSupply,
-        genesis.geometry.epochLength,
+        genesis.maxLovelaceSupply.toBigInt,
+        genesis.geometry.epochSize,
         genesis.geometry.activeSlotsCoeff.rational,
         network = genesis.networkId,
         systemStart = genesis.systemStart,

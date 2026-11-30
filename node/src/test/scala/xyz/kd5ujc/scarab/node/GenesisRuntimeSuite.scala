@@ -19,7 +19,13 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
 class GenesisRuntimeSuite extends FailsOnUncaught:
   private val geometry =
-    EpochGeometry(Instant.EPOCH, 1000, 100, TestGeometry.k(2), TestGeometry.f("1"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(100),
+      TestGeometry.k(2),
+      TestGeometry.f("1")
+    )
   private val empty = Fragment(ChainSync.Point.Origin, Vector.empty)
   private val local =
     ChainSelection.Local(ChainSync.Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)

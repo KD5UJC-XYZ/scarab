@@ -138,6 +138,58 @@ for the reference, was refused; and a configuration without `LastKnownBlockVersi
 `--config`. `ConfigSuite`, `PeerSnapshotSuite` and `ExponentBoundsSuite` check each under every
 build. A port outside 0 to 65535, which the reference wraps into a `Word16`, stays refused.
 
+### The genesis readers after the check, the topology and the checkpoints (#1552)
+
+The readers that read a genesis file after [`GenesisSchema`](../../ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisSchema.scala)
+has accepted it read each number a second time, with the reader the check's table names
+(`GenesisSchema.numberAt`), so a file the check accepts is read and a refusal is the check's, at the
+field's path. The check returns no typed values, so the readers read again rather than take its
+values. The types are the same at cardano-ledger f649f975, 29a7d656 and 9df9f98c:
+
+- `ProtocolParams.fromGenesis`: the Shelley `LegacyJSONPParams` (`Shelley/Genesis.hs:403-425` and
+  `Shelley/PParams.hs:99-131`, f649f975): the fees, deposits and minimums as `Word64`
+  (`CoinPerByte`, `CompactForm Coin`), `maxBlockBodySize` and `maxTxSize` as `Word32`,
+  `maxBlockHeaderSize` and `nOpt` as `Word16`, `eMax` as `EpochInterval` (`Word32`), the version as
+  `ProtVer`; `minUTxOValue` and `minPoolCost` `.:? .!= mempty`, absent or `null` 0; the Alonzo
+  `lovelacePerUTxOWord` (`CoinPerWord`, an `Integer`), `maxValueSize` (`Word32`),
+  `collateralPercentage` and `maxCollateralInputs` (`Word16`); the Conway deposits (`Coin`, an
+  `Integer`) and periods (`EpochInterval`).
+- `GenesisState.globals`: the same Conway fields and `lovelacePerUTxOWord`.
+- `Genesis.shelley`, which runs before the check: `epochLength` (`EpochSize`) and
+  `maxLovelaceSupply`, both `Word64` (`Shelley/Genesis.hs:313, 318`), held as `Word64`s
+  (`EpochGeometry.epochLength`, `ShelleyGenesis.maxLovelaceSupply`); a refusal is
+  `GenesisNumber`.
+
+The topology's numbers follow `FromJSON (NetworkTopology UseBootstrapPeers PeerTrustable)`, the same
+at ouroboros-network c45735a5, 4646039f and 2f1c154f, so the same under every build: the valencies as
+`HotValency` and `WarmValency`, 64-bit `Int` s (`State/LocalRootPeers.hs:78-87`), with
+`o .: "valency" <|> o .: "hotValency"`; `useLedgerAfterSlot` as any number, a positive one floored into
+a `Word64` slot (`OrphanInstances.hs:249-256` at c45735a5); a relay's `port` as an `Int` inside
+`parseMaybe`, without which the relay is an SRV name, kept as written with a `.` appended
+(`RelayAccessPoint.hs:64-85`). A `useLedgerAfterSlot` from 2^64 up, whose floor the reference wraps
+silently, is refused, an Improvement of that defect (REF-2 (c)) as
+[row 23 of #474](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460) makes the
+relay port's wrap a refusal. The Babbage cost per byte is `coinsPerUTxOWordToCoinsPerUTxOByte` of the
+cost per word (`Babbage/PParams.hs:389-391`, f649f975), so the negative `lovelacePerUTxOWord` the
+genesis's `Integer` reads wraps into the `Word64` as the reference's does. A checkpoint's
+`blockNo` is a `BlockNo`, read as `Word64` (cardano-node 11.1.3 `Protocol/Checkpoints.hs:81-89`).
+
+Before, these readers used Circe's decoders. After the check had accepted the file, an exponent that
+wraps at 2^64 (`44e18446744073709551616` is 44) was refused, so the node stopped where the reference
+starts; a numeric string, a word out of range and, under 11.2 and Leios, an exponent below -1024
+were read, but the check refused those first. `epochLength` was refused from 2^63 up and at the wrap.
+In the topology a numeric string was read for a valency and `useLedgerAfterSlot`, a valency beyond
+32 bits and the wrap were refused, a `valency` that did not read did not fall back to `hotValency`,
+a positive `useLedgerAfterSlot` from 2^64 up was held whole, a port that was a string or a fraction was
+refused where it makes an SRV relay, and an SRV name that is not a valid DNS name refused the file. A
+negative cost per word was divided toward zero, where the reference floors it and then wraps it into a
+`Word64`: -7 to -1 gave 0 and -8 gave -1, where the reference gives 2^64 - 1 for both. A `blockNo` was read from a numeric string and refused at
+the wrap. `GenesisReadersSuite` and `GenesisStartSuite` check the genesis readers under every build;
+`TopologyReadersSuite` and `CheckpointsSuite` check the topology and the checkpoints, whose readers are the
+bounded integrals and `Scientific` of aeson with no exponent bound, so the same under every build. An
+`Int` port outside 0 to 65535, which the reference wraps into a `PortNumber`, stays refused, as the
+peer snapshot's relays' are.
+
 ## Explicitly unchecked or unconfirmed
 
 - The entries of `staking`, `delegs`, `initialDReps` and the `extraConfig` injections are checked to their shape only. Their contents are read by `GenesisInjections` and not compared with the reference's entry parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)).

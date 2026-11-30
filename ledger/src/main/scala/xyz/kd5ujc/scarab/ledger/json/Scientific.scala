@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.json
 import cats.{Order, Show}
 import cats.data.NonEmptyList
 import scala.annotation.tailrec
+import xyz.kd5ujc.scarab.ledger.state.Word64
 
 /** scientific 0.3.8.1 `Scientific` (`Data/Scientific.hs:139-167`):
   * `coefficient * 10^base10Exponent` with a machine-Int exponent, stored as parsed and never
@@ -52,6 +53,29 @@ final case class Scientific(coefficient: BigInt, base10Exponent: Long):
       val n = normalize
       Option.when(n.base10Exponent >= 0)(n.coefficient * BigInt(10).pow(n.base10Exponent.toInt))
 
+  /** `floor` at `Word64` (`instance RealFrac Scientific`, `Data/Scientific.hs:594-600`, with
+    * `whenFloating` and `toIntegral` at `:656-665` and `dangerouslySmall` at `:644-649`, scientific
+    * 0.3.8.1): the greatest whole number not above the value, when the value is within `0 .. 2^64`,
+    * its floor a `Word64`. The reference's `fromInteger` takes any other floor modulo 2^64 silently
+    * (`fromInteger c * magnitude e`, computed in `Word64`); here it is `None`, an Improvement of
+    * that defect (REF-2 (c)), as the owner's row 23 of #474 made the wrap of a relay's port a
+    * refusal (https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460). Every bound
+    * is computed on the exponent as stored, widened to a `BigInt`, never normalized or narrowed
+    * first: normalizing can wrap a machine-width exponent (`10e9223372036854775807`). A value below
+    * one is 0 without dividing, and a positive exponent above 20 is beyond 2^64 without expanding.
+    */
+  def floorWord64: Option[Word64] =
+    val e = BigInt(base10Exponent)
+    val floor: Option[BigInt] =
+      if coefficient < 0 then None
+      else if coefficient == 0 then Some(BigInt(0))
+      // a coefficient of at least 1 times 10^e, e above 20, is beyond 2^64
+      else if e >= 0 then Option.when(e <= 20)(coefficient * BigInt(10).pow(e.toInt))
+      // the coefficient has fewer digits than the exponent removes: the value is below one
+      else if -e >= BigInt(coefficient.toString.length) then Some(BigInt(0))
+      else Some(coefficient / BigInt(10).pow((-e).toInt))
+    floor.filter(_ < Scientific.Word64Bound).map(f => Word64.fromUnsigned(f.toLong))
+
   override def equals(other: Any): Boolean = other match
     case that: Scientific =>
       val (a, b) = (normalize, that.normalize)
@@ -74,6 +98,9 @@ final case class Scientific(coefficient: BigInt, base10Exponent: Long):
   override def toString: String = showsPrec(0)
 
 object Scientific:
+  /** 2^64, the first number whose floor is not a `Word64`. */
+  private val Word64Bound: BigInt = BigInt(1) << 64
+
   // The reference divides once per zero. Dividing by 10^1, 10^2, 10^4, … and then by the same
   // powers in descending order removes the same zeros in a logarithmic number of divisions.
   private def stripZeros(c: BigInt): (BigInt, Long) =

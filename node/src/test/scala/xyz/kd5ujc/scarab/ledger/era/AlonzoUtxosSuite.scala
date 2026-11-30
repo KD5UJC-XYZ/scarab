@@ -738,7 +738,7 @@ class AlonzoUtxosSuite extends FunSuite:
       xyz.kd5ujc.scarab.ledger.EpochGeometry.checked(
         java.time.Instant.EPOCH,
         1000L,
-        100L,
+        xyz.kd5ujc.scarab.ledger.TestGeometry.slots(100L),
         xyz.kd5ujc.scarab.ledger.TestGeometry.k(40),
         xyz.kd5ujc.scarab.ledger.TestGeometry.f("0.5")
       )

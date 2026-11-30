@@ -381,7 +381,9 @@ class HeaderRulesSuite extends ScalaCheckSuite:
   }
 
   // Epochs of 10 slots with 3k/f = 30, forged from a ledger in epoch 2 (slots 20-29) into epoch 3.
-  private val short = ForgedChainSetup(ForgedChain.geometry.copy(epochLength = 10))
+  private val short = ForgedChainSetup(
+    ForgedChain.geometry.copy(epochLength = xyz.kd5ujc.scarab.ledger.TestGeometry.slots(10))
+  )
   private lazy val shortChain: ForgedChain = short.forge(20 until 40, epoch = 2).unsafeRunSync()
   private val shortRules = NodeHeaderRules[MirrorState](short.config, short.globals)
 

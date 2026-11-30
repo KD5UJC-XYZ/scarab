@@ -73,7 +73,13 @@ class DijkstraRulesOracleSuite extends FunSuite:
       updateQuorum = Word64.fromUnsigned(2L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
-    EpochGeometry(Instant.EPOCH, 1000, 10000, TestGeometry.k(5), TestGeometry.f("0.05"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(10000),
+      TestGeometry.k(5),
+      TestGeometry.f("0.05")
+    )
   )
 
   private def ok[A](e: Either[?, A]): A = e.fold(v => fail(s"$v"), identity)
@@ -865,7 +871,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
     * boundary BBODY reads (`slotToEpochBoundary`), in the Leios build.
     */
   private val bbodyGlobals =
-    leiosGlobals.copy(geometry = leiosGlobals.geometry.copy(epochLength = 100))
+    leiosGlobals.copy(geometry = leiosGlobals.geometry.copy(epochLength = TestGeometry.slots(100)))
 
   /** Dijkstra's BBODY on the era types (`era.rules.DijkstraBbody`, #85) on a `bbody` case at the
     * root, as the oracle applies it: the block read into the era's types, from the default ledger

@@ -171,3 +171,34 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
       ParamUpdate.Typed.Count(((BigInt(1) << 64) - 1) / 8)
     )
   }
+
+  test(
+    "Babbage entry derives the cost per byte as the reference does, a negative cost per word wrapping"
+  ) {
+    // `coinsPerUTxOWordToCoinsPerUTxOByte` (`Babbage/PParams.hs:389-391`, cardano-ledger f649f975):
+    // `div` 8, rounded down, then `fromIntegral` into a `Word64`
+    val max = BigInt(2).pow(64) - 1
+    Vector(
+      BigInt(34482) -> BigInt(4310),
+      BigInt(7) -> BigInt(0),
+      BigInt(-1) -> max,
+      BigInt(-8) -> max,
+      BigInt(-9) -> (max - 1),
+      BigInt(2).pow(67) + 8 -> BigInt(1)
+    ).foreach { (perWord, perByte) =>
+      val alonzo = NativeRules.stateUnder[Alonzo](
+        TestLedger.params(6).copy(coinsPerUTxOWord = perWord),
+        Vector.empty
+      )
+      val entered = Translate.alonzoToBabbage(alonzo).es.ls.utxo.gov
+      val shelley = summon[
+        xyz.kd5ujc.scarab.ledger.state.GovState[Babbage] =:=
+          xyz.kd5ujc.scarab.ledger.state.ShelleyGovState
+      ](entered)
+      assertEquals(
+        (shelley.curPParams.coinsPerUTxOByte, shelley.prevPParams.coinsPerUTxOByte),
+        (perByte, perByte),
+        perWord.toString
+      )
+    }
+  }

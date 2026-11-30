@@ -14,7 +14,13 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
 
 class HeaderClockCanonicalSuite extends FailsOnUncaught:
   private val geometry =
-    EpochGeometry(Instant.EPOCH, 500, 432000, TestGeometry.k(2160), TestGeometry.f("0.05"))
+    EpochGeometry(
+      Instant.EPOCH,
+      500,
+      TestGeometry.slots(432000),
+      TestGeometry.k(2160),
+      TestGeometry.f("0.05")
+    )
 
   private def typed[A](body: Handle[IO, PeerError] ?=> IO[A]): IO[Either[PeerError, A]] =
     Handle

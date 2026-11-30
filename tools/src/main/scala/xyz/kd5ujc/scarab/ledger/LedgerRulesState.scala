@@ -179,12 +179,17 @@ object LedgerRulesState:
       coeff <- PositiveUnitInterval
         .fromRational(ActiveSlotsCoeff)
         .leftMap(_ => FixtureError.Unsupported(s"active slot coefficient $ActiveSlotsCoeff"))
+      // the epoch size an `EpochSize`, a `Word64`, over its whole unsigned range; the slot length a
+      // `Long` of milliseconds, as `EpochGeometry` holds it
+      epochSize <- Either.cond(
+        era.epochSize.signum >= 0 && era.epochSize <= Word64.max.toBigInt,
+        Word64.fromUnsigned(era.epochSize.toLong),
+        FixtureError.Unsupported(s"an epoch of ${era.epochSize} slots")
+      )
       _ <- Either.cond(
-        era.epochSize.isValidLong && era.slotLengthMillis.isValidLong,
+        era.slotLengthMillis.isValidLong,
         (),
-        FixtureError.Unsupported(
-          s"an epoch of ${era.epochSize} slots of ${era.slotLengthMillis} ms"
-        )
+        FixtureError.Unsupported(s"a slot of ${era.slotLengthMillis} ms")
       )
     yield Globals(
       LedgerGlobals(
@@ -199,7 +204,7 @@ object LedgerRulesState:
       EpochGeometry(
         Instant.EPOCH,
         era.slotLengthMillis.toLong,
-        era.epochSize.toLong,
+        epochSize,
         securityParam,
         coeff
       )

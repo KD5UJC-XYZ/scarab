@@ -110,7 +110,7 @@ private[node] object UpstreamEraLedger:
         Horizon.Era(
           Horizon.Edge(0, 0, 0),
           None,
-          Horizon.Params(geometry.epochLength, geometry.slotLengthMillis, window, window)
+          Horizon.Params(geometry.epochSize, geometry.slotLengthMillis, window, window)
         )
       )
     )

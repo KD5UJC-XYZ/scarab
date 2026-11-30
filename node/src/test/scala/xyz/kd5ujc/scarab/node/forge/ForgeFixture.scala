@@ -51,7 +51,7 @@ trait ForgeFixture:
   val geometry = EpochGeometry(
     Instant.EPOCH,
     1000,
-    epochLength = 1000,
+    epochLength = TestGeometry.slots(1000),
     securityParam = TestGeometry.k(5),
     activeSlotsCoeff = TestGeometry.f("0.5")
   )

@@ -232,9 +232,15 @@ object BabbagePParams:
     * `libs/cardano-ledger-core/src/Cardano/Ledger/Coin.hs:93-101`), so a negative cost or one of
     * 2^67 and over reaches the wrap from a genesis file.
     */
-  private[era] def coinsPerUTxOWordToCoinsPerUTxOByte(w: CoinPerWord): CoinPerByte =
+  private[ledger] def coinsPerUTxOWordToCoinsPerUTxOByte(w: CoinPerWord): CoinPerByte =
     val c = w.unCoinPerWord.value
     CoinPerByte(CompactCoin.fromUnsigned(((c - c.mod(8)) / 8).toLong))
+
+  /** [[coinsPerUTxOWordToCoinsPerUTxOByte]] of the flat parameters' cost per word, a coin of any
+    * sign and size: the cost per byte as a number, within `Word64`.
+    */
+  private[ledger] def perByteOfPerWord(perWord: BigInt): BigInt =
+    coinsPerUTxOWordToCoinsPerUTxOByte(CoinPerWord(Coin(perWord))).unCoinPerByte.toBigInt
 
   /** `coinsPerUTxOByteToCoinsPerUTxOWord` (`Babbage/PParams.hs:393-395`, cardano-ledger f649f975):
     * the `Word64` times 8, as an `Integer`.

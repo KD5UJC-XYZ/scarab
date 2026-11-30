@@ -90,7 +90,7 @@ class LeiosTestnetConfigSuite extends FunSuite:
         .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     assertEquals(setup.identity.magic, 164L)
-    assertEquals(setup.genesis.geometry.epochLength, 21600L)
+    assertEquals(setup.genesis.geometry.epochSize, BigInt(21600))
     // `initialFunds` and `staking` are empty at the top level; the two funds and the one pool are
     // in `extraConfig`, which GenesisState reads (injection)
     val start = setup.mirrorStart

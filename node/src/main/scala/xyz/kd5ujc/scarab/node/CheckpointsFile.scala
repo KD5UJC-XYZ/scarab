@@ -7,15 +7,20 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.consensus.HeaderCheckpoints
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.state.{VocabError, Word64}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 
 /** Cardano/Node/Protocol/Checkpoints.hs:56–114 at the pinned cardano-node 11.1.3. */
 object CheckpointsFile:
   enum Problem extends DomainError:
     case DuplicateBlockNumbers(numbers: Set[BigInt])
+
+    /** The `blockNo` of the checkpoint at `index`, which `FromJSON BlockNo` refuses. */
+    case BlockNumber(index: Int, cause: NumberError)
+
     def message: String = this match
       case DuplicateBlockNumbers(numbers) =>
         s"duplicate checkpoints for block numbers ${numbers.toVector.sorted.mkString(", ")}"
+      case BlockNumber(index, cause) => s"checkpoints[$index].blockNo: ${cause.message}"
 
   def parse(
       file: String,
@@ -39,12 +44,22 @@ object CheckpointsFile:
         .parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
         .leftMap(e => ConfigError(ConfigProblem.JsonSyntax(file, e)))
       rows <- field[Vector[Json]](json, "checkpoints")
-      entries <- rows.traverse { row =>
+      entries <- rows.zipWithIndex.traverse { (row, index) =>
         for
-          number <- field[BigInt](row, "blockNo")
-          _ <- Word64
-            .fromBigInt(VocabError.Kind.BlockNo, number)
-            .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
+          // `c .: "blockNo"`, a `BlockNo`, whose `FromJSON` is `Word64` 's (`parseBoundedIntegral`,
+          // [[FromJson.word64]]): any notation of a whole number in range, the exponent wrapping as
+          // aeson's machine `Int`, and a numeric string refused (cardano-node 11.1.3, 11.2.1,
+          // b004fe0c and b9c1dbea `cardano-node/src/Cardano/Node/Protocol/Checkpoints.hs:81-89`;
+          // `BlockNo`, `cardano-slotting/src/Cardano/Slotting/Block.hs:22-25` at cardano-base
+          // 060819b5, 5813d211 and c1e1ed8d). Duplicates are of the number read, so `7` and `7.0`
+          // are the same.
+          written <- field[Json](row, "blockNo")
+          number <- FromJson
+            .word64(written)
+            .bimap(
+              e => ConfigError(ConfigProblem.Ancillary(Problem.BlockNumber(index, e))),
+              _.toBigInt
+            )
           text <- field[String](row, "hash")
           hash <- Bytes.fromHex(text).leftMap(e => ConfigError(ConfigProblem.Hex(e)))
           _ <- Either.cond(

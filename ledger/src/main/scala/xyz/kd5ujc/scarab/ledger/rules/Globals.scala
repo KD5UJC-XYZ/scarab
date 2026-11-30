@@ -66,7 +66,7 @@ final case class Globals(ledger: LedgerGlobals, geometry: EpochGeometry):
     */
   def maxKeyAgeEpochs: Either[VocabError, EpochInterval] =
     NonZero
-      .from(Word64.fromUnsigned(geometry.epochLength))
+      .from(geometry.epochLength)
       .map(EpochInterval.ofKes(ledger.kes.maxEvolutions, ledger.kes.slotsPerPeriod, _))
 
   /** The same constants once the chain is known to enter Shelley at `firstShelleyEpoch`. */

@@ -141,7 +141,7 @@ object DijkstraPoolEnv:
               Horizon.Era(
                 Horizon.Edge(0, 0, 0),
                 None,
-                Horizon.Params(g.epochLength, g.slotLengthMillis, 0, 0)
+                Horizon.Params(g.epochSize, g.slotLengthMillis, 0, 0)
               )
             )
           )

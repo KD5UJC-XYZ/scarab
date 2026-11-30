@@ -15,6 +15,13 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.TopologyNumberField#key",
+    "enum ledger.TopologyNumberField"
+   ],
+   "reason": "the topology's numbers a refusal names (ConfigProblem.TopologyNumber, #1552): the valencies and useLedgerAfterSlot, read with the FromJSON instances of their types; the reference's aeson refusal is text, so it has no such type"
+  },
+  {
+   "definitions": [
     "enum ledger.LeiosStoreMissing"
    ],
    "reason": "why the Leios build's follow has no endorser-block store to open, which the configuration's refusal names (ConfigProblem.LeiosStoreRequired, #54): the reference has an in-memory LeiosDB this build does not, so it has no such refusal"

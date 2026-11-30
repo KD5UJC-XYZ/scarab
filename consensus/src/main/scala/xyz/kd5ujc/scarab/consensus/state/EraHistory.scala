@@ -225,7 +225,7 @@ object EraHistory:
         acc :+ epoch.max(previous)
       }
     val safe = geometry.stabilityWindow.toBigInt
-    val size = BigInt(geometry.epochLength)
+    val size = geometry.epochSize
     val slotLength = BigInt(geometry.slotLengthMillis)
     // each era with its parameters and the epoch it ends at, from its start
     val byronEra = Span(
@@ -276,7 +276,7 @@ object EraHistory:
       Horizon.Params(byron.epochSlots, byron.slotLengthMillis, byron.k * 2, byron.k * 2)
     else
       val safe = geometry.stabilityWindow.toBigInt
-      Horizon.Params(BigInt(geometry.epochLength), BigInt(geometry.slotLengthMillis), safe, safe)
+      Horizon.Params(geometry.epochSize, BigInt(geometry.slotLengthMillis), safe, safe)
 
   /** The eras of a telescope in `era`, which started at `start` after the `past` eras, as the
     * summary of the reference reconstructs them (`reconstructSummary`,

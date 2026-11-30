@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.ledger.json.{
   Scientific,
   StrictBase64
 }
-import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
+import xyz.kd5ujc.scarab.ledger.state.{PositiveUnitInterval, Word64}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Network configuration read from the Shelley genesis file.
@@ -30,6 +30,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * @param networkId
   *   `sgNetworkId` (`Shelley/Genesis.hs:310`, cardano-ledger f649f975): the ledger's network, which
   *   the magic does not decide.
+  * @param maxLovelaceSupply
+  *   `sgMaxLovelaceSupply :: Word64` (`Shelley/Genesis.hs:318`, cardano-ledger f649f975).
   */
 final case class ShelleyGenesis(
     systemStart: SystemStart,
@@ -37,7 +39,7 @@ final case class ShelleyGenesis(
     networkId: xyz.kd5ujc.scarab.ledger.state.Network,
     geometry: EpochGeometry,
     kes: KesParameters,
-    maxLovelaceSupply: BigInt,
+    maxLovelaceSupply: Word64,
     raw: Json
 ):
   def slotsPerKesPeriod: BigInt = kes.slotsPerPeriod.toBigInt
@@ -66,7 +68,9 @@ object Genesis:
       networkId <- GenesisState.networkId(c)
       f <- number(c, GenesisNumberField.ActiveSlotsCoeff)(PositiveUnitInterval.fromJson)
       k <- number(c, GenesisNumberField.SecurityParam)(FromJson.nonZeroWord64)
-      epochLength <- field[Long](c, "epochLength")
+      // `EpochSize`, a `Word64` (`sgEpochLength`, `Shelley/Genesis.hs:313, 503`, cardano-ledger
+      // f649f975; `cardano-slotting/src/Cardano/Slotting/Slot.hs:140-143`, cardano-base c1e1ed8d)
+      epochLength <- number(c, GenesisNumberField.EpochLength)(FromJson.word64)
       // `Word64` both (`sgSlotsPerKESPeriod`, `sgMaxKESEvolutions`, `Shelley/Genesis.hs:314-315`,
       // cardano-ledger f649f975)
       kesPeriod <- number(c, GenesisNumberField.SlotsPerKESPeriod)(FromJson.word64)
@@ -75,7 +79,8 @@ object Genesis:
       // f649f975), read first with `FromJSON Fixed`'s exponent bounds (`withBoundedScientific'`,
       // `src/Data/Aeson/Types/FromJSON.hs:1725-1726`, aeson v2.2.5.1), before any conversion
       slotLength <- number(c, GenesisNumberField.SlotLength)(FromJson.boundedScientific)
-      supply <- field[BigInt](c, "maxLovelaceSupply")
+      // a `Word64` (`sgMaxLovelaceSupply`, `Shelley/Genesis.hs:318, 508`, cardano-ledger f649f975)
+      supply <- number(c, GenesisNumberField.MaxLovelaceSupply)(FromJson.word64)
       millis <- slotMilliseconds(slotLength)
       geometry <- EpochGeometry.checked(start, millis, epochLength, k, f)
     yield ShelleyGenesis(

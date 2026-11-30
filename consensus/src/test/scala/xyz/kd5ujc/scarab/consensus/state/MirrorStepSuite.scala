@@ -18,7 +18,7 @@ class MirrorStepSuite extends FunSuite:
   private val geometry = EpochGeometry(
     java.time.Instant.EPOCH,
     1000,
-    epochLength = 500,
+    epochLength = TestGeometry.slots(500),
     securityParam = TestGeometry.k(5),
     activeSlotsCoeff = TestGeometry.f("0.5")
   )

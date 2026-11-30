@@ -571,6 +571,17 @@
    ]
   },
   {
+   "name": "scientific",
+   "repository": "basvandijk/scientific",
+   "version": "0.3.8.1",
+   "revision": "3274dbcf87e37f31de4473037f80363201177be1",
+   "urlPattern": "https://github.com/basvandijk/scientific/blob/v{version}/src/Data/Scientific.hs",
+   "role": "scientific 0.3.8.1 (tag v0.3.8.1 at this commit), the Scientific the JSON number mirror follows (ledger/json/Scientific.scala cites it): the floor of instance RealFrac Scientific, which FromJSON UseLedgerPeers floors a topology's useLedgerAfterSlot into a SlotNo with, mapped by Scientific.floorWord64 (#1552).",
+   "dependents": [
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/Scientific.scala"
+   ]
+  },
+  {
    "name": "random",
    "repository": "haskell/random",
    "version": "1.3.1",

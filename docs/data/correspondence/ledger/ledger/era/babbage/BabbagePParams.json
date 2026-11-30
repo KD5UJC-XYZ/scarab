@@ -505,9 +505,11 @@
   },
   "def ledger.era.babbage.BabbagePParams.coinsPerUTxOWordToCoinsPerUTxOByte": {
    "class": "Mirror",
-   "digest": "38ff5d62901730c5",
+   "digest": "e537e2423671be49",
    "evidence": [
-    "AlonzoPParamsSuite"
+    "AlonzoPParamsSuite",
+    "GenesisReadersSuite",
+    "ProtocolParamProposalTranslationGapSuite"
    ],
    "note": "div 8 and fromIntegral's low 64 bits, mirrored",
    "structure": "same",
@@ -758,6 +760,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.era.babbage.BabbagePParams.perByteOfPerWord"
+   ],
+   "reason": "coinsPerUTxOWordToCoinsPerUTxOByte of the flat ProtocolParams' BigInt cost per word, for the Alonzo genesis's parameters and the flat Alonzo-to-Babbage translation, so both take the reference's div 8 and Word64 wrap (#1552)"
+  },
   {
    "definitions": [
     "object ledger.era.babbage.BabbagePParams"

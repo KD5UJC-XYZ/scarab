@@ -55,7 +55,13 @@ class MirrorProvenanceSuite extends FunSuite:
   }
 
   private val geometry =
-    EpochGeometry(java.time.Instant.EPOCH, 1000, 500, TestGeometry.k(5), TestGeometry.f("0.5"))
+    EpochGeometry(
+      java.time.Instant.EPOCH,
+      1000,
+      TestGeometry.slots(500),
+      TestGeometry.k(5),
+      TestGeometry.f("0.5")
+    )
   private def count(slot: Int, epoch: Option[Int], previous: Int): Long =
     MirrorStep
       .afterVoting(geometry, BigInt(slot), epoch.map(BigInt(_)), Word32.fromUnsigned(previous))
@@ -86,7 +92,7 @@ class MirrorProvenanceSuite extends FunSuite:
   test("a voting deadline below slot zero wraps as the release reference's subSlots does") {
     // 2 * 3k/f = 60 exceeds the first slot of epoch 1 (50): the Word64 subtraction wraps past every
     // slot, so no block of epoch 0 counts; epoch 1 ends at 100, so its deadline is slot 40
-    val short = geometry.copy(epochLength = 50)
+    val short = geometry.copy(epochLength = TestGeometry.slots(50))
     def shortCount(slot: Int, epoch: Option[Int], previous: Int) =
       MirrorStep
         .afterVoting(short, BigInt(slot), epoch.map(BigInt(_)), Word32.fromUnsigned(previous))

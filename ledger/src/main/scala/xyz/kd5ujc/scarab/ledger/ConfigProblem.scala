@@ -134,6 +134,9 @@ enum ConfigProblem:
   case SrvAccessPoint(value: String)
   case UntrustedBootstrap
   case MissingValency
+
+  /** A number of the topology that the `FromJSON` instance of its type refuses. */
+  case TopologyNumber(field: TopologyNumberField, cause: json.NumberError)
   case UnknownFlag(flag: String)
   case DuplicateFlag(flag: String)
   case MissingFlagValue(flag: String)
@@ -171,9 +174,10 @@ enum ConfigProblem:
   )
 
   def message: String = this match
-    case ActiveSlotsCoefficient(e)   => e.message
-    case GenesisNumber(field, cause) => s"genesis ${field.key}: ${cause.message}"
-    case ConfigNumber(field, cause)  => s"configuration ${field.key}: ${cause.message}"
+    case ActiveSlotsCoefficient(e)    => e.message
+    case GenesisNumber(field, cause)  => s"genesis ${field.key}: ${cause.message}"
+    case TopologyNumber(field, cause) => s"topology ${field.key}: ${cause.message}"
+    case ConfigNumber(field, cause)   => s"configuration ${field.key}: ${cause.message}"
     case GenesisField(file, path, cause) =>
       s"${file.label} genesis ${path.mkString(".")}: ${cause.message}"
     case SecurityParamBeyondStorage(k) =>
@@ -305,17 +309,40 @@ enum ConfigNumberField:
     case DijkstraHardForkAtEpoch   => "TestDijkstraHardForkAtEpoch"
     case DijkstraHardForkAtVersion => "TestDijkstraHardForkAtVersion"
 
+/** A number of the topology file (`FromJSON (NetworkTopology UseBootstrapPeers PeerTrustable)`,
+  * cardano-diffusion `orphan-instances/Cardano/Network/OrphanInstances.hs:117-120` at
+  * ouroboros-network c5117705, `:103-106` at 4646039f and 2f1c154f).
+  */
+enum TopologyNumberField:
+  /** `valency`, or `hotValency`, of a local root group: a `HotValency`, an `Int`. */
+  case HotValency
+
+  /** `warmValency` of a local root group: a `WarmValency`, an `Int`. */
+  case WarmValency
+
+  /** `useLedgerAfterSlot`: any JSON number (`FromJSON UseLedgerPeers`). */
+  case UseLedgerAfterSlot
+
+  /** The JSON key. */
+  def key: String = this match
+    case HotValency         => "hotValency"
+    case WarmValency        => "warmValency"
+    case UseLedgerAfterSlot => "useLedgerAfterSlot"
+
 /** A Shelley genesis field read with a number instance of the reference. */
 enum GenesisNumberField:
-  case ActiveSlotsCoeff, SecurityParam, SlotsPerKESPeriod, MaxKESEvolutions, SlotLength
+  case ActiveSlotsCoeff, SecurityParam, EpochLength, SlotsPerKESPeriod, MaxKESEvolutions,
+    SlotLength, MaxLovelaceSupply
 
   /** The JSON key. */
   def key: String = this match
     case ActiveSlotsCoeff  => "activeSlotsCoeff"
     case SecurityParam     => "securityParam"
+    case EpochLength       => "epochLength"
     case SlotsPerKESPeriod => "slotsPerKESPeriod"
     case MaxKESEvolutions  => "maxKESEvolutions"
     case SlotLength        => "slotLength"
+    case MaxLovelaceSupply => "maxLovelaceSupply"
 
 /** Why a build that needs an endorser-block store has none to open
   * ([[ConfigProblem.LeiosStoreRequired]]).

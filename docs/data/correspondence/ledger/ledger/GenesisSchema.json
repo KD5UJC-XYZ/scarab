@@ -97,6 +97,12 @@
     "def ledger.GenesisSchema.numberAt"
    ],
    "reason": "a number of a genesis file read, for the readers that run after the check, by the same FromJSON mirror the check reads it with (FromJson), refused at the field's path as the check refuses it, as ratio and unit are for their types (#1542)"
+  },
+  {
+   "definitions": [
+    "def ledger.GenesisSchema.optionalNumberAt"
+   ],
+   "reason": "numberAt for a field read with .:? and .!= (minUTxOValue and minPoolCost of LegacyJSONPParams, Shelley/Genesis.hs:423-424 at cardano-ledger f649f975): absent or null is the default, any other value read as numberAt reads it (#1552)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisSchema.scala"

@@ -31,10 +31,21 @@ import org.xbill.DNS.{
 }
 import org.xbill.DNS.lookup.{LookupSession, NoSuchDomainException}
 
-/** One fully-qualified DNS name. Names are validated before reaching the DNS implementation. */
+/** One fully-qualified DNS name. A name made by [[DnsName.from]] is valid; one a topology names as
+  * an SRV relay ([[DnsName.fullyQualified]]) is kept as written, as the reference keeps it, and a
+  * name that is not valid is refused at its lookup, before it reaches the DNS implementation.
+  */
 opaque type DnsName = String
 
 object DnsName:
+  /** `fullyQualified` of `FromJSON RelayAccessPoint` (`ouroboros-network/api/lib/Ouroboros/Network/
+    * PeerSelection/RelayAccessPoint.hs:83-85` at ouroboros-network c45735a5 and 2f1c154f, `:85-87`
+    * at 4646039f): the bytes as written, with a `.` appended unless they end in one. No other check
+    * is made: the reference keeps any text as an SRV domain, and only its lookup fails.
+    */
+  def fullyQualified(value: String): DnsName =
+    if value.endsWith(".") then value else s"$value."
+
   def from(value: String): Either[PeerDnsError.InvalidName, DnsName] =
     val absolute = if value.endsWith(".") then value else s"$value."
     Either

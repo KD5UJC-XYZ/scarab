@@ -45,7 +45,13 @@ class JudgmentSuite extends DisciplineSuite:
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
-    EpochGeometry(Instant.EPOCH, 1000, 100, TestGeometry.k(5), TestGeometry.f("0.05"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(100),
+      TestGeometry.k(5),
+      TestGeometry.f("0.05")
+    )
   )
 
   private val judge = Judge[J, Int]

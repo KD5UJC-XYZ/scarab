@@ -197,13 +197,19 @@ object Translate:
 
   /** `upgradePParams ()` (`Babbage/Translation.hs:84` (cardano-ledger f649f975),
     * `Babbage/PParams.hs:321-345`): the cost per UTxO byte is the per word cost over the eight
-    * bytes of a word, rounded down; the per word cost is gone. Both proposal maps are upgraded too
-    * (`Babbage/Translation.hs:155-168`), before UPEC rotates the late proposals and predicts the
-    * parameters of the next Babbage epoch.
+    * bytes of a word, rounded down and made a `Word64` (`coinsPerUTxOWordToCoinsPerUTxOByte`,
+    * `:389-391`), so a negative cost per word wraps; the per word cost is gone. Both proposal maps
+    * are upgraded too (`Babbage/Translation.hs:155-168`), before UPEC rotates the late proposals
+    * and predicts the parameters of the next Babbage epoch.
     */
   def alonzoToBabbage(nes: NewEpochState[Alonzo]): NewEpochState[Babbage] =
     val translated = reindex[Alonzo, Babbage](nes, ())(p =>
-      p.copy(coinsPerUTxOByte = p.coinsPerUTxOWord / 8, coinsPerUTxOWord = 0, minUTxOValue = 0)
+      p.copy(
+        coinsPerUTxOByte = xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
+          .perByteOfPerWord(p.coinsPerUTxOWord),
+        coinsPerUTxOWord = 0,
+        minUTxOValue = 0
+      )
     )
     val ls = translated.es.ls
     val gov = ls.utxo.gov

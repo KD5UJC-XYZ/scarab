@@ -35,7 +35,13 @@ class OutboundGenesisInvariantSuite extends FailsOnUncaught:
   private val magic = 42L
   private val peer = InMemoryPeers.address(9)
   private val geometry =
-    EpochGeometry(Instant.EPOCH, 1000, 100, TestGeometry.k(2), TestGeometry.f("1"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000,
+      TestGeometry.slots(100),
+      TestGeometry.k(2),
+      TestGeometry.f("1")
+    )
   private val local =
     ChainSelection.Local(ChainSync.Point.Origin, SelectView(-1, 0, None, 0, None), Vector.empty)
   private val ourAddress = SocketAddress(ip"10.9.9.9", port"3001")

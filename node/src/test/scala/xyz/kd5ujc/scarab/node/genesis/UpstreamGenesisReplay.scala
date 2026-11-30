@@ -179,7 +179,7 @@ object UpstreamGenesisReplay extends munit.Assertions:
           val geometry = EpochGeometry(
             Instant.EPOCH,
             20000,
-            1000000,
+            TestGeometry.slots(1000000),
             TestGeometry.k(scenario.k),
             TestGeometry.f("1")
           )

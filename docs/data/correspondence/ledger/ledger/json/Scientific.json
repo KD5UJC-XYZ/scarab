@@ -14,5 +14,30 @@
   "given ledger.json.Scientific.given_Show_Scientific": null,
   "object ledger.json.Scientific": null
  },
+ "entries": {
+  "def ledger.json.Scientific#floorWord64": {
+   "class": "Improvement",
+   "digest": "ce9871f5b2ba0bac",
+   "evidence": [
+    "ScientificFloorSuite",
+    "TopologyReadersSuite"
+   ],
+   "note": "floor at Word64 of a value within 0 .. 2^64, as the reference's; a value outside, whose floor fromInteger wraps silently modulo 2^64 (REF-2 (c)), is None, and FromJSON UseLedgerPeers' caller refuses it, as row 23 of #474 makes the relay port's wrap a refusal. The structure differs: the bounds are compared with Ord Scientific instead of computing fromInteger c * magnitude e in Word64, so no power of ten is expanded (#1552)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-7110675460",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Data/Scientific.hs",
+     "lines": [
+      594,
+      600
+     ],
+     "repository": "basvandijk/scientific",
+     "revision": "3274dbcf87e37f31de4473037f80363201177be1",
+     "symbol": "floor"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/Scientific.scala"
 }

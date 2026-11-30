@@ -406,7 +406,7 @@ object ConwayTestKit extends munit.Assertions:
         Horizon.Era(
           Horizon.Edge(0, 0, 0),
           None,
-          Horizon.Params(g.epochLength, g.slotLengthMillis, window, window)
+          Horizon.Params(g.epochSize, g.slotLengthMillis, window, window)
         )
       )
     )

@@ -61,7 +61,10 @@ class RewardLikelihoodSuite extends FunSuite:
   private val realGlobals =
     globals.copy(geometry =
       globals.geometry
-        .copy(epochLength = 86400, securityParam = xyz.kd5ujc.scarab.ledger.TestGeometry.k(432))
+        .copy(
+          epochLength = xyz.kd5ujc.scarab.ledger.TestGeometry.slots(86400),
+          securityParam = xyz.kd5ujc.scarab.ledger.TestGeometry.k(432)
+        )
     )
 
   private def likelihoods(

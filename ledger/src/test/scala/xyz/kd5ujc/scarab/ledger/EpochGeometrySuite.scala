@@ -21,7 +21,7 @@ class EpochGeometrySuite extends ScalaCheckSuite:
     EpochGeometry(
       start,
       100,
-      epochLength,
+      TestGeometry.slots(epochLength),
       TestGeometry.k(5),
       TestGeometry.f("0.2"),
       if byronEpochs == 0 then ByronSpan.Absent else ByronSpan(byronEpochs, byronSlots, 1000)
@@ -123,7 +123,7 @@ class EpochGeometrySuite extends ScalaCheckSuite:
   yield EpochGeometry(
     start.plusMillis(millis),
     slot,
-    length,
+    TestGeometry.slots(length),
     TestGeometry.k(5),
     TestGeometry.f("0.2"),
     if epochs == 0 then ByronSpan.Absent else ByronSpan(epochs, 50, 20000)
@@ -148,7 +148,13 @@ class EpochGeometrySuite extends ScalaCheckSuite:
   }
 
   test("a fractional system start moves slot boundaries by the fraction, not by a second") {
-    val g = EpochGeometry(start.plusMillis(350), 100, 500, TestGeometry.k(5), TestGeometry.f("0.2"))
+    val g = EpochGeometry(
+      start.plusMillis(350),
+      100,
+      TestGeometry.slots(500),
+      TestGeometry.k(5),
+      TestGeometry.f("0.2")
+    )
     assertEquals(g.slotAt(start.plusMillis(349)), BigInt(0))
     assertEquals(g.slotAt(start.plusMillis(449)), BigInt(0))
     assertEquals(g.slotAt(start.plusMillis(450)), BigInt(1))

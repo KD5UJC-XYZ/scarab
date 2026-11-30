@@ -71,7 +71,7 @@ class LeiosEpochReferenceSuite extends FunSuite:
     assert(rows.nonEmpty)
     rows.foreach { row =>
       val native = row.downField("reference").downField("globals")
-      assertEquals(BigInt(setup.geometry.epochLength), number(native, "epochSize"))
+      assertEquals(setup.geometry.epochSize, number(native, "epochSize"))
       assertEquals(globals.securityParameter.value.toBigInt, number(native, "securityParameter"))
       assertEquals(globals.stabilityWindow, number(native, "stabilityWindow"))
       assertEquals(

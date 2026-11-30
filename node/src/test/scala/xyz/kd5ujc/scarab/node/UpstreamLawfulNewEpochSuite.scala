@@ -29,7 +29,13 @@ class UpstreamLawfulNewEpochSuite extends FunSuite:
       updateQuorum = Word64.fromUnsigned(5L),
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
-    EpochGeometry(Instant.EPOCH, 1000L, 100L, TestGeometry.k(10), TestGeometry.f("0.9"))
+    EpochGeometry(
+      Instant.EPOCH,
+      1000L,
+      TestGeometry.slots(100L),
+      TestGeometry.k(10),
+      TestGeometry.f("0.9")
+    )
   )
 
   private def node(id: String, name: String) =

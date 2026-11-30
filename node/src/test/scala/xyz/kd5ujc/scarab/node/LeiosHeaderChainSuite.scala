@@ -86,7 +86,7 @@ class LeiosHeaderChainSuite extends munit.FunSuite:
   ) {
     assertEquals(config.slotsPerKesPeriod, BigInt(129600))
     assertEquals(config.maxKesEvolutions, BigInt(62))
-    assertEquals(config.geometry.epochLength, 21600L)
+    assertEquals(config.geometry.epochSize, BigInt(21600))
     assertEquals(stake.genesis.stake.size, 1)
     assertEquals(stake.genesis.total, BigInt(900000000)) // the delegated funds of `extraConfig`
     assertEquals(

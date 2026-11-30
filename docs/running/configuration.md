@@ -43,7 +43,7 @@ the reference's 64-bit `Int` does):
 | `TestDijkstraHardForkAtEpoch`/`Version` | read as unsigned 64-bit values only with experimental hard forks enabled; retained without activating Dijkstra |
 | `EgressBudgetMbps`, `LeiosDbConfig`, `LeiosMinOfferLead`, `LeiosAdaptiveEndorsements` | parsed with the public Leios testnet build's types and defaults; explicit settings are reported in `configUnsupported` as recognised and unused, except `LeiosDbConfig` under `--reference-build leios-rc-2026w47`, where the node's start opens the endorser-block store at `<db>/leios` with the backend `SQLite` (the default) ([persistence](../architecture/persistence.md)), and `LeiosMinOfferLead` with it, the slots past the immutable tip from which the node's LeiosNotify servers offer an endorser block (3,600 by default). `follow` refuses the backend `InMemory`, which the reference keeps in memory and Scarab has no store for, and a run with neither `--db` nor `DatabasePath`, at start under that build |
 | `LedgerDB`, deprecated `SnapshotInterval`/`NumOfDiskSnapshots` | the reference's backend, query-batch and snapshot settings are parsed and retained; explicit settings are reported as recognised and unused, and do not configure Scarab's store |
-| `CheckpointsFile`/`Hash` | a configured file is required; its byte hash is verified before parsing. Unique unsigned block numbers map to 32-byte header hashes, enforced during header and block validation across eras |
+| `CheckpointsFile`/`Hash` | a configured file is required; its byte hash is verified before parsing. Unique block numbers, each a `BlockNo` read as the reference's `FromJSON Word64` reads it (any notation, never a numeric string), map to 32-byte header hashes, enforced during header and block validation across eras |
 | `TestShelleyHardForkAtEpoch` ... `TestConwayHardForkAtEpoch` | the first epoch of each era (`0` for all of them: the chain starts in that era, as Preview); absent for Shelley: the Byron ledger decides |
 | `RequiresNetworkMagic`, `PBftSignatureThreshold` | the Byron address magic and the PBFT signing threshold |
 | `LastKnownBlockVersion-Major/Minor/Alt`, `Protocol` (must be `Cardano`), `ExperimentalHardForksEnabled`, `ConsensusMode`, `DiffusionMode` | read, validated and logged (`started`). The block version is read as the reference's types: the major and the minor each a `Word16`, the alternative a `Word8`; with `--config` all three keys are required, as the reference's `.:` requires them, and only the alternative may be `null`, which is 0. `GenesisMode` integrates GSM, LoE/GDD, LoP, ChainSync jumping, historicity and devoted BlockFetch across outbound and inbound duplex clients; full canonical header validation applies even with header-first disabled. It drops the topology's bootstrap peers with the reference's warning (below) and checks peer snapshots against the immutable point. Praos remains the default. Experimental hard forks (the Dijkstra era) and `Test<Era>HardForkAtVersion` remain unsupported |
@@ -79,9 +79,13 @@ These parsing checks do not establish Dijkstra ledger validation or public-testn
 see [the integration gaps](../leios.md#124-what-still-stops-this-node-following-the-testnet).
 
 The topology needs `localRoots` and `publicRoots`; `bootstrapPeers` (a list or `null`), `useLedgerAfterSlot`
-(above 0: after that slot, `0`: always, below: never) and `peerSnapshotFile` are optional. An access point with a
-port is `{"address": <name or IP>, "port": <number>}`; a DNS name without a port is an SRV relay resolved through
-`_cardano._tcp.<domain>`. The unspecified address, a port that is not a number, the legacy `Producers` format, and an empty
+(above 0: after that slot, `0`: always, below: never) and `peerSnapshotFile` are optional. Its numbers are read as the
+reference's `FromJSON` instances read them, the same under every build: a valency (`valency`, else `hotValency`, and
+`warmValency`) is an `Int` of 64 bits in any notation, never a numeric string, and a `valency` that is not one falls
+back to `hotValency`. An access point with a port is `{"address": <name or IP>, "port": <Int>}`; without a port, or
+with one that is not an `Int` (`"3001"`, `3001.5`), the address is an SRV relay resolved through
+`_cardano._tcp.<domain>`, its name kept as written (one that is not a valid DNS name gives no peer at its lookup). The unspecified address, an `Int` port outside 0 to 65535 (which the reference wraps), the
+legacy `Producers` format, and an empty
 `bootstrapPeers` with no trustable local root that names an access point are `ConfigError`s. A topology with no root at
 all is not refused, as the reference does not refuse one: the node then has only its ledger peers, or no peer.
 As the reference's `readTopologyFile` does, at start-up and at each reload the node logs what it makes of the topology
@@ -101,7 +105,10 @@ than the one taken last, is checked against the immutable chain again (below), a
 one taken last.
 
 - **`useLedgerAfterSlot`.** A number above 0: take peers from the ledger once the ledger's tip is at or past that slot;
-  `0`: always; below 0 or absent: never (`UseLedgerPeers`). The official Preview file has 119231973.
+  `0`: always; below 0, `null` or absent: never (`UseLedgerPeers`). Any JSON number is read, and a positive one is
+  floored into a 64-bit slot as the reference floors it: `0.5` is after slot 0. A number from 2^64 up, whose floor the
+  reference wraps silently, and a value that is not a number, a numeric string among them, are `ConfigError`s. The official Preview file has
+  119231973.
 - **`peerSnapshotFile`.** The big ledger peer snapshot, relative to the topology file's directory, read at startup and
   when topology is reloaded while ledger peers are on (`updateLedgerPeerSnapshot`, `cardano-node` `Run.hs`): in PraosMode
   a file that cannot be read is ignored with a `ledgerPeers` event `snapshotIgnored`; in GenesisMode it stops the node at

@@ -272,11 +272,32 @@ object ProtocolParams:
   )(using ReferenceBuild): Either[ConfigError, ProtocolParams] =
     val s = shelley.hcursor.downField("protocolParams")
     val a = alonzo.hcursor
-    def opt[A: Decoder](cur: ACursor, name: String): Either[ConfigError, Option[A]] =
-      cur
-        .downField(name)
-        .as[Option[A]]
-        .leftMap(e => ConfigError(ConfigProblem.JsonField("protocol parameters", name, e)))
+    // Each number with the `FromJSON` instance of its reference type, the instance the check reads
+    // it with ([[GenesisSchema.numberAt]]), so a file the check accepts is read and a refusal is the
+    // check's (#1552). The types, the same at cardano-ledger f649f975, 29a7d656 and 9df9f98c:
+    // `ShelleyPParams` (`Shelley/PParams.hs:99-131`, f649f975), `minFeeA` a `CoinPerByte` and the
+    // fees, deposits and minimums `CompactForm Coin`, all `Word64` (`Coin.hs:150, 220-222`), the
+    // sizes `Word32` and `Word16`, `eMax` an `EpochInterval` (`Word32`) and the version a `ProtVer`
+    // (`BaseTypes.hs:211, 231-236`); `AlonzoGenesis` (`Alonzo/Genesis.hs:118-128`, f649f975),
+    // `lovelacePerUTxOWord` a `CoinPerWord`, a `Coin`, so an `Integer` (`Alonzo/PParams.hs:401-403`,
+    // `Coin.hs:93-103`)
+    def shelleyNumber[A](read: Json => Either[json.NumberError, A])(path: String*) =
+      GenesisSchema.numberAt(GenesisFile.Shelley, read)(
+        path.foldLeft(s)(_.downField(_)),
+        "protocolParams" +: path.toVector
+      )
+    def alonzoNumber[A](read: Json => Either[json.NumberError, A])(name: String) =
+      GenesisSchema.numberAt(GenesisFile.Alonzo, read)(a.downField(name), Vector(name))
+    // `.:? "minUTxOValue" .!= mempty` and `.:? "minPoolCost" .!= mempty` (Shelley/Genesis.hs:423-424,
+    // cardano-ledger f649f975)
+    def optionalShelleyWord64(name: String) =
+      GenesisSchema
+        .optionalNumberAt(GenesisFile.Shelley, json.FromJson.word64, state.Word64.fromUnsigned(0))(
+          s.downField(name),
+          Vector("protocolParams", name)
+        )
+        .map(_.toBigInt)
+    def word64(read: Either[ConfigError, state.Word64]) = read.map(_.toBigInt)
     // The ratios, units and prices with the instances the reference reads them with
     // ([[GenesisSchema]]): a bounded ratio as a decimal or as its object form, a unit and a price
     // under either name of `<|>` (cardano-ledger f649f975 Plutus/ExUnits.hs:118-128, 176-181).
@@ -297,37 +318,40 @@ object ProtocolParams:
       GenesisSchema.unit(GenesisFile.Alonzo)(a.downField(units), Vector(units), first, second)
     // The Conway fields come from the Conway genesis when the chain starts in Conway; before, the
     // parameters have none and they are zero
-    def conwayField[A: Decoder](name: String, none: A): Either[ConfigError, A] =
-      conway.fold(Right(none))(c => get[A](c.hcursor, name))
+    // (`UpgradeConwayPParams`, `Conway/PParams.hs:749-754`, cardano-ledger f649f975: the deposits
+    // `Coin` s, so `Integer` s, and the periods `EpochInterval` s, `Word32` s)
+    def conwayField(read: Json => Either[json.NumberError, BigInt])(name: String) =
+      conway.fold(Right(BigInt(0)))(c =>
+        GenesisSchema.numberAt(GenesisFile.Conway, read)(c.hcursor.downField(name), Vector(name))
+      )
     for
-      minFeeA <- get[BigInt](s, "minFeeA")
-      minFeeB <- get[BigInt](s, "minFeeB")
-      maxTxSize <- get[BigInt](s, "maxTxSize")
-      maxBlockBodySize <- get[BigInt](s, "maxBlockBodySize")
-      maxBlockHeaderSize <- get[BigInt](s, "maxBlockHeaderSize")
-      maxValueSize <- get[BigInt](a, "maxValueSize")
-      perWord <- get[BigInt](a, "lovelacePerUTxOWord")
-      keyDeposit <- get[BigInt](s, "keyDeposit")
-      poolDeposit <- get[BigInt](s, "poolDeposit")
-      eMax <- get[BigInt](s, "eMax")
-      nOpt <- get[BigInt](s, "nOpt")
+      minFeeA <- word64(shelleyNumber(json.FromJson.word64)("minFeeA"))
+      minFeeB <- word64(shelleyNumber(json.FromJson.word64)("minFeeB"))
+      maxTxSize <- shelleyNumber(json.FromJson.word(32))("maxTxSize")
+      maxBlockBodySize <- shelleyNumber(json.FromJson.word(32))("maxBlockBodySize")
+      maxBlockHeaderSize <- shelleyNumber(json.FromJson.word(16))("maxBlockHeaderSize")
+      maxValueSize <- alonzoNumber(json.FromJson.word(32))("maxValueSize")
+      perWord <- alonzoNumber(json.FromJson.integer)("lovelacePerUTxOWord")
+      keyDeposit <- word64(shelleyNumber(json.FromJson.word64)("keyDeposit"))
+      poolDeposit <- word64(shelleyNumber(json.FromJson.word64)("poolDeposit"))
+      eMax <- shelleyNumber(json.FromJson.word(32))("eMax")
+      nOpt <- shelleyNumber(json.FromJson.word(16))("nOpt")
       a0 <- shelleyRatio("a0", BoundedRatio.NonNegative)
       rho <- shelleyRatio("rho", BoundedRatio.Unit)
       tau <- shelleyRatio("tau", BoundedRatio.Unit)
       d <- shelleyRatio("decentralisationParam", BoundedRatio.Unit)
-      // `.:? "minPoolCost" .!= mempty` (Shelley/Genesis.hs:424, cardano-ledger f649f975)
-      minPoolCost <- opt[BigInt](s, "minPoolCost").map(_.getOrElse(BigInt(0)))
-      minUTxO <- opt[BigInt](s, "minUTxOValue").map(_.getOrElse(BigInt(0)))
-      major <- get[BigInt](s.downField("protocolVersion"), "major")
-      minor <- get[BigInt](s.downField("protocolVersion"), "minor")
+      minPoolCost <- optionalShelleyWord64("minPoolCost")
+      minUTxO <- optionalShelleyWord64("minUTxOValue")
+      major <- shelleyNumber(GenesisSchema.protocolMajor)("protocolVersion", "major")
+      minor <- shelleyNumber(json.FromJson.word(32))("protocolVersion", "minor")
       priceMem <- price("priceMemory", "prMem")
       priceSteps <- price("priceSteps", "prSteps")
       txMem <- unit("maxTxExUnits", "memory", "exUnitsMem")
       txSteps <- unit("maxTxExUnits", "steps", "exUnitsSteps")
       blockMem <- unit("maxBlockExUnits", "memory", "exUnitsMem")
       blockSteps <- unit("maxBlockExUnits", "steps", "exUnitsSteps")
-      collateralPct <- get[BigInt](a, "collateralPercentage")
-      maxCollateral <- get[BigInt](a, "maxCollateralInputs")
+      collateralPct <- alonzoNumber(json.FromJson.word(16))("collateralPercentage")
+      maxCollateral <- alonzoNumber(json.FromJson.word(16))("maxCollateralInputs")
       entropy <- extraEntropy(s)
       alonzoCostModels <- GenesisCostModels.alonzo(alonzo).leftMap(genesisCostModel)
       // The Conway genesis, when the chain starts in Conway, brings the PlutusV3 model, which the
@@ -348,10 +372,10 @@ object ProtocolParams:
           )
         )
         .flatten
-      drepDeposit <- conwayField[BigInt]("dRepDeposit", BigInt(0))
-      drepActivity <- conwayField[BigInt]("dRepActivity", BigInt(0))
-      govDeposit <- conwayField[BigInt]("govActionDeposit", BigInt(0))
-      govLifetime <- conwayField[BigInt]("govActionLifetime", BigInt(0))
+      drepDeposit <- conwayField(json.FromJson.integer)("dRepDeposit")
+      drepActivity <- conwayField(json.FromJson.word(32))("dRepActivity")
+      govDeposit <- conwayField(json.FromJson.integer)("govActionDeposit")
+      govLifetime <- conwayField(json.FromJson.word(32))("govActionLifetime")
       refCost <- conway.fold(Right(Rational.zero))(c =>
         GenesisSchema.ratio(GenesisFile.Conway, BoundedRatio.NonNegative)(
           c.hcursor.downField("minFeeRefScriptCostPerByte"),
@@ -361,14 +385,16 @@ object ProtocolParams:
       voting <- conway.fold(
         Right((PoolVotingThresholds.zero, DRepVotingThresholds.zero, BigInt(0), BigInt(0)))
       )(c => ConwayGenesis.votingParams(c.hcursor))
-    // Babbage translation: coinsPerUTxOByte = lovelacePerUTxOWord / 8 (8-byte words), floored.
+    // Babbage translation: `coinsPerUTxOWordToCoinsPerUTxOByte` (`Babbage/PParams.hs:389-391`,
+    // cardano-ledger f649f975), the coin per word `div` 8, rounded down, and made a `Word64`, so a
+    // negative cost per word, which the genesis's `Integer` reads, wraps as the reference's does
     yield ProtocolParams(
       minFeeA,
       minFeeB,
       maxTxSize,
       maxBlockBodySize,
       maxValueSize,
-      perWord / 8,
+      xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams.perByteOfPerWord(perWord),
       keyDeposit,
       poolDeposit,
       eMax,

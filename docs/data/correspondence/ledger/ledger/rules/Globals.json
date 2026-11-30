@@ -16,7 +16,7 @@
  "entries": {
   "def ledger.rules.Globals#maxKeyAgeEpochs": {
    "class": "Mirror",
-   "digest": "a00234b00a94450c",
+   "digest": "73239a2664ab6e40",
    "evidence": [
     "DijkstraEpochReferenceSuite"
    ],

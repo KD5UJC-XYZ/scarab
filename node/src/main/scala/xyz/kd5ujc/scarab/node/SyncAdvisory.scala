@@ -46,7 +46,7 @@ object SyncAdvisory:
       case None => Position.FromOrigin
       case Some(tip) =>
         val lag = geometry.slotAt(now) - tip
-        if lag > BigInt(geometry.epochLength) then Position.Behind(lag) else Position.Near
+        if lag > geometry.epochSize then Position.Behind(lag) else Position.Near
 
   /** The advisory, when the node is in Praos mode, has far to sync and has no trusted roots. */
   def assess(

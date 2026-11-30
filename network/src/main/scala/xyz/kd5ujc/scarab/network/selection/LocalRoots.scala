@@ -35,8 +35,11 @@ final case class RootConfig(
     trustable: Boolean
 )
 
-/** One local root group of a topology file as written: the valencies are whatever the file says. */
-final case class RootGroupSpec[A](hot: Int, warm: Int, members: List[(A, RootConfig)])
+/** One local root group of a topology file as written: the valencies are whatever the file says, of
+  * any sign and up to the reference's 64-bit `Int` (`HotValency` and `WarmValency`,
+  * `State/LocalRootPeers.hs:78-87`, ouroboros-network c45735a5, 4646039f and 2f1c154f).
+  */
+final case class RootGroupSpec[A](hot: Long, warm: Long, members: List[(A, RootConfig)])
 
 /** A local root group that satisfies the invariants: `0 < hot <= warm <= members.size`. */
 final case class RootGroup[A](hot: HotValency, warm: WarmValency, members: SortedSet[A])
@@ -76,13 +79,15 @@ object LocalRoots:
         case ((seen, acc, cfg), spec) =>
           val fresh = spec.members.filterNot((peer, _) => seen(peer))
           val members = SortedSet.from(fresh.map(_._1))
-          val warm = spec.warm.min(members.size)
+          // `min w (WarmValency (Map.size g'))` and `min h w'`, compared with 0 at the reference's
+          // 64-bit width; a kept group's valencies are within its size, so an `Int` each
+          val warm = spec.warm.min(members.size.toLong)
           val hot = spec.hot.min(warm)
           val seen2 = seen ++ spec.members.map(_._1)
           if warm > 0 && hot > 0 then
             (
               seen2,
-              acc :+ RootGroup(HotValency.of(hot), WarmValency.of(warm), members),
+              acc :+ RootGroup(HotValency.of(hot.toInt), WarmValency.of(warm.toInt), members),
               cfg ++ fresh
             )
           else (seen2, acc, cfg)
