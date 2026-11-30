@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.ledger.{Nonce, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{Mismatch, PerasCert, Version}
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
-import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, EraTag, Hash32}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag, Hash32}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 
 // The failures and events of BBODY as the reference declares them (cardano-ledger 9df9f98c, the
@@ -65,10 +65,14 @@ enum DijkstraBbodyPredFailure[E <: EraTag]:
     */
   case HeaderProtVerTooLow(mismatch: Mismatch[RelGTEQ, Unsigned[W32]])
 
-/** `EraRuleFailure "BBODY" era`: Conway's (`Conway/Rules/Bbody.hs:149`, cardano-ledger f649f975)
-  * and Dijkstra's (`Dijkstra/Rules/Bbody.hs:146`, cardano-ledger 9df9f98c), each its own.
+/** `EraRuleFailure "BBODY" era`: Alonzo's (`Alonzo/Rules/Bbody.hs:76`, cardano-ledger f649f975),
+  * Babbage's Alonzo's (`Babbage/Rules/Bbody.hs:22`), Conway's (`Conway/Rules/Bbody.hs:149`,
+  * cardano-ledger f649f975) and Dijkstra's (`Dijkstra/Rules/Bbody.hs:146`, cardano-ledger
+  * 9df9f98c), the last two each its own.
   */
 type BbodyPredFailure[E <: EraTag] = E match
+  case Alonzo   => AlonzoBbodyPredFailure[Alonzo]
+  case Babbage  => AlonzoBbodyPredFailure[Babbage]
   case Conway   => ConwayBbodyPredFailure[Conway]
   case Dijkstra => DijkstraBbodyPredFailure[Dijkstra]
 
@@ -81,9 +85,14 @@ enum AlonzoBbodyEvent[E <: EraTag]:
   case ShelleyInAlonzoEvent(event: ShelleyBbodyEvent[E])
 
 /** `EraRuleEvent "BBODY" era`: Alonzo's at Conway (`Conway/Rules/Bbody.hs:151`, cardano-ledger
-  * f649f975) and at Dijkstra (`Dijkstra/Rules/Bbody.hs:148`, cardano-ledger 9df9f98c).
+  * f649f975) and at Dijkstra (`Dijkstra/Rules/Bbody.hs:148`, cardano-ledger 9df9f98c). Alonzo's and
+  * Babbage's BBODY have no such instance at f649f975; their event is Alonzo's all the same, the
+  * `Event` of their rule (`type Event (BBODY era) = AlonzoBbodyEvent era`,
+  * `Alonzo/Rules/Bbody.hs:240`, which Babbage runs, `Babbage/Era.hs:84`).
   */
 type BbodyEvent[E <: EraTag] = E match
+  case Alonzo   => AlonzoBbodyEvent[Alonzo]
+  case Babbage  => AlonzoBbodyEvent[Babbage]
   case Conway   => AlonzoBbodyEvent[Conway]
   case Dijkstra => AlonzoBbodyEvent[Dijkstra]
 
@@ -163,6 +172,50 @@ trait InjectBbodyFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): BbodyPredFailure[E]
 
 object InjectBbodyFailure:
+  /** `Alonzo/Rules/Bbody.hs:78`, cardano-ledger f649f975: the identity, the class's default. */
+  given alonzo: InjectBbodyFailure[AlonzoBbodyPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: AlonzoBbodyPredFailure[Alonzo]): BbodyPredFailure[Alonzo] = failure
+
+  /** `Alonzo/Rules/Bbody.hs:80-81`, cardano-ledger f649f975: `ShelleyInAlonzoBbodyPredFailure`. */
+  given alonzoShelley: InjectBbodyFailure[ShelleyBbodyPredFailure[Alonzo], Alonzo] with
+    def injectFailure(failure: ShelleyBbodyPredFailure[Alonzo]): BbodyPredFailure[Alonzo] =
+      AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(failure)
+
+  /** `Alonzo/Rules/Bbody.hs:83-120`, cardano-ledger f649f975: LEDGERS's failure and each failure
+    * below it, `ShelleyInAlonzoBbodyPredFailure . Shelley.LedgersFailure . injectFailure`
+    * (LEDGERS's own without the last, its identity): one instance over Alonzo's LEDGERS's
+    * ([[InjectLedgersFailure]]), whose instances are the failure types the reference lists here,
+    * Shelley's UTXO failures by the build's injection.
+    */
+  given alonzoLedgers[F](using
+      inject: InjectLedgersFailure[F, Alonzo]
+  ): InjectBbodyFailure[F, Alonzo] with
+    def injectFailure(failure: F): BbodyPredFailure[Alonzo] =
+      AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+        ShelleyBbodyPredFailure.LedgersFailure(inject.injectFailure(failure))
+      )
+
+  /** `Babbage/Rules/Bbody.hs:24`, cardano-ledger f649f975: the identity, the class's default. */
+  given babbage: InjectBbodyFailure[AlonzoBbodyPredFailure[Babbage], Babbage] with
+    def injectFailure(failure: AlonzoBbodyPredFailure[Babbage]): BbodyPredFailure[Babbage] =
+      failure
+
+  /** `Babbage/Rules/Bbody.hs:26-27`, cardano-ledger f649f975: `ShelleyInAlonzoBbodyPredFailure`. */
+  given babbageShelley: InjectBbodyFailure[ShelleyBbodyPredFailure[Babbage], Babbage] with
+    def injectFailure(failure: ShelleyBbodyPredFailure[Babbage]): BbodyPredFailure[Babbage] =
+      AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(failure)
+
+  /** `Babbage/Rules/Bbody.hs:29-72`, cardano-ledger f649f975: as Alonzo's ([[alonzoLedgers]]), over
+    * Babbage's LEDGERS's injection, whose instances are the failure types listed here.
+    */
+  given babbageLedgers[F](using
+      inject: InjectLedgersFailure[F, Babbage]
+  ): InjectBbodyFailure[F, Babbage] with
+    def injectFailure(failure: F): BbodyPredFailure[Babbage] =
+      AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+        ShelleyBbodyPredFailure.LedgersFailure(inject.injectFailure(failure))
+      )
+
   /** `Conway/Rules/Bbody.hs:153`, cardano-ledger f649f975: the identity, the class's default. */
   given conway: InjectBbodyFailure[ConwayBbodyPredFailure[Conway], Conway] with
     def injectFailure(failure: ConwayBbodyPredFailure[Conway]): BbodyPredFailure[Conway] = failure
@@ -246,6 +299,26 @@ trait EmbedLedgersInBbody[E <: EraTag]:
   def wrapEvent(event: LedgersEvent[E]): BbodyEvent[E]
 
 object EmbedLedgersInBbody:
+  /** `Embed ledgers (BBODY era)` (`Alonzo/Rules/Bbody.hs:245-255`, cardano-ledger f649f975):
+    * `ShelleyInAlonzoBbodyPredFailure . Shelley.LedgersFailure` and `ShelleyInAlonzoEvent .
+    * Shelley.LedgersEvent`, at Alonzo and at Babbage, which runs Alonzo's BBODY.
+    */
+  given alonzo: EmbedLedgersInBbody[Alonzo] with
+    def wrapFailed(failure: LedgersPredFailure[Alonzo]): BbodyPredFailure[Alonzo] =
+      AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+        ShelleyBbodyPredFailure.LedgersFailure(failure)
+      )
+    def wrapEvent(event: LedgersEvent[Alonzo]): BbodyEvent[Alonzo] =
+      AlonzoBbodyEvent.ShelleyInAlonzoEvent(ShelleyBbodyEvent.LedgersEvent(event))
+
+  given babbage: EmbedLedgersInBbody[Babbage] with
+    def wrapFailed(failure: LedgersPredFailure[Babbage]): BbodyPredFailure[Babbage] =
+      AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+        ShelleyBbodyPredFailure.LedgersFailure(failure)
+      )
+    def wrapEvent(event: LedgersEvent[Babbage]): BbodyEvent[Babbage] =
+      AlonzoBbodyEvent.ShelleyInAlonzoEvent(ShelleyBbodyEvent.LedgersEvent(event))
+
   /** `Embed ledgers (BBODY era)` (`Conway/Rules/Bbody.hs:318-327`, cardano-ledger f649f975). */
   given conway: EmbedLedgersInBbody[Conway] with
     def wrapFailed(failure: LedgersPredFailure[Conway]): BbodyPredFailure[Conway] =

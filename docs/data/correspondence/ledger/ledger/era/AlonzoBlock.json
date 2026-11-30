@@ -1,0 +1,181 @@
+{
+ "entries": {
+  "class ledger.era.AlonzoBlockBody": {
+   "class": "Mirror",
+   "digest": "b1b8a8cca5505059",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the transactions and the size and hash of the segments the body was read from, made only from a block's bytes, where the reference keeps the four segments' bytes and their hash; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/BlockBody/Internal.hs",
+     "lines": [
+      78,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AlonzoBlockBody"
+    }
+   ]
+  },
+  "def ledger.era.AlonzoBlock.decodeAlonzo": {
+   "class": "Mirror",
+   "digest": "8f594035b42352ac",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "an Alonzo block's bytes as the flat block decoder reads them, its TPraos header and body in the era's types; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.AlonzoBlock.decodeBabbage": {
+   "class": "Mirror",
+   "digest": "44982aa2facbbb73",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "a Babbage block's bytes as the flat block decoder reads them, its Praos header and body in the era's types; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.AlonzoBlock.inputs": {
+   "class": "Mirror",
+   "digest": "9e2f24f242cb2e66",
+   "note": "every input of the block's transactions (allInputsTxBodyF) less those a transaction of the block creates",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      132,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "neededTxInsForBlock"
+    }
+   ]
+  },
+  "def ledger.era.AlonzoBlock.readAlonzo": {
+   "class": "Mirror",
+   "digest": "fb73c5aa3052be9e",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "a block's bytes as the flat block decoder reads them, an Alonzo block's header and body also in the era's types, read once for the rules of its era; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.AlonzoBlock.readBabbage": {
+   "class": "Mirror",
+   "digest": "13ae3469e12d28d6",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "a block's bytes as the flat block decoder reads them, a Babbage block's header and body also in the era's types, read once for the rules of its era; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.era.AlonzoBlock.Decoded",
+    "class ledger.era.AlonzoBlock.Read",
+    "class ledger.era.HeaderFields",
+    "class ledger.era.PraosBlockHeader",
+    "class ledger.era.TPraosBlockHeader",
+    "def ledger.era.AlonzoBlock.Read#inputs",
+    "def ledger.era.AlonzoBlockBody#toString",
+    "def ledger.era.AlonzoBlockBody.ofDecoded",
+    "def ledger.era.AlonzoBlockError.of",
+    "def ledger.era.HeaderFields.of",
+    "def ledger.era.PraosBlockHeader#toString",
+    "def ledger.era.PraosBlockHeader.fromHeader",
+    "def ledger.era.TPraosBlockHeader#toString",
+    "def ledger.era.TPraosBlockHeader.fromHeader",
+    "enum ledger.era.AlonzoBlockError",
+    "object ledger.era.AlonzoBlock",
+    "object ledger.era.AlonzoBlockBody",
+    "object ledger.era.AlonzoBlockError",
+    "object ledger.era.HeaderFields",
+    "object ledger.era.PraosBlockHeader",
+    "object ledger.era.TPraosBlockHeader",
+    "val ledger.era.AlonzoBlock.Read#block",
+    "val ledger.era.AlonzoBlock.Read#envelope",
+    "val ledger.era.AlonzoBlock.Read#layout",
+    "val ledger.era.AlonzoBlockBody#hash",
+    "val ledger.era.AlonzoBlockBody#size",
+    "val ledger.era.AlonzoBlockBody#txs",
+    "val ledger.era.AlonzoBlockBody.alonzo",
+    "val ledger.era.AlonzoBlockBody.babbage",
+    "val ledger.era.PraosBlockHeader#bodyHash",
+    "val ledger.era.PraosBlockHeader#bodySize",
+    "val ledger.era.PraosBlockHeader#issuer",
+    "val ledger.era.PraosBlockHeader#protVer",
+    "val ledger.era.PraosBlockHeader#slot",
+    "val ledger.era.PraosBlockHeader.babbage",
+    "val ledger.era.TPraosBlockHeader#bodyHash",
+    "val ledger.era.TPraosBlockHeader#bodySize",
+    "val ledger.era.TPraosBlockHeader#issuer",
+    "val ledger.era.TPraosBlockHeader#protVer",
+    "val ledger.era.TPraosBlockHeader#slot",
+    "val ledger.era.TPraosBlockHeader.alonzo"
+   ],
+   "reason": "the readers of Alonzo's and Babbage's blocks in the era's types (#85), as Conway's (ConwayBlock): the block decoder's reading of a block's bytes and the era block made from it once, the evidence that only a reader makes a body, the headers' fields in the classes' types (the TPraos and Praos headers as the ledger reads them, over the flat header the decoder read and the node's header checks read), the instances' values and why a block's contents are not one of the era's, by whose the failure is"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/AlonzoBlock.scala"
+}

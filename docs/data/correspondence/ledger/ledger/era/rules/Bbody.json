@@ -119,6 +119,80 @@
     }
    ]
   },
+  "def ledger.era.rules.AlonzoEraBbody.alonzoBbody": {
+   "class": "Mirror",
+   "digest": "624d2a7115ca48f0",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "its signal 9df9f98c's, the header with TPraosEraBlockHeader beside EraBlockHeader; alonzoBbodyTransition on Alonzo's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder) given by the caller; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      216,
+      243
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "STS (BBODY era)"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      111,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "TPraosBbodySignal"
+    }
+   ]
+  },
+  "def ledger.era.rules.AlonzoEraBbody.babbageBbody": {
+   "class": "Mirror",
+   "digest": "c78513fe20640866",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "its signal 9df9f98c's, the header with PraosEraBlockHeader beside EraBlockHeader; Alonzo's BBODY at Babbage on Babbage's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions given by the caller; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      216,
+      243
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "STS (BBODY era)"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Era.hs",
+     "lines": [
+      84,
+      84
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"BBODY\" BabbageEra"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      111,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "PraosBbodySignal"
+    }
+   ]
+  },
   "def ledger.era.rules.ConwayBbody.conwayBbody": {
    "class": "Mirror",
    "digest": "2a788d0a59e92520",
@@ -416,6 +490,7 @@
    "definitions": [
     "def ledger.era.rules.ShelleyBbodyState.ls",
     "object ledger.era.rules.AlonzoBbody",
+    "object ledger.era.rules.AlonzoEraBbody",
     "object ledger.era.rules.ConwayBbody",
     "object ledger.era.rules.ShelleyBbody",
     "object ledger.era.rules.ShelleyBbodyState"

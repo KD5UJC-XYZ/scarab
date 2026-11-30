@@ -4126,6 +4126,83 @@ Conway's rules on the classes follow as the rest of stage 2.
     Alonzo). The node's construction of BBODY's environment and state from the new-epoch state and its update after
     the block (`mkBbodyEnv`, `updateNewEpochState`, `Validation.hs:213-232`), generic in the reference, are still
     Conway's in `MirrorRules`; they move with the switch (slice 7).
+- **Alonzo's and Babbage's BBODY, block readers and headers** (stage 4, plan slice 6b; `era/rules/Bbody.scala`,
+  `BbodyFailures.scala`, `AlonzoBlockRun.scala`, `era/AlonzoBlock.scala`, `era/EraBlock.scala`; cardano-ledger f649f975
+  `Alonzo/Rules/Bbody.hs:61-255`, `Babbage/Rules/Bbody.hs:22-72`, `Shelley/API/Validation.hs:89-161`):
+  - BBODY, Alonzo's one transition (`STS (BBODY era)`, `Alonzo/Rules/Bbody.hs:216-243`), which Babbage's is
+    (`Babbage/Era.hs:84`): `alonzoBbodyTransition` on each era's LEDGERS from slice 5 (`AlonzoEraBbody`), each entry
+    point asking for its protocol's header class beside `EraBlockHeader` as 9df9f98c's signals do (`TPraosBbodySignal`,
+    `PraosBbodySignal`, `Block.hs:111-115`) and the shared transition generic, with the
+    eras' cases of the BBODY failure and event families (Alonzo's failure; the event Alonzo's, the `Event` of the rule,
+    as neither era has an `EraRuleEvent "BBODY"` instance), their injections (BBODY's own, Shelley's BBODY failure, and
+    LEDGERS's and each below it as one instance over LEDGERS's injection, whose instances are exactly the types the
+    reference lists, Shelley's UTXO failures by the build's) and the embedding of LEDGERS (`:245-255`).
+  - The block readers and headers: Alonzo's block body, which Babbage's is (`AlonzoBlockBody era`,
+    `Alonzo/BlockBody/Internal.hs:78-103`, `Babbage/BlockBody.hs:14-20`), made only from a block's bytes
+    (`AlonzoBlock.readAlonzo`, `readBabbage`), under TPraos's header (`BHeader c`) at Alonzo and Praos's (`Header c`)
+    at Babbage, each as the ledger reads it over the header the block decoder read, the classes split as at 9df9f98c
+    (`TPraosEraBlockHeader`, new and memberless, `Block.hs:127`, and `PraosEraBlockHeader` with the protocol version,
+    `Praos/BlockHeader.hs:253-255`). Conway's Praos header stays its own (`ConwayBlockHeader`).
+  - The reference's split, which the run mirrors: BBODY checks the body's size and hash against what its header
+    declares (`validateBlockBodySize`, `validateBlockBodyHash`), LEDGERS, and the block's units against
+    `maxBlockExUnits`; neither era's BBODY reads the header's protocol version. The consensus envelope checks the
+    protocol version against the node's highest, the header's under TPraos and the parameters' under Praos (so a
+    Babbage header's own version is checked by neither), and the header's size and the declared body size against
+    the parameters' limits (`envelopeChecks`, ouroboros-consensus 808e4005 `Shelley/Protocol/TPraos.hs:66-76`,
+    `Shelley/Protocol/Praos.hs:59-74`, `envelopeCheck` beside them); the leader check, VRF, operational certificate and
+    KES signature are the protocol's header rule. Both stay the node's header checks (`NodeRules.headerChecks`,
+    `HardForkConfig.check`) on the flat header, run before BBODY for every era, as for Conway.
+  - `AlonzoBlockRun` and `BabbageBlockRun`, `EraBlockRun` instances over a shared base (`ShelleyGovBlockRun`), and
+    `AlonzoPhase2` and `BabbagePhase2`: the header class each era's `ApplyBlock` asks for (`Alonzo.hs:122`,
+    `Babbage.hs:73` at 9df9f98c), Shelley's governance state held through `ShelleyGovStateRecord`, read once a block
+    where PPUP first reads it and written back once over the record it was read from, the counters' reading of UTXOS's
+    scripts and UTXO's deposits, the build's injection of Shelley's UTXO failures, and the defects (`AlonzoRuleDefect`,
+    a record the era cannot read among them). The run translates its scripts' slots through the clock the era's
+    LEDGERS annotates through, Alonzo's the epoch information extended linearly from the block's slot
+    (`Alonzo/Rules/Ledgers.hs:129`), Babbage's as it is, and its observations hold that clock: the caller's
+    translation is not read, so the run's own collection of a transaction's scripts (observations, the naming of a
+    script with no verdict) cannot differ from UTXOS's. Alonzo's body has no reference inputs and no collateral
+    return. `EraBlockRun`, `EraPhase2` and Conway's and Dijkstra's code are unchanged; no ranged class is new; no
+    persisted format changes. Nothing in the node runs these; the flat path stays.
+  - Against the flat BBODY on the same state (`AlonzoBbodySuite`, `BabbageBbodySuite`), the era run serial and
+    prepared (its plan's result the serial run's), each block's transactions' footprints the flat ones', and the era
+    BBODY itself against the flat `ShelleyBbody` under both validation policies: the same verdict, ledger state after
+    (the governance state written back), blocks made and phase-2 counters, on
+    - every block of the era of the era-walking captures, 192 and 198 at Alonzo, 188 and 196 at Babbage (two
+      transactions each capture, update proposals, so PPUP and the write-back run), each on the state the node ticks it
+      to, under the 11.1 and the 11.2 builds;
+    - Preview's first 20 blocks from Origin (`fixtures/preview/alonzo-first-20.hex`, two transactions), replayed from
+      Preview's genesis, under both builds; under 11.2, whose state layout is not implemented yet, the block holding a
+      pool's registration stops both ways on that defect (the era run's `LayoutNotYet`, the flat rules' same failure);
+      `babbage-transition.hex` and `alonzo-txs.hex` have no state before them and are not judged;
+    - blocks built of the V1-context submissions the reference accepted, 6 at Alonzo and 4 at Babbage (two of each era
+      flagged invalid, their scripts failing), and of the forecast-horizon cases, 2 at Alonzo (both accepted, as the
+      reference) and 3 at Babbage (1), their scripts run, counted and observed, the observations' outcomes their flags';
+      and a block of two of the V1-context submissions at each era, whose inputs are disjoint, so that the block is
+      prepared (`preparable`) and the plan runs both transactions' scripts in one batch, its result, counters and
+      observations the serial run's;
+    - refusals: another declared hash, another declared size, both, the units of a built block past `maxBlockExUnits`,
+      the same with another declared hash, and a built block whose inputs the state does not hold, each under both builds,
+      LEDGERS's failures whole and in order those of the era's LEDGERS one level below the root, each embedded. The era
+      run records every failure, which the reference reports the last recorded first; the flat BBODY stops at its
+      first, which is the last of the era's (#85, the accumulation of plan question 1). The header's protocol version
+      (major 12) and a body past `maxBlockBodySize` are admitted by both BBODYs and refused or not by the envelope as
+      TPraos's and Praos's are;
+    - every recorded transaction of the slice suites' corpora (V1-context, refusal corpora, forecast horizon) for the
+      footprint, with each Babbage one holding a collateral return also flagged invalid; and the injections into each
+      era's BBODY against the reference's compositions, Shelley's `AccountAlreadyRegistered` lifted under no build
+      (`PreConwayBbodyInjectionSuite`).
+
+    Every comparison agrees. Mutants that each fail the suites alone: the governance state not written back (at either
+    era), the caller's translation read, Alonzo's run translating through the epoch information unextended, Alonzo's
+    LEDGERS annotating unextended, Alonzo's counters reading no event, Babbage's collateral return not created and its
+    reference inputs not read. Not covered: a governance record the era cannot read (`GovStateRead`), and a block whose
+    script has no verdict.
+  - Slice 7 needs: the node's construction of BBODY's environment and state and its update after the block, generic
+    as `mkBbodyEnv` and `updateNewEpochState` are (`Validation.hs:213-232`); the reading of Alonzo and Babbage blocks
+    into the era's types where the node reads Conway's (`Prepared`, the verification cache); a total mapping of
+    `AlonzoRuleDefect` to the node's outcomes, as `conwayDefect` is for Conway's, `GovStateRead` among them; and the
+    answer to plan question 1, since the flat path refuses on the first failure where the era run records every one.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis

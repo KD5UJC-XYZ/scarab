@@ -284,6 +284,50 @@
     }
    ]
   },
+  "given ledger.era.rules.EmbedLedgersInBbody.alonzo": {
+   "class": "Mirror",
+   "digest": "9e59b8a73eed4774",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "ShelleyInAlonzoBbodyPredFailure . LedgersFailure and ShelleyInAlonzoEvent . LedgersEvent; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      245,
+      255
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedLedgersInBbody.babbage": {
+   "class": "Mirror",
+   "digest": "7d0df3671e016989",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "Alonzo's embedding at Babbage, which runs Alonzo's BBODY; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      245,
+      255
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
   "given ledger.era.rules.EmbedLedgersInBbody.conway": {
    "class": "Mirror",
    "digest": "f255f28ff8bb6c1b",
@@ -323,6 +367,94 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.alonzo": {
+   "class": "Mirror",
+   "digest": "7c2416ae04957d57",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the identity; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      78,
+      78
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AlonzoBbodyPredFailure AlonzoEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.alonzoShelley": {
+   "class": "Mirror",
+   "digest": "af1570f62bb01da2",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "ShelleyInAlonzoBbodyPredFailure; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      80,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyBbodyPredFailure AlonzoEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.babbage": {
+   "class": "Mirror",
+   "digest": "34b19a7f60c9200c",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the identity; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Bbody.hs",
+     "lines": [
+      24,
+      24
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Alonzo.AlonzoBbodyPredFailure BabbageEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.babbageShelley": {
+   "class": "Mirror",
+   "digest": "9ea6aa89aafee984",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "ShelleyInAlonzoBbodyPredFailure; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Bbody.hs",
+     "lines": [
+      26,
+      27
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyBbodyPredFailure BabbageEra"
     }
    ]
   },
@@ -475,6 +607,50 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectBbodyFailure.given_alonzoLedgers_F_using": {
+   "class": "Mirror",
+   "digest": "5c7d61cd11e9fba1",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the reference's thirteen instances as one over Alonzo's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      83,
+      120
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyLedgersPredFailure AlonzoEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.given_babbageLedgers_F_using": {
+   "class": "Mirror",
+   "digest": "d7cf52baff641867",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite"
+   ],
+   "note": "the reference's fifteen instances as one over Babbage's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Bbody.hs",
+     "lines": [
+      29,
+      72
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyLedgersPredFailure BabbageEra"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectBbodyFailure.given_conwayLedgers_F_using": {
    "class": "Mirror",
    "digest": "ba8a15698476ea1f",
@@ -561,12 +737,14 @@
   },
   "type ledger.era.rules.BbodyEvent": {
    "class": "Mirror",
-   "digest": "947730927cea294b",
+   "digest": "583e6e3a5379c9e2",
    "evidence": [
-    "DijkstraBbodySuite",
-    "ConwayBbodySuite"
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite",
+    "ConwayBbodySuite",
+    "DijkstraBbodySuite"
    ],
-   "note": "the type family EraRuleEvent at the rule BBODY as a match type, Alonzo's at both; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
+   "note": "the type family EraRuleEvent at the rule BBODY as a match type, Alonzo's at each, Alonzo's and Babbage's the Event of their rule, which has no EraRuleEvent instance at f649f975; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
    "structure": "differs",
    "upstream": [
     {
@@ -598,17 +776,29 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleEvent"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      240,
+      240
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type Event (BBODY era) = AlonzoBbodyEvent era"
     }
    ]
   },
   "type ledger.era.rules.BbodyPredFailure": {
    "class": "Mirror",
-   "digest": "f4e8eb99d89fead0",
+   "digest": "5083e9028680f849",
    "evidence": [
-    "DijkstraBbodySuite",
-    "ConwayBbodySuite"
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite",
+    "ConwayBbodySuite",
+    "DijkstraBbodySuite"
    ],
-   "note": "the type family EraRuleFailure at the rule BBODY as a match type, with Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
+   "note": "the type family EraRuleFailure at the rule BBODY as a match type, with Alonzo's, Babbage's (Alonzo's), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
    "structure": "differs",
    "upstream": [
     {
@@ -640,6 +830,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs",
+     "lines": [
+      76,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"BBODY\" AlonzoEra"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Bbody.hs",
+     "lines": [
+      22,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"BBODY\" BabbageEra"
     }
    ]
   },
