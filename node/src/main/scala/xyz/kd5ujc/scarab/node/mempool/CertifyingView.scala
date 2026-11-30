@@ -88,7 +88,9 @@ final case class CertifyingView private[node] (
     ) {
       // by ticket: a transaction removed and held again is another admission, which the view
       // judges when it catches up, not by the verdict its removed one had
-      revalidation.copy(withheld = revalidation.withheld.filter((entry, _) => pool.holds(entry.ticket)))
+      revalidation.copy(withheld =
+        revalidation.withheld.filter((entry, _) => pool.holds(entry.ticket))
+      )
     }
 
 object CertifyingView:

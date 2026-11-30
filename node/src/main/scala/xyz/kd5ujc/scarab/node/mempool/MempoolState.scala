@@ -724,7 +724,7 @@ final case class MempoolState private (
   def hasAfter(ticket: Long): Boolean = entries.lastOption.exists(_.ticket > ticket)
 
   /** Whether an entry holds `ticket`: a binary search, as [[after]] splits, the entries being in
-    * ticket order; nothing is built, where a set of the held tickets cost each caller the whole
+    * ticket order; the tickets are not materialised, where a set of them cost each caller the whole
     * pool (issue 1567).
     */
   def holds(ticket: Long): Boolean =
