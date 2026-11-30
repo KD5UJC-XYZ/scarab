@@ -11,7 +11,8 @@ import xyz.kd5ujc.scarab.ledger.{
   DecoderVersion,
   LedgerDecodeError,
   ParamUpdate,
-  ProtocolParams
+  ProtocolParams,
+  UpdateChecks
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
@@ -24,7 +25,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyHash,
   ShelleyBasedEra,
   ShelleyGovState as StoredShelleyGovState,
-  Sorted
+  Sorted,
+  Word64
 }
 
 // The governance state of the eras before Conway (cardano-ledger f649f975
@@ -52,12 +54,15 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * flat rule reads and applies as it does every field (`ParamUpdate.typed`,
   * `ProtocolParams.update`, `UpdateChecks.voted`): a value an earlier build kept unread (ADR 0006;
   * key 17 before the Babbage translation), which it compares by its bytes and never adopts
-  * (`ParamUpdate.Typed.Unread`), or a key that is not one of the era's update keys, whose value it
+  * (`ParamUpdate.Typed.Unread`); a key that is not one of the era's update keys, whose value it
   * applies to a field of its record that the era does not read (the minimum UTxO value of a Mary
-  * proposal pending at the Alonzo boundary, key 15, which the flat translation keeps). Such fields
-  * are kept apart, by key, as the flat rule reads them (`outside`), and take part in the equality
-  * as its vote compares them; an update holding an unread one is not adopted ([[adoptable]],
-  * `ShelleyPpup.votedKeptFuturePParams`). The reference has no such proposal: a body's proposal
+  * proposal pending at the Alonzo boundary, key 15, which the flat translation keeps); or a value
+  * outside the type of the era's parameter, which an earlier build's decoder admitted (a maximum
+  * header size past a `Word16`). Such fields are kept apart, by key, as the flat rule reads them
+  * (`outside`), and take part in the equality as its vote compares them. A vote whose winner holds
+  * one is cast as the flat rule casts it, by the record's glue as it writes the record back
+  * ([[ShelleyGovStateRecord.toStored]]); the era's prediction of such a winner is none
+  * (`ShelleyPpup.votedKeptFuturePParams`). The reference has no such proposal: a body's proposal
   * never holds one ([[decode]]), and one is read only from the node's record ([[fromRecord]]), as
   * the flat rule applies it (#85, owner decision of 2026-11-30 on the plan's question 2,
   * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
@@ -67,15 +72,6 @@ final class KeptPParamsUpdate[E <: EraTag] private (
     val outside: SortedMap[Int, ParamUpdate.Typed],
     val stored: ParamUpdate
 ):
-  /** Whether the flat rule would apply the update: none of its fields is one it keeps unread. */
-  def adoptable: Boolean = outside.valuesIterator.forall {
-    case ParamUpdate.Typed.Unread(_) => false
-    case ParamUpdate.Typed.Count(_) | ParamUpdate.Typed.Interval(_) | ParamUpdate.Typed.Entropy(_) |
-        ParamUpdate.Typed.Version(_, _) | ParamUpdate.Typed.Models(_) |
-        ParamUpdate.Typed.Prices(_, _) | ParamUpdate.Typed.Units(_) =>
-      true
-  }
-
   override def equals(that: Any): Boolean = that match
     case o: KeptPParamsUpdate[?] => update == o.update && outside == o.outside
     case _                       => false
@@ -121,9 +117,9 @@ object KeptPParamsUpdate:
     * rule applies (an indefinite list of two units, for one,
     * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7232304451), as the value the flat
     * rule's application of that one field to `base` gives the era's parameter
-    * (`ProtocolParams.update`, read by [[ShelleyGovStateRecord.pparams]]). A value the era's
-    * parameter cannot hold is refused, with the era decoder's failure. The bytes are kept as they
-    * are stored.
+    * (`ProtocolParams.update`, read by [[ShelleyGovStateRecord.pparams]]); a value the flat rule
+    * reads that the era's parameter cannot hold is kept apart too ([[outside]]). The bytes are kept
+    * as they are stored.
     */
   def fromRecord[E <: EraTag](stored: ParamUpdate, base: ProtocolParams)(using
       r: ShelleyGovStateRecord[E]
@@ -143,12 +139,16 @@ object KeptPParamsUpdate:
             case (Some(unread @ ParamUpdate.Typed.Unread(_)), _) =>
               Right((acc, outside.updated(key, unread)))
             case (Some(value), None) => Right((acc, outside.updated(key, value)))
-            case (_, Some(d)) =>
-              eraRead[E](key, bytes)
-                .recoverWith { case refused => flatRead[E](d, key, bytes, base).toRight(refused) }
-                .map(one => (copied(d, one, acc), outside))
+            // the era's parameter, as its decoder reads the stored form or as the flat rule applies
+            // it; a value the flat rule reads that the parameter cannot hold, as the flat rule reads it
+            case (Some(value), Some(d)) =>
+              Right(
+                eraRead[E](key, bytes).toOption
+                  .orElse(flatRead[E](d, key, bytes, base))
+                  .fold((acc, outside.updated(key, value)))(one => (copied(d, one, acc), outside))
+              )
             // `typed` reads every key of the record, so none is missing from it
-            case (None, None) =>
+            case (None, _) =>
               Left(LedgerDecodeError.UnknownKey(DecodeField.ParameterUpdate, BigInt(key)))
       }
       .map((update, outside) => KeptPParamsUpdate(update, outside, stored))
@@ -381,26 +381,45 @@ object ShelleyGovStateRecord:
     ).mapN(ShelleyGovState[E](_, _, _, _, _))
 
   /** Era `E` 's record written back over the node's flat record `base`: each parameter record over
-    * `base` 's of the same place, whose other eras' fields it keeps (the future parameters over
-    * `base` 's future ones where it has them, else over its current ones, from which the flat rules
-    * make them), and each proposed update as the bytes it keeps. The inverse of [[fromStored]]: a
-    * record read from `base` is written back as `base` (a record [[fromStored]] refuses, such as
-    * one with a legacy unread proposal field, has no era record to write back).
+    * `base` 's of the same place, whose other eras' fields it keeps, and each proposed update as
+    * the bytes it keeps. The future parameters are written over `base` 's future ones where it has
+    * them and this epoch's proposals are as `base` holds them, and otherwise over its current ones,
+    * from which the vote of a change of them is made (`votedFuturePParams`, with `quorum`). Where
+    * this epoch's proposals changed and one holds a field outside the era's parameters
+    * ([[KeptPParamsUpdate.outside]]), the future parameters are the flat rule's vote on them
+    * (`UpdateChecks.voted` on `base` 's current parameters), as the flat rule writes them (#85,
+    * owner decision of 2026-11-30 on the plan's question 2): where the winner holds such a field,
+    * the era's prediction is none, and the flat rule's sets the field, or, for a value the era
+    * cannot hold, gives parameters the era cannot read, as the flat rule would hold them. The
+    * inverse of [[fromStored]]: a record read from `base` is written back as `base`.
     */
-  def toStored[E <: EraTag](g: ShelleyGovState[E], base: StoredShelleyGovState)(using
-      r: ShelleyGovStateRecord[E]
+  def toStored[E <: EraTag](g: ShelleyGovState[E], base: StoredShelleyGovState, quorum: Word64)(
+      using r: ShelleyGovStateRecord[E]
   ): StoredShelleyGovState =
     def proposals(ps: KeptProposedPPUpdates[E]): SortedMap[KeyHash[Genesis], ParamUpdate] =
       ps.updates.transform((_, kept) => kept.stored)
-    val futureBase = base.futurePParams.nextParams.getOrElse(base.curPParams)
-    val future = g.sgsFuturePParams match
-      case FuturePParams.NoPParamsUpdate() => StoredFuturePParams.NoPParamsUpdate
-      case FuturePParams.DefinitePParamsUpdate(pp) =>
-        StoredFuturePParams.DefinitePParamsUpdate(r.storedPParams(pp, futureBase))
-      case FuturePParams.PotentialPParamsUpdate(pp) =>
-        StoredFuturePParams.PotentialPParamsUpdate(pp.map(r.storedPParams(_, futureBase)))
+    val current = proposals(g.sgsCurProposals)
+    val voted = current != base.curProposals
+    val futureBase =
+      if voted then base.curPParams else base.futurePParams.nextParams.getOrElse(base.curPParams)
+    val future =
+      if voted && g.sgsCurProposals.updates.valuesIterator.exists(_.outside.nonEmpty) then
+        StoredFuturePParams.PotentialPParamsUpdate(
+          UpdateChecks.voted[E](
+            base.curPParams,
+            current.iterator.map((k, u) => k.bytes -> u).toMap,
+            quorum
+          )(using r.sbe)
+        )
+      else
+        g.sgsFuturePParams match
+          case FuturePParams.NoPParamsUpdate() => StoredFuturePParams.NoPParamsUpdate
+          case FuturePParams.DefinitePParamsUpdate(pp) =>
+            StoredFuturePParams.DefinitePParamsUpdate(r.storedPParams(pp, futureBase))
+          case FuturePParams.PotentialPParamsUpdate(pp) =>
+            StoredFuturePParams.PotentialPParamsUpdate(pp.map(r.storedPParams(_, futureBase)))
     StoredShelleyGovState(
-      proposals(g.sgsCurProposals),
+      current,
       proposals(g.sgsFutureProposals),
       r.storedPParams(g.sgsCurPParams, base.curPParams),
       r.storedPParams(g.sgsPrevPParams, base.prevPParams),

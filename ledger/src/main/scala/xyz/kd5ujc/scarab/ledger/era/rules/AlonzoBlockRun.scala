@@ -252,13 +252,14 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
   // written back over the record it was read from, the ledger state's, which no rule of the run
   // changes but through what it holds
   protected def writeHeld(
-      gov: ShelleyGovState[Alonzo]
+      gov: ShelleyGovState[Alonzo],
+      globals: Globals
   )(bbody: ShelleyBbodyState[Alonzo]): ShelleyBbodyState[Alonzo] =
     ShelleyBbodyState
       .ls[Alonzo]
       .andThen(LedgerState.utxo[Alonzo])
       .andThen(UTxOState.gov[Alonzo])
-      .modify(base => ShelleyGovStateRecord.toStored[Alonzo](gov, base))(bbody)
+      .modify(base => ShelleyGovStateRecord.toStored[Alonzo](gov, base, globals.quorum))(bbody)
 
   protected def told(event: BbodyEvent[Alonzo]): Option[ScriptsTold] =
     AlonzoScriptsTold.alonzo(event)
@@ -312,13 +313,14 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
   // written back over the record it was read from, the ledger state's, which no rule of the run
   // changes but through what it holds
   protected def writeHeld(
-      gov: ShelleyGovState[Babbage]
+      gov: ShelleyGovState[Babbage],
+      globals: Globals
   )(bbody: ShelleyBbodyState[Babbage]): ShelleyBbodyState[Babbage] =
     ShelleyBbodyState
       .ls[Babbage]
       .andThen(LedgerState.utxo[Babbage])
       .andThen(UTxOState.gov[Babbage])
-      .modify(base => ShelleyGovStateRecord.toStored[Babbage](gov, base))(bbody)
+      .modify(base => ShelleyGovStateRecord.toStored[Babbage](gov, base, globals.quorum))(bbody)
 
   protected def told(event: BbodyEvent[Babbage]): Option[ScriptsTold] =
     AlonzoScriptsTold.babbage(event)

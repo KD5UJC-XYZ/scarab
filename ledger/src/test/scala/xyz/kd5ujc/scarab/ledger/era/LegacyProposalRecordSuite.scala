@@ -90,7 +90,7 @@ class LegacyProposalRecordSuite extends FunSuite:
     given EraPParams[E] = r.pparamsOf
     val g = record(proposals)
     val era = right(s"$what read")(ShelleyGovStateRecord.fromStored[E](g))
-    assertEquals(ShelleyGovStateRecord.toStored[E](era, g), g, s"$what: written back")
+    assertEquals(ShelleyGovStateRecord.toStored[E](era, g, quorum), g, s"$what: written back")
     val eraVote = ShelleyPpup
       .votedKeptFuturePParams[E](era.sgsCurProposals, era.sgsCurPParams, quorum)
       .map(r.storedPParams(_, current))
@@ -114,7 +114,6 @@ class LegacyProposalRecordSuite extends FunSuite:
     test(s"$era: a field kept unread is read, kept apart and never adopted, as the flat rule") {
       val read = right("read")(KeptPParamsUpdate.fromRecord[E](unread, current))
       assertEquals(read.outside, SortedMap(17 -> ParamUpdate.Typed.Unread(hex("6161"))))
-      assert(!read.adoptable)
       assertEquals(read.stored, unread)
       // the quorum proposes it: neither applies it
       assertEquals(run("unread at the quorum", Vector.fill(3)(unread)), None)
@@ -145,54 +144,80 @@ class LegacyProposalRecordSuite extends FunSuite:
       )
     }
 
-  /** A key that is not one of the era's update keys (`key`), whose value the flat rule applies to a
-    * field of its record the era does not read (`inert`): read, kept apart as the flat rule reads
-    * it, counted with its value, and adopted with the update as the flat rule adopts it; the era's
-    * parameters voted are the flat rule's, and its inert field is the current one's, which the flat
-    * rule would set.
+  /** A vote of this epoch's proposals `proposals` as the era's block run casts it: the record read
+    * with no proposal, PPUP's proposals put over it and its prediction voted
+    * (`votedKeptFuturePParams`), then written back by the glue (`toStored`). The record written is
+    * the flat rule's: the proposals as stored and the prediction `UpdateChecks.voted` gives on the
+    * current parameters. The flat rule's prediction is returned.
     */
-  private def outsideCase[E <: EraTag](era: String, key: Int, inert: ProtocolParams => BigInt)(using
+  private def voteWrittenAsFlat[E <: EraTag](what: String, proposals: Vector[ParamUpdate])(using
+      r: ShelleyGovStateRecord[E],
+      sbe: ShelleyBasedEra[E]
+  ): Option[ProtocolParams] =
+    given EraPParams[E] = r.pparamsOf
+    val before = record(Vector.empty)
+    val g = record(proposals)
+    val read = right(s"$what read")(ShelleyGovStateRecord.fromStored[E](before))
+    val held = right(s"$what proposals")(ShelleyGovStateRecord.fromStored[E](g)).sgsCurProposals
+    val era = read.copy(
+      sgsCurProposals = held,
+      sgsFuturePParams = FuturePParams.PotentialPParamsUpdate(
+        ShelleyPpup.votedKeptFuturePParams[E](held, read.sgsCurPParams, quorum)
+      )
+    )
+    val flatVote = UpdateChecks.voted[E](
+      current,
+      g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap,
+      quorum
+    )
+    assertEquals(
+      ShelleyGovStateRecord.toStored[E](era, before, quorum),
+      g.copy(futurePParams = StoredFuturePParams.PotentialPParamsUpdate(flatVote)),
+      s"$what: written back as the flat rule writes it"
+    )
+    flatVote
+
+  /** A key that is not one of the era's update keys (15), whose value the flat rule applies to a
+    * field of its record the era does not read, and a value outside the type of the era's parameter
+    * (a maximum header size past a `Word16`, which an earlier build's decoder admitted): each read,
+    * kept apart, counted with its value, and voted as the flat rule votes it, the record written
+    * back as the flat rule writes it.
+    */
+  private def outsideCase[E <: EraTag](era: String)(using
       r: ShelleyGovStateRecord[E],
       sbe: ShelleyBasedEra[E]
   ): Unit =
     test(
-      s"$era: a key outside the era's update keys is read, counted and adopted as the flat rule"
+      s"$era: fields outside the era's parameters are read, counted and voted as the flat rule"
     ) {
-      given EraPParams[E] = r.pparamsOf
-      val outside = ParamUpdate(Map(0 -> hex("01"), key -> hex("1863")))
-      val g = record(Vector.fill(3)(outside))
-      val read = right("read")(ShelleyGovStateRecord.fromStored[E](g))
-      assertEquals(ShelleyGovStateRecord.toStored[E](read, g), g, "written back")
-      assert(
-        read.sgsCurProposals.updates.values.forall(k => k.adoptable && k.outside.keySet == Set(key))
-      )
-      val eraVote = ShelleyPpup
-        .votedKeptFuturePParams[E](read.sgsCurProposals, read.sgsCurPParams, quorum)
-        .map(r.storedPParams(_, current))
-      val flatVote = UpdateChecks.voted[E](
-        current,
-        g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap,
-        quorum
-      )
-      assertEquals(eraVote.map(_.minFeeA), Some(BigInt(1)))
-      assertEquals(eraVote.map(r.pparams), flatVote.map(r.pparams), "the era's parameters")
-      assertEquals(flatVote.map(inert), Some(BigInt(99)))
-      assertEquals(eraVote.map(inert), Some(inert(current)), "the inert field, not the era's")
-      // with the proposals of a different value under the key, no update has the quorum
-      val split = record(
-        Vector.fill(2)(outside) :+ ParamUpdate(Map(0 -> hex("01"), key -> hex("1864")))
-      )
-      val splitRead = right("read")(ShelleyGovStateRecord.fromStored[E](split))
+      val inert = ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1863")))
+      val wide = ParamUpdate(Map(4 -> hex("1a00011170")))
+      val read = right("read")(ShelleyGovStateRecord.fromStored[E](record(Vector(inert, wide))))
       assertEquals(
-        ShelleyPpup
-          .votedKeptFuturePParams[E](splitRead.sgsCurProposals, splitRead.sgsCurPParams, quorum),
+        read.sgsCurProposals.updates.values.map(_.outside.keySet).toSet,
+        Set(Set(15), Set(4))
+      )
+      // the quorum adopts the fee and the inert field both, as the flat rule does
+      val adopted = voteWrittenAsFlat[E]("inert at the quorum", Vector.fill(3)(inert))
+      assertEquals(adopted.map(p => (p.minFeeA, p.minUTxOValue)), Some((BigInt(1), BigInt(99))))
+      // a different value under the key splits the vote
+      assertEquals(
+        voteWrittenAsFlat[E](
+          "inert split",
+          Vector.fill(2)(inert) :+ ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1864")))
+        ),
         None
       )
+      // the wide header size below the quorum stops nothing; at the quorum the flat rule's size
+      // check refuses it (16,384 + 70,000 is not below 65,536), as here
       assertEquals(
-        UpdateChecks
-          .voted[E](current, split.curProposals.iterator.map((k, u) => k.bytes -> u).toMap, quorum),
-        None
+        voteWrittenAsFlat[E](
+          "wide below the quorum",
+          wide +: Vector.fill(3)(ParamUpdate(Map(0 -> hex("01"))))
+        ).map(_.minFeeA),
+        Some(BigInt(1))
       )
+      assertEquals(voteWrittenAsFlat[E]("wide at the quorum", Vector.fill(3)(wide)), None)
     }
 
   /** A value of each update key in its canonical form: the flat rule's application of it, read back
@@ -249,5 +274,5 @@ class LegacyProposalRecordSuite extends FunSuite:
   cases[Babbage]("Babbage")
   fallbackCases[Alonzo]("Alonzo")
   fallbackCases[Babbage]("Babbage")
-  outsideCase[Alonzo]("Alonzo", 15, _.minUTxOValue)
-  outsideCase[Babbage]("Babbage", 15, _.minUTxOValue)
+  outsideCase[Alonzo]("Alonzo")
+  outsideCase[Babbage]("Babbage")

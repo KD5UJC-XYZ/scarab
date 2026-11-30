@@ -71,7 +71,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NewEpochState,
   ShelleyBasedEra,
   StakePool,
-  UtxoTables
+  UtxoTables,
+  Word64
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
@@ -529,6 +530,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val indefinite =
       xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(20 -> hex("9f1a000f42401a3b9aca00ff")))
     val outside = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(1 -> hex("01"), 15 -> hex("1863")))
+    // a maximum header size past a `Word16`, which an earlier build's decoder admitted
+    val wide = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(4 -> hex("1a00011170")))
     val proposing = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
       recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
         .filter(c => EraBlock.decode(c.flat).exists(_.exists(_.body.update.isDefined)))
@@ -536,7 +539,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     assert(proposing.nonEmpty, "no recorded block proposes an update")
     proposing.foreach { c =>
       val quorum = c.globals.quorum.toBigInt.toInt
-      val legacy = (Vector(unread, outside) ++ Vector.fill(quorum)(indefinite)).zipWithIndex
+      val legacy = (Vector(unread, outside, wide) ++ Vector.fill(quorum)(indefinite)).zipWithIndex
         .map((u, i) => delegate(i) -> u)
       val injected = NewEpochState
         .es[E]
@@ -554,6 +557,38 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       val result = judged(c.copy(what = s"${c.what} with legacy proposals", ticked = injected))
       assert(result.isRight, s"${c.what}: $result")
     }
+    // the quorum raised past the delegates', so that a quorum of injected proposals holding a key
+    // outside the era (15) is the one winner: its update is adopted with the inert field, as the
+    // flat rule adopts it, and the record written back is the flat rule's
+    val raised = Word64.fromUnsigned(4L)
+    val adopted = proposing.map { c =>
+      val winning = Vector.fill(4)(
+        xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1863")))
+      ) :+ wide
+      val injected = NewEpochState
+        .es[E]
+        .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
+        .andThen(LedgerState.utxo[E])
+        .andThen(pre.gov)
+        .modify(g =>
+          g.copy(curProposals =
+            g.curProposals ++ winning.zipWithIndex.map((u, i) => delegate(i) -> u)
+          )
+        )(
+          c.ticked
+        )
+      val quorate = c.globals.copy(ledger = c.globals.ledger.copy(updateQuorum = raised))
+      judged(
+        c.copy(what = s"${c.what} with a winning outside key", ticked = injected, globals = quorate)
+      )
+        .fold(fs => fail(s"${c.what}: refused $fs"), _._1)
+    }
+    assert(
+      adopted.exists(ls =>
+        pre.gov.get(ls.utxo).futurePParams.nextParams.exists(_.minUTxOValue == 99)
+      ),
+      "no recorded block voted the outside key's update"
+    )
   }
 
   // ---- blocks as bytes -----------------------------------------------------------------------
@@ -1690,7 +1725,13 @@ class AlonzoBbodySuite
             Norm.Applied(
               b.ls.copy[Alonzo](utxo =
                 b.ls.utxo
-                  .copy[Alonzo](gov = ShelleyGovStateRecord.toStored[Alonzo](g, b.ls.utxo.gov))
+                  .copy[Alonzo](gov =
+                    ShelleyGovStateRecord.toStored[Alonzo](
+                      g,
+                      b.ls.utxo.gov,
+                      globals.quorum
+                    )
+                  )
               ),
               b.blocksMade,
               None
@@ -1900,7 +1941,13 @@ class BabbageBbodySuite
             Norm.Applied(
               b.ls.copy[Babbage](utxo =
                 b.ls.utxo
-                  .copy[Babbage](gov = ShelleyGovStateRecord.toStored[Babbage](g, b.ls.utxo.gov))
+                  .copy[Babbage](gov =
+                    ShelleyGovStateRecord.toStored[Babbage](
+                      g,
+                      b.ls.utxo.gov,
+                      globals.quorum
+                    )
+                  )
               ),
               b.blocksMade,
               None

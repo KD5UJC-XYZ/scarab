@@ -203,7 +203,13 @@ class BabbageUtxowSuite extends FunSuite:
       case Right((after, gov, events)) =>
         assertEquals(after.gov, j.state.gov, s"${j.name}: the stored governance state")
         Outcome.Accepted(
-          after.copy[Babbage](gov = ShelleyGovStateRecord.toStored[Babbage](gov, j.state.gov)),
+          after.copy[Babbage](gov =
+            ShelleyGovStateRecord.toStored[Babbage](
+              gov,
+              j.state.gov,
+              xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+            )
+          ),
           counters(t.isValid(j.typed) == IsPhase2Valid.Phase2Valid, events)
         )
 

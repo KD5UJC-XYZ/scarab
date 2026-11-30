@@ -221,7 +221,12 @@ class AlonzoStateClassesSuite extends FunSuite:
     val g: StoredShelleyGovState = nes.es.ls.utxo.gov
     val era = right(s"$what read")(ShelleyGovStateRecord.fromStored[Alonzo](g))
     // the inverse of the read, every era's fields of each record kept
-    assertEquals(ShelleyGovStateRecord.toStored[Alonzo](era, g), g, what)
+    assertEquals(
+      ShelleyGovStateRecord
+        .toStored[Alonzo](era, g, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+      g,
+      what
+    )
     // over a base that holds none of Alonzo's values, each record has the flat one's Alonzo
     // fields, read through the class's lenses
     val sentinelBase = StoredShelleyGovState(
@@ -231,7 +236,8 @@ class AlonzoStateClassesSuite extends FunSuite:
       sentinel,
       StoredFuturePParams.map(g.futurePParams)(_ => sentinel)
     )
-    val over = ShelleyGovStateRecord.toStored[Alonzo](era, sentinelBase)
+    val over = ShelleyGovStateRecord
+      .toStored[Alonzo](era, sentinelBase, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
     val gov = EraGov.alonzo
     val r = ShelleyGovStateRecord.alonzo
     Vector(
@@ -384,7 +390,13 @@ class AlonzoStateClassesSuite extends FunSuite:
     )
     Vector(g, sentinelBase).foreach(base =>
       assertEquals(
-        codec.write(withGov(nes, ShelleyGovStateRecord.toStored[Alonzo](era, base))),
+        codec.write(
+          withGov(
+            nes,
+            ShelleyGovStateRecord
+              .toStored[Alonzo](era, base, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
+          )
+        ),
         Right(node.original),
         what
       )
@@ -471,11 +483,17 @@ class AlonzoStateClassesSuite extends FunSuite:
     futures.foreach { future =>
       val base = StoredShelleyGovState(Sorted.empty, Sorted.empty, place(1), place(2), future)
       val era = right(s"$future")(ShelleyGovStateRecord.fromStored[Alonzo](base))
-      assertEquals(ShelleyGovStateRecord.toStored[Alonzo](era, base), base, s"$future")
+      assertEquals(
+        ShelleyGovStateRecord
+          .toStored[Alonzo](era, base, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+        base,
+        s"$future"
+      )
       // a base with the current and previous records swapped is written back as itself, not as
       // the state read: the other eras' fields come from the base's place
       val swapped = base.copy(curPParams = place(2), prevPParams = place(1))
-      val back = ShelleyGovStateRecord.toStored[Alonzo](era, swapped)
+      val back = ShelleyGovStateRecord
+        .toStored[Alonzo](era, swapped, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
       assertEquals(back.curPParams.coinsPerUTxOByte, BigInt(2), s"$future")
       assertEquals(back.prevPParams.coinsPerUTxOByte, BigInt(1), s"$future")
       assertNotEquals(back, base, s"$future")
@@ -494,7 +512,13 @@ class AlonzoStateClassesSuite extends FunSuite:
       xyz.kd5ujc.scarab.ledger.era.FuturePParams.DefinitePParamsUpdate(era.sgsPrevPParams)
     )(era)
     assertEquals(
-      ShelleyGovStateRecord.toStored[Alonzo](predicted, noFuture).futurePParams,
+      ShelleyGovStateRecord
+        .toStored[Alonzo](
+          predicted,
+          noFuture,
+          xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+        )
+        .futurePParams,
       StoredFuturePParams.DefinitePParamsUpdate(r.storedPParams(era.sgsPrevPParams, place(1)))
     )
   }
@@ -557,7 +581,11 @@ class AlonzoStateClassesSuite extends FunSuite:
       era.sgsFutureProposals.updates.get(genesis).map(_.outside.keys.toVector),
       Some(Vector(15))
     )
-    assertEquals(ShelleyGovStateRecord.toStored[Alonzo](era, g), g)
+    assertEquals(
+      ShelleyGovStateRecord
+        .toStored[Alonzo](era, g, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+      g
+    )
   }
 
   test("a delegate's proposal is read at Alonzo, an era up to Babbage, and not at Conway") {
@@ -603,5 +631,9 @@ class AlonzoStateClassesSuite extends FunSuite:
       StoredFuturePParams.NoPParamsUpdate
     )
     val era = right("read")(ShelleyGovStateRecord.fromStored[Alonzo](base))
-    assertEquals(ShelleyGovStateRecord.toStored[Alonzo](era, base), base)
+    assertEquals(
+      ShelleyGovStateRecord
+        .toStored[Alonzo](era, base, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+      base
+    )
   }

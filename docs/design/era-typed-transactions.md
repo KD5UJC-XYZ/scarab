@@ -4250,19 +4250,25 @@ Conway's rules on the classes follow as the rest of stage 2.
   - The governance record's stored proposals (owner answer 2): `ShelleyGovStateRecord` reads every stored
     form the flat rule reads (`KeptPParamsUpdate.fromRecord`). A field the era's parameters do not hold is
     kept apart as the flat rule reads it (`outside`): one it keeps unread (`ParamUpdate.Typed.Unread`, key 17
-    holding text), or one of a key that is not the era's (the minimum UTxO value, key 15, of a Mary proposal
+    holding text); one of a key that is not the era's (the minimum UTxO value, key 15, of a Mary proposal
     for the next epoch pending at the Alonzo boundary, which the flat translation keeps and the reference's
-    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975). A field in a stored form the era's
-    decoder refuses (key 20 as an indefinite list) takes the value the flat rule's application of that field
-    gives the era's parameter. PPUP's prediction counts the proposals as the node keeps them
-    (`votedKeptFuturePParams`): the reference's vote where no proposal holds such a field, otherwise the flat
-    rule's, those fields compared as it reads them and a winning update that holds an unread one never
-    applied. Nothing stored changes: the proposals are written back as their bytes. One difference remains: a
-    winning update holding a key outside the era sets, on the flat rule, a field of its record the era does
-    not read (key 15's minimum UTxO value), which the era's write-back keeps as it was.
-    `LegacyProposalRecordSuite` holds both eras' reads, write-backs and votes to `UpdateChecks.voted` and
-    each update key's fallback to the era decoder's field; `AlonzoBbodySuite` and `BabbageBbodySuite` judge
-    the captures' proposing blocks, on states whose record holds the three forms, against the flat rules.
+    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975); or a value outside the type of the
+    era's parameter that an earlier build's decoder admitted (a maximum header size past a `Word16`). A
+    field in a stored form the era's decoder refuses (key 20 as an indefinite list) takes the value the
+    flat rule's application of that field gives the era's parameter. PPUP's prediction counts the proposals
+    with those fields as the flat rule counts them (`votedKeptFuturePParams`), and where its winner holds
+    one it predicts nothing: the record's glue, writing the record back after the block, casts the vote of
+    a change of this epoch's proposals that hold such a field as the flat rule casts it
+    (`UpdateChecks.voted` on the current parameters, `toStored` with `Globals` ' quorum), so the future
+    parameters written are the flat rule's, the inert field adopted or the size check refusing the wide
+    header as it does. A winner whose value the era cannot hold and that passes the flat rule's size
+    check is adopted by the flat tick into parameters the era cannot read, after which the node withholds
+    every block (`AlonzoBlockDefect.Params`) where the flat rules would go on; the reference never holds
+    such a proposal. Nothing stored changes: the proposals are written back as their
+    bytes. `LegacyProposalRecordSuite` holds both eras' reads, write-backs and votes to the flat rule's and
+    each update key's fallback to the era decoder's field; `AlonzoBbodySuite` and `BabbageBbodySuite`
+    judge the captures' proposing blocks, on states whose record holds these forms (and, with the quorum
+    raised, a winning quorum holding key 15), against the flat rules.
   - `--plutus-cases`: the node's observer is told of Alonzo's and Babbage's observations
     (`Phase2Observer.alonzo`, `babbage`). Their cases are read from the flat decoder's reading of the
     transaction's bytes, as before; an uncollected transaction's case names the era's collection failures,

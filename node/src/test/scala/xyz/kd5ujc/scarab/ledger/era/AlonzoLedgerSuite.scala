@@ -228,7 +228,13 @@ class AlonzoLedgerSuite extends FunSuite:
     assertEquals(ls.utxo.gov, j.state.gov, s"${j.name}: the stored governance state")
     Outcome.Accepted(
       ls.copy[Alonzo](utxo =
-        ls.utxo.copy[Alonzo](gov = ShelleyGovStateRecord.toStored[Alonzo](gov, j.state.gov))
+        ls.utxo.copy[Alonzo](gov =
+          ShelleyGovStateRecord.toStored[Alonzo](
+            gov,
+            j.state.gov,
+            xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+          )
+        )
       ),
       counters(events)
     )

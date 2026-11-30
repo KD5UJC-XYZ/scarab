@@ -189,7 +189,6 @@
   {
    "definitions": [
     "class ledger.era.KeptPParamsUpdate",
-    "def ledger.era.KeptPParamsUpdate#adoptable",
     "def ledger.era.KeptPParamsUpdate#equals",
     "def ledger.era.KeptPParamsUpdate#hashCode",
     "def ledger.era.KeptPParamsUpdate#toString",
