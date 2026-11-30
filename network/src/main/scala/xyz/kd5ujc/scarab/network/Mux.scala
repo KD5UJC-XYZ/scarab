@@ -548,6 +548,23 @@ object Mux:
             case Some((Right(chunk), rest)) => readHeader(held, Bytes.wrap(chunk.toArray), rest)
           }
 
+      // The payload whose parts, newest first, total `size` bytes, in an array of its own: a part
+      // shares the read chunk it came from, which a payload kept by its handler (a transaction, a
+      // block) would otherwise pin. Copied once, as `protocol/Mux` joins its parts and the
+      // reference's socket bearer concatenates the chunks of one SDU (network-mux 0.11.0.0,
+      // `Network/Mux/Bearer/Socket.hs`, `recvLen'`); the bytes went through a boxed `Vector[Byte]`
+      // before (issue 1567).
+      def joined(parts: List[Bytes], size: Int): Bytes = parts match
+        case only :: Nil => only.compact
+        case _ =>
+          val out = new Array[Byte](size)
+          // newest first: each part ends where the one after it starts
+          val _ = parts.foldLeft(size) { (end, part) =>
+            part.copyTo(out, end - part.size)
+            end - part.size
+          }
+          Bytes.wrap(out)
+
       def readPayload(
           header: WireMux.Header,
           parts: List[Bytes],
@@ -556,7 +573,7 @@ object Mux:
           input: Pull.Timed[F, Byte]
       ): Pull[F, NetworkError, Unit] =
         if remaining == 0 then
-          val payload = Bytes(parts.reverseIterator.flatMap(_.value).toVector)
+          val payload = joined(parts, header.payloadLength)
           input.timeout(Duration.Zero) >> Pull
             .eval(route(WireMux.Sdu(header.timestamp, header.protocol, header.direction, payload)))
             .flatMap {
