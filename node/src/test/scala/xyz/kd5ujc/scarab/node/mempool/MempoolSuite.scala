@@ -650,6 +650,7 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
         val expected = s.entries.filter(_.ticket > t)
         assertEquals(s.after(t), expected, s"after $t")
         assertEquals(s.hasAfter(t), expected.nonEmpty, s"hasAfter $t")
+        assertEquals(s.holds(t), tickets.contains(t), s"holds $t")
       }
     }
   }

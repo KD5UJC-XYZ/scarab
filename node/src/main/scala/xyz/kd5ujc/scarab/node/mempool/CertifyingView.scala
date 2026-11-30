@@ -38,8 +38,7 @@ final case class CertifyingView private[node] (
     * d91b3557).
     */
   def removedFrom(pool: MempoolState): Boolean =
-    val held = pool.entries.iterator.map(_.ticket).toSet
-    revalidation.kept.exists((entry, _) => !held(entry.ticket))
+    revalidation.kept.exists((entry, _) => !pool.holds(entry.ticket))
 
   /** The pool's transactions the view has not judged yet, oldest first (`TxSeq.splitAfterTicketNo`
     * after `isLastTicketNo`, `CertifyingView.hs:99` at ouroboros-consensus d91b3557).
@@ -89,8 +88,7 @@ final case class CertifyingView private[node] (
     ) {
       // by ticket: a transaction removed and held again is another admission, which the view
       // judges when it catches up, not by the verdict its removed one had
-      val held = pool.entries.iterator.map(_.ticket).toSet
-      revalidation.copy(withheld = revalidation.withheld.filter((entry, _) => held(entry.ticket)))
+      revalidation.copy(withheld = revalidation.withheld.filter((entry, _) => pool.holds(entry.ticket)))
     }
 
 object CertifyingView:
