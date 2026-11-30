@@ -1221,10 +1221,11 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
   }
 
   test(
-    "a readmission whose trace fails leaves the block forgotten, as a put that fails changes nothing"
+    "a readmission is read only once its put has traced, as the reference publishes it on return"
   ) {
     // the reference publishes the state a put changed only when the put returns
-    // (`appendOpenState`, ouroboros-consensus 2416493b `Storage/VolatileDB/Impl/State.hs:157-197`)
+    // (`appendOpenState`, ouroboros-consensus 2416493b `Storage/VolatileDB/Impl/State.hs:157-197`):
+    // while the second trace is pending the block is still forgotten
     tempDir.use { dir =>
       ok {
         val certifying = block(1)
@@ -1232,26 +1233,36 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
           Map(certifying._2 -> ReceivedBlocks.Predecessor.Genesis),
           Set(certifying._2)
         )
-        val refused = new RuntimeException("the tracer failed")
-        ReceivedBlocks
-          .recovering[IO](dir, 2)(
-            fields,
-            decodes,
-            {
-              case VolatileStore.Trace.BlockAlreadyHere(_) => IO.raiseError(refused)
-              case _                                       => IO.unit
-            }
-          )
-          .use((store, _) =>
-            for
-              _ <- store.put(certifying._1, certifying._2)
-              _ <- store.forgetLeiosCertsAtStartUpExcept(Set.empty)
-              failed <- store.put(certifying._1, certifying._2).attempt
-              held <- store.holds
-            yield
-              assertEquals(failed, Left(refused))
-              assert(!held(certifying._1.hash), "the block is still forgotten")
-          )
+        for
+          tracing <- cats.effect.Deferred[IO, Unit]
+          release <- cats.effect.Deferred[IO, Unit]
+          armed <- cats.effect.Ref.of[IO, Boolean](false)
+          seen <- ReceivedBlocks
+            .recovering[IO](dir, 2)(
+              fields,
+              decodes,
+              {
+                case VolatileStore.Trace.BlockAlreadyHere(_) =>
+                  armed.get.flatMap(on => (tracing.complete(()) *> release.get).whenA(on))
+                case _ => IO.unit
+              }
+            )
+            .use((store, _) =>
+              for
+                _ <- store.put(certifying._1, certifying._2)
+                _ <- store.forgetLeiosCertsAtStartUpExcept(Set.empty)
+                _ <- armed.set(true)
+                put <- store.put(certifying._1, certifying._2).start
+                _ <- tracing.get
+                during <- store.holds
+                _ <- release.complete(())
+                _ <- put.joinWithNever
+                after <- store.holds
+              yield (during(certifying._1.hash), after(certifying._1.hash))
+            )
+        yield
+          assertEquals(seen._1, false, "forgotten while the put is tracing")
+          assertEquals(seen._2, true, "readmitted once it returned")
       }
     }
   }

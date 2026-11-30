@@ -67,7 +67,7 @@
     "ReceivedBlocksSuite",
     "LeiosEbGateSuite"
    ],
-   "note": "every indexed block carrying a certificate but those kept joins the forgotten set, under the log's lock; returns them, where the reference traces ForgotLeiosCertBlocks with their number (the node logs it, NodeEvent.ForgotLeiosCertBlocks)",
+   "note": "every indexed block carrying a certificate but those kept joins the forgotten set, under the log's lock; returns them, where the reference traces ForgotLeiosCertBlocks with their number (the node logs it, NodeEvent.ForgotLeiosCertBlocks); every read of the log hides them, but the reference's getLeiosAnnouncersImpl (Impl.hs 629-635 at 2416493b) still answers a forgotten block's announcement, where Scarab's announcer lookup reads the processed forest, which drops it: a Gap of #1566",
    "structure": "same",
    "upstream": [
     {
