@@ -526,7 +526,7 @@ class BabbageStateStoredSuite extends FunSuite:
     )
     val era = right("read")(ShelleyGovStateRecord.fromStored[Babbage](g))
     assertEquals(
-      era.sgsCurProposals.updates.get(genesis).map(_.unread.keys.toVector),
+      era.sgsCurProposals.updates.get(genesis).map(_.outside.keys.toVector),
       Some(Vector(17))
     )
     assertEquals(ShelleyGovStateRecord.toStored[Babbage](era, g), g)

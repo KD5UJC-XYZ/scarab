@@ -98,12 +98,12 @@ object ShelleyPpup:
     voted(proposals.updates.values.toVector, quorumN).flatMap(applied(pp, _))
 
   /** [[votedFuturePParams]] on the proposals as the node keeps them ([[KeptProposedPPUpdates]]):
-    * the same vote where no proposal holds a field kept unread, which a proposal of the node's
-    * record alone may ([[KeptPParamsUpdate.fromRecord]]); otherwise the vote as the flat rule casts
-    * it (`UpdateChecks.voted`, through `ParamUpdate.winners`), the proposals counted with their
-    * unread fields compared by their bytes, and a winning update that holds one not applied (#85,
-    * owner decision of 2026-11-30 on the plan's question 2,
-    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
+    * the same vote where no proposal holds a field outside the era's parameters, which a proposal
+    * of the node's record alone may ([[KeptPParamsUpdate.fromRecord]]); otherwise the vote as the
+    * flat rule casts it (`UpdateChecks.voted`, through `ParamUpdate.winners`), the proposals
+    * counted with those fields as it reads them, and a winning update that holds one it keeps
+    * unread not applied ([[KeptPParamsUpdate.adoptable]]) (#85, owner decision of 2026-11-30 on the
+    * plan's question 2, https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
     */
   def votedKeptFuturePParams[E <: EraTag](
       proposals: KeptProposedPPUpdates[E],
@@ -111,7 +111,7 @@ object ShelleyPpup:
       quorumN: Word64
   )(using p: EraPParams[E]): Option[PParams[E]] =
     voted(proposals.updates.values.toVector, quorumN)
-      .filter(_.unread.isEmpty)
+      .filter(_.adoptable)
       .flatMap(kept => applied(pp, kept.update))
 
   /** The one update at least `quorumN` of `proposals` propose, counted by equality. */

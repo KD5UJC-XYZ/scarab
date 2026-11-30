@@ -113,7 +113,8 @@ class LegacyProposalRecordSuite extends FunSuite:
 
     test(s"$era: a field kept unread is read, kept apart and never adopted, as the flat rule") {
       val read = right("read")(KeptPParamsUpdate.fromRecord[E](unread, current))
-      assertEquals(read.unread, SortedMap(17 -> hex("6161")))
+      assertEquals(read.outside, SortedMap(17 -> ParamUpdate.Typed.Unread(hex("6161"))))
+      assert(!read.adoptable)
       assertEquals(read.stored, unread)
       // the quorum proposes it: neither applies it
       assertEquals(run("unread at the quorum", Vector.fill(3)(unread)), None)
@@ -144,5 +145,109 @@ class LegacyProposalRecordSuite extends FunSuite:
       )
     }
 
+  /** A key that is not one of the era's update keys (`key`), whose value the flat rule applies to a
+    * field of its record the era does not read (`inert`): read, kept apart as the flat rule reads
+    * it, counted with its value, and adopted with the update as the flat rule adopts it; the era's
+    * parameters voted are the flat rule's, and its inert field is the current one's, which the flat
+    * rule would set.
+    */
+  private def outsideCase[E <: EraTag](era: String, key: Int, inert: ProtocolParams => BigInt)(using
+      r: ShelleyGovStateRecord[E],
+      sbe: ShelleyBasedEra[E]
+  ): Unit =
+    test(
+      s"$era: a key outside the era's update keys is read, counted and adopted as the flat rule"
+    ) {
+      given EraPParams[E] = r.pparamsOf
+      val outside = ParamUpdate(Map(0 -> hex("01"), key -> hex("1863")))
+      val g = record(Vector.fill(3)(outside))
+      val read = right("read")(ShelleyGovStateRecord.fromStored[E](g))
+      assertEquals(ShelleyGovStateRecord.toStored[E](read, g), g, "written back")
+      assert(
+        read.sgsCurProposals.updates.values.forall(k => k.adoptable && k.outside.keySet == Set(key))
+      )
+      val eraVote = ShelleyPpup
+        .votedKeptFuturePParams[E](read.sgsCurProposals, read.sgsCurPParams, quorum)
+        .map(r.storedPParams(_, current))
+      val flatVote = UpdateChecks.voted[E](
+        current,
+        g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap,
+        quorum
+      )
+      assertEquals(eraVote.map(_.minFeeA), Some(BigInt(1)))
+      assertEquals(eraVote.map(r.pparams), flatVote.map(r.pparams), "the era's parameters")
+      assertEquals(flatVote.map(inert), Some(BigInt(99)))
+      assertEquals(eraVote.map(inert), Some(inert(current)), "the inert field, not the era's")
+      // with the proposals of a different value under the key, no update has the quorum
+      val split = record(
+        Vector.fill(2)(outside) :+ ParamUpdate(Map(0 -> hex("01"), key -> hex("1864")))
+      )
+      val splitRead = right("read")(ShelleyGovStateRecord.fromStored[E](split))
+      assertEquals(
+        ShelleyPpup
+          .votedKeptFuturePParams[E](splitRead.sgsCurProposals, splitRead.sgsCurPParams, quorum),
+        None
+      )
+      assertEquals(
+        UpdateChecks
+          .voted[E](current, split.curProposals.iterator.map((k, u) => k.bytes -> u).toMap, quorum),
+        None
+      )
+    }
+
+  /** A value of each update key in its canonical form: the flat rule's application of it, read back
+    * into the era's parameter, is the era decoder's reading of it, so that the fallback of
+    * `fromRecord` lands each field where the era's decoder would.
+    */
+  private val canonical: Map[Int, String] =
+    val ratio = "d81e82010a"
+    Map(
+      0 -> "182c",
+      1 -> "1a00025ef5",
+      2 -> "1a00010000",
+      3 -> "194000",
+      4 -> "19044c",
+      5 -> "1a001e8480",
+      6 -> "1a1dcd6500",
+      7 -> "12",
+      8 -> "1901f4",
+      9 -> ratio,
+      10 -> ratio,
+      11 -> ratio,
+      12 -> ratio,
+      13 -> "8100",
+      14 -> "820600",
+      16 -> "1a1443fd00",
+      17 -> "1910d6",
+      18 -> ("a100" + "98a6" + "01" * 166),
+      19 -> ("82" + ratio + ratio),
+      20 -> "821a000f42401a3b9aca00",
+      21 -> "821a02faf0801b00000009502f9000",
+      22 -> "191388",
+      23 -> "1896",
+      24 -> "03"
+    )
+
+  private def fallbackCases[E <: EraTag](era: String)(using r: ShelleyGovStateRecord[E]): Unit =
+    test(s"$era: the flat rule's application of each key lands on the era decoder's field") {
+      val keys =
+        canonical.keys.toVector.sorted.filter(KeptPParamsUpdate.parameterOf[E](_).isDefined)
+      assert(keys.sizeIs >= 20, keys.toString)
+      keys.foreach { key =>
+        val bytes = hex(canonical(key))
+        val d = KeptPParamsUpdate.parameterOf[E](key).getOrElse(fail(s"key $key"))
+        val era = right(s"key $key, era")(KeptPParamsUpdate.eraRead[E](key, bytes))
+        assertEquals(
+          KeptPParamsUpdate.flatRead[E](d, key, bytes, current),
+          Some(era),
+          s"key $key"
+        )
+      }
+    }
+
   cases[Alonzo]("Alonzo")
   cases[Babbage]("Babbage")
+  fallbackCases[Alonzo]("Alonzo")
+  fallbackCases[Babbage]("Babbage")
+  outsideCase[Alonzo]("Alonzo", 15, _.minUTxOValue)
+  outsideCase[Babbage]("Babbage", 15, _.minUTxOValue)

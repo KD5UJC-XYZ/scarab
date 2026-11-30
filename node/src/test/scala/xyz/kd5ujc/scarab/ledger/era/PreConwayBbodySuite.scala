@@ -507,6 +507,55 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
   }
 
+  // ---- the governance record's legacy proposals ----------------------------------------------
+
+  /** The captures' blocks that propose an update, each on its ticked state with the node's record
+    * holding proposals in the stored forms an earlier build left (#85, owner decision of 2026-11-30
+    * on the plan's question 2): a field kept unread (key 17 holding text), a field in a form the
+    * era's decoder refuses (key 20 as an indefinite list) proposed by as many delegates as the
+    * quorum, and a key outside the era's update keys (15), in this epoch's proposals and the
+    * next's. The era run, which reads the record through its glue, gives the flat rules' verdict,
+    * state and counters: the proposals written back as they are stored, and the prediction voted
+    * from them as the flat rule votes it.
+    */
+  test(s"$name: legacy stored proposals in the record, the era run gives the flat rules' verdict") {
+    def hex(h: String) = ok(h)(xyz.kd5ujc.scarab.codec.Bytes.fromHex(h))
+    def delegate(i: Int) = ok("genesis key hash")(
+      KeyHash.fromBytes[xyz.kd5ujc.scarab.ledger.state.Genesis](
+        xyz.kd5ujc.scarab.codec.Bytes(Vector.fill[Byte](28)((0x60 + i).toByte))
+      )
+    )
+    val unread = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(0 -> hex("01"), 17 -> hex("6161")))
+    val indefinite =
+      xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(20 -> hex("9f1a000f42401a3b9aca00ff")))
+    val outside = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(1 -> hex("01"), 15 -> hex("1863")))
+    val proposing = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
+      recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
+        .filter(c => EraBlock.decode(c.flat).exists(_.exists(_.body.update.isDefined)))
+    }
+    assert(proposing.nonEmpty, "no recorded block proposes an update")
+    proposing.foreach { c =>
+      val quorum = c.globals.quorum.toBigInt.toInt
+      val legacy = (Vector(unread, outside) ++ Vector.fill(quorum)(indefinite)).zipWithIndex
+        .map((u, i) => delegate(i) -> u)
+      val injected = NewEpochState
+        .es[E]
+        .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
+        .andThen(LedgerState.utxo[E])
+        .andThen(pre.gov)
+        .modify(g =>
+          g.copy(
+            curProposals = g.curProposals ++ legacy,
+            futureProposals = g.futureProposals ++ legacy
+          )
+        )(
+          c.ticked
+        )
+      val result = judged(c.copy(what = s"${c.what} with legacy proposals", ticked = injected))
+      assert(result.isRight, s"${c.what}: $result")
+    }
+  }
+
   // ---- blocks as bytes -----------------------------------------------------------------------
 
   protected def node(raw: Bytes): Node = ok("cbor")(Cbor.decode(raw, Cbor.Limits.Unbounded))

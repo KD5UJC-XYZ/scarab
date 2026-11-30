@@ -48,27 +48,41 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * difference of the stored form (#85,
   * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7211463135).
   *
-  * A proposal of the node's record may hold a field an earlier build kept unread (ADR 0006; key 17
-  * before the Babbage translation), which the flat rule keeps, compares by its bytes and never
-  * adopts (`ParamUpdate.Typed.Unread`, `UpdateChecks.voted`): such fields are kept apart, by key,
-  * as their bytes (`unread`), and take part in the equality as the flat rule's vote compares them
-  * (`ShelleyPpup.votedKeptFuturePParams`). The reference has no such proposal: a body's proposal
+  * A proposal of the node's record may hold a field the era's parameters do not hold, which the
+  * flat rule reads and applies as it does every field (`ParamUpdate.typed`,
+  * `ProtocolParams.update`, `UpdateChecks.voted`): a value an earlier build kept unread (ADR 0006;
+  * key 17 before the Babbage translation), which it compares by its bytes and never adopts
+  * (`ParamUpdate.Typed.Unread`), or a key that is not one of the era's update keys, whose value it
+  * applies to a field of its record that the era does not read (the minimum UTxO value of a Mary
+  * proposal pending at the Alonzo boundary, key 15, which the flat translation keeps). Such fields
+  * are kept apart, by key, as the flat rule reads them (`outside`), and take part in the equality
+  * as its vote compares them; an update holding an unread one is not adopted ([[adoptable]],
+  * `ShelleyPpup.votedKeptFuturePParams`). The reference has no such proposal: a body's proposal
   * never holds one ([[decode]]), and one is read only from the node's record ([[fromRecord]]), as
   * the flat rule applies it (#85, owner decision of 2026-11-30 on the plan's question 2,
   * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
   */
 final class KeptPParamsUpdate[E <: EraTag] private (
     val update: PParamsUpdate[E],
-    val unread: SortedMap[Int, Bytes],
+    val outside: SortedMap[Int, ParamUpdate.Typed],
     val stored: ParamUpdate
 ):
+  /** Whether the flat rule would apply the update: none of its fields is one it keeps unread. */
+  def adoptable: Boolean = outside.valuesIterator.forall {
+    case ParamUpdate.Typed.Unread(_) => false
+    case ParamUpdate.Typed.Count(_) | ParamUpdate.Typed.Interval(_) | ParamUpdate.Typed.Entropy(_) |
+        ParamUpdate.Typed.Version(_, _) | ParamUpdate.Typed.Models(_) |
+        ParamUpdate.Typed.Prices(_, _) | ParamUpdate.Typed.Units(_) =>
+      true
+  }
+
   override def equals(that: Any): Boolean = that match
-    case o: KeptPParamsUpdate[?] => update == o.update && unread == o.unread
+    case o: KeptPParamsUpdate[?] => update == o.update && outside == o.outside
     case _                       => false
-  override def hashCode(): Int = (update, unread).hashCode
+  override def hashCode(): Int = (update, outside).hashCode
   override def toString: String =
-    if unread.isEmpty then s"KeptPParamsUpdate($update)"
-    else s"KeptPParamsUpdate($update, unread ${unread.keys.mkString(",")})"
+    if outside.isEmpty then s"KeptPParamsUpdate($update)"
+    else s"KeptPParamsUpdate($update, outside the era ${outside.mkString(", ")})"
 
 object KeptPParamsUpdate:
   given [E <: EraTag]: CanEqual[KeptPParamsUpdate[E], KeptPParamsUpdate[E]] = CanEqual.derived
@@ -96,69 +110,93 @@ object KeptPParamsUpdate:
         (k, bytes) => CborRead.decode(bytes).map(BigInt(k) -> _),
         (_, _, _) => ()
       )
-      .map((update, _) => KeptPParamsUpdate(update, Sorted.empty, stored))
+      .map((update, _) => KeptPParamsUpdate(update, Sorted.empty[Int, ParamUpdate.Typed], stored))
 
   /** A delegate's update as the node's record of era `E` 's governance state holds it, read as the
     * flat rule applies it (#85, owner decision of 2026-11-30 on the plan's question 2,
     * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390): each field the flat
-    * rule keeps unread (`ParamUpdate.typed`, `Typed.Unread`) kept apart as its bytes ([[unread]]),
-    * which no vote adopts; each other field read as [[fromStored]] reads it, or, in a stored form
-    * the era's decoder refuses that the flat rule applies (an indefinite list of two units, for
-    * one, https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7232304451), as the value the
-    * flat rule's application of that one field to `base` gives the era's parameter
-    * (`ProtocolParams.update`, read by [[ShelleyGovStateRecord.pparams]]). A key that is not one of
-    * the era's update keys, which no reading of the node's gives a record of the era, and a value
-    * the era's parameter cannot hold are refused, with the era decoder's failure. The bytes are
-    * kept as they are stored.
+    * rule keeps unread (`ParamUpdate.typed`, `Typed.Unread`) and each of a key that is not one of
+    * the era's update keys kept apart as the flat rule reads it ([[outside]]); each other field
+    * read as [[fromStored]] reads it, or, in a stored form the era's decoder refuses that the flat
+    * rule applies (an indefinite list of two units, for one,
+    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7232304451), as the value the flat
+    * rule's application of that one field to `base` gives the era's parameter
+    * (`ProtocolParams.update`, read by [[ShelleyGovStateRecord.pparams]]). A value the era's
+    * parameter cannot hold is refused, with the era decoder's failure. The bytes are kept as they
+    * are stored.
     */
   def fromRecord[E <: EraTag](stored: ParamUpdate, base: ProtocolParams)(using
       r: ShelleyGovStateRecord[E]
   ): Either[LedgerDecodeError, KeptPParamsUpdate[E]] =
     given p: EraPParamsToBabbage[E] = r.pparamsOf
+    val typed = ParamUpdate.typed(stored)
+    val described = describedOf[E]
+    // the one field `key` of `from` set in `into`
+    def copied(d: PParam[E], from: PParamsUpdate[E], into: PParamsUpdate[E]): PParamsUpdate[E] =
+      d.ppUpdate.fold(into)(u => u.ppuLens.replace(u.ppuLens.get(from))(into))
+    stored.fields.toVector
+      .sortBy(_._1)
+      .foldLeftM((p.emptyPParamsUpdate, Sorted.empty[Int, ParamUpdate.Typed])) {
+        case ((acc, outside), (key, bytes)) =>
+          (typed.get(key), described.get(BigInt(key))) match
+            // kept unread, or a field the era's parameters do not hold, as the flat rule reads it
+            case (Some(unread @ ParamUpdate.Typed.Unread(_)), _) =>
+              Right((acc, outside.updated(key, unread)))
+            case (Some(value), None) => Right((acc, outside.updated(key, value)))
+            case (_, Some(d)) =>
+              eraRead[E](key, bytes)
+                .recoverWith { case refused => flatRead[E](d, key, bytes, base).toRight(refused) }
+                .map(one => (copied(d, one, acc), outside))
+            // `typed` reads every key of the record, so none is missing from it
+            case (None, None) =>
+              Left(LedgerDecodeError.UnknownKey(DecodeField.ParameterUpdate, BigInt(key)))
+      }
+      .map((update, outside) => KeptPParamsUpdate(update, outside, stored))
+
+  /** The parameters of era `E` an update sets, by their update's tag. */
+  private def describedOf[E <: EraTag](using r: ShelleyGovStateRecord[E]): Map[BigInt, PParam[E]] =
+    r.pparamsOf.eraPParams.flatMap(d => d.ppUpdate.map(u => u.ppuTag.value -> d)).toMap
+
+  /** The one stored field `key` as the era's decoder reads it at its version
+    * ([[DecodeAt.Reading.Stored]]), alone ([[fromRecord]]).
+    */
+  private[era] def eraRead[E <: EraTag](key: Int, bytes: Bytes)(using
+      r: ShelleyGovStateRecord[E]
+  ): Either[LedgerDecodeError, PParamsUpdate[E]] =
+    given EraPParamsToBabbage[E] = r.pparamsOf
     given DecodeAt = DecodeAt(
       DecoderVersion.ofVersion(r.eraOf.eraProtVerLow),
       DecodeField.ParameterUpdate,
       DecodeAt.Reading.Stored
     )
-    val typed = ParamUpdate.typed(stored)
-    val described: Map[BigInt, PParam[E]] =
-      p.eraPParams.flatMap(d => d.ppUpdate.map(u => u.ppuTag.value -> d)).toMap
-    // the one field `key` of `from` set in `into`
-    def copied(d: PParam[E], from: PParamsUpdate[E], into: PParamsUpdate[E]): PParamsUpdate[E] =
-      d.ppUpdate.fold(into)(u => u.ppuLens.replace(u.ppuLens.get(from))(into))
-    // the field as the era's decoder reads the stored form, alone
-    def eraRead(key: Int, bytes: Bytes): Either[LedgerDecodeError, PParamsUpdate[E]] =
-      PParamsUpdate
-        .readFields[E, (Int, Bytes), Unit](Vector(key -> bytes), ())(
-          (k, b) => CborRead.decode(b).map(BigInt(k) -> _),
-          (_, _, _) => ()
-        )
-        .map(_._1)
-    // the field as the flat rule applies it to `base`, read back into the era's parameter
-    def flatRead(key: Int, bytes: Bytes): Option[PParamsUpdate[E]] =
-      for
-        d <- described.get(BigInt(key))
-        u <- d.ppUpdate
-        applied <- ProtocolParams.update(base, ParamUpdate(Map(key -> bytes)))(using r.sbe).toOption
-        pp <- r.pparams(applied).toOption
-      yield u.ppuLens.replace(Some(d.ppLens.get(pp)))(p.emptyPParamsUpdate)
-    stored.fields.toVector
-      .sortBy(_._1)
-      .foldLeftM((p.emptyPParamsUpdate, Sorted.empty[Int, Bytes])) {
-        case ((acc, unread), (key, bytes)) =>
-          typed.get(key) match
-            case Some(ParamUpdate.Typed.Unread(_)) => Right((acc, unread.updated(key, bytes)))
-            case _ =>
-              eraRead(key, bytes)
-                .recoverWith { case refused => flatRead(key, bytes).toRight(refused) }
-                .flatMap(one =>
-                  described
-                    .get(BigInt(key))
-                    .toRight(LedgerDecodeError.UnknownKey(DecodeField.ParameterUpdate, BigInt(key)))
-                    .map(d => (copied(d, one, acc), unread))
-                )
-      }
-      .map((update, unread) => KeptPParamsUpdate(update, unread, stored))
+    PParamsUpdate
+      .readFields[E, (Int, Bytes), Unit](Vector(key -> bytes), ())(
+        (k, b) => CborRead.decode(b).map(BigInt(k) -> _),
+        (_, _, _) => ()
+      )
+      .map(_._1)
+
+  /** The one stored field `key` of the parameter `d` as the flat rule applies it to `base`
+    * (`ProtocolParams.update`), read back into the era's parameter ([[fromRecord]]).
+    */
+  private[era] def flatRead[E <: EraTag](
+      d: PParam[E],
+      key: Int,
+      bytes: Bytes,
+      base: ProtocolParams
+  )(using
+      r: ShelleyGovStateRecord[E]
+  ): Option[PParamsUpdate[E]] =
+    for
+      u <- d.ppUpdate
+      applied <- ProtocolParams.update(base, ParamUpdate(Map(key -> bytes)))(using r.sbe).toOption
+      pp <- r.pparams(applied).toOption
+    yield u.ppuLens.replace(Some(d.ppLens.get(pp)))(r.pparamsOf.emptyPParamsUpdate)
+
+  /** The parameter of era `E` the update's tag `key` sets, if one is ([[fromRecord]]). */
+  private[era] def parameterOf[E <: EraTag](key: Int)(using
+      r: ShelleyGovStateRecord[E]
+  ): Option[PParam[E]] = describedOf[E].get(BigInt(key))
 
   /** `DecCBOR (PParamsUpdate era)` ([[PParamsUpdate.decodeFields]]) of one delegate's proposed
     * update in a body's update proposal, read at `at` ([[KeptUpdate.decode]]), and only at an era
@@ -179,7 +217,7 @@ object KeptPParamsUpdate:
             .leftMap(LedgerDecodeError.UnknownKey(DecodeField.ParameterUpdate, _))
         )
         .map(fs => ParamUpdate(fs.toMap))
-    yield KeptPParamsUpdate(update, Sorted.empty, kept)
+    yield KeptPParamsUpdate(update, Sorted.empty[Int, ParamUpdate.Typed], kept)
 
 /** The proposed updates of the genesis delegates (`newtype ProposedPPUpdates era`,
   * `Shelley/PParams.hs:270-272`, cardano-ledger f649f975), each kept with its stored form

@@ -18,9 +18,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Obligations,
   PParamsUpdate,
   ShelleyEraAccounts,
-  ShelleyGovStateReadError,
-  ShelleyGovStateRecord,
-  ShelleyProposals
+  ShelleyGovStateRecord
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
 import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, ShelleyCertOps}
@@ -535,34 +533,31 @@ class AlonzoStateClassesSuite extends FunSuite:
 
   /** A stored proposal with a key that is not one of Alonzo's update keys (15, the minimum output
     * value of the eras before it, `sppMinUTxOValue`, which Alonzo's parameters have not,
-    * `Alonzo/PParams.hs:344-369`, cardano-ledger f649f975): the era's read refuses the proposal and
-    * so the record.
+    * `Alonzo/PParams.hs:344-369`, cardano-ledger f649f975, and which the flat translation keeps):
+    * the era's decoder refuses the proposal, and the record's glue reads it as the flat rule
+    * applies it, the field kept apart as the flat rule reads it and the record written back as it
+    * is stored (#85, owner decision of 2026-11-30; `LegacyProposalRecordSuite` votes with it).
     */
-  test("a stored proposal with a key not of Alonzo's update is refused, the record with it") {
-    val unread = ParamUpdate(
+  test("a stored proposal with a key not of Alonzo's update is read by the record's glue") {
+    val outside = ParamUpdate(
       Map(0 -> right("hex")(Bytes.fromHex("01")), 15 -> right("hex")(Bytes.fromHex("01")))
     )
-    val refused = KeptPParamsUpdate.fromStored[Alonzo](unread)
-    assert(refused.isLeft, refused.toString)
+    assert(KeptPParamsUpdate.fromStored[Alonzo](outside).isLeft)
     val genesis =
       right("genesis key hash")(KeyHash.fromBytes[Genesis](Bytes(Vector.fill[Byte](28)(9))))
     val g = StoredShelleyGovState(
       Sorted.empty,
-      Sorted.map(Vector(genesis -> unread)),
+      Sorted.map(Vector(genesis -> outside)),
       sentinel,
       sentinel,
       StoredFuturePParams.NoPParamsUpdate
     )
+    val era = right("read")(ShelleyGovStateRecord.fromStored[Alonzo](g))
     assertEquals(
-      ShelleyGovStateRecord.fromStored[Alonzo](g),
-      Left(
-        ShelleyGovStateReadError.Proposal(
-          ShelleyProposals.Future,
-          genesis,
-          refused.left.getOrElse(fail("not refused"))
-        )
-      )
+      era.sgsFutureProposals.updates.get(genesis).map(_.outside.keys.toVector),
+      Some(Vector(15))
     )
+    assertEquals(ShelleyGovStateRecord.toStored[Alonzo](era, g), g)
   }
 
   test("a delegate's proposal is read at Alonzo, an era up to Babbage, and not at Conway") {
