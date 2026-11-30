@@ -723,6 +723,16 @@ final case class MempoolState private (
   /** Whether an entry has a ticket above `ticket`: the newest has the largest. */
   def hasAfter(ticket: Long): Boolean = entries.lastOption.exists(_.ticket > ticket)
 
+  /** Whether an entry holds `ticket`: a binary search, as [[after]] splits, the entries being in
+    * ticket order; the tickets are not materialised, where a set of them cost each caller the whole
+    * pool (issue 1567).
+    */
+  def holds(ticket: Long): Boolean =
+    import scala.collection.Searching.{Found, InsertionPoint}
+    entries.view.map(_.ticket).search(ticket) match
+      case Found(_)          => true
+      case InsertionPoint(_) => false
+
 object MempoolState:
   /** A held transaction that revalidation has no verdict on: a crypto provider failed on one of its
     * witnesses, or the evaluator on one of its scripts. In the reference the exception aborts the
