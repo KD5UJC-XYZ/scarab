@@ -265,3 +265,37 @@ class TopologyReadersSuite extends FunSuite:
       )
     )
   }
+
+  test("a Producers key, and any key the reference does not read, are ignored; localRoots is not") {
+    // `networkTopologyFromJSON` reads only its own keys (`OrphanInstances.hs:205-216` at
+    // c45735a5, `:206-217` at 4646039f, `:208-219` at 2f1c154f), the same under every build (#1554)
+    val roots =
+      s"""{"localRoots": [${group(
+          """, "valency": 2"""
+        )}], "publicRoots": [], "useLedgerAfterSlot": 5}"""
+    val read = Topology.parse(roots)
+    assert(read.isRight, read.toString)
+    val producers = """"Producers": [{"addr": "127.0.0.1", "port": 3001, "valency": 1}]"""
+    Vector(
+      producers,
+      """"Producers": null""",
+      """"Producers": "not even a list"""",
+      """"EnableP2P": false""",
+      """"comment": {"nested": [1, 2]}""",
+      """"localroots": "a key differing by its case""""
+    ).foreach(extra => assertEquals(Topology.parse(s"{$extra, ${roots.drop(1)}"), read, extra))
+    // without localRoots the file is refused for them, Producers or not, before publicRoots
+    def missing(text: String) = Topology.parse(text).left.map(_.problem) match
+      case Left(ConfigProblem.JsonField("topology", "localRoots", cause)) =>
+        cause.reason == io.circe.DecodingFailure.Reason.MissingField
+      case _ => false
+    Vector(s"{$producers}", s"""{$producers, "publicRoots": []}""", "{}").foreach(text =>
+      assert(missing(text), text)
+    )
+    // the roots stay required beside Producers
+    val noPublicRoots =
+      Topology.parse(s"""{$producers, "localRoots": []}""").left.map(_.problem) match
+        case Left(ConfigProblem.JsonField("topology", "publicRoots", _)) => true
+        case _                                                           => false
+    assert(noPublicRoots, "publicRoots is required")
+  }

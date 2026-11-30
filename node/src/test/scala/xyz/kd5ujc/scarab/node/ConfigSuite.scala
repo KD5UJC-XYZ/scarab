@@ -1382,13 +1382,28 @@ class ConfigSuite extends FunSuite:
     )
   }
 
-  test("a negative slot disables ledger peers; the legacy Producers format is unsupported") {
+  test(
+    "a negative slot disables ledger peers; a legacy Producers key is ignored, as aeson ignores it"
+  ) {
     val negative =
       Topology.parse("""{"localRoots": [], "publicRoots": [], "useLedgerAfterSlot": -1}""")
     assertEquals(negative.map(_.useLedgerAfterSlot), Right(UseLedgerPeers.Disabled))
-    val legacy =
-      Topology.parse("""{"Producers": [{"addr": "127.0.0.1", "port": 3001, "valency": 1}]}""")
-    assertEquals(legacy.left.map(_.problem), Left(ConfigProblem.UnsupportedTopology))
+    // `networkTopologyFromJSON` reads only its own keys (#1554): beside the P2P roots the key
+    // changes nothing, and alone it leaves the file without its required localRoots
+    val producers = """"Producers": [{"addr": "127.0.0.1", "port": 3001, "valency": 1}]"""
+    assertEquals(
+      Topology.parse(
+        s"""{$producers, "localRoots": [], "publicRoots": [], "useLedgerAfterSlot": -1}"""
+      ),
+      negative
+    )
+    assert(
+      Topology.parse(s"{$producers}").left.exists {
+        case ConfigError(ConfigProblem.JsonField("topology", "localRoots", _)) => true
+        case _                                                                 => false
+      },
+      "Producers alone has no localRoots"
+    )
   }
 
   test("topology validates bad ports and addresses, missing fields, and no way to progress") {

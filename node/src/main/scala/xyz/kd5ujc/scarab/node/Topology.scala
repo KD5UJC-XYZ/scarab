@@ -215,8 +215,19 @@ object Topology:
               case _ => Right(UseLedgerPeers.Disabled)
           )
 
-  /** Read a topology. The legacy format (a `Producers` list, for a node without P2P) is refused as
-    * unsupported.
+  /** Read a topology as `FromJSON (NetworkTopology UseBootstrapPeers PeerTrustable)` reads it
+    * (`cardano-diffusion/orphan-instances/Cardano/Network/OrphanInstances.hs:117-120` at
+    * ouroboros-network c5117705 for 11.1, `:103-106` at 4646039f for 11.2 and 2f1c154f for Leios),
+    * that is `networkTopologyFromJSON` (`ouroboros-network/orphan-instances/Ouroboros/Network/
+    * OrphanInstances.hs:205-216` at c45735a5, `:206-217` at 4646039f, `:208-219` at 2f1c154f): an
+    * object of which only `localRoots`, `publicRoots`, `useLedgerAfterSlot`, `peerSnapshotFile` and
+    * `bootstrapPeers` are read, every other key ignored, the legacy `Producers` among them. A file
+    * with `Producers` and the P2P roots is read as one without it; a file with `Producers` alone
+    * has no `localRoots`, and is refused for that, as any file without them. The same under every
+    * build: cardano-node 11.1.3, 11.2.1 (90bc1cd9) and b9c1dbea decode the file with this instance
+    * and look at no other key (`cardano-node/src/Cardano/Node/Configuration/TopologyP2P.hs:58-61`,
+    * the same file at the three), and a refusal stops the start (`readTopologyFileOrError`,
+    * `:145-151`).
     */
   def parse(text: String): Either[ConfigError, Topology] =
     for
@@ -226,11 +237,6 @@ object Topology:
         json.isObject,
         (),
         ConfigError(ConfigProblem.ExpectedObject("topology", json))
-      )
-      _ <- Either.cond(
-        c.downField("Producers").focus.isEmpty,
-        (),
-        ConfigError(ConfigProblem.UnsupportedTopology)
       )
       locals <- field[Vector[Json]](c, "localRoots").flatMap(_.traverse(localRoots))
       publics <- field[Vector[Json]](c, "publicRoots").flatMap(_.traverse(publicRoots))

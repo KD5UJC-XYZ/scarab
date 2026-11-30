@@ -14,7 +14,6 @@ enum ConfigProblem:
   case ActiveSlotsCoefficient(cause: Leader.Error)
   case FileMissing(role: String, file: String)
   case GenesisHashMismatch(role: String, file: String, expected: String, actual: String)
-  case UnsupportedTopology
   case RemovedFlag(flag: String)
   case JsonSyntax(context: String, cause: ParsingFailure)
 
