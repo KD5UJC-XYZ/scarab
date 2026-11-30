@@ -17,10 +17,10 @@ final case class ValidClaim(slot: Word64, fields: Option[AnnouncementFields]) de
 
 /** The claims known to be certified (`ValidClaims`, `LeiosValidClaims.hs` 67-90 at 2416493b): each
   * by the hash of its announcing block (an ordered map, as the keys a peer chooses are kept, never
-  * hashed), the same hashes by the announcing block's slot (so that pruning takes a range), and the endorser block certified for each election, which the fetch
-  * logic moves that election's focus onto ([[LeiosOutstanding.focusCertifiedEb]]). The three agree
-  * by construction: the constructor is private, and [[inserted]] and [[pruned]] change all three in
-  * one step.
+  * hashed), the same hashes by the announcing block's slot (so that pruning takes a range), and the
+  * endorser block certified for each election, which the fetch logic moves that election's focus
+  * onto ([[LeiosOutstanding.focusCertifiedEb]]). The three agree by construction: the constructor
+  * is private, and [[inserted]] and [[pruned]] change all three in one step.
   */
 final case class LeiosValidClaims private (
     slotOfClaim: SortedMap[RbHash, ValidClaim],
@@ -67,9 +67,7 @@ final case class LeiosValidClaims private (
     LeiosValidClaims(
       slotOfClaim -- hashes,
       kept,
-      claims.foldLeft(certifiedEbs)((ebs, claim) =>
-        claim.fields.fold(ebs)(f => ebs - f.election)
-      )
+      claims.foldLeft(certifiedEbs)((ebs, claim) => claim.fields.fold(ebs)(f => ebs - f.election))
     )
 
   /** `sizeValidClaims` (`LeiosValidClaims.hs` 156-157). */
@@ -82,7 +80,8 @@ object LeiosValidClaims:
     LeiosValidClaims(SortedMap.empty, SortedMap.empty, SortedMap.empty)
 
   /** `RbHash`'s order (`Leios/Types.hs` 147-148 at 2416493b), for the sets of hashes by slot. */
-  private[leios] given rbHashOrder: Order[RbHash] = Order.fromOrdering(using LeiosOrders.rbHashOrdering)
+  private[leios] given rbHashOrder: Order[RbHash] =
+    Order.fromOrdering(using LeiosOrders.rbHashOrdering)
 
   /** What is known of the block that announced the endorser block a certifying block certifies,
     * which is that block's predecessor (`Announcing`, `LeiosValidClaims.hs` 163-175).
@@ -129,7 +128,7 @@ object LeiosValidClaims:
             case None => Right(Verdict.Rejected(Rejection.MissingCommittee(rbHash)))
             case Some(TipCommittee(members, threshold)) =>
               Certificate.verify(members, threshold, rbHash, cert) match
-                case Right(_)                         => Right(Verdict.Established(slot, rbHash))
-                case Left(native: BlsError.Backend)   => Left(native)
+                case Right(_)                       => Right(Verdict.Established(slot, rbHash))
+                case Left(native: BlsError.Backend) => Left(native)
                 case Left(invalid: VerificationError) =>
                   Right(Verdict.Rejected(Rejection.InvalidCertificate(rbHash, invalid)))

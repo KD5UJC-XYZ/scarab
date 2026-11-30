@@ -14,7 +14,7 @@ import LeiosValidClaims.{Announcing, Rejection, Verdict}
 
 /** The certified claims of the ChainDB (`LeiosValidClaims.hs` at ouroboros-consensus 2416493b): a
   * claim recorded once, the certified endorser block of each election, pruning strictly below the
-  * immutable tip's slot, and `decideClaim`'s four outcomes.
+  * immutable tip's slot, and `decideClaim` 's four outcomes.
   */
 class LeiosValidClaimsSuite extends ScalaCheckSuite:
   private def slot(n: Long): Word64 = Word64.fromUnsigned(n)

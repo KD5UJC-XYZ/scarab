@@ -356,7 +356,8 @@ object Main extends IOApp:
       speculator: Resource[IO, ScriptsAhead[IO]],
       collectors: Collectors.Registry[IO],
       fatal: Fatal => IO[Unit],
-      origin: Option[xyz.kd5ujc.scarab.codec.Bytes]
+      origin: Option[xyz.kd5ujc.scarab.codec.Bytes],
+      precheck: (Header, xyz.kd5ujc.scarab.codec.Bytes) => IO[Unit]
   )(using Raise[IO, NodeError], Log[IO], Metrics[IO]): Resource[IO, Unit] =
     (
       verifier.fold(Resource.eval(VerifyAhead.idle[IO]))(VerifyAhead.resource[IO]),
@@ -378,7 +379,8 @@ object Main extends IOApp:
           holds,
           verifyAhead,
           readsAhead,
-          Some(scriptsAhead)
+          Some(scriptsAhead),
+          Some(precheck)
         )
       // a reader of the read-ahead, the verifier of the checks made ahead, or the speculator of
       // the scripts evaluated ahead, that ends stops the node, raised here (FIB-2)
@@ -1665,7 +1667,11 @@ object Main extends IOApp:
       leios: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
-      voting: Resource[IO, Unit]
+      voting: Resource[IO, Unit],
+      leiosClaims: fs2.concurrent.SignallingRef[
+        IO,
+        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
+      ]
   )
 
   /** The connections: the manager, the inbound governor, the outbound network and the listener. */
@@ -2522,13 +2528,21 @@ object Main extends IOApp:
           .background
           .void
       )
+      // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus 2416493b
+      // `Storage/ChainDB/Impl.hs:248`), recorded by the precheck of each block the selection worker
+      // adds ([[LeiosClaimCheck]]) and read by the Recovery Path ([[LeiosFocus]])
+      leiosClaims <- fs2.concurrent.SignallingRef[
+        IO,
+        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
+      ](xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
     yield Supply(
       blockPool,
       genesisRuntime,
       leios,
       leiosFetch,
       leiosVotes,
-      voting.flatMap(_ => prevalidating)
+      voting.flatMap(_ => prevalidating),
+      leiosClaims
     )
 
   /** The node's connections: the manager, the inbound governor, the outbound peer network and the
@@ -2718,21 +2732,40 @@ object Main extends IOApp:
               ),
               blockPool.leios.immutableSlots,
               cause => fatalSink(Fatal.Defect(cause))
-            ) *> leiosGate.kept(
-              time,
-              blockPool.leios.immutableSlots,
-              slot =>
-                ref.get.map(current =>
-                  LeiosFetchNode
-                    .forecast(
-                      headers.rules,
-                      current.anchor,
-                      xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot)
-                    )
-                    .isRight
-                ),
-              cause => fatalSink(Fatal.Defect(cause))
-            )
+            ) *>
+              // the Recovery Path (`NodeKernel.leiosFocus`, `NodeKernel.hs:737-768` at 2416493b):
+              // each certified endorser block the precheck records is listed to fetch, which is
+              // how one announced only by a block on the selection since the start is fetched
+              // (issue 1566); its claims are pruned as the acquired set is, at the immutable tip
+              // (`pruneLeiosValidClaims`, `Background.hs:579-590`)
+              LeiosFocus
+                .run(supply.leiosClaims.discrete, node.shared.outstanding, node.shared.wake)
+                .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+                .background *>
+              blockPool.leios.immutableSlots
+                .evalMap(slot =>
+                  supply.leiosClaims.update(
+                    _.pruned(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot))
+                  )
+                )
+                .compile
+                .drain
+                .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+                .background *> leiosGate.kept(
+                time,
+                blockPool.leios.immutableSlots,
+                slot =>
+                  ref.get.map(current =>
+                    LeiosFetchNode
+                      .forecast(
+                        headers.rules,
+                        current.anchor,
+                        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot)
+                      )
+                      .isRight
+                  ),
+                cause => fatalSink(Fatal.Defect(cause))
+              )
           )
       )
       val network = leiosKernel *> Resource
@@ -3046,7 +3079,24 @@ object Main extends IOApp:
             ),
             collectors,
             fatalSink,
-            setup.origin
+            setup.origin,
+            // the certificate precheck's claim recording, on the committee of the announcing
+            // block's state where it is on the selection ([[LeiosClaimCheck]])
+            (header, raw) =>
+              LeiosClaimCheck
+                .precheck[IO, MirrorState](
+                  supply.leiosClaims,
+                  ref.get,
+                  _.protocol.dep,
+                  rules.rules.committeeOf
+                )(header, raw)
+                .flatMap {
+                  case LeiosClaimCheck.Outcome.Recorded(at, size) =>
+                    logged(
+                      NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, size)
+                    )
+                  case _ => IO.unit
+                }
           )
         )
         .surround(network.use { net =>

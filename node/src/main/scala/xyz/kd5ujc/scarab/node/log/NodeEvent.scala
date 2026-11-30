@@ -140,6 +140,13 @@ enum NodeEvent:
     */
   case ReceivedBlockDiscarded(hash: Bytes, cause: StorageError)
 
+  /** A certifying block's claim was established by the certificate precheck and recorded with the
+    * claims (`TraceLeiosValidClaim`, ouroboros-consensus 2416493b `ChainSel.hs:820-822`): the
+    * block's slot and hash, the slot of the block that announced what it certifies, and how many
+    * claims are held now ([[LeiosClaimCheck]]).
+    */
+  case LeiosValidClaim(slot: BigInt, hash: Bytes, announcingSlot: BigInt, claims: Int)
+
   /** The run stops on an error. */
   case Failed(error: NodeError)
 
@@ -525,6 +532,13 @@ object NodeEvent:
     case VerificationCache(summary) =>
       EventKind.VerificationCache.line("summary" -> summary.asJson)
     case LeiosNotify(event) => leiosNotify(event)
+    case LeiosValidClaim(slot, hash, announcing, claims) =>
+      EventKind.LeiosValidClaim.line(
+        "slot" -> slot.asJson,
+        "hash" -> hash.hex.asJson,
+        "announcingSlot" -> announcing.asJson,
+        "claims" -> claims.asJson
+      )
     case ReceivedBlockDiscarded(hash, cause) =>
       EventKind.ReceivedBlockDiscarded.line(
         "hash" -> hash.hex.asJson,

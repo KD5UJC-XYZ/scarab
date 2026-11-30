@@ -324,7 +324,10 @@ private[node] object BlockSelection:
       * queue its store reads (`reads`, #1484) and its signature checks are asked for ahead of the
       * worker, and its Plutus scripts evaluated ahead of it (`scriptsAhead`, [[ScriptsAhead]]); one
       * passed by is the verifier's and the speculator's no longer, and the results of a block the
-      * worker reached are dropped when it reaches the next.
+      * worker reached are dropped when it reaches the next. Once written to the log a block's
+      * certificate is prechecked (`precheck`, [[LeiosClaimCheck]]), as the reference runs
+      * `precheckLeiosCert` after `putBlock` and before the block's chain selection
+      * (`chainSelAddBlock`, ouroboros-consensus 2416493b `ChainSel.hs:484-506`).
       */
     def delivered[F[_]: cats.Monad](
         received: Option[ReceivedBlocks[F]],
@@ -332,10 +335,11 @@ private[node] object BlockSelection:
         holds: Bytes => F[Boolean],
         verifyAhead: VerifyAhead[F],
         reads: (Header, Bytes) => F[Unit],
-        scriptsAhead: Option[ScriptsAhead[F]] = None
+        scriptsAhead: Option[ScriptsAhead[F]] = None,
+        precheck: Option[(Header, Bytes) => F[Unit]] = None
     ): Before[F] = new Before[F]:
       def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
-        store(header, raw) *> (header match
+        store(header, raw) *> precheck.traverse_(_(header, raw)) *> (header match
           case _: Header.Shelley =>
             scriptsAhead.traverse_(_.reached(header.hash)) *>
               verifyAhead.reached(header.hash) *>
