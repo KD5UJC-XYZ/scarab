@@ -75,8 +75,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
-import xyz.kd5ujc.scarab.plutus.{ExUnits, ScarabEvaluator, ScriptEvaluator}
+import xyz.kd5ujc.scarab.plutus.{EvalRequest, ExUnits, ScarabEvaluator, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.uplc.PlutusData
 
 /** Alonzo's and Babbage's BBODY on the era types, run as the node would apply their blocks
   * (`AlonzoBlockRun`, `BabbageBlockRun`; `Alonzo/Rules/Bbody.hs:169-214`, cardano-ledger f649f975),
@@ -166,8 +167,9 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   /** The clock the era's LEDGERS annotates through at `slot`. */
   protected def clockOf(start: SystemStart, horizon: Horizon, slot: BigInt): PosixClock
 
-  /** The era's block run on `block`: serially, and prepared with its jobs run last batch first;
-    * `posix` the translation its caller gives, and the observations its observer is told.
+  /** The era's block run on `block`: prepared with its jobs run last batch first, its plan
+    * resolved, then serially; `posix` the translation its caller gives, the observations its
+    * observer is told, and its scripts run by `evaluator`.
     */
   protected def eraRun(
       globals: Globals,
@@ -177,7 +179,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       horizon: Horizon,
       state: ShelleyBbodyState[E],
       posix: BigInt => Either[TranslationError, BigInt],
-      observe: Option[EraPhase2.Observation[E] => Unit]
+      observe: Option[EraPhase2.Observation[E] => Unit],
+      evaluator: ScriptEvaluator[cats.Id] = ScarabEvaluator.default
   ): Ran
 
   /** The era's BBODY on `block` at the root under `context`, every failure recorded, the governance
@@ -846,7 +849,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     assert(ran.preparable, c.what)
     assertEquals(ran.batches, Vector(Vector(0, 1)), s"${c.what}: batches")
     assertEquals(ran.planned, ran.serial, s"${c.what}: the plan")
-    // the serial run's observations, then the plan's, each of the two transactions in order
+    // the plan's observations (`eraRun` resolves the plan before the serial run), then the serial
+    // run's, each of the two transactions in order
     val txIds = bodies.txSeqBlockBody(decodeBlock(c.raw, layoutOf(c)).blockBody).map(phase2.txId)
     assertEquals(observed.get.map(o => phase2.txId(o.tx)), txIds ++ txIds, s"${c.what}: observed")
   }
@@ -875,14 +879,28 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     */
   protected def v1Views(ls: LedgerState[E]): Bytes
 
+  /** A built block's two script transactions (`txs`) and the state they are judged on (`nes`, the
+    * network's rules, the slot and the clock), with the input the later spends of what the earlier
+    * makes (`spent`) and that input as the later's PlutusV1 context must hold it (`resolved`, a
+    * `TxInInfo` as `Data`).
+    */
+  private final case class Dependent(
+      nes: NewEpochState[E],
+      globals: Globals,
+      slot: BigInt,
+      clock: PosixClock,
+      epochInfo: Horizon,
+      txs: Vector[FlatBlock.Transaction],
+      spent: xyz.kd5ujc.scarab.ledger.TxIn,
+      resolved: PlutusData
+  )
+
   /** Two script transactions built in the era's forms (untagged sets, array-form redeemers, the
     * script integrity hash over the era's language views), signed by a key of the test's own, on
     * the state of the first accepted V1-context submission (its parameters, the reference's V1 cost
-    * model among them) holding only the outputs they spend: the transactions, and that state.
+    * model among them) holding only the outputs they spend.
     */
-  private def dependent(
-      dependence: Dependence
-  ): (NewEpochState[E], Globals, BigInt, PosixClock, Horizon, Vector[FlatBlock.Transaction]) =
+  private def dependent(dependence: Dependence): Dependent =
     import xyz.kd5ujc.scarab.ledger.era.conway.ConwayImp
     import xyz.kd5ujc.scarab.plutus.PlutusLanguage
     val (_, nes, globals, slot, _, clock, epochInfo) =
@@ -904,6 +922,36 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     def locked(script: ConwayImp.Binary, coin: BigInt): Node =
       B.datumHashOut(B.scriptAddress(script.hash), coin * ada, B.dataHash(datum))
     def paid(coin: BigInt): Node = B.out(B.keyAddress(key), coin * ada)
+
+    /** The PlutusV1 `TxInInfo` of the input `in` resolved to an output of `coin` ada at the
+      * credential `credential`, with no staking credential and the datum hash `datumHash`, each as
+      * its `ToData` makes it: constructor 0 of the reference and the output (`V1/Contexts.hs:74-77,
+      * 304`), of the transaction's id (constructor 0) and the index, of the address, value and
+      * `Maybe` datum hash (`V1/Tx.hs:95-117,169-171`); the address of the credential and `Maybe`
+      * staking credential (`V1/Address.hs:87`), `Just` constructor 0 and `Nothing` 1
+      * (`PlutusTx/IsData/Instances.hs:24`), a value the map of the ada symbol to the ada token's
+      * quantity (`V1/Value.hs:275-278`), each hash its bytes (plutus 261766ad).
+      */
+    def inInfo(
+        in: xyz.kd5ujc.scarab.ledger.TxIn,
+        credential: PlutusData,
+        coin: BigInt,
+        datumHash: Option[Bytes]
+    ): PlutusData =
+      def constr(tag: Int, fields: PlutusData*) = PlutusData.Constr(BigInt(tag), fields.toVector)
+      val empty = PlutusData.B(Bytes.empty)
+      constr(
+        0,
+        constr(0, constr(0, PlutusData.B(in.id)), PlutusData.I(in.index)),
+        constr(
+          0,
+          constr(0, credential, constr(1)),
+          PlutusData.Map(
+            Vector(empty -> PlutusData.Map(Vector(empty -> PlutusData.I(coin * ada))))
+          ),
+          datumHash.fold(constr(1))(h => constr(0, PlutusData.B(h)))
+        )
+      )
 
     /** A transaction spending `inputs` (in their order, the script's at `scriptIx`) by `script`,
       * paying `outputs` and the fee, its collateral `collateral` (and its return), signed by `key`.
@@ -944,7 +992,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     // among any inputs, so that its redeemer's index is 0 whatever the earlier one's id
     val zero = B.In(Bytes(Vector.fill(32)(0.toByte)))
     val (failing, collateralA, collateralB) = (B.fresh(1), B.fresh(2), B.fresh(3))
-    val (funds, txs) = dependence match
+    val (funds, txs, spent, resolved) = dependence match
       case Dependence.Output =>
         val a = spending(
           Vector(zero),
@@ -964,9 +1012,18 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           None,
           valid = true
         )
+        val made = xyz.kd5ujc.scarab.ledger.TxIn(a.id, 0)
         (
           Vector(zero -> locked(succeeds, 10), collateralA -> paid(5), collateralB -> paid(5)),
-          Vector(a, b)
+          Vector(a, b),
+          made,
+          // `ScriptCredential`, constructor 1 (`V1/Credential.hs:75`, plutus 261766ad)
+          inInfo(
+            made,
+            PlutusData.Constr(BigInt(1), Vector(PlutusData.B(succeeds.hash))),
+            9,
+            Some(B.dataHash(datum))
+          )
         )
       case Dependence.CollateralReturn =>
         // five ada of collateral, three returned: two kept, past 150% of the fee
@@ -980,6 +1037,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           valid = false
         )
         // the return's place is the number of the earlier one's outputs (`mkCollateralTxIn`)
+        val returned = xyz.kd5ujc.scarab.ledger.TxIn(a.id, 1)
         val b = spending(
           Vector(zero, B.In(a.id, 1)),
           0,
@@ -996,7 +1054,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
             collateralA -> paid(5),
             collateralB -> paid(5)
           ),
-          Vector(a, b)
+          Vector(a, b),
+          returned,
+          // `PubKeyCredential`, constructor 0 (`V1/Credential.hs:75`, plutus 261766ad)
+          inInfo(returned, PlutusData.Constr(BigInt(0), Vector(PlutusData.B(key.hash))), 3, None)
         )
     given xyz.kd5ujc.scarab.ledger.ByteStrings =
       xyz.kd5ujc.scarab.ledger.ByteStrings
@@ -1005,31 +1066,30 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       xyz.kd5ujc.scarab.ledger.TxIn(in.txId, BigInt(in.ix)) ->
         ok("a funded output")(xyz.kd5ujc.scarab.ledger.TxOut.fromBytes(B.encode(out)))
     )
-    (Build.funded(nes, utxo.toMap), globals, slot, clock, epochInfo, txs)
+    Dependent(Build.funded(nes, utxo.toMap), globals, slot, clock, epochInfo, txs, spent, resolved)
 
   test(
     s"$name: a block of two script transactions, the later spending what the earlier makes, prepared in two batches as the serial run goes"
   ) {
     dependences.foreach { dependence =>
       builds.foreach { build =>
-        val (nes, globals, slot, clock, epochInfo, txs) = dependent(dependence)
+        val d = dependent(dependence)
+        val txs = d.txs
         val c = atBuild(
           builtCase(
             s"the later spending the earlier's $dependence",
-            nes,
-            globals,
-            slot,
+            d.nes,
+            d.globals,
+            d.slot,
             txs(0),
-            clock,
-            epochInfo,
+            d.clock,
+            d.epochInfo,
             txs.drop(1)
           ),
           build
         )
-        val (earlier, later) = (txs(0).id, txs(1).id)
-        val spent = dependence match
-          case Dependence.Output           => xyz.kd5ujc.scarab.ledger.TxIn(earlier, 0)
-          case Dependence.CollateralReturn => xyz.kd5ujc.scarab.ledger.TxIn(earlier, 1)
+        val (earlier, later, spent) = (txs(0).id, txs(1).id, d.spent)
+        assertEquals(spent.id, earlier, s"${c.what}: the earlier's")
         // the later transaction reads what the earlier one makes, in the era's footprints as in the
         // flat ones (`judged` holds the two equal)
         val block = decodeBlock(c.raw, layoutOf(c))
@@ -1047,6 +1107,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         assert(held.contains(xyz.kd5ujc.scarab.ledger.TxIn(later, 0)), s"${c.what}: the later's")
         val observed =
           new java.util.concurrent.atomic.AtomicReference(Vector.empty[EraPhase2.Observation[E]])
+        // every request the run's evaluator is asked, in order
+        val requests = new java.util.concurrent.atomic.AtomicReference(Vector.empty[EvalRequest])
+        val recording: ScriptEvaluator[cats.Id] = request =>
+          val _ = requests.updateAndGet(_ :+ request)
+          ScarabEvaluator.default.evaluate(request)
         val ran = eraRun(
           c.globals,
           envOf(c),
@@ -1055,7 +1120,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           c.horizon,
           bbodyStateOf(c),
           c.clock.posix,
-          Some(o => { val _ = observed.updateAndGet(_ :+ o); () })
+          Some(o => { val _ = observed.updateAndGet(_ :+ o); () }),
+          recording
         )
         // the later one's scripts in a batch after the earlier one's: its job at the level past
         // its parent's (`TxDependencies.levelsOf`)
@@ -1063,14 +1129,58 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         assertEquals(ran.batches, Vector(Vector(0), Vector(1)), s"${c.what}: batches")
         assertEquals(ran.planned, ran.serial, s"${c.what}: the plan")
         assert(ran.serial.isInstanceOf[Norm.Applied], s"${c.what}: ${ran.serial}")
-        // the serial run's observations, then the plan's, each of the two in order, each outcome its
-        // transaction's flag
+        // the fields of a V1 spending script's `TxInfo`: its context, the last argument, is
+        // constructor 0 of the `TxInfo` and the purpose, the `TxInfo` constructor 0 of its ten
+        // fields, the inputs first and the transaction's id last (`V1/Contexts.hs:100-121,305,314`,
+        // plutus 261766ad)
+        def txInfo(r: EvalRequest): Vector[PlutusData] = r.args.lastOption match
+          case Some(PlutusData.Constr(_, Vector(PlutusData.Constr(_, fields), _)))
+              if fields.sizeIs == 10 =>
+            fields
+          case other => fail(s"${c.what}: not a V1 spending context: $other")
+        def txId(id: Bytes): PlutusData = PlutusData.Constr(BigInt(0), Vector(PlutusData.B(id)))
+        // the plan's jobs run first, last batch first (the later's, then the earlier's), then the
+        // serial run's scripts in order: the later's requests the first and the last
+        val asked = requests.get
+        assertEquals(
+          asked.map(txInfo(_)(9)),
+          Vector(later, earlier, earlier, later).map(txId),
+          s"${c.what}: the requests' transactions"
+        )
+        val ref = PlutusData.Constr(BigInt(0), Vector(txId(spent.id), PlutusData.I(spent.index)))
+        Vector("the plan" -> asked(0), "the serial run" -> asked(3)).foreach { (by, request) =>
+          val inputs = txInfo(request)(0) match
+            case PlutusData.List(items) => items
+            case other                  => fail(s"${c.what}: ${by}'s inputs $other")
+          // the input the later spends of the earlier's, resolved to the output the earlier made
+          assertEquals(
+            inputs.filter {
+              case PlutusData.Constr(_, Vector(r, _)) => r == ref
+              case _                                  => false
+            },
+            Vector(d.resolved),
+            s"${c.what}: ${by}'s context of the earlier's output"
+          )
+        }
+        assertEquals(
+          asked(0),
+          asked(3),
+          s"${c.what}: the later's request, the plan's and the serial run's"
+        )
+        // the plan's observations (`eraRun` resolves the plan before the serial run), then the
+        // serial run's, each of the two in order: the same but for their outcomes (a failure's term
+        // compares by identity), each outcome its transaction's flag
         val txIds = typed.map(phase2.txId)
         assertEquals(
           observed.get.map(o => phase2.txId(o.tx)),
           txIds ++ txIds,
           s"${c.what}: observed"
         )
+        val (byPlan, bySerial) = observed.get
+          .map(o => (phase2.txId(o.tx), o.params, o.slot, o.spent, o.references, o.clock))
+          .splitAt(2)
+        assertEquals(byPlan, bySerial, s"${c.what}: the plan's observations")
+        assert(bySerial(1)._4.contains(spent), s"${c.what}: the later's observed input")
         assertEquals(
           observed.get.map(_.outcome.map {
             case xyz.kd5ujc.scarab.ledger.Phase2.Outcome.Passed(_)    => true
@@ -1419,7 +1529,8 @@ class AlonzoBbodySuite
       horizon: Horizon,
       state: ShelleyBbodyState[Alonzo],
       posix: BigInt => Either[TranslationError, BigInt],
-      observe: Option[EraPhase2.Observation[Alonzo] => Unit]
+      observe: Option[EraPhase2.Observation[Alonzo] => Unit],
+      evaluator: ScriptEvaluator[cats.Id]
   ): Ran =
     val body = AlonzoBlockRun.program(
       globals,
@@ -1428,7 +1539,7 @@ class AlonzoBbodySuite
       start,
       horizon,
       state,
-      ScarabEvaluator.default,
+      evaluator,
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder,
       posix,
@@ -1624,7 +1735,8 @@ class BabbageBbodySuite
       horizon: Horizon,
       state: ShelleyBbodyState[Babbage],
       posix: BigInt => Either[TranslationError, BigInt],
-      observe: Option[EraPhase2.Observation[Babbage] => Unit]
+      observe: Option[EraPhase2.Observation[Babbage] => Unit],
+      evaluator: ScriptEvaluator[cats.Id]
   ): Ran =
     val body = BabbageBlockRun.program(
       globals,
@@ -1633,7 +1745,7 @@ class BabbageBbodySuite
       start,
       horizon,
       state,
-      ScarabEvaluator.default,
+      evaluator,
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder,
       posix,
