@@ -357,7 +357,8 @@ object Main extends IOApp:
       collectors: Collectors.Registry[IO],
       fatal: Fatal => IO[Unit],
       origin: Option[xyz.kd5ujc.scarab.codec.Bytes],
-      precheck: (Header, xyz.kd5ujc.scarab.codec.Bytes) => IO[Unit]
+      precheck: (Header, xyz.kd5ujc.scarab.codec.Bytes) => IO[Unit],
+      atStart: IO[Unit]
   )(using Raise[IO, NodeError], Log[IO], Metrics[IO]): Resource[IO, Unit] =
     (
       verifier.fold(Resource.eval(VerifyAhead.idle[IO]))(VerifyAhead.resource[IO]),
@@ -380,7 +381,8 @@ object Main extends IOApp:
           verifyAhead,
           readsAhead,
           Some(scriptsAhead),
-          Some(precheck)
+          Some(precheck),
+          Some(atStart)
         )
       // a reader of the read-ahead, the verifier of the checks made ahead, or the speculator of
       // the scripts evaluated ahead, that ends stops the node, raised here (FIB-2)
@@ -3072,7 +3074,7 @@ object Main extends IOApp:
           case _ => IO.unit
         }
     // the certifying blocks the start does not select are forgotten, once the start's chain
-    // selection is done (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b
+    // selection is done and under its lock, before any other selection (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b
     // `Storage/ChainDB/Impl.hs:266-274`; `docs/website/contents/explanations/valid_claims_startup.md`):
     // block fetch fetches one again when a candidate needs it, and its admission prechecks its
     // certificate, which no block stored before the start would otherwise meet (issue 1566)
@@ -3110,8 +3112,9 @@ object Main extends IOApp:
             collectors,
             fatalSink,
             setup.origin,
-            precheck
-          ).evalTap(_ => forgetCertifying)
+            precheck,
+            forgetCertifying
+          )
         )
         .surround(network.use { net =>
           val reloadTopology: IO[Unit] =

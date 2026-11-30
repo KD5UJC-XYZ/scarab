@@ -241,8 +241,15 @@ private[node] final class BlockSelection[F[_]: Async] private (
     Fibers
       .scoped[F, Fatal, Unit](Fatal.Defect(_)) {
         given Raise[F, NodeError] = Peer.contramapped(summon[Handle[F, Fatal]])(Fatal.of)
+        // the start's selection, and what follows it under the same lock before anything else may
+        // select (`started`: the forgetting of the certifying blocks not selected, as the reference's
+        // `forgetLeiosCertsAtStartUpExcept` follows initial chain selection, `ChainDB/Impl.hs:249-274`
+        // at ouroboros-consensus 2416493b)
         application
-          .locked(selectLocked(BlockSelection.Cause.Reselection, Phase.Startup)) *>
+          .locked(
+            selectLocked(BlockSelection.Cause.Reselection, Phase.Startup) *>
+              before.started.getOrElse(F.unit)
+          ) *>
           ready.complete(Right(())).void *>
           F.both(consume, F.both(reselect, F.both(retries, acquiring))).void
       }
@@ -312,6 +319,11 @@ private[node] object BlockSelection:
     */
   trait Before[F[_]]:
     def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit]
+
+    /** What runs once, after the start's selection and under its lock, before any other selection
+      * (none by default).
+      */
+    def started: Option[F[Unit]] = None
     def store(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit]
     def ahead(header: Header, raw: Bytes): F[Unit]
     def passed(header: Header): F[Unit]
@@ -336,8 +348,10 @@ private[node] object BlockSelection:
         verifyAhead: VerifyAhead[F],
         reads: (Header, Bytes) => F[Unit],
         scriptsAhead: Option[ScriptsAhead[F]] = None,
-        precheck: Option[(Header, Bytes) => F[Unit]] = None
+        precheck: Option[(Header, Bytes) => F[Unit]] = None,
+        atStart: Option[F[Unit]] = None
     ): Before[F] = new Before[F]:
+      override def started: Option[F[Unit]] = atStart
       def prepare(header: Header, raw: Bytes)(using Raise[F, NodeError]): F[Unit] =
         store(header, raw) *> (header match
           case _: Header.Shelley =>
