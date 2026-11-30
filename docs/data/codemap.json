@@ -439,10 +439,12 @@
     {
       "module": "uplc",
       "path": "uplc/builtin",
-      "responsibility": "The contract between the machine, the builtins and the costing: unlifting, denotations, costing functions and a saturated application in the reference's order",
+      "responsibility": "The contract between the machine, the builtins and the costing: unlifting, denotations, costing functions and a saturated application in the reference's order, taken on the arguments as the machine holds them (the held forms) or, in its plain success case, by a builtin's success-only form (an Optimisation, #1582)",
       "entryPoints": [
         "Builtins",
         "Prepared",
+        "HeldApplication",
+        "FastApplication",
         "Unlifting",
         "Denotation",
         "Denotations",
@@ -454,7 +456,8 @@
         "BuiltinFailure"
       ],
       "suites": [
-        "BuiltinsSuite"
+        "BuiltinsSuite",
+        "FastApplicationSuite"
       ],
       "docs": [
         "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
@@ -463,7 +466,7 @@
     {
       "module": "uplc",
       "path": "uplc/builtin/core",
-      "responsibility": "The unlifting of every builtin under variants A to G with each variant's bounds, and the denotations of the core builtins (integers, byte strings, strings, Bool, unit, trace, pairs, lists, Data and its CBOR serialisation)",
+      "responsibility": "The unlifting of every builtin under variants A to G with each variant's bounds, the denotations of the core builtins (integers, byte strings, strings, Bool, unit, trace, pairs, lists, Data and its CBOR serialisation), and the success-only forms of the 25 core builtins scripts apply most",
       "entryPoints": [
         "CoreUnlifting",
         "CoreDenotations",
