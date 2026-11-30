@@ -4179,11 +4179,14 @@ Conway's rules on the classes follow as the rest of stage 2.
       flagged invalid, their scripts failing), and of the forecast-horizon cases, 2 at Alonzo (both accepted, as the
       reference) and 3 at Babbage (1), their scripts run, counted and observed, the observations' outcomes their flags';
       and a block of two of the V1-context submissions at each era, whose inputs are disjoint, so that the block is
-      prepared (`preparable`) and the plan runs both transactions' scripts in one batch, its result, counters and
-      observations the serial run's; and a block of two built script transactions at each era, the later spending the
-      earlier's script output (and, at Babbage, a second block whose earlier transaction is flagged invalid and whose
-      later one spends its collateral return), planned in two batches, the later one level after the earlier, its
-      result, counters and observations the serial run's;
+      prepared (`preparable`) and the plan runs both transactions' scripts in one batch, its result and counters the
+      serial run's, and its observations, the plan's then the serial run's, of each of the two transactions in order;
+      and a block of two built script transactions at each era, the later spending the earlier's script output (and, at
+      Babbage, a second block whose earlier transaction is flagged invalid and whose later one spends its collateral
+      return), planned in two batches, the later one level after the earlier, its result and counters the serial
+      run's, its observations the serial run's but for the scripts' outcomes (each compared as passed or failed against
+      its transaction's flag), and the later's PlutusV1 context, in the plan and in the serial run alike, resolving the
+      input it spends to exactly the output the earlier made;
     - refusals: another declared hash, another declared size, both, the units of a built block past `maxBlockExUnits`,
       the same with another declared hash, and a built block whose inputs the state does not hold, each under both builds,
       LEDGERS's failures whole and in order those of the era's LEDGERS one level below the root, each embedded. The era
@@ -4199,9 +4202,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     Every comparison agrees. Mutants that each fail the suites alone: the governance state not written back (at either
     era), the caller's translation read, Alonzo's run translating through the epoch information unextended, Alonzo's
     LEDGERS annotating unextended, Alonzo's counters reading no event, Babbage's collateral return not created and its
-    reference inputs not read; and the planner's producer edges dropped, which plans the dependent pair in one batch.
-    Not covered: a governance record the era cannot read (`GovStateRead`), and a block whose
-    script has no verdict.
+    reference inputs not read; the planner's producer edges dropped, which plans the dependent pair in one batch; and
+    a resolved V1 input given another value, which the later's context check catches. Not covered: a governance record
+    the era cannot read (`GovStateRead`), and a block whose script has no verdict.
   - Slice 7 needs: the node's construction of BBODY's environment and state and its update after the block, generic
     as `mkBbodyEnv` and `updateNewEpochState` are (`Validation.hs:213-232`); the reading of Alonzo and Babbage blocks
     into the era's types where the node reads Conway's (`Prepared`, the verification cache); a total mapping of
