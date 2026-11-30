@@ -5,7 +5,7 @@ import scala.annotation.tailrec
 import cats.Applicative
 import cats.mtl.{Raise, Tell}
 import xyz.kd5ujc.scarab.uplc.{Constant, Fix, Term, TermF}
-import xyz.kd5ujc.scarab.uplc.builtin.{BuiltinFailure, Builtins, Outcome}
+import xyz.kd5ujc.scarab.uplc.builtin.{BuiltinFailure, Builtins, Fast, Outcome}
 import xyz.kd5ujc.scarab.uplc.cost.{ExBudget, MachineCosts, SatInt, Spender, StepKind}
 import xyz.kd5ujc.scarab.uplc.cek.CekValue.{VBuiltin, VCon, VConstr, VDelay, VLamAbs}
 
@@ -204,24 +204,30 @@ object CekMachine:
           builtins.held(b.function) match
             // on the arguments as the machine holds them, with nothing made for them
             case Some(held) =>
-              held.unlifting.refusal(b.function, b.arguments) match
-                case Some(failure) =>
-                  builtinFailure(
-                    b,
-                    BuiltinFailure.Unlifting(failure),
-                    failure.message.toVector,
-                    budget,
-                    logs
-                  )
-                case None =>
-                  val spent = held.costing.spend(b.function, b.arguments, budget, this)
-                  if exhausted(spent) then outOfBudget(spent, logs)
-                  else
-                    held.denotation.applied(b.function, b.arguments) match
-                      case Outcome.Success(result, emitted) =>
-                        loop(ctx, env, result, top, spent, low, high, emit(logs, emitted))
-                      case Outcome.Failure(failure, emitted) =>
-                        builtinFailure(b, failure, emitted, spent, logs)
+              held.fast(b.function, b.arguments, budget, this) match
+                // the plain success case of a builtin that has a success-only form, as the held
+                // forms below give it
+                case applied: Fast.Applied[CekValue] =>
+                  loop(ctx, env, applied.result, top, applied.spent, low, high, logs)
+                case Fast.Declined =>
+                  held.unlifting.refusal(b.function, b.arguments) match
+                    case Some(failure) =>
+                      builtinFailure(
+                        b,
+                        BuiltinFailure.Unlifting(failure),
+                        failure.message.toVector,
+                        budget,
+                        logs
+                      )
+                    case None =>
+                      val spent = held.costing.spend(b.function, b.arguments, budget, this)
+                      if exhausted(spent) then outOfBudget(spent, logs)
+                      else
+                        held.denotation.applied(b.function, b.arguments) match
+                          case Outcome.Success(result, emitted) =>
+                            loop(ctx, env, result, top, spent, low, high, emit(logs, emitted))
+                          case Outcome.Failure(failure, emitted) =>
+                            builtinFailure(b, failure, emitted, spent, logs)
             // a builtin a component of which reads its arguments only in order: unlifted once,
             // the costing and the denotation reading what the unlifting made
             case None =>
