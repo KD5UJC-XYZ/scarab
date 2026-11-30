@@ -70,7 +70,7 @@ them in the file (`promtool test rules` covers them: `ops/monitoring/server/prom
 | `PoolKesRotationMetricsMissing` | `absent(last_success_timestamp_seconds)`, 1 h | warning | The two alerts above cannot fire without the file. |
 | `PoolKesRotationFailing` | `last_exit_status != 0`, 10 m | warning | The last run failed; the exit status says why. |
 | `PoolKesPersistFailed` | `increase(kes_persist_failures_total[15m]) > 0` | critical | Key persistence failed (`kesPersistFailed`); signing stopped. Repair the cause and restart. |
-| `PoolForgedBlockNotAdopted` | forged minus adopted minus didnt_adopt over 30 m > 0.5, 10 m | critical | A block was forged and neither adopted nor lost. |
+| `PoolForgedBlockNotAdopted` | forged minus adopted minus didnt_adopt (totals since the process started) > 0, 10 m | critical | A block was forged and neither adopted nor lost. |
 | `PoolBlockLost` | `increase(Forge_didnt_adopt_counter[15m]) > 0` | warning | A slot battle lost at adoption (`didntAdoptBlock`); a block replaced later is `scarab_forge_replaced_total`. |
 | `PoolForgeFailed` | `delta(nodeCannotForge_int[15m]) > 0` or `increase(scarab_forge_failed_total[15m]) > 0` or `increase(scarab_forge_defects_total[15m]) > 0` | critical | `nodeCannotForge` (the pool led a slot and the certificate's window has not begun), `forgeFailed` (a refusal of Scarab's own) or `forgeDefect` (a block built that failed a check only a bug of Scarab's can fail; no block, its transactions evicted). |
 | `PoolForgingDisabled` | `forging_enabled_int == 0`, 5 m | critical | No credentials, started as non-producing, or a SIGHUP found a credential file absent. |

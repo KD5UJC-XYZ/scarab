@@ -1,3 +1,3 @@
 ### Fixed (pool monitoring, #117)
 
-- `PoolForgedBlockNotAdopted` fires on a whole missing block (`> 0.5`), not on the fraction `increase()` leaves when a forged block is lost: a lost block's counter starts the window at zero and extrapolates less than the forged and adopted counters, so 3.05 - 2.03 - 1.007 fired the alert with every block accounted for.
+- `PoolForgedBlockNotAdopted` compares the forge counters' totals (forged minus adopted minus lost), not their `increase()` over 30 minutes: `increase()` extrapolates each counter by its own samples, so a lost block left 3.05 - 2.03 - 1.007 > 0 and fired the alert with every block accounted for.

@@ -126,8 +126,9 @@ tests:
             exp_annotations:
               summary: "n: a forged block has neither been adopted nor lost"
               description: >-
-                A block was forged and ten minutes later is neither adopted nor counted as lost. Look for `forged`
-                without `adopted` in the node log.
+                A block was forged and ten minutes later is neither adopted nor counted as lost (a block our own rules
+                refused, forged_invalid, also counts, until the node restarts). Look for `forged` without `adopted` in
+                the node log.
       - eval_time: 11m
         alertname: PoolRestarted
         exp_alerts:
@@ -193,8 +194,8 @@ tests:
                 The host's agent reported in the last 7 days and has pushed no host metrics since: the host is down,
                 off the network, or its agent stopped. Every alert of its nodes is blind until it returns.
 
-  # a lost block on a counter that started above zero: forged and adopted extrapolate further back than
-  # didnt_adopt, which starts the window at zero, so the difference is a fraction, not a missing block
+  # a lost block while earlier blocks were adopted: increase() over a window extrapolated forged further back
+  # than didnt_adopt, which starts the window at zero, and fired on the fraction left with nothing missing
   - interval: 1m
     input_series:
       - series: 'cardano_node_metrics_Forge_forged_counter{container="n", host="h", role="pool"}'
@@ -209,4 +210,21 @@ tests:
         exp_alerts: []
       - eval_time: 25m
         alertname: PoolBlockLost
+        exp_alerts: []
+
+  # sparse scrapes: two lost blocks seen ten minutes apart, every block accounted for
+  - interval: 10m
+    input_series:
+      - series: 'cardano_node_metrics_Forge_forged_counter{container="n", host="h", role="pool"}'
+        values: '6 8 8 8'
+      - series: 'cardano_node_metrics_Forge_adopted_counter{container="n", host="h", role="pool"}'
+        values: '6 6 6 6'
+      - series: 'cardano_node_metrics_Forge_didnt_adopt_counter{container="n", host="h", role="pool"}'
+        values: '0 2 2 2'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PoolForgedBlockNotAdopted
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: PoolForgedBlockNotAdopted
         exp_alerts: []
