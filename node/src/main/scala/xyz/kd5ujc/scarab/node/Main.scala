@@ -1650,7 +1650,8 @@ object Main extends IOApp:
       synchronization: Resource[IO, Unit],
       chainGate: Mutex[IO],
       follower: Follower[IO, MirrorState],
-      stateful: Stateful[IO, VolatileChain[MirrorState]]
+      stateful: Stateful[IO, VolatileChain[MirrorState]],
+      opened: Option[BlockRef]
   )
 
   /** How the sessions check headers, and what they observe. */
@@ -2210,7 +2211,8 @@ object Main extends IOApp:
       synchronization,
       chainGate,
       follower,
-      summon[Stateful[IO, VolatileChain[MirrorState]]]
+      summon[Stateful[IO, VolatileChain[MirrorState]]],
+      anchor
     )
 
   /** The sessions' header checks and what they observe of each peer. */
@@ -3078,18 +3080,24 @@ object Main extends IOApp:
           case _ => IO.unit
         }
     // the certifying blocks the start does not select are forgotten, once the start's chain
-    // selection is done and under its lock, before any other selection (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b
+    // selection is done and under its lock, before any other selection
+    // (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b
     // `Storage/ChainDB/Impl.hs:266-274`; `docs/website/contents/explanations/valid_claims_startup.md`):
     // block fetch fetches one again when a candidate needs it, and its admission prechecks its
-    // certificate, which no block stored before the start would otherwise meet (issue 1566)
+    // certificate, which no block stored before the start would otherwise meet (issue 1566). The
+    // selection kept is the start's whole: from the immutable tip the stores opened at, through
+    // the blocks the selection made immutable, to its tip
     val forgetCertifying: IO[Unit] =
-      ref.get.flatMap(c =>
+      (ref.get, receivedBlocks.traverse(_.links)).flatMapN { (c, links) =>
+        val immutable =
+          (links, c.anchor.block).mapN((l, at) => ReceivedBlocks.ancestry(l, at.hash, chain.opened))
         blockPool
           .forgetLeiosCertsExcept(
-            (c.anchor.block.map(_.hash).toVector ++ c.blocks.map(_._1.hash)).toSet
+            immutable.getOrElse(Set.empty) ++ chain.opened.map(_.hash) ++
+              c.anchor.block.map(_.hash) ++ c.blocks.map(_._1.hash)
           )
           .flatMap(gone => logged(NodeEvent.ForgotLeiosCertBlocks(gone.size)))
-      )
+      }
     val running = (raise: Raise[IO, DiffusionFailure]) =>
       decisionMaintenance
         .flatMap(_ => blockPool.maintenance)

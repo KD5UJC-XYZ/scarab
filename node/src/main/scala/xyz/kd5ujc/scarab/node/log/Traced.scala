@@ -318,7 +318,7 @@ object Traced:
     case StorageEvent.ReceivedBlockAlreadyHere(hash) =>
       EventKind.ReceivedBlockAlreadyHere.line("hash" -> hash.hex.asJson)
     case StorageEvent.ReceivedReadmittedForgottenBlock(hash) =>
-      EventKind.ReceivedReadmittedForgottenBlock.line("hash" -> hash.hex.asJson)
+      EventKind.ReadmittedForgottenBlock.line("blockId" -> hash.hex.asJson)
     case StorageEvent.ScheduledGC(slot, at) =>
       EventKind.ScheduledGC.line("slot" -> slot.asJson, "dueMillis" -> at.toMillis.asJson)
     case StorageEvent.PerformedGC(slot) =>

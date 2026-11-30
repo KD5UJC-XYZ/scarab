@@ -128,6 +128,49 @@ class FetchedBlockIntegritySuite extends FunSuite:
     )
   }
 
+  test(
+    "the received log's index reads a testnet block's certificate and announcement from its header, as the body has them"
+  ) {
+    // `extractBlockInfo` (ouroboros-consensus 2416493b `Storage/VolatileDB/Impl/Parser.hs:119-140`):
+    // biHasLeiosCert from the body, biLeiosAnnouncedEb from the header; the index reads both from
+    // the header, whose flag the transport check holds to the body
+    val rows = Files
+      .readAllLines(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+      .asScala
+      .toVector
+      .map(_.split('\t'))
+    def raw(label: String) = rows
+      .find(_(0) == label)
+      .map(row => Bytes.fromHex(row(5)).fold(e => fail(e.message), identity))
+      .getOrElse(fail(s"no $label block in the Leios testnet's blocks"))
+    Vector("certifying", "announcing-with-txs", "block-8562").foreach { label =>
+      val block = Block.decode(raw(label), epochSlots).fold(e => fail(e.message), identity)
+      val fields = xyz.kd5ujc.scarab.storage.ChainStorage
+        .fieldsOf(epochSlots)(raw(label))
+        .getOrElse(fail(s"$label: no fields"))
+      val info = LeiosBlockInfo.of(block)
+      assertEquals(fields.cert, info.cert, s"$label: the certificate as the body has it")
+      assertEquals(fields.announced.map(_.ebHash), info.announced, s"$label: the announcement")
+      assertEquals(
+        fields.predecessor,
+        block.header.predecessor.fold(xyz.kd5ujc.scarab.storage.ReceivedBlocks.Predecessor.Genesis)(
+          xyz.kd5ujc.scarab.storage.ReceivedBlocks.Predecessor.Block(_)
+        ),
+        s"$label: the predecessor"
+      )
+    }
+    assertEquals(
+      xyz.kd5ujc.scarab.storage.ChainStorage.fieldsOf(epochSlots)(raw("certifying")).map(_.cert),
+      Some(LeiosCert.Carried)
+    )
+    assert(
+      xyz.kd5ujc.scarab.storage.ChainStorage
+        .fieldsOf(epochSlots)(raw("announcing-with-txs"))
+        .exists(_.announced.isDefined),
+      "the announcing block's announcement is indexed"
+    )
+  }
+
   test("restart recovery verifies original bytes and every persisted reference field") {
     val (block, raw) = originals.find(_._1.header.isBoundary).getOrElse(fail("no Byron EBB"))
     val header = block.header

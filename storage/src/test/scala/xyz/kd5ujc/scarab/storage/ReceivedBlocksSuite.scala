@@ -1183,7 +1183,7 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
         )
         for
           traced <- cats.effect.Ref.of[IO, Vector[VolatileStore.Trace]](Vector.empty)
-          gone <- ReceivedBlocks
+          found <- ReceivedBlocks
             .recovering[IO](dir, 2)(fields, decodes, t => traced.update(_ :+ t))
             .use((store, _) =>
               for
@@ -1192,12 +1192,17 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
                 _ <- store.collect(original(2)._1.slot)
                 _ <- store.put(original(0)._1, original(0)._2)
                 _ <- store.put(original(2)._1, original(2)._2)
-              yield gone
+                held <- store.holds
+              yield (gone, held)
             )
+          (gone, held) = found
           seenTraces <- traced.get
           reopened <- ReceivedBlocks.open[IO](dir, 2)(fields, decodes).use(entries)
         yield
           assertEquals(gone, original.map(_._1.hash).toSet, "every certifying block")
+          assert(held(original(0)._1.hash), "block 1, written again, is read at once")
+          assert(held(original(2)._1.hash), "block 3, readmitted, is read at once")
+          assert(!held(original(3)._1.hash), "block 4 is still forgotten")
           assertEquals(
             seenTraces,
             Vector(
@@ -1213,4 +1218,68 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
           )
       }
     }
+  }
+
+  test(
+    "a readmission whose trace fails leaves the block forgotten, as a put that fails changes nothing"
+  ) {
+    // the reference publishes the state a put changed only when the put returns
+    // (`appendOpenState`, ouroboros-consensus 2416493b `Storage/VolatileDB/Impl/State.hs:157-197`)
+    tempDir.use { dir =>
+      ok {
+        val certifying = block(1)
+        val fields = fieldsOf(
+          Map(certifying._2 -> ReceivedBlocks.Predecessor.Genesis),
+          Set(certifying._2)
+        )
+        val refused = new RuntimeException("the tracer failed")
+        ReceivedBlocks
+          .recovering[IO](dir, 2)(
+            fields,
+            decodes,
+            {
+              case VolatileStore.Trace.BlockAlreadyHere(_) => IO.raiseError(refused)
+              case _                                       => IO.unit
+            }
+          )
+          .use((store, _) =>
+            for
+              _ <- store.put(certifying._1, certifying._2)
+              _ <- store.forgetLeiosCertsAtStartUpExcept(Set.empty)
+              failed <- store.put(certifying._1, certifying._2).attempt
+              held <- store.holds
+            yield
+              assertEquals(failed, Left(refused))
+              assert(!held(certifying._1.hash), "the block is still forgotten")
+          )
+      }
+    }
+  }
+
+  test("the ancestry walks held predecessors back to the given block, and no further") {
+    val chain = (1 to 6).toVector.map(block(_))
+    val links: Bytes => Option[ReceivedBlocks.Linked] = hash =>
+      chain.indexWhere(_._1.hash == hash) match
+        case -1 => None
+        case 0  => Some(ReceivedBlocks.Linked(chain(0)._1, ReceivedBlocks.Predecessor.Genesis))
+        case i =>
+          Some(
+            ReceivedBlocks.Linked(
+              chain(i)._1,
+              ReceivedBlocks.Predecessor.Block(chain(i - 1)._1.hash)
+            )
+          )
+    val hashes = chain.map(_._1.hash)
+    assertEquals(
+      ReceivedBlocks.ancestry(links, hashes(4), Some(chain(1)._1)),
+      hashes.slice(1, 5).toSet
+    )
+    assertEquals(ReceivedBlocks.ancestry(links, hashes(4), None), hashes.take(5).toSet)
+    assertEquals(ReceivedBlocks.ancestry(links, hashes(1), Some(chain(1)._1)), Set(hashes(1)))
+    // a predecessor not held ends the walk
+    assertEquals(
+      ReceivedBlocks
+        .ancestry(links.andThen(_.filterNot(_.ref == chain(2)._1)), hashes(4), Some(chain(0)._1)),
+      hashes.slice(2, 5).toSet
+    )
   }

@@ -166,6 +166,25 @@ object ReceivedBlocks:
   /** A held block and the predecessor its header names. */
   final case class Linked(ref: BlockRef, predecessor: Predecessor)
 
+  /** The blocks from `from` back to `to` through the predecessors `links` names: `from`, each held
+    * predecessor after a block newer than `to`, and `to` once reached; the walk stops at a block
+    * the links do not hold or that names genesis. Without `to` it walks every held predecessor. At
+    * the start these are the blocks the start's chain selection made immutable, which are on that
+    * selection and so are not forgotten (`forgetLeiosCertsAtStartUpExcept`'s keep set,
+    * `Storage/ChainDB/Impl.hs:266-274` at ouroboros-consensus 2416493b, is the selection from the
+    * immutable tip the ChainDB opened at).
+    */
+  def ancestry(links: Bytes => Option[Linked], from: Bytes, to: Option[BlockRef]): Set[Bytes] =
+    @scala.annotation.tailrec
+    def walk(at: Bytes, seen: Set[Bytes]): Set[Bytes] =
+      if seen(at) || to.exists(_.hash == at) then seen + at
+      else
+        links(at) match
+          case Some(Linked(ref, Predecessor.Block(previous))) if to.forall(_.slot < ref.slot) =>
+            walk(previous, seen + at)
+          case Some(_) | None => seen + at
+    walk(from, Set.empty)
+
   /** What the index keeps of a block's header: the predecessor it names, whether its body carries a
     * Leios certificate and what it announces, the reference's VolatileDB `BlockInfo` fields
     * `biPrevHash`, `biHasLeiosCert` and `biLeiosAnnouncedEb` (`Storage/VolatileDB/API.hs:189-215`
@@ -370,15 +389,18 @@ object ReceivedBlocks:
         /** `ref` logged unless the index holds it, which is traced instead, and a forgotten block
           * no longer forgotten, traced before; the caller holds `lock` (`BlockAlreadyHere`,
           * `ReadmittedForgottenBlock`, `putBlockImpl`, `Storage/VolatileDB/Impl.hs:395-410` at
-          * ouroboros-consensus 2416493b).
+          * ouroboros-consensus 2416493b). The readmission is published once both are traced, as the
+          * reference's `appendOpenState` publishes the state the put changed only when the put
+          * returns (`Storage/VolatileDB/Impl/State.hs:157-197`): a trace that fails leaves the
+          * block forgotten.
           */
         private def added(ref: BlockRef, raw: Bytes)(using Raise[F, StorageError]): F[Unit] =
           index.get.flatMap(known =>
             if known.entries.contains(ref.hash) then
-              (trace(VolatileStore.Trace.ReadmittedForgottenBlock(ref.hash)) *>
-                index.update(i => i.copy(forgotten = i.forgotten - ref.hash)))
-                .whenA(known.forgotten(ref.hash)) *>
-                trace(VolatileStore.Trace.BlockAlreadyHere(ref.hash))
+              val forgotten = known.forgotten(ref.hash)
+              trace(VolatileStore.Trace.ReadmittedForgottenBlock(ref.hash)).whenA(forgotten) *>
+                trace(VolatileStore.Trace.BlockAlreadyHere(ref.hash)) *>
+                index.update(i => i.copy(forgotten = i.forgotten - ref.hash)).whenA(forgotten)
             else stored(ref, raw)
           )
 
