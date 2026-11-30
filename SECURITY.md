@@ -2,7 +2,7 @@
 
 ## Disclaimer
 
-Scarab is **unofficial research software**. It is not audited, not affiliated with or
+Scarab is **unofficial, pre-release software**. It is not audited, not affiliated with or
 endorsed by Input Output Global, Intersect, the Cardano Foundation or Emurgo, and it is **not for
 mainnet funds or production stake pools**. It can forge blocks (`--forge`) and loads KES, VRF and
 operational-certificate files; do not point it at keys that protect real value. It has not been
@@ -20,7 +20,7 @@ is selected. Reporting instructions below apply before, during and after any eng
 
 ## Supported versions
 
-Only the `main` branch (and the latest tagged research preview) receives fixes.
+Only the `main` branch (and the latest tagged pre-release) receives fixes.
 
 ## Scope
 
@@ -59,7 +59,7 @@ Every other problem, when neither condition above applies, is reported publicly 
 usually configuration, local files, node-to-client answers and differences from the reference that cannot
 split the chain. Describe the problem and the reference's behaviour.
 
-You will get an acknowledgement as soon as a maintainer reads a report; this is a research project run by
+You will get an acknowledgement as soon as a maintainer reads a report; this project is run by
 a small team, so there is no response-time guarantee.
 
 ## Keys and secrets

@@ -13,7 +13,7 @@ distinguishes existing evidence from gaps.
 Determine which implemented paths could cause unauthorized signing, secret disclosure, consensus
 or ledger divergence, corrupted recovery state, or attacker-driven loss of service. Deliver findings
 that can be reproduced and fixed, and state the assurance limits in language an operator can use.
-Scarab remains research software under [SECURITY.md](../../SECURITY.md).
+Scarab remains pre-release software under [SECURITY.md](../../SECURITY.md).
 
 Cover the runtime modules `codec`, `crypto`, `protocol`, `network`, `plutus`, `ledger`,
 `consensus`, `legacy`, `storage` and `node`, including their dependency boundaries and import/rotation

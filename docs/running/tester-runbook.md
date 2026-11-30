@@ -8,7 +8,7 @@ a local devnet, start mainnet from a certified Mithril snapshot and follow it to
 drive the node-to-client socket with `cardano-cli`, and run a pool on preprod. Each step gives the commands and what
 success looks like, and links the guide that owns the detail; where this page and that guide differ, the guide wins.
 
-Scarab is research software: never give it keys that hold real funds ([SECURITY.md](../../SECURITY.md)). The devnet
+Scarab is pre-release software: never give it keys that hold real funds ([SECURITY.md](../../SECURITY.md)). The devnet
 step needs no network and takes minutes; the mainnet and preprod steps need a public network and a large disk, and
 the pool days of waiting for its stake snapshot.
 
