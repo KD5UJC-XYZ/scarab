@@ -71,7 +71,7 @@ groups:
         expr: >-
           increase(cardano_node_metrics_Forge_forged_counter{role="pool"}[30m])
           - increase(cardano_node_metrics_Forge_adopted_counter{role="pool"}[30m])
-          - increase(cardano_node_metrics_Forge_didnt_adopt_counter{role="pool"}[30m]) > 0
+          - increase(cardano_node_metrics_Forge_didnt_adopt_counter{role="pool"}[30m]) > 0.5
         for: 10m
         labels: {severity: critical}
         annotations:
@@ -79,6 +79,8 @@ groups:
           description: >-
             A block was forged and ten minutes later is neither adopted nor counted as lost. Look for `forged`
             without `adopted` in the node log.
+        # > 0.5, not > 0: increase() extrapolates a counter that starts the window at zero less than one that does
+        # not, so a forged block that was lost leaves a fraction (3.05 - 2.03 - 1.007) where no block is missing.
       - alert: PoolBlockLost
         expr: increase(cardano_node_metrics_Forge_didnt_adopt_counter{role="pool"}[15m]) > 0
         for: 0m

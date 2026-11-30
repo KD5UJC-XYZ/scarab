@@ -192,3 +192,21 @@ tests:
               description: >-
                 The host's agent reported in the last 7 days and has pushed no host metrics since: the host is down,
                 off the network, or its agent stopped. Every alert of its nodes is blind until it returns.
+
+  # a lost block on a counter that started above zero: forged and adopted extrapolate further back than
+  # didnt_adopt, which starts the window at zero, so the difference is a fraction, not a missing block
+  - interval: 1m
+    input_series:
+      - series: 'cardano_node_metrics_Forge_forged_counter{container="n", host="h", role="pool"}'
+        values: '6+0x10 7+0x30'
+      - series: 'cardano_node_metrics_Forge_adopted_counter{container="n", host="h", role="pool"}'
+        values: '6+0x40'
+      - series: 'cardano_node_metrics_Forge_didnt_adopt_counter{container="n", host="h", role="pool"}'
+        values: '0+0x10 1+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PoolForgedBlockNotAdopted
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PoolBlockLost
+        exp_alerts: []
