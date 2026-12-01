@@ -389,7 +389,7 @@ final class MultiplicationSuite extends munit.FunSuite:
       val tiny = if large.bitLength <= 8 * 4096 then Vector(1, 3, 4) else Vector.empty
       (Vector(width, width + 1, width * 2) ++ tiny).foreach { w =>
         assertEquals(
-          Multiplication.byPieces(large, small, w),
+          Multiplication.byPieces(large, small, Multiplication.Width(w).get),
           large.multiply(small),
           s"seed 4, pieces of $w bytes, ${describe(large)} by ${describe(small)}, $shapes"
         )
@@ -497,4 +497,30 @@ final class MultiplicationSuite extends munit.FunSuite:
     // one coefficient past the plan: the library or pieces, still exact modulo the primes
     val x = operand(16 * (max / 2 + 1), Shape.Random, random)
     assertEquals(kindOf(x, x), Kind.Library, "seed 8, past the largest square")
+  }
+
+  test("pieces of every width, 1 byte, the length, past it and Int.MaxValue, are exact") {
+    val random = new SplittableRandom(12)
+    val three = BigInteger.valueOf(3)
+    val x100 = BigInteger.valueOf(0x100)
+    val length = x100.toByteArray.length
+    Vector(1, length, length + 1, Int.MaxValue).foreach { w =>
+      assertEquals(
+        Multiplication.byPieces(x100, three, Multiplication.Width(w).get),
+        BigInteger.valueOf(0x300),
+        s"0x100 * 3 in pieces of $w bytes"
+      )
+    }
+    val large = operand(64 * 300, Shape.Random, random)
+    val small = operand(64 * 41, Shape.Random, random)
+    val bytes = large.toByteArray.length
+    Vector(1, bytes - 1, bytes, bytes + 1, Int.MaxValue).foreach { w =>
+      assertEquals(
+        Multiplication.byPieces(large, small, Multiplication.Width(w).get),
+        large.multiply(small),
+        s"seed 12, 300 words by 41 in pieces of $w bytes"
+      )
+    }
+    assertEquals(Multiplication.Width(0), None, "a width of 0")
+    assertEquals(Multiplication.Width(-1), None, "a negative width")
   }

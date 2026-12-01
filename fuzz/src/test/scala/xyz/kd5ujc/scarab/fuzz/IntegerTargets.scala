@@ -145,8 +145,12 @@ object IntegerTargets:
             same(NumberTheoreticTransform.product(plan), large.multiply(small), "the transform", c)
           )
       case Route.Pieces =>
-        if small.signum > 0 then
-          same(Multiplication.byPieces(large, small, c.width), large.multiply(small), "pieces", c)
+        Multiplication
+          .Width(c.width)
+          .filter(_ => small.signum > 0)
+          .foreach(width =>
+            same(Multiplication.byPieces(large, small, width), large.multiply(small), "pieces", c)
+          )
     hit()
 
   /** The method the dispatch chooses for an input, for the check that the seeds reach each one. */

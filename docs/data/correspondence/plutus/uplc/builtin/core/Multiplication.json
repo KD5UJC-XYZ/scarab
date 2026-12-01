@@ -2,6 +2,8 @@
  "glue": [
   {
    "definitions": [
+    "def uplc.builtin.core.Multiplication.Width.apply",
+    "def uplc.builtin.core.Multiplication.Width.of",
     "def uplc.builtin.core.Multiplication.apply",
     "def uplc.builtin.core.Multiplication.byPieces",
     "def uplc.builtin.core.Multiplication.fewestCoefficients",
@@ -9,6 +11,8 @@
     "def uplc.builtin.core.Multiplication.product",
     "enum uplc.builtin.core.Multiplication.Method",
     "object uplc.builtin.core.Multiplication",
+    "object uplc.builtin.core.Multiplication.Width",
+    "type uplc.builtin.core.Multiplication.Width",
     "val uplc.builtin.core.Multiplication.PiecesRatio",
     "val uplc.builtin.core.Multiplication.SmallestBits",
     "val uplc.builtin.core.Multiplication.UnequalTransformBits"

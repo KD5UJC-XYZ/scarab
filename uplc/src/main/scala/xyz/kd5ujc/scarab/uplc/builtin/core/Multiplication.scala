@@ -38,10 +38,25 @@ object Multiplication:
     /** The magnitude `large` read as pieces of `width` bytes from its low end, each multiplied by
       * `small` with `BigInteger.multiply`.
       */
-    case Pieces(large: BigInteger, small: BigInteger, width: Int)
+    case Pieces(large: BigInteger, small: BigInteger, width: Width)
 
     /** The number-theoretic transform of a plan. */
     case Transform(plan: NumberTheoreticTransform.Plan)
+
+  /** The width in bytes of the pieces of [[byPieces]], positive by its constructors. */
+  opaque type Width = Int
+
+  object Width:
+    /** `bytes` as a width, when it is positive. */
+    def apply(bytes: Int): Option[Width] = Option.when(bytes > 0)(bytes)
+
+    /** The width of the pieces for a smaller operand `small`: its own length in whole 32-bit ints,
+      * so that every piece and every shift falls on the ints `BigInteger` holds, and at least one
+      * int. In a `Long`, as `bitLength + 31` passes `Int.MaxValue` for the longest `BigInteger`;
+      * the result is at most `2^28`.
+      */
+    def of(small: BigInteger): Width =
+      math.max(4L, ((small.bitLength.toLong + 31) >>> 5) << 2).toInt
 
   /** The fewest bits the smaller operand has before any method but [[Method.Library]] is chosen: 40
     * 64-bit words, the JDK's `KARATSUBA_THRESHOLD` of 80 ints. Below it the JDK multiplies by
@@ -116,14 +131,9 @@ object Multiplication:
             plan.coefficients >= math.max(fewestCoefficients(plan.length), plan.length / 4 * 3)
           else plan.coefficients >= fewestCoefficients(plan.length)
         )
-        .fold(if unequal then Method.Pieces(large, small, pieceWidth(small)) else Method.Library)(
+        .fold(if unequal then Method.Pieces(large, small, Width.of(small)) else Method.Library)(
           Method.Transform(_)
         )
-
-  /** The width in bytes of a piece for a smaller operand `small`: its own length, whole 32-bit
-    * ints, so that every piece and every shift falls on the ints `BigInteger` holds.
-    */
-  private def pieceWidth(small: BigInteger): Int = ((small.bitLength + 31) >>> 5) << 2
 
   /** The product of two magnitudes with the sign of `x * y`. */
   private def signed(x: BigInteger, y: BigInteger, magnitude: BigInteger): BigInteger =
@@ -131,19 +141,24 @@ object Multiplication:
 
   /** `large * small` for magnitudes, `large` read as pieces of `width` bytes from its low end, each
     * multiplied by `small`. With `large = sum piece(i) 2^(8 width i)`, the product is
-    * `sum (piece(i) * small) 2^(8 width i)`, which [[combined]] adds. `toByteArray` is big-endian:
-    * piece `i` is bytes `[end - width, end)` with `end = size - width i`, clipped at 0; for
-    * `i < ceil(size / width)`, `end` is positive and at most `size`.
+    * `sum (piece(i) * small) 2^(8 width i)`, which [[combined]] adds. `toByteArray` is big-endian
+    * and at least one byte long, and a width at least one, so there are `1 + (size - 1) / width`
+    * pieces, at least one, with no overflow for any width. Piece `i` is bytes `[end - width, end)`
+    * with `end = size - width i`, clipped at 0: for `i` below the count, `width i <= size - 1`, so
+    * `end` is positive and at most `size`. A single piece is the product itself, shifted by
+    * nothing; with two or more, `width < size <= 2^28`, so the shift `8 width` fits an `Int`.
     */
-  private[scarab] def byPieces(large: BigInteger, small: BigInteger, width: Int): BigInteger =
+  private[scarab] def byPieces(large: BigInteger, small: BigInteger, width: Width): BigInteger =
     val bytes = large.toByteArray
-    val count = (bytes.length + width - 1) / width
+    val count = 1 + (bytes.length - 1) / width
     val products = List.tabulate(count) { i =>
       val end = bytes.length - width * i
       val start = math.max(0, end - width)
       new BigInteger(1, bytes, start, end - start).multiply(small)
     }
-    combined(products, width * 8)
+    products match
+      case only :: Nil => only
+      case _           => combined(products, width * 8)
 
   /** `sum parts(i) 2^(shift i)`: each pair of adjacent parts added as one, the higher shifted by
     * `shift`, and the same again with the shift doubled, until one part is left. A shift that is
