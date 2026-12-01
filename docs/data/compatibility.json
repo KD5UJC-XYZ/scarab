@@ -2009,11 +2009,12 @@
     {
       "id": "ouroboros-leios",
       "component": "Ouroboros Leios (CIP-164)",
-      "status": "not implemented",
-      "summary": "Not implemented in the node; read-only decoders and native-compared pure Praos2 header rules for the public Leios testnet chain",
+      "status": "partial",
+      "summary": "A block-producing stake pool on the public Leios testnet (forging, endorser blocks, votes, the recovery path) under the unstable prototype protocol; read-only decoders and pure Praos2 header rules compared natively",
       "limitations": {
         "issues": [
-          73
+          73,
+          1589
         ],
         "roadmap": [
           "N4"
@@ -2024,10 +2025,12 @@
         "paths": [
           "fixtures/reference/leios-praos2/headers.jsonl",
           "fixtures/reference/leios-praos2/cases.jsonl",
-          "node/src/test/scala/xyz/kd5ujc/scarab/consensus/Praos2ReferenceSuite.scala"
+          "node/src/test/scala/xyz/kd5ujc/scarab/consensus/Praos2ReferenceSuite.scala",
+          "docs/compatibility/evidence-log-6.md"
         ],
         "issues": [
-          746
+          746,
+          1566
         ]
       }
     },

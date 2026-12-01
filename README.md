@@ -80,9 +80,12 @@ Dammstrasse 16, 6300 Zug, Switzerland, in Switzerland and other countries. See [
 - **Mainnet**: a full validation of every mainnet block from genesis ([D6, #25](https://github.com/KD5UJC-XYZ/scarab/issues/25)), a start from a
   Mithril snapshot that follows to the tip ([D9, #69](https://github.com/KD5UJC-XYZ/scarab/issues/69)), and long-run stability at the tip
   ([K4, #51](https://github.com/KD5UJC-XYZ/scarab/issues/51)).
-- **Ouroboros Leios** (CIP-164): design note, BLS12-381 voting keys and a read-only follow of the public
-  Leios testnet are done ([docs/leios.md](docs/leios.md)); a devnet with Haskell Leios nodes is next
-  ([N4, #73](https://github.com/KD5UJC-XYZ/scarab/issues/73)).
+- **Ouroboros Leios** (CIP-164): Scarab runs a block-producing stake pool (`SCRB1`) on the public Leios testnet,
+  Musashi: it forges ranking blocks, announces the endorser blocks it forges with them, and votes on endorser blocks
+  with its BLS12-381 key ([evidence log](docs/compatibility/evidence-log-6.md), [docs/leios.md](docs/leios.md)). The
+  blocks are Scarab's own; it mirrors the protocol of the testnet's unstable prototype build
+  (`--reference-build leios-rc-2026w47`), and devnet scenarios with Haskell Leios nodes cover following, voting and
+  forging ([N4, #73](https://github.com/KD5UJC-XYZ/scarab/issues/73)).
 
 Everything planned, with stable IDs, is in [docs/roadmap.md](docs/roadmap.md).
 
@@ -201,7 +204,7 @@ Alongside: `fixtures/` (test vectors and captured chain data, each with its prov
 | [Decisions](docs/adr/README.md) | Architecture decision records |
 | [Designs](docs/design/README.md) | Approved plans for large work, by stage |
 | [Models](docs/models.md) | The CDDL generator and the models generated from it (a spike: tests and the ledger-state codec use it, the node does not yet) |
-| [Leios](docs/leios.md) | Ouroboros Leios design note (research, not implemented) |
+| [Leios](docs/leios.md) | Ouroboros Leios: the design note, and the build the public testnet runs, which Scarab follows and forges on |
 | [Licences](docs/licenses.md) | Dependency licences, name and trademark wording |
 | [Reference image](docs/reference-image.md) | Building the Haskell reference node image |
 | [Changelog](CHANGELOG.md) | Changes by release |

@@ -1,9 +1,11 @@
 # Ouroboros Leios: design note (roadmap N1)
 
-Status: design note, the pure N2 crypto (section 9) and the N3 follow of the public testnet
-(section 11). **Leios is not implemented in the node beyond BLS keys, votes, certificates, two wire
-codecs and read-only decoders and header rules for the testnet's chain** (section 11; the node itself
-cannot follow it, 11.4). Against a Leios node, headers and blocks were checked on the public chain
+Status: Scarab runs a block-producing stake pool on the public Leios testnet: it follows the testnet's chain,
+forges ranking blocks and the endorser blocks they announce, and votes on endorser blocks
+([evidence log](compatibility/evidence-log-6.md); what it implements and checks, [Dijkstra](compatibility/dijkstra.md)
+and [Ouroboros Leios](compatibility/ouroboros-leios.md)). This note began as the design note of that work; its
+sections 8 to 11 are records of the earlier stages, the pure N2 crypto (section 9) and the N3 read-only follow of the
+public testnet (section 11, when the node itself could not follow it, 11.4). Against a Leios node, headers and blocks were checked on the public chain
 (154,698 headers, every Praos check but the stake-dependent leader threshold); protocols 18 and 19
 were never answered (sections 8, 10 and 11.7). The Leios reference is the build the testnet runs
 (section 12, #711); the testnet was restarted on 2026-10-18, so section 11 describes the network
