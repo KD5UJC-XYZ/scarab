@@ -8,6 +8,7 @@
   {
    "definitions": [
     "def ledger.era.ShelleyTxOutRep.adaOnlyFromStored",
+    "def ledger.era.ShelleyTxOutRep.compactCoin",
     "def ledger.era.ShelleyTxOutRep.noDatumNorScript",
     "def ledger.era.ShelleyTxOutRep.toStored",
     "object ledger.era.ShelleyTxOutRep"

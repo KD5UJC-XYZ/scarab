@@ -2,11 +2,11 @@
  "entries": {
   "def ledger.era.ShelleyScripts.evalMultiSig": {
    "class": "Mirror",
-   "digest": "3e851719f111b465",
+   "digest": "71754728e1c23746",
    "evidence": [
     "ShelleyTypesSuite"
    ],
-   "note": "over Shelley's representation (MultiSig), as the reference's over `MultiSig era`; deferred and run as a trampoline (cats Eval, its lists by the short-circuiting forallM and existsM) where the reference recurses, stack safe for a script as deep as a transaction (STK-1); it evaluates the scripts the reference evaluates, in its order, and stops where it stops: all of a list at the first that fails, any at the first that holds, m of a list once m hold, none for a non-positive m (`isValidMOf`, Shelley/Scripts.hs:305-312); the representation's time locks, which Shelley's decoder refuses, are named and do not hold where the reference's last case is `error`; ShelleyTypesSuite checks hand-worked verdicts, the flat evaluation's, the scripts asked about against those the reference asks about, and a script of 6,000 levels on a small stack",
+   "note": "of Shelley's script (ShelleyMultiSig), which only Shelley's decoder makes, as the reference's over `MultiSig era`; deferred and run as a trampoline (cats Eval, its lists by the short-circuiting forallM and existsM) where the reference recurses, stack safe for a script as deep as a transaction (STK-1); it evaluates the scripts the reference evaluates, in its order, and stops where it stops: all of a list at the first that fails, any at the first that holds, m of a list once m hold, none for a non-positive m (`isValidMOf`, Shelley/Scripts.hs:305-312); the representation's time locks, which Shelley's decoder refuses, are named and do not hold where the reference's last case is `error`; ShelleyTypesSuite checks hand-worked verdicts, the flat evaluation's, the scripts asked about against those the reference asks about, and a script of 6,000 levels on a small stack",
    "structure": "differs",
    "upstream": [
     {
@@ -23,11 +23,11 @@
   },
   "def ledger.era.ShelleyTx.validateMultiSig": {
    "class": "Mirror",
-   "digest": "8174fc1efdf758f3",
+   "digest": "272e188a7c218ca8",
    "evidence": [
     "ShelleyTypesSuite"
    ],
-   "note": "the era's native script given as the representation by its validateNativeScript (`NativeScript era ~ MultiSig era`)",
+   "note": "in an era whose native script is Shelley's: the evidence NativeScript[E] =:= ShelleyMultiSig stands for the reference's `NativeScript era ~ MultiSig era`; only Shelley has it, and no EraTx[Shelley] exists before Shelley's transactions are on the era types, so ShelleyTypesSuite checks the constraint only",
    "structure": "differs",
    "upstream": [
     {

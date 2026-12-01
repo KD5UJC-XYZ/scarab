@@ -5,12 +5,13 @@ import cats.Eval
 import cats.syntax.foldable.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.NativeScript as FlatNativeScript
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyMultiSig
 import xyz.kd5ujc.scarab.ledger.state.EraTag
 
 /** Shelley's evaluation of a native script (`evalMultiSig`, `validateMultiSig`,
-  * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs:294-323`, cardano-ledger f649f975),
-  * written over the representation of Shelley's language ([[MultiSig]]), as the reference writes it
-  * over `MultiSig era`.
+  * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs:294-323`, cardano-ledger f649f975), of
+  * Shelley's script ([[ShelleyMultiSig]]), which only Shelley's decoder makes, as the reference
+  * writes it over `MultiSig era`.
   */
 object ShelleyScripts:
   /** `evalMultiSig` (`Shelley/Scripts.hs:296-313`, cardano-ledger f649f975): whether `multiSig`
@@ -24,13 +25,13 @@ object ShelleyScripts:
     * evaluation is deferred and run as a trampoline ([[Eval]]): its stack is on the heap.
     *
     * The representation's tree is the time-lock language's, whose two time locks are none of
-    * `MultiSigRaw` 's constructors (`Shelley/Scripts.hs:94-103`); Shelley's decoder refuses their
-    * tags 4 and 5 (`:264-278`, [[FlatNativeScript.Form.MultiSig]]), and a script is made only by
-    * it, so no Shelley script holds one. The reference has no case for them (its last case is
-    * `error "Impossible"`, `:313`); they are named here, so the match stays exhaustive, and hold as
-    * no witness can make them hold.
+    * `MultiSigRaw` 's constructors (`Shelley/Scripts.hs:94-103`). A [[ShelleyMultiSig]] is made
+    * only by Shelley's decoder, which refuses their tags 4 and 5 (`:264-278`, through the one form
+    * the sealed [[NativeForm.Of]] gives Shelley's language), so none holds one. The reference has
+    * no case for them (its last case is `error "Impossible"`, `:313`); they are named here, so the
+    * match stays exhaustive, and do not hold.
     */
-  def evalMultiSig(vhks: Set[Bytes], multiSig: MultiSig): Boolean =
+  def evalMultiSig(vhks: Set[Bytes], multiSig: ShelleyMultiSig): Boolean =
     import FlatNativeScript.{AllOf, AnyOf, InvalidBefore, InvalidHereafter, NOfK, Sig}
     // the scripts of `ms` from index `i` on: the quota is checked before the next is evaluated
     def isValidMOf(n: BigInt, ms: Vector[MultiSig], i: Int): Eval[Boolean] =
@@ -45,7 +46,7 @@ object ShelleyScripts:
         case NOfK(n, _)                             => isValidMOf(n, m.children, 0)
         case InvalidBefore(_) | InvalidHereafter(_) => Eval.False
     )
-    go(multiSig).value
+    go(multiSig.rep).value
 
 /** Shelley's transaction functions over its native scripts (`Shelley/Scripts.hs`, cardano-ledger
   * f649f975).
@@ -53,13 +54,11 @@ object ShelleyScripts:
 object ShelleyTx:
   /** `validateMultiSig` (`Shelley/Scripts.hs:315-323`, cardano-ledger f649f975): the native script
     * evaluated (`evalMultiSig`) for the key hashes of the transaction's key witnesses
-    * (`witVKeyHash` of `addrTxWitsL`, the bootstrap witnesses not among them). The era's
-    * `validateNativeScript` gives its native script as the representation (`NativeScript era ~
-    * MultiSig era`).
+    * (`witVKeyHash` of `addrTxWitsL`, the bootstrap witnesses not among them), in an era whose
+    * native script is Shelley's (`NativeScript era ~ MultiSig era`, the evidence `isMultiSig`).
     */
-  def validateMultiSig[E <: EraTag, L <: TxLevel](tx: Tx[L, E], multiSig: MultiSig)(using
-      t: EraTx[E],
-      l: t.bodyOf.Level[L]
-  ): Boolean =
+  def validateMultiSig[E <: EraTag, L <: TxLevel](tx: Tx[L, E], multiSig: NativeScript[E])(using
+      isMultiSig: NativeScript[E] =:= ShelleyMultiSig
+  )(using t: EraTx[E], l: t.bodyOf.Level[L]): Boolean =
     val vhks = t.witsOf.addrTxWits(t.wits[L](tx)).map(_.keyHash)
-    ShelleyScripts.evalMultiSig(vhks, multiSig)
+    ShelleyScripts.evalMultiSig(vhks, isMultiSig(multiSig))

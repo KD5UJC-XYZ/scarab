@@ -22,25 +22,21 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraCorpus,
   EraField,
   EraScript,
-  EraTx,
   EraTxError,
   EraTxOut,
   NativeScript as EraNativeScript,
   Script as EraScriptOf,
   ShelleyScripts,
-  ShelleyTx,
   StoredTxOut,
   Timelock,
-  TxLevel,
   TxOut as EraTxOutOf,
   Value as EraValue
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTimelock, AllegraTxOut}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, Mary, Shelley}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Mary, Shelley, VocabError}
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** Shelley's era types (cardano-ledger f649f975): its output (`Shelley/TxOut.hs:79-94`), its native
   * script and its evaluation (`evalMultiSig`, `validateMultiSig`, `Shelley/Scripts.hs:294-323`),
@@ -169,9 +165,9 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       true, true, false, true, false, true, false, true)
     val signers = Set(key(1), key(2))
     val verdicts = scripts.map { n =>
-      val m = multiSig(n).rep
+      val m = multiSig(n)
       val ours = ShelleyScripts.evalMultiSig(signers, m)
-      assertEquals(ours, m.script.eval(signers, None, None), m.script.toString)
+      assertEquals(ours, m.rep.script.eval(signers, None, None), m.rep.script.toString)
       ours
     }
     assertEquals(verdicts, expected)
@@ -190,7 +186,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       def iterator: Iterator[Bytes] = signers.iterator
       def incl(h: Bytes): Set[Bytes] = signers.incl(h)
       def excl(h: Bytes): Set[Bytes] = signers.excl(h)
-    val holds = ShelleyScripts.evalMultiSig(probe, multiSig(n).rep)
+    val holds = ShelleyScripts.evalMultiSig(probe, multiSig(n))
     (seen.toVector.map(_.headOption.fold(-1)(_.toInt)), holds)
 
   test("evalMultiSig evaluates the scripts the reference evaluates, in order, and stops with it") {
@@ -235,9 +231,9 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
 
   property("evalMultiSig gives the flat evaluation's verdict, for any signers") {
     forAll(genMultiSig(3), Gen.containerOf[Set, Int](Gen.choose(1, 9))) { (n, signing) =>
-      val m = multiSig(n).rep
+      val m = multiSig(n)
       val signers = signing.map(key)
-      ShelleyScripts.evalMultiSig(signers, m) == m.script.eval(signers, None, None)
+      ShelleyScripts.evalMultiSig(signers, m) == m.rep.script.eval(signers, None, None)
     }
   }
 
@@ -253,7 +249,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
     Vector(sig(1) -> true, sig(7) -> false).foreach { (inner, holds) =>
       val m = PreprodDeepTx.onSmallStack(multiSig(nested(inner, 6000)))
       assertEquals(
-        PreprodDeepTx.onSmallStack(ShelleyScripts.evalMultiSig(Set(key(1)), m.rep)),
+        PreprodDeepTx.onSmallStack(ShelleyScripts.evalMultiSig(Set(key(1)), m)),
         holds
       )
       val upgraded = right("upgrade")(PreprodDeepTx.onSmallStack(AllegraTimelock.translate(m)))
@@ -271,27 +267,35 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
     }
   }
 
-  test("validateMultiSig evaluates for the transaction's key witnesses, not its bootstrap ones") {
-    // a transaction of any era gives the key hashes of its key witnesses (`witVKeyHash` of
-    // `addrTxWitsL`, `Shelley/Scripts.hs:321-322`, cardano-ledger f649f975)
-    val conway = right("the preprod transaction")(
-      PreprodDeepTx.onSmallStack(ConwayTx.fromEnvelope(PreprodDeepTx.bytes, StateLayout.Node11_1))
+  test("validateMultiSig takes only an era whose native script is Shelley's") {
+    // `NativeScript era ~ MultiSig era` (`Shelley/Scripts.hs:317`, cardano-ledger f649f975). No
+    // era has an `EraTx` instance whose native script is Shelley's until Shelley's transactions are
+    // on the era types (#85 stage 5, slice 3a), so the evaluation over a transaction's key
+    // witnesses, bootstrap ones left out, is tested there; here, the constraint
+    summon[EraNativeScript[Shelley] =:= ShelleyMultiSig]
+    val conway = compileErrors(
+      """def f(tx: xyz.kd5ujc.scarab.ledger.era.Tx[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Conway], n: xyz.kd5ujc.scarab.ledger.era.NativeScript[xyz.kd5ujc.scarab.ledger.state.Conway]) =
+        xyz.kd5ujc.scarab.ledger.era.ShelleyTx.validateMultiSig[xyz.kd5ujc.scarab.ledger.state.Conway, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](tx, n)"""
     )
-    val t = EraTx.conway
-    val signer = PreprodDeepTx.parsed.witnesses.vkeys
-      .map(w => xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(w._1))
-      .headOption
-      .getOrElse(fail("no key witness"))
-    def signed(by: Bytes): Node = arr(uint(0), leaf(Value.ByteString(by)))
-    def validate(n: Node): Boolean =
-      ShelleyTx.validateMultiSig[xyz.kd5ujc.scarab.ledger.state.Conway, TxLevel.Top](
-        conway,
-        multiSig(n).rep
-      )(using t, t.bodyOf.top)
-    assert(validate(signed(signer)))
-    assert(!validate(sig(9)))
-    assert(validate(anyOf(sig(9), signed(signer))))
-    assert(!validate(allOf(sig(9), signed(signer))))
+    assert(conway.contains("ShelleyMultiSig"), conway)
+    val allegra = compileErrors(
+      "summon[xyz.kd5ujc.scarab.ledger.era.NativeScript[xyz.kd5ujc.scarab.ledger.state.Allegra] =:= xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyMultiSig]"
+    )
+    assert(allegra.nonEmpty, allegra)
+  }
+
+  test("only Shelley's decoder makes a Shelley script: a form of the language is not supplied") {
+    // the sealed `NativeForm.Of` has the two instances of its file, so no caller reads a time lock
+    // as a script of Shelley's language
+    val supplied = compileErrors(
+      """given xyz.kd5ujc.scarab.ledger.era.NativeForm.Of[xyz.kd5ujc.scarab.ledger.era.NativeForm.MultiSig] with
+        def form = xyz.kd5ujc.scarab.ledger.NativeScript.Form.Timelock"""
+    )
+    assert(supplied.nonEmpty, supplied)
+    val fromRep = compileErrors(
+      "def f(m: xyz.kd5ujc.scarab.ledger.era.MultiSig) = xyz.kd5ujc.scarab.ledger.era.ShelleyScripts.evalMultiSig(Set.empty, m)"
+    )
+    assert(fromRep.contains("ShelleyMultiSig"), fromRep)
   }
 
   // ---- Allegra's script upgraded from Shelley's ------------------------------------------------
@@ -471,10 +475,22 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       ShelleyTxOut.fromStored(out.copy(datum = Datum.Hash(Bytes(Vector.fill(32)(3.toByte))))),
       Left(EraTxError.NotInEra(EraField.Datum))
     )
-    assertEquals(
-      ShelleyTxOut.fromStored(out.copy(value = out.value.copy(coin = -1))),
-      Left(EraTxError.NotInEra(EraField.NegativeValue))
-    )
+    // a coin outside `Word64`, negative or too large, as an output's compact coin cannot be
+    // (`Shelley/TxOut.hs:56-59`, `Coin.hs:147-154`, `Mary/Value.hs:420-426`, cardano-ledger f649f975)
+    val word64 = BigInt(1) << 64
+    def withCoin(c: BigInt) = out.copy(value = out.value.copy(coin = c))
+    val negative = Left(EraTxError.Vocab(VocabError.Negative(VocabError.Kind.CompactCoin, -1)))
+    val tooLarge =
+      Left(EraTxError.Vocab(VocabError.OutOfRange(VocabError.Kind.CompactCoin, word64)))
+    assertEquals(ShelleyTxOut.fromStored(withCoin(-1)), negative)
+    assertEquals(AllegraTxOut.fromStored(withCoin(-1)), negative)
+    assertEquals(MaryTxOut.fromStored(withCoin(-1)), negative)
+    assertEquals(ShelleyTxOut.fromStored(withCoin(word64)), tooLarge)
+    assertEquals(AllegraTxOut.fromStored(withCoin(word64)), tooLarge)
+    assertEquals(MaryTxOut.fromStored(withCoin(word64)), tooLarge)
+    assertEquals(roundTrip[Shelley](withCoin(word64 - 1)), withCoin(word64 - 1))
+    assertEquals(roundTrip[Allegra](withCoin(word64 - 1)), withCoin(word64 - 1))
+    assertEquals(roundTrip[Mary](withCoin(word64 - 1)), withCoin(word64 - 1))
     assertEquals(
       MaryTxOut.fromStored(out.copy(datum = Datum.Hash(Bytes(Vector.fill(32)(3.toByte))))),
       Left(EraTxError.NotInEra(EraField.Datum))
@@ -543,9 +559,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
 
   test("a stored Mary value with a zero quantity or an empty policy is not read back unchanged") {
     // Mary's value is canonical (`canonicalMap`, `Data/CanonicalMaps.hs`, cardano-ledger f649f975):
-    // its read of the store drops what is zero. No stored output holds such a value: the flat
-    // decoder prunes zero quantities and empty policies (`Value.Decoding.Pruning`,
-    // `pruneZeroMultiAsset`) and refuses them from version 9
+    // its read of the store drops what is zero, so such a stored value is not written back as it was
     val out = maryOuts.head
     val policy = Bytes(Vector.fill(28)(1.toByte))
     Vector(

@@ -79,7 +79,10 @@ object AllegraTimelock:
     * than carried with its bytes as `translateTimelock` carries a time lock (`:203-218`). A script
     * read in another form than that encoding's therefore has new bytes and a new hash. The encoding
     * ([[AllegraScripts.encodeTimelock]]) is read back here so each level has its bytes; Allegra
-    * reads every Shelley script, so a refusal is a defect of the encoder.
+    * reads every Shelley script, so a refusal is a defect of the encoder, as in Dijkstra's
+    * translation of a native script. None is reachable for a script Shelley's decoder made: its
+    * forms are four of Allegra's six, a key hash of 28 bytes and `m` within a signed 64-bit
+    * integer, each of which Allegra's decoder reads back from the encoding written of it.
     */
   def translate(m: ShelleyMultiSig): Either[EraTxError, AllegraTimelock] =
     CborRead
