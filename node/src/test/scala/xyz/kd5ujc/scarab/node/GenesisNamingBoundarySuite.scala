@@ -127,7 +127,7 @@ class GenesisNamingBoundarySuite extends FunSuite:
   }
 
   test("the received log indexes such a block after genesis, as the VolatileDB's `biPrevHash`") {
-    val predecessor = ChainStorage.predecessorOf(epochSlots)
+    val predecessor = (raw: Bytes) => ChainStorage.fieldsOf(epochSlots)(raw).map(_.predecessor)
     for previous <- previousBytes do
       assertEquals(predecessor(forged(previous)._2), Some(ReceivedBlocks.Predecessor.Genesis))
     assertEquals(predecessor(raws(0)), Some(ReceivedBlocks.Predecessor.Genesis))

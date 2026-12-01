@@ -202,8 +202,8 @@
   },
   "enum storage.VolatileStore.Trace": {
    "class": "Gap",
-   "digest": "0be3440d5789bb78",
-   "note": "three of TraceEvent's constructors, Truncate, InvalidFileNames and BlockAlreadyHere, with their fields; the reference's DBAlreadyClosed and DBClosed trace closing its handle, which Scarab's store closes through its Resource without a trace (#1247); each is emitted where the reference emits it, BlockAlreadyHere inside the put (putBlockImpl, Impl.hs 394), so a tracer that fails fails the put in both; the reference then closes its VolatileDB, poisoning its state (modifyOpenState, Impl/State.hs 157-197), where Scarab's log stays open (#1258)",
+   "digest": "226c847ff0a026db",
+   "note": "four of TraceEvent's constructors, Truncate, InvalidFileNames, BlockAlreadyHere and ReadmittedForgottenBlock (the received log's only, Impl/Types.hs 103-105 at 2416493b), with their fields; ForgotLeiosCertBlocks is logged by the node instead (NodeEvent.ForgotLeiosCertBlocks), from the count the forgetting returns; the reference's DBAlreadyClosed and DBClosed trace closing its handle, which Scarab's store closes through its Resource without a trace (#1247); each is emitted where the reference emits it, BlockAlreadyHere inside the put (putBlockImpl, Impl.hs 394), so a tracer that fails fails the put in both; the reference then closes its VolatileDB, poisoning its state (modifyOpenState, Impl/State.hs 157-197), where Scarab's log stays open (#1258)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1261",
    "structure": "differs",
    "upstream": [

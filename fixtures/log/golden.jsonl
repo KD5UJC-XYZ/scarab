@@ -250,6 +250,7 @@
 {"event":"receivedTruncated","at":"2026-10-16T12:00:00Z","file":"00000005.log","offset":120,"cause":"duplicated","hash":"abababababababababababababababababababababababababababababababab","first":"00000002.log","second":"00000005.log"}
 {"event":"receivedOpened","at":"2026-10-16T12:00:00Z","blocks":12,"files":6,"truncatedBytes":4216}
 {"event":"receivedBlockAlreadyHere","at":"2026-10-16T12:00:00Z","hash":"abababababababababababababababababababababababababababababababab"}
+{"event":"readmittedForgottenBlock","at":"2026-10-16T12:00:00Z","blockId":"abababababababababababababababababababababababababababababababab"}
 {"event":"scheduledGC","at":"2026-10-16T12:00:00Z","slot":1234,"dueMillis":70000}
 {"event":"performedGC","at":"2026-10-16T12:00:00Z","slot":1234}
 {"event":"volatileResumed","at":"2026-10-16T12:00:00Z","resumed":10,"dropped":1,"millis":300}

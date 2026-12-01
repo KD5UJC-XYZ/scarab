@@ -7,7 +7,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files as JFiles, StandardOpenOption}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.{BlockRef, LeiosCert}
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
@@ -15,7 +15,24 @@ import StorageTestKit.*
 
 class ReceivedBlocksSuite extends FailsOnUncaught:
   /** For a test that reads no predecessor: no header is read. */
-  private val unread: Bytes => Option[ReceivedBlocks.Predecessor] = _ => None
+  private val unread: Bytes => Option[ReceivedBlocks.Fields] = _ => None
+
+  /** The header fields of a test's blocks, by body: the predecessors of `predecessors`, those of
+    * `certifying` carrying a Leios certificate.
+    */
+  private def fieldsOf(
+      predecessors: Map[Bytes, ReceivedBlocks.Predecessor],
+      certifying: Set[Bytes] = Set.empty
+  ): Bytes => Option[ReceivedBlocks.Fields] = raw =>
+    predecessors
+      .get(raw)
+      .map(
+        ReceivedBlocks.Fields(
+          _,
+          if certifying(raw) then LeiosCert.Carried else LeiosCert.Absent,
+          None
+        )
+      )
 
   /** The log's files, in order of number. */
   private def logFiles(dir: fs2.io.file.Path): Vector[java.nio.file.Path] =
@@ -215,7 +232,7 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
           None
         )
         for
-          before <- ReceivedBlocks.open[IO](dir, 2)(predecessors.get, decodes).use { store =>
+          before <- ReceivedBlocks.open[IO](dir, 2)(fieldsOf(predecessors), decodes).use { store =>
             for
               _ <- held.traverse_((ref, raw) => store.put(ref, raw))
               _ <- store.invalidate(fork._1.hash)
@@ -225,7 +242,7 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
             yield (listed, links, original)
           }
           (listed, links, original) = before
-          reopened <- ReceivedBlocks.open[IO](dir, 2)(predecessors.get, decodes).use(linked)
+          reopened <- ReceivedBlocks.open[IO](dir, 2)(fieldsOf(predecessors), decodes).use(linked)
         yield
           assert(!listed.contains(fork._1.hash), "the refused block is not listed")
           assertEquals(links, expected, "held blocks, the refused one too")
@@ -1076,4 +1093,204 @@ class ReceivedBlocksSuite extends FailsOnUncaught:
           assertEquals(reopened.toSet, kept.toSet + original(4), "and the restart reads the same")
       }
     }
+  }
+
+  test(
+    "a forgotten certifying block is held but read as absent until it is put again, which writes nothing"
+  ) {
+    // block 1 carries no certificate; 2 and its fork 3 do, and are forgotten; 4 does and is kept,
+    // as the selection's blocks are (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b)
+    tempDir.use { dir =>
+      ok {
+        val first = block(1)
+        val second = block(2)
+        val fork = block(3)._1.copy(hash = hash(300)) -> block(300)._2
+        val kept = block(4)
+        val held = Vector(first, second, fork, kept)
+        val fields = fieldsOf(
+          Map(
+            first._2 -> ReceivedBlocks.Predecessor.Genesis,
+            second._2 -> ReceivedBlocks.Predecessor.Block(first._1.hash),
+            fork._2 -> ReceivedBlocks.Predecessor.Block(first._1.hash),
+            kept._2 -> ReceivedBlocks.Predecessor.Block(second._1.hash)
+          ),
+          Set(second._2, fork._2, kept._2)
+        )
+        def seen(store: ReceivedBlocks[IO], hash: Bytes) =
+          (
+            store.get(hash).map(_.isDefined),
+            store.original(hash).map(_.isDefined),
+            store.links.map(_(hash).isDefined),
+            store.holds.map(_(hash)),
+            store.hashes.map(_.contains(hash)),
+            store.refs.map(_.exists(_.hash == hash))
+          ).mapN((a, b, c, d, e, f) => Vector(a, b, c, d, e, f))
+        for
+          traced <- cats.effect.Ref.of[IO, Vector[VolatileStore.Trace]](Vector.empty)
+          found <- ReceivedBlocks
+            .recovering[IO](dir, 2)(fields, decodes, t => traced.update(_ :+ t))
+            .use((store, _) =>
+              for
+                _ <- held.traverse_((ref, raw) => store.put(ref, raw))
+                gone <- store.forgetLeiosCertsAtStartUpExcept(Set(kept._1.hash))
+                hidden <- held.traverse((ref, _) => seen(store, ref.hash))
+                _ <- traced.set(Vector.empty)
+                _ <- store.put(second._1, second._2)
+                readmitted <- seen(store, second._1.hash)
+                stillHidden <- seen(store, fork._1.hash)
+              yield (gone, hidden, readmitted, stillHidden)
+            )
+          (gone, hidden, readmitted, stillHidden) = found
+          seenTraces <- traced.get
+          records <- IO(logFiles(dir).map(recordsOf(_).size).sum)
+        yield
+          assertEquals(gone, Set(second._1.hash, fork._1.hash), "the certifying blocks not kept")
+          assertEquals(
+            hidden,
+            Vector(
+              Vector.fill(6)(true),
+              Vector.fill(6)(false),
+              Vector.fill(6)(false),
+              Vector.fill(6)(true)
+            ),
+            "every read hides the forgotten blocks, and only them"
+          )
+          assertEquals(
+            seenTraces,
+            Vector(
+              VolatileStore.Trace.ReadmittedForgottenBlock(second._1.hash),
+              VolatileStore.Trace.BlockAlreadyHere(second._1.hash)
+            ),
+            "a forgotten block put again is readmitted, then traced as held"
+          )
+          assertEquals(readmitted, Vector.fill(6)(true), "it is read again")
+          assertEquals(stillHidden, Vector.fill(6)(false), "the other stays forgotten")
+          assertEquals(records, held.size, "no record is written again")
+      }
+    }
+  }
+
+  test("a forgotten block's file collected ends its forgetting, and a restart forgets nothing") {
+    // two blocks to a file: [1 2] [3 4] [5], all certifying and forgotten. Collecting below block
+    // 3 deletes the first file, and with it the forgetting of blocks 1 and 2 (`garbageCollectFile`,
+    // ouroboros-consensus 2416493b): block 1 put again is a new block, written, not readmitted
+    tempDir.use { dir =>
+      ok {
+        val original = (1 to 5).toVector.map(block(_))
+        val fields = fieldsOf(
+          original.map((_, raw) => raw -> ReceivedBlocks.Predecessor.Genesis).toMap,
+          original.map(_._2).toSet
+        )
+        for
+          traced <- cats.effect.Ref.of[IO, Vector[VolatileStore.Trace]](Vector.empty)
+          found <- ReceivedBlocks
+            .recovering[IO](dir, 2)(fields, decodes, t => traced.update(_ :+ t))
+            .use((store, _) =>
+              for
+                _ <- original.traverse_((ref, raw) => store.put(ref, raw))
+                gone <- store.forgetLeiosCertsAtStartUpExcept(Set.empty)
+                _ <- store.collect(original(2)._1.slot)
+                _ <- store.put(original(0)._1, original(0)._2)
+                _ <- store.put(original(2)._1, original(2)._2)
+                held <- store.holds
+              yield (gone, held)
+            )
+          (gone, held) = found
+          seenTraces <- traced.get
+          reopened <- ReceivedBlocks.open[IO](dir, 2)(fields, decodes).use(entries)
+        yield
+          assertEquals(gone, original.map(_._1.hash).toSet, "every certifying block")
+          assert(held(original(0)._1.hash), "block 1, written again, is read at once")
+          assert(held(original(2)._1.hash), "block 3, readmitted, is read at once")
+          assert(!held(original(3)._1.hash), "block 4 is still forgotten")
+          assertEquals(
+            seenTraces,
+            Vector(
+              VolatileStore.Trace.ReadmittedForgottenBlock(original(2)._1.hash),
+              VolatileStore.Trace.BlockAlreadyHere(original(2)._1.hash)
+            ),
+            "block 1 is written again; block 3, in a kept file, is readmitted"
+          )
+          assertEquals(
+            reopened.toSet,
+            original.drop(2).toSet + original(0),
+            "a restart reads every held block"
+          )
+      }
+    }
+  }
+
+  test(
+    "a readmission is read only once its put has traced, as the reference publishes it on return"
+  ) {
+    // the reference publishes the state a put changed only when the put returns
+    // (`appendOpenState`, ouroboros-consensus 2416493b `Storage/VolatileDB/Impl/State.hs:157-197`):
+    // while the second trace is pending the block is still forgotten
+    tempDir.use { dir =>
+      ok {
+        val certifying = block(1)
+        val fields = fieldsOf(
+          Map(certifying._2 -> ReceivedBlocks.Predecessor.Genesis),
+          Set(certifying._2)
+        )
+        for
+          tracing <- cats.effect.Deferred[IO, Unit]
+          release <- cats.effect.Deferred[IO, Unit]
+          armed <- cats.effect.Ref.of[IO, Boolean](false)
+          seen <- ReceivedBlocks
+            .recovering[IO](dir, 2)(
+              fields,
+              decodes,
+              {
+                case VolatileStore.Trace.BlockAlreadyHere(_) =>
+                  armed.get.flatMap(on => (tracing.complete(()) *> release.get).whenA(on))
+                case _ => IO.unit
+              }
+            )
+            .use((store, _) =>
+              for
+                _ <- store.put(certifying._1, certifying._2)
+                _ <- store.forgetLeiosCertsAtStartUpExcept(Set.empty)
+                _ <- armed.set(true)
+                put <- store.put(certifying._1, certifying._2).start
+                _ <- tracing.get
+                during <- store.holds
+                _ <- release.complete(())
+                _ <- put.joinWithNever
+                after <- store.holds
+              yield (during(certifying._1.hash), after(certifying._1.hash))
+            )
+        yield
+          assertEquals(seen._1, false, "forgotten while the put is tracing")
+          assertEquals(seen._2, true, "readmitted once it returned")
+      }
+    }
+  }
+
+  test("the ancestry walks held predecessors back to the given block, and no further") {
+    val chain = (1 to 6).toVector.map(block(_))
+    val links: Bytes => Option[ReceivedBlocks.Linked] = hash =>
+      chain.indexWhere(_._1.hash == hash) match
+        case -1 => None
+        case 0  => Some(ReceivedBlocks.Linked(chain(0)._1, ReceivedBlocks.Predecessor.Genesis))
+        case i =>
+          Some(
+            ReceivedBlocks.Linked(
+              chain(i)._1,
+              ReceivedBlocks.Predecessor.Block(chain(i - 1)._1.hash)
+            )
+          )
+    val hashes = chain.map(_._1.hash)
+    assertEquals(
+      ReceivedBlocks.ancestry(links, hashes(4), Some(chain(1)._1)),
+      hashes.slice(1, 5).toSet
+    )
+    assertEquals(ReceivedBlocks.ancestry(links, hashes(4), None), hashes.take(5).toSet)
+    assertEquals(ReceivedBlocks.ancestry(links, hashes(1), Some(chain(1)._1)), Set(hashes(1)))
+    // a predecessor not held ends the walk
+    assertEquals(
+      ReceivedBlocks
+        .ancestry(links.andThen(_.filterNot(_.ref == chain(2)._1)), hashes(4), Some(chain(0)._1)),
+      hashes.slice(2, 5).toSet
+    )
   }

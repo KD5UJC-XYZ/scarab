@@ -153,7 +153,8 @@ private[node] object ForgedRetention extends munit.Assertions:
       received.holds,
       read(hash => received.get(hash)),
       read(hash => received.original(hash)),
-      received.invalidate
+      received.invalidate,
+      received.forgetLeiosCertsAtStartUpExcept
     )
 
   /** A node with its worker started: in Genesis mode with its governor in `phase`, or in Praos mode

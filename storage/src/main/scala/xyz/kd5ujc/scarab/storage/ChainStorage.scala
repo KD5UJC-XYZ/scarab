@@ -12,7 +12,7 @@ import fs2.concurrent.SignallingRef
 import fs2.io.file.Path
 import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, Era}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.consensus.{
   AcquiredLeiosEbs,
@@ -30,6 +30,8 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   ChainError,
   EvaluationUnavailable,
+  Header,
+  LeiosHeader,
   LedgerFailure,
   NetworkIdentity,
   FirstImmutableProblem,
@@ -39,6 +41,7 @@ import xyz.kd5ujc.scarab.ledger.{
   StorageStructureError
 }
 import xyz.kd5ujc.scarab.consensus.Compute
+import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
 import xyz.kd5ujc.scarab.consensus.SelectView
 import scala.concurrent.duration.*
 
@@ -118,6 +121,13 @@ enum StorageEvent:
     * `putBlockImpl`, `Storage/VolatileDB/Impl.hs` 387-399, ouroboros-consensus 82ecba329).
     */
   case ReceivedBlockAlreadyHere(hash: Bytes)
+
+  /** A block of the received-block log forgotten at the start and put again, which the log no
+    * longer forgets, as the reference's VolatileDB traces `ReadmittedForgottenBlock`
+    * (`Storage/VolatileDB/Impl/Types.hs:103-105`; `putBlockImpl`,
+    * `Storage/VolatileDB/Impl.hs:404-409`, ouroboros-consensus 2416493b).
+    */
+  case ReceivedReadmittedForgottenBlock(hash: Bytes)
 
   /** A collection of the received-block log scheduled for `slot`, due at monotonic time `at`, as
     * the reference's ChainDB traces `ScheduledGC` (`Storage/ChainDB/Impl/Types.hs` 1049-1054 at
@@ -256,19 +266,40 @@ object ChainStorage:
     */
   private val AdvanceEvery = 128
 
-  /** The predecessor a received block's header names, as chain selection reads it
-    * ([[xyz.kd5ujc.scarab.ledger.Header.predecessor]], consensus's `headerPrevHash`: genesis for a
-    * Byron boundary block that names the genesis, whatever bytes it holds there, #1505), its
-    * contents not decoded; none when the header cannot be read (the open of the received log cuts a
-    * record whose block does not decode, [[ReceivedBlocks.Check]]).
+  /** The fields of a received block's header that the received log's index keeps, its body not
+    * decoded; none when the header cannot be read (the open of the received log cuts a record whose
+    * block does not decode, [[ReceivedBlocks.Check]]). The predecessor is the one chain selection
+    * reads ([[xyz.kd5ujc.scarab.ledger.Header.predecessor]], consensus's `headerPrevHash`: genesis
+    * for a Byron boundary block that names the genesis, whatever bytes it holds there, #1505). The
+    * Leios fields are those of a Dijkstra header: its announcement (`headerLeiosAnnouncement` and
+    * `headerElId`, [[AnnouncingHeader.of]]), and its certificate flag, which is the body's for
+    * every block the log holds, as a block whose flag and body differ is refused on delivery and by
+    * the open's check ([[xyz.kd5ujc.scarab.ledger.BlockTransport]], `blockMatchesHeader`), so that
+    * the reference's `biHasLeiosCert`, taken from the body, is read without decoding it.
     */
-  def predecessorOf(byronEpochSlots: BigInt)(raw: Bytes): Option[ReceivedBlocks.Predecessor] =
+  def fieldsOf(byronEpochSlots: BigInt)(raw: Bytes): Option[ReceivedBlocks.Fields] =
     Block
       .decodeHeader(raw, byronEpochSlots)
       .toOption
-      .map(
-        _.predecessor.fold(ReceivedBlocks.Predecessor.Genesis)(ReceivedBlocks.Predecessor.Block(_))
-      )
+      .flatMap { header =>
+        val predecessor = header.predecessor
+          .fold(ReceivedBlocks.Predecessor.Genesis)(ReceivedBlocks.Predecessor.Block(_))
+        header match
+          case h: Header.Shelley if h.era == Era.Dijkstra =>
+            LeiosHeader
+              .decode(h.raw)
+              .toOption
+              .map(l =>
+                ReceivedBlocks.Fields(
+                  predecessor,
+                  if l.leios.blockBodyContainsLeiosCert then LeiosCert.Carried
+                  else LeiosCert.Absent,
+                  AnnouncingHeader.of(l).map(_.fields)
+                )
+              )
+          case _: Header.Shelley | _: Header.Byron =>
+            Some(ReceivedBlocks.Fields.withoutLeios(predecessor))
+      }
 
   /** @param snapshotPolicy
     *   When a snapshot is taken (the immutable tip also gets one on a graceful stop).
@@ -495,7 +526,7 @@ object ChainStorage:
         config.receivedFileBlocks,
         config.receivedCacheBytes
       )(
-        ChainStorage.predecessorOf(config.byronEpochSlots),
+        ChainStorage.fieldsOf(config.byronEpochSlots),
         receivedCheck,
         {
           case VolatileStore.Trace.Truncated(cut) =>
@@ -504,6 +535,8 @@ object ChainStorage:
             events.emit(StorageEvent.ReceivedInvalidFileNames(names))
           case VolatileStore.Trace.BlockAlreadyHere(hash) =>
             events.emit(StorageEvent.ReceivedBlockAlreadyHere(hash))
+          case VolatileStore.Trace.ReadmittedForgottenBlock(hash) =>
+            events.emit(StorageEvent.ReceivedReadmittedForgottenBlock(hash))
         }
       )
       (received, recovery) = receivedOpened

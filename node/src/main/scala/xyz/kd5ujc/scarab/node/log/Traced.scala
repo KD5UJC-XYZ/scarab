@@ -317,6 +317,8 @@ object Traced:
       EventKind.ReceivedInvalidFileNames.line("files" -> names.asJson)
     case StorageEvent.ReceivedBlockAlreadyHere(hash) =>
       EventKind.ReceivedBlockAlreadyHere.line("hash" -> hash.hex.asJson)
+    case StorageEvent.ReceivedReadmittedForgottenBlock(hash) =>
+      EventKind.ReadmittedForgottenBlock.line("blockId" -> hash.hex.asJson)
     case StorageEvent.ScheduledGC(slot, at) =>
       EventKind.ScheduledGC.line("slot" -> slot.asJson, "dueMillis" -> at.toMillis.asJson)
     case StorageEvent.PerformedGC(slot) =>

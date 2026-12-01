@@ -17,6 +17,27 @@
   "val storage.ReceivedBlocks.DefaultCacheBytes": null
  },
  "entries": {
+  "class storage.ReceivedBlocks.Fields": {
+   "class": "Mirror",
+   "digest": "49ea9d5a717534b1",
+   "evidence": [
+    "ReceivedBlocksSuite"
+   ],
+   "note": "the fields of BlockInfo the received log's index keeps beside each record: biPrevHash, biHasLeiosCert and biLeiosAnnouncedEb (its AnnouncementFields); its hash, slot, block number and header offsets are the record's BlockRef and Location",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/VolatileDB/API.hs",
+     "lines": [
+      189,
+      215
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "BlockInfo"
+    }
+   ]
+  },
   "class storage.ReceivedBlocks.Linked": {
    "class": "Mirror",
    "digest": "adb426558b5074cb",
@@ -36,6 +57,28 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
      "symbol": "BlockInfo"
+    }
+   ]
+  },
+  "def storage.ReceivedBlocks#forgetLeiosCertsAtStartUpExcept": {
+   "class": "Mirror",
+   "digest": "a327820bc64ea50a",
+   "evidence": [
+    "ReceivedBlocksSuite",
+    "LeiosEbGateSuite"
+   ],
+   "note": "every indexed block carrying a certificate but those kept joins the forgotten set, under the log's lock; returns them, where the reference traces ForgotLeiosCertBlocks with their number (the node logs it, NodeEvent.ForgotLeiosCertBlocks); every read of the log hides them, but the reference's getLeiosAnnouncersImpl (Impl.hs 629-635 at 2416493b) still answers a forgotten block's announcement, where Scarab's announcer lookup reads the processed forest, which drops it: a Gap of #1566",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/VolatileDB/Impl.hs",
+     "lines": [
+      610,
+      627
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "forgetLeiosCertsAtStartUpExceptImpl"
     }
    ]
   },
@@ -62,8 +105,8 @@
   },
   "def storage.ReceivedBlocks.recovering": {
    "class": "Gap",
-   "digest": "2bd1d2d54713a70b",
-   "note": "the open of the received log, as openDB opens the VolatileDB from its files (VolatileStore.openIndexWith): the names it does not read traced, each file validated in order and each cut traced just before it is made, the index built; the store answers a put of a held block with BlockAlreadyHere. Beside the reference's state it keeps Scarab-only state, a cache of recent bodies and the set of blocks refused since the open, and hands back the open's report (#1247) Where it differs: besides openDB's work it keeps a cache and the set of blocks refused since the open, and hands back the open's report; no differential comparison covers it (#1261).",
+   "digest": "cc83b5536fb6a0ee",
+   "note": "the open of the received log, as openDB opens the VolatileDB from its files (VolatileStore.openIndexWith): the names it does not read traced, each file validated in order and each cut traced just before it is made, the index built; the store answers a put of a held block with BlockAlreadyHere, after ReadmittedForgottenBlock for a forgotten one, whose readmission is published once both are traced as appendOpenState publishes on return (State.hs 157-197 at 2416493b), and keeps the forgotten set beside its index as OpenState keeps currentForgotten (State.hs 113-115 at 2416493b), every read hiding it and a collection retiring it with its file. Beside the reference's state it keeps Scarab-only state, a cache of recent bodies and the set of blocks refused since the open, and hands back the open's report (#1247) Where it differs: besides openDB's work it keeps a cache and the set of blocks refused since the open, and hands back the open's report; no differential comparison covers it (#1261).",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1261",
    "structure": "differs",
    "upstream": [
@@ -154,6 +197,19 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def storage.ReceivedBlocks.ancestry"
+   ],
+   "reason": "the blocks a start's chain selection made immutable, walked back through the log's links to the immutable tip the stores opened at: Scarab's start moves its anchor as it selects, where the reference's initial selection is one fragment from the opened immutable tip (ChainDB/Impl.hs 266-274 at 2416493b), so the keep set of forgetLeiosCertsAtStartUpExcept is that fragment's hashes"
+  },
+  {
+   "definitions": [
+    "def storage.ReceivedBlocks.Fields.withoutLeios",
+    "object storage.ReceivedBlocks.Fields"
+   ],
+   "reason": "the index fields of a block of an era before Dijkstra, whose BlockInfo has no certificate and no announcement (extractBlockInfo's blockLeiosCert and headerLeiosAnnouncement are Nothing for it): a constructor for the reader of the received log's headers and for tests"
+  },
   {
    "definitions": [
     "class storage.ReceivedBlocks.Recovery"

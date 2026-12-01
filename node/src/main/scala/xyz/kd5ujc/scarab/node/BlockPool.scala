@@ -573,36 +573,27 @@ final class BlockPool[F[_]: Async] private (
     else
       current.processed.inserted(processed) match
         case Left(cycle)   => current -> Left(BlockPoolProblem.AvailableCycle(cycle.hash))
-        case Right(forest) =>
-          // a forgotten block added again is admitted again: its bytes are in the log already,
-          // which writes nothing for it (`putBlockImpl`'s dedup re-admits it)
-          current.copy(
-            processed = forest,
-            forgotten = current.forgotten - processed.delivered.header.hash
-          ) -> Right(true)
+        case Right(forest) => current.copy(processed = forest) -> Right(true)
 
   /** `forgetLeiosCertsAtStartUpExcept` (ouroboros-consensus 2416493b
     * `Storage/VolatileDB/API.hs:97-120`, called once after initial chain selection,
-    * `Storage/ChainDB/Impl.hs:266-274`): every block of the processed forest that carries a Leios
-    * certificate, except those of `keep` (the selection and its anchor), is forgotten. A forgotten
-    * block leaves the forest and is not fetched, though its bytes stay in the log, so that block
-    * fetch fetches it again when a candidate needs it, and its admission prechecks its certificate
-    * with the view its own header was validated against ([[LeiosClaimCheck]]). Its re-admission
-    * writes nothing to the log and ends its forgetting. Returns the hashes forgotten.
+    * `Storage/ChainDB/Impl.hs:266-274`): the received log forgets every block it holds that carries
+    * a Leios certificate, except those of `keep` (the selection and its anchor), and the forgotten
+    * leave the processed forest, which is what chain selection reads of the log. The log answers
+    * every read as though it did not hold a forgotten block, block fetch included, so that block
+    * fetch fetches it again when a candidate needs it and its admission prechecks its certificate
+    * ([[LeiosClaimCheck]]); its re-admission writes nothing to the log and ends its forgetting
+    * ([[xyz.kd5ujc.scarab.storage.ReceivedBlocks.put]]). Without a log nothing outlives a start,
+    * and nothing is forgotten. Returns the hashes forgotten.
     */
-  private[node] def forgetLeiosCertsExcept(keep: Set[Bytes]): F[Vector[Bytes]] =
-    slots.modify { current =>
-      val gone = current.processed.byHash.collect {
-        case (hash, p)
-            if p.delivered.leios.cert == xyz.kd5ujc.scarab.consensus.LeiosCert.Carried &&
-              !keep(hash) =>
-          hash
-      }.toVector
-      current.copy(
-        processed = gone.foldLeft(current.processed)(_.removed(_)),
-        forgotten = current.forgotten ++ gone
-      ) -> gone
-    } <* fetchCoordinator.refreshGenesis
+  private[node] def forgetLeiosCertsExcept(keep: Set[Bytes]): F[Set[Bytes]] =
+    recovered
+      .fold(F.pure(Set.empty[Bytes]))(_.forget(keep))
+      .flatTap(gone =>
+        slots.update(current =>
+          current.copy(processed = gone.foldLeft(current.processed)(_.removed(_)))
+        ) *> fetchCoordinator.refreshGenesis
+      )
 
   /** A block this node forged joins the processed forest, as the reference's ChainDB puts a block
     * it is given, a forged one included, in its VolatileDB before chain selection runs for it,
@@ -789,12 +780,16 @@ object BlockPool:
     *   a block the log may still offer: none once a validation refusal suppressed it
     * @param original
     *   a block the log holds, refused or not: what a processed block's body is read back from
+    * @param forget
+    *   the log's forgetting of its certifying blocks but those given, which returns the blocks
+    *   forgotten ([[xyz.kd5ujc.scarab.storage.ReceivedBlocks.forgetLeiosCertsAtStartUpExcept]])
     */
   final case class Recovered[F[_]](
       holds: F[Bytes => Boolean],
       get: Bytes => F[Option[Bytes]],
       original: Bytes => F[Option[Bytes]],
-      invalidate: Bytes => F[Unit]
+      invalidate: Bytes => F[Unit],
+      forget: Set[Bytes] => F[Set[Bytes]]
   )
 
   enum Diffusion:
@@ -928,13 +923,11 @@ object BlockPool:
         // body received, a block processed, or one the log offers.
         val fetched: F[Fetched] =
           (slots.get, recovered.traverse(_.holds)).mapN { (current, durable) =>
-            // a block forgotten at the start is not fetched, though the log holds it
             Fetched(hash =>
               current.entries.get(hash).exists {
                 case Slot.Done(_, _, _) => true
                 case _                  => false
-              } || current.processed.contains(hash) ||
-                (!current.forgotten(hash) && durable.exists(_(hash)))
+              } || current.processed.contains(hash) || durable.exists(_(hash))
             )
           }
         FetchCoordinator
@@ -1030,8 +1023,7 @@ object BlockPool:
       fresh: Set[Bytes] = Set.empty,
       pinned: Set[Bytes] = Set.empty,
       admissions: BigInt = 0,
-      processed: ProcessedForest[Processed] = ProcessedForest.empty[Processed],
-      forgotten: Set[Bytes] = Set.empty
+      processed: ProcessedForest[Processed] = ProcessedForest.empty[Processed]
   ):
     def pruned(now: FiniteDuration, policy: AttributionPolicy): Slots[F] =
       if released <= policy.retained && reapAt.forall(_ > now) then this

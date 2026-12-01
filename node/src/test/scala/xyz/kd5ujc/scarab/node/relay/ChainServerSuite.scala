@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.network.{
   recvPrefix
 }
 import xyz.kd5ujc.scarab.protocol.NetworkError
-import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, LeiosCert}
 import xyz.kd5ujc.scarab.storage.{
   CountedReads,
   FileImmutableStore,
@@ -882,6 +882,8 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def collect(durableSlot: BigInt)(using cats.mtl.Raise[IO, StorageError]) =
       received.collect(durableSlot)
     def residency = received.residency
+    def forgetLeiosCertsAtStartUpExcept(keep: Set[Bytes]) =
+      received.forgetLeiosCertsAtStartUpExcept(keep)
 
   /** A node over a store and a received log: main blocks are received and then adopted as the node
     * adopts a fetched block, each storing the block `k` before it; other blocks only received.
@@ -909,7 +911,8 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       dir: fs2.io.file.Path,
       blocksPerFile: Int = 512,
       linked: Map[Bytes, ReceivedBlocks.Predecessor] = Map.empty,
-      hook: Option[Ref[IO, IO[Unit]]] = None
+      hook: Option[Ref[IO, IO[Unit]]] = None,
+      certifying: Set[Bytes] = Set.empty
   )(
       body: Handle[IO, NodeError] ?=> Node => IO[A]
   ): IO[A] =
@@ -917,7 +920,14 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     ok {
       FileImmutableStore.open[IO](dir / "immutable", 30L).use { (store, _) =>
         ReceivedBlocks
-          .open[IO](dir / "received", blocksPerFile)(predecessorOf, StorageTestKit.decodes)
+          .open[IO](dir / "received", blocksPerFile)(
+            raw =>
+              predecessorOf(raw).map(p =>
+                if certifying(raw) then ReceivedBlocks.Fields(p, LeiosCert.Carried, None)
+                else ReceivedBlocks.Fields.withoutLeios(p)
+              ),
+            StorageTestKit.decodes
+          )
           .use { log =>
             val received = hook.fold(log)(Hooked(log, _))
             for
@@ -1129,6 +1139,28 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  test("a certifying fork the start forgot is not served until it is received again (#1566)") {
+    // `forgetLeiosCertsAtStartUpExcept` (ouroboros-consensus 2416493b): the VolatileDB answers a
+    // forgotten block as absent to every query, the BlockFetch server's included
+    tempDir.use { dir =>
+      node(dir, certifying = Set(raw(9, 1), raw(10, 1))) { node =>
+        for
+          gone <- node.received.forgetLeiosCertsAtStartUpExcept((1 to 10).map(ref(_).hash).toSet)
+          forgotten <- overWire(node.server, ref(9, 1).point, ref(10, 1).point)
+          joined <- overWire(node.server, ref(8).point, ref(10, 1).point)
+          selected <- overWire(node.server, ref(8).point, ref(10).point)
+          _ <- node.receive(9, 1) *> node.receive(10, 1)
+          again <- overWire(node.server, ref(9, 1).point, ref(10, 1).point)
+        yield
+          assertEquals(gone, Set(ref(9, 1).hash, ref(10, 1).hash))
+          assertEquals(forgotten, noBlocks)
+          assertEquals(joined, noBlocks)
+          assertEquals(selected, served(raws(8 to 10)))
+          assertEquals(again, served(fork1))
+      }
+    }
+  }
+
   test("a range the node cannot connect, or whose upper end it does not hold, gets NoBlocks") {
     tempDir.use { dir =>
       node(dir) { node =>
@@ -1231,7 +1263,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         restarted <- ok {
           FileImmutableStore.open[IO](dir / "immutable", 30L).use { (store, _) =>
             ReceivedBlocks
-              .open[IO](dir / "received")(predecessors(forks), StorageTestKit.decodes)
+              .open[IO](dir / "received")(
+                raw => predecessors(forks)(raw).map(ReceivedBlocks.Fields.withoutLeios),
+                StorageTestKit.decodes
+              )
               .use { received =>
                 for
                   anchor <- store.tip

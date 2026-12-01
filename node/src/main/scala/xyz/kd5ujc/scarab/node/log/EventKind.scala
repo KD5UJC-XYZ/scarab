@@ -359,6 +359,12 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case ForgotLeiosCertBlocks extends EventKind(Area.Storage, Severity.Info)
 
+  /** A forgotten block put in the received-block log again, no longer forgotten
+    * (`ReadmittedForgottenBlock`, Debug as the reference's,
+    * `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:3319-3323, 3351` at 2416493b).
+    */
+  case ReadmittedForgottenBlock extends EventKind(Area.Storage, Severity.Debug)
+
   // Leios forging, the `TraceLeiosKernel` cases the forge loop traces, with their `kind` s and
   // severities (`LeiosDemoTypes.hs:2019-2047, 2133-2137, 2341-2344, 2402` at ouroboros-consensus 2416493b)
   case LeiosBlockForged extends EventKind(Area.Chain, Severity.Info)

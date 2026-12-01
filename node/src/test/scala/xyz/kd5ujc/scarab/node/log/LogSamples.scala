@@ -740,6 +740,7 @@ object LogSamples:
     ),
     StorageEvent.ReceivedOpened(VolatileStore.OpenReport(12, 6, 4216L, 0)),
     StorageEvent.ReceivedBlockAlreadyHere(hash),
+    StorageEvent.ReceivedReadmittedForgottenBlock(hash),
     StorageEvent.ScheduledGC(BigInt(1234), scala.concurrent.duration.FiniteDuration(70, "s")),
     StorageEvent.PerformedGC(BigInt(1234)),
     StorageEvent.VolatileResumed(10, 1, 300L),

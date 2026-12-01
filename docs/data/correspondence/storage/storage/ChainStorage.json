@@ -44,24 +44,25 @@
     }
    ]
   },
-  "def storage.ChainStorage.predecessorOf": {
+  "def storage.ChainStorage.fieldsOf": {
    "class": "Mirror",
-   "digest": "a129a34ba71d7e98",
+   "digest": "39931868b075801c",
    "evidence": [
     "ReceivedBlocksSuite",
-    "ChainServerSuite"
+    "ChainServerSuite",
+    "LeiosEbGateSuite"
    ],
-   "note": "biPrevHash: the header's predecessor as headerPrevHash reads it, genesis for a Byron boundary block that names the genesis (#1505)",
+   "note": "biPrevHash, biHasLeiosCert and biLeiosAnnouncedEb as extractBlockInfo takes them: the header's predecessor as headerPrevHash reads it, genesis for a Byron boundary block that names the genesis (#1505), and a Dijkstra header's announcement and certificate flag, which BlockTransport holds to the body's (blockMatchesHeader) for every block the log holds, so the reference's body-derived biHasLeiosCert is read without decoding the body",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/VolatileDB/Impl/Parser.hs",
      "lines": [
-      113,
-      128
+      119,
+      140
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "extractBlockInfo"
     }
    ]
