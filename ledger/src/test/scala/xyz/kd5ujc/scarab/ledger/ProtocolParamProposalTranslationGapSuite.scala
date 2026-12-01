@@ -227,38 +227,53 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
   ) {
     val quorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L)
     val g = NativeRules.ledgerGlobals.copy(updateQuorum = quorum)
-    val delegates = Vector(key(), key()).map(k =>
+    val delegates = Vector(key(), key(), key(), key()).map(k =>
       Convert.keyHash[Genesis](k.hash).fold(e => fail(e.toString), identity)
     )
-    // a fee per byte of 7 from both, with minimum UTxO values of 1 and 2
-    val proposals = Sorted.map(delegates.zipWithIndex.map { (d, i) =>
-      d -> ParamUpdate(Map(0 -> hex("07"), 15 -> hex(f"0${i + 1}%x")))
-    })
+    val Vector(d1, d2, d3, d4) = delegates: @unchecked
+    def update(fields: (Int, String)*) = ParamUpdate(fields.map((k, v) => k -> hex(v)).toMap)
+    // this epoch's: a fee per byte of 7 from two delegates, with minimum UTxO values of 1 and 2,
+    // and a third delegate's minimum UTxO value alone
+    val current = Sorted.map(
+      Vector(
+        d1 -> update(0 -> "07", 15 -> "01"),
+        d2 -> update(0 -> "07", 15 -> "02"),
+        d3 -> update(15 -> "03")
+      )
+    )
+    // the next epoch's, other delegates' updates: a fixed fee of 10 from two, with minimum UTxO
+    // values of 5 and 6, and a fourth delegate's minimum UTxO value alone
+    val future = Sorted.map(
+      Vector(
+        d1 -> update(1 -> "0a", 15 -> "05"),
+        d2 -> update(1 -> "0a", 15 -> "06"),
+        d4 -> update(15 -> "07")
+      )
+    )
     val start = NativeRules.stateIn[Mary](4, Vector.empty)
     val ls = start.es.ls
     val mary = start.copy(es =
       start.es.copy(ls =
         ls.copy[Mary](utxo =
-          ls.utxo.copy(gov =
-            ls.utxo.gov.copy(curProposals = proposals, futureProposals = proposals)
-          )
+          ls.utxo.copy(gov = ls.utxo.gov.copy(curProposals = current, futureProposals = future))
         )
       )
     )
     def votes(ps: Map[KeyHash[Genesis], ParamUpdate]) = ps.map((k, u) => k.bytes -> u)
     // in Mary the two are different updates, and neither has the quorum
-    assertEquals(
-      UpdateChecks.voted[Mary](params(4), votes(proposals), quorum),
-      None
-    )
+    assertEquals(UpdateChecks.voted[Mary](params(4), votes(current), quorum), None)
     val alonzo = Translate.maryToAlonzo(NativeRules.globals(g), mary)
     val gov = alonzo.es.ls.utxo.gov
+    // each map translated in its place, each delegate's update without its minimum UTxO value, and
+    // an update of it alone kept as the empty update (`fmap (upgradePParamsUpdate def)`,
+    // `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975)
     assertEquals(
-      (gov.curProposals.values.toVector, gov.futureProposals.values.toVector),
-      (
-        Vector.fill(2)(ParamUpdate(Map(0 -> hex("07")))),
-        Vector.fill(2)(ParamUpdate(Map(0 -> hex("07"))))
-      )
+      gov.curProposals.toMap,
+      Map(d1 -> update(0 -> "07"), d2 -> update(0 -> "07"), d3 -> update())
+    )
+    assertEquals(
+      gov.futureProposals.toMap,
+      Map(d1 -> update(1 -> "0a"), d2 -> update(1 -> "0a"), d4 -> update())
     )
     // in Alonzo they are one update with the quorum
     val translated = EraLedger.curPParams[Alonzo](gov)
@@ -273,7 +288,7 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
       case EraNes.InEra(ShelleyBasedEra.SAlonzo, nes) => nes
       case other                                      => fail(s"not Alonzo: $other")
     assertEquals(
-      next.es.ls.utxo.gov.futurePParams.nextParams.map(p => (p.minFeeA, p.minUTxOValue)),
-      Some((BigInt(7), BigInt(0)))
+      next.es.ls.utxo.gov.futurePParams.nextParams.map(p => (p.minFeeB, p.minUTxOValue)),
+      Some((BigInt(10), BigInt(0)))
     )
   }

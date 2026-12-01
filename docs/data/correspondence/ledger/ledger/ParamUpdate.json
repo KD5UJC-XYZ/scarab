@@ -17,12 +17,8 @@
   "def ledger.ParamUpdate.toAlonzo": {
    "class": "Mirror",
    "digest": "0872142e120f2323",
-   "evidence": [
-    "ProtocolParamProposalTranslationGapSuite",
-    "ShelleyPParamsSuite"
-   ],
-   "note": "upgradePParamsUpdate def on the node's stored form of a pending Mary proposal: the minimum UTxO value dropped, every other field's bytes kept; held to the era types' upgrade on generated updates",
-   "structure": "differs",
+   "note": "upgradePParamsUpdate def on the node's stored form of a pending Mary proposal, the pinned expression: the minimum UTxO value (sppMinUTxOValue, key 15) dropped and every other field kept, as upgradeAlonzoPParams with no Alonzo field set; the suites hold it to the era types' upgrade and the flat vote, Scala against Scala, as no recorded Haskell result holds such a proposal",
+   "structure": "same",
    "upstream": [
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",

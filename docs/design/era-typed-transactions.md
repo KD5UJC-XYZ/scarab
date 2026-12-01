@@ -4343,8 +4343,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     apply as the flat rule applies them, are their CBOR's read again, and a body's proposal is stored byte for
     byte as the flat decoder stores it and read back from that form; the 240 update values of the three eras in
     `fixtures/reference/update-values` get the reference's verdict, 90 accepted and stored as the flat decoder
-    stores them and 150 refused with the reference's refusal; the three era-forms bodies with a proposal and the
-    six recorded proposals (the era walk's and the chain-dependent capture's, one in each era) are stored alike;
+    stores them and 150 refused (the verdict only: the cause can differ, as for a nonce of `[2]`, which
+    the reference refuses as an invalid key and both decoders here as `TaggedArity`); the three era-forms
+    bodies with a proposal and the six recorded proposals (the era walk's and the chain-dependent capture's,
+    one in each era) are stored alike;
     a stored extra entropy of the flat suite's legacy forms is read and applied as the flat rule applies it and
     refused in a body. The three parameter records of each of `shelley-1000`, `allegra-1800` and `mary-2308`
     read positionally and write back byte for byte, also over a base differing in every field; the era walk's
