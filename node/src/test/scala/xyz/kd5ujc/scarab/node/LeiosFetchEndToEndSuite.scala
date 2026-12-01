@@ -149,7 +149,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       None,
       None,
       None,
-      LeiosBound.Of(Word32.wrap(260000))
+      LeiosViews.bounded(Word32.wrap(260000))
     )
 
   /** B's store, holding the endorser block whole. */

@@ -357,7 +357,7 @@ object Main extends IOApp:
       collectors: Collectors.Registry[IO],
       fatal: Fatal => IO[Unit],
       origin: Option[xyz.kd5ujc.scarab.codec.Bytes],
-      precheck: (Header, xyz.kd5ujc.scarab.codec.Bytes) => IO[Unit],
+      precheck: (Header, xyz.kd5ujc.scarab.codec.Bytes, BlockPool.Predecessor) => IO[Unit],
       atStart: IO[Unit]
   )(using Raise[IO, NodeError], Log[IO], Metrics[IO]): Resource[IO, Unit] =
     (
@@ -3062,16 +3062,26 @@ object Main extends IOApp:
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val decisionMaintenance = maintainDecisions(blockPool, genesisRuntime, fatalSink)
-    // the certificate precheck's claim recording, on the committee of the announcing block's state
-    // where it is on the selection ([[LeiosClaimCheck]]), a recorded claim traced
-    def precheck(header: Header, raw: xyz.kd5ujc.scarab.codec.Bytes): IO[Unit] =
+    // the certificate precheck's claim recording, on the committee of the announcing block's slot
+    // its predecessor gives, with what that block announced as the received log's index has it
+    // ([[LeiosClaimCheck]]), a recorded claim traced
+    def precheck(
+        header: Header,
+        raw: xyz.kd5ujc.scarab.codec.Bytes,
+        predecessor: BlockPool.Predecessor
+    ): IO[Unit] =
       LeiosClaimCheck
         .precheck[IO, MirrorState](
           supply.leiosClaims,
           ref.get,
-          _.protocol.dep,
-          rules.rules.committeeOf
-        )(header, raw)
+          rules.rules.committeeOf,
+          rules.rules.seated,
+          receivedBlocks.fold(
+            IO.pure((_: xyz.kd5ujc.scarab.codec.Bytes) =>
+              Option.empty[xyz.kd5ujc.scarab.consensus.leios.AnnouncementFields]
+            )
+          )(_.info.map(info => hash => info(hash).flatMap(_.announced)))
+        )(header, raw, predecessor)
         .flatMap {
           case LeiosClaimCheck.Outcome.Recorded(at, rb, size) =>
             logged(

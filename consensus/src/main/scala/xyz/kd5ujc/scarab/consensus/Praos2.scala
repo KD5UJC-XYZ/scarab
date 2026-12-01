@@ -27,7 +27,12 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Diff,
   EpochNo,
   KeyHash,
+  LeiosCommittee,
+  LeiosCommitteeError,
+  LeiosCommitteeSelection,
   ProtVer,
+  SnapShot,
+  SnapShots,
   SlotNo,
   StakePool,
   VRFVerKeyHash,
@@ -51,8 +56,11 @@ object Praos2:
   /** The fields of PolyPraosLedgerView read by header validation (Praos2.hs:136-159 and
     * Praos/Views.hs:70-93, ouroboros-consensus 2416493b), and `plvMaxEbTxsSize`, the bound on the
     * bytes of the transactions an endorser block references (Praos/Views.hs:90-91), which the Leios
-    * fetch reads (`getLeiosMaxEbTxsSizeFromView`, `Shelley/Ledger/Leios.hs:161-163`). The committee
-    * and the quorum belong to vote validation and are not consulted by these header predicates.
+    * fetch reads (`getLeiosMaxEbTxsSizeFromView`, `Shelley/Ledger/Leios.hs:161-163`), and the
+    * committee and its quorum (`plvCommittee`, `plvQuorumStakeThreshold`, Praos/Views.hs:79-80),
+    * which no header predicate consults: the certificate precheck reads them from the view its
+    * certifying block's predecessor was validated against (`getLeiosCommitteeFromView`,
+    * `Shelley/Ledger/Ledger.hs:980-993`; `precheckLeiosCert`, `ChainDB/Impl/ChainSel.hs:762-835`).
     */
   final case class LedgerView(
       pools: Map[KeyHash[StakePool], PoolStake],
@@ -63,8 +71,25 @@ object Praos2:
       votePeriodMillis: Word32,
       diffusionPeriodMillis: Word32,
       maxEbReferencesSize: Word32,
-      maxEbTxsSize: Word32
+      maxEbTxsSize: Word32,
+      committee: CommitteeSeats,
+      quorum: Rational
   )
+
+  /** The committee of a view (`plvCommittee`): the set snapshot's, or the one the old mark seats as
+    * the next epoch's set. The reference's mark memoizes that committee when it is taken
+    * (`mkMarkSnapShot`, cardano-ledger 9df9f98c `State/SnapShots.hs:453-467`) and the rotation into
+    * the set moves it over (`mkSetSnapShot`, `:544-550`), so it is seated once per mark. Here the
+    * mark is kept and the committee seated when it is read ([[LeiosCommitteeSelection.ofMark]]): no
+    * header forecast seats it, and each claim decided on it seats it again (a Gap of issue 1566).
+    */
+  enum CommitteeSeats:
+    case Seated(seats: LeiosCommittee)
+    case OfMark(mark: SnapShot, layout: SnapShots.Layout.Leios)
+
+    def committee: Either[LeiosCommitteeError, LeiosCommittee] = this match
+      case Seated(c)            => Right(c)
+      case OfMark(mark, layout) => LeiosCommitteeSelection.ofMark(mark, layout)
 
   /** The epoch queries made by tick, certification and nonce freezing. A forecast failure is no
     * verdict on the header, as the reference's PastHorizonException is not a validation refusal.

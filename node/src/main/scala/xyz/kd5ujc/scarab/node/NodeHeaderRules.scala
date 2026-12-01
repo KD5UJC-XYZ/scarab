@@ -29,22 +29,31 @@ enum NodeHeaderState:
       previous: Option[BlockRef],
       firstEpoch: Option[BigInt],
       translated: Option[InEra],
-      leiosBound: LeiosBound = LeiosBound.WithoutLeios
+      leiosView: LeiosView = LeiosView.WithoutLeios
   )
 
   def protocol: Option[ProtocolState] = this match
     case Shelley(state, _, _, _, _) => Some(state)
     case _: Byron                   => None
 
-/** The bound on the bytes of an endorser block's transactions in the ledger view a header state's
-  * tip was validated against, or that its applied ledger has at its tip: the one field of
-  * `hswtLedgerView` (`HeaderStateHistory.hs:161-170` at ouroboros-consensus 2416493b) the Leios
-  * fetch reads, through `getLeiosMaxEbTxsSizeFromView`, of the view a certifying header's
-  * predecessor carries.
+/** The Leios ledger view a header state's tip was validated against, or that its applied ledger has
+  * at its tip: `hswtLedgerView` (`HeaderStateHistory.hs:155-170` at ouroboros-consensus 2416493b),
+  * which the next header carries as its predecessor's (`hwtLedgerViewOfPredecessor`,
+  * `HeaderValidation.hs:607-640`): the Leios fetch reads its bound on an endorser block's
+  * transactions (`getLeiosMaxEbTxsSizeFromView`) and the certificate precheck its committee
+  * (`getLeiosCommitteeFromView`), each of the view a certifying header's predecessor carries.
   */
-enum LeiosBound:
-  /** A Praos2 view's `plvMaxEbTxsSize`. */
-  case Of(maxEbTxsSize: xyz.kd5ujc.scarab.protocol.LeiosWord.Word32)
+enum LeiosView:
+  /** What a Praos2 view says of Leios: its bound on an endorser block's transactions
+    * (`plvMaxEbTxsSize`), its committee and its quorum (`plvCommittee`, `plvQuorumStakeThreshold`).
+    * The view's pool distribution, which only the header's own checks read, is not kept with the
+    * header state.
+    */
+  case Of(
+      maxEbTxsSize: xyz.kd5ujc.scarab.protocol.LeiosWord.Word32,
+      committee: xyz.kd5ujc.scarab.consensus.Praos2.CommitteeSeats,
+      quorum: xyz.kd5ujc.scarab.codec.Rational
+  )
 
   /** The view of an era without Leios, whose bound is 0 (`Storage/LedgerDB/Forker.hs` 975-987). */
   case WithoutLeios
@@ -53,6 +62,11 @@ enum LeiosBound:
     * so that no peer is asked for a closure against a bound that is not the reference's.
     */
   case Unknown
+
+object LeiosView:
+  /** What `view` says of Leios. */
+  def of(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): LeiosView =
+    Of(view.maxEbTxsSize, view.committee, view.quorum)
 
 /** Header validation never counts an unchecked header. Its Byron ledger forecast is the native
   * exclusive NOW+1+2k bound (Byron/Ledger/Ledger.hs:268–320), and its first Shelley view uses the
@@ -92,9 +106,9 @@ final class NodeHeaderRules[S](
         state.consensus.byron.firstShelleyEpoch,
         None,
         state.ledger(None) match
-          case Left(_)                          => LeiosBound.Unknown
-          case Right(None)                      => LeiosBound.WithoutLeios
-          case Right(Some(InEra.Of(_, ledger))) => shelleyRules.boundOfTip(state, ledger)
+          case Left(_)                          => LeiosView.Unknown
+          case Right(None)                      => LeiosView.WithoutLeios
+          case Right(Some(InEra.Of(_, ledger))) => shelleyRules.viewOfTip(state, ledger)
       )
 
   def validate(
@@ -238,7 +252,7 @@ final class NodeHeaderRules[S](
       Some(BlockRef(header.slot, header.hash, header.blockNo)),
       first,
       translated,
-      next.leiosBound
+      next.leiosView
     )
   )
 

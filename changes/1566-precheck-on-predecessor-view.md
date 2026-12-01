@@ -1,0 +1,3 @@
+### Fixed (Leios, #1566)
+
+- The certificate precheck decides a certifying block's claim on the committee of the view its predecessor's header was validated against, as the reference's `precheckLeiosCert` does: a block fetched again after a restart records its claim, and its endorser block is listed to fetch, also when the block that announced it is not on the selection. The view a header state keeps carries the committee and quorum (`plvCommittee`, `plvQuorumStakeThreshold`); block fetch hands each block the predecessor its header was matched with (`MatchedBlock`), and the claim's announcement comes from the received-block log's index (`getBlockInfo`). A block whose predecessor's view is not known records no claim.

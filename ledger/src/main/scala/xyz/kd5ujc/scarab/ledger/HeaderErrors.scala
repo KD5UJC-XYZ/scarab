@@ -225,6 +225,9 @@ enum CrossingForecastFailure:
 
   case Vocabulary(cause: VocabError)
 
+  /** A Dijkstra state whose snapshots are of the 11.1 layout, which holds no committee. */
+  case CommitteeOfNode11_1
+
 /** A header check that reached no verdict for a defect of the node's own state, configuration or
   * code, which waiting for the chain to advance does not resolve: no verdict on the header and
   * nothing charged to the peer that sent it (`PeerError.HeaderUndecided`), as the reference's

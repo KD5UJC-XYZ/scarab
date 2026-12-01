@@ -855,9 +855,13 @@ object Peer:
           )(using Raise[F, PeerError]): F[(Option[Vector[Bytes]], Time)] =
             (
               Ref.of[F, Vector[Header]](run.toVector),
-              Ref.of[F, Option[FiniteDuration]](None)
+              Ref.of[F, Option[FiniteDuration]](None),
+              // the headers requested as the session validated them, read once: each block is
+              // matched with what its header says of its predecessor (`MatchedBlock`,
+              // `BlockFetch/ClientInterface.hs:135-189` at ouroboros-consensus 2416493b)
+              gate.get.flatMap(_.snapshot)
             ).tupled
-              .flatMap { (remaining, sentAt) =>
+              .flatMap { (remaining, sentAt, history) =>
                 val observeEvent: BlockFetchRuntime.Event => F[Unit] = {
                   case BlockFetchRuntime.Event.Sent(_) =>
                     F.monotonic.flatMap(at => sentAt.set(Some(at))) *> sent
@@ -875,7 +879,13 @@ object Peer:
                           for
                             delivered <- decodingInput(
                               PeerError.InputSite.FetchedBlock(header.point)
-                            )(BlockPool.Delivered.checked(header, raw))
+                            )(
+                              BlockPool.Delivered.checked(
+                                header,
+                                raw,
+                                BlockPool.Predecessor.matched(history, header)
+                              )
+                            )
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
                             // CompletedBlockFetch (Client.hs:286, ClientState.hs:579–615): the
                             // block's download is complete, so long after its range was sent.

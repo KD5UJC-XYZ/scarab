@@ -415,7 +415,11 @@ object UpstreamGenesisReplay extends munit.Assertions:
                             given Raise[IO, NodeError] =
                               Peer.contramapped(summon[Raise[IO, Problem]])(Problem.Node(_))
                             given BlockSelection.Before[IO] = new BlockSelection.Before[IO]:
-                              def prepare(header: Header, raw: Bytes)(using Raise[IO, NodeError]) =
+                              def prepare(
+                                  header: Header,
+                                  raw: Bytes,
+                                  @scala.annotation.unused predecessor: BlockPool.Predecessor
+                              )(using Raise[IO, NodeError]) =
                                 given Raise[IO, StorageError] = Peer.contramapped(
                                   summon[Raise[IO, NodeError]]
                                 )(identity[StorageError])
@@ -428,8 +432,12 @@ object UpstreamGenesisReplay extends munit.Assertions:
                                   ),
                                   raw
                                 )
-                              def store(header: Header, raw: Bytes)(using Raise[IO, NodeError]) =
-                                prepare(header, raw)
+                              def store(
+                                  header: Header,
+                                  raw: Bytes,
+                                  predecessor: BlockPool.Predecessor
+                              )(using Raise[IO, NodeError]) =
+                                prepare(header, raw, predecessor)
                               def ahead(
                                   @scala.annotation.unused header: Header,
                                   @scala.annotation.unused raw: Bytes

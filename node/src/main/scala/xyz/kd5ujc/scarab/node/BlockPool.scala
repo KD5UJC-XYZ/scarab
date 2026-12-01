@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.consensus.genesis.DiffusionPunishment
-import xyz.kd5ujc.scarab.consensus.{ChainSelection, LeiosBlockInfo}
+import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain, LeiosBlockInfo}
 import xyz.kd5ujc.scarab.network.selection.{BlockFetchPolicy, Fetched, FetchMode}
 import scala.concurrent.duration.*
 
@@ -219,7 +219,7 @@ final class BlockPool[F[_]: Async] private (
               headers = current.headers.updated(hash, delivered),
               fresh = current.fresh + hash,
               admissions = current.admissions + 1
-            ) -> Some(done -> Admission(taken, delivered))
+            ) -> Some(done -> Admission(taken, delivered, value.predecessor))
           case _ => current -> None
       }
       .flatMap(_.traverse { (done, admission) =>
@@ -825,8 +825,54 @@ object BlockPool:
 
   private[node] final case class Admission private[BlockPool] (
       taken: Taken,
-      delivered: DeliveredHeader
+      delivered: DeliveredHeader,
+      predecessor: Predecessor = Predecessor.Unknown
   )
+
+  /** What the header a block was matched against says of the block's predecessor (`Predecessor`,
+    * `Storage/ChainDB/API.hs:170-185`, ouroboros-consensus 2416493b): handed to the block's add
+    * with the block, not kept with it, as `MatchedBlock` carries it
+    * (`BlockFetch/ClientInterface.hs:135-189`), for the certificate precheck to read the committee
+    * of the predecessor's slot from ([[LeiosClaimCheck]]).
+    */
+  enum Predecessor:
+    /** The block is the first of its chain (`NoPredecessor`). */
+    case NoPredecessor
+
+    /** The predecessor's slot and the Leios view its header was validated against (`Predecessor
+      * slot view`, from `hwtPredecessorSlot` and `hwtLedgerViewOfPredecessor`).
+      */
+    case Validated(slot: BigInt, view: LeiosView)
+
+    /** A block this node forged on its selection: its predecessor is the block it extends, whose
+      * state the selection holds, and whose view at its tip the reference's forger passes
+      * (`ledgerViewOfTip`, `NodeKernel/Forge.hs:247-256` at ouroboros-consensus 2416493b).
+      */
+    case Selected
+
+    /** Not known: a block the received log held at the start, which is never added again, or one
+      * whose header the session's history no longer holds. Its certificate's claim is not decided.
+      */
+    case Unknown
+
+  object Predecessor:
+    /** The predecessor `header` names, as `history`, a session's validated headers, holds it: its
+      * point's slot, and the Leios view of the header state after it (an era before Dijkstra's, of
+      * a Byron header state); none on genesis (`header.predecessor`, which reads a Byron boundary
+      * block that names the genesis as the first).
+      */
+    def matched(history: Option[HeaderChain[NodeHeaderState]], header: Header): Predecessor =
+      header.predecessor.fold(NoPredecessor)(previous =>
+        history.fold(Unknown)(h =>
+          (h.pointOf(previous), h.stateAfter(previous).flatten) match
+            case (Some(ChainSync.Point.Block(slot, _)), Some(state)) =>
+              state match
+                case NodeHeaderState.Shelley(_, _, _, _, view) => Validated(slot.value, view)
+                case _: NodeHeaderState.Byron => Validated(slot.value, LeiosView.WithoutLeios)
+            case (Some(ChainSync.Point.Origin), _)                  => NoPredecessor
+            case (Some(_: ChainSync.Point.Block), None) | (None, _) => Unknown
+        )
+      )
 
   /** A block of the processed forest: what the reference's VolatileDB keeps in memory of a block it
     * holds, its index entry (`OpenState`, `Storage/VolatileDB/Impl/State.hs:92-108`,
@@ -843,22 +889,34 @@ object BlockPool:
   final class Delivered private (
       val header: Header,
       val block: Bytes,
-      val metadata: DeliveredHeader
+      val metadata: DeliveredHeader,
+      val predecessor: Predecessor
   ):
     /** This block with `leios` as its Leios fields, for tests of the acquired-endorser-block gate
       * on blocks of an era without Leios: a certifying Dijkstra chain cannot be forged here.
       */
     private[node] def withLeios(leios: LeiosBlockInfo): Delivered =
-      new Delivered(header, block, metadata.copy(leios = leios))
+      new Delivered(header, block, metadata.copy(leios = leios), predecessor)
 
   object Delivered:
-    def checked(header: Header, block: Bytes): Either[PeerError.ProtocolProblem, Delivered] =
+    /** The block `block` checked against its header, and what the header says of its predecessor.
+      */
+    def checked(
+        header: Header,
+        block: Bytes,
+        predecessor: Predecessor = Predecessor.Unknown
+    ): Either[PeerError.ProtocolProblem, Delivered] =
       for
         decoded <- FetchedBlockIntegrity.check(header, block)
         view <- DiffusionPunishment
           .view(header)
           .leftMap(PeerError.ProtocolProblem.InvalidPunishmentHeader(_))
-      yield new Delivered(header, block, DeliveredHeader(header, view, LeiosBlockInfo.of(decoded)))
+      yield new Delivered(
+        header,
+        block,
+        DeliveredHeader(header, view, LeiosBlockInfo.of(decoded)),
+        predecessor
+      )
 
   enum Rejection:
     case Forgiven(source: Source)

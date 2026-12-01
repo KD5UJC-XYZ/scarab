@@ -32,6 +32,12 @@ enum LeiosCertificationDefect:
   /** The native library failed during the aggregate verification. */
   case Native(cause: BlsError.Backend)
 
+  /** The next epoch's committee, which the old mark seats as the set, does not seat: a parameter of
+    * the mark's is out of its range
+    * ([[xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection.ofMark]]).
+    */
+  case Seating(cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
+
   def message: String = this match
     case CommitteeOfNode11_1 => "a Dijkstra state of the 11.1 layout holds no Leios committee"
     case UndecodableSeatKey(seat, cause) =>
@@ -39,7 +45,8 @@ enum LeiosCertificationDefect:
     case Unaddressable(cause) => s"the committee has more seats than a Word16 names: $cause"
     case PreviousHashWidth(size) =>
       s"the previous-block hash is $size bytes, not a header hash's 32"
-    case Native(cause) => s"the BLS library failed verifying the certificate: $cause"
+    case Native(cause)  => s"the BLS library failed verifying the certificate: $cause"
+    case Seating(cause) => s"the next epoch's committee does not seat from the mark: $cause"
 
 /** `LeiosExtValidationError` (ouroboros-consensus 2416493b `LeiosDemoTypes.hs:1436-1447`): why a
   * certifying ranking block is invalid before its endorser block's closure is applied, the four

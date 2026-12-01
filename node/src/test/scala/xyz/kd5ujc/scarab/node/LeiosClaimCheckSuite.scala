@@ -19,13 +19,13 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   StdGen,
   TipCommittee
 }
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, StateGen}
+import xyz.kd5ujc.scarab.consensus.state.StateGen
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, MinSig, RbHash, SeatId}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, right}
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
 import xyz.kd5ujc.scarab.ledger.state.{LeiosCommittee, LeiosSeat}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** The certificate precheck's claim recording ([[LeiosClaimCheck]], `precheckLeiosCert` at
   * ouroboros-consensus 2416493b) on a selection of announcing blocks, and the Recovery Path that
@@ -34,14 +34,14 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 class LeiosClaimCheckSuite extends FailsOnUncaught:
   private val seats = 5
   private lazy val keys = Vector.tabulate(seats)(i => key(400 + i))
-  private lazy val committee: TipCommittee = right(
-    LeiosCertification.tipCommittee(
-      LeiosCommittee(keys.zipWithIndex.map { case ((_, vk), i) =>
-        LeiosSeat(Rational(i + 1, 10), Some(vk.bytes))
-      }),
-      Rational(1, 2)
-    )
-  )
+  // the committee the announcing block's slot seats, as a ledger holds it and as its committee
+  private lazy val ledgerCommittee: LeiosCommittee =
+    LeiosCommittee(keys.zipWithIndex.map { case ((_, vk), i) =>
+      LeiosSeat(Rational(i + 1, 10), Some(vk.bytes))
+    })
+  private val quorum = Rational(1, 2)
+  private lazy val committee: TipCommittee =
+    right(LeiosCertification.tipCommittee(ledgerCommittee, quorum))
   private def certify(over: RbHash, signers: Set[Int]): Certificate =
     right(
       Certificate.aggregate(
@@ -63,7 +63,9 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
     LeiosRollForward.stateAnnouncement(announcing).getOrElse(fail("the state announces nothing"))
 
   private val announcer = Bytes(Vector.fill(32)(7.toByte))
+  private val offSelection = Bytes(Vector.fill(32)(9.toByte))
   private lazy val rb: RbHash = RbHash.fromBytes(announcer).getOrElse(fail("not 32 bytes"))
+  private lazy val rbOff: RbHash = RbHash.fromBytes(offSelection).getOrElse(fail("not 32 bytes"))
   private lazy val elsewhere: RbHash =
     RbHash.fromBytes(Bytes(Vector.fill(32)(8.toByte))).getOrElse(fail("not 32 bytes"))
   private val chain: VolatileChain[Option[Praos2.State]] =
@@ -74,58 +76,133 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
         (BlockRef(BigInt(100), announcer, BigInt(10)) -> Some(announcing)),
       None
     )
-  private def protocol(s: Option[Praos2.State]): ChainDepState =
-    s.fold(ChainDepState.Praos2(Praos2.State(announcing.praos, None)))(ChainDepState.Praos2(_))
-  private def seated(found: Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]) =
+  private def stateCommittee(
+      found: Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]
+  ) =
     (_: Option[Praos2.State]) => IO.pure(found)
-  private val seatedHere = seated(Some(Right(Some(committee))))
+  // the selection's state seats no committee, so a claim decided on it would not be established
+  private val tipCommittee = stateCommittee(Some(Right(None)))
+  private val seatedOf = (c: LeiosCommittee, q: Rational) =>
+    IO.pure(LeiosCertification.tipCommittee(c, q))
+  // the received log's index: both announcing blocks held, with what they announced
+  private lazy val held =
+    IO.pure((h: Bytes) => Option.when(h == announcer || h == offSelection)(fields))
+  private def view(seats: LeiosCommittee): LeiosView =
+    LeiosView.Of(Word32.wrap(260000), Praos2.CommitteeSeats.Seated(seats), quorum)
+  private def validated(seats: LeiosCommittee = ledgerCommittee) =
+    BlockPool.Predecessor.Validated(BigInt(100), view(seats))
 
   private def recorded(
       claims: Ref[IO, LeiosValidClaims],
       cert: Certificate,
       previous: Option[Bytes],
+      predecessor: BlockPool.Predecessor,
       committeeOf: Option[Praos2.State] => IO[
         Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]
-      ] = seatedHere
+      ] = tipCommittee,
+      seated: (LeiosCommittee, Rational) => IO[Either[LeiosCertificationDefect, TipCommittee]] =
+        seatedOf
   ) =
     LeiosClaimCheck
-      .recorded[IO, Option[Praos2.State]](claims, IO.pure(chain), protocol, committeeOf)(
+      .recorded[IO, Option[Praos2.State]](claims, IO.pure(chain), committeeOf, seated, held)(
         cert,
-        previous
+        previous,
+        predecessor
       )
 
-  test("an established claim is recorded with what its announcing block announced, once"):
+  test("a claim is decided on the committee of the view its predecessor was validated against"):
+    // `precheckLeiosCert` (ouroboros-consensus 2416493b `ChainSel.hs:762-835`): the committee is
+    // the predecessor's view's (`getLeiosCommitteeFromView`), whatever the selection holds, and
+    // the announcing block need not be on the selection
     for
       claims <- Ref.of[IO, LeiosValidClaims](LeiosValidClaims.empty)
-      first <- recorded(claims, certify(rb, Set(1, 3, 4)), Some(announcer))
-      again <- recorded(claims, certify(rb, Set(1, 3, 4)), Some(announcer))
-      held <- claims.get
+      off <- recorded(claims, certify(rbOff, Set(1, 3, 4)), Some(offSelection), validated())
+      again <- recorded(claims, certify(rbOff, Set(1, 3, 4)), Some(offSelection), validated())
+      now <- claims.get
     yield
-      assertEquals(first, LeiosClaimCheck.Outcome.Recorded(Word64.clamped(BigInt(100)), rb, 1))
+      assertEquals(off, LeiosClaimCheck.Outcome.Recorded(Word64.clamped(BigInt(100)), rbOff, 1))
       assertEquals(
         again,
         LeiosClaimCheck.Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished)
       )
-      assert(held.contains(rb))
-      assert(held.isCertifiedEb(fields.election, fields.ebHash))
+      assert(now.contains(rbOff))
+      // with what the announcing block announced, as the received log's index has it
+      assert(now.isCertifiedEb(fields.election, fields.ebHash))
 
-  test("nothing is recorded for an announcer off the selection, a bad certificate or no verdict"):
+  test("a block forged here is decided on the state of the block it extends, on the selection"):
     for
       claims <- Ref.of[IO, LeiosValidClaims](LeiosValidClaims.empty)
-      off <- recorded(claims, certify(rb, Set(1, 3, 4)), Some(Bytes(Vector.fill(32)(9.toByte))))
-      genesis <- recorded(claims, certify(rb, Set(1, 3, 4)), None)
+      forged <- recorded(
+        claims,
+        certify(rb, Set(1, 3, 4)),
+        Some(announcer),
+        BlockPool.Predecessor.Selected,
+        stateCommittee(Some(Right(Some(committee))))
+      )
+      gone <- recorded(
+        claims,
+        certify(rbOff, Set(1, 3, 4)),
+        Some(offSelection),
+        BlockPool.Predecessor.Selected,
+        stateCommittee(Some(Right(Some(committee))))
+      )
+    yield
+      assertEquals(forged, LeiosClaimCheck.Outcome.Recorded(Word64.clamped(BigInt(100)), rb, 1))
+      assertEquals(gone, LeiosClaimCheck.Outcome.PredecessorUnknown)
+
+  test("nothing is recorded without the predecessor's view, at genesis, or on a bad certificate"):
+    for
+      claims <- Ref.of[IO, LeiosValidClaims](LeiosValidClaims.empty)
+      unknown <- recorded(
+        claims,
+        certify(rb, Set(1, 3, 4)),
+        Some(announcer),
+        BlockPool.Predecessor.Unknown
+      )
+      unmade <- recorded(
+        claims,
+        certify(rb, Set(1, 3, 4)),
+        Some(announcer),
+        BlockPool.Predecessor.Validated(BigInt(100), LeiosView.Unknown)
+      )
+      genesis <- recorded(
+        claims,
+        certify(rb, Set(1, 3, 4)),
+        None,
+        BlockPool.Predecessor.NoPredecessor
+      )
+      // a view of an era without Leios seats no committee
+      noLeios <- recorded(
+        claims,
+        certify(rb, Set(1, 3, 4)),
+        Some(announcer),
+        BlockPool.Predecessor.Validated(BigInt(100), LeiosView.WithoutLeios)
+      )
       // signed over another block's hash: rejected, and left to the block's application
-      bad <- recorded(claims, certify(elsewhere, Set(1, 3, 4)), Some(announcer))
+      bad <- recorded(claims, certify(elsewhere, Set(1, 3, 4)), Some(announcer), validated())
       defect <- recorded(
         claims,
         certify(rb, Set(1, 3, 4)),
         Some(announcer),
-        seated(Some(Left(LeiosCertificationDefect.PreviousHashWidth(31))))
+        validated(),
+        seated = (_, _) => IO.pure(Left(LeiosCertificationDefect.PreviousHashWidth(31)))
       )
-      held <- claims.get
+      now <- claims.get
     yield
-      assertEquals(off, LeiosClaimCheck.Outcome.AnnouncerUnknown)
-      assertEquals(genesis, LeiosClaimCheck.Outcome.AnnouncerUnknown)
+      assertEquals(unknown, LeiosClaimCheck.Outcome.PredecessorUnknown)
+      assertEquals(unmade, LeiosClaimCheck.Outcome.PredecessorUnknown)
+      assertEquals(
+        genesis,
+        LeiosClaimCheck.Outcome.Decided(
+          LeiosValidClaims.Verdict.Rejected(LeiosValidClaims.Rejection.AfterGenesis)
+        )
+      )
+      assertEquals(
+        noLeios,
+        LeiosClaimCheck.Outcome.Decided(
+          LeiosValidClaims.Verdict.Rejected(LeiosValidClaims.Rejection.MissingCommittee(rb))
+        )
+      )
       bad match
         case LeiosClaimCheck.Outcome.Decided(
               LeiosValidClaims.Verdict.Rejected(LeiosValidClaims.Rejection.InvalidCertificate(r, _))
@@ -136,7 +213,51 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
         defect,
         LeiosClaimCheck.Outcome.Undecided(Left(LeiosCertificationDefect.PreviousHashWidth(31)))
       )
-      assertEquals(held, LeiosValidClaims.empty)
+      assertEquals(now, LeiosValidClaims.empty)
+
+  test(
+    "a fetched block is matched with its predecessor's slot and view, from the session's headers"
+  ):
+    // `MatchedBlock` (ouroboros-consensus 2416493b `BlockFetch/ClientInterface.hs:135-189`): the
+    // predecessor's slot and the view its header was validated against, which the header state
+    // after it holds (`hswtLedgerView`); none where the session's history does not hold it
+    import xyz.kd5ujc.scarab.node.read.ChainRead.given
+    xyz.kd5ujc.scarab.node.forge.ForgedChain.forge(0 until 10, epoch = 0).map { forged =>
+      val h = forged.headers
+      def ref(i: Int) = BlockRef(h(i).slot, h(i).hash, h(i).blockNo)
+      def state(i: Int, seen: LeiosView) =
+        NodeHeaderState.Shelley(forged.states(i).protocol, Some(ref(i)), None, None, seen)
+      val atBase = view(ledgerCommittee)
+      val atFirst = view(LeiosCommittee.empty)
+      // the base as the gate's start seeds it (`HeaderGate.startAt`, `NodeHeaderRules.at`): its
+      // view and no previous block, the slot coming from the history's point
+      val base = NodeHeaderState.Shelley(forged.states(0).protocol, None, None, None, atBase)
+      val history = xyz.kd5ujc.scarab.consensus.HeaderChain[NodeHeaderState](
+        h(0).point,
+        Some(base),
+        Vector(
+          xyz.kd5ujc.scarab.consensus.HeaderChain.Entry(h(1), Some(state(1, atFirst))),
+          xyz.kd5ujc.scarab.consensus.HeaderChain.Entry(h(2), Some(state(2, atFirst)))
+        ),
+        Vector.empty,
+        None
+      )
+      assertEquals(
+        BlockPool.Predecessor.matched(Some(history), h(2)),
+        BlockPool.Predecessor.Validated(h(1).slot, atFirst)
+      )
+      assertEquals(
+        BlockPool.Predecessor.matched(Some(history), h(1)),
+        BlockPool.Predecessor.Validated(h(0).slot, atBase),
+        "the base's state, for the first header"
+      )
+      assertEquals(BlockPool.Predecessor.matched(None, h(1)), BlockPool.Predecessor.Unknown)
+      assertEquals(
+        BlockPool.Predecessor.matched(Some(history), h(4)),
+        BlockPool.Predecessor.Unknown,
+        "a predecessor the history does not hold"
+      )
+    }
 
   test("the Recovery Path lists each newly certified endorser block, and wakes the decision"):
     val el = fields.election

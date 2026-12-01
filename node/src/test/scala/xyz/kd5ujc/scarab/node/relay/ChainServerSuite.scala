@@ -875,6 +875,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def get(hash: Bytes)(using cats.mtl.Raise[IO, StorageError]) = received.get(hash)
     def original(hash: Bytes)(using cats.mtl.Raise[IO, StorageError]) = received.original(hash)
     def links = hook.getAndSet(IO.unit).flatten *> received.links
+    def info = received.info
     def refs = received.refs
     def hashes = received.hashes
     def holds = received.holds

@@ -174,10 +174,18 @@ class ForgeLimitOnEagernessSuite extends FailsOnUncaught with ForgeFixture:
     */
   test("PreSyncing, keeping fails: the forger's outcomes are as they were, and the loop goes on") {
     val failing = new BlockSelection.Before[IO]:
-      def prepare(@scala.annotation.unused header: Header, @scala.annotation.unused raw: Bytes)(
-          using Raise[IO, NodeError]
+      def prepare(
+          @scala.annotation.unused header: Header,
+          @scala.annotation.unused raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using
+          Raise[IO, NodeError]
       ): IO[Unit] = IO.unit
-      def store(header: Header, @scala.annotation.unused raw: Bytes)(using
+      def store(
+          header: Header,
+          @scala.annotation.unused raw: Bytes,
+          @scala.annotation.unused predecessor: BlockPool.Predecessor
+      )(using
           Raise[IO, NodeError]
       ): IO[Unit] = BlockPoolProblem.MissingDeliveredHeader(header.point).raise[IO, Unit]
       def ahead(

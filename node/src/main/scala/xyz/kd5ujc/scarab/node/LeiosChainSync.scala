@@ -25,9 +25,9 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 trait LeiosChainSync[F[_]](using F: cats.Monad[F]):
   /** `leiosMsgRollForwardCallback` (`Ouroboros/Consensus/Network/NodeToNode.hs` 484-510 at
     * ouroboros-consensus 2416493b), with the validated `header` and the header state as of its
-    * predecessor, `predecessor`, which carries the closure bound of the ledger view of the
-    * predecessor's slot. A peer whose roll-forward claims a second endorser block certified for an
-    * election raises [[PeerError.LeiosTwoCertificationClaims]].
+    * predecessor, `predecessor`, which carries the Leios ledger view of the predecessor's slot. A
+    * peer whose roll-forward claims a second endorser block certified for an election raises
+    * [[PeerError.LeiosTwoCertificationClaims]].
     */
   def rolledForward(header: Header, predecessor: NodeHeaderState)(using
       Raise[F, PeerError]
@@ -96,14 +96,14 @@ object LeiosChainSync:
         Raise[F, PeerError]
     ): F[Unit] =
       val (state, bound) = predecessor match
-        case NodeHeaderState.Shelley(protocol, _, _, _, leiosBound) =>
+        case NodeHeaderState.Shelley(protocol, _, _, _, leiosView) =>
           (
             protocol.dep match
               case ChainDepState.Praos2(p) => Some(p)
               case ChainDepState.Praos(_) | ChainDepState.TPraos(_) | ChainDepState.PBft(_) =>
                 None
             ,
-            maxEbTxsSize(leiosBound)
+            maxEbTxsSize(leiosView)
           )
         case _: NodeHeaderState.Byron => (None, Some(BytesSize.zero))
       state.flatMap(LeiosRollForward.certifiedAnnouncement(header, _)).traverse_ { fields =>
@@ -231,7 +231,7 @@ object LeiosChainSync:
     * view's bound, and 0 for the view of an era without Leios (`Storage/LedgerDB/Forker.hs`
     * 975-987); none where the node could not make the view.
     */
-  def maxEbTxsSize(bound: LeiosBound): Option[BytesSize] = bound match
-    case LeiosBound.Of(b)        => Some(BytesSize.wrap(b.toLong))
-    case LeiosBound.WithoutLeios => Some(BytesSize.zero)
-    case LeiosBound.Unknown      => None
+  def maxEbTxsSize(bound: LeiosView): Option[BytesSize] = bound match
+    case LeiosView.Of(bound, _, _) => Some(BytesSize.wrap(bound.toLong))
+    case LeiosView.WithoutLeios    => Some(BytesSize.zero)
+    case LeiosView.Unknown         => None

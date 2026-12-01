@@ -276,6 +276,42 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(view.diffusionPeriodMillis, word32(7000))
   }
 
+  test("the view seats the set's committee in the tip's epoch, and the mark's into the next") {
+    // `plvCommittee` and `plvQuorumStakeThreshold` (ouroboros-consensus 2416493b
+    // `Protocol/Praos2.hs:143-146`) over `dfLeiosCommittee` (cardano-ledger 9df9f98c
+    // `Dijkstra/Forecast.hs:134-136`): the set snapshot's committee; past the epoch boundary the
+    // set is the old mark, with the committee it seats (`mkSetSnapShot`)
+    val snapshots = ledger.es.snapshots
+    val set = xyz.kd5ujc.scarab.ledger.state.LeiosCommittee(
+      Vector(xyz.kd5ujc.scarab.ledger.state.LeiosSeat(xyz.kd5ujc.scarab.codec.Rational(1, 3), None))
+    )
+    val layout = snapshots.layout match
+      case l: xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Leios =>
+        l.copy(markCommitteeSize = BigInt(2), setCommittee = set)
+      case xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Node11_1 =>
+        fail("the Leios build's snapshots are of the Leios layout")
+    val state = ledger.copy(es = ledger.es.copy(snapshots = snapshots.copy(layout = layout)))
+    val atTip = forecast(SlotNo.fromUnsigned(last.slot.toLong), state = state)
+      .fold(e => fail(e.toString), identity)
+    val next = forecast(slotOf(dijkstraHeaders.head), state = state)
+      .fold(e => fail(e.toString), identity)
+    assertEquals(atTip.committee.committee, Right(set), "in the tip's epoch, the set's committee")
+    assertEquals(
+      next.committee.committee.fold(e => fail(e.toString), identity),
+      xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection
+        .ofMark(snapshots.mark, layout)
+        .fold(e => fail(e.toString), identity),
+      "into the next epoch, the committee the mark seats"
+    )
+    assertEquals(
+      next.committee.committee.map(_.seats.size),
+      Right(2),
+      "two pools seated from the mark"
+    )
+    // the quorum is the forecast parameters', those of the Dijkstra genesis across the crossing
+    assertEquals(Some(next.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
+  }
+
   test("a potential update is adopted only from the slot of no return of the slot's epoch") {
     // the slot of no return of epoch 1 is 400 - 2 * 75; a crossing tip past epoch 0's (50) has
     // ticked its own state past it, so a tip holding a potential update is synthetic

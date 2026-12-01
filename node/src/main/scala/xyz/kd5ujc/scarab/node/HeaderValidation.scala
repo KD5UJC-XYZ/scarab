@@ -22,10 +22,10 @@ import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
-/** The header state after a Shelley-based header: the protocol's, and the closure bound of the
-  * ledger view it was validated against ([[LeiosBound]]).
+/** The header state after a Shelley-based header: the protocol's, and the Leios part of the ledger
+  * view it was validated against ([[LeiosView]]).
   */
-private[node] final case class ShelleyValidated(protocol: ProtocolState, leiosBound: LeiosBound)
+private[node] final case class ShelleyValidated(protocol: ProtocolState, leiosView: LeiosView)
 
 /** The answer of the out-of-context check of a header relayed as an announcement
   * ([[Praos2Headers.announcement]]): a verdict, its invalidity or the counter's staleness; no
@@ -89,19 +89,19 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       )
       .getOrElse(
         prepareInEra(ledger, afterVoting, tip, prev, h, forecastLimit, genericEnvelope, cfg, glob)
-          .map(ShelleyValidated(_, LeiosBound.WithoutLeios))
+          .map(ShelleyValidated(_, LeiosView.WithoutLeios))
       )
 
-  /** The closure bound of the view at the tip of `anchor` 's ledger ([[Praos2Headers.boundOfTip]]),
-    * in the geometry [[prepareShelley]] validates with; a build without Praos2 has no Leios.
+  /** The Leios view at the tip of `anchor` 's ledger ([[Praos2Headers.viewOfTip]]), in the geometry
+    * [[prepareShelley]] validates with; a build without Praos2 has no Leios.
     */
-  private[node] def boundOfTip[E <: EraTag](anchor: S, ledger: EraRead[E]): LeiosBound =
+  private[node] def viewOfTip[E <: EraTag](anchor: S, ledger: EraRead[E]): LeiosView =
     val firstShelley = anchor.consensus.byron.firstShelleyEpoch
     val geometry = firstShelley.fold(config.geometry)(config.geometry.resolved(_))
     val glob = firstShelley.fold(globals)(first => globals.copy(firstEpoch = first))
     Praos2Headers
       .of(glob.referenceBuild)
-      .fold(LeiosBound.WithoutLeios)(_.boundOfTip(Globals(glob, geometry), ledger, anchor.tipSlot))
+      .fold(LeiosView.WithoutLeios)(_.viewOfTip(Globals(glob, geometry), ledger, anchor.tipSlot))
 
   /** The bound on an endorser block's transactions forecast from the anchor for `slot`
     * ([[Praos2Headers.maxEbTxsSize]]), in the geometry [[prepareShelley]] validates with.
@@ -323,7 +323,8 @@ private[node] final class Praos2Headers private ():
       f match
         case _: CrossingForecastFailure.OutsideForecastRange => Unforecast.Horizon
         case other @ (_: CrossingForecastFailure.Translation |
-            _: CrossingForecastFailure.Parameter | _: CrossingForecastFailure.Vocabulary) =>
+            _: CrossingForecastFailure.Parameter | _: CrossingForecastFailure.Vocabulary |
+            CrossingForecastFailure.CommitteeOfNode11_1) =>
           Unforecast.View(other)
     val unread = (e: HeaderStructureProblem) => Unforecast.Unread(e)
     ledger.era match
@@ -514,15 +515,15 @@ private[node] final class Praos2Headers private ():
         )
     }
 
-  /** The closure bound of `ledgerViewOfTip` (`HeaderStateHistory.hs:250-262` at 2416493b): of a
+  /** The Leios part of `ledgerViewOfTip` (`HeaderStateHistory.hs:250-262` at 2416493b): of a
     * Dijkstra ledger, its view at its own tip ([[DijkstraCrossing.forecastInEra]] at the tip), or
     * unknown where the node cannot make it; another era's view has no Leios fields.
     */
-  def boundOfTip[E <: EraTag](
+  def viewOfTip[E <: EraTag](
       globals: Globals,
       ledger: EraRead[E],
       tip: WithOrigin[SlotNo]
-  ): LeiosBound =
+  ): LeiosView =
     ledger.era match
       case ShelleyBasedEra.SDijkstra =>
         val slot = tip match
@@ -530,10 +531,10 @@ private[node] final class Praos2Headers private ():
           case WithOrigin.Origin => SlotNo.fromUnsigned(0)
         ledger.nes.toOption
           .flatMap(DijkstraCrossing.forecastInEra(globals, slot, tip, _).toOption)
-          .fold(LeiosBound.Unknown)(view => LeiosBound.Of(view.maxEbTxsSize))
+          .fold(LeiosView.Unknown)(view => LeiosView.of(view))
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
-        LeiosBound.WithoutLeios
+        LeiosView.WithoutLeios
 
   /** The era of the view a Byron anchor forecasts for `slot`, the exclusive bound of its range, the
     * slot's epoch, and the Shelley boundary once `slot` is past it ([[fromByron]]).
@@ -712,7 +713,7 @@ private[node] final class Praos2Headers private ():
           }
         yield ShelleyValidated(
           ProtocolState(ChainDepState.Praos2(next.protocol), translated.extras.copy(epoch = epoch)),
-          LeiosBound.Of(view.maxEbTxsSize)
+          LeiosView.of(view)
         )
       checked.fold(identity, Outcome.Valid(_))
     )
