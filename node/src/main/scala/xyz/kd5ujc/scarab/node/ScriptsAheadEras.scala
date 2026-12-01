@@ -119,7 +119,7 @@ private[scarab] object ScriptsAheadEras:
     * collection, from the outputs read into the era ([[UTxOs.fromStored]]); a valid transaction
     * creates its outputs as the era's rules store them.
     */
-  private def era[E <: EraTag, H](
+  private[scarab] def era[E <: EraTag, H](
       clock: PosixClock,
       nes: NewEpochState[E],
       envelope: xyz.kd5ujc.scarab.ledger.Block.Shelley,

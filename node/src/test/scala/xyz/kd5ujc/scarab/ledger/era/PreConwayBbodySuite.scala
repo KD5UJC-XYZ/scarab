@@ -185,16 +185,19 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       ahead: ContextsAhead[E] = ContextsAhead.none[E]
   ): Ran
 
-  /** The contexts of `tx` 's scripts as the node's speculator collects them ahead of the rules,
-    * with the parameters `pp` and the clock `posix`, from the outputs `outputs` gives
-    * (`ScriptsAheadEras.eraCollection`, #1499).
+  /** The block `block` (of the flat reading `envelope`) as the node's speculator plans it on the
+    * state `nes` with the clock `clock` (`ScriptsAheadEras.era`, #1499), the era's parameters read
+    * as it reads them.
     */
-  protected def keptAhead(
-      pp: PParams[E],
-      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
-      tx: Tx[TxLevel.Top, E],
-      outputs: xyz.kd5ujc.scarab.ledger.TxIn => Option[xyz.kd5ujc.scarab.ledger.TxOut]
-  ): Option[KeptContexts[E]]
+  protected def speculatedAhead(
+      clock: PosixClock,
+      nes: NewEpochState[E],
+      envelope: FlatBlock.Shelley,
+      block: Block[H, E]
+  ): Option[ScriptsAhead.Scripts]
+
+  /** The contexts a collection of the speculator's holds, if of this era. */
+  protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[E]]
 
   /** The era's BBODY on `block` at the root under `context`, every failure recorded, the governance
     * state written back to the node's record.
@@ -943,12 +946,16 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       val block = decodeBlock(c.raw, layoutOf(c))
       val speculated = decodeBlock(c.raw, layoutOf(c))
       val stored = c.ticked.es.ls.utxo.utxo.utxo
-      val kept = bodies
-        .txSeqBlockBody(speculated.blockBody)
-        .map(tx =>
-          keptAhead(pparamsOf(c.ticked.es.ls), c.clock.posix(_), tx, stored.get)
-            .getOrElse(fail(s"${c.what}: not collected"))
-        )
+      // planned as the speculator plans a queued block: its transactions with redeemers collected
+      // from the outputs before it, none skipped
+      val scripts = speculatedAhead(c.clock, c.ticked, c.flat, speculated)
+        .getOrElse(fail(s"${c.what}: not speculated"))
+      val collected = scripts.collect(stored.get)
+      assertEquals(collected.skipped, 0, s"${c.what}: not collected")
+      assertEquals(collected.collections.size, scripts.transactions, c.what)
+      val kept = collected.collections.map(k =>
+        contextsOf(k).getOrElse(fail(s"${c.what}: no contexts of the era"))
+      )
       val underlying = ScarabEvaluator.default
       val results = kept.flatMap(_.scripts).map { pwc =>
         val request = PlutusWithContext.evalRequest(pwc)
@@ -1777,17 +1784,25 @@ class AlonzoBbodySuite
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[TPraosBlockHeader, Alonzo] =
     ok("Alonzo block")(AlonzoBlock.decodeAlonzo(raw, layout))
 
-  protected def keptAhead(
-      pp: PParams[Alonzo],
-      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
-      tx: Tx[TxLevel.Top, Alonzo],
-      outputs: xyz.kd5ujc.scarab.ledger.TxIn => Option[xyz.kd5ujc.scarab.ledger.TxOut]
-  ): Option[KeptContexts[Alonzo]] =
-    ScriptsAheadEras.eraCollection[Alonzo](pp, posix, tx, outputs).flatMap {
+  protected def speculatedAhead(
+      clock: PosixClock,
+      nes: NewEpochState[Alonzo],
+      envelope: FlatBlock.Shelley,
+      block: Block[TPraosBlockHeader, Alonzo]
+  ): Option[ScriptsAhead.Scripts] =
+    ScriptsAheadEras.era[Alonzo, TPraosBlockHeader](
+      clock,
+      nes,
+      envelope,
+      Some(block),
+      p => xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams.fromStored(p).map(PParams[Alonzo](_))
+    )
+
+  protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[Alonzo]] =
+    collection match
       case ScriptsAhead.Collection.Contexts(e, kept) =>
         ScriptsAhead.sameEra(e, ShelleyBasedEra.SAlonzo)(kept)
       case ScriptsAhead.Collection.Flat(_) => None
-    }
 
   protected def pparamsOf(ls: LedgerState[Alonzo]): PParams[Alonzo] =
     PParams[Alonzo](ok("parameters")(alonzo.AlonzoPParams.fromStored(ls.utxo.gov.curPParams)))
@@ -2007,17 +2022,26 @@ class BabbageBbodySuite
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[PraosBlockHeader, Babbage] =
     ok("Alonzo block")(AlonzoBlock.decodeBabbage(raw, layout))
 
-  protected def keptAhead(
-      pp: PParams[Babbage],
-      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
-      tx: Tx[TxLevel.Top, Babbage],
-      outputs: xyz.kd5ujc.scarab.ledger.TxIn => Option[xyz.kd5ujc.scarab.ledger.TxOut]
-  ): Option[KeptContexts[Babbage]] =
-    ScriptsAheadEras.eraCollection[Babbage](pp, posix, tx, outputs).flatMap {
+  protected def speculatedAhead(
+      clock: PosixClock,
+      nes: NewEpochState[Babbage],
+      envelope: FlatBlock.Shelley,
+      block: Block[PraosBlockHeader, Babbage]
+  ): Option[ScriptsAhead.Scripts] =
+    ScriptsAheadEras.era[Babbage, PraosBlockHeader](
+      clock,
+      nes,
+      envelope,
+      Some(block),
+      p =>
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams.fromStored(p).map(PParams[Babbage](_))
+    )
+
+  protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[Babbage]] =
+    collection match
       case ScriptsAhead.Collection.Contexts(e, kept) =>
         ScriptsAhead.sameEra(e, ShelleyBasedEra.SBabbage)(kept)
       case ScriptsAhead.Collection.Flat(_) => None
-    }
 
   protected def pparamsOf(ls: LedgerState[Babbage]): PParams[Babbage] =
     PParams[Babbage](ok("parameters")(babbage.BabbagePParams.fromStored(ls.utxo.gov.curPParams)))
