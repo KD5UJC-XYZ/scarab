@@ -8,8 +8,14 @@ import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoEraPParamsInstance
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageEraPParamsInstance
 import xyz.kd5ujc.scarab.ledger.era.conway.{DRepVotingThresholds, PoolVotingThresholds}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraEraPParams, DijkstraEraPParamsInstance}
+import xyz.kd5ujc.scarab.ledger.era.shelley.{
+  ShelleyEraPParamsAllegra,
+  ShelleyEraPParamsMary,
+  ShelleyEraPParamsShelley
+}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.{W16, W32}
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   CompactCoin,
@@ -17,7 +23,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochInterval,
   EraTag,
-  NonZero
+  Mary,
+  NonZero,
+  Shelley
 }
 
 /** The protocol parameters of an era (`class EraPParams era`, cardano-ledger f649f975
@@ -31,12 +39,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * here: each range is a class of its own with instances at the eras of the range (decided
   * 2026-11-15, #85): the protocol version of the eras up to Babbage is [[EraPParamsToBabbage]], the
   * decentralisation and the extra entropy of the eras up to Alonzo [[EraPParamsToAlonzo]], and the
-  * minimum UTxO value of the eras up to Mary comes with Mary's record. `ppDG` and
-  * `ppProtocolVersionL` are members of every era. Not yet here: `emptyUpgradePParamsUpdate`,
-  * `upgradePParamsHKD` and `downgradePParamsHKD`, members over the previous era's record, which
-  * Alonzo's instance cannot give before Mary's record exists (#85); Babbage's upgrade from Alonzo
-  * and downgrade to it, and Conway's from Babbage, are those eras' functions
-  * ([[babbage.BabbagePParams.upgrade]], [[conway.ConwayPParams.upgrade]]).
+  * minimum UTxO value of the eras up to Mary [[EraPParamsToMary]]. `ppDG` and `ppProtocolVersionL`
+  * are members of every era. Not yet here: `emptyUpgradePParamsUpdate`, `upgradePParamsHKD` and
+  * `downgradePParamsHKD`, members over the previous era's record (#85); each era's upgrade from the
+  * previous era and downgrade to it are that era's functions
+  * ([[shelley.ShelleyPParams.upgradeToAllegra]], [[shelley.ShelleyPParams.upgradeToMary]],
+  * [[alonzo.AlonzoPParams.upgrade]], [[babbage.BabbagePParams.upgrade]],
+  * [[conway.ConwayPParams.upgrade]]).
   *
   * The class carries the union of the reference builds' members: `ppMaxPledgeLeverageG` and
   * `ppMinPoolMarginG` are members at the Leios build's pin (cardano-ledger 9df9f98c
@@ -120,6 +129,15 @@ trait EraPParamsToAlonzo[E <: EraTag] extends EraPParams[E]:
   final def ppDG: Getter[PParams[E], UnitInterval] =
     PParams.lensHKD[E].andThen(hkdDL[Identity])
 
+/** The minimum UTxO value as a field of the record, in the eras up to Mary
+  * (`hkdMinUTxOValueCompactL`, `AtMostEra "Mary"`, `Core/PParams.hs:482-484`, cardano-ledger
+  * f649f975): a member the reference confines to a range of eras is a class of its own with
+  * instances at exactly those eras (#85, 2026-11-15), so Alonzo, whose instance has it as
+  * `notSupportedInThisEraL` (`Alonzo/PParams.hs:341`), has none.
+  */
+trait EraPParamsToMary[E <: EraTag] extends EraPParams[E]:
+  def hkdMinUTxOValueCompactL[F[_]: HKDFunctor]: Lens[PParamsHKD[F, E], F[CompactCoin]]
+
 /** `class AlonzoEraPParams era => BabbageEraPParams era`
   * (`eras/babbage/impl/src/Cardano/Ledger/Babbage/PParams.hs:76-77`, cardano-ledger f649f975).
   */
@@ -165,6 +183,9 @@ trait ConwayEraPParams[E <: EraTag] extends BabbageEraPParams[E]:
   def ppRefScriptCostStrideG: Getter[PParams[E], NonZero[Unsigned[W32]]]
 
 object EraPParams:
+  given shelley: EraPParams[Shelley] = ShelleyEraPParamsShelley
+  given allegra: EraPParams[Allegra] = ShelleyEraPParamsAllegra
+  given mary: EraPParams[Mary] = ShelleyEraPParamsMary
   given alonzo: EraPParams[Alonzo] = AlonzoEraPParamsInstance
   given babbage: EraPParams[Babbage] = BabbageEraPParamsInstance
   given conway: ConwayEraPParams[Conway] = ConwayEraPParamsInstance
@@ -197,7 +218,7 @@ object EraPParams:
 
   // The descriptions of the parameters every era has (`Shelley/PParams.hs:338-497`, cardano-ledger
   // f649f975), but those the reference confines to a range of eras (`ppD`, `ppExtraEntropy`,
-  // `ppProtocolVersion` and `ppMinUTxOValue`), whose classes are not here.
+  // `ppProtocolVersion` and `ppMinUTxOValue`), which are their classes'.
 
   /** `ppTxFeePerByte` (`Shelley/PParams.hs:338-345`, cardano-ledger f649f975). */
   def ppTxFeePerByte[E <: EraTag](using p: EraPParams[E]): PParam[E] =
@@ -397,7 +418,39 @@ object AlonzoEraPParamsExactAlonzo:
       p.hkdCoinsPerUTxOWordL[StrictMaybe]
     )(using ToPlutusData.unsupportedCoinPerWord, EncCBOR.coinPerWord, DecCBOR.coinPerWord)
 
+object EraPParamsToMary:
+  given shelley: EraPParamsToMary[Shelley] = ShelleyEraPParamsShelley
+  given allegra: EraPParamsToMary[Allegra] = ShelleyEraPParamsAllegra
+  given mary: EraPParamsToMary[Mary] = ShelleyEraPParamsMary
+
+  /** `ppMinUTxOValueCompactL` (`Core/PParams.hs:596-599`, cardano-ledger f649f975). The reference's
+    * `ppMinUTxOValueL` adds `partialCompactCoinL`, whose setter is partial; a reader takes `toCoin`
+    * of the compact coin, which is its getter.
+    */
+  def ppMinUTxOValueCompactL[E <: EraTag](using
+      p: EraPParamsToMary[E]
+  ): Lens[PParams[E], CompactCoin] =
+    PParams.lensHKD[E].andThen(p.hkdMinUTxOValueCompactL[Identity])
+
+  /** `ppuMinUTxOValueCompactL` (`Core/PParams.hs:711-714`, cardano-ledger f649f975). */
+  def ppuMinUTxOValueCompactL[E <: EraTag](using
+      p: EraPParamsToMary[E]
+  ): Lens[PParamsUpdate[E], StrictMaybe[CompactCoin]] =
+    PParamsUpdate.lensHKD[E].andThen(p.hkdMinUTxOValueCompactL[StrictMaybe])
+
+  /** `ppMinUTxOValue` (`Shelley/PParams.hs:481-488`, cardano-ledger f649f975). */
+  def ppMinUTxOValue[E <: EraTag](using p: EraPParamsToMary[E]): PParam[E] =
+    PParam.field(
+      "minUTxOValue",
+      15,
+      p.hkdMinUTxOValueCompactL[Identity],
+      p.hkdMinUTxOValueCompactL[StrictMaybe]
+    )
+
 object EraPParamsToAlonzo:
+  given shelley: EraPParamsToAlonzo[Shelley] = ShelleyEraPParamsShelley
+  given allegra: EraPParamsToAlonzo[Allegra] = ShelleyEraPParamsAllegra
+  given mary: EraPParamsToAlonzo[Mary] = ShelleyEraPParamsMary
   given alonzo: EraPParamsToAlonzo[Alonzo] = AlonzoEraPParamsInstance
 
   /** `ppDL` (`Core/PParams.hs:584-585`, cardano-ledger f649f975). */
@@ -424,6 +477,9 @@ object EraPParamsToAlonzo:
     )(using ToPlutusData.unsupportedNonce, EncCBOR.nonce, DecCBOR.nonce)
 
 object EraPParamsToBabbage:
+  given shelley: EraPParamsToBabbage[Shelley] = ShelleyEraPParamsShelley
+  given allegra: EraPParamsToBabbage[Allegra] = ShelleyEraPParamsAllegra
+  given mary: EraPParamsToBabbage[Mary] = ShelleyEraPParamsMary
   given alonzo: EraPParamsToBabbage[Alonzo] = AlonzoEraPParamsInstance
   given babbage: EraPParamsToBabbage[Babbage] = BabbageEraPParamsInstance
 

@@ -19,7 +19,18 @@ import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraPParams
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyPParams
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley,
+  ShelleyBasedEra
+}
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.*
@@ -31,7 +42,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, HaskellStateCodecs
   * is read by `DecCBOR (PParamsUpdate ConwayEra)` as the flat decoder's typed value and written as
   * the flat writer writes it; and every parameter record of the recorded Conway and Dijkstra states
   * is the list the state's codec reads (`Params.codecIn`), positionally, read as `fromStored` of
-  * the codec's value and written back to its bytes.
+  * the codec's value and written back to its bytes; and so for the eras before Conway, with the
+  * proposals of their states.
   */
 class EraPParamsStoredSuite extends FunSuite:
   private def right[E, A](what: String)(e: Either[E, A]): A =
@@ -424,3 +436,156 @@ class EraPParamsStoredSuite extends FunSuite:
         records(path, 6, layout, ShelleyBasedEra.SConway, 31, version(9))(conwayParams)
       assertEquals(count, expected, path)
     }
+
+  // ---- Shelley, Allegra and Mary: Shelley's record
+
+  /** One of the three eras whose record is Shelley's: its types of the parameters as the record,
+    * which only a known era reduces to.
+    */
+  private final case class ShelleyRecordEra[E <: EraTag](
+      era: Era,
+      sbe: ShelleyBasedEra[E],
+      telescope: Int,
+      major: Int,
+      record: PParams[E] => ShelleyPParams[Identity],
+      ofRecord: ShelleyPParams[Identity] => PParams[E],
+      govOf: xyz.kd5ujc.scarab.ledger.state.NewEpochState[
+        E
+      ] => xyz.kd5ujc.scarab.ledger.state.ShelleyGovState
+  )(using
+      val pp: EraPParamsToBabbage[E],
+      val tag: xyz.kd5ujc.scarab.ledger.era.Era[E]
+  ):
+    def params(p: ProtocolParams): PParams[E] =
+      ofRecord(right(s"$era parameters")(ShelleyPParams.fromStored(p)))
+
+  private val shelleyEras = Vector(
+    ShelleyRecordEra[Shelley](
+      Era.Shelley,
+      ShelleyBasedEra.SShelley,
+      1,
+      2,
+      _.hkd,
+      PParams[Shelley](_),
+      _.es.ls.utxo.gov
+    ),
+    ShelleyRecordEra[Allegra](
+      Era.Allegra,
+      ShelleyBasedEra.SAllegra,
+      2,
+      3,
+      _.hkd,
+      PParams[Allegra](_),
+      _.es.ls.utxo.gov
+    ),
+    ShelleyRecordEra[Mary](
+      Era.Mary,
+      ShelleyBasedEra.SMary,
+      3,
+      4,
+      _.hkd,
+      PParams[Mary](_),
+      _.es.ls.utxo.gov
+    )
+  )
+
+  /** Parameters whose every field of Shelley's record is a value no recorded record holds, each
+    * within its field's type.
+    */
+  private val shelleySentinel: ProtocolParams =
+    alonzoSentinel.copy(protocolMajor = 4, minUTxOValue = 9953)
+
+  test(
+    "the recorded Shelley, Allegra and Mary states' parameter records are the era's, positionally"
+  ):
+    val counts =
+      Vector("shelley-1000", "allegra-1800", "mary-2308").zip(shelleyEras).map { (name, c) =>
+        def count[E <: EraTag](c: ShelleyRecordEra[E]): Int =
+          import c.pp
+          records(
+            s"fixtures/haskell-state/$name/state",
+            c.telescope,
+            StateLayout.Node11_1,
+            c.sbe,
+            17,
+            version(c.major),
+            shelleyGovernance(17),
+            Some(pp => {
+              // the base differs from the record in every field `toStored` sets
+              val base = right("sentinel")(ShelleyPParams.fromStored(shelleySentinel))
+              c.record(pp)
+                .productIterator
+                .zip(base.productIterator)
+                .zipWithIndex
+                .foreach { case ((field, sentinel), i) =>
+                  assertNotEquals(field, sentinel, s"$name field $i")
+                }
+              ShelleyPParams.toStored(c.record(pp), shelleySentinel)
+            })
+          )(c.params)
+        name -> count(c)
+      }
+    // the current, the previous and the future parameters of each
+    assertEquals(counts, Vector("shelley-1000" -> 3, "allegra-1800" -> 3, "mary-2308" -> 3))
+
+  test(
+    "every Shelley, Allegra and Mary state of the era walk holds parameters and proposals the era reads, as the flat rule applies them"
+  ):
+    val found = shelleyEras.map { c =>
+      def walk[E <: EraTag](c: ShelleyRecordEra[E]): (Int, Int, Int) =
+        import c.{pp, tag}
+        val codec = Params.codecIn(StateLayout.Node11_1, c.sbe)
+        val states = xyz.kd5ujc.scarab.node.read.ErasStates.samples
+          .filter(_.era == c.era)
+          .flatMap(s => xyz.kd5ujc.scarab.consensus.state.MirrorStep.nesOf(s.mirror))
+          .map { case i: xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra[e] =>
+            xyz.kd5ujc.scarab.ledger.state.NewEpochState
+              .retype(i.era, c.sbe)(i.nes)
+              .getOrElse(fail(s"not ${c.era}"))
+          }
+        val records = states.flatMap { nes =>
+          val gov = c.govOf(nes)
+          Vector(gov.curPParams, gov.prevPParams) ++ gov.futurePParams.nextParams.toVector
+        }
+        records.foreach { p =>
+          val pp = c.params(p)
+          assertEquals(ShelleyPParams.toStored(c.record(pp), p), p)
+          assertEquals(c.params(ShelleyPParams.toStored(c.record(pp), shelleySentinel)), pp)
+          assertEquals(Right(PParams.encodePParams(pp).bytes), codec.write(p))
+        }
+        // the proposals each state holds, as the node stores them, read into the era with their
+        // bytes kept, and each delegate's applied as the flat rule applies it
+        val proposals = states.flatMap { nes =>
+          val gov = c.govOf(nes)
+          Vector(gov.curProposals, gov.futureProposals).filter(_.nonEmpty).map { ps =>
+            val stored =
+              xyz.kd5ujc.scarab.ledger.Update(ps.map((k, u) => k.bytes -> u).toMap, BigInt(0))
+            val kept = right("stored proposals")(KeptUpdate.fromStored[E](stored))
+            assertEquals(kept.stored, stored)
+            val base = c.params(gov.curPParams)
+            ps.foreach { (k, u) =>
+              val typed = kept.update.proposals.updates.getOrElse(k, fail(s"no update of $k"))
+              assertEquals(
+                Right(
+                  ShelleyPParams.toStored(c.record(pp.applyPPUpdates(base, typed)), gov.curPParams)
+                ),
+                ProtocolParams.update(gov.curPParams, u)(using c.sbe),
+                c.era
+              )
+            }
+            kept.update.proposals.updates.size
+          }
+        }
+        (states.size, records.size, proposals.sum)
+      c.era -> walk(c)
+    }
+    // of each era, the states of the walk, their current, previous and future parameters, and the
+    // delegates' updates their proposals hold
+    assertEquals(
+      found,
+      Vector(
+        Era.Shelley -> (100, 292, 276),
+        Era.Allegra -> (100, 298, 294),
+        Era.Mary -> (98, 292, 288)
+      )
+    )

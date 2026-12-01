@@ -168,6 +168,27 @@
     }
    ]
   },
+  "given ledger.era.Era.shelley": {
+   "class": "Mirror",
+   "digest": "397aa7d649578091",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "the era's versions as values; the reference's instance also names the era (EraName) and its previous era (PreviousEra), which are not here",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/internal/Cardano/Ledger/Internal/Definition/Era.hs",
+     "lines": [
+      92,
+      95
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Era ShelleyEra"
+    }
+   ]
+  },
   "trait ledger.era.Era": {
    "class": "Mirror",
    "digest": "d8a15eea4cc264a3",

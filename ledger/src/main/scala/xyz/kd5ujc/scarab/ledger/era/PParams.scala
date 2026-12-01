@@ -7,13 +7,26 @@ import xyz.kd5ujc.scarab.codec.Node
 import xyz.kd5ujc.scarab.ledger.{CborRead, DecodeField, DecodeSite, LedgerDecodeError, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W64
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 
 /** The protocol-parameter record of era `E` over `F` (`type PParamsHKD (f :: Type -> Type) era`,
   * cardano-ledger f649f975 `libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs:376`): one
-  * case per era that has its record.
+  * case per era that has its record. Shelley, Allegra and Mary share Shelley's
+  * (`Shelley/PParams.hs:165`, `Allegra/PParams.hs:14`, `Mary/PParams.hs:21`).
   */
 type PParamsHKD[F[_], E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyPParams[F]
+  case Allegra  => shelley.ShelleyPParams[F]
+  case Mary     => shelley.ShelleyPParams[F]
   case Alonzo   => alonzo.AlonzoPParams[F]
   case Babbage  => babbage.BabbagePParams[F]
   case Conway   => conway.ConwayPParams[F]

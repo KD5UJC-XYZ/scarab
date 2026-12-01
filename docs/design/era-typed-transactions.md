@@ -486,8 +486,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     reference's recorded contexts carry it: the PlutusV3 contexts of the two recorded Preview transactions
     that propose a parameter change, and the PlutusV4 contexts of the Leios build's governance case.
   - Not yet: the upgrade and downgrade of the parameters as members of `EraPParams` (`UpgradePParams`,
-    `upgradePParamsHKD`, `downgradePParamsHKD`, `emptyUpgradePParamsUpdate`), which Alonzo's instance can give
-    only with Mary's record; Babbage's and Conway's are their functions for now (stage 4, below). Also not yet: the
+    `upgradePParamsHKD`, `downgradePParamsHKD`, `emptyUpgradePParamsUpdate`); each era's upgrade is its function
+    for now: Babbage's and Conway's (stage 4, below), and Allegra's, Mary's and Alonzo's from Mary (stage 5,
+    below). Also not yet: the
     reference's comparison of parameter records and updates (`Ord (PParamsHKD …)`, not the descriptions' order
     above), each on #85's checklist; `fromPlutusData`, and the JSON instances a description also packs (#85).
   - **The CBOR** (`ledger/.../era/EraCBOR.scala`): the reference's `EncCBOR` and `DecCBOR` of every value
@@ -3608,7 +3609,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     `Nonce` and of `CoinPerWord` is `error "unsupported"`, which only these two descriptions are given, as kept
     sites: their one reader asks for `ConwayEraPParams`. Babbage's upgrade from Alonzo (`upgradeBabbagePParams
     True` and, for a transaction's proposal, `False`) and downgrade to it are Babbage's functions; the class
-    members of the upgrade wait for Mary's record. The cost per word's eighth is made a `Word64` as
+    members of the upgrade are not there yet (#85). The cost per word's eighth is made a `Word64` as
     `fromIntegral` makes it, its low 64 bits; the `False` form's `toCompactPartial` throw is a refusal.
   - Against the flat path and the reference (`AlonzoTypesSuite`, `AlonzoPParamsSuite`, `EraPParamsStoredSuite`):
     - the 83 outputs of the 69 Alonzo transaction rows of the recorded blocks and of the refusal, v1-context,

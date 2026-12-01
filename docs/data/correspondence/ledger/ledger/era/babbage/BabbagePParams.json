@@ -553,7 +553,7 @@
    "evidence": [
     "AlonzoPParamsSuite"
    ],
-   "note": "upgradeBabbagePParams True as a function of Babbage's, not the class member, which waits for Mary's record (#85); the flag is the choice of the function",
+   "note": "upgradeBabbagePParams True as a function of Babbage's, not the class member, which is not there yet (#85); the flag is the choice of the function",
    "structure": "differs",
    "upstream": [
     {
@@ -606,7 +606,7 @@
     "BabbagePParamsSuite",
     "EraPParamsStoredSuite"
    ],
-   "note": "Babbage's three instances and the protocol version's ranged class in one object, given in each class's companion; the instance's upgradePParamsHKD and downgradePParamsHKD (from and to Alonzo) are Babbage's functions (BabbagePParams.upgrade, downgrade), not class members, which wait for Mary's record (#85)",
+   "note": "Babbage's three instances and the protocol version's ranged class in one object, given in each class's companion; the instance's upgradePParamsHKD and downgradePParamsHKD (from and to Alonzo) are Babbage's functions (BabbagePParams.upgrade, downgrade), not class members yet (#85)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6896116597",
    "structure": "differs",
    "upstream": [
