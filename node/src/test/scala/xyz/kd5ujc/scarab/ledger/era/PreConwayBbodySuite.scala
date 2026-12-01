@@ -75,7 +75,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
+import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup, ScriptsAhead, ScriptsAheadEras}
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ExUnits, ScarabEvaluator, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.uplc.PlutusData
@@ -181,8 +181,23 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       state: ShelleyBbodyState[E],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[E] => Unit],
-      evaluator: ScriptEvaluator[cats.Id] = ScarabEvaluator.default
+      evaluator: ScriptEvaluator[cats.Id] = ScarabEvaluator.default,
+      ahead: ContextsAhead[E] = ContextsAhead.none[E]
   ): Ran
+
+  /** The block `block` (of the flat reading `envelope`) as the node's speculator plans it on the
+    * state `nes` with the clock `clock` (`ScriptsAheadEras.era`, #1499), the era's parameters read
+    * as it reads them.
+    */
+  protected def speculatedAhead(
+      clock: PosixClock,
+      nes: NewEpochState[E],
+      envelope: FlatBlock.Shelley,
+      block: Block[H, E]
+  ): Option[ScriptsAhead.Scripts]
+
+  /** The contexts a collection of the speculator's holds, if of this era. */
+  protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[E]]
 
   /** The era's BBODY on `block` at the root under `context`, every failure recorded, the governance
     * state written back to the node's record.
@@ -916,6 +931,68 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         Vector.fill(2)(Right(c.flat.transactions.head.isValid)),
         s"${c.what}: the observed outcomes"
       )
+    }
+  }
+
+  // the contexts the node's speculator collects ahead of the rules (#1499): the era's LEDGERS takes
+  // them, each script's request the very one collected, so no script is evaluated anew
+  test(
+    s"$name: blocks of the accepted V1-context submissions, the contexts collected ahead taken"
+  ) {
+    val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
+    assert(built.nonEmpty)
+    built.foreach { c =>
+      // the speculator reads the block apart from the rules, as the node does
+      val block = decodeBlock(c.raw, layoutOf(c))
+      val speculated = decodeBlock(c.raw, layoutOf(c))
+      val stored = c.ticked.es.ls.utxo.utxo.utxo
+      // planned as the speculator plans a queued block: its transactions with redeemers collected
+      // from the outputs before it, none skipped
+      val scripts = speculatedAhead(c.clock, c.ticked, c.flat, speculated)
+        .getOrElse(fail(s"${c.what}: not speculated"))
+      val collected = scripts.collect(stored.get)
+      assertEquals(collected.skipped, 0, s"${c.what}: not collected")
+      assertEquals(collected.collections.size, scripts.transactions, c.what)
+      val kept = collected.collections.map(k =>
+        contextsOf(k).getOrElse(fail(s"${c.what}: no contexts of the era"))
+      )
+      val underlying = ScarabEvaluator.default
+      val results = kept.flatMap(_.scripts).map { pwc =>
+        val request = PlutusWithContext.evalRequest(pwc)
+        request -> underlying.evaluate(request)
+      }
+      assert(results.nonEmpty, s"${c.what}: no script collected")
+      val calls = new java.util.concurrent.atomic.AtomicInteger()
+      val looked = new java.util.concurrent.atomic.AtomicInteger()
+      // a result found by the request itself, as the speculator's are (`Held.found`)
+      val evaluator: ScriptEvaluator[cats.Id] = request =>
+        results
+          .collectFirst { case (r, result) if r eq request => result }
+          .getOrElse { val _ = calls.incrementAndGet(); underlying.evaluate(request) }
+      val ahead = new ContextsAhead[E]:
+        def contexts(inputs: ContextInputs[E]): Option[KeptContexts[E]] =
+          val _ = looked.incrementAndGet()
+          kept.find(_.inputs.txId == inputs.txId)
+      def run(evaluator: ScriptEvaluator[cats.Id], ahead: ContextsAhead[E]): Ran =
+        eraRun(
+          c.globals,
+          envOf(c),
+          block,
+          c.start,
+          c.horizon,
+          bbodyStateOf(c),
+          c.clock.posix(_),
+          None,
+          evaluator,
+          ahead
+        )
+      val base = run(underlying, ContextsAhead.none[E])
+      val taken = run(evaluator, ahead)
+      assert(base.serial.isInstanceOf[Norm.Applied], s"${c.what}: ${base.serial}")
+      assertEquals(taken.serial.toString, base.serial.toString, c.what)
+      assertEquals(taken.planned.toString, base.planned.toString, c.what)
+      assert(looked.get > 0, s"${c.what}: the rules did not look")
+      assertEquals(calls.get, 0, s"${c.what}: scripts evaluated anew")
     }
   }
 
@@ -1707,6 +1784,26 @@ class AlonzoBbodySuite
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[TPraosBlockHeader, Alonzo] =
     ok("Alonzo block")(AlonzoBlock.decodeAlonzo(raw, layout))
 
+  protected def speculatedAhead(
+      clock: PosixClock,
+      nes: NewEpochState[Alonzo],
+      envelope: FlatBlock.Shelley,
+      block: Block[TPraosBlockHeader, Alonzo]
+  ): Option[ScriptsAhead.Scripts] =
+    ScriptsAheadEras.era[Alonzo, TPraosBlockHeader](
+      clock,
+      nes,
+      envelope,
+      Some(block),
+      p => xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams.fromStored(p).map(PParams[Alonzo](_))
+    )
+
+  protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[Alonzo]] =
+    collection match
+      case ScriptsAhead.Collection.Contexts(e, kept) =>
+        ScriptsAhead.sameEra(e, ShelleyBasedEra.SAlonzo)(kept)
+      case ScriptsAhead.Collection.Flat(_) => None
+
   protected def pparamsOf(ls: LedgerState[Alonzo]): PParams[Alonzo] =
     PParams[Alonzo](ok("parameters")(alonzo.AlonzoPParams.fromStored(ls.utxo.gov.curPParams)))
 
@@ -1745,7 +1842,8 @@ class AlonzoBbodySuite
       state: ShelleyBbodyState[Alonzo],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[Alonzo] => Unit],
-      evaluator: ScriptEvaluator[cats.Id]
+      evaluator: ScriptEvaluator[cats.Id],
+      ahead: ContextsAhead[Alonzo]
   ): Ran =
     val body = AlonzoBlockRun.program(
       globals,
@@ -1758,7 +1856,8 @@ class AlonzoBbodySuite
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder,
       posix,
-      observe.map(AlonzoBlockRun.Observing(_, None))
+      observe.map(AlonzoBlockRun.Observing(_, None)),
+      ahead
     )
     val plan = body.prepare
     val planned =
@@ -1923,6 +2022,27 @@ class BabbageBbodySuite
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[PraosBlockHeader, Babbage] =
     ok("Alonzo block")(AlonzoBlock.decodeBabbage(raw, layout))
 
+  protected def speculatedAhead(
+      clock: PosixClock,
+      nes: NewEpochState[Babbage],
+      envelope: FlatBlock.Shelley,
+      block: Block[PraosBlockHeader, Babbage]
+  ): Option[ScriptsAhead.Scripts] =
+    ScriptsAheadEras.era[Babbage, PraosBlockHeader](
+      clock,
+      nes,
+      envelope,
+      Some(block),
+      p =>
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams.fromStored(p).map(PParams[Babbage](_))
+    )
+
+  protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[Babbage]] =
+    collection match
+      case ScriptsAhead.Collection.Contexts(e, kept) =>
+        ScriptsAhead.sameEra(e, ShelleyBasedEra.SBabbage)(kept)
+      case ScriptsAhead.Collection.Flat(_) => None
+
   protected def pparamsOf(ls: LedgerState[Babbage]): PParams[Babbage] =
     PParams[Babbage](ok("parameters")(babbage.BabbagePParams.fromStored(ls.utxo.gov.curPParams)))
 
@@ -1961,7 +2081,8 @@ class BabbageBbodySuite
       state: ShelleyBbodyState[Babbage],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[Babbage] => Unit],
-      evaluator: ScriptEvaluator[cats.Id]
+      evaluator: ScriptEvaluator[cats.Id],
+      ahead: ContextsAhead[Babbage]
   ): Ran =
     val body = BabbageBlockRun.program(
       globals,
@@ -1974,7 +2095,8 @@ class BabbageBbodySuite
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder,
       posix,
-      observe.map(BabbageBlockRun.Observing(_, None))
+      observe.map(BabbageBlockRun.Observing(_, None)),
+      ahead
     )
     val plan = body.prepare
     val planned =

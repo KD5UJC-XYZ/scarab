@@ -44,6 +44,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoBlock,
   AlonzoBlockError,
   Block as EraBlockOf,
+  ContextsAhead,
   EraBlockHeader,
   EraTxError,
   PParams,
@@ -164,7 +165,8 @@ final class MirrorRules[F[_]: Monad](
     compute: Option[Compute[F]] = None,
     parallelPlutus: Option[ParallelPlutus[F]] = None,
     leios: Option[MirrorRules.Leios[F]] = None,
-    dijkstraObserver: Option[DijkstraPhase2.Observation => Unit] = None
+    dijkstraObserver: Option[DijkstraPhase2.Observation => Unit] = None,
+    ahead: MirrorRules.Ahead = MirrorRules.Ahead.none
 ) extends BlockRules[F, MirrorState]:
 
   private val cpu: Compute[F] = compute.getOrElse(Compute.inline[F])
@@ -196,7 +198,8 @@ final class MirrorRules[F[_]: Monad](
               phase2Observer,
               prepared,
               dijkstra,
-              dijkstraObserver
+              dijkstraObserver,
+              ahead
             )
           )
         case Some(workers) =>
@@ -214,7 +217,8 @@ final class MirrorRules[F[_]: Monad](
               phase2Observer,
               prepared,
               dijkstra,
-              dijkstraObserver
+              dijkstraObserver,
+              ahead
             )([A] => (body: Phase2.Program[A]) => workers(body))
           )
       applied
@@ -384,6 +388,28 @@ final class MirrorRules[F[_]: Monad](
     }
 
 object MirrorRules:
+
+  /** What the node made ahead of the rules for its blocks' scripts (#1499, [[ScriptsAhead]]): the
+    * collections of the flat rules' transactions and the contexts of Alonzo's, Babbage's and
+    * Conway's, which the rules take only where one is their own collection (`Phase2.collected`,
+    * `ContextInputs.collected`).
+    */
+  final case class Ahead(
+      flat: Phase2.Ahead,
+      alonzo: ContextsAhead[Alonzo],
+      babbage: ContextsAhead[Babbage],
+      conway: ContextsAhead[Conway]
+  )
+
+  object Ahead:
+    /** Nothing made ahead. */
+    val none: Ahead = Ahead(
+      Phase2.Ahead.none,
+      ContextsAhead.none[Alonzo],
+      ContextsAhead.none[Babbage],
+      ContextsAhead.none[Conway]
+    )
+
   /** The node's phase-2 observer (`--plutus-cases`) of the blocks of the eras before Dijkstra, told
     * of each transaction whose scripts the rules evaluate or could not collect: of Alonzo's,
     * Babbage's and Conway's era runs' observations, made from the era's transaction
@@ -598,7 +624,8 @@ object MirrorRules:
       phase2Observer: Option[MirrorRules.Phase2Observer] = None,
       prepared: Option[Prepared] = None,
       dijkstra: MirrorDijkstra.Read = MirrorDijkstra.Read.none,
-      dijkstraObserver: Option[DijkstraPhase2.Observation => Unit] = None
+      dijkstraObserver: Option[DijkstraPhase2.Observation => Unit] = None,
+      ahead: MirrorRules.Ahead = MirrorRules.Ahead.none
   ): MirrorDijkstra.Applied =
     applyBlockWith[cats.Id](
       state,
@@ -613,7 +640,8 @@ object MirrorRules:
       phase2Observer,
       prepared,
       dijkstra,
-      dijkstraObserver
+      dijkstraObserver,
+      ahead
     )([A] => (body: Phase2.Program[A]) => body.serial)
 
   /** [[applyBlock]] with the body of a Shelley-based block run by `validate`: serially, or through
@@ -633,7 +661,8 @@ object MirrorRules:
       phase2Observer: Option[MirrorRules.Phase2Observer],
       prepared: Option[Prepared],
       dijkstra: MirrorDijkstra.Read,
-      dijkstraObserver: Option[DijkstraPhase2.Observation => Unit]
+      dijkstraObserver: Option[DijkstraPhase2.Observation => Unit],
+      ahead: MirrorRules.Ahead
   )(validate: [A] => Phase2.Program[A] => F[A]): F[MirrorDijkstra.Applied] =
     header match
       // a Dijkstra block of the Leios build, on the era types, whose checkpoints Praos2's envelope
@@ -691,7 +720,8 @@ object MirrorRules:
                   byronParams,
                   plutus,
                   phase2Observer,
-                  prepared
+                  prepared,
+                  ahead
                 )
                 ready match
                   case Left(failure) => (Right(Left(failure)): MirrorDijkstra.Applied).pure[F]
@@ -733,7 +763,8 @@ object MirrorRules:
       byronParams: EraHistory.ByronParams,
       backend: PlutusBackend,
       phase2Observer: Option[MirrorRules.Phase2Observer],
-      prepared: Option[Prepared]
+      prepared: Option[Prepared],
+      ahead: MirrorRules.Ahead
   ): Ready =
     val geometry = config.geometry
     val placement = Placement(geometry, byronParams, config.forks)
@@ -748,7 +779,8 @@ object MirrorRules:
         evaluator = backend.evaluator,
         observer = None,
         decoder = backend.decoder,
-        clock = Some(clock)
+        clock = Some(clock),
+        ahead = ahead.flat
       )
     val front = Front(state, pre, announced, config, globals, placement)
     // the clock of the era rules' run, its epoch information as consensus gives it: Alonzo's
@@ -772,7 +804,8 @@ object MirrorRules:
           phase2Observer.map(_.alonzo),
           prepared.collect { case Prepared.Alonzo(read) => read },
           AlonzoBlock.readAlonzo,
-          BlockFailure.AlonzoEra(_)
+          BlockFailure.AlonzoEra(_),
+          ahead.alonzo
         )
       case Era.Babbage =>
         alonzoBased(
@@ -785,7 +818,8 @@ object MirrorRules:
           phase2Observer.map(_.babbage),
           prepared.collect { case Prepared.Babbage(read) => read },
           AlonzoBlock.readBabbage,
-          BlockFailure.BabbageEra(_)
+          BlockFailure.BabbageEra(_),
+          ahead.babbage
         )
       case Era.Conway =>
         val clock = MirrorClock.conway(globals.systemStart, state, placement, announced.slot)
@@ -796,7 +830,8 @@ object MirrorRules:
           context(clock),
           backend,
           phase2Observer,
-          prepared.collect { case Prepared.Conway(read) => read }
+          prepared.collect { case Prepared.Conway(read) => read },
+          ahead.conway
         )
       case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra =>
         flat(front, raw, ofEra, prepared.collect { case p: Prepared.Flat => p })
@@ -922,7 +957,8 @@ object MirrorRules:
       ctx: EraBlock.Context,
       backend: PlutusBackend,
       phase2Observer: Option[MirrorRules.Phase2Observer],
-      prepared: Option[ConwayBlock.Read]
+      prepared: Option[ConwayBlock.Read],
+      ahead: ContextsAhead[Conway]
   ): Ready =
     val announced = front.announced
     val slot = announced.slot
@@ -953,7 +989,8 @@ object MirrorRules:
           block,
           clock,
           backend,
-          phase2Observer.map(_.conway)
+          phase2Observer.map(_.conway),
+          ahead
         )
     ready.fold(Ready.refused, identity)
 
@@ -974,7 +1011,8 @@ object MirrorRules:
       observer: Option[EraPhase2.Observation[E] => Unit],
       prepared: Option[AlonzoBlock.Read[H, E]],
       read: (Bytes, StateLayout) => Either[ChainError, Either[Block, AlonzoBlock.Read[H, E]]],
-      eraField: EraTxError => BlockFailure
+      eraField: EraTxError => BlockFailure,
+      ahead: ContextsAhead[E]
   ): Ready =
     val announced = front.announced
     val slot = announced.slot
@@ -998,7 +1036,7 @@ object MirrorRules:
           Left(ChainError.AlonzoBlock(slot, announced.era, AlonzoBlockDefect.Projection(cause)))
         )
       case Right(block) =>
-        eraRun(body, front, checked, eraRead.envelope, block, clock, backend, observer)
+        eraRun(body, front, checked, eraRead.envelope, block, clock, backend, observer, ahead)
     ready.fold(Ready.refused, identity)
 
   /** The era run of `body` on the block `block`, from the state the checks before its body ticked
@@ -1016,7 +1054,8 @@ object MirrorRules:
       block: EraBlockOf[H, E],
       clock: PosixClock.Forecast,
       backend: PlutusBackend,
-      observer: Option[EraPhase2.Observation[E] => Unit]
+      observer: Option[EraPhase2.Observation[E] => Unit],
+      ahead: ContextsAhead[E]
   ): Ready =
     val announced = front.announced
     val slot = announced.slot
@@ -1036,7 +1075,8 @@ object MirrorRules:
               clock,
               backend,
               front.config.verdicts,
-              observer
+              observer,
+              ahead
             ).fold(
               params => Ready.Done(Left(body.paramsDefect(slot, params))),
               program =>
@@ -1111,7 +1151,8 @@ object MirrorRules:
       clock: PosixClock.Forecast,
       backend: PlutusBackend,
       verdicts: xyz.kd5ujc.scarab.ledger.Verdicts,
-      observer: Option[EraPhase2.Observation[E] => Unit]
+      observer: Option[EraPhase2.Observation[E] => Unit],
+      ahead: ContextsAhead[E]
   ): Either[PParamsError, body.run.Body] =
     given ShelleyBasedEra[E] = body.era
     mkBbodyEnv[E](ticked, body.pparams).map { env =>
@@ -1126,7 +1167,8 @@ object MirrorRules:
         verdicts,
         backend.decoder,
         clock.posix,
-        observer.map(body.run.Observing(_, Some(clock)))
+        observer.map(body.run.Observing(_, Some(clock))),
+        ahead
       )(using body.header, body.evidence)
     }
 
@@ -1142,7 +1184,8 @@ object MirrorRules:
       clock: PosixClock.Forecast,
       backend: PlutusBackend,
       verdicts: xyz.kd5ujc.scarab.ledger.Verdicts,
-      conwayObserver: Option[ConwayPhase2.Observation => Unit]
+      conwayObserver: Option[ConwayPhase2.Observation => Unit],
+      ahead: ContextsAhead[Conway] = ContextsAhead.none[Conway]
   ): Either[ConwayBlockDefect, ConwayBlockRun.Body] =
     eraBody(
       ConwayBodyRun,
@@ -1153,7 +1196,8 @@ object MirrorRules:
       clock,
       backend,
       verdicts,
-      conwayObserver
+      conwayObserver,
+      ahead
     )
       .leftMap(ConwayBlockDefect.Params(_))
 

@@ -39,7 +39,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * block that does not decode or whose redeemers declare more units than the block may hold, are
   * not speculated.
   */
-private[node] object ScriptsAheadEras:
+private[scarab] object ScriptsAheadEras:
   def scripts(
       start: SystemStart,
       placement: Placement,
@@ -119,7 +119,7 @@ private[node] object ScriptsAheadEras:
     * collection, from the outputs read into the era ([[UTxOs.fromStored]]); a valid transaction
     * creates its outputs as the era's rules store them.
     */
-  private def era[E <: EraTag, H](
+  private[scarab] def era[E <: EraTag, H](
       clock: PosixClock,
       nes: NewEpochState[E],
       envelope: xyz.kd5ujc.scarab.ledger.Block.Shelley,
@@ -157,23 +157,60 @@ private[node] object ScriptsAheadEras:
             .mapValues(stored.toStored)
         else made ++ ScriptsAhead.created(f)
       }
+      val scriptedTxs = scripted.map(_._2)
       ScriptsAhead.Scripts(
         scripted.size,
         created,
-        reads(scripted.map(_._1)),
+        scriptedTxs.iterator.flatMap(eraReads[E]).toSet,
         current.maxBlockExUnits,
         outputs =>
-          scripted.foldLeft(ScriptsAhead.Collected(Vector.empty, 0)) { case (acc, (f, e)) =>
-            (f.body.inputs ++ f.body.referenceInputs)
-              .traverse(in => outputs(in).map(in -> _))
-              .flatMap(found => UTxOs.fromStored[E](found.toMap).toOption)
-              .flatMap(utxo =>
-                AlonzoPlutusEvaluate
-                  .collectPlutusScriptsWithContext[E](slot => clock.posix(slot), params, e, utxo)
-                  .toOption
+          scriptedTxs.foldLeft(ScriptsAhead.Collected.empty) { (acc, e) =>
+            eraCollection[E](params, slot => clock.posix(slot), e, outputs).fold(
+              acc.copy(skipped = acc.skipped + 1)
+            ) { collection =>
+              acc.copy(
+                requests = acc.requests ++ collection.requests,
+                collections = acc.collections :+ collection
               )
-              .fold(acc.copy(skipped = acc.skipped + 1))(found =>
-                acc.copy(requests = acc.requests ++ found.map(PlutusWithContext.evalRequest))
-              )
+            }
           }
       )
+
+  /** What LEDGERS reads of the UTxO set for the transaction `e` of era `E` (`ledgersFold`): its
+    * spent, collateral and, from Babbage, reference inputs (`allInputs`).
+    */
+  private[node] def eraReads[E <: EraTag](e: Tx[TxLevel.Top, E])(using
+      x: AlonzoEraTx[E]
+  ): Set[TxIn] =
+    given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
+    x.bodyOf.allInputs(x.body[TxLevel.Top](e))
+
+  /** The contexts of the scripts of `e`, a transaction of era `E`, collected with the parameters
+    * `pp` and the clock `posix` from the outputs `outputs` gives for what LEDGERS reads
+    * ([[eraReads]]), read into the era as LEDGERS reads them ([[UTxOs.fromStored]]), and collected
+    * from what its annotation collects them from (`mkAlonzoStAnnTx`, `AlonzoStAnnTx.resolve`), here
+    * without the runnables of the block's earlier transactions, which the comparison of the scripts
+    * used looks through; none where an output is not given or they are not collected.
+    */
+  private[scarab] def eraCollection[E <: EraTag](
+      pp: PParams[E],
+      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
+      e: Tx[TxLevel.Top, E],
+      outputs: TxIn => Option[FlatTxOut]
+  )(using
+      sbe: ShelleyBasedEra[E],
+      stored: StoredTxOut[E],
+      p: AlonzoEraPParams[E],
+      x: AlonzoEraTx[E],
+      u: AlonzoEraUTxO[E],
+      s: AlonzoEraScript[E],
+      c: EraPlutusContext[E],
+      needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
+  ): Option[ScriptsAhead.Collection] =
+    eraReads[E](e).toVector
+      .traverse(in => outputs(in).map(in -> _))
+      .flatMap(found => UTxOs.fromStored[E](found.toMap).toOption)
+      .flatMap(utxo =>
+        KeptContexts.of(AlonzoStAnnTx.resolve[E](pp, utxo, Map.empty, e).inputs, posix)
+      )
+      .map(ScriptsAhead.Collection.Contexts(sbe, _))

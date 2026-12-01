@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.{
   AsIx,
   Block,
+  ContextsAhead,
   EraBlockHeader,
   EraTx,
   EraTxBody,
@@ -192,7 +193,8 @@ abstract class ShelleyGovBlockRun[E <: EraTag](observations: EraPhase2[E])(using
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
-      observing: Option[Observing]
+      observing: Option[Observing],
+      ahead: ContextsAhead[E]
   )(using h: EraBlockHeader[H, E], pv: Header[H]): Body =
     val clock = clockOf(h.slotNoBlockHeader(block).toBigInt, systemStart, epochInfo)
     super.program[H](
@@ -206,7 +208,8 @@ abstract class ShelleyGovBlockRun[E <: EraTag](observations: EraPhase2[E])(using
       verdicts,
       decoder,
       clock.posix,
-      observing.map(_.copy(clock = Some(clock)))
+      observing.map(_.copy(clock = Some(clock))),
+      ahead
     )
 
 /** Alonzo's rules on a block, run as the node would apply the block ([[EraBlockRun]], `instance
@@ -228,7 +231,8 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
       context: UtxoContext[Alonzo],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
-      @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+      @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
+      ahead: ContextsAhead[Alonzo]
   )(using
       h: EraBlockHeader[H, Alonzo],
       header: TPraosEraBlockHeader[H, Alonzo],
@@ -236,7 +240,7 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Alonzo]
   ): F[Unit] =
-    AlonzoEraBbody.alonzoBbody[F, H](env, block, context, verdicts, decoder)
+    AlonzoEraBbody.alonzoBbody[F, H](env, block, context, verdicts, decoder, ahead)
 
   /** `unsafeLinearExtendEpochInfo slot ei` (`Alonzo/Rules/Ledgers.hs:129`, cardano-ledger
     * f649f975), as [[AlonzoLedgers.alonzoLedgersTransition]] annotates through it.
@@ -286,7 +290,8 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
       context: UtxoContext[Babbage],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
-      @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt]
+      @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
+      ahead: ContextsAhead[Babbage]
   )(using
       h: EraBlockHeader[H, Babbage],
       header: PraosEraBlockHeader[H, Babbage],
@@ -294,7 +299,7 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Babbage]
   ): F[Unit] =
-    AlonzoEraBbody.babbageBbody[F, H](env, block, context, verdicts, decoder)
+    AlonzoEraBbody.babbageBbody[F, H](env, block, context, verdicts, decoder, ahead)
 
   /** `mkStAnnTx ei sysStart` (`Babbage/Rules/Ledgers.hs:133`, cardano-ledger f649f975), as
     * [[BabbageLedgers.ledgersTransition]] annotates through it.
