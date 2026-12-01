@@ -66,7 +66,7 @@ object UtxoCodecs:
     *   - the reference script as `#6.24` around the bytes of `[kind, script]` (`encodeNestedCbor`,
     *     `Binary/Encoding.hs:82-85`; `encodeScript`, `Alonzo/Scripts.hs:686-689`): a native script
     *     in the encoding it came with (its `MemoBytes`), a Plutus script's bytes as one byte
-    *     string.
+    *     string, PlutusV4's (kind 4, Dijkstra) included.
     */
   given txOut: Codec[TxOut] = new Codec[TxOut]:
     // A stored output: it reads in any form of byte string it was stored with.
@@ -162,7 +162,9 @@ object UtxoCodecs:
                 w.uint(0L)
                 w.raw(body.original)
               })
-            case CborValue.UInt(k) if k >= 1 && k <= 3 =>
+            // PlutusV1 to V3, and from Dijkstra PlutusV4 (`DijkstraPlutusV4`, `Dijkstra/Scripts.hs:480`,
+            // cardano-ledger 9df9f98c): a kind the stored output's own decoding admitted for its era
+            case CborValue.UInt(k) if k >= 1 && k <= 4 =>
               bytes(body)
                 .map(plutus =>
                   nested { w =>

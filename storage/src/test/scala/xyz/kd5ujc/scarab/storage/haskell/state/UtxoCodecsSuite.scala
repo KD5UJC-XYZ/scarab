@@ -83,3 +83,19 @@ class UtxoCodecsSuite extends FunSuite:
       case _                                     => false
     })
   }
+
+  test("an output holding a PlutusV4 reference script is written as the Leios testnet build writes it") {
+    // The rc-2026w47 relay's answer to `GetUTxOByTxIn` for an output a stress transaction created on
+    // the Leios testnet on 2026-12-01 (`ddb5a49d…#0`): 10 ada at a key address, its reference script
+    // the PlutusV4 always-succeeds program as `#6.24([4, h'450101002499'])` (Dijkstra's
+    // `DijkstraPlutusV4`, `Dijkstra/Scripts.hs:480`, cardano-ledger 9df9f98c). Scarab refused to
+    // write it, kind 4 being outside the kinds it knew, and so closed the client's query (#1596)
+    val answer =
+      "a1825820ddb5a49daf179efe7e0871227653e8cfada9c8349466b681eaa31421ad85bffd00a3005839" +
+        "00f3ceb83634409df0bab2d19f7fddcd58c50d55f9c860016603adf428fd0e76758056faf339ce7e443b3cd3" +
+        "63adba749de1318fe2bca32e65011a0098968003d81849820446450101002499"
+    val raw = Bytes.fromHex(answer).fold(e => fail(e.toString), identity)
+    val read = UtxoCodecs.utxo.decodeBytes(raw).fold(e => fail(e.toString), identity)
+    assertEquals(read.values.flatMap(_.scriptRef).size, 1)
+    assertEquals(UtxoCodecs.utxo.write(read).map(_.hex), Right(answer))
+  }
