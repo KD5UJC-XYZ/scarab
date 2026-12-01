@@ -24,10 +24,10 @@ import xyz.kd5ujc.scarab.uplc.cost.{ExBudget, Spender}
   * ([[HeldCosting.spend]]), and a result that takes more than constant time to compute is computed
   * only once that cost is spent and found within the budget, as the machine runs a denotation only
   * after its cost is spent (`evalBuiltinApp`, `Cek/Internal.hs:1052-1075`, plutus 1.70.0.0); what a
-  * form reads before the cost takes constant time. Anything else is declined, in the last case of
-  * each match below, a wildcard because everything it covers is the held forms' to take: a failure,
-  * a log line or an exhausted budget. `trace`, which logs, has no form, nor has a builtin applied
-  * too rarely to repay one. `FastApplicationSuite` holds every form to the held forms.
+  * form reads before the cost takes constant time. Anything else is declined, for the held forms to
+  * take with its failure, its log line or its exhausted budget. `trace`, which logs, has no form,
+  * nor has a builtin applied too rarely to repay one. `FastApplicationSuite` holds every form to
+  * the held forms.
   */
 private[core] object CoreFastPath:
 
@@ -101,7 +101,7 @@ private[core] object CoreFastPath:
                   case None    => Fast.Declined
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `tailList` (`Builtins.hs:1708`, plutus 1.70.0.0): a list that is not empty without its first
     * element.
@@ -120,7 +120,7 @@ private[core] object CoreFastPath:
                   case None       => Fast.Declined
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `fstPair` (`Builtins.hs:1638`, plutus 1.70.0.0). */
   private def fstPair: Made = (_, costing) =>
@@ -133,7 +133,7 @@ private[core] object CoreFastPath:
             case p: Constant.Pair =>
               charged(function, arguments, budget, spender)(constant(p.first, _))
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `sndPair` (`Builtins.hs:1650`, plutus 1.70.0.0). */
   private def sndPair: Made = (_, costing) =>
@@ -146,7 +146,7 @@ private[core] object CoreFastPath:
             case p: Constant.Pair =>
               charged(function, arguments, budget, spender)(constant(p.second, _))
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `chooseList` (`Builtins.hs:1663`, plutus 1.70.0.0): the second argument for an empty list, the
     * third for any other.
@@ -163,7 +163,7 @@ private[core] object CoreFastPath:
                 Fast.Applied(if xs.isEmpty then ifEmpty else otherwise, _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: Nil | _ :: _ :: _ :: _ :: _ => Fast.Declined
 
   /** `mkCons` (`Builtins.hs:1677`, plutus 1.70.0.0): the element in front of a list of its type.
     */
@@ -184,7 +184,7 @@ private[core] object CoreFastPath:
                   )
                 case _ => Fast.Declined
             case MachineValue.NoConstant => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `ifThenElse` (`Builtins.hs:1612`, plutus 1.70.0.0): the second argument or the third. */
   private def ifThenElse: Made = (bounds, costing) =>
@@ -199,7 +199,7 @@ private[core] object CoreFastPath:
                 Fast.Applied(if b then chosen else otherwise, _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: Nil | _ :: _ :: _ :: _ :: _ => Fast.Declined
 
   /** `unConstrData` (`Builtins.hs:1788`, plutus 1.70.0.0): the tag and the fields, the node's list
     * as it is.
@@ -216,7 +216,7 @@ private[core] object CoreFastPath:
                 constant(Constant.Pair(Constant.Integer(i), Constant.List.OfData(fields)), _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `unMapData` (`Builtins.hs:1799`, plutus 1.70.0.0): the node's entries as they are. */
   private def unMapData: Made = (bounds, costing) =>
@@ -231,7 +231,7 @@ private[core] object CoreFastPath:
                 constant(Constant.List.OfDataPairs(entries), _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `unListData` (`Builtins.hs:1810`, plutus 1.70.0.0): the node's items as they are. */
   private def unListData: Made = (bounds, costing) =>
@@ -246,7 +246,7 @@ private[core] object CoreFastPath:
                 constant(Constant.List.OfData(items), _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `unIData` (`Builtins.hs:1821`, plutus 1.70.0.0). */
   private def unIData: Made = (bounds, costing) =>
@@ -259,7 +259,7 @@ private[core] object CoreFastPath:
             case c @ Constant.Data(PlutusData.I(n)) if bounds.admit(c) =>
               charged(function, arguments, budget, spender)(constant(Constant.Integer(n), _))
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `unBData` (`Builtins.hs:1832`, plutus 1.70.0.0). */
   private def unBData: Made = (bounds, costing) =>
@@ -272,7 +272,7 @@ private[core] object CoreFastPath:
             case c @ Constant.Data(PlutusData.B(b)) if bounds.admit(c) =>
               charged(function, arguments, budget, spender)(constant(Constant.ByteString(b), _))
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `chooseData` (`Builtins.hs:1732`, plutus 1.70.0.0): the argument for the node's constructor.
     */
@@ -292,7 +292,9 @@ private[core] object CoreFastPath:
                 case PlutusData.B(_)         => b
               charged(function, arguments, budget, spender)(Fast.Applied(branch, _))
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: Nil | _ :: _ :: _ :: Nil | _ :: _ :: _ :: _ :: Nil |
+            _ :: _ :: _ :: _ :: _ :: Nil | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
+          Fast.Declined
 
   /** `equalsData` (`Builtins.hs:1843`, plutus 1.70.0.0): the comparison, made only within the
     * budget, as it may walk both values.
@@ -310,7 +312,7 @@ private[core] object CoreFastPath:
                   charged(function, arguments, budget, spender)(constant(Constant.Bool(a == b), _))
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `mkPairData` (`Builtins.hs:1858`, plutus 1.70.0.0). */
   private def mkPairData: Made = (bounds, costing) =>
@@ -328,7 +330,7 @@ private[core] object CoreFastPath:
                   )
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `iData` (`Builtins.hs:1774`, plutus 1.70.0.0). */
   private def iData: Made = (bounds, costing) =>
@@ -343,7 +345,7 @@ private[core] object CoreFastPath:
                 constant(Constant.Data(PlutusData.I(n)), _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `bData` (`Builtins.hs:1781`, plutus 1.70.0.0). */
   private def bData: Made = (bounds, costing) =>
@@ -358,7 +360,7 @@ private[core] object CoreFastPath:
                 constant(Constant.Data(PlutusData.B(b)), _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `listData` (`Builtins.hs:1767`, plutus 1.70.0.0): the list of `Data` as it is. */
   private def listData: Made = (bounds, costing) =>
@@ -373,7 +375,7 @@ private[core] object CoreFastPath:
                 constant(Constant.Data(PlutusData.List(ds)), _)
               )
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: _ :: _ => Fast.Declined
 
   /** `constrData` (`Builtins.hs:1745`, plutus 1.70.0.0): the tag, a `Word64` in D to G, and the
     * list of `Data` as it is.
@@ -393,7 +395,7 @@ private[core] object CoreFastPath:
                   )
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `equalsInteger` (`Builtins.hs:1204`, plutus 1.70.0.0). */
   private def equalsInteger: Made = (bounds, costing) =>
@@ -409,7 +411,7 @@ private[core] object CoreFastPath:
                   charged(function, arguments, budget, spender)(constant(Constant.Bool(a == b), _))
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `lessThanInteger` (`Builtins.hs:1211`, plutus 1.70.0.0), within the variant's bounds.
     */
@@ -426,7 +428,7 @@ private[core] object CoreFastPath:
                   charged(function, arguments, budget, spender)(constant(Constant.Bool(a < b), _))
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `lessThanEqualsInteger` (`Builtins.hs:1226`, plutus 1.70.0.0), within the variant's bounds.
     */
@@ -443,7 +445,7 @@ private[core] object CoreFastPath:
                   charged(function, arguments, budget, spender)(constant(Constant.Bool(a <= b), _))
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `addInteger` (`Builtins.hs:1099`, plutus 1.70.0.0), within the variant's bounds. */
   private def addInteger: Made = (bounds, costing) =>
@@ -461,7 +463,7 @@ private[core] object CoreFastPath:
                   )
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `modInteger` (`Builtins.hs:1189`, plutus 1.70.0.0), within the variant's bounds: a zero
     * divisor fails (`nonZeroSecondArg`, `Builtins.hs:248-266`).
@@ -481,7 +483,7 @@ private[core] object CoreFastPath:
                   )
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** `equalsByteString` (`Builtins.hs:1351`, plutus 1.70.0.0), within the variant's bounds.
     */
@@ -498,7 +500,7 @@ private[core] object CoreFastPath:
                   charged(function, arguments, budget, spender)(constant(Constant.Bool(a == b), _))
                 case _ => Fast.Declined
             case _ => Fast.Declined
-        case _ => Fast.Declined
+        case Nil | _ :: Nil | _ :: _ :: _ :: _ => Fast.Declined
 
   /** The builtins with a form: the 25 that scripts apply most on the uplc-turbo corpus, made only
     * when a builtin is first applied.
