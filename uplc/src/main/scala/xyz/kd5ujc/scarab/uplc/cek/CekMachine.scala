@@ -95,13 +95,14 @@ object Stop:
   * `evalBuiltinApp` (`Cek/Internal.hs:812-1089`) as the transitions of one loop over an explicit
   * state (a term to compute or a value to return, the environment, the stack of frames, the budget,
   * the step counters and the logs). The loop is a pure tail-recursive function whose parameters are
-  * that state: a step allocates the frames and values its transition builds and no state object,
-  * the budget changes only when it is spent, and capabilities appear only at the boundary
+  * that state: a common step allocates the frames and values its transition builds and no state
+  * object, the budget changes only when it is spent, and capabilities appear only at the boundary
   * ([[CekMachine.evaluate]]). A builtin application that a `force` or an argument saturates is
   * returned as a value and evaluated by the loop before the frame it goes to is read: by its
   * success-only form, or by its held or vector forms in a method of their own. The rare transitions
-  * are methods of their own too, so that the loop stays small enough for the JIT to inline its
-  * common ones ([[Run.loop]]).
+  * (`constr`, `case` and their frames) are methods of their own too, so that the loop stays small
+  * enough for the JIT to inline its common ones ([[Run.loop]]); each of those methods gives the
+  * state it leaves back in one object, an [[Evaluated]] or a [[Next]].
   */
 object CekMachine:
   /** `defaultSlippage` (`Cek/Internal.hs:420-421`, plutus 1.70.0.0), which `runCekM` sets as
@@ -238,9 +239,10 @@ object CekMachine:
       * (C2's `DesiredMethodLimit`, 8,000 bytes of bytecode), so the loop holds only the common
       * transitions, and the rare ones (`constr` and `case`, failures, the spending at the slippage)
       * are methods of their own, as a saturated builtin's held and vector forms are
-      * ([[evaluated]]). With them in it the loop was 4,117 bytes, and C2 refused 70 of its calls
-      * for size, the term's accessors and the variable's lookup among them; without them it is
-      * 1,929 bytes, and every call of a common transition is inlined (#1582).
+      * ([[evaluated]]); one that goes on gives its next state back in a [[Next]], an allocation the
+      * common steps do not make. With them in it the loop was 4,117 bytes, and C2 refused 70 of its
+      * calls for size, the term's accessors and the variable's lookup among them; without them it
+      * is 2,157 bytes, and every call of a common transition is inlined (#1582).
       */
     @tailrec
     private def loop(
