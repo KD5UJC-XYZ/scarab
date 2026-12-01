@@ -513,6 +513,7 @@
         "CekTermCorpusSuite",
         "CekCoreBuiltinsSuite",
         "CekDeepSuite",
+        "CekLoopSuite",
         "CekEvaluateSuite",
         "EnvSuite"
       ],

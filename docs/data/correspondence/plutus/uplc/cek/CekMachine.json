@@ -27,10 +27,34 @@
   "def uplc.cek.CekResult.SuccessConstant#term": null,
   "enum uplc.cek.BudgetMode": null,
   "enum uplc.cek.BudgetState": null,
-  "object uplc.cek.CekMachine": null,
   "object uplc.cek.CekResult": null,
   "val uplc.cek.CekMachine.Slippage": null,
   "val uplc.cek.CekResult.SuccessNonConstant#term": null
+ },
+ "entries": {
+  "object uplc.cek.CekMachine": {
+   "class": "Mirror",
+   "digest": "0da2e839fa11ff67",
+   "evidence": [
+    "CekConformanceSuite",
+    "CekTermCorpusSuite",
+    "CekLoopSuite"
+   ],
+   "note": "computeCek, returnCek, forceEvaluate, applyEvaluate, spendAccumulatedBudget and stepAndMaybeSpend as the transitions of one tail-recursive loop over an explicit state, with the frame a one-step operand returns to held in the loop's parameters (#1411). The Optimisation of #1582: a step is counted by the transition that acts on its term and the counters are spent when the loop next turns, before anything else (stepAndMaybeSpend spends before the step acts, which is the same, since a step's transition only makes frames and values, and an unbound variable spends first); each term is matched once; the rare transitions (constr and case and their frames, the spending at the slippage) are methods of their own, so that the JIT inlines the common ones. CekConformanceSuite and CekTermCorpusSuite compare the machine with the reference's cases; CekLoopSuite compares it with the machine before #1582 at every budget limit",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "plutus-core/untyped-plutus-core/src/UntypedPlutusCore/Evaluation/Machine/Cek/Internal.hs",
+     "lines": [
+      812,
+      1089
+     ],
+     "repository": "IntersectMBO/plutus",
+     "revision": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
+     "symbol": "enterComputeCek"
+    }
+   ]
+  }
  },
  "glue": [
   {
