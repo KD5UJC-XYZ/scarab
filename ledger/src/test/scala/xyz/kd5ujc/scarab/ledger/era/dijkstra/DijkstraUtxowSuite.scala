@@ -734,7 +734,7 @@ class DijkstraUtxowSuite extends FunSuite:
     */
   private def witnessAlsoCreatedAsReference(
       where: CreatedBy
-  ): (DijkstraTx[TxLevel.Top], UTxO[Dijkstra], Int) =
+  ): (DijkstraTx[TxLevel.Top], UTxO[Dijkstra]) =
     val native = B.arr(B.uint(0), B.bytes(signer.hash))
     val nativeHash = B.scriptHash(0, B.encode(native))
     val locked = B.fresh(0x75)
@@ -778,11 +778,10 @@ class DijkstraUtxowSuite extends FunSuite:
         B.utxo(locked -> B.out(B.scriptAddress(nativeHash), 10000000)).unUTxO ++
         (if where == CreatedBy.AnotherSub then B.utxo(keyIn -> plain).unUTxO else Map.empty)
     )
-    // the outputs the batch creates: the top level's one and one per sub-transaction
-    (B.topTx(topBody, B.witnesses(topBody, Vector(signer))), spent, 1 + subs.size)
+    (B.topTx(topBody, B.witnesses(topBody, Vector(signer))), spent)
 
   test(
-    "UTXOW applies a batch whose witness script an output of the same batch also holds as its reference script"
+    "UTXOW admits a batch whose witness script an output of the same batch also holds as its reference script"
   ) {
     // `dijkstraUtxowTransition` (`Dijkstra/Rules/Utxow.hs:262-277`, cardano-ledger 9df9f98c, the
     // Leios testnet build rc-2026w47) takes the reference scripts from the UTxO alone
@@ -792,12 +791,19 @@ class DijkstraUtxowSuite extends FunSuite:
     // outputs the batch creates (`getRefScriptsFromCreatedTxOuts`) and so refuses such a batch with
     // `ExtraneousScriptWitnessesUTXOW`: it refused the Leios testnet's block 169151 (slot
     // 3,783,186), whose sub-transaction gives a PlutusV4 script as a witness and creates an
-    // output holding it. The testnet runs rc-2026w47, which applies that block, as must Scarab
+    // output holding it. The testnet runs rc-2026w47, which applies that block, as must Scarab.
+    // UTXOW alone spends the top level's inputs and creates its outputs; the sub-transactions' are
+    // SUBLEDGERS', which LEDGER runs before it (`Dijkstra/Rules/Ledger.hs:406,476`, cardano-ledger
+    // 9df9f98c), so their inputs are still here
     CreatedBy.values.foreach { where =>
-      val (tx, spent, created) = witnessAlsoCreatedAsReference(where)
+      val (tx, spent) = witnessAlsoCreatedAsReference(where)
       builtUtxow(tx, spent, TxEnv.Validation.All) match
         case Right(Right((after, _))) =>
-          assertEquals(after.utxo.utxo.keys.size, created, s"$where")
+          assertEquals(
+            after.utxo.utxo.keys.toSet,
+            spent.unUTxO.keySet -- held(signer).unUTxO.keySet + TxIn(bodies.id(tx.body), 0),
+            s"$where"
+          )
           assertEquals(after.fees, Coin(builtFee), s"$where")
         case other => fail(s"$where not admitted: $other")
     }
