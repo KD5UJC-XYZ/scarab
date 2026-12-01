@@ -169,6 +169,106 @@ class SelectedChainTest(unittest.TestCase):
         self.assertIsNone(lf.tip_block([]))
 
 
+class RestartTest(unittest.TestCase):
+    """`--follow-restart` (#1566): a restart resumes the chain its earlier run logged, the run picks a certifying
+    block still within `k` of the follower's tip, and the judge reads the restart's park, forgetting and refetch."""
+
+    def test_a_restart_resumes_the_logged_chain_less_the_blocks_it_dropped(self):
+        r = reference((None, False), ("e1", False), (None, True), (None, False))
+        events = [extended(b) for b in r] + [
+            {"event": "volatileResumed", "resumed": 1, "dropped": 2, "millis": 3},
+            extended(r[2]), extended(r[3])]
+        self.assertEqual([b["hash"] for b in lf.selected_chain(events)], ["h0", "h1", "h2", "h3"])
+        # a first start, which resumes nothing and drops nothing, changes nothing
+        self.assertEqual(
+            lf.selected_chain([{"event": "volatileResumed", "resumed": 0, "dropped": 0, "millis": 1}, extended(r[0])]),
+            [{"slot": 0, "blockNo": 0, "hash": "h0"}])
+
+    def test_the_certified_slots_are_read_from_the_reference_traces(self):
+        lines = ['{"at":"t","data":{"kind":"LeiosBlockCertified","atSlot":120,"ebSlot":100,"ebHash":"eb1"}}',
+                 '{"data":{"kind":"LeiosVoted"}}', "not json",
+                 '{"kind":"LeiosBlockCertified","atSlot":"130","ebHash":"eb2"}']
+        self.assertEqual(lt.certified_blocks(lines), {120: "eb1", 130: "eb2"})
+
+    def test_the_target_is_a_certifying_block_within_k_of_the_tip(self):
+        chain = [{"slot": 10 * n, "blockNo": n, "hash": f"h{n}"} for n in range(10)]
+        # within k - 1 of the tip, so a tip one block further at the stop leaves it within k
+        self.assertEqual([b["hash"] for b in lt.restart_target(chain, {60: "eb", 20: "old"}, 5)], ["h6"])
+        self.assertEqual(lt.restart_target(chain, {50: "eb"}, 5), [])
+        self.assertEqual(lt.restart_target(chain, {50: "eb"}, 6)[0]["hash"], "h5")
+        self.assertEqual(lt.restart_target([], {20: "old"}, 5), [])
+
+    def _restart(self):
+        # the reference chain: e2 announced by h2, certified by h3; the first run logged h0..h4, immutable to h1
+        r = reference((None, False), (None, False), ("e2", False), (None, True), (None, False))
+        logged = [extended(b)["block"] for b in r]
+        restart = {"logged": logged, "targets": [logged[3]]}
+        after = [{"event": "immutableOpened", "tip": {"slot": 10, "blockNo": 1, "hash": "h1"}},
+                 {"event": "volatileResumed", "resumed": 1, "dropped": 2, "millis": 5},
+                 {"event": "forgotLeiosCertBlocks", "count": 1}, extended(r[3]), extended(r[4])]
+        return r, restart, after
+
+    def test_the_restart_verdict_needs_the_target_parked_selected_again_and_its_closure_fetched(self):
+        r, restart, after = self._restart()
+        store = {"e2": {"closureTxs": 4}}
+        self.assertEqual(lt.restart_verdict(after, store, restart, r)["problems"], [])
+        self.assertIn("is not in the store after the restart",
+                      lt.restart_verdict(after, {"e2": {"closureTxs": None}}, restart, r)["problems"][0])
+        forgot_none = [e | {"count": 0} if e["event"] == "forgotLeiosCertBlocks" else e for e in after]
+        self.assertEqual(lt.restart_verdict(forgot_none, store, restart, r)["verdict"], "failed")
+
+    def test_a_drop_of_another_block_than_the_target_fails(self):
+        # the start dropped only h4: the target h3 stayed selected, never parked, though every count looks right
+        r, restart, after = self._restart()
+        other = [{"event": "immutableOpened", "tip": {"slot": 10, "blockNo": 1, "hash": "h1"}},
+                 {"event": "volatileResumed", "resumed": 2, "dropped": 1, "millis": 5},
+                 {"event": "forgotLeiosCertBlocks", "count": 1}, extended(r[4])]
+        problems = lt.restart_verdict(other, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        self.assertTrue(any("not among the blocks the start dropped" in p for p in problems), problems)
+        self.assertTrue(any("was not selected again" in p for p in problems), problems)
+
+    def test_a_replay_that_stops_before_the_certifying_block_fails(self):
+        # dropping from h2, the announcing parent, is no park at the certifying block
+        r, restart, after = self._restart()
+        early = [e | {"resumed": 0, "dropped": 3} if e["event"] == "volatileResumed" else e for e in after]
+        early = early + [extended(r[2])]
+        problems = lt.restart_verdict(early, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        self.assertTrue(any("which certifies nothing" in p for p in problems), problems)
+
+    def test_a_tip_is_a_target_when_k_is_one(self):
+        chain = [{"slot": 10 * n, "blockNo": n, "hash": f"h{n}"} for n in range(3)]
+        self.assertEqual([b["hash"] for b in lt.restart_target(chain, {20: "eb"}, 1)], ["h2"])
+
+    def test_a_resume_that_does_not_account_for_the_logged_blocks_fails(self):
+        r, restart, after = self._restart()
+        short = [e | {"resumed": 0} if e["event"] == "volatileResumed" else e for e in after]
+        problems = lt.restart_verdict(short, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        self.assertTrue(any("resumed 0 and dropped 2" in p for p in problems), problems)
+
+    def test_a_target_off_the_reference_chain_fails(self):
+        r, restart, after = self._restart()
+        restart = restart | {"targets": [restart["logged"][4]]}
+        after = after + [extended(r[4])]
+        problems = lt.restart_verdict(after, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        self.assertTrue(any("is not a certifying block of the reference chain" in p for p in problems), problems)
+
+    def test_the_restart_needs_follow_alone(self):
+        for extra in ({"follow": False}, {"follow_vote": 2}, {"follow_forge": 2}):
+            args = SimpleNamespace(**({"follow_restart": True, "follow": True, "follow_vote": None,
+                                       "follow_forge": None} | extra))
+            with self.assertRaises(SystemExit):
+                lt.leios_traffic(args)
+
+    def test_a_closure_the_run_removed_below_the_immutable_tip_is_no_problem(self):
+        r = reference(("e0", False), (None, True), ("e2", False), (None, True))
+        scala = [extended(b)["block"] for b in r]
+        store = {"e2": {"body": True, "closureTxs": 3}}
+        judged = lf.judge_follower(r, scala, store, [], [], KINDS, 5, removed_upto=1)
+        self.assertFalse([p for p in judged["problems"] if "closure" in p], judged["problems"])
+        strict = lf.judge_follower(r, scala, store, [], [], KINDS, 5)
+        self.assertTrue([p for p in strict["problems"] if "closure of EB" in p], strict["problems"])
+
+
 class StoreLinesTest(unittest.TestCase):
     def test_rows_and_errors(self):
         found, errors = lf.store_lines('{"hash":"ab","body":true,"closureTxs":3}\n'

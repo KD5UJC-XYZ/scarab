@@ -70,6 +70,7 @@ while every seat votes the margin is kept and the EB capacity is not scaled
 import json
 import math
 import pathlib
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -78,7 +79,7 @@ from .. import cborspan
 from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan, make_network,
                         socket, split_chunk, start_nodes, start_reference, tip, tx_spent)
 from ..load import submission_outcomes, submit_all_script
-from ..util import ENV, MAGIC, data_root, in_ref, put_file, read_json, ref
+from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
 from . import leios_follow
 
 CLI = "cardano-cli dijkstra"
@@ -345,6 +346,101 @@ def trace_kinds(lines):
 
 
 # one pass over every node's log for the kinds that show progress, as `uniq -c` lines
+# the reference nodes' `TraceLeiosBlockCertified` lines (`LeiosDemoTypes.hs:1660, 2042-2048` at ouroboros-consensus
+# 2416493b): the slot of each certifying block a node forged, and the endorser block it certifies
+CERTIFIED_COMMAND = "grep -h '\"LeiosBlockCertified\"' /work/node*.log || true"
+
+
+def certified_blocks(lines):
+    """{atSlot: ebHash} of the reference nodes' `LeiosBlockCertified` lines, wherever in a line's object the trace's
+    fields are."""
+    def find(value):
+        if isinstance(value, dict):
+            if value.get("kind") == "LeiosBlockCertified" and "atSlot" in value:
+                return value
+            return next((f for f in (find(v) for v in value.values()) if f is not None), None)
+        return None
+    found = {}
+    for line in lines:
+        try:
+            trace = find(json.loads(line))
+        except ValueError:
+            continue
+        if trace is not None:
+            found[int(trace["atSlot"])] = trace.get("ebHash")
+    return found
+
+
+def restart_target(chain, certified, security_param):
+    """The blocks of `chain` (the follower's) at a slot a reference node forged a certifying block at (`certified`)
+    that are still within `security_param - 1` blocks of its tip (its tip itself at least), so not immutable even if
+    its tip moves one block before it stops: a start on its database resumes them."""
+    if not chain:
+        return []
+    tip = chain[-1]["blockNo"]
+    return [b for b in chain if b["slot"] in certified and tip - b["blockNo"] < max(1, security_param - 1)]
+
+
+def immutable_tip(events):
+    """The block number of the immutable tip a start opened its database at (`immutableOpened`), or None."""
+    opened = next((e for e in events if e.get("event") == "immutableOpened"), None)
+    tip = (opened or {}).get("tip") or {}
+    return tip.get("blockNo")
+
+
+def restart_verdict(events, store, restart, reference):
+    """What the follower's restart with its endorser-block store removed showed. `events` is its log after the
+    restart, `store` its endorser-block store at the end, `restart` what the harness recorded (`logged`: the chain the
+    first run selected, read from its closed log; `targets`: the certifying blocks within `k` of that chain's tip) and
+    `reference` the chain every reference node holds. Each target must be one the start parked (it is in the
+    `dropped` suffix of the logged chain above the immutable tip the start opened at, and `resumed + dropped` is that
+    suffix's length), be selected again after the restart (an `extended` line of its hash), and certify an endorser
+    block on the reference chain whose closure the store holds again, which only a fetch after the restart puts there;
+    and the start must have forgotten a certifying block (`forgotLeiosCertBlocks`)."""
+    problems = []
+    resumed = next((e for e in events if e.get("event") == "volatileResumed"), None)
+    forgot = next((e for e in events if e.get("event") == "forgotLeiosCertBlocks"), None)
+    opened = immutable_tip(events)
+    logged, targets = restart["logged"], restart["targets"]
+    above = [b for b in logged if opened is not None and b["blockNo"] > opened]
+    dropped = (resumed or {}).get("dropped", 0)
+    suffix = above[len(above) - dropped:] if dropped else []
+    parked = {b["hash"] for b in suffix}
+    if resumed is None or opened is None:
+        problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
+    elif resumed.get("resumed", 0) + dropped != len(above):
+        problems.append(f"the restart resumed {resumed.get('resumed')} and dropped {dropped} blocks of the "
+                        f"{len(above)} its first run logged above the immutable tip {opened}")
+    if not forgot or forgot.get("count", 0) == 0:
+        problems.append(f"the restart forgot no certifying block (forgotLeiosCertBlocks {forgot})")
+    again = {e["block"]["hash"] for e in events if e.get("event") == "extended"}
+    position = {b["hash"]: i for i, b in enumerate(reference)}
+    # the replay stops at the first block whose closure is missing: the first dropped block is a certifying one
+    first = suffix[0] if suffix else None
+    if first is not None and not (position.get(first["hash"]) is not None
+                                  and reference[position[first["hash"]]]["certifies"]):
+        problems.append(f"the start dropped from block {first['blockNo']} ({first['hash'][:16]}), which certifies "
+                        f"nothing: the replay did not stop at a certifying block")
+    for target in targets:
+        h = target["hash"]
+        if h not in parked:
+            problems.append(f"target block {target['blockNo']} ({h[:16]}) is not among the blocks the start dropped")
+        if h not in again:
+            problems.append(f"target block {target['blockNo']} ({h[:16]}) was not selected again after the restart")
+        i = position.get(h)
+        block = reference[i] if i is not None else None
+        parent = reference[i - 1] if i else None
+        if block is None or not block["certifies"] or parent is None or parent["hash"] != block["prevHash"] \
+                or not parent["announces"]:
+            problems.append(f"target block {target['blockNo']} ({h[:16]}) is not a certifying block of the "
+                            f"reference chain")
+        elif (store.get(parent["announces"]) or {}).get("closureTxs") is None:
+            problems.append(f"the closure of {parent['announces']}, which target block {target['blockNo']} "
+                            f"certifies, is not in the store after the restart")
+    return {"verdict": "failed" if problems else "passed", "problems": problems, "resumed": resumed,
+            "forgot": forgot, "immutableAt": opened}
+
+
 KIND_COUNT_COMMAND = ("grep -ho '\"kind\":\"Leios\\(BlockForged\\|BlockCertified\\|Voted\\)\"' /work/node*.log "
                       "| sort | uniq -c")
 
@@ -521,6 +617,10 @@ def _json(name, command, timeout=60):
 
 
 def leios_traffic(args):
+    if getattr(args, "follow_restart", False) and (not getattr(args, "follow", False)
+                                                   or getattr(args, "follow_vote", None) is not None
+                                                   or getattr(args, "follow_forge", None) is not None):
+        raise SystemExit("--follow-restart needs --follow, without --follow-vote or --follow-forge")
     started = time.monotonic()
     root = data_root(args.name)
     if root.exists():
@@ -595,6 +695,8 @@ def _drive(args, root, started):
     if forging is not None:
         severities = forging_severities(severities)
     follower, follower_failure = None, None
+    restarting = following and getattr(args, "follow_restart", False)
+    restart = None
     net = f"--testnet-magic {MAGIC} --socket-path {socket()}"
 
     def wait_for(what, done, poll=1.0):
@@ -670,7 +772,8 @@ def _drive(args, root, started):
     submitted, rejected, last_check, counts = 0, 0, time.monotonic(), {}
     # what the load did since the last look at the logs: passes, waves, the mempool sizes it saw
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
-    while time.monotonic() < deadline and left:
+    # with --follow-restart the load's end does not end the wait for the follower's restart
+    while time.monotonic() < deadline and (left or (restarting and restart is None and not follower_failure)):
         size = _json(args.name, f"{CLI} query tx-mempool info {net}")["sizeInBytes"]
         window.update(passes=window["passes"] + 1, mempoolMax=max(window["mempoolMax"], size),
                       mempoolMin=size if window["mempoolMin"] is None else min(window["mempoolMin"], size))
@@ -684,6 +787,11 @@ def _drive(args, root, started):
             submitted, rejected = submitted + len(ok), rejected + len(failed)
             for f, error in failed.items():
                 log({"rejected": f, "error": error})
+        if restarting and restart is None and follower_failure is None:
+            follower, restart, follower_failure = _restart_follower(args, root, follower, severities, log)
+            if follower_failure:
+                log({"followerFailed": follower_failure})
+                break
         if time.monotonic() - last_check > args.check_seconds:
             counts = kind_counts(in_ref(args.name, KIND_COUNT_COMMAND, check=False).stdout)
             log({"submitted": submitted, "left": len(left), **window, "traces": counts})
@@ -699,7 +807,8 @@ def _drive(args, root, started):
                 counts["scarab"] = scarab_counts(leios_follow.final_log(root)[0])
                 log({"scarab": counts["scarab"]})
             if counts.get("LeiosBlockCertified", 0) >= args.certificates and (
-                    forging is None or counts["scarab"].get("leiosBlockCertified", 0) >= 1):
+                    forging is None or counts["scarab"].get("leiosBlockCertified", 0) >= 1) and (
+                    not restarting or restart is not None):
                 break
         time.sleep(0.5)
     deep = max(t["block"] for t in (tip(args.name, n) for n in ports) if t) + args.security_param + 2
@@ -743,8 +852,16 @@ def _drive(args, root, started):
         store, store_problems = leios_follow.store_check(args, root, hashes)
         judged = leios_follow.judge_follower(common, scala, store, events, other, severities, args.security_param,
                                              whole=follow["ledgerState"], exit_code=follow["exit"],
-                                             unrecognised=unrecognised)
+                                             unrecognised=unrecognised,
+                                             removed_upto=(immutable_tip(events[restart["from"]:])
+                                                           if restart is not None else None))
         judged["problems"] = ([follow["failure"]] if follow["failure"] else []) + store_problems + judged["problems"]
+        if restarting:
+            restarted = (restart_verdict(events[restart["from"]:], store, restart, common) if restart is not None
+                         else {"verdict": "failed", "problems": ["the follower was not restarted"]})
+            follow["restart"] = {"tip": (restart or {}).get("logged", [{}])[-1],
+                                 "targets": (restart or {}).get("targets"), **restarted}
+            judged["problems"] = judged["problems"] + restarted["problems"]
         if judged["problems"]:
             judged["verdict"] = "failed"
         follow = {**follow, "verdict": judged, "storeChecked": len(hashes)}
@@ -796,6 +913,40 @@ def _drive(args, root, started):
         raise SystemExit(f"INCOMPLETE: leios-traffic: {reference['problems']}")
     if follow is not None and follow["verdict"]["verdict"] == "incomplete":
         raise SystemExit(f"INCOMPLETE: leios-traffic --follow: {follow['verdict']['incomplete']}")
+
+
+def _restart_follower(args, root, follower, severities, log):
+    """`--follow-restart`: once a certifying block a reference node forged is on the follower's chain within `k`
+    blocks of its tip (`restart_target`), the follower is stopped, and only once it has stopped its endorser-block
+    store is removed and the follower started again on its database, so that the start resumes a chain whose
+    certifying block's closure it does not hold, as a node does whose host stopped before it fetched an endorser block
+    (#1566). The targets are read again from the stopped follower's closed log. Returns (follower, restart, failure):
+    before such a block, the follower as it is and no restart; after, the new follower and what `restart_verdict`
+    reads."""
+    failure = leios_follow.problem(root, follower, severities)
+    if failure:
+        return follower, None, failure
+    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines())
+    if not restart_target(leios_follow.selected_chain(read_log(SINGLE_FOLLOWER.log(root))[0]), certified,
+                          args.security_param):
+        return follower, None, None
+    status = leios_follow.stop(args, follower)
+    listed = subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{SINGLE_FOLLOWER.container(args.name)}$"],
+                            capture_output=True, text=True)
+    gone = listed.returncode == 0 and not listed.stdout.strip()
+    if status not in (0, 143) or not gone:
+        return follower, None, f"the follower did not stop cleanly for its restart (exit {status}, container gone: " \
+                               f"{gone})"
+    events = read_log(SINGLE_FOLLOWER.log(root))[0]
+    logged = leios_follow.selected_chain(events)
+    # the traces again, so a certifying block forged while the follower stopped is a target too
+    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines())
+    targets = restart_target(logged, certified, args.security_param + 1)
+    if not targets:
+        return follower, None, "the follower's certifying block left its last k blocks before it stopped"
+    shutil.rmtree(SINGLE_FOLLOWER.directory(root, "db") / "leios")
+    log({"followerRestart": {"tip": logged[-1], "targets": targets, "stopped": status}})
+    return leios_follow.start(args), {"from": len(events), "logged": logged, "targets": targets}, None
 
 
 def _follow_end(args, root, follower, severities, deep, failure, log):
