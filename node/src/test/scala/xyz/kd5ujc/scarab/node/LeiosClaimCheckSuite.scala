@@ -229,11 +229,12 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
         NodeHeaderState.Shelley(forged.states(i).protocol, Some(ref(i)), None, None, seen)
       val atBase = view(ledgerCommittee)
       val atFirst = view(LeiosCommittee.empty)
+      // the base as the gate's start seeds it (`HeaderGate.startAt`, `NodeHeaderRules.at`): its
+      // view and no previous block, the slot coming from the history's point
+      val base = NodeHeaderState.Shelley(forged.states(0).protocol, None, None, None, atBase)
       val history = xyz.kd5ujc.scarab.consensus.HeaderChain[NodeHeaderState](
         h(0).point,
-        // the base as the gate's start seeds it (`HeaderGate.startAt`, `NodeHeaderRules.at`): its
-        // view and no previous block, the slot coming from the history's point
-        Some(NodeHeaderState.Shelley(forged.states(0).protocol, None, None, None, atBase)),
+        Some(base),
         Vector(
           xyz.kd5ujc.scarab.consensus.HeaderChain.Entry(h(1), Some(state(1, atFirst))),
           xyz.kd5ujc.scarab.consensus.HeaderChain.Entry(h(2), Some(state(2, atFirst)))
