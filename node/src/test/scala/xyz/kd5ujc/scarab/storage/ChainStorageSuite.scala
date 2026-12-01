@@ -135,7 +135,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** As [[run]], with the UTxO set in a store (`memory` or `rocksdb`) under the database directory;
     * the last component is the complete UTxO set at the end. `wrapEvents` wraps the storage's event
-    * sink, and `opened` is handed the opened storage before the follower starts.
+    * sink, `opened` is handed the opened storage before the follower starts, and `beforeRelease`
+    * runs once the run ends, however it ends, before the storage is released.
     */
   private def runWith(
       dir: Path,
@@ -150,7 +151,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       followed: FollowerEvents[IO] = noEvents,
       finished: IO[Unit] = IO.unit,
       wrapEvents: StorageEvents[IO] => StorageEvents[IO] = identity,
-      opened: ChainStorage.Recovered[IO, MirrorState] => IO[Unit] = _ => IO.unit
+      opened: ChainStorage.Recovered[IO, MirrorState] => IO[Unit] = _ => IO.unit,
+      beforeRelease: IO[Unit] = IO.unit
   ): IO[
     (
         Option[BlockRef],
@@ -202,7 +204,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 beforeCopyStep = beforeCopy
               )(ReceivedBlockRecovery.startUp(geometry.byron.epochSlots))
               .use { recovered =>
-                for
+                (for
                   _ <- opened(recovered)
                   chainRef <- Ref.of[IO, VolatileChain[MirrorState]](
                     VolatileChain(
@@ -260,7 +262,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                   all <- utxoStore.fold(IO.pure(chain.state.utxo.toMap))(s =>
                     UtxoStore.materialize(s, chain.state.utxo)
                   )
-                yield (recovered.anchor, chain.copy(blocks = chain.blocks), all)
+                yield (recovered.anchor, chain.copy(blocks = chain.blocks), all))
+                  .guarantee(beforeRelease)
               }
           }
           .map(_.asRight[NodeError])
@@ -729,18 +732,20 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       wrapEvents: StorageEvents[IO] => StorageEvents[IO] = identity,
       beforeCopy: Option[ChainStorage.CopyStep => IO[Unit]] = None,
       opened: ChainStorage.Recovered[IO, MirrorState] => IO[Unit] = _ => IO.unit,
-      finished: IO[Unit] = IO.unit
+      beforeRelease: IO[Unit] = IO.unit
   )
 
   /** Follow the chain to block 500 with the UTxO set in RocksDB and stop, then from there to 731
     * and stop again (the second run with the hooks of `second`), and check that every snapshot the
-    * runs wrote exports, the two shutdown snapshots among them. Returns the second run's events.
+    * runs wrote exports, the two shutdown snapshots among them. The first run takes no periodic
+    * snapshot (its interval is longer than the chain), so its stop writes the snapshot at its
+    * immutable tip itself; the second takes one every 120 slots. Returns the second run's events.
     */
   private def snapshotsExport(root: Path, second: SecondRun): IO[Vector[StorageEvent]] =
     val dir = root / "db"
     for
       log1 <- events(dir)
-      _ <- runWith(dir, 500, 120, log1, Some("rocksdb"), keep = 100)
+      _ <- runWith(dir, 500, 1000000, log1, Some("rocksdb"), keep = 100)
       log2 <- events(dir)
       after <- runWith(
         dir,
@@ -750,13 +755,16 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         Some("rocksdb"),
         keep = 100,
         beforeCopy = second.beforeCopy,
-        finished = second.finished,
         wrapEvents = second.wrapEvents,
-        opened = second.opened
+        opened = second.opened,
+        beforeRelease = second.beforeRelease
       )
       e1 <- log1.get
       e2 <- log2.get
       written = (e1 ++ e2).collect { case StorageEvent.SnapshotWritten(_, Some(a), _, _) => a }
+      periodic = e2.collect {
+        case StorageEvent.SnapshotWritten(_, Some(a), _, _) if a.blockNo < BigInt(731 - k - 1) => a
+      }
       // the immutable tip at each stop: its snapshot is the stop's own, or a periodic one that
       // landed there before the stop (the stop then writes nothing, `ShutdownSnapshot(_, false)`)
       shutdowns = (e1 ++ e2).collect { case StorageEvent.ShutdownSnapshot(Some(a), _) => a }
@@ -768,12 +776,24 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       results <- written.distinct.traverse(a => exported(dir, root / "out", a).map(a -> _))
     yield
       assertEquals(shutdowns.map(_.blockNo), Vector(BigInt(500 - k - 1), BigInt(731 - k - 1)))
+      // the first stop wrote the only snapshot of the first run
+      assertEquals(
+        e1.collect {
+          case e: StorageEvent.SnapshotWritten  => e.anchor
+          case e: StorageEvent.ShutdownSnapshot => e.anchor
+        },
+        Vector.fill(2)(shutdowns.headOption)
+      )
+      assertEquals(
+        e1.collect { case e: StorageEvent.ShutdownSnapshot => e.written },
+        Vector(true)
+      )
       assertEquals(shutdowns.filterNot(written.contains), Vector.empty)
       assertEquals(unwritten, Vector.empty)
       assert(shutdowns.forall(a => !changesUtxo(a.blockNo.toInt)), shutdowns)
       assert(
-        written.exists(a => !shutdowns.contains(a) && !changesUtxo(a.blockNo.toInt)),
-        s"a periodic snapshot of a block that changed nothing, among $written"
+        periodic.exists(a => !changesUtxo(a.blockNo.toInt)),
+        s"a periodic snapshot of a block that changed nothing, among $periodic"
       )
       // the restart restores the first shutdown snapshot and reaches the replayed state
       assertEquals(restored, shutdowns.headOption)
@@ -821,17 +841,17 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             case ChainStorage.CopyStep.Advance(t) if t == tipRef =>
               release.complete(()) *> storage.get.flatMap(_.snapshotsWritten)
             case _ => IO.unit
-        // once the copy runner is done, a snapshot still held (the tip never reached) goes on
-        drained = storage.get.flatMap(_.copied) *> release.complete(()).void
+        // however the run ends (the tip never reached, a timeout, a cancellation), a snapshot
+        // still held goes on before the storage is released, whose stop waits for it
         e2 <- snapshotsExport(
           root,
           SecondRun(
             wrapEvents = hold,
             beforeCopy = Some(atTip),
             opened = storage.complete(_).void,
-            finished = drained
+            beforeRelease = release.complete(()).void
           )
-        ).guarantee(release.complete(()).void)
+        )
         heldAt <- held.get
       yield
         val outcomes = e2.collect {
