@@ -373,12 +373,12 @@ def certified_blocks(lines):
 
 def restart_target(chain, certified, security_param):
     """The blocks of `chain` (the follower's) at a slot a reference node forged a certifying block at (`certified`)
-    that are still within `security_param - 1` blocks of its tip, so not immutable even if its tip moves one block
-    before it stops: a start on its database resumes them."""
+    that are still within `security_param - 1` blocks of its tip (its tip itself at least), so not immutable even if
+    its tip moves one block before it stops: a start on its database resumes them."""
     if not chain:
         return []
     tip = chain[-1]["blockNo"]
-    return [b for b in chain if b["slot"] in certified and tip - b["blockNo"] < security_param - 1]
+    return [b for b in chain if b["slot"] in certified and tip - b["blockNo"] < max(1, security_param - 1)]
 
 
 def immutable_tip(events):
@@ -404,7 +404,8 @@ def restart_verdict(events, store, restart, reference):
     logged, targets = restart["logged"], restart["targets"]
     above = [b for b in logged if opened is not None and b["blockNo"] > opened]
     dropped = (resumed or {}).get("dropped", 0)
-    parked = {b["hash"] for b in above[len(above) - dropped:]} if dropped else set()
+    suffix = above[len(above) - dropped:] if dropped else []
+    parked = {b["hash"] for b in suffix}
     if resumed is None or opened is None:
         problems.append(f"the restart logged no volatileResumed or immutableOpened ({resumed}, {opened})")
     elif resumed.get("resumed", 0) + dropped != len(above):
@@ -414,6 +415,12 @@ def restart_verdict(events, store, restart, reference):
         problems.append(f"the restart forgot no certifying block (forgotLeiosCertBlocks {forgot})")
     again = {e["block"]["hash"] for e in events if e.get("event") == "extended"}
     position = {b["hash"]: i for i, b in enumerate(reference)}
+    # the replay stops at the first block whose closure is missing: the first dropped block is a certifying one
+    first = suffix[0] if suffix else None
+    if first is not None and not (position.get(first["hash"]) is not None
+                                  and reference[position[first["hash"]]]["certifies"]):
+        problems.append(f"the start dropped from block {first['blockNo']} ({first['hash'][:16]}), which certifies "
+                        f"nothing: the replay did not stop at a certifying block")
     for target in targets:
         h = target["hash"]
         if h not in parked:
@@ -924,12 +931,16 @@ def _restart_follower(args, root, follower, severities, log):
                           args.security_param):
         return follower, None, None
     status = leios_follow.stop(args, follower)
-    gone = not subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{SINGLE_FOLLOWER.container(args.name)}$"],
-                              capture_output=True, text=True).stdout.strip()
-    if status is None or not gone:
-        return follower, None, f"the follower did not stop for its restart (exit {status}, container gone: {gone})"
+    listed = subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{SINGLE_FOLLOWER.container(args.name)}$"],
+                            capture_output=True, text=True)
+    gone = listed.returncode == 0 and not listed.stdout.strip()
+    if status not in (0, 143) or not gone:
+        return follower, None, f"the follower did not stop cleanly for its restart (exit {status}, container gone: " \
+                               f"{gone})"
     events = read_log(SINGLE_FOLLOWER.log(root))[0]
     logged = leios_follow.selected_chain(events)
+    # the traces again, so a certifying block forged while the follower stopped is a target too
+    certified = certified_blocks(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines())
     targets = restart_target(logged, certified, args.security_param + 1)
     if not targets:
         return follower, None, "the follower's certifying block left its last k blocks before it stopped"

@@ -227,6 +227,18 @@ class RestartTest(unittest.TestCase):
         self.assertTrue(any("not among the blocks the start dropped" in p for p in problems), problems)
         self.assertTrue(any("was not selected again" in p for p in problems), problems)
 
+    def test_a_replay_that_stops_before_the_certifying_block_fails(self):
+        # dropping from h2, the announcing parent, is no park at the certifying block
+        r, restart, after = self._restart()
+        early = [e | {"resumed": 0, "dropped": 3} if e["event"] == "volatileResumed" else e for e in after]
+        early = early + [extended(r[2])]
+        problems = lt.restart_verdict(early, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        self.assertTrue(any("which certifies nothing" in p for p in problems), problems)
+
+    def test_a_tip_is_a_target_when_k_is_one(self):
+        chain = [{"slot": 10 * n, "blockNo": n, "hash": f"h{n}"} for n in range(3)]
+        self.assertEqual([b["hash"] for b in lt.restart_target(chain, {20: "eb"}, 1)], ["h2"])
+
     def test_a_resume_that_does_not_account_for_the_logged_blocks_fails(self):
         r, restart, after = self._restart()
         short = [e | {"resumed": 0} if e["event"] == "volatileResumed" else e for e in after]
