@@ -405,14 +405,16 @@ object CekMachine:
                     loop(ctx, lam.env.cons(value), lam.body, NoTop, budget, low, high, logs)
                   case b: VBuiltin if b.expectsArgument =>
                     loop(ctx, env, b.applied(value), NoTop, budget, low, high, logs)
-                  case _ => applyOther(function, value, budget, logs)
+                  case _: VBuiltin | _: VCon | _: VDelay | _: VConstr =>
+                    applyOther(function, value, budget, logs)
               case _: Forcing.type =>
                 value match
                   case delay: VDelay =>
                     loop(ctx, delay.env, delay.body, NoTop, budget, low, high, logs)
                   case b: VBuiltin if b.expectsForce =>
                     loop(ctx, env, b.forced, NoTop, budget, low, high, logs)
-                  case _ => forceOther(value, budget, logs)
+                  case _: VBuiltin | _: VCon | _: VLamAbs | _: VConstr =>
+                    forceOther(value, budget, logs)
               case _: NoTop.type =>
                 ctx match
                   // `returnCek (FrameAwaitFunTerm ..)` (`Cek/Internal.hs:898-899`, plutus 1.70.0.0)
@@ -436,7 +438,8 @@ object CekMachine:
                         )
                       case b: VBuiltin if b.expectsArgument =>
                         loop(frame.next, env, b.applied(value), NoTop, budget, low, high, logs)
-                      case _ => applyOther(frame.function, value, budget, logs)
+                      case _: VBuiltin | _: VCon | _: VDelay | _: VConstr =>
+                        applyOther(frame.function, value, budget, logs)
 
                   // `forceEvaluate` (`Cek/Internal.hs:958-977`, plutus 1.70.0.0)
                   case frame: Context.Force =>
@@ -445,7 +448,8 @@ object CekMachine:
                         loop(frame.next, delay.env, delay.body, NoTop, budget, low, high, logs)
                       case b: VBuiltin if b.expectsForce =>
                         loop(frame.next, env, b.forced, NoTop, budget, low, high, logs)
-                      case _ => forceOther(value, budget, logs)
+                      case _: VBuiltin | _: VCon | _: VLamAbs | _: VConstr =>
+                        forceOther(value, budget, logs)
 
                   // `returnCek NoFrame` (`Cek/Internal.hs:892-894`, plutus 1.70.0.0)
                   case _: Context.NoFrame.type => finish(value, budget, low, high, logs)
@@ -524,7 +528,8 @@ object CekMachine:
         value match
           case VLamAbs(body, closure)           => Next(next, closure.cons(first), body)
           case b: VBuiltin if b.expectsArgument => Next(next, env, b.applied(first))
-          case _                                => applyOther(value, first, budget, logs)
+          case _: VBuiltin | _: VCon | _: VDelay | _: VConstr =>
+            applyOther(value, first, budget, logs)
 
       // `returnCek (FrameConstr ..)` (`Cek/Internal.hs:923-929`, plutus 1.70.0.0)
       case Context.Constr(fieldEnv, tag, fields, todo, done, next) =>
@@ -559,7 +564,8 @@ object CekMachine:
               case CaserBuiltin.Selection.Applied(branch, Nil) => Next(next, branchEnv, branch)
               case CaserBuiltin.Selection.Refused(error) =>
                 fail(CekError.CaseBuiltin(error), Some(Cause.of(value)), budget, logs)
-          case _ => fail(CekError.NonConstrScrutinized, Some(Cause.of(value)), budget, logs)
+          case _: VDelay | _: VLamAbs | _: VBuiltin =>
+            fail(CekError.NonConstrScrutinized, Some(Cause.of(value)), budget, logs)
 
     /** A saturated application `b` by its held forms, or by [[Builtins.prepare]] (`evalBuiltinApp`,
       * above): its result with the budget and the logs after it, or the report of its failure. It
@@ -612,7 +618,8 @@ object CekMachine:
             budget,
             logs
           )
-        case _ => fail(CekError.NonPolymorphicInstantiation, Some(Cause.of(value)), budget, logs)
+        case _: VCon | _: VDelay | _: VLamAbs | _: VConstr =>
+          fail(CekError.NonPolymorphicInstantiation, Some(Cause.of(value)), budget, logs)
 
     /** `applyEvaluate` of anything but a `lam` and a builtin that expects an argument
       * (`Cek/Internal.hs:995-1008`, plutus 1.70.0.0): a failure.
@@ -630,7 +637,8 @@ object CekMachine:
           budget,
           logs
         )
-      case _ => fail(CekError.NonFunctionalApplication, Some(Cause.of(function)), budget, logs)
+      case _: VCon | _: VDelay | _: VLamAbs | _: VConstr =>
+        fail(CekError.NonFunctionalApplication, Some(Cause.of(function)), budget, logs)
 
     /** A saturated application `b` that failed, after the logs it emits. */
     private def builtinFailure(
