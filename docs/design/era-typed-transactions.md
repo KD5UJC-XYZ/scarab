@@ -229,11 +229,14 @@ Any change to what is stored needs the owner's approval first.
 ### 3.7 Crossing an era boundary
 
 - **Translations** between adjacent eras are explicit functions of the later era (Conway's `translate`).
-  A transaction's translation re-decodes the previous era's bytes with the next era's decoder, as the
+  A transaction's translation re-decodes the previous era's value with the next era's decoder, as the
   reference's translation through CBOR does, and returns its typed failure. The reference does so from Allegra
   on: Allegra and Mary re-decode the whole transaction, and from Alonzo the body, witnesses and auxiliary data
   are re-decoded apart (cardano-ledger f649f975 `Allegra/Translation.hs:74-76`, `Mary/Translation.hs:63-65`,
-  `Alonzo/Translation.hs:73-88`).
+  `Alonzo/Translation.hs:73-88`). What the next decoder reads is the value serialised again
+  (`translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`), not the
+  bytes received: a part that keeps its bytes (`MemoBytes`, such as a body) is written as it was read, and the
+  rest is encoded anew, so a transaction's list head received in a long form (`98 03`) comes back as `83`.
 - **The mempool** injects an earlier era's transaction through the same chain (`hardForkInjectTxs`,
   ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`, ending at Conway to Dijkstra). It refuses
   a Byron transaction and one of a later era ([#934](https://github.com/KD5UJC-XYZ/scarab/issues/934)).
