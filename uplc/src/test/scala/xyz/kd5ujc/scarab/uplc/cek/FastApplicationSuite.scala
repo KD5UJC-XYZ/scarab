@@ -50,8 +50,10 @@ import xyz.kd5ujc.scarab.uplc.cek.Terms.*
   * at and past the variants' bounds, and large enough that their measures matter; and budgets that
   * run out at the builtin. The application alone: a form gives a result exactly when the held forms
   * succeed with no log line within the budget, and then the held forms' result and budget. The
-  * machine: each report, with the forms and with them hidden, agrees in its result, its logs, its
-  * budget and its failure's cause.
+  * machine: each report agrees with that of the machine before #1411 ([[PresentCekMachine]]), which
+  * shares no code with the forms or the held forms, in its result, its logs, its budget and its
+  * failure's cause. [[FastApplicationCasesSuite]] holds each builtin and variant to the outcomes
+  * that apply to it, case by case.
   */
 final class FastApplicationSuite extends munit.ScalaCheckSuite:
   override def scalaCheckTestParameters =
@@ -114,13 +116,16 @@ final class FastApplicationSuite extends munit.ScalaCheckSuite:
   private def heldOnly(builtins: Builtins): Builtins =
     builtins.copy(denotations = f => withoutFast(builtins.denotations(f)))
 
-  /** The machine with the forms and the machine with them hidden. */
-  private final case class Machines(fast: MachineParameters, held: MachineParameters)
+  /** The machine with the forms, and the parameters of the machine before #1411
+    * ([[PresentCekMachine]], [[PresentBuiltins]]), which shares none of the code that takes a
+    * saturated application now: the forms, the held forms and their fallback.
+    */
+  private final case class Machines(fast: MachineParameters, present: MachineParameters)
 
   private def machinesOf(v: SemanticsVariant, builtins: Builtins): Machines =
     Machines(
       MachineParameters(costs(v).machineCosts, builtins, CaserBuiltin.WithData),
-      MachineParameters(costs(v).machineCosts, heldOnly(builtins), CaserBuiltin.WithData)
+      PresentBuiltins.machine(costs(v), CaserBuiltin.WithData)
     )
 
   private lazy val defaults: Map[SemanticsVariant, Builtins] =
@@ -579,9 +584,9 @@ final class FastApplicationSuite extends munit.ScalaCheckSuite:
       )
     }
 
-  /** Counting, or a limit of a fraction of what the machine without the forms spends counting. */
+  /** Counting, or a limit of a fraction of what the machine before #1411 spends counting. */
   private def mode(machines: Machines, term: Term): Gen[BudgetMode] =
-    val spent = CekMachine.run(machines.held, BudgetMode.Counting, term).budget.spent
+    val spent = PresentCekMachine.run(machines.present, BudgetMode.Counting, term).budget.spent
     def part(units: Long): Gen[Long] =
       Gen.frequency(
         3 -> Gen.choose(0L, units.max(0L).min(Long.MaxValue - 1L) + 1L),
@@ -607,17 +612,18 @@ final class FastApplicationSuite extends munit.ScalaCheckSuite:
 
   private def agree(machines: Machines, mode: BudgetMode, term: Term): Prop =
     val fast = CekMachine.run(machines.fast, mode, term)
-    val held = CekMachine.run(machines.held, mode, term)
-    (Prop(resultOf(fast) == resultOf(held)) :|
-      s"result: ${resultOf(fast)} where the held forms give ${resultOf(held)}") &&
-    (Prop(fast.logs == held.logs) :|
-      s"logs: ${fast.logs} where the held forms give ${held.logs}") &&
-    (Prop(fast.budget == held.budget) :|
-      s"budget: ${fast.budget} where the held forms give ${held.budget}") &&
-    (Prop(causeOf(fast) == causeOf(held)) :|
-      s"failure's cause: ${causeOf(fast)} where the held forms give ${causeOf(held)}")
+    val present = PresentCekMachine.run(machines.present, mode, term)
+    (Prop(resultOf(fast) == resultOf(present)) :|
+      s"result: ${resultOf(fast)} where the machine before #1411 gives ${resultOf(present)}") &&
+    (Prop(fast.logs == present.logs) :|
+      s"logs: ${fast.logs} where the machine before #1411 gives ${present.logs}") &&
+    (Prop(fast.budget == present.budget) :|
+      s"budget: ${fast.budget} where the machine before #1411 gives ${present.budget}") &&
+    (Prop(causeOf(fast) == causeOf(present)) :|
+      s"failure's cause: ${causeOf(fast)} where the machine before #1411 gives " +
+      s"${causeOf(present)}")
 
-  property("the machine with the forms and without them: the same reports") {
+  property("the machine with the forms and the machine before #1411: the same reports") {
     val cases =
       for
         v <- Gen.oneOf(variants)

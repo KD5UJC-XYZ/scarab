@@ -457,7 +457,8 @@
       ],
       "suites": [
         "BuiltinsSuite",
-        "FastApplicationSuite"
+        "FastApplicationSuite",
+        "FastApplicationCasesSuite"
       ],
       "docs": [
         "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
