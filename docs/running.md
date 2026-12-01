@@ -4,7 +4,7 @@
 own build and environment identities.
 
 Everything runs in Docker; no host JDK or sbt is needed. See [CONTRIBUTING.md](../CONTRIBUTING.md)
-for the build workflow. This node is research software: do not run it with keys that hold real
+for the build workflow. This node is pre-release software: do not run it with keys that hold real
 funds (see [SECURITY.md](../SECURITY.md)).
 
 ## Images

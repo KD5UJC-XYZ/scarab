@@ -6,7 +6,7 @@
 
 Status of each component against the Haskell reference (`cardano-node` 11.1.3, see
 [reference-image.md](reference-image.md)), the evidence behind it, and what is explicitly **not**
-checked. Unofficial, research software, not audited. "Verified" always means "agrees with the
+checked. Unofficial, pre-release software, not audited. "Verified" always means "agrees with the
 evidence named in the row"; it is not a proof of equivalence. Roadmap IDs (A1, B3, ...) point into
 [roadmap.md](roadmap.md).
 

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking. This is research software (see [SECURITY.md](SECURITY.md)); the bar for changes
+Thanks for looking. This is pre-release software (see [SECURITY.md](SECURITY.md)); the bar for changes
 is that they are checked against the reference node or real chain data wherever the behaviour is
 consensus-relevant. By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 Work items are tracked in [docs/roadmap.md](docs/roadmap.md) by stable ID (A1, B3, ...); reference

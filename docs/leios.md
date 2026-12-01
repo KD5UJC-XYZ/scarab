@@ -12,7 +12,7 @@ before it. The node names that build `--reference-build leios-rc-2026w47`
 which can change or go away at any time; this build imports and exports its ledger state layout, and `follow` runs it and applies its
 Dijkstra blocks ([Dijkstra](compatibility/dijkstra.md), #54). The protocol is
 still moving: every statement below carries the source and revision it was read from, and where
-the sources disagree the disagreement is recorded rather than resolved. Unofficial research
+the sources disagree the disagreement is recorded rather than resolved. Unofficial, pre-release
 software, not audited. Read together with [architecture.md](architecture.md),
 [compatibility.md](compatibility.md) and [roadmap.md](roadmap.md) (groups L and N).
 
@@ -404,7 +404,7 @@ to Conway at epoch 0, `ExperimentalHardForksEnabled` and `ExperimentalProtocolsE
 ## 9. N2 results: BLS keys, votes and certificates (2026-10-14)
 
 Implemented in `crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/bls/` (pure; the only effect is the native library call,
-confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; research software.
+confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-release software.
 
 ### API
 

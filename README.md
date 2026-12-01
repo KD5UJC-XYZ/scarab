@@ -17,16 +17,13 @@ tagless-final cats-effect · cats-mtl · checked against the Haskell node, block
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="Scala 3.9" src="https://img.shields.io/badge/scala-3.9-de3423">
   <img alt="Reference: cardano-node 11.1.3" src="https://img.shields.io/badge/reference-cardano--node%2011.1.3-0033ad">
-  <img alt="Status: research preview" src="https://img.shields.io/badge/status-research%20preview-orange">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange">
 </p>
 
 > [!WARNING]
-> **Unofficial research software. Not audited.** Do not use it with mainnet funds or to run production
-> stake pools. Scarab is not affiliated with or endorsed by Input Output Global, Intersect, the Cardano
-> Foundation or EMURGO, and is not the Cardano node software they distribute. "Cardano" is used only to
-> describe protocol compatibility; it is a trademark of the Cardano Foundation, CHE-184.477.354,
-> Dammstrasse 16, 6300 Zug, Switzerland, in Switzerland and other countries. See [SECURITY.md](SECURITY.md),
-> [NOTICE](NOTICE) and [docs/licenses.md](docs/licenses.md#name-and-trademark-wording).
+> **Pre-release.** Scarab is under active development and has not had an external audit. Use it on testnets
+> and devnets, or as a mainnet follower. Do not use it with mainnet funds or to run production stake pools.
+> See [SECURITY.md](SECURITY.md).
 
 Scarab is an independent implementation of a Cardano node, written so that it can be read and reasoned
 about: effects are abstract (`F[_]`), domain errors are closed types raised through cats-mtl, the rules
@@ -64,6 +61,14 @@ The full matrix distinguishes implemented features and bounded evidence from **r
 mainnet ledger identity, continuous preprod comparisons, broader upstream conformance, long-running
 stability and independent security review ([docs/compatibility.md](docs/compatibility.md)). Governor,
 Mithril and snapshot-interoperability evidence each have their own scope and exclusions there.
+
+## Affiliation and trademark
+
+Scarab is not affiliated with or endorsed by Input Output Global, Intersect, the Cardano
+Foundation or EMURGO, and is not the Cardano node software they distribute. "Cardano" is used only to
+describe protocol compatibility; it is a trademark of the Cardano Foundation, CHE-184.477.354,
+Dammstrasse 16, 6300 Zug, Switzerland, in Switzerland and other countries. See [SECURITY.md](SECURITY.md),
+[NOTICE](NOTICE) and [docs/licenses.md](docs/licenses.md#name-and-trademark-wording).
 
 ## In progress
 

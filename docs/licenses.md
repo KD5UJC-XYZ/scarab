@@ -4,7 +4,7 @@
 describe the recorded build, not a continuously generated SBOM; regenerate them for a release
 or external audit under [O2](roadmap.md#o-review-readiness-and-operations).
 
-Research software, not legal advice. This is a record of what the build resolves, so that the list in
+Pre-release software, not legal advice. This is a record of what the build resolves, so that the list in
 [NOTICE](../NOTICE) can be checked against it.
 
 ## How this was produced
