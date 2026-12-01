@@ -85,7 +85,9 @@ class UtxoCodecsSuite extends FunSuite:
     })
   }
 
-  test("an output holding a PlutusV4 reference script is written as the Leios testnet build writes it") {
+  test(
+    "an output holding a PlutusV4 reference script is written as the Leios testnet build writes it"
+  ) {
     // The rc-2026w47 relay's answer to `GetUTxOByTxIn` for an output a stress transaction created on
     // the Leios testnet on 2026-12-01 (`ddb5a49d…#0`): 10 ada at a key address, its reference script
     // the PlutusV4 always-succeeds program as `#6.24([4, h'450101002499'])` (Dijkstra's
