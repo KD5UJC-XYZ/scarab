@@ -467,16 +467,19 @@
     {
       "module": "uplc",
       "path": "uplc/builtin/core",
-      "responsibility": "The unlifting of every builtin under variants A to G with each variant's bounds, the denotations of the core builtins (integers, byte strings, strings, Bool, unit, trace, pairs, lists, Data and its CBOR serialisation), and the success-only forms of the 25 core builtins scripts apply most",
+      "responsibility": "The unlifting of every builtin under variants A to G with each variant's bounds, the denotations of the core builtins (integers, byte strings, strings, Bool, unit, trace, pairs, lists, Data and its CBOR serialisation), the success-only forms of the 25 core builtins scripts apply most, and multiplyInteger's product of large operands by pieces or a number-theoretic transform (an Optimisation, #1475)",
       "entryPoints": [
         "CoreUnlifting",
         "CoreDenotations",
         "CoreVariant",
-        "DataSerialisation"
+        "DataSerialisation",
+        "Multiplication",
+        "NumberTheoreticTransform"
       ],
       "suites": [
         "CoreUnliftingSuite",
         "CoreDenotationsSuite",
+        "MultiplicationSuite",
         "SerialiseDataSuite",
         "UnliftingBoundsReferenceSuite",
         "SliceByteStringReferenceSuite",

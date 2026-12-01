@@ -1,0 +1,20 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def uplc.builtin.core.Multiplication.apply",
+    "def uplc.builtin.core.Multiplication.byPieces",
+    "def uplc.builtin.core.Multiplication.fewestCoefficients",
+    "def uplc.builtin.core.Multiplication.method",
+    "def uplc.builtin.core.Multiplication.product",
+    "enum uplc.builtin.core.Multiplication.Method",
+    "object uplc.builtin.core.Multiplication",
+    "val uplc.builtin.core.Multiplication.PiecesRatio",
+    "val uplc.builtin.core.Multiplication.SmallestBits",
+    "val uplc.builtin.core.Multiplication.UnequalTransformBits"
+   ],
+   "reason": "The product of multiplyInteger (`x * y` on `Integer`, `Builtins.hs:1129-1143`, plutus 1.70.0.0, which GHC computes with GMP's `mpz_mul`) of #1475, an Optimisation beside `BigInteger.multiply`, which every small product still takes: one choice of method by the operands' sizes, the larger operand of an unequal product cut into pieces of the smaller's size, and the number-theoretic transform for large ones, each giving the exact product. The reference suites of multiplyInteger are unchanged (CoreDenotationsSuite, CekConformanceSuite), and MultiplicationSuite, with the fuzz target integer-multiplication, compares every method with `BigInteger.multiply`"
+  }
+ ],
+ "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/core/Multiplication.scala"
+}
