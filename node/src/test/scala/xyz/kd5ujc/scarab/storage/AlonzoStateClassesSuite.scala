@@ -557,7 +557,8 @@ class AlonzoStateClassesSuite extends FunSuite:
 
   /** A stored proposal with a key that is not one of Alonzo's update keys (15, the minimum output
     * value of the eras before it, `sppMinUTxOValue`, which Alonzo's parameters have not,
-    * `Alonzo/PParams.hs:344-369`, cardano-ledger f649f975, and which the flat translation keeps):
+    * `Alonzo/PParams.hs:344-369`, cardano-ledger f649f975, and which the flat translation kept
+    * before it dropped it as the reference does, so that a state stored by such a build holds it):
     * the era's decoder refuses the proposal, and the record's glue reads it as the flat rule
     * applies it, the field kept apart as the flat rule reads it and the record written back as it
     * is stored (#85, owner decision of 2026-11-30; `LegacyProposalRecordSuite` votes with it).

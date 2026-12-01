@@ -10,6 +10,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Babbage,
   FuturePParams,
   Genesis,
+  KeyHash,
+  Mary,
   NewEpochState,
   ShelleyBasedEra,
   SlotNo,
@@ -18,7 +20,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** A pending Alonzo update is translated with the state, even when the next epoch will adopt it
-  * (`Babbage/Translation.hs:155-168`, cardano-ledger f649f975).
+  * (`Babbage/Translation.hs:155-168`, cardano-ledger f649f975); and so is a pending Mary update
+  * into Alonzo, which loses the minimum UTxO value (`Alonzo/Translation.hs:167-169`).
   */
 class ProtocolParamProposalTranslationGapSuite extends FunSuite:
   import TestLedger.*
@@ -201,4 +204,76 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
         perWord.toString
       )
     }
+  }
+
+  // ---- Mary to Alonzo: the minimum UTxO value is dropped (#85, item 7291627317)
+
+  test(
+    "the Alonzo translation drops the minimum UTxO value of a pending Mary proposal and keeps the rest"
+  ) {
+    val fee = hex("1b0000000000000007")
+    val update = ParamUpdate(Map(0 -> fee, 12 -> hex("d81e820102"), 15 -> hex("01")))
+    assertEquals(
+      ParamUpdate.toAlonzo(update),
+      ParamUpdate(Map(0 -> fee, 12 -> hex("d81e820102")))
+    )
+    // a proposal of the minimum UTxO value alone stays, an empty update, as the reference maps
+    // each delegate's update and removes none
+    assertEquals(ParamUpdate.toAlonzo(ParamUpdate(Map(15 -> hex("01")))), ParamUpdate(Map.empty))
+  }
+
+  test(
+    "two Mary proposals that differ only in the minimum UTxO value count together in the Alonzo vote, as the reference counts them"
+  ) {
+    val quorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L)
+    val g = NativeRules.ledgerGlobals.copy(updateQuorum = quorum)
+    val delegates = Vector(key(), key()).map(k =>
+      Convert.keyHash[Genesis](k.hash).fold(e => fail(e.toString), identity)
+    )
+    // a fee per byte of 7 from both, with minimum UTxO values of 1 and 2
+    val proposals = Sorted.map(delegates.zipWithIndex.map { (d, i) =>
+      d -> ParamUpdate(Map(0 -> hex("07"), 15 -> hex(f"0${i + 1}%x")))
+    })
+    val start = NativeRules.stateIn[Mary](4, Vector.empty)
+    val ls = start.es.ls
+    val mary = start.copy(es =
+      start.es.copy(ls =
+        ls.copy[Mary](utxo =
+          ls.utxo.copy(gov =
+            ls.utxo.gov.copy(curProposals = proposals, futureProposals = proposals)
+          )
+        )
+      )
+    )
+    def votes(ps: Map[KeyHash[Genesis], ParamUpdate]) = ps.map((k, u) => k.bytes -> u)
+    // in Mary the two are different updates, and neither has the quorum
+    assertEquals(
+      UpdateChecks.voted[Mary](params(4), votes(proposals), quorum),
+      None
+    )
+    val alonzo = Translate.maryToAlonzo(NativeRules.globals(g), mary)
+    val gov = alonzo.es.ls.utxo.gov
+    assertEquals(
+      (gov.curProposals.values.toVector, gov.futureProposals.values.toVector),
+      (
+        Vector.fill(2)(ParamUpdate(Map(0 -> hex("07")))),
+        Vector.fill(2)(ParamUpdate(Map(0 -> hex("07"))))
+      )
+    )
+    // in Alonzo they are one update with the quorum
+    val translated = EraLedger.curPParams[Alonzo](gov)
+    assertEquals(
+      UpdateChecks
+        .voted[Alonzo](translated, votes(gov.curProposals), quorum)
+        .map(p => (p.minFeeA, p.minUTxOValue)),
+      Some((BigInt(7), BigInt(0)))
+    )
+    // and the first Alonzo epoch boundary rotates the pending ones and votes them in (`NEWPP`)
+    val next = NativeRules.boundary(EraNes.InEra(ShelleyBasedEra.SAlonzo, alonzo), g) match
+      case EraNes.InEra(ShelleyBasedEra.SAlonzo, nes) => nes
+      case other                                      => fail(s"not Alonzo: $other")
+    assertEquals(
+      next.es.ls.utxo.gov.futurePParams.nextParams.map(p => (p.minFeeA, p.minUTxOValue)),
+      Some((BigInt(7), BigInt(0)))
+    )
   }

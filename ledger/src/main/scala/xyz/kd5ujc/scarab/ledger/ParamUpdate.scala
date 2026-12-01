@@ -244,6 +244,16 @@ object ParamUpdate:
       key -> value.getOrElse(Typed.Unread(raw))
     }
 
+  /** `upgradePParamsUpdate def` at the Mary-to-Alonzo boundary (`Alonzo/Translation.hs:167-169`,
+    * `Alonzo/PParams.hs:322, 453-464, 599-633`, cardano-ledger f649f975): the minimum UTxO value
+    * (15), which Alonzo's parameters do not have, dropped, and every other field kept with its
+    * original bytes; Alonzo's own fields are the upgrade's, of which `def` sets none. An update of
+    * the minimum UTxO value alone becomes the empty update, which stays, as the reference maps each
+    * delegate's update and removes none. The era types' upgrade is
+    * [[era.alonzo.AlonzoPParams.upgradePParamsUpdate]].
+    */
+  def toAlonzo(u: ParamUpdate): ParamUpdate = ParamUpdate(u.fields - 15)
+
   /** `upgradePParamsUpdate ()` at the Alonzo-to-Babbage boundary (`Babbage/Translation.hs:155-168`,
     * `Babbage/PParams.hs:180,316-345,389-391`, cardano-ledger f649f975): drop the removed fields
     * and divide the cost per UTxO word by eight, rounded down. Other fields keep their original

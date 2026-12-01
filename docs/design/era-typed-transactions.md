@@ -4258,8 +4258,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     form the flat rule reads (`KeptPParamsUpdate.fromRecord`). A field the era's parameters do not hold is
     kept apart as the flat rule reads it (`outside`): one it keeps unread (`ParamUpdate.Typed.Unread`, key 17
     holding text); one of a key that is not the era's (the minimum UTxO value, key 15, of a Mary proposal
-    for the next epoch pending at the Alonzo boundary, which the flat translation keeps and the reference's
-    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975); or a value outside the type of the
+    for the next epoch pending at the Alonzo boundary, which the flat translation kept and the reference's
+    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975; stage 5's slice 2 drops it there too,
+    so only a state stored by an earlier build holds one); or a value outside the type of the
     era's parameter that an earlier build's decoder admitted (a maximum header size past a `Word16`). A
     field in a stored form the era's decoder refuses (key 20 as an indefinite list) takes the value the
     flat rule's application of that field gives the era's parameter. PPUP's prediction counts the proposals

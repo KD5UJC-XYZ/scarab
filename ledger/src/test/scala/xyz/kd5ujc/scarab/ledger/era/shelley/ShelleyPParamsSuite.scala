@@ -655,3 +655,23 @@ class ShelleyPParamsSuite extends ScalaCheckSuite:
         ppu
       )
     }
+
+  property(
+    "the flat translation of a pending Mary proposal into Alonzo is the era types' upgrade, its other bytes kept"
+  ):
+    forAll(genShelleyFields(mary.maxMajor)) { fields =>
+      val stored = ParamUpdate(fields.map((k, v) => k -> hex(v)).toMap)
+      val translated = ParamUpdate.toAlonzo(stored)
+      // the bytes of every field but the minimum UTxO value, as they were stored
+      assertEquals(translated.fields, stored.fields - 15)
+      // read as Alonzo's, the upgrade of Mary's reading (`upgradePParamsUpdate def`)
+      assertEquals(
+        KeptPParamsUpdate.fromStored[Alonzo](translated).map(_.update),
+        Right(
+          AlonzoPParams.upgradePParamsUpdate(
+            UpgradeAlonzoPParams.emptyUpdate,
+            mary.updateOf(fields)
+          )
+        )
+      )
+    }

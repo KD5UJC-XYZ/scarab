@@ -10,4 +10,11 @@
   to the output's value (`scaledMinDeposit`), as the flat path does.
 - Alonzo's parameters and updates are upgraded from Mary's and downgraded to them as the reference's are. An
   upgraded update drops the minimum UTxO value.
-- Nothing is wired into the node yet: Shelley, Allegra and Mary blocks still run on the flat rules.
+- None of this is wired into the node yet: Shelley, Allegra and Mary blocks still run on the flat rules.
+
+### Fixed (ledger, #85)
+
+- A parameter update proposed in Mary and still pending when the chain enters Alonzo loses its minimum UTxO value,
+  as cardano-ledger's translation drops it. Two such proposals that differed only in that value now count as one
+  update in Alonzo's vote, where they were counted apart. Mainnet, preprod and preview never held such a proposal
+  at the boundary.

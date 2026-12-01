@@ -186,11 +186,27 @@ object Translate:
 
   /** `TranslateEra AlonzoEra PParams` (`Alonzo/Translation.hs:64` (cardano-ledger f649f975),
     * `upgradePParams`): the Alonzo genesis supplies the cost per UTxO word; the minimum lovelace
-    * per output is gone.
+    * per output is gone. Both proposal maps are upgraded too (`TranslateEra AlonzoEra
+    * ProposedPPUpdates`, `upgradePParamsUpdate def`, `Alonzo/Translation.hs:156-169`), each
+    * delegate's update losing its minimum UTxO value
+    * ([[xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo]]), so that two proposals that differed only
+    * there are one update in Alonzo's vote, as the reference counts them (#85,
+    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7291627317).
     */
   def maryToAlonzo(globals: Globals, nes: NewEpochState[Mary]): NewEpochState[Alonzo] =
-    reindex[Mary, Alonzo](nes, ())(
+    val translated = reindex[Mary, Alonzo](nes, ())(
       _.copy(coinsPerUTxOWord = globals.ledger.alonzoCoinsPerUTxOWord, minUTxOValue = 0)
+    )
+    val ls = translated.es.ls
+    val gov = ls.utxo.gov
+    val proposals = gov.copy(
+      curProposals =
+        gov.curProposals.transform((_, u) => xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo(u)),
+      futureProposals =
+        gov.futureProposals.transform((_, u) => xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo(u))
+    )
+    translated.copy(es =
+      translated.es.copy(ls = ls.copy[Alonzo](utxo = ls.utxo.copy(gov = proposals)))
     )
 
   // ---- Alonzo to Babbage: the cost per byte

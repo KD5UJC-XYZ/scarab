@@ -56,11 +56,12 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * key 17 before the Babbage translation), which it compares by its bytes and never adopts
   * (`ParamUpdate.Typed.Unread`); a key that is not one of the era's update keys, whose value it
   * applies to a field of its record that the era does not read (the minimum UTxO value of a Mary
-  * proposal pending at the Alonzo boundary, key 15, which the flat translation keeps); or a value
-  * outside the type of the era's parameter, which an earlier build's decoder admitted (a maximum
-  * header size past a `Word16`). Such fields are kept apart, by key, as the flat rule reads them
-  * (`outside`), and take part in the equality as its vote compares them. A timely vote whose winner
-  * holds one is kept as such ([[KeptFuturePParams.VotedOutside]],
+  * proposal pending at the Alonzo boundary, key 15, which the flat translation kept before it
+  * dropped it as the reference does, so that only a state stored by such a build holds one); or a
+  * value outside the type of the era's parameter, which an earlier build's decoder admitted (a
+  * maximum header size past a `Word16`). Such fields are kept apart, by key, as the flat rule reads
+  * them (`outside`), and take part in the equality as its vote compares them. A timely vote whose
+  * winner holds one is kept as such ([[KeptFuturePParams.VotedOutside]],
   * `ShelleyPpup.votedKeptFuturePParams`) and cast as the flat rule casts it, by the record's glue
   * as it writes the record back ([[ShelleyGovStateRecord.toStored]]); the era's parameters have no
   * place for its prediction. The reference has no such proposal: a body's proposal never holds one
