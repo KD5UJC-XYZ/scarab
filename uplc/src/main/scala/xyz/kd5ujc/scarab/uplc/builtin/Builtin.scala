@@ -305,10 +305,15 @@ trait HeldDenotation:
   /** [[Denotation.apply]] of the held `arguments`. */
   def applied[V](function: DefaultFun, arguments: List[V])(using MachineValue[V]): Outcome[V]
 
-  /** This denotation's success-only form with `unlifting` and `costing`, if it has one for them
-    * ([[FastApplication]]).
+  /** This denotation's success-only form for an application of `requested` with `unlifting` and
+    * `costing`, if it has one for them ([[FastApplication]]): only a denotation of `requested`
+    * itself has one.
     */
-  def fast(unlifting: HeldUnlifting, costing: HeldCosting): Option[FastApplication] = None
+  def fast(
+      requested: DefaultFun,
+      unlifting: HeldUnlifting,
+      costing: HeldCosting
+  ): Option[FastApplication] = None
 
 /** What a success-only form makes of a saturated application ([[FastApplication]]). */
 enum Fast[+V]:
@@ -344,14 +349,16 @@ object FastApplication:
   * saturated application when all three have one.
   */
 final case class HeldApplication(
+    function: DefaultFun,
     unlifting: HeldUnlifting,
     costing: HeldCosting,
     denotation: HeldDenotation
 ):
-  /** The success-only form the machine tries first, made from the three ([[HeldDenotation.fast]]),
-    * or one that declines.
+  /** The success-only form the machine tries first, made from the three for `function`
+    * ([[HeldDenotation.fast]]), or one that declines.
     */
-  val fast: FastApplication = denotation.fast(unlifting, costing).getOrElse(FastApplication.none)
+  val fast: FastApplication =
+    denotation.fast(function, unlifting, costing).getOrElse(FastApplication.none)
 
 /** The costing functions of every builtin under one cost model and semantics variant. */
 trait Costing:
@@ -408,7 +415,7 @@ final case class Builtins(
           u <- unlifting.held
           c <- costing(function).held
           d <- denotations(function).held
-        yield HeldApplication(u, c, d)
+        yield HeldApplication(function, u, c, d)
       )
     )
 

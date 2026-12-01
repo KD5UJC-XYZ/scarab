@@ -31,18 +31,22 @@ import xyz.kd5ujc.scarab.uplc.cost.{ExBudget, Spender}
   */
 private[core] object CoreFastPath:
 
-  /** The form of `function` under `variant`, charging what `costing` charges, when `unlifting` is
-    * the core unlifting of `variant` and the builtin has a form.
+  /** The form of `function` under `variant`, charging what `costing` charges, for an application of
+    * `requested`: there is one only when `requested` is `function` itself, `unlifting` is the core
+    * unlifting of `variant` and the builtin has a form, so that a table that pairs a builtin with
+    * the denotation of another gets none.
     */
   def of(
       variant: CoreVariant,
       function: DefaultFun,
+      requested: DefaultFun,
       unlifting: HeldUnlifting,
       costing: HeldCosting
   ): Option[FastApplication] =
     val bounds = CoreUnlifting.bounds(variant, function)
-    if (unlifting eq CoreUnlifting(variant)) && bounds.keySet.forall(_ < 2) then
-      forms.get(function).map(_(Bounds(bounds), costing))
+    if (requested eq function) && (unlifting eq CoreUnlifting(variant)) &&
+      bounds.keySet.forall(_ < 2)
+    then forms.get(function).map(_(Bounds(bounds), costing))
     else None
 
   /** The variant's bounds on a builtin's first two arguments ([[CoreUnlifting.bounds]]): a form is

@@ -62,10 +62,11 @@ object CoreDenotations:
         Reading.outcome(body[V](Reading(arity, bounds, arguments)))
 
       override def fast(
+          requested: DefaultFun,
           unlifting: HeldUnlifting,
           costing: HeldCosting
       ): Option[FastApplication] =
-        CoreFastPath.of(variant, function, unlifting, costing)
+        CoreFastPath.of(variant, function, requested, unlifting, costing)
 
   private def constant1[A: Reader](f: A => Either[BuiltinFailure, Constant]): Body =
     [V] =>

@@ -28,7 +28,9 @@ import xyz.kd5ujc.scarab.uplc.builtin.{
   HeldDenotation,
   MachineValue,
   Outcome,
-  UnliftingCause
+  UnliftingBound,
+  UnliftingCause,
+  UnliftingFailure
 }
 import xyz.kd5ujc.scarab.uplc.builtin.core.CoreUnlifting
 import xyz.kd5ujc.scarab.uplc.cost.*
@@ -741,3 +743,53 @@ final class FastApplicationSuite extends munit.ScalaCheckSuite:
   }
 
   private val notAConstantValue: CekValue = VDelay(int(1), Env.empty)
+
+  test("a table that pairs addInteger with equalsInteger's denotation has no form for it") {
+    val e = SemanticsVariant.E
+    val meanings = CekConformance.denotations(e)
+    val misWired = Builtins(
+      e,
+      CoreUnlifting.of(e),
+      f => if f == AddInteger then meanings(EqualsInteger) else meanings(f),
+      costs(e).costing
+    )
+    assert(
+      misWired.held(AddInteger).exists(_.fast eq FastApplication.none),
+      "addInteger's form, made from equalsInteger's denotation"
+    )
+    val arguments: List[CekValue] = List(VCon(Constant.Integer(1)), VCon(Constant.Integer(bound)))
+    assertEquals(
+      misWired.fast(AddInteger)(AddInteger, arguments, ExBudget.zero, ModeSpender(false)),
+      Fast.Declined,
+      "addInteger(2^262143, 1) counting from zero"
+    )
+    val term = app(builtin(AddInteger), int(bound), int(1))
+    val now = CekMachine.run(
+      MachineParameters(costs(e).machineCosts, misWired, CaserBuiltin.WithData),
+      BudgetMode.Counting,
+      term
+    )
+    val held = CekMachine.run(
+      MachineParameters(costs(e).machineCosts, heldOnly(misWired), CaserBuiltin.WithData),
+      BudgetMode.Counting,
+      term
+    )
+    assertEquals(
+      resultOf(now),
+      Left(
+        CekError.Builtin(
+          AddInteger,
+          BuiltinFailure.Unlifting(
+            UnliftingFailure(
+              ErrorClass.Operational,
+              UnliftingCause.OutOfBounds(0, UnliftingBound.CInteger)
+            )
+          )
+        )
+      ),
+      "argument 0 refused past CInteger's bound, before any cost"
+    )
+    assertEquals(resultOf(now), resultOf(held), "the result of the held forms")
+    assertEquals(now.budget, held.budget, "the budget of the held forms")
+    assertEquals(now.logs, held.logs, "the logs of the held forms")
+  }
