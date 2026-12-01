@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2026-12-01",
+  "scope": "The answer of a node of the public Leios testnet's own build (rc-2026w47) to a local-state query GetUTxOByTxIn for one output of the testnet's chain whose reference script is PlutusV4, as cardano-cli printed it with --output-cbor-hex; no ledger rule is run",
+  "network": "Leios testnet (network magic 164), public chain data",
+  "referenceImage": "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:9f10c52796370fc5a0aaceb81d7ffe492d9ac371970c8ea33ecfba1bae2c16cd",
+  "referenceBuild": "leios-rc-2026w47",
+  "nodeCommit": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13",
+  "ledgerSourceCommit": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+  "consensusCommit": "d91b355756945df073f0acce83e24c021e7b0d88",
+  "cli": "cardano-cli 11.3.1.0 of the same image",
+  "command": "cardano-cli dijkstra query utxo --testnet-magic 164 --tx-in ddb5a49daf179efe7e0871227653e8cfada9c8349466b681eaa31421ad85bffd#0 --output-cbor-hex",
+  "cases": 1
+}
