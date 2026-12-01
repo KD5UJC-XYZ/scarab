@@ -1,0 +1,245 @@
+{
+ "entries": {
+  "class ledger.era.ShelleyTxWitsRep": {
+   "class": "Mirror",
+   "digest": "341e1d8c4e7498a4",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "the raw fields with the bytes they were read from (`MemoBytes`); the bootstrap witnesses as a vector, one per address root in the roots' order, as the reference's set under its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      80,
+      84
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyTxWitsRaw"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      101,
+      101
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "MkShelleyTxWits"
+    }
+   ]
+  },
+  "class ledger.era.ShelleyTxWitsRep.Instance": {
+   "class": "Mirror",
+   "digest": "c1886d10a78f7244",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      136,
+      159
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "addrShelleyTxWitsL"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxWitsRep.Instance#addrTxWits": {
+   "class": "Mirror",
+   "digest": "739737160279b8b1",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "ShelleyTxSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      136,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "addrShelleyTxWitsL"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxWitsRep.Instance#bootAddrTxWits": {
+   "class": "Mirror",
+   "digest": "d8be59af7ca2e7da",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "ShelleyTxSuite"
+   ],
+   "note": "a vector of the witnesses one per address root, in the roots' order, as the reference's set under its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      144,
+      149
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "bootAddrShelleyTxWitsL"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxWitsRep.Instance#scriptTxWits": {
+   "class": "Mirror",
+   "digest": "3aeaeb1082df23b4",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      153,
+      159
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "scriptShelleyTxWitsL"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxWitsRep.Instance#scriptsOf": {
+   "class": "Mirror",
+   "digest": "5b15a647d1ab5b8f",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs",
+     "lines": [
+      503,
+      504
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraScript era"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyTxWitsRep#bootstrap": {
+   "class": "Mirror",
+   "digest": "576999c6e1373fb8",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "a vector of the witnesses one per address root, in the roots' order, as the reference's set under its order",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      83,
+      83
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stwrBootAddrTxWits"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyTxWitsRep#raw": {
+   "class": "Mirror",
+   "digest": "820f2db25161a7ca",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      101,
+      101
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "MkShelleyTxWits"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyTxWitsRep#scripts": {
+   "class": "Mirror",
+   "digest": "8e0f9a2cb09219b7",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      82,
+      82
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stwrScriptTxWits"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyTxWitsRep#vkeys": {
+   "class": "Mirror",
+   "digest": "bbb44d8a7d328956",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      81,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stwrAddrTxWits"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.ShelleyTxWitsRep.Instance#scriptTxWitsArrival",
+    "val ledger.era.ShelleyTxWitsRep#scriptArrival"
+   ],
+   "reason": "the order a witness set's scripts arrived in, the node's own, which no verdict reads, only the choice of the first a decoder gives no verdict for"
+  },
+  {
+   "definitions": [
+    "class ledger.era.ShelleyTxWitsRep.Fields",
+    "def ledger.era.ShelleyTxWitsRep#equals",
+    "def ledger.era.ShelleyTxWitsRep#hashCode",
+    "def ledger.era.ShelleyTxWitsRep#toString",
+    "def ledger.era.ShelleyTxWitsRep.Fields#bootstrap",
+    "def ledger.era.ShelleyTxWitsRep.Fields#raw",
+    "def ledger.era.ShelleyTxWitsRep.Fields#rep",
+    "def ledger.era.ShelleyTxWitsRep.Fields#scriptArrival",
+    "def ledger.era.ShelleyTxWitsRep.Fields#scripts",
+    "def ledger.era.ShelleyTxWitsRep.Fields#vkeys",
+    "object ledger.era.ShelleyTxWitsRep"
+   ],
+   "reason": "the shared representations of the era types (#85): their companions; Scala's equality and rendering of each, where the reference derives `Eq` and `Show`; and their fields read only through the era's opaque type"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyTxWitsRep.scala"
+}

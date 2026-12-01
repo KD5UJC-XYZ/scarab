@@ -1,0 +1,129 @@
+{
+ "entries": {
+  "class ledger.era.shelley.ShelleyTxAuxData": {
+   "class": "Mirror",
+   "digest": "53af390d46fcfd49",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "the metadata with the bytes it was read from (`MemoBytes`), its labels as unsigned 64-bit values",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      52,
+      54
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyTxAuxDataRaw"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      75,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyTxAuxData"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyTxAuxData.decode": {
+   "class": "Mirror",
+   "digest": "fd29094690bf7424",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      83,
+      86
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyTxAuxData era))"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyTxAuxData#metadata": {
+   "class": "Mirror",
+   "digest": "6205dcbfabcf1b22",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      53,
+      53
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stadrMetadata"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyTxAuxData#raw": {
+   "class": "Mirror",
+   "digest": "820f2db25161a7ca",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      76,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "MkShelleyTxAuxData"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyTxAuxData.instance": {
+   "class": "Mirror",
+   "digest": "2724e673621c0cab",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      88,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxAuxData ShelleyEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.shelley.ShelleyTxAuxData#equals",
+    "def ledger.era.shelley.ShelleyTxAuxData#hashCode",
+    "def ledger.era.shelley.ShelleyTxAuxData#toString",
+    "def ledger.era.shelley.ShelleyTxAuxData.fromItem",
+    "given ledger.era.shelley.ShelleyTxAuxData.given_CanEqual_ShelleyTxAuxData_ShelleyTxAuxData",
+    "object ledger.era.shelley.ShelleyTxAuxData"
+   ],
+   "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the certificate the flat certificate reader read made Shelley's (fromFlat), the reader of a node the readers of a witness set and a body use, and the shared representations read only in Shelley's files"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyTxAuxData.scala"
+}

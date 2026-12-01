@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger.era.shelley
+
+import cats.syntax.all.*
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.ledger.{Block, CborRead, DecodeField, DetachedRecords, LedgerDecodeError}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraTx,
+  EraTxAuxData,
+  EraTxBody,
+  EraTxError,
+  EraTxWits,
+  PParams,
+  ShelleyTx as ShelleyTxFunctions,
+  TopOnly,
+  TxLevel
+}
+import xyz.kd5ujc.scarab.ledger.state.{Coin, Shelley}
+
+/** A Shelley transaction: `ShelleyTx TopTx ShelleyEra` (`newtype Tx l ShelleyEra = MkShelleyTx
+  * (ShelleyTx l ShelleyEra)`, cardano-ledger f649f975
+  * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs:199-202`, over `data ShelleyTx l era`,
+  * `:75-81`): its body, witness set and auxiliary data, each Shelley's, kept with the bytes they
+  * arrived as; the transaction itself keeps none (it is no `MemoBytes`). Made only by
+  * [[ShelleyTx.decode]] and [[ShelleyTx.fromEnvelope]].
+  */
+final class ShelleyTx private (
+    val body: ShelleyTxBody,
+    val wits: ShelleyTxWits,
+    val auxData: Option[ShelleyTxAuxData]
+):
+  // Not a case class: its derived `Mirror` would make one from any fields, whatever its bytes.
+  private def fields: Any = (body, wits, auxData)
+  override def equals(that: Any): Boolean = that match
+    case o: ShelleyTx => fields == o.fields
+    case _            => false
+  override def hashCode(): Int = fields.hashCode
+  override def toString: String = s"ShelleyTx($fields)"
+
+  /** `sizeShelleyTxF` (`Shelley/Tx.hs:151-173`, cardano-ledger f649f975): the length of
+    * `toCBORForSizeComputation`, a list header of one byte and the parts' bytes as they arrived,
+    * one for no auxiliary data.
+    */
+  def sizeTxForFeeCalculation: Long =
+    1L + body.raw.size + wits.raw.size + auxData.fold(1L)(_.raw.size.toLong)
+
+object ShelleyTx:
+  given CanEqual[ShelleyTx, ShelleyTx] = CanEqual.derived
+
+  /** A transaction of a Shelley block, its parts read by Shelley's decoders, a pool's parameters in
+    * `layout` ([[ShelleyTxBody.decode]], [[ShelleyTxWits.decode]], [[ShelleyTxAuxData.decode]]):
+    * the body, the witness set and the auxiliary data in that order, the first refusal the
+    * transaction's (`segWitAnnTx` of the block body's decoder,
+    * `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:277-284`, cardano-ledger
+    * f649f975). A block's body reads each segment whole before the next
+    * ([[xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody]]).
+    */
+  def decode(t: Block.Transaction, layout: StateLayout): Either[EraTxError, ShelleyTx] =
+    for
+      body <- ShelleyTxBody.decode(t.body, layout)
+      wits <- ShelleyTxWits.decode(t.witnesses)
+      aux <- t.auxiliaryData.traverse(ShelleyTxAuxData.decode)
+    yield ShelleyTx(body, wits, aux)
+
+  /** The transaction of parts each its era's decoder read, as a block's body assembles them
+    * (`segWitAnnTx`, `Shelley/BlockBody/Internal.hs:277-284`, cardano-ledger f649f975).
+    */
+  private[era] def of(
+      body: ShelleyTxBody,
+      wits: ShelleyTxWits,
+      auxData: Option[ShelleyTxAuxData]
+  ): ShelleyTx = ShelleyTx(body, wits, auxData)
+
+  /** A whole Shelley transaction as a client or a peer submits it (`DecCBOR (Annotator (ShelleyTx l
+    * era))`, the `RecD` record of the body, the witness set and the auxiliary data or null,
+    * `Shelley/Tx.hs:175-194`, cardano-ledger f649f975), read as the reference reads it
+    * ([[record]]). Bytes that hold no empty indefinite list hold no detached record
+    * ([[DetachedRecords.mayHold]]), and each part is then read from its item in the transaction's
+    * tree; otherwise each part is parsed again from its bytes, with the records its own walk finds,
+    * as the flat decoder reads it ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    */
+  def fromEnvelope(bytes: Bytes, layout: StateLayout): Either[EraTxError, ShelleyTx] =
+    def syntax(e: Cbor.Error) = EraTxError.Decode(LedgerDecodeError.Syntax(e))
+    if DetachedRecords.mayHold(bytes) then
+      DetachedRecords
+        .read(bytes, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Shelley))(
+          syntax
+        )(
+          record(_)(
+            n => ShelleyTxBody.decode(n.original, layout),
+            n => ShelleyTxWits.decode(n.original),
+            n => ShelleyTxAuxData.decode(n.original)
+          )
+        )
+    else
+      Cbor
+        .decode(bytes, Cbor.Limits.Unbounded)
+        .leftMap(syntax)
+        .flatMap(
+          record(_)(
+            ShelleyTxBody.fromItem(_, layout),
+            ShelleyTxWits.fromItem,
+            ShelleyTxAuxData.fromItem
+          )
+        )
+
+  /** `Ann (RecD ShelleyTx)` of a whole transaction's item (`Shelley/Tx.hs:184-191`, cardano-ledger
+    * f649f975): a record of three items, a definite list of three or the detached record of them
+    * ([[CborRead.record]], as the flat decoder reads it), and then the body, the witness set and
+    * the auxiliary data or null (`decodeNullStrictMaybe`) read in order.
+    */
+  private def record(node: Node)(
+      body: Node => Either[EraTxError, ShelleyTxBody],
+      wits: Node => Either[EraTxError, ShelleyTxWits],
+      aux: Node => Either[EraTxError, ShelleyTxAuxData]
+  ): Either[EraTxError, ShelleyTx] =
+    for
+      xs <- CborRead.record(node, 3, DecodeField.Transaction).leftMap(EraTxError.Decode(_))
+      b <- body(xs(0))
+      w <- wits(xs(1))
+      a <- xs(2).value match
+        case Value.Null => Right(None)
+        case _          => aux(xs(2)).map(Some(_))
+    yield ShelleyTx(b, w, a)
+
+  /** `EraTx ShelleyEra` (`Shelley/Tx.hs:199-229`, cardano-ledger f649f975): Shelley's transaction,
+    * of the top level only, its annotated form the transaction itself with no cache.
+    */
+  val instance: EraTx[Shelley] { val bodyOf: EraTxBody.shelley.type } =
+    new EraTx[Shelley]:
+      override val bodyOf: EraTxBody.shelley.type = EraTxBody.shelley
+      override def witsOf: EraTxWits[Shelley] = EraTxWits.shelley
+      override def auxDataOf: EraTxAuxData[Shelley] = EraTxAuxData.shelley
+      override def body[L <: TxLevel](tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley])(using
+          l: TopOnly[L]
+      ): xyz.kd5ujc.scarab.ledger.era.TxBody[L, Shelley] =
+        l match
+          case TopOnly.Top => tx.body
+      override def wits[L <: TxLevel](tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley])(using
+          l: TopOnly[L]
+      ): ShelleyTxWits =
+        l match
+          case TopOnly.Top => tx.wits
+      override def auxData[L <: TxLevel](tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley])(using
+          l: TopOnly[L]
+      ): Option[ShelleyTxAuxData] =
+        l match
+          case TopOnly.Top => tx.auxData
+      // `txStAnnTxG = id`, `Shelley/Tx.hs:208`, cardano-ledger f649f975
+      override def txStAnnTx[L <: TxLevel](
+          stAnnTx: xyz.kd5ujc.scarab.ledger.era.StAnnTx[L, Shelley]
+      )(using l: TopOnly[L]): xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley] =
+        l match
+          case TopOnly.Top => stAnnTx
+      // `cacheStAnnTxG = to (const ())`, `Shelley/Tx.hs:210`, cardano-ledger f649f975
+      override def cacheStAnnTx[L <: TxLevel](
+          stAnnTx: xyz.kd5ujc.scarab.ledger.era.StAnnTx[L, Shelley]
+      )(using l: TopOnly[L]): Unit = ()
+      override def sizeTxForFeeCalculation[L <: TxLevel](
+          tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley]
+      )(using l: TopOnly[L]): Long =
+        l match
+          case TopOnly.Top => tx.sizeTxForFeeCalculation
+      // `sizeTxF = shelleyTxL . sizeShelleyTxF`, `Shelley/Tx.hs:223`, cardano-ledger f649f975
+      override def sizeTxF[L <: TxLevel](tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley])(using
+          l: TopOnly[L]
+      ): Long =
+        l match
+          case TopOnly.Top => tx.sizeTxForFeeCalculation
+      // `validateNativeScript = validateMultiSig`, `Shelley/Tx.hs:226`, cardano-ledger f649f975
+      override def validateNativeScript[L <: TxLevel](
+          tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley],
+          native: ShelleyMultiSig
+      )(using l: TopOnly[L]): Boolean =
+        ShelleyTxFunctions.validateMultiSig[Shelley, L](tx, native)(using
+          summon[ShelleyMultiSig =:= ShelleyMultiSig]
+        )(using this, l)
+      // `getMinFeeTx pp tx _ = shelleyMinFeeTx pp tx`, `Shelley/Tx.hs:229`, cardano-ledger
+      // f649f975: Shelley has no reference scripts to price
+      override def getMinFeeTx[L <: TxLevel](
+          pp: PParams[Shelley],
+          tx: xyz.kd5ujc.scarab.ledger.era.Tx[L, Shelley],
+          refScriptsSize: Long
+      )(using l: TopOnly[L]): Coin =
+        ShelleyTxFunctions.shelleyMinFeeTx[Shelley, L](pp, tx)(using this, l)

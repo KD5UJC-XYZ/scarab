@@ -6,7 +6,7 @@ import cats.syntax.foldable.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.NativeScript as FlatNativeScript
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyMultiSig
-import xyz.kd5ujc.scarab.ledger.state.EraTag
+import xyz.kd5ujc.scarab.ledger.state.{Coin, EraTag}
 
 /** Shelley's evaluation of a native script (`evalMultiSig`, `validateMultiSig`,
   * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs:294-323`, cardano-ledger f649f975), of
@@ -62,3 +62,16 @@ object ShelleyTx:
   )(using t: EraTx[E], l: t.bodyOf.Level[L]): Boolean =
     val vhks = t.witsOf.addrTxWits(t.wits[L](tx)).map(_.keyHash)
     ShelleyScripts.evalMultiSig(vhks, isMultiSig(multiSig))
+
+  /** `shelleyMinFeeTx` (`Shelley/Tx.hs:264-267`, cardano-ledger f649f975): the fee per byte of the
+    * transaction's size (`sizeTxF`) and the fixed fee.
+    */
+  def shelleyMinFeeTx[E <: EraTag, L <: TxLevel](pp: PParams[E], tx: Tx[L, E])(using
+      t: EraTx[E],
+      l: t.bodyOf.Level[L],
+      p: EraPParams[E]
+  ): Coin =
+    Coin(
+      BigInt(t.sizeTxF(tx)) * EraPParams.ppTxFeePerByteL[E].get(pp).unCoinPerByte.toBigInt +
+        EraPParams.ppTxFeeFixedCompactL[E].get(pp).toBigInt
+    )

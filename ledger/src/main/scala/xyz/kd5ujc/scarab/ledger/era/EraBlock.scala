@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Hash32,
   KeyHash,
+  Shelley,
   SlotNo
 }
 
@@ -26,13 +27,16 @@ import xyz.kd5ujc.scarab.ledger.state.{
 // `blockHeaderSizeBlockHeaderG`, `ebReferencesAnnouncementBlockHeaderL`) come with their readers.
 
 /** The block body of era `E` (`type BlockBody era`, `Core.hs:654`, cardano-ledger 9df9f98c):
-  * Alonzo's own and Babbage's Alonzo's (`AlonzoBlockBody era`,
+  * Shelley's own (`ShelleyBlockBody era`,
+  * `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:106-107`, cardano-ledger
+  * f649f975), Alonzo's own and Babbage's Alonzo's (`AlonzoBlockBody era`,
   * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/BlockBody/Internal.hs:98`,
   * `eras/babbage/impl/src/Cardano/Ledger/Babbage/BlockBody.hs:15`, cardano-ledger f649f975),
   * Conway's Alonzo's (`eras/conway/impl/src/Cardano/Ledger/Conway/BlockBody.hs:14-15`,
   * cardano-ledger f649f975) and Dijkstra's own.
   */
 type BlockBody[E <: EraTag] = E match
+  case Shelley  => ShelleyBlockBody[Shelley]
   case Alonzo   => AlonzoBlockBody[Alonzo]
   case Babbage  => AlonzoBlockBody[Babbage]
   case Conway   => conway.ConwayBlockBody
@@ -98,6 +102,7 @@ trait DijkstraEraBlockBody[E <: EraTag] extends EraBlockBody[E]:
   def perasCertBlockBody(body: BlockBody[E]): Option[PerasCert]
 
 object EraBlockBody:
+  given shelley: EraBlockBody[Shelley] = ShelleyBlockBody.shelley
   given alonzo: EraBlockBody[Alonzo] = AlonzoBlockBody.alonzo
   given babbage: EraBlockBody[Babbage] = AlonzoBlockBody.babbage
   given conway: EraBlockBody[Conway] = xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockBody.instance

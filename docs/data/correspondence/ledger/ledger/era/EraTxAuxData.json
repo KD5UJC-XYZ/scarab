@@ -147,6 +147,26 @@
      "symbol": "EraTxAuxData BabbageEra"
     }
    ]
+  },
+  "given ledger.era.EraTxAuxData.shelley": {
+   "class": "Mirror",
+   "digest": "a4b7bb46df432c4b",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxAuxData.hs",
+     "lines": [
+      88,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxAuxData ShelleyEra"
+    }
+   ]
   }
  },
  "glue": [

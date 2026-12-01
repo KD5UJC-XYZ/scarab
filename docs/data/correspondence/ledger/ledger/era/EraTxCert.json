@@ -336,6 +336,26 @@
     }
    ]
   },
+  "given ledger.era.EraTxCert.shelley": {
+   "class": "Mirror",
+   "digest": "97810364e8a53ec2",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      121
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxCert ShelleyEra"
+    }
+   ]
+  },
   "trait ledger.era.ShelleyEraTxCertToBabbage": {
    "class": "Deviation",
    "digest": "9842099c8f5a1f71",

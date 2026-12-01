@@ -1,0 +1,77 @@
+{
+ "entries": {
+  "def ledger.era.shelley.ShelleyTxWits.decode": {
+   "class": "Mirror",
+   "digest": "c49b15a1e9a2acf9",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "the keys in wire order, each value by the flat decoder's reader at version 2",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      218,
+      250
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyTxWitsRaw era))"
+    }
+   ]
+  },
+  "type ledger.era.shelley.ShelleyTxWits": {
+   "class": "Mirror",
+   "digest": "6e21caf04ea05028",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      162,
+      162
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxWits ShelleyEra"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyTxWits.instance": {
+   "class": "Mirror",
+   "digest": "a25e50b2f78d6997",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "ShelleyTxSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxWits.hs",
+     "lines": [
+      161,
+      173
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxWits ShelleyEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.shelley.ShelleyTxWits.fromItem",
+    "given ledger.era.shelley.ShelleyTxWits.given_CanEqual_ShelleyTxWits_ShelleyTxWits",
+    "object ledger.era.shelley.ShelleyTxWits"
+   ],
+   "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the certificate the flat certificate reader read made Shelley's (fromFlat), the reader of a node the readers of a witness set and a body use, and the shared representations read only in Shelley's files"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyTxWits.scala"
+}

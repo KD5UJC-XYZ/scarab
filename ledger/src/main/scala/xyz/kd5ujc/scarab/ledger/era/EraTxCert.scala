@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   HotCommittee,
   KeyHash,
+  Shelley,
   StakePool,
   StakePoolParams,
   Staking
@@ -228,6 +229,8 @@ trait ConwayEraTxCert[E <: EraTag] extends EraTxCert[E]:
 
 /** The instances of each era, the one place that lists the eras having each certificate class. */
 object EraTxCert:
+  given shelley: ShelleyEraTxCertToBabbage[Shelley] =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxCert.instance
   given alonzo: ShelleyEraTxCertToBabbage[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxCert.instance
   given babbage: ShelleyEraTxCertToBabbage[Babbage] =
