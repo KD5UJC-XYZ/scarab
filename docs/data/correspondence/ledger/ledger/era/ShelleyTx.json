@@ -1,0 +1,53 @@
+{
+ "entries": {
+  "def ledger.era.ShelleyScripts.evalMultiSig": {
+   "class": "Mirror",
+   "digest": "71754728e1c23746",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "of Shelley's script (ShelleyMultiSig), which only Shelley's decoder makes, as the reference's over `MultiSig era`; deferred and run as a trampoline (cats Eval, its lists by the short-circuiting forallM and existsM) where the reference recurses, stack safe for a script as deep as a transaction (STK-1); it evaluates the scripts the reference evaluates, in its order, and stops where it stops: all of a list at the first that fails, any at the first that holds, m of a list once m hold, none for a non-positive m (`isValidMOf`, Shelley/Scripts.hs:305-312); the representation's time locks, which Shelley's decoder refuses, are named and do not hold where the reference's last case is `error`; ShelleyTypesSuite checks hand-worked verdicts, the flat evaluation's, the scripts asked about against those the reference asks about, and a script of 6,000 levels on a small stack",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      296,
+      313
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "evalMultiSig"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTx.validateMultiSig": {
+   "class": "Mirror",
+   "digest": "272e188a7c218ca8",
+   "note": "evalMultiSig of the key hashes of the transaction's key witnesses (witVKeyHash over addrTxWitsL), as the pinned expression; the evidence NativeScript[E] =:= ShelleyMultiSig stands for the reference's `NativeScript era ~ MultiSig era`, which only Shelley has",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      316,
+      323
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "validateMultiSig"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.ShelleyScripts",
+    "object ledger.era.ShelleyTx"
+   ],
+   "reason": "objects that stand for the reference's modules of functions (`Shelley/Scripts.hs`), which Scala needs to hold top-level functions under a name"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyTx.scala"
+}

@@ -122,7 +122,12 @@ class EraValueSuite extends ScalaCheckSuite:
     val out = outputsOf(Era.Allegra).head
     assertEquals(
       AllegraTxOut.fromStored(out.copy(value = out.value.copy(coin = -1))),
-      Left(EraTxError.NotInEra(EraField.NegativeValue))
+      Left(
+        EraTxError.Vocab(
+          xyz.kd5ujc.scarab.ledger.state.VocabError
+            .Negative(xyz.kd5ujc.scarab.ledger.state.VocabError.Kind.CompactCoin, -1)
+        )
+      )
     )
   }
 

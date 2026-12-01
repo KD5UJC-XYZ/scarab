@@ -179,6 +179,27 @@
     }
    ]
   },
+  "given ledger.era.EraTxOut.shelley": {
+   "class": "Mirror",
+   "digest": "7861537fbe6ad7aa",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "Shelley's output instance, the one place listing the eras of the output classes; the reference's EraTxOut members this class does not carry (mkBasicTxOut, the compact lenses, getMinCoinTxOut) are not here",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs",
+     "lines": [
+      79,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxOut ShelleyEra"
+    }
+   ]
+  },
   "object ledger.era.AlonzoTxOuts": {
    "class": "Mirror",
    "digest": "b581271e68affced",
@@ -209,10 +230,13 @@
    "definitions": [
     "def ledger.era.StoredTxOut#storedValue",
     "def ledger.era.StoredTxOut#toStored",
+    "given ledger.era.StoredTxOut.allegra",
     "given ledger.era.StoredTxOut.alonzo",
     "given ledger.era.StoredTxOut.babbage",
     "given ledger.era.StoredTxOut.conway",
     "given ledger.era.StoredTxOut.dijkstra",
+    "given ledger.era.StoredTxOut.mary",
+    "given ledger.era.StoredTxOut.shelley",
     "object ledger.era.StoredTxOut",
     "trait ledger.era.StoredTxOut"
    ],

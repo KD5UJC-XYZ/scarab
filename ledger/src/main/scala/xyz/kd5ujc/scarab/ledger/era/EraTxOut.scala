@@ -12,7 +12,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Conway,
   Dijkstra,
   EraTag,
-  Mary
+  Mary,
+  Shelley
 }
 
 /** The fields every era's output has (`EraTxOut`, cardano-ledger f649f975
@@ -64,6 +65,7 @@ trait BabbageEraTxOut[E <: EraTag] extends AlonzoEraTxOut[E]:
 
 /** The instances of each era, the one place that lists the eras having each output class. */
 object EraTxOut:
+  given shelley: EraTxOut[Shelley] = xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxOut.instance
   given allegra: EraTxOut[Allegra] = xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut.instance
   given mary: EraTxOut[Mary] = xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut.instance
   given alonzo: AlonzoEraTxOut[Alonzo] = xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut.instance
@@ -88,6 +90,33 @@ trait StoredTxOut[E <: EraTag]:
   private[ledger] def fromStored(out: xyz.kd5ujc.scarab.ledger.TxOut): Either[EraTxError, TxOut[E]]
 
 object StoredTxOut:
+  given shelley: StoredTxOut[Shelley] with
+    def toStored(out: TxOut[Shelley]): xyz.kd5ujc.scarab.ledger.TxOut =
+      xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxOut.toStored(out)
+    private[ledger] def fromStored(
+        out: xyz.kd5ujc.scarab.ledger.TxOut
+    ): Either[EraTxError, TxOut[Shelley]] =
+      xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxOut.fromStored(out)
+    def storedValue(value: Value[Shelley]): xyz.kd5ujc.scarab.ledger.Value = value.stored
+
+  given allegra: StoredTxOut[Allegra] with
+    def toStored(out: TxOut[Allegra]): xyz.kd5ujc.scarab.ledger.TxOut =
+      xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut.toStored(out)
+    private[ledger] def fromStored(
+        out: xyz.kd5ujc.scarab.ledger.TxOut
+    ): Either[EraTxError, TxOut[Allegra]] =
+      xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut.fromStored(out)
+    def storedValue(value: Value[Allegra]): xyz.kd5ujc.scarab.ledger.Value = value.stored
+
+  given mary: StoredTxOut[Mary] with
+    def toStored(out: TxOut[Mary]): xyz.kd5ujc.scarab.ledger.TxOut =
+      xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut.toStored(out)
+    private[ledger] def fromStored(
+        out: xyz.kd5ujc.scarab.ledger.TxOut
+    ): Either[EraTxError, TxOut[Mary]] =
+      xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut.fromStored(out)
+    def storedValue(value: Value[Mary]): xyz.kd5ujc.scarab.ledger.Value = value.stored
+
   given alonzo: StoredTxOut[Alonzo] with
     def toStored(out: TxOut[Alonzo]): xyz.kd5ujc.scarab.ledger.TxOut =
       xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut.toStored(out)

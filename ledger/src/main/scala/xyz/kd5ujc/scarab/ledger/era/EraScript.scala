@@ -19,7 +19,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EraTag,
   Mary,
-  ScriptHash
+  ScriptHash,
+  Shelley
 }
 
 /** The scripts of era `E` (`EraScript`, cardano-ledger f649f975
@@ -261,6 +262,8 @@ object EraScript:
   def isNativeScript[E <: EraTag](script: Script[E])(using s: EraScript[E]): Boolean =
     s.getNativeScript(script).isDefined
 
+  given shelley: ShelleyEraScript[Shelley] =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyMultiSig.instance
   given allegra: AllegraEraScript[Allegra] =
     xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTimelock.instance
   given mary: AllegraEraScript[Mary] = xyz.kd5ujc.scarab.ledger.era.mary.MaryTimelock.instance

@@ -337,8 +337,8 @@ enum EraTxError:
   case TranslationReadBack(cause: LedgerDecodeError)
 
 enum EraField:
-  case Update, CurrentTreasury, MultiAsset, Datum, ReferenceScript, NegativeValue,
-    GenesisDelegation, InstantaneousRewards
+  case Update, CurrentTreasury, MultiAsset, Datum, ReferenceScript, GenesisDelegation,
+    InstantaneousRewards
 
   /** A certificate Conway brought (a deposit, a vote delegation, a DRep's or a committee member's),
     * which no decoder before Conway reads.

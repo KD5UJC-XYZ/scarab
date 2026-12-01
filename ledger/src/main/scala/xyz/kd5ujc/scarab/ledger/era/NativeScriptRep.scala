@@ -23,8 +23,10 @@ object NativeForm:
   sealed abstract class MultiSig extends NativeForm
   sealed abstract class Timelock extends NativeForm
 
-  /** The decoder's form of each language ([[FlatNativeScript.Form]]). */
-  trait Of[F <: NativeForm]:
+  /** The decoder's form of each language ([[FlatNativeScript.Form]]). Sealed, so the two instances
+    * below are the only ones: no caller can read a script of one language with the other's form.
+    */
+  sealed trait Of[F <: NativeForm]:
     def form: FlatNativeScript.Form
 
   given multiSig: Of[MultiSig] with

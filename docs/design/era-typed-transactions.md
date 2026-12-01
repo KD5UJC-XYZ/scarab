@@ -229,8 +229,14 @@ Any change to what is stored needs the owner's approval first.
 ### 3.7 Crossing an era boundary
 
 - **Translations** between adjacent eras are explicit functions of the later era (Conway's `translate`).
-  From Alonzo on they re-decode the previous era's bytes with the next era's decoder, as the reference's
-  translation through CBOR does, and they return its typed failure.
+  A transaction's translation re-decodes the previous era's value with the next era's decoder, as the
+  reference's translation through CBOR does, and returns its typed failure. The reference does so from Allegra
+  on: Allegra and Mary re-decode the whole transaction, and from Alonzo the body, witnesses and auxiliary data
+  are re-decoded apart (cardano-ledger f649f975 `Allegra/Translation.hs:74-76`, `Mary/Translation.hs:63-65`,
+  `Alonzo/Translation.hs:73-88`). What the next decoder reads is the value serialised again
+  (`translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`), not the
+  bytes received: a part that keeps its bytes (`MemoBytes`, such as a body) is written as it was read, and the
+  rest is encoded anew, so a transaction's list head received in a long form (`98 03`) comes back as `83`.
 - **The mempool** injects an earlier era's transaction through the same chain (`hardForkInjectTxs`,
   ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`, ending at Conway to Dijkstra). It refuses
   a Byron transaction and one of a later era ([#934](https://github.com/KD5UJC-XYZ/scarab/issues/934)).
@@ -265,12 +271,12 @@ several commits or small pull requests into the branch per stage, and reaches `m
 | 1. Core | `TxLevel`; the match types and the transaction, state and Plutus classes in the reference's chains (each era's match-type cases and instances are added in that era's stage); the value types (`AdaValue`, `MultiAssetValue`); the representations; compile-failure tests (missing capability, another era's value, construction outside the era's file, equality across eras). No change to the rules, to `Utxo` or to any codec. |
 | 2. Conway | Conway's types and decoder. Its rules on the classes (LEDGER, UTXO, UTXOW, CERTS, GOV, MEMPOOL), with failures identical. The mempool, local submission, TxSubmission2 relay and the forger typed by Conway. The performance of Conway's UTXO path on the preprod replay is measured here. |
 | 3. Dijkstra | Converge on the shared representations, `TxBody[Sub, Dijkstra]`, remove the re-decode as Conway, its translation from Conway. Coordinated with the Leios work before it starts. |
-| 4. Babbage and Alonzo | Their types, decoders, translations and rules on the classes, with failures identical. Conway's translation in from Babbage, and the mempool's injection of a Babbage transaction into Conway. |
-| 4b. #412 | The accumulation of predicate failures in the reference's STS order, in its own pull request, after the rules are typed. The refusal corpus is regenerated and compared against the reference. |
-| 5. Mary, Allegra, Shelley | Their types, decoders, translations and rules. Then remove `PreConway`, the grouped shapes and every era comparison (below). |
+| 4. Babbage and Alonzo | Their types, decoders and rules on the classes, with failures identical. Their transaction translations, Conway's from Babbage, and the mempool's injection of a Babbage transaction into Conway moved into stage 5. |
+| 4b. #412 | The accumulation of predicate failures in the reference's STS order, in its own pull request, after the rules are typed. The refusal corpus is regenerated and compared against the reference. Done (#412 closed); the block side's refusal on its first failure is #829. |
+| 5. Mary, Allegra, Shelley | Their types, decoders, translations and rules. The transaction translations from Shelley to Conway (Alonzo's to Babbage and Babbage's to Conway moved here from stage 4). The mempool, local submission and their failure encoders before Conway on the era rules, with the mempool's injection of a Babbage transaction into Conway (moved here from 6c and stage 4). Then remove `PreConway`, the grouped shapes and every era comparison (below). |
 | 6a. Remove the flat types | Delete `TxBody`, `Witnesses`, `Tx`, `Certificate` from the rules, fuzz targets and tools, once each is confirmed absent from every persisted codec. The storage form `TxOut` stays (§3.6). |
 | 6b. Era-typed headers and consensus parameters | Per-era consensus configuration, with headers indexed by era (§5). |
-| 6c. Mempool and submission before Conway | The mempool, local submission, TxSubmission2, the local monitor and the failure encoders for every Shelley-based era. |
+| 6c. Mempool and submission before Conway | TxSubmission2 and the local monitor for every Shelley-based era. The mempool, local submission and the failure encoders before Conway moved into stage 5. |
 | 6d. Forging in every era (#544) | On 6b and 6c, with a devnet gate that starts in Shelley. |
 
 **How stage 1 lands on the branch.** A match type needs a case and a class names the families it uses, so a
@@ -280,12 +286,12 @@ spike has (Allegra, Mary, Babbage, Conway), and each later stage adds its era's 
 other representations of §3.1 (the witness sets, auxiliary data, certificates and Allegra's body) and the
 state and Plutus-context classes arrive with their first era, Conway's in stage 2.
 
-**What stage 5 removes:** every era comparison (`ShelleyBasedEra.atLeast`), wherever it is:
-- the rules;
-- `ledger`'s `ProtocolParams`, `Block`, `Governance` and `ScriptIntegrity`;
-- the storage codecs;
-- the node-to-client queries;
-- the predicate-failure encoders (the per-era failure CBOR).
+**What stage 5 removes:** every era comparison (`ShelleyBasedEra.atLeast`). Those left are all in `ledger`:
+- the flat pre-Conway rules (UTXO, UTXOW and LEDGER) and the checks of `TxChecks` they share;
+- `ProtocolParams.update`, which the flat UPEC (through `UpdateChecks.voted`) and the era types' reading of a kept
+  proposal (`ShelleyGovState`) both call, and which becomes an exhaustive match on the era's witness.
+
+The storage codecs, the node-to-client queries and the predicate-failure encoders hold none.
 
 A decoder-version comparison (`DecoderVersion.atLeast`), which mirrors the reference's
 `ifDecoderVersionAtLeast`, stays. The ledger-state translations of `Translate` already work per era and are
@@ -297,7 +303,7 @@ because Dijkstra still runs them on its transactions decoded as Conway ones. The
 the two paths while both exist. An era's flat path is deleted at the end of the stage that types the last
 era using it: Conway's at the end of stage 3, the shared Shelley-to-Babbage code at the end of stage 5.
 
-**Scenarios by stage:** `e2e` for every stage that touches rules or headers; `pool` and `ntc` for 2 and 6c;
+**Scenarios by stage:** `e2e` for every stage that touches rules or headers; `pool` and `ntc` for 2, 5 and 6c;
 `pool` for 6d; `restart` wherever a storage reader is touched.
 
 ## 5. Consensus parameters per era

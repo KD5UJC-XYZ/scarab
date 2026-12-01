@@ -16,6 +16,12 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.mary.MaryTxOut.toStored"
+   ],
+   "reason": "the glue to the form the node stores an output in (design §3.6): a stored output read as the era's, refused if it holds what the era's output cannot, and written back to the same stored form"
+  },
+  {
+   "definitions": [
     "def ledger.era.mary.MaryTimelock.rep",
     "def ledger.era.mary.MaryTxOut.rep"
    ],

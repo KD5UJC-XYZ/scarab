@@ -98,6 +98,10 @@ object AdaValue:
     /** The same lovelace as a multi-asset value, as an output's value is carried into Mary. */
     def toMultiAsset: MultiAssetValue = MultiAssetValue.ofAda(v)
 
+    /** The value in the form the store keeps: the lovelace and no asset. */
+    private[ledger] def stored: xyz.kd5ujc.scarab.ledger.Value =
+      xyz.kd5ujc.scarab.ledger.Value(v, Map.empty)
+
   // `instance Val Coin`, `Val.hs:109-120`, cardano-ledger f649f975, and `instance Compactible Coin`
   // (`Coin.hs:147-154`): the compact form is a `Word64`
   given Val[AdaValue] with

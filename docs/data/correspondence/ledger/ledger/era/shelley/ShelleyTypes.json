@@ -1,0 +1,124 @@
+{
+ "entries": {
+  "def ledger.era.shelley.ShelleyMultiSig.decode": {
+   "class": "Mirror",
+   "digest": "9debdd4dd5956beb",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "the native-script decoder of Shelley's language, the shared representation's, its refusal an era error",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      264,
+      278
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "MultiSigRaw"
+    }
+   ]
+  },
+  "type ledger.era.shelley.ShelleyMultiSig": {
+   "class": "Mirror",
+   "digest": "794a7ad71545b67f",
+   "note": "MultiSig ShelleyEra, Shelley's script and native script, an opaque type over the shared MultiSig representation",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      140,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "NativeScript ShelleyEra"
+    }
+   ]
+  },
+  "type ledger.era.shelley.ShelleyTxOut": {
+   "class": "Mirror",
+   "digest": "c12a6d82c6e1c748",
+   "note": "ShelleyTxOut ShelleyEra, an opaque type over ShelleyTxOutRep[AdaValue], with the bytes it arrived as",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs",
+     "lines": [
+      80,
+      80
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxOut ShelleyEra"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyMultiSig.instance": {
+   "class": "Mirror",
+   "digest": "2eb9719db0040abc",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "Shelley's EraScript and ShelleyEraScript: the prefix tag, the native script, and each constructor's reader; the builders (mkRequireSignature and the others) are not here, as no native-script encoder of Shelley's is",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      139,
+      173
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyEraScript ShelleyEra"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyTxOut.instance": {
+   "class": "Mirror",
+   "digest": "061cfc785c0bd06c",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "Shelley's EraTxOut: the address and value; the reference's builders, compact lenses and least coin are not members here",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs",
+     "lines": [
+      79,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxOut ShelleyEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.shelley.ShelleyMultiSig.rep",
+    "def ledger.era.shelley.ShelleyTxOut.rep",
+    "given ledger.era.shelley.ShelleyMultiSig.given_CanEqual_ShelleyMultiSig_ShelleyMultiSig",
+    "given ledger.era.shelley.ShelleyTxOut.given_CanEqual_ShelleyTxOut_ShelleyTxOut",
+    "object ledger.era.shelley.ShelleyMultiSig",
+    "object ledger.era.shelley.ShelleyTxOut"
+   ],
+   "reason": "Shelley's companions, their equality with the era itself only (design §3.1), and the read-only view of the shared representation the next era's translation and the evaluation read"
+  },
+  {
+   "definitions": [
+    "def ledger.era.shelley.ShelleyTxOut.fromStored",
+    "def ledger.era.shelley.ShelleyTxOut.toStored"
+   ],
+   "reason": "the glue to the form the node stores an output in (design §3.6): a stored output read as the era's, refused if it holds what the era's output cannot, and written back to the same stored form"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyTypes.scala"
+}

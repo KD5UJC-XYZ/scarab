@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, Alonzo, Babbage, Conway, Dijkstra, EraTag, Mary}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 
 // The reference's type families, one match type each with one case per era (cardano-ledger
 // f649f975 `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs`). Each era's cases come with that
@@ -12,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Allegra, Alonzo, Babbage, Conway, Dijkstr
   * up to Allegra, lovelace and native assets from Mary.
   */
 type Value[E <: EraTag] = E match
+  case Shelley  => AdaValue
   case Allegra  => AdaValue
   case Mary     => MultiAssetValue
   case Alonzo   => MultiAssetValue
@@ -24,6 +34,7 @@ type Value[E <: EraTag] = E match
   * shares.
   */
 type TxOut[E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyTxOut
   case Allegra  => allegra.AllegraTxOut
   case Mary     => mary.MaryTxOut
   case Alonzo   => alonzo.AlonzoTxOut
@@ -50,11 +61,14 @@ type TxCert[E <: EraTag] = E match
   case Dijkstra => dijkstra.DijkstraTxCert
 
 /** The native script of era `E` (`type NativeScript era`, `Core.hs:585`, cardano-ledger f649f975):
-  * `Timelock era` from Allegra (`eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:332`,
+  * `MultiSig ShelleyEra` in Shelley
+  * (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs:141`), `Timelock era` from Allegra
+  * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:332`,
   * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Scripts.hs:525`,
   * `eras/conway/impl/src/Cardano/Ledger/Conway/Scripts.hs:74`).
   */
 type NativeScript[E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyMultiSig
   case Allegra  => allegra.AllegraTimelock
   case Mary     => mary.MaryTimelock
   case Alonzo   => alonzo.AlonzoTimelock
@@ -63,12 +77,14 @@ type NativeScript[E <: EraTag] = E match
   case Dijkstra => dijkstra.DijkstraNativeScript
 
 /** The script of era `E` (`type Script era`, `Core.hs:583`, cardano-ledger f649f975): the native
-  * script up to Mary (`Allegra/Scripts.hs:331`,
-  * `eras/mary/impl/src/Cardano/Ledger/Mary/Scripts.hs:21`), a native or a Plutus script from Alonzo
-  * (`AlonzoScript era`, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Scripts.hs:524`,
+  * script up to Mary (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs:140`,
+  * `Allegra/Scripts.hs:331`, `eras/mary/impl/src/Cardano/Ledger/Mary/Scripts.hs:21`), a native or a
+  * Plutus script from Alonzo (`AlonzoScript era`,
+  * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Scripts.hs:524`,
   * `eras/babbage/impl/src/Cardano/Ledger/Babbage/Scripts.hs:41`, `Conway/Scripts.hs:73`).
   */
 type Script[E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyMultiSig
   case Allegra  => allegra.AllegraTimelock
   case Mary     => mary.MaryTimelock
   case Alonzo   => alonzo.AlonzoScript

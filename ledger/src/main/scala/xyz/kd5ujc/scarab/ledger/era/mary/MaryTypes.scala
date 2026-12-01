@@ -3,10 +3,9 @@ package xyz.kd5ujc.scarab.ledger.era.mary
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, Datum, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraEraScript,
-  EraField,
   EraTxError,
   EraTxOut,
   MultiAssetValue,
@@ -29,14 +28,27 @@ import xyz.kd5ujc.scarab.ledger.state.Mary
 opaque type MaryTxOut = ShelleyTxOutRep[MultiAssetValue]
 
 object MaryTxOut:
-  /** A stored output read as a Mary output: refused if it holds a datum or a reference script. */
+  /** A stored output read as a Mary output: refused if it holds a datum, a reference script or a
+    * coin outside `Word64` ([[ShelleyTxOutRep.compactCoin]]). Its value is read as Mary's canonical
+    * value, which drops a zero quantity and an empty policy.
+    */
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, MaryTxOut] =
-    for
-      _ <- Either.cond(out.datum == Datum.NoDatum, (), EraTxError.NotInEra(EraField.Datum))
-      _ <- Either.cond(out.scriptRef.isEmpty, (), EraTxError.NotInEra(EraField.ReferenceScript))
-    yield ShelleyTxOutRep(out.raw, out.address, MultiAssetValue.of(out.value), out.valueSize)
+    (ShelleyTxOutRep.noDatumNorScript(out) *> ShelleyTxOutRep.compactCoin(out)).map(coin =>
+      ShelleyTxOutRep(
+        out.raw,
+        out.address,
+        MultiAssetValue.of(out.value.copy(coin = coin.toBigInt)),
+        out.valueSize
+      )
+    )
+
+  /** The output in the form the store keeps: the stored output [[fromStored]] read, but for a value
+    * with a zero quantity or an empty policy, which the read dropped.
+    */
+  private[ledger] def toStored(out: MaryTxOut): xyz.kd5ujc.scarab.ledger.TxOut =
+    ShelleyTxOutRep.toStored(out)(_.stored)
 
   /** An Allegra output carried into Mary (`upgradeTxOut`): the same address and bytes, its lovelace
     * as a multi-asset value.

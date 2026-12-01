@@ -777,6 +777,21 @@
     },
     {
       "module": "ledger",
+      "path": "ledger/era/shelley",
+      "responsibility": "Shelley's own types: its output and MultiSig native script, opaque outside their file",
+      "entryPoints": [
+        "ShelleyTxOut",
+        "ShelleyMultiSig"
+      ],
+      "suites": [
+        "ShelleyTypesSuite"
+      ],
+      "docs": [
+        "docs/design/era-typed-transactions.md"
+      ]
+    },
+    {
+      "module": "ledger",
       "path": "ledger/era/allegra",
       "responsibility": "Allegra's own types: its output and native script, opaque outside their file",
       "entryPoints": [
