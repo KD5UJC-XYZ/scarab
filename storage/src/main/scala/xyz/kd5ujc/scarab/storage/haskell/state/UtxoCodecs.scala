@@ -177,7 +177,10 @@ object UtxoCodecs:
         case _ => None
     yield written
 
-  /** `UTxO` (`UTxO.hs`): the outputs by input, in input order. */
+  /** `UTxO` (`UTxO.hs`): the outputs by input, in input order, of no era in particular: it writes a
+    * reference script of any kind [[txOut]] writes. The node's answers are written by [[utxoIn]],
+    * which refuses what the era's `TxOut` does not hold.
+    */
   given utxo: Codec[Map[TxIn, TxOut]] = Wire.sortedMapOf(txIn, txOut)
 
   /** The form of an output in an era: its era's `TxOut` and the parts the type holds. Every era

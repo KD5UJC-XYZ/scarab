@@ -94,12 +94,13 @@ class UtxoCodecsSuite extends FunSuite:
     "an output holding a PlutusV4 reference script is written as the Leios testnet build writes it"
   ) {
     // `fixtures/reference/leios-testnet-utxo-answers`: the rc-2026w47 node's answer to
-    // `GetUTxOByTxIn` for a Leios testnet output whose reference script is PlutusV4
-    // (`#6.24([4, h'450101002499'])`, `DijkstraPlutusV4`, `Dijkstra/Scripts.hs:480`, cardano-ledger
-    // 9df9f98c). Scarab refused to write it, kind 4 being outside the kinds it knew, and so refused the
-    // query (#1596). The output is read as Dijkstra reads its outputs and kept as the node's store
-    // keeps it (`StoredTxOut[Dijkstra]`, `UtxoStore.Coding`), and written by the writer the UTxO
-    // queries use (`utxoIn`, `QueryAnswers.utxoAnswer`)
+    // `GetUTxOByTxIn` for a Leios testnet output whose reference script is PlutusV4, written
+    // `24(h'820446450101002499')`, the script `[4, h'450101002499']` (`DijkstraPlutusV4`,
+    // `Dijkstra/Scripts.hs:480`, cardano-ledger 9df9f98c). Scarab refused to write it, kind 4 being
+    // outside the kinds it knew, and so refused the query (#1596). The output is read as Dijkstra
+    // reads its outputs and kept as the node's store keeps it (`StoredTxOut[Dijkstra]`,
+    // `UtxoStore.Coding`), and written by the writer the UTxO queries use (`utxoIn`,
+    // `QueryAnswers.utxoAnswer`)
     val line = Files
       .readAllLines(Path.of("fixtures/reference/leios-testnet-utxo-answers/answers.jsonl"))
       .asScala

@@ -8,10 +8,12 @@ Status: Current. Evidence for [#1596](https://github.com/KD5UJC-XYZ/scarab/issue
 with the output alone (`output`), its reference script's kind and hash.
 
 `plutusv4-reference-script` is the `GetUTxOByTxIn` answer for an output of the testnet's chain whose reference
-script is PlutusV4 (kind 4, `#6.24([4, h'450101002499'])`, the always-succeeds program). A stress transaction
+script is PlutusV4: kind 4, written `24(h'820446450101002499')`, the script `[4, h'450101002499']`, the
+always-succeeds program. A stress transaction
 created the output on 2026-12-01. Scarab refused to write that answer, and closed the client's query, until
 #1596. `UtxoCodecsSuite` reads the output as Dijkstra reads its outputs, keeps it as the node's store keeps it,
 and requires the Dijkstra answer to be these bytes, and Babbage's and Conway's writers to refuse it.
 
-The data is public chain data of the testnet; how it was read is in [provenance.json](provenance.json) and
-`NOTICE`.
+Licence: the bytes are public chain data of the testnet, which carries no licence of its own; none is claimed
+here. How they were read is in [provenance.json](provenance.json), and `NOTICE` lists them with the other captured
+chain data.
