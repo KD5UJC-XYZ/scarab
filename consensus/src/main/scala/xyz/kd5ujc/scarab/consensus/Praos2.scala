@@ -77,10 +77,11 @@ object Praos2:
   )
 
   /** The committee of a view (`plvCommittee`): the set snapshot's, or the one the old mark seats as
-    * the next epoch's set (`mkSetSnapShot`, cardano-ledger 9df9f98c `State/SnapShots.hs:453-467,
-    * 544-550`), seated only when it is read. The reference's mark memoizes that committee lazily,
-    * so no forecast pays for seating it until a precheck reads it; here the mark is kept, and the
-    * committee seated by the reader ([[LeiosCommitteeSelection.ofMark]]).
+    * the next epoch's set. The reference's mark memoizes that committee when it is taken
+    * (`mkMarkSnapShot`, cardano-ledger 9df9f98c `State/SnapShots.hs:453-467`) and the rotation into
+    * the set moves it over (`mkSetSnapShot`, `:544-550`), so it is seated once per mark. Here the
+    * mark is kept and the committee seated when it is read ([[LeiosCommitteeSelection.ofMark]]): no
+    * header forecast seats it, and each claim decided on it seats it again (a Gap of issue 1566).
     */
   enum CommitteeSeats:
     case Seated(seats: LeiosCommittee)

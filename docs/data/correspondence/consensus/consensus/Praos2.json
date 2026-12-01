@@ -150,14 +150,14 @@
     "DijkstraCrossingSuite",
     "LeiosClaimCheckSuite"
    ],
-   "note": "plvCommittee's value: the set snapshot's committee, or, forecast into the next epoch, the old mark with the seating parameters it memoizes the committee of (mkSetSnapShot); the reference's mark memoizes it lazily, so no forecast seats it until it is read, which `committee` does",
+   "note": "plvCommittee's value: the set snapshot's committee, or, forecast into the next epoch, the old mark with the seating parameters its committee is selected with. The reference's mark memoizes the committee when taken (mkMarkSnapShot, SnapShots.hs 453-467) and mkSetSnapShot moves it into the set, forcing it, so it is seated once per mark; here it is seated when read (`committee`), by no header forecast and again by each claim decided on it: a Gap of #1566",
    "structure": "differs",
    "upstream": [
     {
      "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/SnapShots.hs",
      "lines": [
-      453,
-      467
+      544,
+      550
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
