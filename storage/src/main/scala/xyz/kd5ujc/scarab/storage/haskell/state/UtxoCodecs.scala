@@ -162,8 +162,9 @@ object UtxoCodecs:
                 w.uint(0L)
                 w.raw(body.original)
               })
-            // PlutusV1 to V3, and from Dijkstra PlutusV4 (`DijkstraPlutusV4`, `Dijkstra/Scripts.hs:480`,
-            // cardano-ledger 9df9f98c): a kind the stored output's own decoding admitted for its era
+            // PlutusV1 to V3, and from Dijkstra PlutusV4 (`DijkstraPlutusV4`,
+            // `Dijkstra/Scripts.hs:480`, cardano-ledger 9df9f98c); which kinds an era's
+            // outputs hold is `utxoIn`'s check (`OutputForm`)
             case CborValue.UInt(k) if k >= 1 && k <= 4 =>
               bytes(body)
                 .map(plutus =>
