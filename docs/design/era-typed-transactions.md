@@ -4256,19 +4256,30 @@ Conway's rules on the classes follow as the rest of stage 2.
     era's parameter that an earlier build's decoder admitted (a maximum header size past a `Word16`). A
     field in a stored form the era's decoder refuses (key 20 as an indefinite list) takes the value the
     flat rule's application of that field gives the era's parameter. PPUP's prediction counts the proposals
-    with those fields as the flat rule counts them (`votedKeptFuturePParams`), and where its winner holds
-    one it predicts nothing: the record's glue, writing the record back after the block, casts the vote of
-    a change of this epoch's proposals that hold such a field as the flat rule casts it
-    (`UpdateChecks.voted` on the current parameters, `toStored` with `Globals` ' quorum), so the future
-    parameters written are the flat rule's, the inert field adopted or the size check refusing the wide
-    header as it does. A winner whose value the era cannot hold and that passes the flat rule's size
+    with those fields as the flat rule counts them (`votedKeptFuturePParams`). The era's governance state
+    keeps its future parameters with what PPUP did to them (`KeptFuturePParams`): none voted since the
+    record was read (`NotVoted`), a timely update's prediction (`Voted`), or a timely vote whose winner holds
+    such a field (`VotedOutside`), which the era's parameters cannot predict. PPUP sets the vote on every
+    timely update, an empty one or one that leaves the proposals byte for byte as they were among them, as
+    the reference does (`Shelley/Rules/Ppup.hs:180-192`, cardano-ledger f649f975) and the flat rule does;
+    a late update leaves it as it was. The record's glue writes the record back after the block from that
+    kind, never from a comparison of the proposals: parameters no update voted over the record's future
+    ones (or current ones where it has none); a prediction over the record's current parameters, which
+    the vote applies the winner to, as the flat rule's vote does; and a winner holding such a field as
+    the flat rule's vote on this epoch's proposals (`UpdateChecks.voted` on the current parameters,
+    `toStored` with `Globals` ' quorum). So the future parameters written are the flat rule's, the inert
+    field adopted or the size check refusing the wide header as it does. A winner whose value the era cannot hold and that passes the flat rule's size
     check is adopted by the flat tick into parameters the era cannot read, after which the node withholds
     every block (`AlonzoBlockDefect.Params`) where the flat rules would go on; the reference never holds
     such a proposal. Nothing stored changes: the proposals are written back as their
-    bytes. `LegacyProposalRecordSuite` holds both eras' reads, write-backs and votes to the flat rule's and
-    each update key's fallback to the era decoder's field; `AlonzoBbodySuite` and `BabbageBbodySuite`
-    judge the captures' proposing blocks, on states whose record holds these forms (and, with the quorum
-    raised, a winning quorum holding key 15), against the flat rules.
+    bytes. `LegacyProposalRecordSuite` holds both eras' reads, write-backs and votes to the flat rule's
+    (PPUP's state change of a timely update that changes the proposals, re-proposes one, or proposes
+    nothing, with and without a winner holding key 15, over a record whose earlier prediction differs from
+    the current parameters in a field the era does not read, and of a late update) and each update key's
+    fallback to the era decoder's field; `AlonzoBbodySuite` and `BabbageBbodySuite` judge the captures'
+    proposing blocks, on states whose record holds these forms (and, with the quorum raised, a winning
+    quorum holding key 15, beside the blocks' own proposals for a timely update that changes none),
+    against the flat rules.
   - `--plutus-cases`: the node's observer is told of Alonzo's and Babbage's observations
     (`Phase2Observer.alonzo`, `babbage`). Their cases are read from the flat decoder's reading of the
     transaction's bytes, as before; an uncollected transaction's case names the era's collection failures,
