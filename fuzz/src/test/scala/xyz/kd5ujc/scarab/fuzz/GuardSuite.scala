@@ -173,6 +173,33 @@ class GuardSuite extends ScalaCheckSuite:
     assertEquals(cold, Vector.empty, "targets that accepted none of their seeds in this run")
   }
 
+  test("the integer-multiplication seeds reach each method of the dispatch") {
+    import xyz.kd5ujc.scarab.uplc.builtin.core.Multiplication.Method
+    val target =
+      Targets.all.find(_.name == "integer-multiplication").getOrElse(fail("missing target"))
+    val reached = target.corpus().map(IntegerTargets.method).map {
+      case Method.Library         => "library"
+      case Method.Pieces(_, _, _) => "pieces"
+      case Method.Transform(_)    => "transform"
+    }
+    assertEquals(
+      reached.toSet,
+      Set("library", "pieces", "transform"),
+      "the methods the seeds reach"
+    )
+  }
+
+  test(
+    "integer-multiplication: a payload of 65,536 bytes split at 0x8000 is two halves, compared"
+  ) {
+    val in = IntegerTargets.halfSplit
+    assertEquals(in.length - 4, 65536, "the payload's length")
+    assertEquals(in(2) & 0xff, 0x80, "the split's high byte")
+    assertEquals(in(3) & 0xff, 0, "the split's low byte")
+    assertEquals(IntegerTargets.operandBytes(in), (32768, 32768), "the operands' lengths")
+    assertEquals(IntegerTargets.compares(in), true, "the transform route's comparison ran")
+  }
+
   test("generic engine targets accept exact upstream ChainSync and BlockFetch mock-domain seeds") {
     for name <- Vector("chainsync-engine-opaque", "blockfetch-engine-opaque") do
       val target = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name target"))

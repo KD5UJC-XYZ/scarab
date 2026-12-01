@@ -1,0 +1,21 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class uplc.builtin.core.NumberTheoreticTransform.Plan",
+    "def uplc.builtin.core.NumberTheoreticTransform.plan",
+    "def uplc.builtin.core.NumberTheoreticTransform.product",
+    "object uplc.builtin.core.NumberTheoreticTransform",
+    "val uplc.builtin.core.NumberTheoreticTransform.MaxLength",
+    "val uplc.builtin.core.NumberTheoreticTransform.Modulus",
+    "val uplc.builtin.core.NumberTheoreticTransform.Plan#coefficients",
+    "val uplc.builtin.core.NumberTheoreticTransform.Plan#large",
+    "val uplc.builtin.core.NumberTheoreticTransform.Plan#length",
+    "val uplc.builtin.core.NumberTheoreticTransform.Plan#small",
+    "val uplc.builtin.core.NumberTheoreticTransform.Plan#square"
+   ],
+   "reason": "The number-theoretic transform of #1475's Optimisation of multiplyInteger's product (Multiplication), which the reference does not have: GMP's `mpz_mul` multiplies there. Its plan admits only the products its comment proves exact (transforms of at most 2^22 16-bit coefficients over the prime 29 * 2^57 + 1). MultiplicationSuite holds it to oracles outside the code: `BigInteger.multiply` at every length from 1 to 2^21, the closed form of all-ones products from 2^17 to 2^22, and the residues modulo four word-sized primes at 2^22; it checks the prime and its roots; the fuzz target integer-multiplication compares with `BigInteger.multiply`"
+  }
+ ],
+ "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/core/NumberTheoreticTransform.scala"
+}

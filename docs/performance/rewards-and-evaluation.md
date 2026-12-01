@@ -781,3 +781,178 @@ instead of evicting the next program asked for, would hit about in proportion to
 (scripts, the trace of evaluations, the cost models of epoch 493); raw run artifacts are not published. In the JDK
 container, `java <the flags above> -cp <tools classpath> xyz.kd5ujc.scarab.plutus.ProgramCacheTraceMain trace
 scripts.tsv trace.tsv costmodels.tsv 8 1 [max heap MiB]`, and `... scripts scripts.tsv`.
+
+## 72. multiplyInteger's product of large operands: pieces and a number-theoretic transform (#1475)
+
+The profile of [#1475](https://github.com/KD5UJC-XYZ/scarab/issues/1475) found one program of the uplc-turbo corpus
+(epoch 396, `8100C5F1…-0-D0E1E5DC…-v2.flat`) that computes 7^1,290,701 by squaring, 21 squarings and 12 products of
+unequal sizes up to 56,617 64-bit words, in which `BigInteger.multiply` held 99.85% of the time and 99.98% of the
+allocation. The JDK has no transform: Toom-Cook 3 is its highest algorithm, it cuts both operands by thirds of the
+larger one, so a product of unequal sizes costs nearly the square of the larger, and each level allocates.
+`Multiplication` (`uplc`, `builtin/core`) now chooses, by the operands' sizes alone, between `BigInteger.multiply`, which
+every product whose smaller operand is below 40 words still takes, pieces of the larger operand of about the
+smaller's size multiplied one by one (`Multiplication.byPieces`), and an exact number-theoretic transform over the
+prime 29 · 2^57 + 1 with 16-bit coefficients (`NumberTheoreticTransform`), whose comment proves that no residue,
+coefficient or carry overflows for any transform length up to 2^22, the most a plan may have. It is an Optimisation
+([REF-6](../design-rules.md#ref-6)): the result, the budget, the logs and every failure are what they were.
+
+Build `d290ff6eb` and the change on top of it, JDK 25 (Temurin 25.0.4.1) in the JDK image with `--cpus 3`, on a
+developer laptop shared with other work (load average 4 to 30 from other JVMs during the runs), so times are
+indicative and each comparison was interleaved: the variants of a table alternate rep by rep in one JVM (tables 1 to
+5), or base and change alternate in fresh JVMs (tables 6 and 7). Allocation is the evaluating thread's
+(`ThreadMXBean`) and does not depend on the load.
+
+**Where each method wins.** A transform's time is that of its length, a power of two, whatever part of it the
+product fills, so it is chosen only once the product fills enough of the length: more of it for a shorter length
+(`Multiplication.fewestCoefficients`; table 1 for squares, table 2 for products of two values of comparable sizes,
+whose ratios fall where the squares' do). Pieces are chosen for a product whose larger operand has at least three
+times the smaller's bits (`PiecesRatio`); at twice, they are no faster than the JDK (table 3). An unequal product is
+given to the transform instead only when its smaller operand has at least 2,000 words (`UnequalTransformBits`) and the
+product fills three quarters of the transform's length: below either, the pieces are as fast or faster (table 3).
+
+<!-- register:table perf-78.t1 -->
+| Squares: transform / JDK time, by the transform's length and the part of it the product fills | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 | 1.0 | The transform is chosen |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 2^14 (2,048 words) | 1.77 | 1.42 | 1.79 | 1.51 | 1.15 | 1.00 | never |
+| 2^15 (4,096 words) | 2.17 | 1.70 | 1.33 | 1.01 | 0.82 | 0.74 | from 28,000 coefficients (0.85) |
+| 2^16 (8,192 words) | 1.49 | 1.18 | 0.92 | 0.77 | 0.68 | 0.60 | from 47,000 coefficients (0.72) |
+| 2^17 (16,384 words) | 1.32 | 0.94 | 0.77 | 0.64 | 0.55 | 0.44 | from 79,000 coefficients (0.60) |
+| 2^18 (32,768 words) | 0.99 | 0.81 | 0.66 | 0.49 | 0.42 | 0.36 | always |
+| 2^19 (65,536 words) | 0.76 | 0.60 | 0.51 | 0.39 | 0.34 | 0.29 | always |
+<!-- /register -->
+
+<!-- register:table perf-78.t2 -->
+| Products of two values of comparable sizes (words) | Length, fill | JDK | Transform | Transform / JDK |
+|---|---|---:|---:|---:|
+| 2,000 by 2,000 | 2^14, 0.98 | 4.10 ms | 3.61 ms | 0.88 |
+| 2,000 by 3,000 | 2^15, 0.61 | 4.53 ms | 6.96 ms | 1.54 |
+| 3,300 by 3,300 | 2^15, 0.81 | 7.53 ms | 7.05 ms | 0.94 |
+| 3,300 by 4,950 | 2^16, 0.50 | 10.09 ms | 15.55 ms | 1.54 |
+| 3,700 by 3,700 | 2^15, 0.90 | 8.36 ms | 7.03 ms | 0.84 |
+| 3,700 by 5,550 | 2^16, 0.56 | 7.44 ms | 10.05 ms | 1.35 |
+| 4,096 by 4,096 | 2^15, 1.00 | 8.04 ms | 5.81 ms | 0.72 |
+| 4,096 by 6,144 | 2^16, 0.62 | 13.19 ms | 15.15 ms | 1.15 |
+| 5,000 by 5,000 | 2^16, 0.61 | 12.20 ms | 14.42 ms | 1.18 |
+| 5,000 by 7,500 | 2^16, 0.76 | 12.14 ms | 9.24 ms | 0.76 |
+| 5,750 by 5,750 | 2^16, 0.70 | 9.27 ms | 9.66 ms | 1.04 |
+| 5,750 by 8,625 | 2^16, 0.88 | 22.60 ms | 15.65 ms | 0.69 |
+| 6,500 by 6,500 | 2^16, 0.79 | 19.79 ms | 15.74 ms | 0.80 |
+| 6,500 by 9,750 | 2^16, 0.99 | 20.39 ms | 11.10 ms | 0.54 |
+| 8,192 by 8,192 | 2^16, 1.00 | 23.92 ms | 15.15 ms | 0.63 |
+| 8,192 by 12,288 | 2^17, 0.62 | 39.40 ms | 35.25 ms | 0.89 |
+| 9,850 by 9,850 | 2^17, 0.60 | 35.52 ms | 32.00 ms | 0.90 |
+| 9,850 by 14,775 | 2^17, 0.75 | 31.45 ms | 22.40 ms | 0.71 |
+| 12,000 by 12,000 | 2^17, 0.73 | 38.54 ms | 28.51 ms | 0.74 |
+| 12,000 by 18,000 | 2^17, 0.92 | 56.48 ms | 31.17 ms | 0.55 |
+| 16,384 by 16,384 | 2^17, 1.00 | 67.69 ms | 35.31 ms | 0.52 |
+| 16,384 by 24,576 | 2^18, 0.62 | 103.49 ms | 74.65 ms | 0.72 |
+<!-- /register -->
+
+<!-- register:table perf-78.t3 -->
+| Unequal products, smaller by larger (words) | Transform length, fill | JDK | Pieces of the smaller's length | Pieces of twice it | Transform |
+|---|---|---:|---:|---:|---:|
+| 40 by 80 (2x) | 2^9, 0.94 | 0.05 ms | 0.09 ms | 0.07 ms | 0.19 ms |
+| 40 by 120 (3x) | 2^10, 0.62 | 0.12 ms | 0.10 ms | 0.09 ms | 0.26 ms |
+| 40 by 160 (4x) | 2^10, 0.78 | 0.16 ms | 0.15 ms | 0.13 ms | 0.27 ms |
+| 40 by 320 (8x) | 2^11, 0.70 | 0.28 ms | 0.25 ms | 0.22 ms | 0.55 ms |
+| 40 by 640 (16x) | 2^12, 0.66 | 0.91 ms | 0.52 ms | 0.47 ms | 1.15 ms |
+| 40 by 1,280 (32x) | 2^13, 0.64 | 1.50 ms | 0.58 ms | 0.58 ms | 1.27 ms |
+| 160 by 320 (2x) | 2^11, 0.94 | 0.07 ms | 0.07 ms | 0.08 ms | 0.22 ms |
+| 160 by 480 (3x) | 2^12, 0.62 | 0.26 ms | 0.20 ms | 0.21 ms | 0.76 ms |
+| 160 by 640 (4x) | 2^12, 0.78 | 0.32 ms | 0.25 ms | 0.29 ms | 0.72 ms |
+| 160 by 1,280 (8x) | 2^13, 0.70 | 1.00 ms | 0.55 ms | 0.62 ms | 1.72 ms |
+| 160 by 2,560 (16x) | 2^14, 0.66 | 2.11 ms | 1.05 ms | 1.19 ms | 3.44 ms |
+| 160 by 5,120 (32x) | 2^15, 0.64 | 5.17 ms | 2.12 ms | 2.41 ms | 7.27 ms |
+| 1,000 by 2,000 (2x) | 2^14, 0.73 | 2.26 ms | 2.06 ms | 2.30 ms | 3.48 ms |
+| 1,000 by 3,000 (3x) | 2^14, 0.98 | 4.20 ms | 3.13 ms | 3.39 ms | 3.53 ms |
+| 1,000 by 4,000 (4x) | 2^15, 0.61 | 6.48 ms | 4.21 ms | 4.69 ms | 7.37 ms |
+| 1,000 by 8,000 (8x) | 2^16, 0.55 | 15.39 ms | 8.52 ms | 9.58 ms | 15.67 ms |
+| 1,000 by 16,000 (16x) | 2^17, 0.52 | 33.43 ms | 17.52 ms | 19.44 ms | 34.96 ms |
+| 1,000 by 32,000 (32x) | 2^18, 0.50 | 95.46 ms | 34.37 ms | 38.27 ms | 73.31 ms |
+| 2,000 by 4,000 (2x) | 2^15, 0.73 | 6.99 ms | 5.85 ms | 7.08 ms | 7.31 ms |
+| 2,000 by 6,000 (3x) | 2^15, 0.98 | 11.98 ms | 8.92 ms | 10.16 ms | 7.44 ms |
+| 2,000 by 8,000 (4x) | 2^16, 0.61 | 18.18 ms | 11.92 ms | 14.47 ms | 15.50 ms |
+| 2,000 by 16,000 (8x) | 2^17, 0.55 | 41.80 ms | 23.86 ms | 28.92 ms | 34.14 ms |
+| 2,000 by 32,000 (16x) | 2^18, 0.52 | 105.13 ms | 49.42 ms | 60.04 ms | 75.98 ms |
+| 2,000 by 64,000 (32x) | 2^19, 0.50 | 259.99 ms | 96.92 ms | 115.95 ms | 154.71 ms |
+| 3,000 by 6,000 (2x) | 2^16, 0.55 | 12.60 ms | 11.60 ms | 12.73 ms | 16.55 ms |
+| 3,000 by 9,000 (3x) | 2^16, 0.73 | 22.71 ms | 16.89 ms | 18.10 ms | 16.17 ms |
+| 3,000 by 12,000 (4x) | 2^16, 0.92 | 33.00 ms | 21.32 ms | 23.71 ms | 15.40 ms |
+| 3,000 by 24,000 (8x) | 2^17, 0.82 | 80.69 ms | 45.86 ms | 50.14 ms | 35.31 ms |
+| 3,000 by 48,000 (16x) | 2^18, 0.78 | 175.41 ms | 92.31 ms | 101.34 ms | 74.97 ms |
+| 3,000 by 96,000 (32x) | 2^19, 0.76 | 342.74 ms | 120.06 ms | 130.71 ms | 105.29 ms |
+<!-- /register -->
+
+**Why the transform works in place.** The same transform written without mutation, each stage a new immutable array
+(an `IArray` made by `tabulate`) and the twiddle factors by `iterate`, gives the same products (scratch code, not kept) and
+takes about ten times as long and allocates 66 to 76 times as much on the program's squares (table 4). The in-place form is a kept imperative site of
+[FUN-2](../design-rules.md#fun-2) (a) for that reason: six definitions of `NumberTheoreticTransform`, each marked with
+`@SuppressWarnings` for `Var` and `While`, on arrays one call makes and never hands out
+([retained mutable state](mutable-state.md)).
+
+<!-- register:table perf-78.t4 -->
+| Square (words) | Without mutation: time | Allocated | In place: time | Allocated |
+|---:|---:|---:|---:|---:|
+| 5,750 | 58.7 ms | 121.0 MB | 6.0 ms | 1.84 MB |
+| 22,998 | 229.7 ms | 534.5 MB | 23.5 ms | 7.37 MB |
+| 45,996 | 486.0 ms | 1,119.5 MB | 49.8 ms | 14.74 MB |
+<!-- /register -->
+
+**The program.** Table 5 replays its 33 recorded products one by one; table 6 is `UplcTurboMain` (`tools`) on the
+program alone, six rounds of each build in fresh JVMs, the scenario's method (one untimed run, fifty timed, the
+thirty fastest kept). The budget (9,953,802,388 CPU, 990,092 memory) is the same in every run of both builds.
+
+<!-- register:table perf-78.t5 -->
+| The program's products (call) | Words | Method | BigInteger.multiply | Multiplication.product | Allocated before | Allocated after |
+|---:|---|---|---:|---:|---:|---:|
+| 15 | 1,438 squared | library | 0.66 ms | 0.66 ms | 1.74 MB | 1.74 MB |
+| 16 | 2,875 squared | library | 1.81 ms | 1.81 ms | 4.79 MB | 4.79 MB |
+| 17 | 5,750 squared | library | 5.40 ms | 5.43 ms | 17.46 MB | 17.46 MB |
+| 18 | 11,499 squared | transform 2^17 | 15.39 ms | 11.87 ms | 44.94 MB | 3.69 MB |
+| 19 | 22,998 squared | transform 2^18 | 41.15 ms | 24.69 ms | 119.04 MB | 7.37 MB |
+| 20 | 45,996 squared | transform 2^19 | 117.95 ms | 52.28 ms | 326.65 MB | 14.74 MB |
+| 21 | 45,996 by 1 | library | 0.07 ms | 0.04 ms | 0.37 MB | 0.37 MB |
+| 22 | 5,750 by 45,996 | transform 2^18 | 95.18 ms | 35.23 ms | 292.95 MB | 9.74 MB |
+| 23 | 2,875 by 51,746 | transform 2^18 | 88.92 ms | 35.43 ms | 259.97 MB | 9.79 MB |
+| 24 | 1,438 by 54,620 | pieces | 87.09 ms | 34.43 ms | 243.94 MB | 112.31 MB |
+| 25 | 360 by 56,058 | pieces | 61.69 ms | 18.94 ms | 169.01 MB | 64.07 MB |
+| 26 | 180 by 56,417 | pieces | 54.21 ms | 12.09 ms | 143.61 MB | 36.84 MB |
+| all 33 |  |  | 571.8 ms | 235.2 ms | 1,629.9 MB | 288.4 MB |
+<!-- /register -->
+
+<!-- register:table perf-78.t6 -->
+| The program, UplcTurboMain | Each round (ms) | Median | Allocated, median |
+|---|---|---:|---:|
+| before (`d290ff6eb`) | 571, 567, 580, 580, 570, 575 | 573 ms | 1,630 MB |
+| after | 237, 233, 233, 243, 239, 238 | 237 ms | 288 MB |
+| after / before |  | 0.41 | 0.177 |
+<!-- /register -->
+
+The program takes 0.41 of the time and 0.18 of the allocation it did. Below call 15 every product takes the
+library. One of them, the square of 45 words (call 10), took 2.0 µs through the JDK and 9 to 11 µs through
+`Multiplication` in the replay's JVM, and 2.7 µs when the JIT compiles ten times sooner
+(`-XX:CompileThresholdScaling=0.1`); in a loop of one size alone, from 39 to 180 words, the two take the same time.
+It is a warm-up effect of the replay, which the corpus (table 7) does not show.
+
+**The rest of the corpus.** The 3,996 other programs multiply small numbers, which take the library behind one test
+of the operands' sizes. `UplcTurboMain` over them, three runs of each build alternating, against the noise between
+runs of one build (table 7): every program's budget is the same in every run.
+
+<!-- register:table perf-78.t7 -->
+| The 3,996 other programs, per program | p5 | p25 | Median | p75 | p95 | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| CPU time, after / before | 0.976 | 0.987 | 0.994 | 1.001 | 1.015 | 0.993 |
+| CPU time, before / before (noise) | 0.964 | 0.984 | 0.994 | 1.004 | 1.030 | 0.993 |
+| CPU time, after / after (noise) | 0.945 | 0.967 | 0.983 | 0.996 | 1.029 | 0.979 |
+| allocation, after / before | 1.000 | 1.000 | 1.000 | 1.000 | 1.001 | 1.000 |
+| allocation, before / before (noise) | 1.000 | 1.000 | 1.002 | 1.004 | 1.007 | 1.002 |
+<!-- /register -->
+
+Every percentile of the change's ratio lies within the spread of the base against itself, and the allocation is
+unchanged.
+
+**Equivalence.** Every program of the corpus and the one above was evaluated by both builds in four budget modes
+(the scenario's limits, counting, and limits of half the CPU and half the memory the program spends), with each
+result, failure, cause, budget and log digested: the two dumps are byte for byte the same. Each of the program's 33
+products, and 7^1,290,701 computed by squaring with `Multiplication.product`, equal `BigInteger.multiply`'s and
+`BigInteger.pow`'s (SHA-256 of the 3,623,456-bit result). Raw run artifacts are not published.

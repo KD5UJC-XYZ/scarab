@@ -1,0 +1,24 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def uplc.builtin.core.Multiplication.Width.apply",
+    "def uplc.builtin.core.Multiplication.Width.of",
+    "def uplc.builtin.core.Multiplication.apply",
+    "def uplc.builtin.core.Multiplication.byPieces",
+    "def uplc.builtin.core.Multiplication.fewestCoefficients",
+    "def uplc.builtin.core.Multiplication.method",
+    "def uplc.builtin.core.Multiplication.product",
+    "enum uplc.builtin.core.Multiplication.Method",
+    "object uplc.builtin.core.Multiplication",
+    "object uplc.builtin.core.Multiplication.Width",
+    "type uplc.builtin.core.Multiplication.Width",
+    "val uplc.builtin.core.Multiplication.PiecesRatio",
+    "val uplc.builtin.core.Multiplication.SmallestBits",
+    "val uplc.builtin.core.Multiplication.UnequalTransformBits"
+   ],
+   "reason": "The product of multiplyInteger (`x * y` on `Integer`, `Builtins.hs:1129-1143`, plutus 1.70.0.0, which GHC computes with GMP's `mpz_mul`) of #1475, an Optimisation beside `BigInteger.multiply`, which every small product still takes: one choice of method by the operands' sizes, the larger operand of an unequal product cut into pieces of the smaller's size (a width positive by its type), and the number-theoretic transform for large ones. The reference suites of multiplyInteger are unchanged (CoreDenotationsSuite, CekConformanceSuite). MultiplicationSuite holds every method to oracles outside the code: `BigInteger.multiply` up to transform lengths of 2^21, the closed form of all-ones products up to 2^22 and past it, and the product's residues modulo four word-sized primes at the largest sizes; the fuzz target integer-multiplication compares with `BigInteger.multiply`"
+  }
+ ],
+ "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/core/Multiplication.scala"
+}

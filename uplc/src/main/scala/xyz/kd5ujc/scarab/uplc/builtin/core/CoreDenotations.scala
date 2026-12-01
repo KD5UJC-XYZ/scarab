@@ -148,7 +148,7 @@ object CoreDenotations:
     val integers: Map[DefaultFun, Body] = Map(
       AddInteger -> constant2[BigInt, BigInt]((x, y) => integer(x + y)),
       SubtractInteger -> constant2[BigInt, BigInt]((x, y) => integer(x - y)),
-      MultiplyInteger -> constant2[BigInt, BigInt]((x, y) => integer(x * y)),
+      MultiplyInteger -> constant2[BigInt, BigInt]((x, y) => integer(Multiplication(x, y))),
       DivideInteger -> division(floorDivision),
       QuotientInteger -> division(_ / _),
       RemainderInteger -> division(_ % _),
