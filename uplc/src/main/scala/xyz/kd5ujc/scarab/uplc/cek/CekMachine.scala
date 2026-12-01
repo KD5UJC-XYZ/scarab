@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.uplc.cek
 import scala.annotation.tailrec
 import cats.Applicative
 import cats.mtl.{Raise, Tell}
-import xyz.kd5ujc.scarab.uplc.{Constant, Fix, Term, TermF}
+import xyz.kd5ujc.scarab.uplc.{Constant, DeBruijn, Fix, Term, TermF}
 import xyz.kd5ujc.scarab.uplc.builtin.{BuiltinFailure, Builtins, Fast, Outcome}
 import xyz.kd5ujc.scarab.uplc.cost.{ExBudget, MachineCosts, SatInt, Spender, StepKind}
 import xyz.kd5ujc.scarab.uplc.cek.CekValue.{VBuiltin, VCon, VConstr, VDelay, VLamAbs}
@@ -98,7 +98,10 @@ object Stop:
   * that state: a step allocates the frames and values its transition builds and no state object,
   * the budget changes only when it is spent, and capabilities appear only at the boundary
   * ([[CekMachine.evaluate]]). A builtin application that a `force` or an argument saturates is
-  * returned as a value and evaluated by the loop before the frame it goes to is read.
+  * returned as a value and evaluated by the loop before the frame it goes to is read: by its
+  * success-only form, or by its held or vector forms in a method of their own. The rare transitions
+  * are methods of their own too, so that the loop stays small enough for the JIT to inline its
+  * common ones ([[Run.loop]]).
   */
 object CekMachine:
   /** `defaultSlippage` (`Cek/Internal.hs:420-421`, plutus 1.70.0.0), which `runCekM` sets as
@@ -146,13 +149,34 @@ object CekMachine:
   private val LowKinds = 8
   private val TotalIncrement = 1 << 8
 
-  /** The frame on top of the stack while an operand that takes one step is computed (a variable, a
-    * constant, a `lam`, a `delay` or a builtin), held in the loop's parameters instead of made: the
-    * argument of an application, to compute in the operand's environment once the function is a
-    * value (`FrameAwaitFunTerm`); the function, to apply once the argument is a value
-    * (`FrameAwaitArg`); a `force` (`FrameForce`); or none. The operand's step is counted and
-    * charged as any other, so every step and charge is the frame's; the frame is made only if a
-    * term that is not such an operand comes first.
+  /** What a step of `kind` adds to the `Long` of the step counter: one to its kind's byte. */
+  private def counted(kind: StepKind): Long =
+    if kind.ordinal < LowKinds then 1L << (kind.ordinal << 3) else 0L
+
+  /** What a step of `kind` adds to the `Int` of the step counter: one to the total, and for `Case`
+    * one to its own counter.
+    */
+  private def tallied(kind: StepKind): Int =
+    if kind.ordinal < LowKinds then TotalIncrement else TotalIncrement + 1
+
+  // what each kind's step adds, kept as constants so that a step adds them with no lookup
+  private val ConstantStep: Long = counted(StepKind.Constant)
+  private val VariableStep: Long = counted(StepKind.Variable)
+  private val LamAbsStep: Long = counted(StepKind.LamAbs)
+  private val ApplyStep: Long = counted(StepKind.Apply)
+  private val DelayStep: Long = counted(StepKind.Delay)
+  private val ForceStep: Long = counted(StepKind.Force)
+  private val BuiltinStep: Long = counted(StepKind.Builtin)
+  private val ConstrStep: Long = counted(StepKind.Constr)
+  private val CaseTally: Int = tallied(StepKind.Case)
+
+  /** The frame the term being computed returns to, held in the loop's parameters instead of made:
+    * the argument of an application, to compute in the function's environment once the function is
+    * a value (`FrameAwaitFunTerm`); the function, to apply once the argument is a value
+    * (`FrameAwaitArg`); a `force` (`FrameForce`); or none. A transition that pushes a frame of its
+    * own makes it a frame first ([[Run.framed]]), so an operand that is a variable, a constant, a
+    * `lam`, a `delay` or a builtin returns its value to it without one being made. Every step and
+    * charge is the frame's.
     */
   private type Top = Term | CekValue | Forcing.type | NoTop.type
 
@@ -168,6 +192,16 @@ object CekMachine:
     * its failure.
     */
   private type Saturated = Evaluated | CekReport
+
+  /** Where a transition kept out of the loop leaves the machine: the frames, the environment and
+    * what to compute or return next ([[Run.constructed]], [[Run.returned]]).
+    */
+  private final case class Next(ctx: Context, env: Env[CekValue], control: Term | CekValue)
+
+  /** How an evaluation ends when its counted steps are spent ([[Run.settle]]): out of budget, or
+    * stopped.
+    */
+  private final case class Halt[+S](result: CekReport | S)
 
   /** One evaluation: the parameters every transition reads. */
   private final class Run[S](parameters: MachineParameters, mode: BudgetMode, stop: Stop[S])
@@ -189,9 +223,24 @@ object CekMachine:
       else loop(Context.NoFrame, Env.empty, term, NoTop, started, 0L, 0, Nil)
 
     /** The transitions. `control` is the term being computed (`computeCek`) or the value being
-      * returned (`returnCek`); `top` is the frame above `ctx` while an operand of one step is
-      * computed ([[Top]]); `low` and `high` are the step counter; `logs` the logs so far, the last
-      * one first.
+      * returned (`returnCek`); `top` is the frame it returns to, held above `ctx` ([[Top]]); `low`
+      * and `high` are the step counter; `logs` the logs so far, the last one first.
+      *
+      * `stepAndMaybeSpend` (`Cek/Internal.hs:1030-1043`, plutus 1.70.0.0) counts a step and, once
+      * the total reaches the slippage, spends every counter before the step acts. Here a step is
+      * counted by the transition that acts on its term, and the counters are spent when the loop
+      * next turns, before anything else: a step's transition only makes frames and values, which
+      * nothing reads before then, so every charge, the step at which a budget runs out and the stop
+      * are the reference's (the one transition that can fail, a variable that is not bound, spends
+      * first, [[unbound]]). So the slippage is checked in one place and each term is matched once.
+      *
+      * The JIT inlines callees into a method until the method and what it has inlined reach a limit
+      * (C2's `DesiredMethodLimit`, 8,000 bytes of bytecode), so the loop holds only the common
+      * transitions, and the rare ones (`constr` and `case`, failures, the spending at the slippage)
+      * are methods of their own, as a saturated builtin's held and vector forms are
+      * ([[evaluated]]). With them in it the loop was 4,117 bytes, and C2 refused 70 of its calls
+      * for size, the term's accessors and the variable's lookup among them; without them it is
+      * 1,929 bytes, and every call of a common transition is inlined (#1582).
       */
     @tailrec
     private def loop(
@@ -204,262 +253,313 @@ object CekMachine:
         high: Int,
         logs: List[String]
     ): CekReport | S =
-      control match
-        // `evalBuiltinApp` (`Cek/Internal.hs:1052-1075`, plutus 1.70.0.0) of an application that the
-        // last `force` or argument saturated: its arguments unlift, its cost is spent, element by
-        // element, before its result is computed, and the result goes to the frame the application
-        // was made in. An application whose arguments do not unlift costs nothing
-        // (`builtinRuntimeFailure`, `PlutusCore/Builtin/Runtime.hs:111`, plutus 1.70.0.0).
-        case b: VBuiltin if b.saturated =>
-          builtins.fast(b.function)(b.function, b.arguments, budget, this) match
-            // the plain success case of a builtin that has a success-only form, as `evaluated`
-            // gives it
-            case applied: Fast.Applied[CekValue] =>
-              loop(ctx, env, applied.result, top, applied.spent, low, high, logs)
-            case Fast.Declined =>
-              evaluated(b, budget, logs) match
-                case next: Evaluated =>
-                  loop(ctx, env, next.result, top, next.spent, low, high, next.logs)
-                case report: CekReport => report
-
-        case value: CekValue =>
-          top match
-            // the frame an operand of one step returns to, as `ctx` below does for the others
-            case Forcing =>
-              value match
-                case VDelay(body, closure) =>
-                  loop(ctx, closure, body, NoTop, budget, low, high, logs)
-                case b: VBuiltin if b.expectsForce =>
-                  loop(ctx, env, b.forced, NoTop, budget, low, high, logs)
-                case _ => forceOther(value, budget, logs)
-            case function: CekValue =>
-              function match
-                case VLamAbs(body, closure) =>
-                  loop(ctx, closure.cons(value), body, NoTop, budget, low, high, logs)
-                case b: VBuiltin if b.expectsArgument =>
-                  loop(ctx, env, b.applied(value), NoTop, budget, low, high, logs)
-                case _ => applyOther(function, value, budget, logs)
-            case argument: Fix[TermF] =>
-              if immediate(argument) then loop(ctx, env, argument, value, budget, low, high, logs)
-              else loop(Context.AwaitArg(value, ctx), env, argument, NoTop, budget, low, high, logs)
-            case NoTop =>
-              ctx match
-                // `returnCek NoFrame` (`Cek/Internal.hs:892-894`, plutus 1.70.0.0)
-                case Context.NoFrame => finish(value, budget, low, high, logs)
-
-                // `forceEvaluate` (`Cek/Internal.hs:958-977`, plutus 1.70.0.0)
-                case Context.Force(next) =>
-                  value match
-                    case VDelay(body, closure) =>
-                      loop(next, closure, body, NoTop, budget, low, high, logs)
-                    case b: VBuiltin if b.expectsForce =>
-                      loop(next, env, b.forced, NoTop, budget, low, high, logs)
-                    case _ => forceOther(value, budget, logs)
-
-                // `returnCek (FrameAwaitFunTerm ..)` (`Cek/Internal.hs:898-899`, plutus 1.70.0.0)
-                case Context.AwaitFunTerm(argEnv, argument, next) =>
-                  if immediate(argument) then
-                    loop(next, argEnv, argument, value, budget, low, high, logs)
-                  else
+      if (high >>> 8) >= Slippage then
+        settle(budget, low, high, logs) match
+          case spent: ExBudget => loop(ctx, env, control, top, spent, 0L, 0, logs)
+          case halt: Halt[S]   => halt.result
+      else
+        control match
+          case term: Fix[TermF] =>
+            term.unfix match
+              // `Cek/Internal.hs:854-856` of plutus 1.70.0.0
+              case application: TermF.Apply[Term] =>
+                loop(
+                  framed(top, env, ctx),
+                  env,
+                  application.function,
+                  application.argument,
+                  budget,
+                  low + ApplyStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:833-836` of plutus 1.70.0.0, `lookupVarName` (`1082-1088`)
+              case variable: TermF.Var[Term] =>
+                env.indexOne(variable.index.index.bits) match
+                  case found: Env.Tree[CekValue] =>
                     loop(
-                      Context.AwaitArg(value, next),
-                      argEnv,
-                      argument,
-                      NoTop,
+                      ctx,
+                      env,
+                      found.value,
+                      top,
                       budget,
-                      low,
-                      high,
+                      low + VariableStep,
+                      high + TotalIncrement,
                       logs
                     )
+                  case _: Env.Absent.type =>
+                    unbound(variable.index, budget, low + VariableStep, high + TotalIncrement, logs)
+              // `Cek/Internal.hs:842-844` of plutus 1.70.0.0
+              case lam: TermF.LamAbs[Term] =>
+                loop(
+                  ctx,
+                  env,
+                  VLamAbs(lam.body, env),
+                  top,
+                  budget,
+                  low + LamAbsStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:850-852` of plutus 1.70.0.0
+              case force: TermF.Force[Term] =>
+                loop(
+                  framed(top, env, ctx),
+                  env,
+                  force.term,
+                  Forcing,
+                  budget,
+                  low + ForceStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:846-848` of plutus 1.70.0.0
+              case delay: TermF.Delay[Term] =>
+                loop(
+                  ctx,
+                  env,
+                  VDelay(delay.term, env),
+                  top,
+                  budget,
+                  low + DelayStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:858-862` of plutus 1.70.0.0
+              case builtin: TermF.Builtin[Term] =>
+                loop(
+                  ctx,
+                  env,
+                  VBuiltin.of(builtin.function),
+                  top,
+                  budget,
+                  low + BuiltinStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:838-840` of plutus 1.70.0.0
+              case constant: TermF.Constant[Term] =>
+                loop(
+                  ctx,
+                  env,
+                  VCon(constant.value),
+                  top,
+                  budget,
+                  low + ConstantStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:864-868` of plutus 1.70.0.0
+              case constr: TermF.Constr[Term] =>
+                val next = constructed(constr, env, framed(top, env, ctx))
+                loop(
+                  next.ctx,
+                  next.env,
+                  next.control,
+                  NoTop,
+                  budget,
+                  low + ConstrStep,
+                  high + TotalIncrement,
+                  logs
+                )
+              // `Cek/Internal.hs:870-872` of plutus 1.70.0.0
+              case cases: TermF.Case[Term] =>
+                loop(
+                  Context.Cases(env, cases.branches, framed(top, env, ctx)),
+                  env,
+                  cases.scrutinee,
+                  NoTop,
+                  budget,
+                  low,
+                  high + CaseTally,
+                  logs
+                )
+              // `computeCek` on `error` throws before it counts a step (`Cek/Internal.hs:874-875`,
+              // plutus 1.70.0.0).
+              case TermF.Error => fail(CekError.ErrorTerm, Some(Cause(Term.error)), budget, logs)
 
-                // `returnCek (FrameAwaitArg ..)`, `applyEvaluate`
-                // (`Cek/Internal.hs:903-904,986-1008`, plutus 1.70.0.0)
-                case Context.AwaitArg(function, next) =>
-                  function match
-                    case VLamAbs(body, closure) =>
-                      loop(next, closure.cons(value), body, NoTop, budget, low, high, logs)
-                    case b: VBuiltin if b.expectsArgument =>
-                      loop(next, env, b.applied(value), NoTop, budget, low, high, logs)
-                    case _ => applyOther(function, value, budget, logs)
+          // `evalBuiltinApp` (`Cek/Internal.hs:1052-1075`, plutus 1.70.0.0) of an application that
+          // the last `force` or argument saturated: its arguments unlift, its cost is spent,
+          // element by element, before its result is computed, and the result goes to the frame
+          // the application was made in. An application whose arguments do not unlift costs nothing
+          // (`builtinRuntimeFailure`, `PlutusCore/Builtin/Runtime.hs:111`, plutus 1.70.0.0).
+          case b: VBuiltin if b.saturated =>
+            builtins.fast(b.function)(b.function, b.arguments, budget, this) match
+              // the plain success case of a builtin that has a success-only form, as `evaluated`
+              // gives it
+              case applied: Fast.Applied[CekValue] =>
+                loop(ctx, env, applied.result, top, applied.spent, low, high, logs)
+              case Fast.Declined =>
+                evaluated(b, budget, logs) match
+                  case next: Evaluated =>
+                    loop(ctx, env, next.result, top, next.spent, low, high, next.logs)
+                  case report: CekReport => report
 
-                // `returnCek (FrameAwaitFunValueN ..)` and `(FrameAwaitFunConN ..)`
-                // (`Cek/Internal.hs:906-921`, plutus 1.70.0.0): the first argument is applied, the
-                // rest wait.
-                case Context.AwaitFunValues(first, rest, after) =>
-                  val next = rest match
-                    case Nil       => after
-                    case h :: tail => Context.AwaitFunValues(h, tail, after)
-                  value match
-                    case VLamAbs(body, closure) =>
-                      loop(next, closure.cons(first), body, NoTop, budget, low, high, logs)
-                    case b: VBuiltin if b.expectsArgument =>
-                      loop(next, env, b.applied(first), NoTop, budget, low, high, logs)
-                    case _ => applyOther(value, first, budget, logs)
+          case value: CekValue =>
+            top match
+              // the frame a value returns to when `top` holds it, as `ctx` below holds the others
+              case argument: Fix[TermF] => loop(ctx, env, argument, value, budget, low, high, logs)
+              case function: CekValue =>
+                function match
+                  case lam: VLamAbs =>
+                    loop(ctx, lam.env.cons(value), lam.body, NoTop, budget, low, high, logs)
+                  case b: VBuiltin if b.expectsArgument =>
+                    loop(ctx, env, b.applied(value), NoTop, budget, low, high, logs)
+                  case _ => applyOther(function, value, budget, logs)
+              case _: Forcing.type =>
+                value match
+                  case delay: VDelay =>
+                    loop(ctx, delay.env, delay.body, NoTop, budget, low, high, logs)
+                  case b: VBuiltin if b.expectsForce =>
+                    loop(ctx, env, b.forced, NoTop, budget, low, high, logs)
+                  case _ => forceOther(value, budget, logs)
+              case _: NoTop.type =>
+                ctx match
+                  // `returnCek (FrameAwaitFunTerm ..)` (`Cek/Internal.hs:898-899`, plutus 1.70.0.0)
+                  case frame: Context.AwaitFunTerm =>
+                    loop(frame.next, frame.env, frame.argument, value, budget, low, high, logs)
 
-                // `returnCek (FrameConstr ..)` (`Cek/Internal.hs:923-929`, plutus 1.70.0.0)
-                case Context.Constr(fieldEnv, tag, fields, todo, done, next) =>
-                  if todo < fields.size then
-                    loop(
-                      Context.Constr(fieldEnv, tag, fields, todo + 1, value :: done, next),
-                      fieldEnv,
-                      fields(todo),
-                      NoTop,
-                      budget,
-                      low,
-                      high,
-                      logs
-                    )
-                  else
-                    val constructed = VConstr(tag, (value :: done).reverse)
-                    loop(next, env, constructed, NoTop, budget, low, high, logs)
-
-                // `returnCek (FrameCases ..)` (`Cek/Internal.hs:931-950`, plutus 1.70.0.0)
-                case Context.Cases(branchEnv, branches, next) =>
-                  value match
-                    case VConstr(tag, fields) =>
-                      // A tag of 2^63 or more is a negative `Long`, past every branch
-                      // (`Cek/Internal.hs:936-938`, plutus 1.70.0.0).
-                      val i = tag.bits
-                      if i >= 0L && i < branches.size then
-                        fields match
-                          case Nil =>
-                            loop(next, branchEnv, branches(i.toInt), NoTop, budget, low, high, logs)
-                          case h :: tail =>
-                            loop(
-                              Context.AwaitFunValues(h, tail, next),
-                              branchEnv,
-                              branches(i.toInt),
-                              NoTop,
-                              budget,
-                              low,
-                              high,
-                              logs
-                            )
-                      else
-                        fail(CekError.MissingCaseBranch(tag), Some(Cause.of(value)), budget, logs)
-                    case VCon(constant) =>
-                      caser.select(constant, branches) match
-                        case CaserBuiltin.Selection.Branch(branch) =>
-                          loop(next, branchEnv, branch, NoTop, budget, low, high, logs)
-                        case CaserBuiltin.Selection.Applied(branch, h :: tail) =>
-                          loop(
-                            Context.AwaitFunValues(VCon(h), tail.map(VCon(_)), next),
-                            branchEnv,
-                            branch,
-                            NoTop,
-                            budget,
-                            low,
-                            high,
-                            logs
-                          )
-                        // `headSpine h [] = HeadOnly h` (`PlutusCore/Builtin/KnownType.hs:355`,
-                        // plutus 1.70.0.0)
-                        case CaserBuiltin.Selection.Applied(branch, Nil) =>
-                          loop(next, branchEnv, branch, NoTop, budget, low, high, logs)
-                        case CaserBuiltin.Selection.Refused(error) =>
-                          fail(CekError.CaseBuiltin(error), Some(Cause.of(value)), budget, logs)
-                    case _ =>
-                      fail(CekError.NonConstrScrutinized, Some(Cause.of(value)), budget, logs)
-
-        case term: Fix[TermF] =>
-          val layer = term.unfix
-          val kind = kindOf(layer)
-          // `computeCek` on `error` throws before it counts a step (`Cek/Internal.hs:874-875`,
-          // plutus 1.70.0.0).
-          if kind < 0 then fail(CekError.ErrorTerm, Some(Cause(Term.error)), budget, logs)
-          else
-            // `stepAndMaybeSpend` (`Cek/Internal.hs:1030-1043`, plutus 1.70.0.0): count the step
-            // and, once the total reaches the slippage, spend every counter before the step acts.
-            val counted = if kind < LowKinds then low + (1L << (kind << 3)) else low
-            val tallied =
-              if kind < LowKinds then high + TotalIncrement else high + TotalIncrement + 1
-            val due = (tallied >>> 8) >= Slippage
-            val spent = if due then flush(budget, counted, tallied) else budget
-            if due && exhausted(spent) then outOfBudget(spent, logs)
-            else
-              // a stop is asked for once the counted steps are spent, so at most every `Slippage`
-              // steps; it changes no charge
-              (if due then stop() else None) match
-                case Some(reason) => reason
-                case None =>
-                  val low1 = if due then 0L else counted
-                  val high1 = if due then 0 else tallied
-                  layer match
-                    // `Cek/Internal.hs:833-836` of plutus 1.70.0.0, `lookupVarName` (`1082-1088`)
-                    case TermF.Var(index) =>
-                      env.indexOne(index.index.bits) match
-                        case found: Env.Tree[CekValue] =>
-                          loop(ctx, env, found.value, top, spent, low1, high1, logs)
-                        case Env.Absent =>
-                          fail(
-                            CekError.OpenTermEvaluated(index),
-                            Some(Cause(Term.variable(index))),
-                            spent,
-                            logs
-                          )
-                    // `Cek/Internal.hs:838-840` of plutus 1.70.0.0
-                    case TermF.Constant(c) =>
-                      loop(ctx, env, VCon(c), top, spent, low1, high1, logs)
-                    // `Cek/Internal.hs:842-844` of plutus 1.70.0.0
-                    case TermF.LamAbs(body) =>
-                      loop(ctx, env, VLamAbs(body, env), top, spent, low1, high1, logs)
-                    // `Cek/Internal.hs:846-848` of plutus 1.70.0.0
-                    case TermF.Delay(body) =>
-                      loop(ctx, env, VDelay(body, env), top, spent, low1, high1, logs)
-                    // `Cek/Internal.hs:850-852` of plutus 1.70.0.0
-                    case TermF.Force(body) =>
-                      val stack = framed(top, env, ctx)
-                      if immediate(body) then
-                        loop(stack, env, body, Forcing, spent, low1, high1, logs)
-                      else loop(Context.Force(stack), env, body, NoTop, spent, low1, high1, logs)
-                    // `Cek/Internal.hs:854-856` of plutus 1.70.0.0
-                    case TermF.Apply(function, argument) =>
-                      val stack = framed(top, env, ctx)
-                      if immediate(function) then
-                        loop(stack, env, function, argument, spent, low1, high1, logs)
-                      else
+                  // `returnCek (FrameAwaitArg ..)`, `applyEvaluate`
+                  // (`Cek/Internal.hs:903-904,986-1008`, plutus 1.70.0.0)
+                  case frame: Context.AwaitArg =>
+                    frame.function match
+                      case lam: VLamAbs =>
                         loop(
-                          Context.AwaitFunTerm(env, argument, stack),
-                          env,
-                          function,
+                          frame.next,
+                          lam.env.cons(value),
+                          lam.body,
                           NoTop,
-                          spent,
-                          low1,
-                          high1,
+                          budget,
+                          low,
+                          high,
                           logs
                         )
-                    // `Cek/Internal.hs:858-862` of plutus 1.70.0.0
-                    case TermF.Builtin(function) =>
-                      loop(ctx, env, VBuiltin.of(function), top, spent, low1, high1, logs)
-                    // `Cek/Internal.hs:864-868` of plutus 1.70.0.0
-                    case TermF.Constr(tag, fields) =>
-                      if fields.isEmpty then
-                        loop(ctx, env, VConstr(tag, Nil), top, spent, low1, high1, logs)
-                      else
-                        loop(
-                          Context.Constr(env, tag, fields, 1, Nil, framed(top, env, ctx)),
-                          env,
-                          fields(0),
-                          NoTop,
-                          spent,
-                          low1,
-                          high1,
-                          logs
-                        )
-                    // `Cek/Internal.hs:870-872` of plutus 1.70.0.0
-                    case TermF.Case(scrutinee, branches) =>
-                      loop(
-                        Context.Cases(env, branches, framed(top, env, ctx)),
-                        env,
-                        scrutinee,
-                        NoTop,
-                        spent,
-                        low1,
-                        high1,
-                        logs
-                      )
-                    case TermF.Error =>
-                      fail(CekError.ErrorTerm, Some(Cause(Term.error)), budget, logs)
+                      case b: VBuiltin if b.expectsArgument =>
+                        loop(frame.next, env, b.applied(value), NoTop, budget, low, high, logs)
+                      case _ => applyOther(frame.function, value, budget, logs)
+
+                  // `forceEvaluate` (`Cek/Internal.hs:958-977`, plutus 1.70.0.0)
+                  case frame: Context.Force =>
+                    value match
+                      case delay: VDelay =>
+                        loop(frame.next, delay.env, delay.body, NoTop, budget, low, high, logs)
+                      case b: VBuiltin if b.expectsForce =>
+                        loop(frame.next, env, b.forced, NoTop, budget, low, high, logs)
+                      case _ => forceOther(value, budget, logs)
+
+                  // `returnCek NoFrame` (`Cek/Internal.hs:892-894`, plutus 1.70.0.0)
+                  case _: Context.NoFrame.type => finish(value, budget, low, high, logs)
+
+                  case frame: (Context.AwaitFunValues | Context.Constr | Context.Cases) =>
+                    returned(frame, env, value, budget, logs) match
+                      case next: Next =>
+                        loop(next.ctx, next.env, next.control, NoTop, budget, low, high, logs)
+                      case report: CekReport => report
+
+    /** The stack of frames with `top` made a frame on `ctx`; `env` is the environment of an
+      * argument held there, which the term being computed shares.
+      */
+    private def framed(top: Top, env: Env[CekValue], ctx: Context): Context = top match
+      case _: NoTop.type        => ctx
+      case argument: Fix[TermF] => Context.AwaitFunTerm(env, argument, ctx)
+      case function: CekValue   => Context.AwaitArg(function, ctx)
+      case _: Forcing.type      => Context.Force(ctx)
+
+    /** `spendAccumulatedBudget` (`Cek/Internal.hs:1011-1027`, plutus 1.70.0.0) once the counted
+      * steps reach the slippage: the budget after it, or the end of the evaluation if it overspent
+      * or the stop gives a reason. The stop is asked each time the counted steps are spent, so at
+      * most every `Slippage` steps; it changes no charge.
+      */
+    private def settle(
+        budget: ExBudget,
+        low: Long,
+        high: Int,
+        logs: List[String]
+    ): ExBudget | Halt[S] =
+      val spent = flush(budget, low, high)
+      if exhausted(spent) then Halt(outOfBudget(spent, logs))
+      else
+        stop() match
+          case Some(reason) => Halt(reason)
+          case None         => spent
+
+    /** `lookupVarName` of a variable the environment does not bind (`Cek/Internal.hs:1082-1088`,
+      * plutus 1.70.0.0): the failure, once the counted steps are spent if they are due, as before
+      * any other step acts ([[loop]]).
+      */
+    private def unbound(
+        index: DeBruijn,
+        budget: ExBudget,
+        low: Long,
+        high: Int,
+        logs: List[String]
+    ): CekReport | S =
+      (if (high >>> 8) >= Slippage then settle(budget, low, high, logs) else budget) match
+        case spent: ExBudget =>
+          fail(CekError.OpenTermEvaluated(index), Some(Cause(Term.variable(index))), spent, logs)
+        case halt: Halt[S] => halt.result
+
+    /** `computeCek` of `constr` once its step is counted (`Cek/Internal.hs:864-868`, plutus
+      * 1.70.0.0): its first field is computed in a frame for the rest; with none, it is a value.
+      */
+    private def constructed(constr: TermF.Constr[Term], env: Env[CekValue], ctx: Context): Next =
+      if constr.fields.isEmpty then Next(ctx, env, VConstr(constr.tag, Nil))
+      else Next(Context.Constr(env, constr.tag, constr.fields, 1, Nil, ctx), env, constr.fields(0))
+
+    /** `returnCek` to the frames of `constr` and `case`: where the machine goes on, or its failure.
+      */
+    private def returned(
+        frame: Context.AwaitFunValues | Context.Constr | Context.Cases,
+        env: Env[CekValue],
+        value: CekValue,
+        budget: ExBudget,
+        logs: List[String]
+    ): Next | CekReport = frame match
+      // `returnCek (FrameAwaitFunValueN ..)` and `(FrameAwaitFunConN ..)`
+      // (`Cek/Internal.hs:906-921`, plutus 1.70.0.0): the first argument is applied, the rest wait.
+      case Context.AwaitFunValues(first, rest, after) =>
+        val next = rest match
+          case Nil       => after
+          case h :: tail => Context.AwaitFunValues(h, tail, after)
+        value match
+          case VLamAbs(body, closure)           => Next(next, closure.cons(first), body)
+          case b: VBuiltin if b.expectsArgument => Next(next, env, b.applied(first))
+          case _                                => applyOther(value, first, budget, logs)
+
+      // `returnCek (FrameConstr ..)` (`Cek/Internal.hs:923-929`, plutus 1.70.0.0)
+      case Context.Constr(fieldEnv, tag, fields, todo, done, next) =>
+        if todo < fields.size then
+          Next(
+            Context.Constr(fieldEnv, tag, fields, todo + 1, value :: done, next),
+            fieldEnv,
+            fields(todo)
+          )
+        else Next(next, env, VConstr(tag, (value :: done).reverse))
+
+      // `returnCek (FrameCases ..)` (`Cek/Internal.hs:931-950`, plutus 1.70.0.0)
+      case Context.Cases(branchEnv, branches, next) =>
+        value match
+          case VConstr(tag, fields) =>
+            // A tag of 2^63 or more is a negative `Long`, past every branch
+            // (`Cek/Internal.hs:936-938`, plutus 1.70.0.0).
+            val i = tag.bits
+            if i >= 0L && i < branches.size then
+              fields match
+                case Nil => Next(next, branchEnv, branches(i.toInt))
+                case h :: tail =>
+                  Next(Context.AwaitFunValues(h, tail, next), branchEnv, branches(i.toInt))
+            else fail(CekError.MissingCaseBranch(tag), Some(Cause.of(value)), budget, logs)
+          case VCon(constant) =>
+            caser.select(constant, branches) match
+              case CaserBuiltin.Selection.Branch(branch) => Next(next, branchEnv, branch)
+              case CaserBuiltin.Selection.Applied(branch, h :: tail) =>
+                Next(Context.AwaitFunValues(VCon(h), tail.map(VCon(_)), next), branchEnv, branch)
+              // `headSpine h [] = HeadOnly h` (`PlutusCore/Builtin/KnownType.hs:355`, plutus
+              // 1.70.0.0)
+              case CaserBuiltin.Selection.Applied(branch, Nil) => Next(next, branchEnv, branch)
+              case CaserBuiltin.Selection.Refused(error) =>
+                fail(CekError.CaseBuiltin(error), Some(Cause.of(value)), budget, logs)
+          case _ => fail(CekError.NonConstrScrutinized, Some(Cause.of(value)), budget, logs)
 
     /** A saturated application `b` by its held forms, or by [[Builtins.prepare]] (`evalBuiltinApp`,
       * above): its result with the budget and the logs after it, or the report of its failure. It
@@ -499,41 +599,6 @@ object CekMachine:
               case Outcome.Success(result, emitted) => Evaluated(result, spent, emit(logs, emitted))
               case Outcome.Failure(failure, emitted) =>
                 builtinFailure(b, failure, emitted, spent, logs)
-
-    /** Whether computing `term` is one step that gives a value without a frame: a variable, a
-      * constant, a `lam`, a `delay` or a builtin (`Cek/Internal.hs:833-848,858-862`, plutus
-      * 1.70.0.0). Such an operand is computed with the frame it returns to held in [[Top]].
-      */
-    private def immediate(term: Term): Boolean = term.unfix match
-      case TermF.Var(_) | TermF.Constant(_) | TermF.LamAbs(_) | TermF.Delay(_) | TermF.Builtin(_) =>
-        true
-      case TermF.Apply(_, _) | TermF.Force(_) | TermF.Constr(_, _) | TermF.Case(_, _) |
-          TermF.Error =>
-        false
-
-    /** The stack of frames with `top` made a frame on `ctx`; `env` is the environment of an
-      * argument held there, which the operand it waits for shares.
-      */
-    private def framed(top: Top, env: Env[CekValue], ctx: Context): Context = top match
-      case NoTop                => ctx
-      case Forcing              => Context.Force(ctx)
-      case function: CekValue   => Context.AwaitArg(function, ctx)
-      case argument: Fix[TermF] => Context.AwaitFunTerm(env, argument, ctx)
-
-    /** The step kind of a term (`StepKind`, `Cek/Internal.hs:208-217`, plutus 1.70.0.0), -1 for
-      * `error`, which is not a step.
-      */
-    private def kindOf(layer: TermF[Term]): Int = layer match
-      case TermF.Var(_)       => StepKind.Variable.ordinal
-      case TermF.Apply(_, _)  => StepKind.Apply.ordinal
-      case TermF.LamAbs(_)    => StepKind.LamAbs.ordinal
-      case TermF.Force(_)     => StepKind.Force.ordinal
-      case TermF.Delay(_)     => StepKind.Delay.ordinal
-      case TermF.Constant(_)  => StepKind.Constant.ordinal
-      case TermF.Builtin(_)   => StepKind.Builtin.ordinal
-      case TermF.Case(_, _)   => StepKind.Case.ordinal
-      case TermF.Constr(_, _) => StepKind.Constr.ordinal
-      case TermF.Error        => -1
 
     /** `forceEvaluate` of anything but a `delay` and a builtin that expects a `force`
       * (`Cek/Internal.hs:963-977`, plutus 1.70.0.0): a failure.
