@@ -12,9 +12,9 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Nonce, OCertError, ProviderDefect}
 import xyz.kd5ujc.scarab.consensus.{Praos, PraosConfig, TPraos}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
-import xyz.kd5ujc.scarab.ledger.era.{EraBlockBody, EraTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{BlockBody, EraBlockBody, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxow
-import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Signature checks that do not depend on the ledger state, made available ahead of the sequential
@@ -413,21 +413,12 @@ final class VerificationCache private (
               }
             }
         // the checks the era's UTXOW asks for, exactly (`verifiedWitsAsked`)
+        case Prepared.Alonzo(read) =>
+          read.block.fold(_ => Vector.empty[WitnessKey], b => asked(b.blockBody))
+        case Prepared.Babbage(read) =>
+          read.block.fold(_ => Vector.empty[WitnessKey], b => asked(b.blockBody))
         case Prepared.Conway(read) =>
-          read.block.fold(
-            _ => Vector.empty[WitnessKey],
-            block =>
-              EraBlockBody.conway
-                .txSeqBlockBody(block.blockBody)
-                .flatMap(tx =>
-                  ShelleyUtxow
-                    .verifiedWitsAsked[Conway, TxLevel.Top](tx)(using
-                      EraTx.conway,
-                      EraTx.conway.bodyOf.top
-                    )
-                    .map(c => WitnessKey(c.vkey, c.signature, c.message))
-                )
-          )
+          read.block.fold(_ => Vector.empty[WitnessKey], b => asked(b.blockBody))
       ).distinct
       val checks: Vector[Job] =
         // header-first validation may have computed it already (see forHeaders)
@@ -455,6 +446,20 @@ final class VerificationCache private (
           if pending.kept then complete.put(b.header.hash, Kept(begun, hint)): Unit
       }
     }
+
+  /** The signature checks the era's UTXOW asks of the transactions of the block body `body`,
+    * exactly, in its order (`ShelleyUtxow.verifiedWitsAsked`).
+    */
+  private def asked[E <: EraTag](body: BlockBody[E])(using
+      bb: EraBlockBody[E]
+  ): Vector[WitnessKey] =
+    val t = bb.txOf
+    bb.txSeqBlockBody(body)
+      .flatMap(tx =>
+        ShelleyUtxow
+          .verifiedWitsAsked[E, TxLevel.Top](tx)(using t, t.bodyOf.top)
+          .map(c => WitnessKey(c.vkey, c.signature, c.message))
+      )
 
   /** The check of one witness, its verdict kept. A verdict that is still there (the same block
     * warmed again: a second peer's batch, a range fetched again after a rollback, a transaction of

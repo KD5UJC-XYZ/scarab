@@ -18,9 +18,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Obligations,
   PParamsUpdate,
   ShelleyEraAccounts,
-  ShelleyGovStateReadError,
-  ShelleyGovStateRecord,
-  ShelleyProposals
+  ShelleyGovStateRecord
 }
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
 import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, ShelleyCertOps}
@@ -217,7 +215,12 @@ class BabbageStateStoredSuite extends FunSuite:
     val g: StoredShelleyGovState = nes.es.ls.utxo.gov
     val era = right(s"$what read")(ShelleyGovStateRecord.fromStored[Babbage](g))
     // the inverse of the read, every era's fields of each record kept
-    assertEquals(ShelleyGovStateRecord.toStored[Babbage](era, g), g, what)
+    assertEquals(
+      ShelleyGovStateRecord
+        .toStored[Babbage](era, g, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+      g,
+      what
+    )
     // over a base that holds none of Babbage's values, each record has the flat one's Babbage
     // fields, read through the class's lenses
     val sentinelBase = StoredShelleyGovState(
@@ -227,7 +230,8 @@ class BabbageStateStoredSuite extends FunSuite:
       sentinel,
       StoredFuturePParams.map(g.futurePParams)(_ => sentinel)
     )
-    val over = ShelleyGovStateRecord.toStored[Babbage](era, sentinelBase)
+    val over = ShelleyGovStateRecord
+      .toStored[Babbage](era, sentinelBase, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
     val gov = EraGov.babbage
     val r = ShelleyGovStateRecord.babbage
     Vector(
@@ -367,7 +371,13 @@ class BabbageStateStoredSuite extends FunSuite:
     )
     Vector(g, sentinelBase).foreach(base =>
       assertEquals(
-        codec.write(withGov(nes, ShelleyGovStateRecord.toStored[Babbage](era, base))),
+        codec.write(
+          withGov(
+            nes,
+            ShelleyGovStateRecord
+              .toStored[Babbage](era, base, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
+          )
+        ),
         Right(node.original),
         what
       )
@@ -446,11 +456,17 @@ class BabbageStateStoredSuite extends FunSuite:
     futures.foreach { future =>
       val base = StoredShelleyGovState(Sorted.empty, Sorted.empty, place(1), place(2), future)
       val era = right(s"$future")(ShelleyGovStateRecord.fromStored[Babbage](base))
-      assertEquals(ShelleyGovStateRecord.toStored[Babbage](era, base), base, s"$future")
+      assertEquals(
+        ShelleyGovStateRecord
+          .toStored[Babbage](era, base, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+        base,
+        s"$future"
+      )
       // a base with the current and previous records swapped is written back as itself, not as
       // the state read: the other eras' fields come from the base's place
       val swapped = base.copy(curPParams = place(2), prevPParams = place(1))
-      val back = ShelleyGovStateRecord.toStored[Babbage](era, swapped)
+      val back = ShelleyGovStateRecord
+        .toStored[Babbage](era, swapped, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
       assertEquals(back.curPParams.coinsPerUTxOWord, BigInt(2), s"$future")
       assertEquals(back.prevPParams.coinsPerUTxOWord, BigInt(1), s"$future")
       assertNotEquals(back, base, s"$future")
@@ -469,7 +485,13 @@ class BabbageStateStoredSuite extends FunSuite:
       xyz.kd5ujc.scarab.ledger.era.FuturePParams.DefinitePParamsUpdate(era.sgsPrevPParams)
     )(era)
     assertEquals(
-      ShelleyGovStateRecord.toStored[Babbage](predicted, noFuture).futurePParams,
+      ShelleyGovStateRecord
+        .toStored[Babbage](
+          predicted,
+          noFuture,
+          xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+        )
+        .futurePParams,
       StoredFuturePParams.DefinitePParamsUpdate(r.storedPParams(era.sgsPrevPParams, place(1)))
     )
   }
@@ -508,15 +530,15 @@ class BabbageStateStoredSuite extends FunSuite:
 
   /** A field an earlier build kept unread (key 17 before the Babbage translation,
     * `ProtocolParamProposalTranslationGapSuite`), which the flat path keeps and never adopts: the
-    * era's read refuses the proposal and so the record, a known gap (#85,
-    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7222565136).
+    * era's decoder refuses the proposal, and the record's glue reads it as the flat rule applies
+    * it, the field kept apart and the record written back as it is stored (#85, owner decision of
+    * 2026-11-30; `LegacyProposalRecordSuite` votes with it).
     */
-  test("a stored proposal with a legacy unread field is refused, the record with it") {
+  test("a stored proposal with a legacy unread field is read by the record's glue as stored") {
     val unread = ParamUpdate(
       Map(0 -> right("hex")(Bytes.fromHex("01")), 17 -> right("hex")(Bytes.fromHex("6161")))
     )
-    val refused = KeptPParamsUpdate.fromStored[Babbage](unread)
-    assert(refused.isLeft, refused.toString)
+    assert(KeptPParamsUpdate.fromStored[Babbage](unread).isLeft)
     val genesis =
       right("genesis key hash")(KeyHash.fromBytes[Genesis](Bytes(Vector.fill[Byte](28)(9))))
     val g = StoredShelleyGovState(
@@ -526,15 +548,15 @@ class BabbageStateStoredSuite extends FunSuite:
       sentinel,
       StoredFuturePParams.NoPParamsUpdate
     )
+    val era = right("read")(ShelleyGovStateRecord.fromStored[Babbage](g))
     assertEquals(
-      ShelleyGovStateRecord.fromStored[Babbage](g),
-      Left(
-        ShelleyGovStateReadError.Proposal(
-          ShelleyProposals.Current,
-          genesis,
-          refused.left.getOrElse(fail("not refused"))
-        )
-      )
+      era.sgsCurProposals.updates.get(genesis).map(_.outside.keys.toVector),
+      Some(Vector(17))
+    )
+    assertEquals(
+      ShelleyGovStateRecord
+        .toStored[Babbage](era, g, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+      g
     )
   }
 
@@ -581,5 +603,9 @@ class BabbageStateStoredSuite extends FunSuite:
       StoredFuturePParams.NoPParamsUpdate
     )
     val era = right("read")(ShelleyGovStateRecord.fromStored[Babbage](base))
-    assertEquals(ShelleyGovStateRecord.toStored[Babbage](era, base), base)
+    assertEquals(
+      ShelleyGovStateRecord
+        .toStored[Babbage](era, base, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)),
+      base
+    )
   }

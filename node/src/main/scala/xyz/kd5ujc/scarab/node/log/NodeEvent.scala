@@ -540,6 +540,11 @@ object NodeEvent:
           )
         case xyz.kd5ujc.scarab.node.tools.PlutusCases.Failure.Recorder(cause) =>
           EventKind.PlutusCaseNotWritten.line("error" -> cause.toString.asJson)
+        case xyz.kd5ujc.scarab.node.tools.PlutusCases.Failure.Unread(id, cause) =>
+          EventKind.PlutusCaseNotWritten.line(
+            "tx" -> id.hex.asJson,
+            "error" -> cause.toString.asJson
+          )
     case VerificationCache(summary) =>
       EventKind.VerificationCache.line("summary" -> summary.asJson)
     case LeiosNotify(event) => leiosNotify(event)

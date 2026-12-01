@@ -83,7 +83,8 @@ object RecordedReplay extends munit.Assertions:
       case ReplayTrace.Outcome.Passed(_)            => "passed"
       case ReplayTrace.Outcome.Failed(_, _)         => "failed"
       case ReplayTrace.Outcome.Unavailable(_, _, _) => "unavailable"
-      case ReplayTrace.Outcome.Collection(_) | ReplayTrace.Outcome.ConwayCollection(_) =>
+      case ReplayTrace.Outcome.Collection(_) | ReplayTrace.Outcome.ConwayCollection(_) |
+          ReplayTrace.Outcome.AlonzoCollection(_) | ReplayTrace.Outcome.BabbageCollection(_) =>
         "collection"
     Json.obj(
       "txId" -> transaction.id.hex.asJson,

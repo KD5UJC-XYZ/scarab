@@ -362,6 +362,16 @@ object UTxOs:
   ): UTxO[E] =
     UTxO(TxIn.txouts(b.id[L](txBody), b.outputs[L](txBody)).toMap)
 
+  /** Outputs as the node stores them, read as outputs of era `E` ([[StoredTxOut]]): the first that
+    * does not read, which only a damaged store holds, is the `Left`.
+    */
+  def fromStored[E <: EraTag](stored: Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut])(using
+      s: StoredTxOut[E]
+  ): Either[EraTxError, UTxO[E]] =
+    stored.toVector
+      .traverse((in, out) => s.fromStored(out).map(in -> _))
+      .map(outs => UTxO[E](outs.toMap))
+
   /** `txInsFilter` (`State/UTxO.hs:168-174`, cardano-ledger f649f975): the outputs of `txIns`. The
     * reference restricts the map to the inputs (`Map.restrictKeys`, in time of the smaller of the
     * two); so here, each input looked up where they are fewer than the set's entries, which a

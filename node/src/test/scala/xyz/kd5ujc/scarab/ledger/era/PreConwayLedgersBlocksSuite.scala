@@ -257,7 +257,13 @@ class BabbageLedgersBlocksSuite
             (
               ls.copy[Babbage](utxo =
                 ls.utxo
-                  .copy[Babbage](gov = ShelleyGovStateRecord.toStored[Babbage](g, state.utxo.gov))
+                  .copy[Babbage](gov =
+                    ShelleyGovStateRecord.toStored[Babbage](
+                      g,
+                      state.utxo.gov,
+                      xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+                    )
+                  )
               )
             )
         )
@@ -328,7 +334,13 @@ class AlonzoLedgersBlocksSuite
             (
               ls.copy[Alonzo](utxo =
                 ls.utxo
-                  .copy[Alonzo](gov = ShelleyGovStateRecord.toStored[Alonzo](g, state.utxo.gov))
+                  .copy[Alonzo](gov =
+                    ShelleyGovStateRecord.toStored[Alonzo](
+                      g,
+                      state.utxo.gov,
+                      xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+                    )
+                  )
               )
             )
         )

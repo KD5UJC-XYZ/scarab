@@ -23,11 +23,12 @@
   },
   "class ledger.era.ShelleyGovState": {
    "class": "Mirror",
-   "digest": "7a015b66009de3df",
+   "digest": "9e6fcfcdbfce1ed8",
    "evidence": [
-    "BabbageStateStoredSuite"
+    "BabbageStateStoredSuite",
+    "LegacyProposalRecordSuite"
    ],
-   "note": "the fields in the reference's order; each proposed update kept with the bytes the node stores it by (KeptProposedPPUpdates, ADR 0006), which reproduce the stored record; the reference re-encodes the values, a difference visible in the Haskell-layout state answers for a non-canonical proposal (#85 item 7211463135)",
+   "note": "the fields in the reference's order; each proposed update kept with the bytes the node stores it by (KeptProposedPPUpdates, ADR 0006), which reproduce the stored record; the reference re-encodes the values, a difference visible in the Haskell-layout state answers for a non-canonical proposal (#85 item 7211463135); the future parameters kept with what PPUP did to them (KeptFuturePParams), so the record is written back as the flat rule writes it on every timely vote, however little it changed the proposals (#85)",
    "structure": "differs",
    "upstream": [
     {
@@ -106,10 +107,11 @@
   },
   "def ledger.era.ShelleyGovState.emptyShelleyGovState": {
    "class": "Mirror",
-   "digest": "4b7c0726b62132b7",
+   "digest": "a26de42dd2ae5d3c",
    "evidence": [
     "BabbageStateStoredSuite"
    ],
+   "note": "no future update, kept as no timely update's vote (KeptFuturePParams.NotVoted)",
    "structure": "same",
    "upstream": [
     {
@@ -126,12 +128,13 @@
   },
   "def ledger.era.ShelleyGovState.futurePParamsShelleyGovStateL": {
    "class": "Mirror",
-   "digest": "9c8964b25d5aa492",
+   "digest": "083ed514d3155c00",
    "evidence": [
-    "BabbageStateStoredSuite"
+    "BabbageStateStoredSuite",
+    "AlonzoStateClassesSuite"
    ],
-   "note": "the field's lens",
-   "structure": "same",
+   "note": "the field's lens, on the reference's FuturePParams of the kept field (KeptFuturePParams.future); parameters set through it are no timely update's vote (KeptFuturePParams.NotVoted)",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs",
@@ -173,6 +176,7 @@
     "def ledger.era.ShelleyGovStateRecord#eraOf",
     "def ledger.era.ShelleyGovStateRecord#pparams",
     "def ledger.era.ShelleyGovStateRecord#pparamsOf",
+    "def ledger.era.ShelleyGovStateRecord#sbe",
     "def ledger.era.ShelleyGovStateRecord#storedPParams",
     "def ledger.era.ShelleyGovStateRecord.fromStored",
     "def ledger.era.ShelleyGovStateRecord.toStored",
@@ -192,9 +196,14 @@
     "def ledger.era.KeptPParamsUpdate#hashCode",
     "def ledger.era.KeptPParamsUpdate#toString",
     "def ledger.era.KeptPParamsUpdate.decode",
+    "def ledger.era.KeptPParamsUpdate.eraRead",
+    "def ledger.era.KeptPParamsUpdate.flatRead",
+    "def ledger.era.KeptPParamsUpdate.fromRecord",
     "def ledger.era.KeptPParamsUpdate.fromStored",
+    "def ledger.era.KeptPParamsUpdate.parameterOf",
     "given ledger.era.KeptPParamsUpdate.given_CanEqual_KeptPParamsUpdate_E_KeptPParamsUpdate_E",
     "object ledger.era.KeptPParamsUpdate",
+    "val ledger.era.KeptPParamsUpdate#outside",
     "val ledger.era.KeptPParamsUpdate#stored",
     "val ledger.era.KeptPParamsUpdate#update"
    ],
@@ -208,6 +217,15 @@
     "object ledger.era.ShelleyGovState"
    ],
    "reason": "the companions of the era's governance records and classes, and the equality of the records, which the reference derives"
+  },
+  {
+   "definitions": [
+    "def ledger.era.KeptFuturePParams#future",
+    "enum ledger.era.KeptFuturePParams",
+    "given ledger.era.KeptFuturePParams.given_CanEqual_KeptFuturePParams_E_KeptFuturePParams_E",
+    "object ledger.era.KeptFuturePParams"
+   ],
+   "reason": "the future parameters of Alonzo's and Babbage's governance state (sgsFuturePParams, Shelley/Governance.hs:68 at f649f975) kept with what PPUP did to them: none voted since the node's record was read, a timely update's prediction, or a timely vote whose winner holds a field outside the era's parameters, which only the node's record holds; the reference has no stored form to write them back into, so it has no counterpart; the record is written back from the kind, as the flat rule writes it on every timely update (Shelley/Rules/Ppup.hs:180-192 at f649f975), however little it changed the proposals (#85; LegacyProposalRecordSuite)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyGovState.scala"

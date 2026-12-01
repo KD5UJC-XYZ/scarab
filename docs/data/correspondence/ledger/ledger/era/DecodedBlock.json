@@ -1,0 +1,14 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.era.DecodedBlock",
+    "def ledger.era.DecodedBlock#toString",
+    "def ledger.era.DecodedBlock.decode",
+    "object ledger.era.DecodedBlock"
+   ],
+   "reason": "the evidence that a flat block is one the block decoder read from bytes, shared by the readers of Alonzo's, Babbage's and Conway's blocks so that a block is decoded once whichever era's reader takes it (#85, stage 4's switch); the reference's annotated decoder keeps the bytes it read, which this node's readers read from the block decoder's reading"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/DecodedBlock.scala"
+}

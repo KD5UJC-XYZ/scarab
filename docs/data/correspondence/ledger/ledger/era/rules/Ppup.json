@@ -44,11 +44,11 @@
   },
   "def ledger.era.rules.ShelleyPpup.ppupTransitionNonEmpty": {
    "class": "Mirror",
-   "digest": "dc33dcd44be30c95",
+   "digest": "fb2a9bb6d7f6ad40",
    "evidence": [
     "BabbageUtxosSuite"
    ],
-   "note": "the slot of no return through EpochGeometry.slotOfNoReturn, whose doubled window does not wrap at 2^63 (the approved deviation of #825); the epoch, the window and the quorum from Globals (getTheSlotOfNoReturn, Slot.hs:106-114); the judgment, the events and the state are capabilities; the proposals keep the bytes the node stores each by (KeptUpdate.proposed); an epoch outside EpochNo is raised (LedgerFailure.Vocab)",
+   "note": "the slot of no return through EpochGeometry.slotOfNoReturn, whose doubled window does not wrap at 2^63 (the approved deviation of #825); the epoch, the window and the quorum from Globals (getTheSlotOfNoReturn, Slot.hs:106-114); the judgment, the events and the state are capabilities; the proposals keep the bytes the node stores each by (KeptUpdate.proposed); an epoch outside EpochNo is raised (LedgerFailure.Vocab); the state changes of the two branches are votedThisEpoch and proposedForNextEpoch",
    "structure": "differs",
    "upstream": [
     {
@@ -63,9 +63,31 @@
     }
    ]
   },
+  "def ledger.era.rules.ShelleyPpup.proposedForNextEpoch": {
+   "class": "Mirror",
+   "digest": "e74ff3603c0d16f7",
+   "evidence": [
+    "LegacyProposalRecordSuite",
+    "BabbageUtxosSuite"
+   ],
+   "note": "the late branch's state change, its proposals put over the next epoch's, the future parameters as they were",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ppup.hs",
+     "lines": [
+      193,
+      200
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "sgsFutureProposals"
+    }
+   ]
+  },
   "def ledger.era.rules.ShelleyPpup.votedFuturePParams": {
    "class": "Mirror",
-   "digest": "919177963a1e2245",
+   "digest": "d5f2823b5ca31bfd",
    "evidence": [
     "BabbageUtxosSuite"
    ],
@@ -80,6 +102,28 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "votedFuturePParams"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyPpup.votedThisEpoch": {
+   "class": "Mirror",
+   "digest": "5d1341bde213def9",
+   "evidence": [
+    "LegacyProposalRecordSuite",
+    "BabbageUtxosSuite"
+   ],
+   "note": "the timely branch's state change, its proposals put over this epoch's and the future parameters voted from them on every timely update, kept with the vote's kind (KeptFuturePParams, votedKeptFuturePParams)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ppup.hs",
+     "lines": [
+      180,
+      192
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "sgsFuturePParams"
     }
    ]
   },
@@ -126,6 +170,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.ShelleyPpup.votedKeptFuturePParams"
+   ],
+   "reason": "PPUP's prediction on the proposals as the node keeps them, kept with the vote's kind (KeptFuturePParams): votedFuturePParams where the one winner holds no field outside the era's parameters, which only the node's record holds; otherwise the winner, whose vote is the flat rule's, cast where the record is written back (owner decision of 2026-11-30 on #85's stage 4 plan, question 2; LegacyProposalRecordSuite)"
+  },
   {
    "definitions": [
     "object ledger.era.rules.ShelleyPpup"

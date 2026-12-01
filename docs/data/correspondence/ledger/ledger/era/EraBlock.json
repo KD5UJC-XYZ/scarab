@@ -382,7 +382,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "AlonzoBlockBody's instance; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "AlonzoBlockBody's instance; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -404,7 +404,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "AlonzoBlockBody's instance at Babbage; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "AlonzoBlockBody's instance at Babbage; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -477,7 +477,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the TPraos header's instance at Alonzo, the lenses getters, the protocol version left out as 9df9f98c splits it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the TPraos header's instance at Alonzo, the lenses getters, the protocol version left out as 9df9f98c splits it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -499,7 +499,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the Praos header's instance at Babbage, the lenses getters, the protocol version PraosEraBlockHeader's as 9df9f98c splits it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the Praos header's instance at Babbage, the lenses getters, the protocol version PraosEraBlockHeader's as 9df9f98c splits it; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -584,7 +584,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the Praos header's protocol version at Babbage, the lens a getter; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the Praos header's protocol version at Babbage, the lens a getter; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "differs",
    "upstream": [
     {
@@ -627,7 +627,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "the TPraos header's instance at Alonzo; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "the TPraos header's instance at Alonzo; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {
@@ -764,7 +764,7 @@
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "9df9f98c's class of a TPraos header, which has no member; at f649f975 Alonzo's ApplyBlock asks for EraBlockHeader alone; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY the node applies the era's blocks with; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "9df9f98c's class of a TPraos header, which has no member; at f649f975 Alonzo's ApplyBlock asks for EraBlockHeader alone; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
    "structure": "same",
    "upstream": [
     {

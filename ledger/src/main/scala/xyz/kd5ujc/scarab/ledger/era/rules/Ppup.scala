@@ -15,8 +15,8 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.{
   EraPParams,
   EraPParamsToBabbage,
-  FuturePParams,
   Identity,
+  KeptFuturePParams,
   KeptProposedPPUpdates,
   KeptUpdate,
   Mismatch,
@@ -95,16 +95,78 @@ object ShelleyPpup:
       pp: PParams[E],
       quorumN: Word64
   )(using p: EraPParams[E]): Option[PParams[E]] =
-    val votes = proposals.updates.values.toVector.groupMapReduce(identity)(_ => BigInt(1))(_ + _)
+    voted(proposals.updates.values.toVector, quorumN).flatMap(applied(pp, _))
+
+  /** `PotentialPParamsUpdate (votedFuturePParams curProposals pp quorumN)`
+    * (`Shelley/Rules/Ppup.hs:190-191`, cardano-ledger f649f975) on the proposals as the node keeps
+    * them ([[KeptProposedPPUpdates]]), as the node keeps it ([[KeptFuturePParams]]): the same vote,
+    * the proposals counted with the fields they hold outside the era's parameters, which a proposal
+    * of the node's record alone may ([[KeptPParamsUpdate.fromRecord]]), as the flat rule counts
+    * them (`ParamUpdate.winners`). A winning update that holds one is kept as the winner
+    * ([[KeptFuturePParams.VotedOutside]]), the era's parameters having no place for its prediction,
+    * whose vote is the flat rule's, cast where the record is written back
+    * (`ShelleyGovStateRecord.toStored`) (#85, owner decision of 2026-11-30 on the plan's question
+    * 2, https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390); otherwise the
+    * prediction, or none ([[KeptFuturePParams.Voted]]).
+    */
+  def votedKeptFuturePParams[E <: EraTag](
+      proposals: KeptProposedPPUpdates[E],
+      pp: PParams[E],
+      quorumN: Word64
+  )(using p: EraPParams[E]): KeptFuturePParams[E] =
+    voted(proposals.updates.values.toVector, quorumN) match
+      case Some(winner) if winner.outside.nonEmpty => KeptFuturePParams.VotedOutside(winner)
+      case winner => KeptFuturePParams.Voted(winner.flatMap(kept => applied(pp, kept.update)))
+
+  /** The state after a timely update, its predicates checked (`Shelley/Rules/Ppup.hs:180-192`,
+    * cardano-ledger f649f975): its proposals put over this epoch's (`Map.union pup pupS`, a
+    * delegate's new proposal replacing its earlier one), and the future parameters voted from them
+    * ([[votedKeptFuturePParams]]), whatever the update changed of them, as the reference votes on
+    * every timely update.
+    */
+  def votedThisEpoch[E <: EraTag](
+      pps: ShelleyGovState[E],
+      pup: KeptProposedPPUpdates[E],
+      pp: PParams[E],
+      quorumN: Word64
+  )(using p: EraPParams[E]): ShelleyGovState[E] =
+    val curProposals = KeptProposedPPUpdates[E](pps.sgsCurProposals.updates ++ pup.updates)
+    pps.copy(
+      sgsCurProposals = curProposals,
+      sgsFuturePParams = votedKeptFuturePParams[E](curProposals, pp, quorumN)
+    )
+
+  /** The state after an update from the point of no return, its predicates checked
+    * (`Shelley/Rules/Ppup.hs:193-200`, cardano-ledger f649f975): its proposals put over the next
+    * epoch's (`Map.union pup fpupS`), the future parameters as they were.
+    */
+  def proposedForNextEpoch[E <: EraTag](
+      pps: ShelleyGovState[E],
+      pup: KeptProposedPPUpdates[E]
+  ): ShelleyGovState[E] =
+    pps.copy(sgsFutureProposals =
+      KeptProposedPPUpdates[E](pps.sgsFutureProposals.updates ++ pup.updates)
+    )
+
+  /** The one update at least `quorumN` of `proposals` propose, counted by equality. */
+  private def voted[U](proposals: Vector[U], quorumN: Word64): Option[U] =
+    val votes = proposals.groupMapReduce(identity)(_ => BigInt(1))(_ + _)
     votes.filter((_, n) => n >= quorumN.toBigInt).keys.toList match
-      case List(ppu) =>
-        val ppNew = p.applyPPUpdates(pp, ppu)
-        Option.when(
-          EraPParams.ppMaxTxSizeL[E].get(ppNew).value +
-            PParams.lensHKD[E].andThen(p.hkdMaxBHSizeL[Identity]).get(ppNew).value <
-            PParams.lensHKD[E].andThen(p.hkdMaxBBSizeL[Identity]).get(ppNew).value
-        )(ppNew)
-      case _ => None
+      case List(ppu) => Some(ppu)
+      case _         => None
+
+  /** `applyPPUpdates pp ppu`, if the new parameters' transaction and header sizes are below the
+    * block body's (`votedFuturePParams`, `Shelley/Rules/Ppup.hs:205-239`, cardano-ledger f649f975).
+    */
+  private def applied[E <: EraTag](pp: PParams[E], ppu: PParamsUpdate[E])(using
+      p: EraPParams[E]
+  ): Option[PParams[E]] =
+    val ppNew = p.applyPPUpdates(pp, ppu)
+    Option.when(
+      EraPParams.ppMaxTxSizeL[E].get(ppNew).value +
+        PParams.lensHKD[E].andThen(p.hkdMaxBHSizeL[Identity]).get(ppNew).value <
+        PParams.lensHKD[E].andThen(p.hkdMaxBBSizeL[Identity]).get(ppNew).value
+    )(ppNew)
 
   /** `ppupTransitionNonEmpty` (`Shelley/Rules/Ppup.hs:146-200`, cardano-ledger f649f975): nothing
     * without an update; otherwise, each recording its failure and going on:
@@ -116,9 +178,11 @@ object ShelleyPpup:
     *     [[EpochGeometry.slotOfNoReturn]]) and the next epoch of the slot, from `Globals`, the next
     *     epoch told (`PpupNewEpoch`);
     *   - before the point of no return, an update for this epoch, its proposals put over the
-    *     current ones and the prediction of the next parameters voted from them
-    *     (`votedFuturePParams`, with `Globals` ' quorum); from it on, an update for the next epoch,
-    *     its proposals put over the future ones (`PPUpdateWrongEpoch` otherwise).
+    *     current ones and the prediction of the next parameters voted from them, however little the
+    *     update changed them (`votedFuturePParams`, with `Globals` ' quorum, on the proposals as
+    *     the node keeps them, [[votedThisEpoch]]); from it on, an update for the next epoch, its
+    *     proposals put over the future ones ([[proposedForNextEpoch]]); `PPUpdateWrongEpoch`
+    *     otherwise.
     *
     * The state changes whatever was recorded, as the reference's does. A new proposal of a delegate
     * replaces its earlier one (`Map.union pup pupS`). An epoch outside `EpochNo` is raised
@@ -179,16 +243,7 @@ object ShelleyPpup:
                 ShelleyPpupPredFailure
                   .PPUpdateWrongEpoch(curEpochNo, targetEpochNo, VotingPeriod.VoteForThisEpoch)
               )
-              _ <- state.modify { pps =>
-                val curProposals =
-                  KeptProposedPPUpdates[E](pps.sgsCurProposals.updates ++ pup.updates)
-                pps.copy(
-                  sgsCurProposals = curProposals,
-                  sgsFuturePParams = FuturePParams.PotentialPParamsUpdate(
-                    votedFuturePParams[E](curProposals.proposed, pp, globals.quorum)
-                  )
-                )
-              }
+              _ <- state.modify(votedThisEpoch[E](_, pup, pp, globals.quorum))
             yield ()
           else
             for
@@ -197,11 +252,7 @@ object ShelleyPpup:
                 ShelleyPpupPredFailure
                   .PPUpdateWrongEpoch(curEpochNo, targetEpochNo, VotingPeriod.VoteForNextEpoch)
               )
-              _ <- state.modify(pps =>
-                pps.copy(sgsFutureProposals =
-                  KeptProposedPPUpdates[E](pps.sgsFutureProposals.updates ++ pup.updates)
-                )
-              )
+              _ <- state.modify(proposedForNextEpoch[E](_, pup))
             yield ()
       yield ()
     }

@@ -3573,7 +3573,7 @@ Conway's rules on the classes follow as the rest of stage 2.
 
     Every comparison agrees, a crafted case at a minor version of 2^32 - 1 among them, where both let `(major, 0)`
     follow as the reference does ([#1514](https://github.com/KD5UJC-XYZ/scarab/issues/1514)). The corpora hold no `PVCannotFollowPPUP`, no
-    `PPUpdateWrongEpoch` and no refund. Nothing in the node runs these rules yet.
+    `PPUpdateWrongEpoch` and no refund. Nothing in the node ran these rules until the switch (plan item 7, below).
 - **Alonzo's era tag, output, scripts and parameters** (stage 4, sixth part, the first of Alonzo's;
   `era/alonzo/AlonzoTypes.scala`, `era/alonzo/AlonzoPParams.scala`; cardano-ledger f649f975
   `Alonzo/TxOut.hs:144-528`, `Alonzo/Scripts.hs:523-604`, `Alonzo/PParams.hs:132-728`,
@@ -3797,8 +3797,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     Every comparison agrees, but the translation failure the flat path records. Not compared: the events of the
     change of the state (`TotalDeposits`, `TxUTxODiff`), which the suite discards; the bytes of a spent output
     in `TxUTxODiff` after the store's round trip are the stored form's, the known difference of
-    [#85](https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7232186984). Nothing in the node runs these
-    rules yet.
+    [#85](https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7232186984). Nothing in the node ran these
+    rules until the switch (plan item 7, below).
 - **Shelley's certificate rules for Babbage and Alonzo** (stage 4, plan slice 4; `era/rules/Delegs.scala`,
   `era/rules/DelegsFailures.scala`; cardano-ledger f649f975 `Shelley/Rules/Delegs.hs:66-208`,
   `Shelley/Rules/Delpl.hs:52-228`, `Shelley/Rules/Deleg.hs:73-426`, `Babbage/Rules/{Delegs,Delpl,Deleg,Pool}.hs`):
@@ -3870,7 +3870,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     - the crafted cases at Alonzo's version 6 (below version 5 and at 11 as at Babbage, the protocol version being
       the parameters'), each Alonzo injection and embedding summoned and compared, and the evidence unforgeable.
 
-    Every comparison agrees. Nothing in the node runs these rules; the flat path stays.
+    Every comparison agrees. Nothing in the node ran these rules until the switch (plan item 7, below).
 - **Babbage's UTXO** (stage 4, plan slice 1; `era/rules/Utxo.scala`, `UtxoFailures.scala`, `Utxos.scala`;
   cardano-ledger f649f975 `Babbage/Rules/Utxo.hs:100-122, 415-447, 528-537`, `Alonzo/Rules/Utxo.hs:730-750`,
   `Babbage/Rules/Utxos.hs:54-55`):
@@ -3971,7 +3971,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     Every comparison agrees but that one; six mutants, each alone (the collateral count run, UTXOS before the
     predicates, 11.1's injection under every build, Babbage's order of the collateral's checks, the forecast after the
     fee, the outputs read outside the validating part), fail the suite.
-    Nothing in the node runs Alonzo's UTXO yet.
+    Nothing in the node ran Alonzo's UTXO until the switch (plan item 7, below).
 - **Alonzo's and Babbage's UTXOW** (stage 4, plan slice 3; `era/rules/Utxow.scala`, `UtxowFailures.scala`,
   `Utxo.scala`; cardano-ledger f649f975 `Babbage/Rules/Utxow.hs:96-122, 283-439`, `Alonzo/Rules/Utxow.hs:118-138,
   294-428`, `Shelley/Rules/Utxow.hs:366-388, 449-471`):
@@ -4024,8 +4024,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     extraneous scripts before the missing ones, and its quorum first or between the signatures and the witnesses
     needed. The quorum is `Globals`' `Word64`, and the count is compared with it narrowed to an `Int` as the
     reference's `fromIntegral` narrows it, so a quorum of 2^63 or more wraps to a negative `Int` every count reaches
-    (#1540); both suites hold the era rule at 2^63 - 1, 2^63 and 2^64 - 1. Every failure UTXOW's predicates report is reached at each era. Nothing in the node runs Alonzo's or
-    Babbage's UTXOW; the flat path stays.
+    (#1540); both suites hold the era rule at 2^63 - 1, 2^63 and 2^64 - 1. Every failure UTXOW's predicates report is reached at each era. Nothing in the node ran Alonzo's or
+    Babbage's UTXOW until the switch (plan item 7, below).
 - **Alonzo's and Babbage's LEDGER and LEDGERS** (stage 4, plan slice 5; `era/rules/Ledger.scala`,
   `LedgerFailures.scala`, `Utxow.scala`; cardano-ledger f649f975 `Alonzo/Rules/Ledger.hs:49-205`,
   `Babbage/Rules/Ledger.hs:38-145`, `Alonzo/Rules/Ledgers.hs:46-149`, `Babbage/Rules/Ledgers.hs:44-153`):
@@ -4081,7 +4081,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     Every comparison agrees. Six mutants, each alone, fail the suites: UTXOW given the certificate state after DELEGS,
     DELEGS given it undrained, DELEGS run for a transaction whose scripts fail, each era's LEDGERS given the other's
     epoch information, and an instance of LEDGERS over any injection into LEDGER. UTXOW given the drained state is not observable: its refunds read the deposits, not the
-    balances. Nothing in the node runs Alonzo's or Babbage's LEDGER or LEDGERS; the flat path stays.
+    balances. Nothing in the node ran Alonzo's or Babbage's LEDGER or LEDGERS until the switch (plan item 7, below).
 - **The block run generic in its era** (stage 4, plan slice 6a; `era/rules/EraBlockRun.scala`, `era/rules/EraPhase2.scala`;
   cardano-ledger f649f975 `Shelley/API/Validation.hs:89-161`, `Conway.hs:63`):
   - The seam is the reference's: `applyBlock`, the default of `class ApplyBlock h era`, is generic in the era and runs
@@ -4163,7 +4163,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     translation is not read, so the run's own collection of a transaction's scripts (observations, the naming of a
     script with no verdict) cannot differ from UTXOS's. Alonzo's body has no reference inputs and no collateral
     return. `EraBlockRun`, `EraPhase2` and Conway's and Dijkstra's code are unchanged; no ranged class is new; no
-    persisted format changes. Nothing in the node runs these; the flat path stays.
+    persisted format changes. Nothing in the node ran these until the switch (plan item 7, below).
   - Against the flat BBODY on the same state (`AlonzoBbodySuite`, `BabbageBbodySuite`), the era run serial and
     prepared (its plan's result the serial run's), each block's transactions' footprints the flat ones', and the era
     BBODY itself against the flat `ShelleyBbody` under both validation policies: the same verdict, ledger state after
@@ -4210,6 +4210,108 @@ Conway's rules on the classes follow as the rest of stage 2.
     into the era's types where the node reads Conway's (`Prepared`, the verification cache); a total mapping of
     `AlonzoRuleDefect` to the node's outcomes, as `conwayDefect` is for Conway's, `GovStateRead` among them; and the
     answer to plan question 1, since the flat path refuses on the first failure where the era run records every one.
+- **The switch: the node applies Alonzo and Babbage blocks with their era rules** (stage 4, plan item 7;
+  `node/.../MirrorRules.scala`, `VerificationCache.scala`, `LedgerRules.scala`, `ScriptsAheadEras.scala`,
+  `node/.../tools/PlutusCases.scala`; `ledger/.../Prepared.scala`, `AlonzoBlockDefect.scala`, `era/DecodedBlock.scala`;
+  the owner's answers of https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390), as the
+  Conway switch (above) applies Conway's. Blocks of Shelley, Allegra and Mary, and Dijkstra's, keep their paths;
+  the tick and epoch rules stay flat, and so do the mempool, the forger, which forges no earlier era, and the
+  translations into Babbage and Conway (stage 6c).
+  - The block is read once, as its era's rules read it (`Prepared.Alonzo`, `Prepared.Babbage`): the block
+    decoder's reading of its bytes (`DecodedBlock`, now the one evidence the readers of Alonzo's, Babbage's and
+    Conway's blocks share, so that the bytes are decoded once whichever reader takes them) and the era block
+    made from it (`AlonzoBlock.alonzoOf`, `babbageOf`). The verification cache reads it so ahead of the rules,
+    its witness checks those the era's UTXOW asks for (`verifiedWitsAsked`), and the store's read set is the
+    era transactions' (`AlonzoBlock.inputs`, `neededTxInsForBlock`). The script speculation
+    (`ScriptsAheadEras`) collects a block's requests as its era's rules do, through the clock its LEDGERS
+    annotates through (`AlonzoBlockRun.clockOf`, Alonzo's extended from the block's slot).
+  - The run is the reference's `applyBlock` with its two helpers generic in the era, as they are
+    (`mkBbodyEnv`, `updateNewEpochState`, cardano-ledger f649f975
+    `eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Validation.hs:213-232`, not ouroboros-consensus):
+    `MirrorRules.mkBbodyEnv`, `bbodyState` (`bBodyState`, `:140-143`, with the block's UTxO changes stamped with
+    its number) and `updateNewEpochState`, over one description of each era's run (`MirrorRules.EraBodyRun`:
+    its `EraBlockRun`, the header evidence its BBODY reads, the reading of the parameters in force, and the
+    routes of its refusal and defects), whose instances are `AlonzoBodyRun`, `BabbageBodyRun` and
+    `ConwayBodyRun`; Conway's run is built as before (`conwayBody` is `eraBody` of `ConwayBodyRun`). The era
+    is dispatched by a total match on the announced era (`MirrorRules.shelley`). The era rules' clock is the
+    era history at the block's slot, unextended (`MirrorClock.forecast`, of which `conway` is Conway's);
+    Alonzo's run extends it itself, so its times are the flat rules' (`MirrorClock.of`), which the tick and
+    the header checks keep.
+  - What a run comes to is placed as Conway's is: an admitted block is the mirror after it, its counters added
+    to the node's; a refusal of every failure the run recorded (owner answer 1), or of those recorded before a
+    later defect of this node, is a refused block (`BlockFailure.AlonzoBbody`, `BabbageBbody`), the peer that
+    served it treated as for any invalid block; a field the era's types refuse is `BlockFailure.AlonzoEra`,
+    `BabbageEra`. A defect with no failure before it (`MirrorRules.alonzoDefect`, total): a script named by
+    its transaction, a verifier's failure, a quantity of the state out of range and the five transaction
+    defects the flat rules refuse a block for keep the flat routes; a script no transaction names, a stored
+    output the era does not read, parameters that are not the era's, a governance record that does not read
+    into the era's (`GovStateRead`) and the node's readings that disagree withhold the block and never stop
+    the node (`ChainError.AlonzoBlock`, `BlockNoVerdict.ofAlonzo`, issue 567).
+  - The governance record's stored proposals (owner answer 2): `ShelleyGovStateRecord` reads every stored
+    form the flat rule reads (`KeptPParamsUpdate.fromRecord`). A field the era's parameters do not hold is
+    kept apart as the flat rule reads it (`outside`): one it keeps unread (`ParamUpdate.Typed.Unread`, key 17
+    holding text); one of a key that is not the era's (the minimum UTxO value, key 15, of a Mary proposal
+    for the next epoch pending at the Alonzo boundary, which the flat translation keeps and the reference's
+    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975); or a value outside the type of the
+    era's parameter that an earlier build's decoder admitted (a maximum header size past a `Word16`). A
+    field in a stored form the era's decoder refuses (key 20 as an indefinite list) takes the value the
+    flat rule's application of that field gives the era's parameter. PPUP's prediction counts the proposals
+    with those fields as the flat rule counts them (`votedKeptFuturePParams`). The era's governance state
+    keeps its future parameters with what PPUP did to them (`KeptFuturePParams`): none voted since the
+    record was read (`NotVoted`), a timely update's prediction (`Voted`), or a timely vote whose winner holds
+    such a field (`VotedOutside`), which the era's parameters cannot predict. PPUP sets the vote on every
+    timely update, an empty one or one that leaves the proposals byte for byte as they were among them, as
+    the reference does (`Shelley/Rules/Ppup.hs:180-192`, cardano-ledger f649f975) and the flat rule does;
+    a late update leaves it as it was. The record's glue writes the record back after the block from that
+    kind, never from a comparison of the proposals: parameters no update voted over the record's future
+    ones (or current ones where it has none); a prediction over the record's current parameters, which
+    the vote applies the winner to, as the flat rule's vote does; and a winner holding such a field as
+    the flat rule's vote on this epoch's proposals (`UpdateChecks.voted` on the current parameters,
+    `toStored` with `Globals` ' quorum). So the future parameters written are the flat rule's, the inert
+    field adopted or the size check refusing the wide header as it does. A winner whose value the era cannot hold and that passes the flat rule's size
+    check is adopted by the flat tick into parameters the era cannot read, after which the node withholds
+    every block (`AlonzoBlockDefect.Params`) where the flat rules would go on; the reference never holds
+    such a proposal. Nothing stored changes: the proposals are written back as their
+    bytes. `LegacyProposalRecordSuite` holds both eras' reads, write-backs and votes to the flat rule's
+    (PPUP's state change of a timely update that changes the proposals, re-proposes one, or proposes
+    nothing, with and without a winner holding key 15, over a record whose earlier prediction differs from
+    the current parameters in a field the era does not read, and of a late update) and each update key's
+    fallback to the era decoder's field; `AlonzoBbodySuite` and `BabbageBbodySuite` judge the captures'
+    proposing blocks, on states whose record holds these forms (and, with the quorum raised, a winning
+    quorum holding key 15, beside the blocks' own proposals for a timely update that changes none),
+    against the flat rules.
+  - `--plutus-cases`: the node's observer is told of Alonzo's and Babbage's observations
+    (`Phase2Observer.alonzo`, `babbage`). Their cases are read from the flat decoder's reading of the
+    transaction's bytes, as before; an uncollected transaction's case names the era's collection failures,
+    where it named the flat collection's (a Conway case names them in the flat vocabulary,
+    `ConwayPhase2.storedErrors`, which Alonzo and Babbage have no instance of yet).
+  - Evidence (raw run data is not published):
+    - `AlonzoSwitchSuite`: a recorded block of each era, applied by `MirrorRules` on its state with an input
+      of its first transaction taken out, is refused by the era's BBODY (`AlonzoBbody`, `BabbageBbody`), not
+      as the flat rules refuse it; the era runs' clock is the flat rules' on every recorded block.
+      `SessionFailureSuite` places each route; `VerifyAheadSuite` shows a bad witness of each era's block
+      asked once, when the cache prepares it; `PreConwayBbodySuite` holds the case file of an observed
+      transaction to the flat observation's, byte for byte.
+    - Flat against era, verdict, ledger state, blocks made and counters equal on every block: the suites'
+      corpora (above, slice 6b) and, offline, Preview's first 100,000 blocks from genesis (13,012 Alonzo
+      blocks and 86,987 Babbage blocks within their eras, 127,194 transactions), with the node's clock.
+    - Speed of the body (BBODY alone, the median of seven alternating rounds a block, serial, no observer,
+      on a shared host): Preview's Babbage window 30.84 s flat and 33.05 s era (1.07); its Alonzo blocks,
+      nearly all empty, 18.5 ms and 47.0 ms (2.54); the captures' and Preview's first 20 blocks 1.35 to 1.87.
+      An empty block costs the era run about 2.5 µs more than the flat rules (about 1.1 µs the reading of
+      the parameters into the era's, the rest the judgment), which is fixed per block. With the
+      `--plutus-cases` observer on both sides, the Babbage window is 1.15. Decoding the window's blocks into
+      the era's types is 0.91 to 0.93 of the flat decoder's time.
+    - Devnet `e2e`: 1,650 blocks into Conway epoch 17, every ledger and node-to-client comparison matched
+      (Alonzo and Babbage 138 each), no validation or fatal error. `restart` (a cluster that starts in
+      Conway, so its stored tail holds no Alonzo or Babbage block; `ChainStorageSuite` holds those routes):
+      stops 1.4 s and 1.2 s, no failure.
+    - The K1 Preview acceptance from genesis (`K1OfflineMain`, the 2026-10-14 archive and reference
+      projections), on the switch's first commit: through Preview's last Babbage block (block 2,360,000), the
+      Haskell projections of all 653 epochs reached, every pre-Conway one among them, equal; no refusal,
+      withheld block or exception. The whole replay to there took 1.07 times the 2026-11-23 run's (the Conway
+      switch's, flat Alonzo and Babbage blocks), 0.95 to 1.03 times on its later segments, when the host was
+      not loaded by this change's other gates.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis

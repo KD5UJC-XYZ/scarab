@@ -7,6 +7,7 @@
    "definitions": [
     "def ledger.Prepared#envelope",
     "def ledger.Prepared.decode",
+    "def ledger.Prepared.of",
     "enum ledger.Prepared",
     "object ledger.Prepared"
    ],

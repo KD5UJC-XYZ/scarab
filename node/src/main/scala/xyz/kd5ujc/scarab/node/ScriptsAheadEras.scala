@@ -14,19 +14,30 @@ import xyz.kd5ujc.scarab.ledger.{
   TxOut as FlatTxOut
 }
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlock, ConwayPParams, ConwayUTxO}
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, PreConway, ShelleyBbody}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, NewEpochState, ShelleyBasedEra}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlockHeader, ConwayPParams}
+import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoBlockRun, BabbageBlockRun}
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, PreConway, ShelleyBbody}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Alonzo,
+  Babbage,
+  Conway,
+  EraTag,
+  NewEpochState,
+  ShelleyBasedEra
+}
 
 /** The scripts of a queued block as [[ScriptsAhead]] speculates them on the selected chain at the
   * worker's tip, `state`: by the era of the tip's ledger state, which must be the block's (a block
   * that enters another era is not speculated), with the tip's parameters and its era history at the
   * block's slot, as the rules take them for a block applied on that state (`MirrorRules.shelley`).
-  * A block of an era before Conway has its requests collected as the flat rules collect them
-  * ([[ScriptsAhead.flat]]); a Conway block as Conway's era rules do
-  * (`collectPlutusScriptsWithContext`). Byron and Dijkstra blocks, and a block that does not decode
-  * or whose redeemers declare more units than the block may hold, are not speculated.
+  * An Alonzo, Babbage or Conway block has its requests collected as its era's rules collect them
+  * (`collectPlutusScriptsWithContext`), through the clock its era's LEDGERS annotates through
+  * (Alonzo's extended from the block's slot, `AlonzoBlockRun.clockOf`, #85); a block of an earlier
+  * era as the flat rules collect them ([[ScriptsAhead.flat]]). Byron and Dijkstra blocks, and a
+  * block that does not decode or whose redeemers declare more units than the block may hold, are
+  * not speculated.
   */
 private[node] object ScriptsAheadEras:
   def scripts(
@@ -38,10 +49,35 @@ private[node] object ScriptsAheadEras:
   ): Option[ScriptsAhead.Scripts] =
     xyz.kd5ujc.scarab.consensus.state.MirrorStep.nesOf(state).flatMap {
       case i: EraNes.InEra[e] if EraNes.eraOf(i.era) == header.era =>
+        val horizon = MirrorClock.horizon(state, placement, header.era, header.slot)
         Prepared.decode(raw, state.ext.layout.stateLayout).flatMap { prepared =>
           (i.era, prepared) match
+            case (ShelleyBasedEra.SAlonzo, Prepared.Alonzo(read)) =>
+              era[Alonzo, TPraosBlockHeader](
+                AlonzoBlockRun.clockOf(header.slot, start, horizon),
+                i.nes,
+                read.envelope,
+                read.block.toOption,
+                p => AlonzoPParams.fromStored(p).map(PParams[Alonzo](_))
+              )
+            case (ShelleyBasedEra.SBabbage, Prepared.Babbage(read)) =>
+              era[Babbage, PraosBlockHeader](
+                BabbageBlockRun.clockOf(header.slot, start, horizon),
+                i.nes,
+                read.envelope,
+                read.block.toOption,
+                p => BabbagePParams.fromStored(p).map(PParams[Babbage](_))
+              )
             case (ShelleyBasedEra.SConway, Prepared.Conway(read)) =>
-              conway(MirrorClock.conway(start, state, placement, header.slot), i.nes, read)
+              era[Conway, ConwayBlockHeader](
+                MirrorClock.conway(start, state, placement, header.slot),
+                i.nes,
+                read.envelope,
+                read.block.toOption,
+                p => ConwayPParams.fromStored(p).map(PParams[Conway](_))
+              )
+            // Shelley, Allegra and Mary, by the flat rules, which collect no script: what their
+            // blocks create, for the blocks after them
             case (era, Prepared.Flat(_, decoded)) =>
               PreConway.of(era).flatMap { pre =>
                 given PreConway[e] = pre
@@ -77,53 +113,63 @@ private[node] object ScriptsAheadEras:
       .foldLeft(xyz.kd5ujc.scarab.plutus.ExUnits.zero)(_ + _.witnesses.totalExUnits)
       .fits(pp.maxBlockExUnits)
 
-  /** A Conway block read into the era's types (`read`), speculated on the Conway state `nes` with
-    * the clock `clock`: its transactions also read by the flat decoder for what they read and
-    * create, each transaction's requests collected by the era's collection, from the outputs read
-    * into the era (`ConwayUTxO.fromStored`); a valid transaction creates its outputs as the era's
-    * rules store them.
+  /** A block read into era `E` 's types (`block`, of the block decoder's reading `envelope`),
+    * speculated on the era's state `nes` with the clock `clock`: its transactions also read by the
+    * flat decoder for what they read and create, each transaction's requests collected by the era's
+    * collection, from the outputs read into the era ([[UTxOs.fromStored]]); a valid transaction
+    * creates its outputs as the era's rules store them.
     */
-  private def conway(
-      clock: PosixClock.Forecast,
-      nes: NewEpochState[Conway],
-      read: ConwayBlock.Read
+  private def era[E <: EraTag, H](
+      clock: PosixClock,
+      nes: NewEpochState[E],
+      envelope: xyz.kd5ujc.scarab.ledger.Block.Shelley,
+      block: Option[Block[H, E]],
+      pparams: ProtocolParams => Either[PParamsError, PParams[E]]
+  )(using
+      sbe: ShelleyBasedEra[E],
+      bb: EraBlockBody[E],
+      stored: StoredTxOut[E],
+      p: AlonzoEraPParams[E],
+      x: AlonzoEraTx[E],
+      u: AlonzoEraUTxO[E],
+      s: AlonzoEraScript[E],
+      c: EraPlutusContext[E],
+      needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
   ): Option[ScriptsAhead.Scripts] =
-    val stored = nes.es.ls.utxo.gov.curPParams
-    val t = EraTx.conway
-    val b = t.bodyOf
-    given b.Level[TxLevel.Top] = b.top
+    val current = EraLedger.curPParams[E](nes.es.ls.utxo.gov)
+    val t = bb.txOf
+    given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
     for
-      block <- read.block.toOption
-      flat <- read.envelope.transactions.traverse(tx => FlatTx.fromBlock(tx, Era.Conway).toOption)
-      params <- ConwayPParams.fromStored(stored).toOption
-      txs = EraBlockBody.conway.txSeqBlockBody(block.blockBody)
-      if txs.sizeIs == flat.size && fits(stored, flat)
+      b <- block
+      flat <- envelope.transactions.traverse(tx => FlatTx.fromBlock(tx, envelope.era).toOption)
+      params <- pparams(current).toOption
+      txs = bb.txSeqBlockBody(b.blockBody)
+      if txs.sizeIs == flat.size && fits(current, flat)
     yield
       val pairs = flat.zip(txs)
       val scripted = pairs.filter(_._1.witnesses.redeemers.nonEmpty)
       val created = pairs.foldLeft(Map.empty[TxIn, FlatTxOut]) { case (made, (f, e)) =>
         if f.isValid then
           made ++ UTxOs
-            .txouts[Conway, TxLevel.Top](t.body[TxLevel.Top](e))
+            .txouts[E, TxLevel.Top](t.body[TxLevel.Top](e))(using t.bodyOf, t.bodyOf.top)
             .unUTxO
             .view
-            .mapValues(StoredTxOut.conway.toStored)
+            .mapValues(stored.toStored)
         else made ++ ScriptsAhead.created(f)
       }
-      val pp = PParams[Conway](params)
       ScriptsAhead.Scripts(
         scripted.size,
         created,
         reads(scripted.map(_._1)),
-        stored.maxBlockExUnits,
+        current.maxBlockExUnits,
         outputs =>
           scripted.foldLeft(ScriptsAhead.Collected(Vector.empty, 0)) { case (acc, (f, e)) =>
             (f.body.inputs ++ f.body.referenceInputs)
               .traverse(in => outputs(in).map(in -> _))
-              .flatMap(found => ConwayUTxO.fromStored(found.toMap).toOption)
+              .flatMap(found => UTxOs.fromStored[E](found.toMap).toOption)
               .flatMap(utxo =>
                 AlonzoPlutusEvaluate
-                  .collectPlutusScriptsWithContext[Conway](slot => clock.posix(slot), pp, e, utxo)
+                  .collectPlutusScriptsWithContext[E](slot => clock.posix(slot), params, e, utxo)
                   .toOption
               )
               .fold(acc.copy(skipped = acc.skipped + 1))(found =>

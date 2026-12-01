@@ -22,13 +22,13 @@ import xyz.kd5ujc.scarab.ledger.{
   ValidationError,
   Verdicts
 }
-import xyz.kd5ujc.scarab.ledger.era.{EraBlockBody, EraTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{BlockBody, EraBlockBody, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxow
-import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild}
 
 /** The signature checks of queued blocks made ahead of the worker ([[VerifyAhead]], #1499): which
   * blocks the verifier verifies, skips or leaves to the worker, and how the worker finds them; and
@@ -774,18 +774,21 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (k, s) => (k, s, tx.body.id)
         }
       }
-    case Prepared.Conway(read) =>
-      read.block.toOption.toVector.flatMap(block =>
-        EraBlockBody.conway
-          .txSeqBlockBody(block.blockBody)
-          .flatMap(tx =>
-            ShelleyUtxow
-              .verifiedWitsAsked[Conway, TxLevel.Top](tx)(using
-                EraTx.conway,
-                EraTx.conway.bodyOf.top
-              )
-              .map(c => (c.vkey, c.signature, c.message))
-          )
+    case Prepared.Alonzo(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+    case Prepared.Babbage(read) => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+    case Prepared.Conway(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+
+  /** The witness checks the era's UTXOW asks of the transactions of `body` (`verifiedWitsAsked`).
+    */
+  private def asked[E <: EraTag](body: BlockBody[E])(using
+      bb: EraBlockBody[E]
+  ): Vector[(Bytes, Bytes, Bytes)] =
+    val t = bb.txOf
+    bb.txSeqBlockBody(body)
+      .flatMap(tx =>
+        ShelleyUtxow
+          .verifiedWitsAsked[E, TxLevel.Top](tx)(using t, t.bodyOf.top)
+          .map(c => (c.vkey, c.signature, c.message))
       )
 
   /** The real verifiers, except that `bad` is not a valid witness; `asked` counts its checks. */
@@ -877,4 +880,29 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(ahead.firstAsked.exists(_ < flagged), ahead.firstAsked.toString)
       // the worker asked for no check of most of the blocks it applied
       assert(ahead.skipped > flagged / 2, ahead.skipped.toString)
+  }
+
+  // the checks the cache makes ahead of an Alonzo or Babbage block are those its era's UTXOW asks
+  // for (#85): a bad witness of such a block is asked of the provider once, when the block is
+  // prepared, and the rules refuse the block on the cache's verdict
+  test("an Alonzo and a Babbage block's bad witness: asked once, ahead of the era rules") {
+    val witnessed = chainRaws.indices.flatMap(i =>
+      NodeRules
+        .decodeShelley(chainRaws(i), setup.layout)
+        .toVector
+        .flatMap {
+          case p @ (Prepared.Alonzo(_) | Prepared.Babbage(_)) => checks(p).headOption.map(i -> _)
+          case Prepared.Flat(_, _) | Prepared.Conway(_)       => None
+        }
+    )
+    assert(
+      witnessed.map((i, _) => chainHeaders(i).era).toSet == Set(Era.Alonzo, Era.Babbage),
+      witnessed.map(_._1).toString
+    )
+    witnessed.toList.traverse_ { (flagged, bad) =>
+      applied(bad, 0).map { run =>
+        assertEquals(run.refused.map(_._1), Some(flagged))
+        assertEquals(run.asked, 1, s"block $flagged")
+      }
+    }
   }

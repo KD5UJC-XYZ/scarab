@@ -53,18 +53,32 @@ object MirrorClock:
       Option.when(era == Era.Alonzo)(slot)
     )
 
-  /** [[of]] for a Conway block at `slot` applied on `state`: the era history at its transition, not
-    * extended, from `start` (Babbage and Conway take the epoch info as it is). Conway's era rules
-    * read their system start, their epoch information and their slot to time translation from this
-    * one value, and the node's phase-2 observations hold it (#85).
+  /** The clock of the era rules of an era-`era` block at `slot` applied on `state`: the era history
+    * at its transition, not extended, from `start`, the `EpochInfo` of the ledger's `Globals` and
+    * its system start. Babbage's and Conway's rules take the epoch info as it is; Alonzo's LEDGERS
+    * extends it linearly from the block's slot itself (`unsafeLinearExtendEpochInfo`,
+    * `Alonzo/Rules/Ledgers.hs:129`, cardano-ledger f649f975; `AlonzoBlockRun`), so its run's times
+    * are those of [[of]] (#85).
+    */
+  def forecast(
+      start: SystemStart,
+      state: MirrorState,
+      placement: Placement,
+      era: Era,
+      slot: BigInt
+  ): PosixClock.Forecast =
+    PosixClock.Forecast(start, horizon(state, placement, era, slot))
+
+  /** [[forecast]] for a Conway block at `slot` applied on `state`. Conway's era rules read their
+    * system start, their epoch information and their slot to time translation from this one value,
+    * and the node's phase-2 observations hold it (#85).
     */
   def conway(
       start: SystemStart,
       state: MirrorState,
       placement: Placement,
       slot: BigInt
-  ): PosixClock.Forecast =
-    PosixClock.Forecast(start, horizon(state, placement, Era.Conway, slot))
+  ): PosixClock.Forecast = forecast(start, state, placement, Era.Conway, slot)
 
   /** The era history [[of]] reads, at its transition: the `EpochInfo` of the ledger's `Globals` a
     * rule of `era` asks for at `slot` (`epochInfo`, as the clock's horizon).

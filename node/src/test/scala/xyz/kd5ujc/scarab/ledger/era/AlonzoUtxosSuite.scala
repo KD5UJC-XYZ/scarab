@@ -477,7 +477,13 @@ class AlonzoUtxosSuite extends FunSuite:
         Outcome.Refused(failures.toList.map(seenOf(needed)))
       case Right(Right((after, events))) =>
         val withGov =
-          j.state.copy[Alonzo](gov = ShelleyGovStateRecord.toStored[Alonzo](after, j.state.gov))
+          j.state.copy[Alonzo](gov =
+            ShelleyGovStateRecord.toStored[Alonzo](
+              after,
+              j.state.gov,
+              xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+            )
+          )
         Outcome.Accepted(
           UpdateRun.run(pp, j.cert, j.typed, withGov),
           counters(t.isValid(j.typed) == IsPhase2Valid.Phase2Valid, events)
@@ -667,7 +673,10 @@ class AlonzoUtxosSuite extends FunSuite:
           ),
           c.name
         )
-        Right(ShelleyGovStateRecord.toStored[Alonzo](after, c.gov))
+        Right(
+          ShelleyGovStateRecord
+            .toStored[Alonzo](after, c.gov, xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L))
+        )
 
   /** Both sides on `c`, which must agree: the era rule's outcome. */
   private def ppupBoth(c: PpupCase): PpupOutcome =
@@ -859,7 +868,11 @@ class AlonzoUtxosSuite extends FunSuite:
     )
     assertEquals(mutant, gov)
     assertNotEquals(
-      ShelleyGovStateRecord.toStored[Alonzo](mutant, right("two")(two)),
+      ShelleyGovStateRecord.toStored[Alonzo](
+        mutant,
+        right("two")(two),
+        xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+      ),
       right("two")(two)
     )
     // a ratio written as 1/2 and as 2/4 (the reference's `%` reduces, `boundRational`): one value

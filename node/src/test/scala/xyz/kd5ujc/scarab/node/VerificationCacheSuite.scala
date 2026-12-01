@@ -12,9 +12,9 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.*
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.ledger.era.{EraBlockBody, EraTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{BlockBody, EraBlockBody, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxow
-import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 
 /** The cache is memoisation: whatever was warmed, whatever order and however often it is asked, a
   * [[VerificationCache]] answers exactly as [[Verdicts.Direct]]. Two instances never share
@@ -38,8 +38,9 @@ class VerificationCacheSuite extends ScalaCheckSuite:
   private val prepared: Vector[Prepared] =
     raws.flatMap(NodeRules.decodeShelley(_, setup.layout))
 
-  /** Every witness check of a block the rules ask for, key and bootstrap witnesses alike: a Conway
-    * block's as its era's UTXOW asks (`verifiedWitsAsked`), the others' as the flat rules ask.
+  /** Every witness check of a block the rules ask for, key and bootstrap witnesses alike: an
+    * Alonzo, Babbage or Conway block's as its era's UTXOW asks (`verifiedWitsAsked`), the others'
+    * as the flat rules ask.
     */
   private def checksOf(p: Prepared): Vector[(Bytes, Bytes, Bytes)] = p match
     case Prepared.Flat(_, txs) =>
@@ -48,18 +49,21 @@ class VerificationCacheSuite extends ScalaCheckSuite:
           (k, s) => (k, s, tx.body.id)
         }
       }
-    case Prepared.Conway(read) =>
-      read.block.toOption.toVector.flatMap(block =>
-        EraBlockBody.conway
-          .txSeqBlockBody(block.blockBody)
-          .flatMap(tx =>
-            ShelleyUtxow
-              .verifiedWitsAsked[Conway, TxLevel.Top](tx)(using
-                EraTx.conway,
-                EraTx.conway.bodyOf.top
-              )
-              .map(c => (c.vkey, c.signature, c.message))
-          )
+    case Prepared.Alonzo(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+    case Prepared.Babbage(read) => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+    case Prepared.Conway(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
+
+  /** The witness checks the era's UTXOW asks of the transactions of `body` (`verifiedWitsAsked`).
+    */
+  private def asked[E <: EraTag](body: BlockBody[E])(using
+      bb: EraBlockBody[E]
+  ): Vector[(Bytes, Bytes, Bytes)] =
+    val t = bb.txOf
+    bb.txSeqBlockBody(body)
+      .flatMap(tx =>
+        ShelleyUtxow
+          .verifiedWitsAsked[E, TxLevel.Top](tx)(using t, t.bodyOf.top)
+          .map(c => (c.vkey, c.signature, c.message))
       )
 
   private val witnesses: Vector[(Bytes, Bytes, Bytes)] = prepared.flatMap(checksOf)

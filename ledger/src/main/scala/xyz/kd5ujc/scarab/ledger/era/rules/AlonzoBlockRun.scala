@@ -45,8 +45,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 // their blocks ([[EraPhase2]]): each era's BBODY, Alonzo's (`Alonzo/Rules/Bbody.hs:169-214`, which
 // Babbage's is), the header's class its `ApplyBlock` asks for, and the governance state held of
 // the node's record through `ShelleyGovStateRecord`, read once a block and written back once.
-// Nothing in the node runs them yet: it applies Alonzo and Babbage blocks with the flat rules
-// (#85).
+// The node applies Alonzo and Babbage blocks with them (`MirrorRules`, #85).
 
 /** What ends a run of Alonzo's or Babbage's rules on a block without a verdict: the defects the
   * rules raise, each typed as its rule raises it, the governance state the node's record cannot
@@ -164,9 +163,10 @@ abstract class ShelleyGovBlockRun[E <: EraTag](observations: EraPhase2[E])(using
   type Held = ShelleyGovState[E]
 
   /** The clock the era's LEDGERS annotates the transactions of a block at `slot` through, from the
-    * system start and epoch information of UTXO's context.
+    * system start and epoch information of UTXO's context; the node's speculation of a block's
+    * scripts collects them through it too (`ScriptsAheadEras`).
     */
-  protected def clockOf(slot: BigInt, systemStart: SystemStart, epochInfo: Horizon): PosixClock
+  def clockOf(slot: BigInt, systemStart: SystemStart, epochInfo: Horizon): PosixClock
 
   protected def utxoStateDefect(cause: UtxoStateDefect): AlonzoRuleDefect =
     AlonzoRuleDefect.UtxoState(cause)
@@ -215,8 +215,7 @@ abstract class ShelleyGovBlockRun[E <: EraTag](observations: EraPhase2[E])(using
   * f649f975, `EraBlockHeader` alone): Alonzo's BBODY ([[AlonzoEraBbody.alonzoBbody]]), its LEDGERS
   * annotating through the epoch information extended linearly from the block's slot
   * (`Alonzo/Rules/Ledgers.hs:129`, cardano-ledger f649f975), which the run's scripts' slots are
-  * translated through too ([[clockOf]]). Not wired: the node applies Alonzo blocks with the flat
-  * rules (#85).
+  * translated through too ([[clockOf]]). The node applies Alonzo blocks with it (#85).
   */
 object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
   type Header[H] = TPraosEraBlockHeader[H, Alonzo]
@@ -242,7 +241,7 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
   /** `unsafeLinearExtendEpochInfo slot ei` (`Alonzo/Rules/Ledgers.hs:129`, cardano-ledger
     * f649f975), as [[AlonzoLedgers.alonzoLedgersTransition]] annotates through it.
     */
-  protected def clockOf(slot: BigInt, systemStart: SystemStart, epochInfo: Horizon): PosixClock =
+  def clockOf(slot: BigInt, systemStart: SystemStart, epochInfo: Horizon): PosixClock =
     PosixClock.Extended(slot, PosixClock.Forecast(systemStart, epochInfo))
 
   protected def readHeld(
@@ -253,13 +252,14 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
   // written back over the record it was read from, the ledger state's, which no rule of the run
   // changes but through what it holds
   protected def writeHeld(
-      gov: ShelleyGovState[Alonzo]
+      gov: ShelleyGovState[Alonzo],
+      globals: Globals
   )(bbody: ShelleyBbodyState[Alonzo]): ShelleyBbodyState[Alonzo] =
     ShelleyBbodyState
       .ls[Alonzo]
       .andThen(LedgerState.utxo[Alonzo])
       .andThen(UTxOState.gov[Alonzo])
-      .modify(base => ShelleyGovStateRecord.toStored[Alonzo](gov, base))(bbody)
+      .modify(base => ShelleyGovStateRecord.toStored[Alonzo](gov, base, globals.quorum))(bbody)
 
   protected def told(event: BbodyEvent[Alonzo]): Option[ScriptsTold] =
     AlonzoScriptsTold.alonzo(event)
@@ -272,8 +272,8 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
   * `eras/babbage/impl/src/Cardano/Ledger/Babbage.hs:73`, cardano-ledger 9df9f98c; the same line at
   * f649f975, `EraBlockHeader` alone): Babbage's BBODY, which is Alonzo's
   * ([[AlonzoEraBbody.babbageBbody]]), its LEDGERS annotating through the epoch information as it is
-  * (`Babbage/Rules/Ledgers.hs:133`, cardano-ledger f649f975). Not wired: the node applies Babbage
-  * blocks with the flat rules (#85).
+  * (`Babbage/Rules/Ledgers.hs:133`, cardano-ledger f649f975). The node applies Babbage blocks with
+  * it (#85).
   */
 object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
   type Header[H] = PraosEraBlockHeader[H, Babbage]
@@ -299,7 +299,7 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
   /** `mkStAnnTx ei sysStart` (`Babbage/Rules/Ledgers.hs:133`, cardano-ledger f649f975), as
     * [[BabbageLedgers.ledgersTransition]] annotates through it.
     */
-  protected def clockOf(
+  def clockOf(
       @unused slot: BigInt,
       systemStart: SystemStart,
       epochInfo: Horizon
@@ -313,13 +313,14 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
   // written back over the record it was read from, the ledger state's, which no rule of the run
   // changes but through what it holds
   protected def writeHeld(
-      gov: ShelleyGovState[Babbage]
+      gov: ShelleyGovState[Babbage],
+      globals: Globals
   )(bbody: ShelleyBbodyState[Babbage]): ShelleyBbodyState[Babbage] =
     ShelleyBbodyState
       .ls[Babbage]
       .andThen(LedgerState.utxo[Babbage])
       .andThen(UTxOState.gov[Babbage])
-      .modify(base => ShelleyGovStateRecord.toStored[Babbage](gov, base))(bbody)
+      .modify(base => ShelleyGovStateRecord.toStored[Babbage](gov, base, globals.quorum))(bbody)
 
   protected def told(event: BbodyEvent[Babbage]): Option[ScriptsTold] =
     AlonzoScriptsTold.babbage(event)

@@ -228,7 +228,13 @@ class BabbageLedgerSuite extends FunSuite:
     assertEquals(ls.utxo.gov, j.state.gov, s"${j.name}: the stored governance state")
     Outcome.Accepted(
       ls.copy[Babbage](utxo =
-        ls.utxo.copy[Babbage](gov = ShelleyGovStateRecord.toStored[Babbage](gov, j.state.gov))
+        ls.utxo.copy[Babbage](gov =
+          ShelleyGovStateRecord.toStored[Babbage](
+            gov,
+            j.state.gov,
+            xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+          )
+        )
       ),
       counters(events)
     )

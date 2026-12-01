@@ -22,11 +22,11 @@ import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra}
   * node's flat state, were removed at J2.9).
   */
 object NodeRules:
-  /** Decode a Shelley-based block and its transactions as the rules of its era read them, a Conway
-    * block's in the pool parameters' `layout` (the chain state's); `None` when it does not decode
-    * (the rules then report the error). One the verification cache decoded is taken
-    * ([[Verdicts.takePrepared]]) where it is of the announced era and, for a Conway block, of the
-    * layout asked; otherwise the block is decoded here.
+  /** Decode a Shelley-based block and its transactions as the rules of its era read them, an
+    * Alonzo, Babbage or Conway block's in the pool parameters' `layout` (the chain state's); `None`
+    * when it does not decode (the rules then report the error). One the verification cache decoded
+    * is taken ([[Verdicts.takePrepared]]) where it is of the announced era and, for a block its era
+    * rules apply, of the layout asked; otherwise the block is decoded here.
     */
   def prepare(
       header: Header.Shelley,
@@ -35,8 +35,13 @@ object NodeRules:
       layout: StateLayout
   ): Option[Prepared] =
     def fits(p: Prepared): Boolean = p match
-      case Prepared.Flat(block, _) => block.era == header.era && block.era != Era.Conway
-      case Prepared.Conway(read)   => header.era == Era.Conway && read.layout == layout
+      case Prepared.Flat(block, _) =>
+        block.era == header.era && (block.era match
+          case Era.Alonzo | Era.Babbage | Era.Conway                           => false
+          case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra => true)
+      case Prepared.Alonzo(read)  => header.era == Era.Alonzo && read.layout == layout
+      case Prepared.Babbage(read) => header.era == Era.Babbage && read.layout == layout
+      case Prepared.Conway(read)  => header.era == Era.Conway && read.layout == layout
     verdicts
       .takePrepared(header.hash)
       .filter(fits)

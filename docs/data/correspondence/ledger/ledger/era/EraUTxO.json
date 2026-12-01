@@ -1082,6 +1082,12 @@
   },
   {
    "definitions": [
+    "def ledger.era.UTxOs.fromStored"
+   ],
+   "reason": "outputs as the node stores them read as an era's (StoredTxOut), for the node's speculation of a block's scripts ahead of its rules (ScriptsAheadEras, #85), which the reference does not do"
+  },
+  {
+   "definitions": [
     "def ledger.era.BabbageUTxO.referenceScriptsNonDistinct"
    ],
    "reason": "values the reference computes lazily or shares, made once here (#85): the scripts of getReferenceScriptsNonDistinct without their hashes, which txNonDistinctRefScriptsSize reads without forcing the lazy hashes; and each script context's info as data (TxInfo's toData), made once for the scripts of a transaction that hold its one info; each language's view of one set of parameters, encoded once for the rules of a block (LanguageViews, mkScriptIntegrity with them, which getLanguageView's are by default); and each language's cost model read once for a transaction's scripts (lookupCostModel in a reading of the models)"

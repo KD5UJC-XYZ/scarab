@@ -122,8 +122,10 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
     */
   protected def readHeld(ls: LedgerState[E]): Either[RuleDefect, Held]
 
-  /** `bbody` with `held` written back into the node's record. */
-  protected def writeHeld(held: Held)(bbody: ShelleyBbodyState[E]): ShelleyBbodyState[E]
+  /** `bbody` with `held` written back into the node's record, under the rules' `globals`. */
+  protected def writeHeld(held: Held, globals: Globals)(
+      bbody: ShelleyBbodyState[E]
+  ): ShelleyBbodyState[E]
 
   /** What of the era's BBODY event `event` the node's phase-2 counters read, if they read it. */
   protected def told(event: BbodyEvent[E]): Option[ScriptsTold]
@@ -644,11 +646,11 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
   /** The BBODY state with what the run holds of the governance state written back into the node's
     * record ([[writeHeld]]), the record as it was if the rules never read it.
     */
-  private def written(after: S): ShelleyBbodyState[E] =
+  private def written(after: S, globals: Globals): ShelleyBbodyState[E] =
     val bbody = after.bbody
     after.held match
       case Holding.Unread     => bbody
-      case Holding.Read(held) => writeHeld(held)(bbody)
+      case Holding.Read(held) => writeHeld(held, globals)(bbody)
 
   /** BBODY on `block` from `state`: a defect, the refusal ([[Refusal]]), or the BBODY state after
     * with the block's phase-2 counters ([[Applied]]). Every failure is accumulated, and a defect
@@ -776,7 +778,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
         case RuleT.Outcome.Halted(failures, defect) =>
           Right(Left(Refusal.Stopped(failures, defect)))
         case RuleT.Outcome.Refused(failures) => Right(Left(Refusal.Failed(failures)))
-        case RuleT.Outcome.Passed(after, _)  => Right(Right(written(after) -> after.told))
+        case RuleT.Outcome.Passed(after, _) =>
+          Right(Right(written(after, globals) -> after.told))
     // BBODY's own check of the block's units (`validateExUnits`, after LEDGERS): a body past
     // them is never prepared
     val withinUnits = AlonzoBbody
@@ -981,7 +984,8 @@ object ConwayBlockRun extends EraBlockRun[Conway](ConwayPhase2):
     ProposalsRecord.conway.read(ls.utxo.gov.proposals).leftMap(ConwayRuleDefect.ProposalsRead(_))
 
   protected def writeHeld(
-      proposals: Proposals[Conway]
+      proposals: Proposals[Conway],
+      @scala.annotation.unused globals: Globals
   )(bbody: ShelleyBbodyState[Conway]): ShelleyBbodyState[Conway] =
     ShelleyBbodyState
       .ls[Conway]

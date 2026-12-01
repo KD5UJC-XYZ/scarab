@@ -844,7 +844,7 @@
       "id": "ledger-alonzo-babbage",
       "component": "Ledger: Alonzo and Babbage",
       "status": "implemented",
-      "summary": "Collateral, inline datums and reference inputs/scripts; era-specific collateral-count checks",
+      "summary": "Collateral, inline datums and reference inputs/scripts; era-specific collateral-count checks; the node applies Alonzo and Babbage blocks with their era rules, every failure of a refused block accumulated",
       "evidence": {
         "suites": [
           "CollateralWitnessSuite",
@@ -859,7 +859,12 @@
           "CertificateRedeemerIndexSuite",
           "MissingRedeemersRefusalSuite",
           "RedeemerIndexReferenceSuite",
-          "TxOutsBoundSuite"
+          "TxOutsBoundSuite",
+          "AlonzoBbodySuite",
+          "BabbageBbodySuite",
+          "AlonzoSwitchSuite",
+          "SessionFailureSuite",
+          "LegacyProposalRecordSuite"
         ],
         "paths": [
           "fixtures/reference/instant-stake/README.md",
@@ -872,7 +877,8 @@
           344,
           828,
           825,
-          85
+          85,
+          412
         ]
       },
       "page": "docs/compatibility/ledger-alonzo-babbage.md"

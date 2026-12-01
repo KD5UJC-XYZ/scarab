@@ -23,6 +23,12 @@
   },
   {
    "definitions": [
+    "def consensus.BlockNoVerdict.ofAlonzo"
+   ],
+   "reason": "The switch of Alonzo and Babbage blocks to their era rules (#85, stage 4): the no verdict an Alonzo or Babbage block's defect is, as BlockNoVerdict.ofConway for a Conway block's (issue 567's routing, which the reference has no counterpart of)"
+  },
+  {
+   "definitions": [
     "def consensus.BlockNoVerdict.ofDijkstra"
    ],
    "reason": "the routing of a Dijkstra block's defects to the follower's no verdict, where valid peer input can meet a limit of this build, or to a stop (BlockNoVerdict.ofDijkstra, #54): the node's own, as BlockNoVerdict is (issue 567); the reference has no path without a verdict"
