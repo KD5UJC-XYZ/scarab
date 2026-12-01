@@ -3,11 +3,22 @@
 
 Part of the [compatibility matrix](../compatibility.md); the register entry is `ouroboros-leios` in [compatibility.json](../data/compatibility.json). The three sections below are the cells of the former matrix row, unchanged.
 
-## Status as recorded
+## Status now (2026-12-01)
+
+Scarab runs a block-producing stake pool, `SCRB1`, on the public Leios testnet Musashi (network magic 164) under the
+protocol of the build the testnet runs (`--reference-build leios-rc-2026w47`, an unstable prototype): it follows the
+chain and applies its Dijkstra blocks ([Dijkstra](dijkstra.md)), forges ranking blocks and announces the endorser
+blocks it forges with them, votes on endorser blocks with its committee seat, and recovers a certifying block it holds
+without its endorser block across a restart (the Leios Recovery Path, #1566; `leios-traffic --follow --follow-restart`
+on the devnet). Its blocks and two certificates carrying its vote are in [the evidence log, part 6](evidence-log-6.md).
+What remains of the reference is #1589 and #73. The sections below are the record of 2026-10-16, before the node could
+follow the chain, and are kept as recorded.
+
+## Status as recorded (2026-10-16)
 
 not implemented in the node; read-only decoders and header rules for the public testnet's chain (`HfcHeader`, `LeiosHeader`, `LeiosBlock`, `LeiosHeaderChain`, tools `LeiosCaptureMain` and `LeiosCheckMain`); `LeiosHeader` and `LeiosBlock` read as the build the testnet runs (the Leios reference, #711), each transaction of a block decoded by that build's Dijkstra decoders at version 12 and no ledger rule applied (#750), design and results in [leios.md](../leios.md)
 
-## Evidence
+## Evidence (2026-10-16)
 
 N3 against the public Leios testnet `musashi` (2026-10-16, read-only, owner-approved): the published configuration pinned with hashes (leios.md 11.1); all 154,698 headers of the chain (blocks 0 to 154,697, epochs 0 to 159) decoded and validated from the genesis: chain links, operational certificates, KES signatures, VRF proofs under nonces evolved through 160 epochs (a wrong nonce anywhere would fail every later header), leader threshold for the 2,112 headers of the genesis epochs; six blocks decoded and matched to their headers (body hash of a Dijkstra block is the digest of the whole body); the generated `dijkstra.Header` codec reads the headers byte for byte; N2 (`crypto` package `bls`, pure): BLS12-381 MinSig keys, proofs of possession (the three proto-devnet pool proofs regenerate byte for byte), votes, aggregation, certificate verification, strict decoding (cardano-base serialisation negatives, golden `LeiosVote`), 900-seat certificate verify about 2 ms; codecs of LeiosNotify/LeiosFetch (Blueprint CDDL and the prototype source, votes bounded at sixteen; LeiosFetch follows Blueprint `0460c5a6` since #174, the older `fe4cceb9` form of `MsgLeiosBlockTxs` still read; bitmaps checked as the reference decoder does); the relay closes the connection on the first message on protocol 18 or 19 in every attempt (leios.md 10 and 11.7); the transactions of the testnet's blocks and synthetic ones at each Dijkstra decoder's boundary compared case by case with that build's verdicts (`LeiosTestnetBlockReferenceSuite`, leios.md 12.5)
 
@@ -18,7 +29,7 @@ valid announcements/certificates and counter increments. See [the as-built rules
 and [native fixtures](../../fixtures/reference/leios-praos2/README.md). This supplies header-rule
 evidence with an explicit forecast; it does not establish any of the integration items below.
 
-## Explicitly unchecked or unconfirmed
+## Explicitly unchecked or unconfirmed (2026-10-16)
 
 the node itself cannot follow the chain: on the network before its restart of 2026-10-18 it stopped at block 0 (a 12-element header in a Conway block), and on the restarted one every header is of era index 7, which its header gate validates with Praos2 under the Leios build, from the chain's Dijkstra genesis on, while `follow` refuses the build and no Dijkstra block is applied (leios.md 12.4, X1); the stake-dependent leader check after epoch 1 runs only from a captured ledger state of the chain (`DijkstraHeaderRulesSuite`), not along it (152,586 headers of the from-genesis run unchecked); no Leios certificate verified (no committee); no real vote, announcement message, endorser block or LeiosNotify/LeiosFetch message seen; protocols 18 and 19 never served; no Dijkstra era, ledger, transaction or Plutus V4 rule; EB storage, mempool sizing, forging
 
