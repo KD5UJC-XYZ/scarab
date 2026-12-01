@@ -239,6 +239,13 @@ def main():
                          "keys of the run (`--forge --shelley-bls-key`), and pool POOL's reference node is not "
                          "started; the reference nodes dial it, and the judge requires its ranking blocks, endorser "
                          "blocks, votes and certifying blocks on every reference node's chain")
+    lt.add_argument("--follow-restart", action="store_true",
+                    help="with --follow: once a certifying block a reference node forged is on the follower's chain "
+                         "within k blocks of its tip, stop the follower, remove its endorser-block store and start it "
+                         "again on its database, so that its start resumes a certifying block whose closure it does "
+                         "not hold (#1566); the judge then also requires the start to have parked it (volatileResumed "
+                         "dropped), forgotten the certifying blocks it did not select (forgotLeiosCertBlocks) and "
+                         "fetched the closures of those blocks again, and the follower to reach the cluster's chain")
     lt.add_argument("--keep", action="store_true",
                     help="keep the reference container and its nodes' databases (in its tmpfs) after the run, for a "
                          "later step such as a snapshot export or import against them; the run still stops every "

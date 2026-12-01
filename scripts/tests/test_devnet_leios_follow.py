@@ -169,6 +169,55 @@ class SelectedChainTest(unittest.TestCase):
         self.assertIsNone(lf.tip_block([]))
 
 
+class RestartTest(unittest.TestCase):
+    """`--follow-restart` (#1566): a restart resumes the chain its earlier run logged, the run picks a certifying
+    block still within `k` of the follower's tip, and the judge reads the restart's park, forgetting and refetch."""
+
+    def test_a_restart_resumes_the_logged_chain_less_the_blocks_it_dropped(self):
+        r = reference((None, False), ("e1", False), (None, True), (None, False))
+        events = [extended(b) for b in r] + [
+            {"event": "volatileResumed", "resumed": 1, "dropped": 2, "millis": 3},
+            extended(r[2]), extended(r[3])]
+        self.assertEqual([b["hash"] for b in lf.selected_chain(events)], ["h0", "h1", "h2", "h3"])
+        # a first start, which resumes nothing and drops nothing, changes nothing
+        self.assertEqual(
+            lf.selected_chain([{"event": "volatileResumed", "resumed": 0, "dropped": 0, "millis": 1}, extended(r[0])]),
+            [{"slot": 0, "blockNo": 0, "hash": "h0"}])
+
+    def test_the_certified_slots_are_read_from_the_reference_traces(self):
+        lines = ['{"at":"t","data":{"kind":"LeiosBlockCertified","atSlot":120,"ebSlot":100,"ebHash":"eb1"}}',
+                 '{"data":{"kind":"LeiosVoted"}}', "not json",
+                 '{"kind":"LeiosBlockCertified","atSlot":"130","ebHash":"eb2"}']
+        self.assertEqual(lt.certified_blocks(lines), {120: "eb1", 130: "eb2"})
+
+    def test_the_target_is_a_certifying_block_within_k_of_the_tip(self):
+        chain = [{"slot": 10 * n, "blockNo": n, "hash": f"h{n}"} for n in range(10)]
+        self.assertEqual([b["hash"] for b in lt.restart_target(chain, {60: "eb", 20: "old"}, 5)], ["h6"])
+        self.assertEqual(lt.restart_target(chain, {20: "old"}, 5), [])
+        self.assertEqual(lt.restart_target([], {20: "old"}, 5), [])
+
+    def test_the_restart_verdict_needs_the_park_the_forgetting_and_the_closures_again(self):
+        resumed = {"event": "volatileResumed", "resumed": 3, "dropped": 2, "millis": 5}
+        forgot = {"event": "forgotLeiosCertBlocks", "count": 1}
+        held = {"h6": "eb"}
+        self.assertEqual(lt.restart_verdict([resumed, forgot], {"eb": {"closureTxs": 4}}, held)["verdict"], "passed")
+        no_park = lt.restart_verdict([resumed | {"dropped": 0}, forgot], {"eb": {"closureTxs": 4}}, held)
+        self.assertEqual(no_park["verdict"], "failed")
+        not_again = lt.restart_verdict([resumed, forgot], {"eb": {"closureTxs": None}}, held)
+        self.assertIn("is not in the store after the restart", not_again["problems"][0])
+        nothing_forgotten = lt.restart_verdict([resumed, forgot | {"count": 0}], {"eb": {"closureTxs": 4}}, held)
+        self.assertEqual(nothing_forgotten["verdict"], "failed")
+
+    def test_a_closure_the_run_removed_below_the_immutable_tip_is_no_problem(self):
+        r = reference(("e0", False), (None, True), ("e2", False), (None, True))
+        scala = [extended(b)["block"] for b in r]
+        store = {"e2": {"body": True, "closureTxs": 3}}
+        judged = lf.judge_follower(r, scala, store, [], [], KINDS, 5, removed_upto=1)
+        self.assertFalse([p for p in judged["problems"] if "closure" in p], judged["problems"])
+        strict = lf.judge_follower(r, scala, store, [], [], KINDS, 5)
+        self.assertTrue([p for p in strict["problems"] if "closure of EB" in p], strict["problems"])
+
+
 class StoreLinesTest(unittest.TestCase):
     def test_rows_and_errors(self):
         found, errors = lf.store_lines('{"hash":"ab","body":true,"closureTxs":3}\n'

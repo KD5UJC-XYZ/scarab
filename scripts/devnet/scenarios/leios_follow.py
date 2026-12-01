@@ -92,10 +92,14 @@ def follower_chain(events):
     """(chain, unrecognised): the chain the follower selected at the end of its log, its `extended` blocks
     ({slot, blockNo, hash}) in order, each `rolledBack` cutting it back to its `to` point (Origin: `to` without a
     hash); and every roll-back whose point is not on the chain rebuilt so far, which leaves the chain unknown from
-    there (it is then cut to nothing)."""
+    there (it is then cut to nothing). A start on the database of an earlier one (`volatileResumed`) resumes the
+    chain that one logged, less the `dropped` blocks after the immutable tip it did not apply again, so a log that a
+    restart continues is read whole."""
     chain, unrecognised = [], []
     for e in events:
-        if e.get("event") == "extended":
+        if e.get("event") == "volatileResumed" and e.get("dropped", 0) > 0:
+            chain = chain[:max(0, len(chain) - e["dropped"])]
+        elif e.get("event") == "extended":
             chain.append(e["block"])
         elif e.get("event") == "rolledBack":
             to = e.get("to") or {}
@@ -157,12 +161,14 @@ def matched_prefix(reference, scala):
 
 
 def judge_follower(reference, scala, store, events, other, kinds, security_param, whole=None, exit_code=None,
-                   unrecognised=()):
+                   unrecognised=(), removed_upto=None):
     """The verdict on the follower. `reference` is the chain every reference node holds in its ImmutableDB (described
     blocks from Origin, `leios_traffic.describe_leios_block`), `scala` the follower's selected chain and
     `unrecognised` the roll-backs to a point it did not hold (`follower_chain`), `store` what its endorser-block store
     holds of each EB hash (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
-    `severities`, `whole` the result of `compare.whole_state`.
+    `severities`, `whole` the result of `compare.whole_state`. `removed_upto`, after a restart whose endorser-block
+    store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block then: a closure
+    certified at or below it was applied before the removal and is not fetched again, so its absence is no problem.
 
     The follower's chain is compared with the reference's position by position from Origin (`matched_prefix`), and
     only the matched part counts: a certifying block counts once the follower's chain holds it at its position. A
@@ -205,7 +211,7 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
         certifying.append(row)
         if eb is None:
             problems.append(f"certifying block {b['blockNo']} does not extend an announcing block")
-        elif held.get("closureTxs") is None:
+        elif held.get("closureTxs") is None and not (removed_upto is not None and b["blockNo"] <= removed_upto):
             problems.append(f"the follower applied certifying block {b['blockNo']}, but the closure of EB "
                             f"{eb[:16]} is not complete in its store (body {'held' if held.get('body') else 'absent'})")
     if not certifying:
