@@ -721,6 +721,88 @@ class DijkstraUtxowSuite extends FunSuite:
       ScarabEvaluator.defaultDecoder
     )
 
+  /** Where a batch creates the output that holds, as its reference script, the script a
+    * sub-transaction also gives as a witness.
+    */
+  private enum CreatedBy:
+    case TheSameSub, AnotherSub, TheTopLevel
+
+  /** A batch whose one sub-transaction spends an input locked by the signer's native script and
+    * gives that script as a witness, while the output `where` names holds the same script as its
+    * reference script; the top level spends `builtIn` and pays `builtFee`. Its UTxO: `builtIn`, the
+    * locked input and, for [[CreatedBy.AnotherSub]], the second sub-transaction's input.
+    */
+  private def witnessAlsoCreatedAsReference(
+      where: CreatedBy
+  ): (DijkstraTx[TxLevel.Top], UTxO[Dijkstra], Int) =
+    val native = B.arr(B.uint(0), B.bytes(signer.hash))
+    val nativeHash = B.scriptHash(0, B.encode(native))
+    val locked = B.fresh(0x75)
+    val keyIn = B.fresh(0x76)
+    val holding = B.cmap(
+      B.uint(0) -> B.bytes(B.keyAddress(signer)),
+      B.uint(1) -> B.uint(10000000),
+      B.uint(3) -> B.tagged(24, B.bytes(B.encode(B.arr(B.uint(0), native))))
+    )
+    val plain = B.out(B.keyAddress(signer), 10000000)
+    val spendingBody =
+      B.body(
+        0 -> B.set(locked.node),
+        1 -> B.arr(if where == CreatedBy.TheSameSub then holding else plain)
+      )
+    val spending = B.arr(
+      spendingBody,
+      B.witnesses(spendingBody, Vector(signer), 1 -> B.set(native)),
+      B.nil
+    )
+    val creatingBody = B.body(0 -> B.set(keyIn.node), 1 -> B.arr(holding))
+    val subs = where match
+      case CreatedBy.AnotherSub => Vector(spending, B.subTx(creatingBody, Vector(signer)))
+      case _                    => Vector(spending)
+    val topOut =
+      if where == CreatedBy.TheTopLevel then
+        B.cmap(
+          B.uint(0) -> B.bytes(B.keyAddress(signer)),
+          B.uint(1) -> B.uint(BigInt(20000000) - builtFee),
+          B.uint(3) -> B.tagged(24, B.bytes(B.encode(B.arr(B.uint(0), native))))
+        )
+      else B.out(B.keyAddress(signer), BigInt(20000000) - builtFee)
+    val topBody = B.body(
+      0 -> B.set(builtIn.node),
+      1 -> B.arr(topOut),
+      2 -> B.uint(builtFee),
+      23 -> B.set(subs*)
+    )
+    val spent = UTxO[Dijkstra](
+      held(signer).unUTxO ++
+        B.utxo(locked -> B.out(B.scriptAddress(nativeHash), 10000000)).unUTxO ++
+        (if where == CreatedBy.AnotherSub then B.utxo(keyIn -> plain).unUTxO else Map.empty)
+    )
+    // the outputs the batch creates: the top level's one and one per sub-transaction
+    (B.topTx(topBody, B.witnesses(topBody, Vector(signer))), spent, 1 + subs.size)
+
+  test(
+    "UTXOW applies a batch whose witness script an output of the same batch also holds as its reference script"
+  ) {
+    // `dijkstraUtxowTransition` (`Dijkstra/Rules/Utxow.hs:262-277`, cardano-ledger 9df9f98c, the
+    // Leios testnet build rc-2026w47) takes the reference scripts from the UTxO alone
+    // (`getReferenceScripts originalUtxo allRefScriptInputs`), so a script the batch needs and
+    // gives as a witness stays needed, wherever the batch also creates an output holding it.
+    // rc-2026w48 (cardano-ledger 2db03976, `8ad70261c`, CIP-0172) adds the reference scripts of the
+    // outputs the batch creates (`getRefScriptsFromCreatedTxOuts`) and so refuses such a batch with
+    // `ExtraneousScriptWitnessesUTXOW`: it refused the Leios testnet's block 169151 (slot
+    // 3,783,186), whose sub-transaction gives a PlutusV4 script as a witness and creates an
+    // output holding it. The testnet runs rc-2026w47, which applies that block, as must Scarab
+    CreatedBy.values.foreach { where =>
+      val (tx, spent, created) = witnessAlsoCreatedAsReference(where)
+      builtUtxow(tx, spent, TxEnv.Validation.All) match
+        case Right(Right((after, _))) =>
+          assertEquals(after.utxo.utxo.keys.size, created, s"$where")
+          assertEquals(after.fees, Coin(builtFee), s"$where")
+        case other => fail(s"$where not admitted: $other")
+    }
+  }
+
   test("top-level UTXOW under NonStatic admits a transaction whose one fault is its signature") {
     // `runTestOnSignal $ Shelley.validateVerifiedWits tx` (`Dijkstra/Rules/Utxow.hs:294`,
     // cardano-ledger 9df9f98c): applied again, the signatures are not checked, and the input is
