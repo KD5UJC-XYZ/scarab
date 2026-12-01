@@ -939,10 +939,12 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
     assert(built.nonEmpty)
     built.foreach { c =>
+      // the speculator reads the block apart from the rules, as the node does
       val block = decodeBlock(c.raw, layoutOf(c))
+      val speculated = decodeBlock(c.raw, layoutOf(c))
       val stored = c.ticked.es.ls.utxo.utxo.utxo
       val kept = bodies
-        .txSeqBlockBody(block.blockBody)
+        .txSeqBlockBody(speculated.blockBody)
         .map(tx =>
           keptAhead(pparamsOf(c.ticked.es.ls), c.clock.posix(_), tx, stored.get)
             .getOrElse(fail(s"${c.what}: not collected"))

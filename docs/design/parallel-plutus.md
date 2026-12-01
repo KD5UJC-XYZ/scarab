@@ -377,7 +377,7 @@ Each kept collection holds what it was collected from and the clock's answer to 
 - from Alonzo to Conway, `ContextInputs`: the protocol version, the outputs of `allInputs`, the transaction, the
   scripts used as resolved, and the cost models;
 - for the flat rules, `Phase2.Inputs`: the era, the transaction, the parameters, the scripts it has, and the
-  outputs it spends and reads. The node applies no block that holds a script with the flat rules since Alonzo
+  outputs it spends and reads. The node applies no block that holds a Plutus script with the flat rules since Alonzo
   and Babbage moved to their era rules (#85); the flat rules keep the hook while they remain.
 
 The annotation of Alonzo's, Babbage's and Conway's LEDGERS and the flat rules' UTXOS (`TxChecks.phase2`) take a

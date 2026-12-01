@@ -9,12 +9,17 @@ import org.scalacheck.Prop.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Phase2, PosixClock, PreparedBlockFixture, TestLedger, TxIn, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoEraPParams,
   AlonzoStAnnTx,
+  CostModels,
   EraBlockBody,
   EraTx,
+  Identity,
   KeptContexts,
+  PParams,
   PlutusWithContext,
-  TxLevel
+  TxLevel,
+  Version
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayImp, ConwayScriptedBlocks, ConwayUTxO}
 import xyz.kd5ujc.scarab.ledger.rules.StAnnTx
@@ -227,10 +232,13 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
         .iterator
         .flatMap(in => stored.get(in).map(in -> _))
         .toMap
-    def inputs(outputs: Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut] = found) =
+    def inputs(
+        outputs: Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut] = found,
+        pp: PParams[Conway] = ConwayScriptedBlocks.params
+    ) =
       AlonzoStAnnTx
         .resolve[Conway](
-          ConwayScriptedBlocks.params,
+          pp,
           ConwayUTxO.fromStored(outputs).getOrElse(fail("outputs not read")),
           Map.empty,
           tx
@@ -254,6 +262,16 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
     val other =
       Read(ConwayScriptedBlocks.declaring(1, script, units + ExUnits(1, 1), ttl = Some(5000)))
     assert(!kept.answers(other.inputs(), ConwayImp.slotToPosix), "another transaction taken")
+    // the parameters' protocol version and cost models, each changed alone
+    val p = summon[AlonzoEraPParams[Conway]]
+    val params = ConwayScriptedBlocks.params
+    val version = p.ppProtocolVersionL.modify(v =>
+      v.copy(pvMajor = if v.pvMajor == Version.lit(10) then Version.lit(11) else Version.lit(10))
+    )(params)
+    assert(!kept.answers(own.inputs(pp = version), ConwayImp.slotToPosix), "another version taken")
+    val costs =
+      PParams.lensHKD[Conway].andThen(p.hkdCostModelsL[Identity]).replace(CostModels.empty)(params)
+    assert(!kept.answers(own.inputs(pp = costs), ConwayImp.slotToPosix), "other cost models taken")
     val shifted: Phase2.Posix = s => ConwayImp.slotToPosix(s).map(_ + 1)
     assert(!kept.answers(own.inputs(), shifted), "another clock's answer taken")
     assertNotEquals(

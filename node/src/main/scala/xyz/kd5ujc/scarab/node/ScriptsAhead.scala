@@ -672,9 +672,11 @@ object ScriptsAhead:
             .toRight(())
         )
 
-    /** The collection kept for the transaction `txId` that `pick` takes, if any. */
-    def collection[A](txId: Bytes)(pick: PartialFunction[Collection, A]): Option[A] =
-      collections.get(txId).flatMap(_.iterator.map(_._2).collectFirst(pick))
+    /** The first collection kept for the transaction `txId` that `pick` takes, if any: each kept
+      * for it tried in turn, so one that `pick` does not take hides none after it.
+      */
+    def collection[A](txId: Bytes)(pick: Collection => Option[A]): Option[A] =
+      collections.get(txId).flatMap(_.iterator.map(_._2).flatMap(pick).nextOption())
 
     /** `found` counted as a collection the rules looked for. */
     /** A lookup of the rules for a transaction's collection counted: one kept for it or none. */
@@ -1041,7 +1043,10 @@ object ScriptsAhead:
       */
     val flat: Phase2.Ahead = new Phase2.Ahead:
       def flat(inputs: Phase2.Inputs[?]): Option[Phase2.Kept] =
-        looked(state.get.collection(inputs.tx.body.id) { case Collection.Flat(kept) => kept })
+        looked(state.get.collection(inputs.tx.body.id) {
+          case Collection.Flat(kept) => Some(kept)
+          case _                     => None
+        })
 
     /** The contexts kept for the transactions of era `era` (`ContextsAhead`), as [[flat]] for the
       * flat rules: by the transaction's id, of that era, taken only where they are the rules' own
@@ -1049,13 +1054,10 @@ object ScriptsAhead:
       */
     def contexts[E <: EraTag](era: ShelleyBasedEra[E]): ContextsAhead[E] = new ContextsAhead[E]:
       def contexts(inputs: ContextInputs[E]): Option[KeptContexts[E]] =
-        looked(
-          state.get
-            .collection(inputs.txId) { case Collection.Contexts(e, kept) =>
-              ScriptsAhead.sameEra(e, era)(kept)
-            }
-            .flatten
-        )
+        looked(state.get.collection(inputs.txId) {
+          case Collection.Contexts(e, kept) => ScriptsAhead.sameEra(e, era)(kept)
+          case _                            => None
+        })
 
     /** What the rules take from this ([[MirrorRules.Ahead]]). */
     val ahead: MirrorRules.Ahead = MirrorRules.Ahead(
