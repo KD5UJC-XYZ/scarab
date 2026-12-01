@@ -46,6 +46,7 @@ type TxOut[E <: EraTag] = E match
   * cardano-ledger f649f975).
   */
 type TxBody[L <: TxLevel, E <: EraTag] = E match
+  case Shelley  => AtTop[L, shelley.ShelleyTxBody]
   case Alonzo   => AtTop[L, alonzo.AlonzoTxBody]
   case Babbage  => AtTop[L, babbage.BabbageTxBody]
   case Conway   => AtTop[L, conway.ConwayTxBody]
@@ -152,21 +153,25 @@ type TxAuxData[E <: EraTag] = E match
   * `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs:167`, cardano-ledger f649f975).
   */
 type Tx[L <: TxLevel, E <: EraTag] = E match
+  case Shelley  => AtTop[L, shelley.ShelleyTx]
   case Alonzo   => AtTop[L, alonzo.AlonzoTx]
   case Babbage  => AtTop[L, babbage.BabbageTx]
   case Conway   => AtTop[L, conway.ConwayTx]
   case Dijkstra => dijkstra.DijkstraTx[L]
 
 /** The transaction of era `E` at level `L` annotated with what the ledger state gives it (`type
-  * StAnnTx (l :: TxLevel) era`, `Core.hs:180`, cardano-ledger f649f975): Alonzo's, Babbage's and
-  * Conway's are Alonzo's, of a top-level transaction only (`type StAnnTx l AlonzoEra =
-  * AlonzoStAnnTx l AlonzoEra`, `Alonzo/Tx.hs:222`;
-  * `type StAnnTx l BabbageEra = AlonzoStAnnTx l BabbageEra`, `Babbage/Tx.hs:44`;
-  * `type StAnnTx l ConwayEra = AlonzoStAnnTx l ConwayEra`, `Conway/Tx.hs:67`); Dijkstra's is its
-  * own, of both levels (`type StAnnTx l DijkstraEra = DijkstraStAnnTx l DijkstraEra`,
-  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:221`, cardano-ledger 9df9f98c).
+  * StAnnTx (l :: TxLevel) era`, `Core.hs:180`, cardano-ledger f649f975): Shelley's is its
+  * transaction (`type StAnnTx l ShelleyEra = Tx l ShelleyEra`,
+  * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs:204`); Alonzo's, Babbage's and Conway's are
+  * Alonzo's, of a top-level transaction only (`type StAnnTx l AlonzoEra = AlonzoStAnnTx l
+  * AlonzoEra`, `Alonzo/Tx.hs:222`; `type StAnnTx l BabbageEra = AlonzoStAnnTx l BabbageEra`,
+  * `Babbage/Tx.hs:44`; `type StAnnTx l ConwayEra = AlonzoStAnnTx l ConwayEra`, `Conway/Tx.hs:67`);
+  * Dijkstra's is its own, of both levels (`type StAnnTx l DijkstraEra = DijkstraStAnnTx l
+  * DijkstraEra`, `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:221`, cardano-ledger
+  * 9df9f98c).
   */
 type StAnnTx[L <: TxLevel, E <: EraTag] = E match
+  case Shelley  => AtTop[L, shelley.ShelleyTx]
   case Alonzo   => AtTop[L, AlonzoStAnnTx[Alonzo]]
   case Babbage  => AtTop[L, AlonzoStAnnTx[Babbage]]
   case Conway   => AtTop[L, AlonzoStAnnTx[Conway]]

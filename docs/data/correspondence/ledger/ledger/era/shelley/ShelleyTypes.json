@@ -21,6 +21,26 @@
     }
    ]
   },
+  "def ledger.era.shelley.ShelleyMultiSig.read": {
+   "class": "Mirror",
+   "digest": "f74593a1427b07f6",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      264,
+      278
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (MultiSigRaw era))"
+    }
+   ]
+  },
   "def ledger.era.shelley.ShelleyTxOut.getMinCoinTxOut": {
    "class": "Mirror",
    "digest": "d1d20ad08eef1d44",
@@ -39,6 +59,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyTxOut.read": {
+   "class": "Mirror",
+   "digest": "cfb8c6b2c910dbbc",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs",
+     "lines": [
+      156,
+      160
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (ShelleyTxOut era)"
     }
    ]
   },

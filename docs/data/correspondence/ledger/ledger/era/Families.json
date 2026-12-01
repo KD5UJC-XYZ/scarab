@@ -130,11 +130,12 @@
   },
   "type ledger.era.StAnnTx": {
    "class": "Mirror",
-   "digest": "e0d7c3ae953f20e4",
+   "digest": "466b2195e36f4321",
    "evidence": [
-    "EraPlutusContextSuite"
+    "EraPlutusContextSuite",
+    "ShelleyTxSuite"
    ],
-   "note": "Alonzo's, Babbage's and Conway's case `AlonzoStAnnTx` at the top level alone, as the reference's only constructor is of a top-level transaction; Dijkstra's `DijkstraStAnnTx` of both levels",
+   "note": "Shelley's case its transaction, as the reference's `StAnnTx l ShelleyEra = Tx l ShelleyEra`; Alonzo's, Babbage's and Conway's case `AlonzoStAnnTx` at the top level alone, as the reference's only constructor is of a top-level transaction; Dijkstra's `DijkstraStAnnTx` of both levels",
    "structure": "same",
    "upstream": [
     {
@@ -176,12 +177,22 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "StAnnTx l DijkstraEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      204,
+      204
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "StAnnTx l ShelleyEra"
     }
    ]
   },
   "type ledger.era.StAnnTxCache": {
    "class": "Mirror",
-   "digest": "f1f7efe400347422",
+   "digest": "a0f6a3c7ebf6446a",
    "evidence": [
     "EraPlutusContextSuite"
    ],
@@ -226,6 +237,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "StAnnTxCache DijkstraEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      206,
+      206
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "StAnnTxCache ShelleyEra"
     }
    ]
   }

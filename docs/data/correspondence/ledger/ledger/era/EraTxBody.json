@@ -416,6 +416,27 @@
     }
    ]
   },
+  "def ledger.era.ShelleyEraTxBodyExactShelley#ttl": {
+   "class": "Mirror",
+   "digest": "d10ef6a9a0d6a521",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "ShelleyTxSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxBody.hs",
+     "lines": [
+      98,
+      98
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ttlTxBodyL"
+    }
+   ]
+  },
   "given ledger.era.EraTxBody.alonzo": {
    "class": "Mirror",
    "digest": "362bf6b2693063ce",
@@ -447,6 +468,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraTxBody BabbageEra"
+    }
+   ]
+  },
+  "given ledger.era.EraTxBody.shelley": {
+   "class": "Mirror",
+   "digest": "f9ef12d5e30b4d61",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "ShelleyTxSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxBody.hs",
+     "lines": [
+      210,
+      210
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxBody ShelleyEra"
     }
    ]
   },
@@ -499,6 +541,29 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "DijkstraEraTxBody"
+    }
+   ]
+  },
+  "trait ledger.era.ShelleyEraTxBodyExactShelley": {
+   "class": "Deviation",
+   "digest": "7b53dfdfaf2cfd26",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "ShelleyTxSuite"
+   ],
+   "note": "the reference's `ttlTxBodyL`, a member of `ShelleyEraTxBody` constrained by `ExactEra ShelleyEra`, is a class of its own with Shelley's instance alone, so Allegra's and Mary's bodies have none",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6895880261",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxBody.hs",
+     "lines": [
+      98,
+      98
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ttlTxBodyL"
     }
    ]
   }

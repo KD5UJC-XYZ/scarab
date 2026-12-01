@@ -15,6 +15,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Guard,
   KeyHash,
+  Shelley,
+  SlotNo,
   StakePool,
   Staking,
   VocabError,
@@ -115,6 +117,16 @@ trait ShelleyEraTxBody[E <: EraTag] extends EraTxBody[E]:
   /** `updateTxBodyL`: the typed update proposal alone ([[keptUpdate]]). */
   final def update(body: TxBody[TxLevel.Top, E]): Option[Update[E]] =
     keptUpdate(body).map(_.update)
+
+/** The time to live of a body, of Shelley alone (`ttlTxBodyL`, `ExactEra ShelleyEra`,
+  * `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxBody.hs:98`, cardano-ledger f649f975): a member
+  * the reference confines to a range of eras is a class of its own with instances at exactly those
+  * eras (#85, 2026-11-15), so Allegra and Mary, whose bodies have a validity interval instead, have
+  * none.
+  */
+trait ShelleyEraTxBodyExactShelley[E <: EraTag] extends ShelleyEraTxBody[E]:
+  /** `ttlTxBodyL`: the last slot the transaction is valid in. */
+  def ttl(body: TxBody[TxLevel.Top, E]): SlotNo
 
 /** The slots a transaction is valid in, from Allegra (`data ValidityInterval`,
   * `eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:130-134`, cardano-ledger f649f975):
@@ -347,6 +359,9 @@ enum EraField:
 
 /** The instances of each era, the one place that lists the eras having each body class. */
 object EraTxBody:
+  given shelley: (ShelleyEraTxBodyExactShelley[Shelley] { type Level[L <: TxLevel] = TopOnly[L] }) =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody.instance
+
   given alonzo: ((ShelleyEraTxBody[Alonzo] & AlonzoEraTxBodyToConway[Alonzo]) {
     type Level[L <: TxLevel] = TopOnly[L]
   }) =

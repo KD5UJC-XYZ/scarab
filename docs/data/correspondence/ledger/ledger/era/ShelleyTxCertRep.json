@@ -261,6 +261,26 @@
      "symbol": "type TxCert BabbageEra = ShelleyTxCert BabbageEra"
     }
    ]
+  },
+  "given ledger.era.IsShelleyTxCert.shelley": {
+   "class": "Mirror",
+   "digest": "ea2fcf30b178cafd",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      122,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type TxCert ShelleyEra = ShelleyTxCert ShelleyEra"
+    }
+   ]
   }
  },
  "glue": [

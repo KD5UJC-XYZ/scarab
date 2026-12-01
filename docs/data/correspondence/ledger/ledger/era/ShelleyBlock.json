@@ -1,0 +1,137 @@
+{
+ "entries": {
+  "class ledger.era.ShelleyBlockBody": {
+   "class": "Mirror",
+   "digest": "764d7ee77ac5010f",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "the transactions and the size and hash of the segments the body was read from, made only from a block's bytes, where the reference keeps the three segments' bytes and their hash",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      90,
+      101
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyBlockBody"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyBlockBody.shelleyOf": {
+   "class": "Mirror",
+   "digest": "9646d576d7aa64e5",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "every body, then every witness set, then the auxiliary data read by the era's decoders from the segments the flat block decoder parsed, which has already refused a count of witness sets other than the bodies' and an auxiliary data index out of range",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      246,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyBlockBody#hash": {
+   "class": "Mirror",
+   "digest": "4b38bdf25f8d6f74",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      92,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "sbbHash"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyBlockBody#size": {
+   "class": "Mirror",
+   "digest": "58deea0c4eb5df25",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "note": "the segments' length kept from their read, which is what encoding them again at any version gives",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      112,
+      112
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "blockBodySize"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyBlockBody#txs": {
+   "class": "Mirror",
+   "digest": "45ae4b7d5fca184d",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      91,
+      91
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "sbbTxs"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyBlockBody.shelley": {
+   "class": "Mirror",
+   "digest": "9172a22dae1c1526",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      106,
+      112
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockBody ShelleyEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.ShelleyBlockBody#toString",
+    "object ledger.era.ShelleyBlockBody"
+   ],
+   "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the certificate the flat certificate reader read made Shelley's (fromFlat), the reader of a node the readers of a witness set and a body use, and the shared representations read only in Shelley's files"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyBlock.scala"
+}

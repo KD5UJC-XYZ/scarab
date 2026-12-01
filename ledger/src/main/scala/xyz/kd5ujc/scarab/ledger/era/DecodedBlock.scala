@@ -10,7 +10,8 @@ import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError}
   * f649f975): the decoder computed the body's hash and size from the segments it read, so a body
   * made from it has the contents, size and hash of one encoding. Only [[DecodedBlock.decode]] makes
   * one, so the bytes are decoded once whichever era's reader takes the block
-  * (`AlonzoBlock.alonzoOf`, `AlonzoBlock.babbageOf`, `conway.ConwayBlock.of`).
+  * (`ShelleyBlockBody.shelleyOf`, `AlonzoBlock.alonzoOf`, `AlonzoBlock.babbageOf`,
+  * `conway.ConwayBlock.of`).
   */
 final class DecodedBlock private (val block: FlatBlock.Shelley):
   override def toString: String = s"DecodedBlock(${block.era}, ${block.header.slot})"

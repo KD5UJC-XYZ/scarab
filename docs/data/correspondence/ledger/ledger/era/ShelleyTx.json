@@ -21,6 +21,26 @@
     }
    ]
   },
+  "def ledger.era.ShelleyTx.shelleyMinFeeTx": {
+   "class": "Mirror",
+   "digest": "d8a8f578d625525c",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      265,
+      267
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "shelleyMinFeeTx"
+    }
+   ]
+  },
   "def ledger.era.ShelleyTx.validateMultiSig": {
    "class": "Mirror",
    "digest": "272e188a7c218ca8",
