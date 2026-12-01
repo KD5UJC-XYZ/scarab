@@ -732,6 +732,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       wrapEvents: StorageEvents[IO] => StorageEvents[IO] = identity,
       beforeCopy: Option[ChainStorage.CopyStep => IO[Unit]] = None,
       opened: ChainStorage.Recovered[IO, MirrorState] => IO[Unit] = _ => IO.unit,
+      finished: IO[Unit] = IO.unit,
       beforeRelease: IO[Unit] = IO.unit
   )
 
@@ -757,6 +758,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         beforeCopy = second.beforeCopy,
         wrapEvents = second.wrapEvents,
         opened = second.opened,
+        finished = second.finished,
         beforeRelease = second.beforeRelease
       )
       e1 <- log1.get
@@ -823,17 +825,22 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         release <- Deferred[IO, Unit]
         held <- Ref.of[IO, Option[BlockRef]](None)
         storage <- Deferred[IO, ChainStorage.Recovered[IO, MirrorState]]
-        // holds the first periodic snapshot far enough before the tip inside its write, so that
-        // no other snapshot starts until it is released
+        // once the storage is open (and the release below is guaranteed), holds the first
+        // periodic snapshot far enough before the tip inside its write, so that no other snapshot
+        // starts until it is released; during the open, events pass through
         hold = (underlying: StorageEvents[IO]) =>
           new StorageEvents[IO]:
             def emit(event: StorageEvent): IO[Unit] =
               underlying.emit(event) *> (event match
                 case StorageEvent.SnapshotWritten(_, Some(a), _, _)
                     if a.slot + 120 <= tipRef.slot =>
-                  held
-                    .modify(h => (h.orElse(Some(a)), h.isEmpty))
-                    .flatMap(first => IO.whenA(first)(release.get))
+                  storage.tryGet.flatMap(
+                    _.traverse_(_ =>
+                      held
+                        .modify(h => (h.orElse(Some(a)), h.isEmpty))
+                        .flatMap(first => IO.whenA(first)(release.get))
+                    )
+                  )
                 case _ => IO.unit)
         // at the tip, the held snapshot finishes and the storage has no snapshot in flight
         atTip = (step: ChainStorage.CopyStep) =>
@@ -841,14 +848,17 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             case ChainStorage.CopyStep.Advance(t) if t == tipRef =>
               release.complete(()) *> storage.get.flatMap(_.snapshotsWritten)
             case _ => IO.unit
-        // however the run ends (the tip never reached, a timeout, a cancellation), a snapshot
-        // still held goes on before the storage is released, whose stop waits for it
+        // once the copy runner is done, a snapshot still held (the tip never reached) goes on
+        drained = storage.get.flatMap(_.copied) *> release.complete(()).void
+        // however the run ends (a failure, a timeout, a cancellation), a snapshot still held goes
+        // on before the storage is released, whose stop waits for it
         e2 <- snapshotsExport(
           root,
           SecondRun(
             wrapEvents = hold,
             beforeCopy = Some(atTip),
             opened = storage.complete(_).void,
+            finished = drained,
             beforeRelease = release.complete(()).void
           )
         )
