@@ -24,11 +24,8 @@
   "def ledger.era.ShelleyTx.validateMultiSig": {
    "class": "Mirror",
    "digest": "272e188a7c218ca8",
-   "evidence": [
-    "ShelleyTypesSuite"
-   ],
-   "note": "in an era whose native script is Shelley's: the evidence NativeScript[E] =:= ShelleyMultiSig stands for the reference's `NativeScript era ~ MultiSig era`; only Shelley has it, and no EraTx[Shelley] exists before Shelley's transactions are on the era types, so ShelleyTypesSuite checks the constraint only",
-   "structure": "differs",
+   "note": "evalMultiSig of the key hashes of the transaction's key witnesses (witVKeyHash over addrTxWitsL), as the pinned expression; the evidence NativeScript[E] =:= ShelleyMultiSig stands for the reference's `NativeScript era ~ MultiSig era`, which only Shelley has",
+   "structure": "same",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",

@@ -35,8 +35,14 @@ object MaryTxOut:
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, MaryTxOut] =
-    (ShelleyTxOutRep.noDatumNorScript(out) *> ShelleyTxOutRep.compactCoin(out))
-      .as(ShelleyTxOutRep(out.raw, out.address, MultiAssetValue.of(out.value), out.valueSize))
+    (ShelleyTxOutRep.noDatumNorScript(out) *> ShelleyTxOutRep.compactCoin(out)).map(coin =>
+      ShelleyTxOutRep(
+        out.raw,
+        out.address,
+        MultiAssetValue.of(out.value.copy(coin = coin.toBigInt)),
+        out.valueSize
+      )
+    )
 
   /** The output in the form the store keeps: the stored output [[fromStored]] read, but for a value
     * with a zero quantity or an empty policy, which the read dropped.

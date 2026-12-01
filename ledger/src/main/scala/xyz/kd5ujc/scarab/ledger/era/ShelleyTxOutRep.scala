@@ -36,20 +36,22 @@ object ShelleyTxOutRep:
     for
       _ <- Either.cond(out.value.assets.isEmpty, (), EraTxError.NotInEra(EraField.MultiAsset))
       _ <- noDatumNorScript(out)
-      _ <- compactCoin(out)
-    yield ShelleyTxOutRep(out.raw, out.address, AdaValue(out.value.coin), out.valueSize)
+      coin <- compactCoin(out)
+    yield ShelleyTxOutRep(out.raw, out.address, AdaValue(coin.toBigInt), out.valueSize)
 
-  /** Refused if the stored output's coin is outside `Word64`, a negative one among them: an output
-    * holds its value compact (`txOutCompactValue`,
-    * `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs:56-59`), a coin's compact form is a
-    * `Word64` (`instance Compactible Coin`,
+  /** The stored output's coin as a compact coin, the proof the readers build the output's lovelace
+    * from; refused if it is outside `Word64`, a negative one among them: an output holds its value
+    * compact (`txOutCompactValue`, `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs:56-59`),
+    * a coin's compact form is a `Word64` (`instance Compactible Coin`,
     * `libs/cardano-ledger-core/src/Cardano/Ledger/Coin.hs:147-154`), and so is the coin of Mary's
     * compact value (`CompactValueAdaOnly`, `CompactValueMultiAsset`,
     * `eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs:420-426`), cardano-ledger f649f975. The
     * refusal is the vocabulary's of a compact coin out of range ([[CompactCoin.fromCoin]]).
     */
-  private[era] def compactCoin(out: xyz.kd5ujc.scarab.ledger.TxOut): Either[EraTxError, Unit] =
-    CompactCoin.fromCoin(Coin(out.value.coin)).bimap(EraTxError.Vocab(_), _ => ())
+  private[era] def compactCoin(
+      out: xyz.kd5ujc.scarab.ledger.TxOut
+  ): Either[EraTxError, CompactCoin] =
+    CompactCoin.fromCoin(Coin(out.value.coin)).leftMap(EraTxError.Vocab(_))
 
   /** Refused if the stored output holds a datum or a reference script, which no output of Shelley,
     * Allegra or Mary has.
