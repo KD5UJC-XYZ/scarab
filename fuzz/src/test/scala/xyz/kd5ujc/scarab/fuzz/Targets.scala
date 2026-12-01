@@ -2672,4 +2672,4 @@ object Targets:
         genesisPoolFields
       ) ++ nativeSnapshots ++ ancillary ++ mithril ++ networkIdentity ++ volatileLog ++
       nodeConfiguration ++ nodeTopologyFile ++ UplcTargets.all ++
-      CurveTargets.all
+      CurveTargets.all ++ IntegerTargets.all

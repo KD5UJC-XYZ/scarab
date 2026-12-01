@@ -13,7 +13,8 @@ witness sets and whole submitted transactions per era, addresses and outputs, sc
 evaluator's `deserialiseScript` (`uplc`; an admitted program written back must decode to itself), node-to-client
 queries and protocol-parameter updates, the node's own volatile log, and the operator's `config.json` and `topology.json`. `Targets.all` is the maintained target registry.
 Two differential targets also check the vendored curve arithmetic and the Ed25519 verifiers against oracles
-that add no dependency ([below](#curve-arithmetic-and-ed25519-verification-1418)).
+that add no dependency ([below](#curve-arithmetic-and-ed25519-verification-1418)), and one the product of the own
+evaluator's `multiplyInteger` against the JDK's ([below](#integer-multiplication-1475)).
 
 Inputs (`Mutate.scala`, `Corpus.scala`): ScalaCheck generators that take a seed item and apply one to four
 mutations (bit flips, truncation, extension, a head rewritten to declare 2^60 elements, a fresh head with a huge
@@ -343,3 +344,36 @@ to refuse the signer's valid signatures, `fuzz 100000 1 4 ed25519-verification` 
 
 A case of `ed25519-verification` runs three verifiers, hundreds of times what a decoder's case costs, so the target
 takes a quarter of a run's cases (`Target`'s `share`); `curve25519-arithmetic` takes them all.
+
+### Integer multiplication (#1475)
+
+[`IntegerTargets.scala`](../../fuzz/src/test/scala/xyz/kd5ujc/scarab/fuzz/IntegerTargets.scala) registers
+`integer-multiplication`, which compares the product of `multiplyInteger` in the own evaluator (`Multiplication`, in
+`uplc`'s `builtin/core`) with `BigInteger.multiply`, the multiplication every product took before #1475 and every
+small one still takes. Its bytes are operands, as the curve targets' are: byte 0 chooses the route (the dispatch,
+the number-theoretic transform alone, or pieces alone), the signs, whether the two operands are one value, and the
+first operand's shape; byte 1 the second operand's shape and the width of the pieces; bytes 2 and 3 where the rest
+of the input divides into the two operands. A shape is the bytes as a magnitude, the bytes with the top bit set, all
+ones of that length (every coefficient of the transform the largest it can be), the bytes complemented (carries
+through runs of ones), a power of two of that length or a neighbour of one, or the bytes with whole zero words.
+
+- The dispatch route compares `Multiplication.product` in both orders and the `BigInt` entry point the denotation
+  calls, so it reaches whichever method the operands' sizes choose: the library, pieces or the transform.
+- The transform route plans the product of the magnitudes at any size and compares the transform's product, and
+  the pieces route cuts the larger magnitude into pieces and compares their sum: of 1 to 16 bytes while the
+  smaller operand is below the size where the dispatch leaves the library, and of one to four times the smaller
+  operand's length above it (a piece much shorter than a large multiplier would be a product of unequal sizes for
+  the JDK, the allocation pieces exist to avoid), at most 256 of them. Each must be exact for every size it takes,
+  well below the sizes the dispatch gives it.
+
+An operand is as long as the input gives it, so a long input buys large operands and a short one cannot, and the
+allocation bound stays the input's: 4,000 bytes an input byte, since the JDK's own multiplication allocates several
+hundred times its operands. The seeds span every method's sizes, from one byte to operands either side of the
+thresholds of `Multiplication` and past the transform's, in each route; `GuardSuite` checks that they reach the
+library, pieces and the transform. A case costs up to a few products of operands of tens of thousands of bytes, so
+the target takes a tenth of a run's cases (`Target`'s `share`). A disagreement fails the target with both operands
+in hex, the route and the width. `fuzz <cases> <first seed> <seeds> integer` selects it.
+
+The target was shown to fail: with the transform's carry cut to 16 bits, or each piece a byte short,
+`fuzz 100000 1 4 integer` fails with seed 1 and prints a shrunk case of a few bytes. `MultiplicationSuite` (`uplc`
+tests) holds the deterministic cases, the largest sizes among them; the target adds what mutation finds around them.

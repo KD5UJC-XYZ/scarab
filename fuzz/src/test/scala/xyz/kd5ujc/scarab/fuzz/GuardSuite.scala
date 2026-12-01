@@ -173,6 +173,22 @@ class GuardSuite extends ScalaCheckSuite:
     assertEquals(cold, Vector.empty, "targets that accepted none of their seeds in this run")
   }
 
+  test("the integer-multiplication seeds reach each method of the dispatch") {
+    import xyz.kd5ujc.scarab.uplc.builtin.core.Multiplication.Method
+    val target =
+      Targets.all.find(_.name == "integer-multiplication").getOrElse(fail("missing target"))
+    val reached = target.corpus().map(IntegerTargets.method).map {
+      case Method.Library         => "library"
+      case Method.Pieces(_, _, _) => "pieces"
+      case Method.Transform(_)    => "transform"
+    }
+    assertEquals(
+      reached.toSet,
+      Set("library", "pieces", "transform"),
+      "the methods the seeds reach"
+    )
+  }
+
   test("generic engine targets accept exact upstream ChainSync and BlockFetch mock-domain seeds") {
     for name <- Vector("chainsync-engine-opaque", "blockfetch-engine-opaque") do
       val target = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name target"))
