@@ -55,6 +55,7 @@ type TxBody[L <: TxLevel, E <: EraTag] = E match
   * `libs/cardano-ledger-core/src/Cardano/Ledger/Core/TxCert.hs:58`, cardano-ledger f649f975).
   */
 type TxCert[E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyTxCert
   case Alonzo   => alonzo.AlonzoTxCert
   case Babbage  => babbage.BabbageTxCert
   case Conway   => conway.ConwayTxCert
@@ -107,6 +108,7 @@ type PlutusScript[E <: EraTag] = E match
   * `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs:516`, cardano-ledger f649f975).
   */
 type TxWits[E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyTxWits
   case Alonzo   => alonzo.AlonzoTxWits
   case Babbage  => babbage.BabbageTxWits
   case Conway   => conway.ConwayTxWits
@@ -140,6 +142,7 @@ type ScriptsNeeded[E <: EraTag] = E match
   * `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs:483`, cardano-ledger f649f975).
   */
 type TxAuxData[E <: EraTag] = E match
+  case Shelley  => shelley.ShelleyTxAuxData
   case Alonzo   => alonzo.AlonzoTxAuxData
   case Babbage  => babbage.BabbageTxAuxData
   case Conway   => conway.ConwayTxAuxData
@@ -170,11 +173,13 @@ type StAnnTx[L <: TxLevel, E <: EraTag] = E match
   case Dijkstra => dijkstra.DijkstraStAnnTx[L]
 
 /** The cache annotated transactions share (`type StAnnTxCache era`, `Core.hs:183`, cardano-ledger
-  * f649f975): Alonzo's, Babbage's and Conway's the runnable scripts by hash (`Alonzo/Tx.hs:224`,
-  * `Babbage/Tx.hs:46`, `Conway/Tx.hs:69`), and so is Dijkstra's
+  * f649f975): Shelley's none (`type StAnnTxCache ShelleyEra = ()`, `Shelley/Tx.hs:206`); Alonzo's,
+  * Babbage's and Conway's the runnable scripts by hash (`Alonzo/Tx.hs:224`, `Babbage/Tx.hs:46`,
+  * `Conway/Tx.hs:69`), and so is Dijkstra's
   * (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:223`, cardano-ledger 9df9f98c).
   */
 type StAnnTxCache[E <: EraTag] = E match
+  case Shelley  => Unit
   case Alonzo   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Alonzo]]
   case Babbage  => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Babbage]]
   case Conway   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Conway]]

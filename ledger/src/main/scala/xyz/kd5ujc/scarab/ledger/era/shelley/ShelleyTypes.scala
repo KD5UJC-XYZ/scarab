@@ -8,7 +8,10 @@ import xyz.kd5ujc.scarab.ledger.{
   Address,
   ByteStrings,
   LedgerDecodeError,
-  NativeScript as FlatNativeScript
+  NativeScript as FlatNativeScript,
+  ScriptKind,
+  TxOut as FlatTxOut,
+  Value as FlatValue
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
@@ -42,6 +45,27 @@ object ShelleyTxOut:
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, ShelleyTxOut] =
     ShelleyTxOutRep.adaOnlyFromStored(out)
+
+  /** An output of a Shelley body: `DecCBOR (ShelleyTxOut era)` (`decodeRecordNamed "ShelleyTxOut"`
+    * of the compact address and the compact coin,
+    * `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs:156-160`, cardano-ledger f649f975),
+    * read by the flat decoder's reader of an output at Shelley, in the address mode `mode` of the
+    * decoder version, of the two-item form alone and its value lovelace alone, and then held as the
+    * store's output is ([[fromStored]]): its bytes, address and value as they arrived.
+    */
+  private[shelley] def read(n: Node, mode: Address.Mode)(using
+      ByteStrings
+  ): Either[EraTxError, ShelleyTxOut] =
+    FlatTxOut
+      .decode(
+        n,
+        mode,
+        FlatTxOut.Forms.Pair,
+        ScriptKind.Native,
+        FlatValue.Decoding.CoinOnly
+      )
+      .leftMap(e => EraTxError.Decode(e))
+      .flatMap(ShelleyTxOutRep.adaOnlyFromStored)
 
   /** The output in the form the store keeps, the inverse of [[fromStored]]. */
   private[ledger] def toStored(out: ShelleyTxOut): xyz.kd5ujc.scarab.ledger.TxOut =
@@ -83,6 +107,14 @@ object ShelleyMultiSig:
     NativeScriptRep
       .decode[xyz.kd5ujc.scarab.ledger.era.NativeForm.MultiSig](n)
       .leftMap(e => EraTxError.Decode(LedgerDecodeError.NativeScript(e)))
+
+  /** [[decode]] with its refusal the decoder's, as a witness set's reader takes it. */
+  private[shelley] def read(
+      n: Node
+  )(using ByteStrings): Either[LedgerDecodeError, ShelleyMultiSig] =
+    NativeScriptRep
+      .decode[xyz.kd5ujc.scarab.ledger.era.NativeForm.MultiSig](n)
+      .leftMap(LedgerDecodeError.NativeScript(_))
 
   extension (m: ShelleyMultiSig)
     /** The shared representation, read only: the evaluation and the upgrade into Allegra read it.

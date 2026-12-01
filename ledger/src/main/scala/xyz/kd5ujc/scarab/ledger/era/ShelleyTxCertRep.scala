@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
   GenesisDelegate,
   KeyHash,
+  Shelley,
   StakePool,
   Staking,
   VRFVerKeyHash
@@ -144,6 +145,9 @@ object IsShelleyTxCert:
   /** The evidence of the compiler's proof `proof`. */
   def of[E <: EraTag](using proof: TxCert[E] =:= ShelleyTxCertRep): IsShelleyTxCert[E] =
     new IsShelleyTxCert[E](proof)
+
+  given shelley: IsShelleyTxCert[Shelley] =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxCert.isShelleyTxCert
 
   given alonzo: IsShelleyTxCert[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxCert.isShelleyTxCert
