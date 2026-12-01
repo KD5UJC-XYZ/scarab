@@ -1,5 +1,26 @@
 {
  "entries": {
+  "def ledger.era.AllegraScripts.encodeTimelock": {
+   "class": "Mirror",
+   "digest": "e7fe90f8825970b6",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "EncCBOR (TimelockRaw era), the encoding Allegra's constructors memoize (mkMemoizedEra), the sub-scripts encodeStrictSeq's variable-length list; a fold on the heap (TreeFold) where the reference recurses; ShelleyTypesSuite checks hand-worked bytes and that it writes what the Dijkstra translation's encoder writes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs",
+     "lines": [
+      223,
+      231
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TimelockRaw"
+    }
+   ]
+  },
   "def ledger.era.AllegraScripts.evalTimelock": {
    "class": "Mirror",
    "digest": "2bb0efcff707b7d5",

@@ -414,6 +414,12 @@
     "object ledger.era.CompactValue"
    ],
    "reason": "the companion of the compact multi-asset value, which holds its two constructors and the reference's `to`, `from` and MaryValue's `modifyCompactCoin`, each mapped by itself (#85)"
+  },
+  {
+   "definitions": [
+    "def ledger.era.AdaValue.stored"
+   ],
+   "reason": "the value in the form the node stores an output's value in (design §3.6), the lovelace with no asset"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/Values.scala"

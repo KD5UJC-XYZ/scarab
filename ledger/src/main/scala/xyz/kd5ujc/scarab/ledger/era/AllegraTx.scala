@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.Eval
-import cats.syntax.foldable.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import cats.syntax.all.*
+import xyz.kd5ujc.scarab.codec.{Bytes, TreeFold}
 import xyz.kd5ujc.scarab.ledger.NativeScript as FlatNativeScript
 import xyz.kd5ujc.scarab.ledger.state.EraTag
 
@@ -44,6 +44,31 @@ object AllegraScripts:
         case NOfK(m, _)                => isValidMOf(m, t.children, 0)
     )
     go(timelock).value
+
+  /** `EncCBOR (TimelockRaw era)` (`Allegra/Scripts.hs:223-231`, cardano-ledger f649f975), the
+    * encoding Allegra's constructors memoize (`mkMemoizedEra`): each form `Sum` of its tag and
+    * fields, a definite list of the tag (`encodeWord`) and the fields; a key hash its bytes; `m` an
+    * `Int` (`encodeInt`) and a slot a `Word64`, each in its shortest head; and the sub-scripts a
+    * `StrictSeq` (`encodeStrictSeq`, cardano-ledger-binary
+    * `Binary/Encoding/Encoder.hs:458-468, 512-518` at f649f975), a definite list of up to 23 and an
+    * indefinite one past that, each sub-script in its own encoding. Nesting is unbounded, so the
+    * fold keeps its stack on the heap ([[TreeFold]]).
+    */
+  def encodeTimelock(script: FlatNativeScript): Encoding =
+    import Encoding.*
+    import FlatNativeScript.{AllOf, AnyOf, InvalidBefore, InvalidHereafter, NOfK, Sig}
+    def sum(tag: Int, fields: Int): Encoding = encodeListLen(fields + 1) |+| encodeInteger(tag)
+    def scripts(encoded: Vector[Encoding]): Encoding =
+      variableListLenEncoding(encoded.size, encoded.combineAll)
+    TreeFold.fold[FlatNativeScript, Encoding](script) {
+      case Sig(hash) => TreeFold.Step.Leaf(sum(0, 1) |+| encodeBytes(hash))
+      case AllOf(ss) => TreeFold.Step.Branch(ss, es => Right(sum(1, 1) |+| scripts(es)))
+      case AnyOf(ss) => TreeFold.Step.Branch(ss, es => Right(sum(2, 1) |+| scripts(es)))
+      case NOfK(m, ss) =>
+        TreeFold.Step.Branch(ss, es => Right(sum(3, 2) |+| encodeInteger(m) |+| scripts(es)))
+      case InvalidBefore(slot)    => TreeFold.Step.Leaf(sum(4, 1) |+| encodeInteger(slot))
+      case InvalidHereafter(slot) => TreeFold.Step.Leaf(sum(5, 1) |+| encodeInteger(slot))
+    }
 
 /** Allegra's transaction functions (`eras/allegra/impl/src/Cardano/Ledger/Allegra/Tx.hs`,
   * cardano-ledger f649f975).

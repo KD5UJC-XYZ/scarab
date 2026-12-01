@@ -3,11 +3,11 @@ package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, Datum, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, CborRead, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
   AllegraEraScript,
-  EraField,
+  AllegraScripts,
   EraTxError,
   EraTxOut,
   NativeScriptRep,
@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TimelockScripts,
   Val
 }
+import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyMultiSig, ShelleyTxOut}
 import xyz.kd5ujc.scarab.ledger.state.Allegra
 
 // Allegra's types: the opaque types are transparent in this file only, so only this file makes a
@@ -34,17 +35,17 @@ object AllegraTxOut:
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, AllegraTxOut] =
-    for
-      _ <- Either.cond(out.value.assets.isEmpty, (), EraTxError.NotInEra(EraField.MultiAsset))
-      _ <- Either.cond(out.datum == Datum.NoDatum, (), EraTxError.NotInEra(EraField.Datum))
-      _ <- Either.cond(out.scriptRef.isEmpty, (), EraTxError.NotInEra(EraField.ReferenceScript))
-      // an output's coin is a `Word64` (`CompactForm Coin`), so no output holds a negative one
-      ada <- Either.cond(
-        out.value.coin >= 0,
-        AdaValue(out.value.coin),
-        EraTxError.NotInEra(EraField.NegativeValue)
-      )
-    yield ShelleyTxOutRep(out.raw, out.address, ada, out.valueSize)
+    ShelleyTxOutRep.adaOnlyFromStored(out)
+
+  /** The output in the form the store keeps, the inverse of [[fromStored]]. */
+  private[ledger] def toStored(out: AllegraTxOut): xyz.kd5ujc.scarab.ledger.TxOut =
+    ShelleyTxOutRep.toStored(out)(_.stored)
+
+  /** A Shelley output carried into Allegra (`upgradeTxOut (TxOutCompact addr cfval) = TxOutCompact
+    * (coerce addr) cfval`, `eras/allegra/impl/src/Cardano/Ledger/Allegra/TxOut.hs:23`,
+    * cardano-ledger f649f975): the same address, lovelace and bytes.
+    */
+  def translate(out: ShelleyTxOut): AllegraTxOut = out.rep
 
   extension (out: AllegraTxOut)
     /** The shared representation, read only: the translation into Mary reads it. */
@@ -70,6 +71,28 @@ object AllegraTimelock:
     NativeScriptRep
       .decode[xyz.kd5ujc.scarab.ledger.era.NativeForm.Timelock](n)
       .leftMap(e => EraTxError.Decode(LedgerDecodeError.NativeScript(e)))
+
+  /** A Shelley script carried into Allegra (`upgradeScript = upgradeMultiSig`,
+    * `eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:319-334`, cardano-ledger f649f975):
+    * rebuilt through Allegra's constructors, each of which memoizes a fresh encoding
+    * (`mkRequireSignatureTimelock` to `mkRequireMOfTimelock`, `mkMemoizedEra`, `:422-444`), rather
+    * than carried with its bytes as `translateTimelock` carries a time lock (`:203-218`). A script
+    * read in another form than that encoding's therefore has new bytes and a new hash. The encoding
+    * ([[AllegraScripts.encodeTimelock]]) is read back here so each level has its bytes; Allegra
+    * reads every Shelley script, so a refusal is a defect of the encoder.
+    */
+  def translate(m: ShelleyMultiSig): Either[EraTxError, AllegraTimelock] =
+    CborRead
+      .decode(AllegraScripts.encodeTimelock(m.rep.script).bytes)
+      .flatMap(n =>
+        NativeScriptRep
+          .decode[xyz.kd5ujc.scarab.ledger.era.NativeForm.Timelock](n)(using
+            summon,
+            ByteStrings.Definite
+          )
+          .leftMap(LedgerDecodeError.NativeScript(_))
+      )
+      .leftMap(EraTxError.TranslationReadBack(_))
 
   extension (t: AllegraTimelock)
     /** The shared representation, read only: the translation into Mary reads it. */

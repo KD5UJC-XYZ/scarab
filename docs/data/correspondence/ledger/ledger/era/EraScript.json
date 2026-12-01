@@ -570,6 +570,27 @@
     }
    ]
   },
+  "given ledger.era.EraScript.shelley": {
+   "class": "Mirror",
+   "digest": "7df2ee3f2dbe6043",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "Shelley's script instance, the one place listing the eras of the script classes; the builders are not here",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Scripts.hs",
+     "lines": [
+      139,
+      173
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyEraScript ShelleyEra"
+    }
+   ]
+  },
   "trait ledger.era.DijkstraEraScript": {
    "class": "Gap",
    "digest": "9deb25aac7613ce5",

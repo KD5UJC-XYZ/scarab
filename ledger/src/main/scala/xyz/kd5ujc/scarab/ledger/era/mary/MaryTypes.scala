@@ -3,10 +3,9 @@ package xyz.kd5ujc.scarab.ledger.era.mary
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, Datum, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraEraScript,
-  EraField,
   EraTxError,
   EraTxOut,
   MultiAssetValue,
@@ -33,10 +32,13 @@ object MaryTxOut:
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, MaryTxOut] =
-    for
-      _ <- Either.cond(out.datum == Datum.NoDatum, (), EraTxError.NotInEra(EraField.Datum))
-      _ <- Either.cond(out.scriptRef.isEmpty, (), EraTxError.NotInEra(EraField.ReferenceScript))
-    yield ShelleyTxOutRep(out.raw, out.address, MultiAssetValue.of(out.value), out.valueSize)
+    ShelleyTxOutRep
+      .noDatumNorScript(out)
+      .as(ShelleyTxOutRep(out.raw, out.address, MultiAssetValue.of(out.value), out.valueSize))
+
+  /** The output in the form the store keeps, the inverse of [[fromStored]]. */
+  private[ledger] def toStored(out: MaryTxOut): xyz.kd5ujc.scarab.ledger.TxOut =
+    ShelleyTxOutRep.toStored(out)(_.stored)
 
   /** An Allegra output carried into Mary (`upgradeTxOut`): the same address and bytes, its lovelace
     * as a multi-asset value.

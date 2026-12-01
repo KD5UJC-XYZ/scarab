@@ -13,5 +13,57 @@
   "val ledger.era.allegra.AllegraTimelock.instance": null,
   "val ledger.era.allegra.AllegraTxOut.instance": null
  },
+ "entries": {
+  "def ledger.era.allegra.AllegraTimelock.translate": {
+   "class": "Mirror",
+   "digest": "99516657c6d33117",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "upgradeScript = upgradeMultiSig (Allegra/Scripts.hs:334): rebuilt through Allegra's constructors, which memoize a fresh encoding (encodeTimelock), read back so each level has its bytes as a window of the root's; a refusal of the read-back is a defect of the encoder (TranslationReadBack), as DijkstraNativeScript.translate's; ShelleyTypesSuite checks a script in that encoding keeps its bytes and hash and one in another gets new ones",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs",
+     "lines": [
+      319,
+      325
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradeMultiSig"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTxOut.translate": {
+   "class": "Mirror",
+   "digest": "02eead19d6ac7a5b",
+   "evidence": [
+    "ShelleyTypesSuite"
+   ],
+   "note": "upgradeTxOut: a Shelley output's address, lovelace and bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxOut.hs",
+     "lines": [
+      23,
+      23
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradeTxOut"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.allegra.AllegraTxOut.toStored"
+   ],
+   "reason": "the glue to the form the node stores an output in (design §3.6): a stored output read as the era's, refused if it holds what the era's output cannot, and written back to the same stored form"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraTypes.scala"
 }
