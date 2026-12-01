@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.storage.haskell.state
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Address, Datum, TxIn, TxOut, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
+import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, Datum, ScriptKind, TxIn, TxOut, Value}
 import xyz.kd5ujc.scarab.ledger.state.{ProtVer, Word64}
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 
@@ -94,8 +94,18 @@ class UtxoCodecsSuite extends FunSuite:
       "a1825820ddb5a49daf179efe7e0871227653e8cfada9c8349466b681eaa31421ad85bffd00a3005839" +
         "00f3ceb83634409df0bab2d19f7fddcd58c50d55f9c860016603adf428fd0e76758056faf339ce7e443b3cd3" +
         "63adba749de1318fe2bca32e65011a0098968003d81849820446450101002499"
-    val raw = Bytes.fromHex(answer).fold(e => fail(e.toString), identity)
-    val read = UtxoCodecs.utxo.decodeBytes(raw).fold(e => fail(e.toString), identity)
-    assertEquals(read.values.flatMap(_.scriptRef).size, 1)
-    assertEquals(UtxoCodecs.utxo.write(read).map(_.hex), Right(answer))
+    // the output (the answer's one value) read as Dijkstra reads its outputs, PlutusV4 admitted; the
+    // node holds it so in its store (`UtxoStore.Coding`, which keeps PlutusV4, StoredScriptKindSuite)
+    // after the map head (1 byte) and the input `[h'…', 0]` (36 bytes)
+    val outputHex = answer.drop(2 + 2 * 36)
+    val output = Bytes.fromHex(outputHex).fold(e => fail(e.toString), identity)
+    val node = Cbor.decode(output).fold(e => fail(e.toString), identity)
+    val out = TxOut
+      .decode(node, Address.Mode.Stored, TxOut.Forms.Stored, ScriptKind.PlutusV4)(using
+        ByteStrings.Chunked
+      )
+      .fold(e => fail(e.toString), identity)
+    assertEquals(out.scriptRef.map(_.kind), Some(ScriptKind.PlutusV4))
+    val in = TxIn(Bytes.fromHex(answer.slice(8, 72)).fold(e => fail(e.toString), identity), 0)
+    assertEquals(UtxoCodecs.utxo.write(Map(in -> out)).map(_.hex), Right(answer))
   }
