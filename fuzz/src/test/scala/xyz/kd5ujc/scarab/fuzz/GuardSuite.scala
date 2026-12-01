@@ -189,6 +189,17 @@ class GuardSuite extends ScalaCheckSuite:
     )
   }
 
+  test(
+    "integer-multiplication: a payload of 65,536 bytes split at 0x8000 is two halves, compared"
+  ) {
+    val in = IntegerTargets.halfSplit
+    assertEquals(in.length - 4, 65536, "the payload's length")
+    assertEquals(in(2) & 0xff, 0x80, "the split's high byte")
+    assertEquals(in(3) & 0xff, 0, "the split's low byte")
+    assertEquals(IntegerTargets.operandBytes(in), (32768, 32768), "the operands' lengths")
+    assertEquals(IntegerTargets.compares(in), true, "the transform route's comparison ran")
+  }
+
   test("generic engine targets accept exact upstream ChainSync and BlockFetch mock-domain seeds") {
     for name <- Vector("chainsync-engine-opaque", "blockfetch-engine-opaque") do
       val target = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name target"))

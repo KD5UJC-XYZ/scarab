@@ -87,14 +87,28 @@ object IntegerTargets:
   /** The operands, the route and the pieces' width that an input reads as. */
   private final case class Case(x: BigInteger, y: BigInteger, route: Route, width: Int)
 
+  /** The bytes of the two operands: the payload after byte 3, split at the 16-bit fraction of its
+    * length that bytes 2 and 3 give, computed in a `Long` (a payload of 65,536 bytes split at
+    * 0x8000 would overflow an `Int`), so the first part is at most the payload.
+    */
+  private def parts(in: Array[Byte]): (Array[Byte], Array[Byte]) =
+    val payload = in.drop(4)
+    val fraction = (unsigned(in, 2).toLong << 8) | unsigned(in, 3)
+    val split = (fraction * payload.length / 65536).toInt
+    (payload.take(split), payload.drop(split))
+
+  /** The lengths in bytes of the two operands an input splits into. */
+  def operandBytes(in: Array[Byte]): (Int, Int) =
+    val (x, y) = parts(in)
+    (x.length, y.length)
+
   private def read(in: Array[Byte]): Case =
     val flags = unsigned(in, 0)
     val second = unsigned(in, 1)
-    val payload = in.drop(4)
-    val split = ((unsigned(in, 2) << 8) | unsigned(in, 3)) * payload.length / 65536
+    val (xBytes, yBytes) = parts(in)
     val shapes = Shape.values
-    val x0 = operand(payload.take(split), shapes((flags >>> 5) % shapes.length))
-    val y0 = operand(payload.drop(split), shapes(second % shapes.length))
+    val x0 = operand(xBytes, shapes((flags >>> 5) % shapes.length))
+    val y0 = operand(yBytes, shapes(second % shapes.length))
     val y1 = if (flags & 4) != 0 then x0 else y0
     val x = if (flags & 8) != 0 then x0.negate else x0
     val y = if (flags & 16) != 0 then y1.negate else y1
@@ -122,7 +136,11 @@ object IntegerTargets:
     if got != expected then
       fail(s"$what is ${got.toString(16)}, expected ${expected.toString(16)}", c)
 
-  private def run(in: Array[Byte]): Unit =
+  /** Runs the input's comparison, which throws on a disagreement, and says whether it ran: the
+    * transform route has nothing to compare where no plan covers the product (a zero operand), and
+    * the pieces route where the smaller operand is zero. Only a comparison that ran is counted.
+    */
+  private def run(in: Array[Byte]): Boolean =
     val c = read(in)
     val expected = c.x.multiply(c.y)
     val a = c.x.abs
@@ -138,20 +156,26 @@ object IntegerTargets:
           "Multiplication(BigInt x, BigInt y)",
           c
         )
+        true
       case Route.Transform =>
         NumberTheoreticTransform
           .plan(large, small)
-          .foreach(plan =>
+          .map(plan =>
             same(NumberTheoreticTransform.product(plan), large.multiply(small), "the transform", c)
           )
+          .isDefined
       case Route.Pieces =>
         Multiplication
           .Width(c.width)
           .filter(_ => small.signum > 0)
-          .foreach(width =>
+          .map(width =>
             same(Multiplication.byPieces(large, small, width), large.multiply(small), "pieces", c)
           )
-    hit()
+          .isDefined
+
+  /** Whether the input's comparison runs (a disagreement throws), for the checks of `GuardSuite`.
+    */
+  def compares(in: Array[Byte]): Boolean = run(in)
 
   /** The method the dispatch chooses for an input, for the check that the seeds reach each one. */
   def method(in: Array[Byte]): Multiplication.Method =
@@ -179,6 +203,11 @@ object IntegerTargets:
     val total = math.max(1, xBytes + yBytes)
     val split = math.min(65535, (xBytes.toLong * 65536 + total - 1) / total).toInt
     Array(first.toByte, yShape.toByte, (split >>> 8).toByte, split.toByte) ++ payload
+
+  /** A transform input whose payload of 65,536 bytes is split at 0x8000: two operands of 32,768
+    * bytes, where a split computed in an `Int` overflowed to an empty first operand.
+    */
+  val halfSplit: Array[Byte] = seed(1, 0, 1, 1, 32768, 32768, new SplittableRandom(65536))
 
   // Operand sizes in bytes: small ones, either side of where the dispatch leaves the library
   // (SmallestBits) and of the pieces' ratio, and products either side of the fewest coefficients
@@ -218,7 +247,7 @@ object IntegerTargets:
       seed(1, 0, 2, 2, fewest, fewest, random),
       seed(2, 0, 1, 1, unequal / 2, 4 * unequal, random)
     )
-    small ++ large
+    small ++ large :+ halfSplit
 
   // The first case of each route loads the classes it runs, more than an input's allocation bound
   // allows: each route runs once on a seed outside the probe, as `CurveTargets` warms its
@@ -237,5 +266,10 @@ object IntegerTargets:
     * input byte.
     */
   val all: Vector[Target] = Vector(
-    Target(name, () => warmed, in => Probe.run(name, in, perByte = 4000)(run(in.bytes)), share = 10)
+    Target(
+      name,
+      () => warmed,
+      in => Probe.run(name, in, perByte = 4000)(if run(in.bytes) then hit()),
+      share = 10
+    )
   )
