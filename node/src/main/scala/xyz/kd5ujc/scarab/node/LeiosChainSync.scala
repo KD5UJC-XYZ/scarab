@@ -232,6 +232,6 @@ object LeiosChainSync:
     * 975-987); none where the node could not make the view.
     */
   def maxEbTxsSize(bound: LeiosView): Option[BytesSize] = bound match
-    case LeiosView.Of(view)     => Some(BytesSize.wrap(view.maxEbTxsSize.toLong))
-    case LeiosView.WithoutLeios => Some(BytesSize.zero)
-    case LeiosView.Unknown      => None
+    case LeiosView.Of(bound, _, _) => Some(BytesSize.wrap(bound.toLong))
+    case LeiosView.WithoutLeios    => Some(BytesSize.zero)
+    case LeiosView.Unknown         => None

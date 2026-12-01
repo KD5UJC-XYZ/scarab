@@ -141,7 +141,11 @@ object LeiosClaimCheck:
           decided(LeiosValidClaims.Announcing.AtGenesis)
         case (Some(rb), BlockPool.Predecessor.Validated(slot, view)) =>
           block(Word64.clamped(slot), rb)(view match
-            case LeiosView.Of(v) => seated(v.committee, v.quorum).map(_.bimap(undecided, Some(_)))
+            case LeiosView.Of(_, seats, quorum) =>
+              seats.committee.fold(
+                e => Left(undecided(LeiosCertificationDefect.Seating(e))).pure[F],
+                seated(_, quorum).map(_.bimap(undecided, Some(_)))
+              )
             // a view of an era without Leios seats no committee (`getLeiosCommitteeFromView`)
             case LeiosView.WithoutLeios => Right(None).pure[F]
             case LeiosView.Unknown      => Left(Outcome.PredecessorUnknown).pure[F])

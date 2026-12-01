@@ -28,7 +28,11 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   KeyHash,
   LeiosCommittee,
+  LeiosCommitteeError,
+  LeiosCommitteeSelection,
   ProtVer,
+  SnapShot,
+  SnapShots,
   SlotNo,
   StakePool,
   VRFVerKeyHash,
@@ -68,9 +72,23 @@ object Praos2:
       diffusionPeriodMillis: Word32,
       maxEbReferencesSize: Word32,
       maxEbTxsSize: Word32,
-      committee: LeiosCommittee,
+      committee: CommitteeSeats,
       quorum: Rational
   )
+
+  /** The committee of a view (`plvCommittee`): the set snapshot's, or the one the old mark seats as
+    * the next epoch's set (`mkSetSnapShot`, cardano-ledger 9df9f98c `State/SnapShots.hs:453-467,
+    * 544-550`), seated only when it is read. The reference's mark memoizes that committee lazily,
+    * so no forecast pays for seating it until a precheck reads it; here the mark is kept, and the
+    * committee seated by the reader ([[LeiosCommitteeSelection.ofMark]]).
+    */
+  enum CommitteeSeats:
+    case Seated(seats: LeiosCommittee)
+    case OfMark(mark: SnapShot, layout: SnapShots.Layout.Leios)
+
+    def committee: Either[LeiosCommitteeError, LeiosCommittee] = this match
+      case Seated(c)            => Right(c)
+      case OfMark(mark, layout) => LeiosCommitteeSelection.ofMark(mark, layout)
 
   /** The epoch queries made by tick, certification and nonce freezing. A forecast failure is no
     * verdict on the header, as the reference's PastHorizonException is not a validation refusal.

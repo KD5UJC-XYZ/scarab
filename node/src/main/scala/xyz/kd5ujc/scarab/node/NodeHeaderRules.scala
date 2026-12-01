@@ -44,8 +44,16 @@ enum NodeHeaderState:
   * (`getLeiosCommitteeFromView`), each of the view a certifying header's predecessor carries.
   */
 enum LeiosView:
-  /** A Praos2 view. */
-  case Of(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView)
+  /** What a Praos2 view says of Leios: its bound on an endorser block's transactions
+    * (`plvMaxEbTxsSize`), its committee and its quorum (`plvCommittee`, `plvQuorumStakeThreshold`).
+    * The view's pool distribution, which only the header's own checks read, is not kept with the
+    * header state.
+    */
+  case Of(
+      maxEbTxsSize: xyz.kd5ujc.scarab.protocol.LeiosWord.Word32,
+      committee: xyz.kd5ujc.scarab.consensus.Praos2.CommitteeSeats,
+      quorum: xyz.kd5ujc.scarab.codec.Rational
+  )
 
   /** The view of an era without Leios, whose bound is 0 (`Storage/LedgerDB/Forker.hs` 975-987). */
   case WithoutLeios
@@ -54,6 +62,11 @@ enum LeiosView:
     * so that no peer is asked for a closure against a bound that is not the reference's.
     */
   case Unknown
+
+object LeiosView:
+  /** What `view` says of Leios. */
+  def of(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): LeiosView =
+    Of(view.maxEbTxsSize, view.committee, view.quorum)
 
 /** Header validation never counts an unchecked header. Its Byron ledger forecast is the native
   * exclusive NOW+1+2k bound (Byron/Ledger/Ledger.hs:268–320), and its first Shelley view uses the

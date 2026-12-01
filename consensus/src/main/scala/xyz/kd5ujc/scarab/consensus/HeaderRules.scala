@@ -232,6 +232,9 @@ final class HeaderChain[H] private (
 
   def tipPoint: ChainSync.Point = entries.lastOption.fold(base)(_.header.point)
 
+  /** The point of the block with this hash on the chain, its base or a prefix point included. */
+  def pointOf(hash: Bytes): Option[ChainSync.Point] = offsetOfHash(hash).flatMap(pointAt)
+
   /** The state after the entry with this hash (`Some(None)`: known to be on the chain but its state
     * is not known).
     */

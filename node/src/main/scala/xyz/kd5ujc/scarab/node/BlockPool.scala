@@ -856,16 +856,22 @@ object BlockPool:
     case Unknown
 
   object Predecessor:
-    /** The predecessor `header` names, as `history`, a session's validated headers, holds it: the
-      * slot and Leios view of the header state after it.
+    /** The predecessor `header` names, as `history`, a session's validated headers, holds it: its
+      * point's slot, and the Leios view of the header state after it (an era before Dijkstra's, of
+      * a Byron header state); none on genesis (`header.predecessor`, which reads a Byron boundary
+      * block that names the genesis as the first).
       */
     def matched(history: Option[HeaderChain[NodeHeaderState]], header: Header): Predecessor =
-      header.prevHash.fold(NoPredecessor)(previous =>
-        history.flatMap(_.stateAfter(previous)).flatten match
-          case Some(NodeHeaderState.Shelley(_, Some(at), _, _, view)) => Validated(at.slot, view)
-          case Some(NodeHeaderState.Shelley(_, None, _, _, _)) | Some(_: NodeHeaderState.Byron) |
-              None =>
-            Unknown
+      header.predecessor.fold(NoPredecessor)(previous =>
+        history.fold(Unknown)(h =>
+          (h.pointOf(previous), h.stateAfter(previous).flatten) match
+            case (Some(ChainSync.Point.Block(slot, _)), Some(state)) =>
+              state match
+                case NodeHeaderState.Shelley(_, _, _, _, view) => Validated(slot.value, view)
+                case _: NodeHeaderState.Byron => Validated(slot.value, LeiosView.WithoutLeios)
+            case (Some(ChainSync.Point.Origin), _)                  => NoPredecessor
+            case (Some(_: ChainSync.Point.Block), None) | (None, _) => Unknown
+        )
       )
 
   /** A block of the processed forest: what the reference's VolatileDB keeps in memory of a block it

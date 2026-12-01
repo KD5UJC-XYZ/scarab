@@ -225,12 +225,6 @@ enum CrossingForecastFailure:
 
   case Vocabulary(cause: VocabError)
 
-  /** The committee the next epoch's set snapshot seats from the mark does not seat: a parameter of
-    * the mark's is out of its range
-    * ([[xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection.ofMark]]).
-    */
-  case Committee(cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
-
   /** A Dijkstra state whose snapshots are of the 11.1 layout, which holds no committee. */
   case CommitteeOfNode11_1
 

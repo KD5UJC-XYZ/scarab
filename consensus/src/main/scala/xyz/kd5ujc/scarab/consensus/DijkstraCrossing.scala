@@ -11,8 +11,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochNo,
   FuturePParams,
-  LeiosCommittee,
-  LeiosCommitteeSelection,
   NewEpochState,
   PoolDistr,
   ProtVer,
@@ -175,9 +173,11 @@ object DijkstraCrossing:
   /** The committee the set snapshot seats (`ssStakeSet . ssLeiosCommittee`, the forecast's
     * `dfLeiosCommittee`, `Dijkstra/Forecast.hs:134`, cardano-ledger 9df9f98c).
     */
-  private def seated(snapshots: SnapShots): Either[CrossingForecastFailure, LeiosCommittee] =
+  private def seated(
+      snapshots: SnapShots
+  ): Either[CrossingForecastFailure, Praos2.CommitteeSeats] =
     snapshots.layout match
-      case SnapShots.Layout.Leios(_, _, _, set) => Right(set)
+      case SnapShots.Layout.Leios(_, _, _, set) => Right(Praos2.CommitteeSeats.Seated(set))
       case SnapShots.Layout.Node11_1            => Left(CrossingForecastFailure.CommitteeOfNode11_1)
 
   /** TICKF of Dijkstra, Conway's (`EraRule "TICKF" DijkstraEra = Conway.TICKF`,
@@ -189,14 +189,14 @@ object DijkstraCrossing:
     * (`Dijkstra/Rules/Snap.hs:103-143`, `nesStakePoolDistrG`,
     * `Shelley/LedgerState/Types.hs:643-644`) with the committee the old mark seats as it becomes
     * the set (`mkSetSnapShot`, `State/SnapShots.hs:453-467, 544-550`;
-    * [[LeiosCommitteeSelection.ofMark]]), and the parameters of the next epoch in force
+    * [[Praos2.CommitteeSeats.OfMark]]), and the parameters of the next epoch in force
     * (`nextEpochPParams`, `State/Governance.hs:121-133`). The new mark is not in the view.
     */
   private def tickf(
       globals: Globals,
       slot: SlotNo,
       basis: Basis
-  ): Either[CrossingForecastFailure, (PoolDistr, ProtocolParams, LeiosCommittee)] =
+  ): Either[CrossingForecastFailure, (PoolDistr, ProtocolParams, Praos2.CommitteeSeats)] =
     val now = slot.toBigInt
     val epoch = globals.epochOf(now)
     val pointOfNoReturn = globals.slotOfNoReturn(epoch)
@@ -207,9 +207,7 @@ object DijkstraCrossing:
     else
       (basis.snapshots.layout match
         case l: SnapShots.Layout.Leios =>
-          LeiosCommitteeSelection
-            .ofMark(basis.snapshots.mark, l)
-            .leftMap(CrossingForecastFailure.Committee(_))
+          Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l))
         case SnapShots.Layout.Node11_1 => Left(CrossingForecastFailure.CommitteeOfNode11_1)
       ).map((PoolDistr.of(basis.snapshots.mark), solid.definite.getOrElse(basis.current), _))
 
@@ -224,7 +222,7 @@ object DijkstraCrossing:
   private def ledgerView(
       pools: PoolDistr,
       pp: ProtocolParams,
-      committee: LeiosCommittee
+      committee: Praos2.CommitteeSeats
   ): Either[CrossingForecastFailure, Praos2.LedgerView] =
     def word16(n: BigInt) = Word16.from(n).leftMap(CrossingForecastFailure.Parameter(_))
     def word32(n: BigInt) = Word32.from(n).leftMap(CrossingForecastFailure.Parameter(_))

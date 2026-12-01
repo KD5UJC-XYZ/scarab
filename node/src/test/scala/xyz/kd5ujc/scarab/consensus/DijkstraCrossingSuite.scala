@@ -295,15 +295,19 @@ class DijkstraCrossingSuite extends munit.FunSuite:
       .fold(e => fail(e.toString), identity)
     val next = forecast(slotOf(dijkstraHeaders.head), state = state)
       .fold(e => fail(e.toString), identity)
-    assertEquals(atTip.committee, set, "in the tip's epoch, the set's committee")
+    assertEquals(atTip.committee.committee, Right(set), "in the tip's epoch, the set's committee")
     assertEquals(
-      next.committee,
+      next.committee.committee.fold(e => fail(e.toString), identity),
       xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection
         .ofMark(snapshots.mark, layout)
         .fold(e => fail(e.toString), identity),
       "into the next epoch, the committee the mark seats"
     )
-    assertEquals(next.committee.seats.size, 2, "two pools seated from the mark")
+    assertEquals(
+      next.committee.committee.map(_.seats.size),
+      Right(2),
+      "two pools seated from the mark"
+    )
     // the quorum is the forecast parameters', those of the Dijkstra genesis across the crossing
     assertEquals(Some(next.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
   }

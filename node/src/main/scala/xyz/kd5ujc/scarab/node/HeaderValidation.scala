@@ -324,7 +324,7 @@ private[node] final class Praos2Headers private ():
         case _: CrossingForecastFailure.OutsideForecastRange => Unforecast.Horizon
         case other @ (_: CrossingForecastFailure.Translation |
             _: CrossingForecastFailure.Parameter | _: CrossingForecastFailure.Vocabulary |
-            _: CrossingForecastFailure.Committee | CrossingForecastFailure.CommitteeOfNode11_1) =>
+            CrossingForecastFailure.CommitteeOfNode11_1) =>
           Unforecast.View(other)
     val unread = (e: HeaderStructureProblem) => Unforecast.Unread(e)
     ledger.era match
@@ -531,7 +531,7 @@ private[node] final class Praos2Headers private ():
           case WithOrigin.Origin => SlotNo.fromUnsigned(0)
         ledger.nes.toOption
           .flatMap(DijkstraCrossing.forecastInEra(globals, slot, tip, _).toOption)
-          .fold(LeiosView.Unknown)(view => LeiosView.Of(view))
+          .fold(LeiosView.Unknown)(view => LeiosView.of(view))
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         LeiosView.WithoutLeios
@@ -713,7 +713,7 @@ private[node] final class Praos2Headers private ():
           }
         yield ShelleyValidated(
           ProtocolState(ChainDepState.Praos2(next.protocol), translated.extras.copy(epoch = epoch)),
-          LeiosView.Of(view)
+          LeiosView.of(view)
         )
       checked.fold(identity, Outcome.Valid(_))
     )

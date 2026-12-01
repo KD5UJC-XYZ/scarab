@@ -88,9 +88,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
   private lazy val held =
     IO.pure((h: Bytes) => Option.when(h == announcer || h == offSelection)(fields))
   private def view(seats: LeiosCommittee): LeiosView =
-    LeiosViews.bounded(Word32.wrap(260000)) match
-      case LeiosView.Of(v) => LeiosView.Of(v.copy(committee = seats, quorum = quorum))
-      case other @ (LeiosView.WithoutLeios | LeiosView.Unknown) => other
+    LeiosView.Of(Word32.wrap(260000), Praos2.CommitteeSeats.Seated(seats), quorum)
   private def validated(seats: LeiosCommittee = ledgerCommittee) =
     BlockPool.Predecessor.Validated(BigInt(100), view(seats))
 
@@ -233,7 +231,9 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
       val atFirst = view(LeiosCommittee.empty)
       val history = xyz.kd5ujc.scarab.consensus.HeaderChain[NodeHeaderState](
         h(0).point,
-        Some(state(0, atBase)),
+        // the base as the gate's start seeds it (`HeaderGate.startAt`, `NodeHeaderRules.at`): its
+        // view and no previous block, the slot coming from the history's point
+        Some(NodeHeaderState.Shelley(forged.states(0).protocol, None, None, None, atBase)),
         Vector(
           xyz.kd5ujc.scarab.consensus.HeaderChain.Entry(h(1), Some(state(1, atFirst))),
           xyz.kd5ujc.scarab.consensus.HeaderChain.Entry(h(2), Some(state(2, atFirst)))
