@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
+import io.circe.parser.parse
+import java.nio.file.{Files, Path}
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Address, Datum, TxIn, TxOut, Value}
-import xyz.kd5ujc.scarab.ledger.state.{ProtVer, Word64}
+import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
+import xyz.kd5ujc.scarab.ledger.{Address, Datum, ScriptKind, TxIn, TxOut, Value}
+import xyz.kd5ujc.scarab.ledger.era.StoredTxOut
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut
+import xyz.kd5ujc.scarab.ledger.state.{ProtVer, ShelleyBasedEra, Word64}
+import xyz.kd5ujc.scarab.storage.UtxoStore
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 
 import NodeOrders.given
@@ -82,4 +88,46 @@ class UtxoCodecsSuite extends FunSuite:
       case Left(ConstraintViolation(_, _, _, _)) => true
       case _                                     => false
     })
+  }
+
+  test(
+    "an output holding a PlutusV4 reference script is written as the Leios testnet build writes it"
+  ) {
+    // `fixtures/reference/leios-testnet-utxo-answers`: the rc-2026w47 node's answer to
+    // `GetUTxOByTxIn` for a Leios testnet output whose reference script is PlutusV4, written
+    // `24(h'820446450101002499')`, the script `[4, h'450101002499']` (`DijkstraPlutusV4`,
+    // `Dijkstra/Scripts.hs:480`, cardano-ledger 9df9f98c). Scarab refused to write it, kind 4 being
+    // outside the kinds it knew, and so refused the query (#1596). The output is read as Dijkstra
+    // reads its outputs and kept as the node's store keeps it (`StoredTxOut[Dijkstra]`,
+    // `UtxoStore.Coding`), and written by the writer the UTxO queries use (`utxoIn`,
+    // `QueryAnswers.utxoAnswer`)
+    val line = Files
+      .readAllLines(Path.of("fixtures/reference/leios-testnet-utxo-answers/answers.jsonl"))
+      .asScala
+      .find(_.contains("\"plutusv4-reference-script\""))
+      .getOrElse(fail("the case is missing"))
+    val c = parse(line).fold(e => fail(e.message), identity).hcursor
+    def field(name: String): String = c.get[String](name).fold(e => fail(e.message), identity)
+    def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
+    val answer = field("answer")
+    val txIn = field("txIn")
+    val in = TxIn(hex(txIn.takeWhile(_ != '#')), txIn.dropWhile(_ != '#').drop(1).toInt)
+    val read = Cbor
+      .decode(hex(field("output")))
+      .fold(e => fail(e.toString), identity)
+    val dijkstra = DijkstraTxOut.decode(read).fold(e => fail(e.toString), identity)
+    val stored = StoredTxOut.dijkstra.toStored(dijkstra)
+    val kept = UtxoStore.Coding
+      .decodeValue(UtxoStore.Coding.encodeValue(stored))
+      .fold(e => fail(e.toString), identity)
+    assertEquals(kept, stored)
+    assertEquals(kept.scriptRef.map(_.kind), Some(ScriptKind.PlutusV4))
+    assertEquals(
+      UtxoCodecs.utxoIn(ShelleyBasedEra.SDijkstra).write(Map(in -> kept)).map(_.hex),
+      Right(answer)
+    )
+    // Babbage's and Conway's outputs hold no script newer than their `eraMaxLanguage` (PlutusV2,
+    // PlutusV3): their writers refuse it
+    assert(UtxoCodecs.utxoIn(ShelleyBasedEra.SConway).write(Map(in -> kept)).isLeft)
+    assert(UtxoCodecs.utxoIn(ShelleyBasedEra.SBabbage).write(Map(in -> kept)).isLeft)
   }

@@ -66,7 +66,7 @@ object UtxoCodecs:
     *   - the reference script as `#6.24` around the bytes of `[kind, script]` (`encodeNestedCbor`,
     *     `Binary/Encoding.hs:82-85`; `encodeScript`, `Alonzo/Scripts.hs:686-689`): a native script
     *     in the encoding it came with (its `MemoBytes`), a Plutus script's bytes as one byte
-    *     string.
+    *     string, PlutusV4's (kind 4, Dijkstra) included.
     */
   given txOut: Codec[TxOut] = new Codec[TxOut]:
     // A stored output: it reads in any form of byte string it was stored with.
@@ -162,7 +162,10 @@ object UtxoCodecs:
                 w.uint(0L)
                 w.raw(body.original)
               })
-            case CborValue.UInt(k) if k >= 1 && k <= 3 =>
+            // PlutusV1 to V3, and from Dijkstra PlutusV4 (`DijkstraPlutusV4`,
+            // `Dijkstra/Scripts.hs:480`, cardano-ledger 9df9f98c); which kinds an era's
+            // outputs hold is `utxoIn`'s check (`OutputForm`)
+            case CborValue.UInt(k) if k >= 1 && k <= 4 =>
               bytes(body)
                 .map(plutus =>
                   nested { w =>
@@ -175,7 +178,10 @@ object UtxoCodecs:
         case _ => None
     yield written
 
-  /** `UTxO` (`UTxO.hs`): the outputs by input, in input order. */
+  /** `UTxO` (`UTxO.hs`): the outputs by input, in input order, of no era in particular: it writes a
+    * reference script of any kind [[txOut]] writes. The node's answers are written by [[utxoIn]],
+    * which refuses what the era's `TxOut` does not hold.
+    */
   given utxo: Codec[Map[TxIn, TxOut]] = Wire.sortedMapOf(txIn, txOut)
 
   /** The form of an output in an era: its era's `TxOut` and the parts the type holds. Every era
@@ -200,9 +206,10 @@ object UtxoCodecs:
     case WithDatumHash
 
     /** `BabbageTxOut`: the arrays of Alonzo, or the keyed form with an inline datum or a reference
-      * script (`Babbage/TxOut.hs:501-506`, cardano-ledger f649f975).
+      * script (`Babbage/TxOut.hs:501-506`, cardano-ledger f649f975), whose script is of a language
+      * no newer than the era's `eraMaxLanguage`, `newest`.
       */
-    case Babbage
+    case Babbage(newest: ScriptKind)
 
     /** Whether `o` has only parts this form holds. */
     def holds(o: TxOut): Boolean = this match
@@ -212,7 +219,7 @@ object UtxoCodecs:
         o.scriptRef.isEmpty && (o.datum match
           case Datum.Inline(_)               => false
           case Datum.NoDatum | Datum.Hash(_) => true)
-      case Babbage => true
+      case Babbage(newest) => o.scriptRef.forall(_.kind.tag <= newest.tag)
 
     private def withoutDatum(o: TxOut): Boolean = o.datum == Datum.NoDatum && o.scriptRef.isEmpty
 
@@ -222,10 +229,13 @@ object UtxoCodecs:
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra => CoinOnly
       case ShelleyBasedEra.SMary                               => WithAssets
       case ShelleyBasedEra.SAlonzo                             => WithDatumHash
-      case ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway  => Babbage
+      // `eraMaxLanguage`: PlutusV2 (`Babbage/Scripts.hs:63`), PlutusV3 (`Conway/Scripts.hs:98`),
+      // cardano-ledger f649f975
+      case ShelleyBasedEra.SBabbage => Babbage(ScriptKind.PlutusV2)
+      case ShelleyBasedEra.SConway  => Babbage(ScriptKind.PlutusV3)
       // `type TxOut DijkstraEra = BabbageTxOut DijkstraEra` (cardano-ledger 9df9f98c
-      // `Dijkstra/TxOut.hs:29`)
-      case ShelleyBasedEra.SDijkstra => Babbage
+      // `Dijkstra/TxOut.hs:29`), `eraMaxLanguage = PlutusV4` (`Dijkstra/Scripts.hs:485`)
+      case ShelleyBasedEra.SDijkstra => Babbage(ScriptKind.PlutusV4)
 
   /** An output of `era`: [[txOut]], refusing to write an output with a part the era's `TxOut` does
     * not hold.
