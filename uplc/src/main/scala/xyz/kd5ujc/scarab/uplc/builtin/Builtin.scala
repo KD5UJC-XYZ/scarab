@@ -305,14 +305,60 @@ trait HeldDenotation:
   /** [[Denotation.apply]] of the held `arguments`. */
   def applied[V](function: DefaultFun, arguments: List[V])(using MachineValue[V]): Outcome[V]
 
+  /** This denotation's success-only form for an application of `requested` with `unlifting` and
+    * `costing`, if it has one for them ([[FastApplication]]): only a denotation of `requested`
+    * itself has one.
+    */
+  def fast(
+      requested: DefaultFun,
+      unlifting: HeldUnlifting,
+      costing: HeldCosting
+  ): Option[FastApplication] = None
+
+/** What a success-only form makes of a saturated application ([[FastApplication]]). */
+enum Fast[+V]:
+  /** The application's result, and the budget once its cost is spent, which the cost did not
+    * exhaust: what the held forms give it, with no log line.
+    */
+  case Applied(result: V, spent: ExBudget)
+
+  /** Anything else: the held forms take the application from the start. */
+  case Declined
+
+/** The success-only form of a builtin's application: one pure function of the arguments as the
+  * machine holds them, the last one first, that takes only the plain success case, the one whose
+  * arguments unlift and whose denotation succeeds with no log line, and whose cost does not exhaust
+  * the budget. It charges that cost by the held costing, from `budget` through `spender`, before it
+  * computes the result, and gives that result and the budget left, which are what the held forms
+  * give ([[Fast.Applied]]). For anything else it declines ([[Fast.Declined]]), so that every
+  * failure, log line and budget exhaustion is the held forms' own.
+  */
+trait FastApplication:
+  def apply[V](function: DefaultFun, arguments: List[V], budget: ExBudget, spender: Spender)(using
+      MachineValue[V]
+  ): Fast[V]
+
+object FastApplication:
+  /** The form of a builtin that has none: it declines every application. */
+  val none: FastApplication = new FastApplication:
+    def apply[V](function: DefaultFun, arguments: List[V], budget: ExBudget, spender: Spender)(using
+        MachineValue[V]
+    ): Fast[V] = Fast.Declined
+
 /** The held forms of a builtin's unlifting, costing and denotation, by which the machine takes a
   * saturated application when all three have one.
   */
 final case class HeldApplication(
+    function: DefaultFun,
     unlifting: HeldUnlifting,
     costing: HeldCosting,
     denotation: HeldDenotation
-)
+):
+  /** The success-only form the machine tries first, made from the three for `function`
+    * ([[HeldDenotation.fast]]), or one that declines.
+    */
+  val fast: FastApplication =
+    denotation.fast(function, unlifting, costing).getOrElse(FastApplication.none)
 
 /** The costing functions of every builtin under one cost model and semantics variant. */
 trait Costing:
@@ -346,11 +392,19 @@ final case class Builtins(
         Prepared(costing(function)(unlifted), () => denotations(function)(unlifted))
 
   /** The held forms of `function` 's application, when its unlifting, its costing and its
-    * denotation each have one: [[prepare]]'s steps on the arguments as the machine holds them. When
-    * one of them has none, the machine takes the application by [[prepare]], so that the costing
-    * and the denotation read what the unlifting made.
+    * denotation each have one: [[prepare]]'s steps on the arguments as the machine holds them, and
+    * the success-only form made from them ([[HeldApplication.fast]]). When one of them has none,
+    * the machine takes the application by [[prepare]], so that the costing and the denotation read
+    * what the unlifting made.
     */
   def held(function: DefaultFun): Option[HeldApplication] = heldForms(function.ordinal).value
+
+  /** The success-only form of `function` 's application ([[HeldApplication.fast]]), or one that
+    * declines when it has no held forms.
+    */
+  def fast(function: DefaultFun): FastApplication = held(function) match
+    case Some(forms) => forms.fast
+    case None        => FastApplication.none
 
   // each builtin's forms are looked up when it is first applied, so that the costing and the
   // denotations are asked only for the builtins a script applies, as [[prepare]] asks them
@@ -361,7 +415,7 @@ final case class Builtins(
           u <- unlifting.held
           c <- costing(function).held
           d <- denotations(function).held
-        yield HeldApplication(u, c, d)
+        yield HeldApplication(function, u, c, d)
       )
     )
 

@@ -5,5 +5,13 @@
   "def uplc.builtin.core.CoreDenotations.of": null,
   "object uplc.builtin.core.CoreDenotations": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def uplc.builtin.core.CoreDenotations.floorModulus"
+   ],
+   "reason": "Haskell's `mod` on `Integer`, which `modInteger`'s meaning applies (`Builtins.hs:1189`, plutus 1.70.0.0): shared by the denotation and its success-only form of #1582, an Optimisation (CoreFastPath)"
+  }
+ ],
  "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/core/CoreDenotations.scala"
 }
