@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Async, Ref, Resource}
-import cats.effect.std.Mutex
+import cats.effect.{Async, Resource}
+import cats.effect.std.{AtomicCell, Mutex}
 import cats.effect.syntax.all.*
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -68,6 +68,12 @@ import xyz.kd5ujc.scarab.storage.UtxoStore.Coding
   * fill is refused. A read that started or ended inside a change is refused the same way, as the
   * epoch moves at both ends of a change.
   *
+  * Each step of the tier (a lookup, a fill, the two ends of a move) runs once, under the cell's own
+  * lock ([[cats.effect.std.AtomicCell]]), not as a compare-and-set that is run again whenever
+  * another step lands first: the first end of a write's move folds over every key the write
+  * touches, and as a retried update it lost to the block path's and the speculator's lookups again
+  * and again (#1484, measured on mainnet beside #1525's speculator).
+  *
   * The same epoch makes each [[read]] the answer of one read of the store: the entries the tier
   * gave are the store's values from the lookup until the epoch moves, so where it has not moved by
   * the time the rest has been read, all of them are the store's at the moment the rest was read;
@@ -85,7 +91,7 @@ import xyz.kd5ujc.scarab.storage.UtxoStore.Coding
 final class WarmUtxoStore[F[_]: Async] private (
     store: UtxoStore[F],
     budget: WarmUtxoStore.Budget,
-    tier: Ref[F, WarmUtxoStore.Tier],
+    tier: AtomicCell[F, WarmUtxoStore.Tier],
     lock: Mutex[F]
 ) extends UtxoStore[F]:
   import WarmUtxoStore.*
@@ -101,14 +107,16 @@ final class WarmUtxoStore[F[_]: Async] private (
     val keyed = keys.iterator.flatMap(in => Key.of(in).map(in -> _)).toVector
     if keyed.isEmpty then store.read(keys)
     else
-      tier.modify(_.lookup(keyed.map(_._2))).flatMap { (hits, seen) =>
+      // the keys made before the step, which runs under the cell's lock
+      val lookedUp = keyed.map(_._2)
+      tier.modify(_.lookup(lookedUp)).flatMap { (hits, seen) =>
         val served = keyed.iterator.flatMap { (in, key) =>
           hits.get(key).flatMap(Tier.decoded).map(in -> _)
         }.toMap
         val rest = keys.filterNot(served.contains)
         val stored = if rest.isEmpty then F.pure(Map.empty[TxIn, TxOut]) else store.read(rest)
         stored.flatMap { got =>
-          // encoded before the step (which may run more than once), and no more than the read
+          // encoded before the step (outside the cell's lock), and no more than the read
           // population can hold
           val fills = Tier.staged(
             got.iterator.flatMap((in, out) => Key.of(in).map(_ -> out)),
@@ -472,4 +480,4 @@ object WarmUtxoStore:
 
   /** `store` with a warm tier of `budget` in front of it. */
   def apply[F[_]: Async](store: UtxoStore[F], budget: Budget): F[WarmUtxoStore[F]] =
-    (Ref.of[F, Tier](Tier.empty(budget)), Mutex[F]).mapN(new WarmUtxoStore[F](store, budget, _, _))
+    (AtomicCell[F].of(Tier.empty(budget)), Mutex[F]).mapN(new WarmUtxoStore[F](store, budget, _, _))
