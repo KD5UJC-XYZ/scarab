@@ -100,7 +100,11 @@ object Multiplication:
     if x.bitLength < SmallestBits || y.bitLength < SmallestBits then x * y
     else BigInt(product(x.bigInteger, y.bigInteger))
 
-  /** `x * y`, by the method [[method]] chooses. */
+  /** `x * y`, by the method [[method]] chooses. Past the range of a `BigInteger` (a product of more
+    * than `2^31` bits, beyond any budget) the library throws `ArithmeticException`, as `x * y` did,
+    * and so does the sum of pieces; the evaluator reports it as no verdict
+    * (`Unavailability.Thrown`).
+    */
   def product(x: BigInteger, y: BigInteger): BigInteger =
     method(x, y) match
       case Method.Library                     => x.multiply(y)

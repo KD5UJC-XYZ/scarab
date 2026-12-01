@@ -9,13 +9,14 @@ import Multiplication.Method
 
 /** `Multiplication` (#1475, an Optimisation) against the path it stands beside,
   * `BigInteger.multiply`, whose products the reference suites of `multiplyInteger` already hold to
-  * the reference's. Every case compares the product with `BigInteger.multiply`, both ways round,
-  * through the `BigInt` entry point too, and the method chosen with the one expected; the largest
-  * add the checks that need no oracle: the product modulo four primes of a machine word against the
-  * product of the residues, and, for operands of all-ones and next to powers of two, the closed
-  * form of their product. Each of pieces and the transform is also run directly on operands of
-  * every size class, below the sizes the dispatch gives it, since each must be exact for every size
-  * it takes.
+  * the reference's. Three oracles stand outside the code under test: `BigInteger.multiply`, which
+  * every case below the largest sizes compares the product with (both ways round, and through the
+  * `BigInt` entry point too); the closed form of the product of all-ones operands; and, at the
+  * largest sizes, where the JDK would take seconds, the product modulo four primes of a machine
+  * word against the product of the residues. Commutativity and the method chosen are checked too,
+  * but compare the implementation with itself. Each of pieces and the transform is also run
+  * directly on operands of every size class, below the sizes the dispatch gives it, since each must
+  * be exact for every size it takes.
   *
   * The cases are fixed: each test draws from a `SplittableRandom` of its own seed, which its
   * failure names. Sizes are in 64-bit words unless they are given in bits.
@@ -102,7 +103,7 @@ final class MultiplicationSuite extends munit.FunSuite:
       s"$clue: BigInt x * y, ${describe(x)} by ${describe(y)}"
     )
 
-  /** The product modulo each of [[Primes]] against the product of the residues, and commutativity.
+  /** The product modulo each of [[Primes]] against the product of the residues.
     */
   private def residues(x: BigInteger, y: BigInteger, product: BigInteger, clue: => String): Unit =
     Primes.foreach { m =>
@@ -186,20 +187,21 @@ final class MultiplicationSuite extends munit.FunSuite:
     val unequalCoefficients = (Unequal + 15) / 16
     Vector(
       (3 << 16) -> Kind.Transform,
+      ((3 << 16) + 1) -> Kind.Transform,
       ((3 << 16) - 1) -> Kind.Pieces,
       ((1 << 17) + 1) -> Kind.Pieces
     ).foreach { (coefficients, method) =>
       val (s, l) = pair(Unequal, 16 * (coefficients + 1 - unequalCoefficients) - random.nextInt(16))
       check(s, l, method, s"unequal product of $coefficients coefficients")
     }
-    // the fill of each length: one coefficient below the fewest, and the fewest
+    // the fill of each length: one coefficient below the fewest, the fewest, and one above
     (15 to 17).foreach { k =>
       val fewest = Multiplication.fewestCoefficients(1 << k)
-      Vector(fewest - 1 -> Kind.Library, fewest -> Kind.Transform).foreach {
-        (coefficients, method) =>
+      Vector(fewest - 1 -> Kind.Library, fewest -> Kind.Transform, fewest + 1 -> Kind.Transform)
+        .foreach { (coefficients, method) =>
           val (x, y) = needing(coefficients, random)
           check(x, y, method, s"a product of $coefficients coefficients, length 2^$k")
-      }
+        }
       // a square needs an odd count, 2 cx - 1
       Vector((fewest - 1) / 2 -> Kind.Library, fewest / 2 + 1 -> Kind.Transform).foreach {
         (cx, method) =>
@@ -471,12 +473,9 @@ final class MultiplicationSuite extends munit.FunSuite:
     products.foreach((a, b) => agrees(sized(a), sized(b), s"seed 9, $a words by $b words"))
   }
 
-  test(
-    "checks without an oracle on the largest products: residues modulo four primes, commutativity"
-  ) {
+  test("the largest planned product and square: residues modulo four primes; commutativity") {
     val random = new SplittableRandom(8)
     val max = NumberTheoreticTransform.MaxLength
-    // the largest planned product and square, and the smallest refused one, in random operands
     Vector(
       (16 * (max / 2 + 1), 16 * (max / 2), "the largest product"),
       (16 * (max / 2), 16 * (max / 2), "the largest square")
@@ -486,17 +485,81 @@ final class MultiplicationSuite extends munit.FunSuite:
         val y = if a == b then x else operand(b, Shape.ZeroRuns, random)
         assertEquals(kindOf(x, y), Kind.Transform, s"seed 8, $what")
         val product = Multiplication.product(x, y)
-        assertEquals(Multiplication.product(y, x), product, s"seed 8, $what: commutativity")
         assertEquals(
           product.bitLength >= a + b - 1 && product.bitLength <= a + b,
           true,
           s"seed 8, $what: its length"
         )
         residues(x, y, product, s"seed 8, $what")
+        // the implementation against itself, not an oracle
+        assertEquals(Multiplication.product(y, x), product, s"seed 8, $what: commutativity")
       }
-    // one coefficient past the plan: the library or pieces, still exact modulo the primes
-    val x = operand(16 * (max / 2 + 1), Shape.Random, random)
-    assertEquals(kindOf(x, x), Kind.Library, "seed 8, past the largest square")
+  }
+
+  test("transform lengths 2^20 and 2^21: random squares and products against BigInteger.multiply") {
+    val random = new SplittableRandom(10)
+    for
+      k <- Vector(20, 21)
+      fill <- Vector(0.6, 0.95)
+    do
+      val needed = ((1 << k) * fill).toInt
+      val (x, y) = needing(needed, random)
+      assertEquals(kindOf(x, y), Kind.Transform, s"seed 10, product of $needed coefficients")
+      assertEquals(
+        Multiplication.product(x, y),
+        x.multiply(y),
+        s"seed 10, product of $needed coefficients, 2^$k"
+      )
+      val square = operand(16 * (needed / 2), Shape.Random, random)
+      assertEquals(kindOf(square, square), Kind.Transform, s"seed 10, square, 2^$k")
+      assertEquals(
+        Multiplication.product(square, square),
+        square.multiply(square),
+        s"seed 10, square of ${needed / 2} coefficients, 2^$k"
+      )
+  }
+
+  test(
+    "past the largest plan: the square takes the library, an unequal product pieces, both exact"
+  ) {
+    val random = new SplittableRandom(11)
+    val max = NumberTheoreticTransform.MaxLength
+    val past = operand(16 * (max / 2 + 1), Shape.Random, random)
+    assertEquals(kindOf(past, past), Kind.Library, "seed 11, past the largest square")
+    // unequal products of 2^22 + 1 coefficients, the smaller at UnequalTransformBits: all-ones
+    // against their closed form, and random operands against the residues
+    val small = (Unequal + 15) / 16
+    val large = max + 2 - small
+    def ones(bits: Int) = BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE)
+    val (a, b) = (16 * large, 16 * small)
+    val closed = BigInteger.ONE
+      .shiftLeft(a + b)
+      .subtract(BigInteger.ONE.shiftLeft(a))
+      .subtract(BigInteger.ONE.shiftLeft(b))
+      .add(BigInteger.ONE)
+    assertEquals(kindOf(ones(a), ones(b)), Kind.Pieces, "seed 11, all-ones past the plan")
+    assertEquals(
+      Multiplication.product(ones(a), ones(b)),
+      closed,
+      "seed 11, all-ones past the plan"
+    )
+    val x = operand(a, Shape.Random, random)
+    val y = operand(b, Shape.Random, random).negate
+    assertEquals(kindOf(x, y), Kind.Pieces, "seed 11, random past the plan")
+    val product = Multiplication.product(x, y)
+    assertEquals(product.signum, -1, "seed 11, random past the plan: the sign")
+    residues(x, y, product, "seed 11, random past the plan")
+  }
+
+  test("past BigInteger's range the product throws ArithmeticException, as the library's does") {
+    // a product of more than 2^31 bits, past the most a BigInteger holds; no budget reaches it. Two
+    // distinct operands, which the JDK refuses at once (its square of one value computes for tens of
+    // seconds before it refuses, on main as here)
+    val x = BigInteger.ONE.shiftLeft(1 << 30)
+    val y = BigInteger.ONE.shiftLeft((1 << 30) + 5)
+    intercept[ArithmeticException](x.multiply(y))
+    intercept[ArithmeticException](Multiplication.product(x, y))
+    intercept[ArithmeticException](Multiplication(BigInt(x), BigInt(y)))
   }
 
   test("pieces of every width, 1 byte, the length, past it and Int.MaxValue, are exact") {
