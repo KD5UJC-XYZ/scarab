@@ -13,6 +13,50 @@
   "val ledger.era.mary.MaryTimelock.instance": null,
   "val ledger.era.mary.MaryTxOut.instance": null
  },
+ "entries": {
+  "def ledger.era.mary.MaryTxOut.getMinCoinTxOut": {
+   "class": "Mirror",
+   "digest": "c6bca0034d4590f8",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "a function, not an EraTxOut member, as Alonzo's and Babbage's are; the flat path's least coin on recorded and crafted outputs, a minimum below 27 among them",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/TxOut.hs",
+     "lines": [
+      33,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
+  "def ledger.era.mary.MaryTxOut.scaledMinDeposit": {
+   "class": "Mirror",
+   "digest": "a0cc7d3a10d96429",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/TxOut.hs",
+     "lines": [
+      52,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "scaledMinDeposit"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

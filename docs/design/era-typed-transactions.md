@@ -486,8 +486,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     reference's recorded contexts carry it: the PlutusV3 contexts of the two recorded Preview transactions
     that propose a parameter change, and the PlutusV4 contexts of the Leios build's governance case.
   - Not yet: the upgrade and downgrade of the parameters as members of `EraPParams` (`UpgradePParams`,
-    `upgradePParamsHKD`, `downgradePParamsHKD`, `emptyUpgradePParamsUpdate`), which Alonzo's instance can give
-    only with Mary's record; Babbage's and Conway's are their functions for now (stage 4, below). Also not yet: the
+    `upgradePParamsHKD`, `downgradePParamsHKD`, `emptyUpgradePParamsUpdate`); each era's upgrade is its function
+    for now: Babbage's and Conway's (stage 4, below), and Allegra's, Mary's and Alonzo's from Mary (stage 5,
+    below). Also not yet: the
     reference's comparison of parameter records and updates (`Ord (PParamsHKD …)`, not the descriptions' order
     above), each on #85's checklist; `fromPlutusData`, and the JSON instances a description also packs (#85).
   - **The CBOR** (`ledger/.../era/EraCBOR.scala`): the reference's `EncCBOR` and `DecCBOR` of every value
@@ -3608,7 +3609,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     `Nonce` and of `CoinPerWord` is `error "unsupported"`, which only these two descriptions are given, as kept
     sites: their one reader asks for `ConwayEraPParams`. Babbage's upgrade from Alonzo (`upgradeBabbagePParams
     True` and, for a transaction's proposal, `False`) and downgrade to it are Babbage's functions; the class
-    members of the upgrade wait for Mary's record. The cost per word's eighth is made a `Word64` as
+    members of the upgrade are not there yet (#85). The cost per word's eighth is made a `Word64` as
     `fromIntegral` makes it, its low 64 bits; the `False` form's `toCompactPartial` throw is a refusal.
   - Against the flat path and the reference (`AlonzoTypesSuite`, `AlonzoPParamsSuite`, `EraPParamsStoredSuite`):
     - the 83 outputs of the 69 Alonzo transaction rows of the recorded blocks and of the refusal, v1-context,
@@ -4257,8 +4258,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     form the flat rule reads (`KeptPParamsUpdate.fromRecord`). A field the era's parameters do not hold is
     kept apart as the flat rule reads it (`outside`): one it keeps unread (`ParamUpdate.Typed.Unread`, key 17
     holding text); one of a key that is not the era's (the minimum UTxO value, key 15, of a Mary proposal
-    for the next epoch pending at the Alonzo boundary, which the flat translation keeps and the reference's
-    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975); or a value outside the type of the
+    for the next epoch pending at the Alonzo boundary, which the flat translation kept and the reference's
+    drops, `Alonzo/Translation.hs:167-169`, cardano-ledger f649f975; stage 5's slice 2 drops it there too,
+    so only a state stored by an earlier build holds one); or a value outside the type of the
     era's parameter that an earlier build's decoder admitted (a maximum header size past a `Word16`). A
     field in a stored form the era's decoder refuses (key 20 as an indefinite list) takes the value the
     flat rule's application of that field gives the era's parameter. PPUP's prediction counts the proposals
@@ -4318,6 +4320,41 @@ Conway's rules on the classes follow as the rest of stage 2.
       withheld block or exception. The whole replay to there took 1.07 times the 2026-11-23 run's (the Conway
       switch's, flat Alonzo and Babbage blocks), 0.95 to 1.03 times on its later segments, when the host was
       not loaded by this change's other gates.
+- **Shelley's, Allegra's and Mary's parameters** (stage 5, plan slice 2; `era/shelley/ShelleyPParams.scala`,
+  `era/EraPParams.scala`, `era/alonzo/AlonzoPParams.scala`, `rules/Translate.scala`; cardano-ledger f649f975
+  `Shelley/PParams.hs:98-524`, `Allegra/PParams.hs:13-43`, `Mary/PParams.hs:20-50`, `Alonzo/PParams.hs:420-656`,
+  `Alonzo/Translation.hs:156-169`, `Shelley/TxOut.hs:94`, `Allegra/TxOut.hs:31`, `Mary/TxOut.hs:33-76`):
+  - `ShelleyPParams[F]`, the one record of the three eras, without the reference's phantom era, which the opaque
+    `PParams[E]` and `PParamsUpdate[E]` carry; each era's instance of `EraPParams` and of the ranged classes of
+    its range: `EraPParamsToMary` (`hkdMinUTxOValueCompactL`, `AtMostEra "Mary"`, new), `EraPParamsToAlonzo` and
+    `EraPParamsToBabbage`; `Era[Shelley]` (version 2). The record is read from the node's parameters and written
+    back over them (`fromStored`, `toStored`). The least coin of an output (`getMinCoinTxOut`) of each era is a
+    function, as Alonzo's and Babbage's are: the minimum UTxO value in Shelley and Allegra, Mary's
+    `scaledMinDeposit`. Allegra's and Mary's upgrades (`coerce`) and Alonzo's from Mary's record and down to it
+    (`UpgradeAlonzoPParams`, `DowngradeAlonzoPParams`, `upgradePParams`, `upgradePParamsUpdate`) are functions,
+    not class members yet (#85).
+  - The flat translation into Alonzo upgrades both proposal maps as the reference's does (`upgradePParamsUpdate
+    def`): the minimum UTxO value (key 15) is dropped and the other fields keep their bytes
+    (`ParamUpdate.toAlonzo`), so two proposals that differ only there are one update in Alonzo's vote, as the
+    reference counts them (#85 item 7291627317). No public network held such a proposal at the boundary. The
+    record's glue still reads key 15 from an Alonzo record a build before it stored.
+  - Against the flat path and the reference (`ShelleyPParamsSuite`, `EraPParamsStoredSuite`,
+    `ProtocolParamProposalTranslationGapSuite`): generated updates of the three eras, in shortest and wide forms,
+    apply as the flat rule applies them, are their CBOR's read again, and a body's proposal is stored byte for
+    byte as the flat decoder stores it and read back from that form; the 240 update values of the three eras in
+    `fixtures/reference/update-values` get the reference's verdict, 90 accepted and stored as the flat decoder
+    stores them and 150 refused (the verdict only: the cause can differ, as for a nonce of `[2]`, which
+    the reference refuses as an invalid key and both decoders here as `TaggedArity`); the three era-forms
+    bodies with a proposal and the six recorded proposals (the era walk's and the chain-dependent capture's,
+    one in each era) are stored alike;
+    a stored extra entropy of the flat suite's legacy forms is read and applied as the flat rule applies it and
+    refused in a body. The three parameter records of each of `shelley-1000`, `allegra-1800` and `mary-2308`
+    read positionally and write back byte for byte, also over a base differing in every field; the era walk's
+    100, 100 and 98 states hold 292, 298 and 292 records, read and written as the state's codec writes them, and
+    276, 294 and 288 delegates' updates, read from their stored form with it kept and applied as the flat rule
+    applies them. The least coin is the flat path's on recorded and crafted outputs, a minimum below 27 among
+    them; Alonzo's upgrade of Mary's record is the flat translation's, and the flat drop of key 15 is the era
+    types' upgrade of a generated Mary update.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis

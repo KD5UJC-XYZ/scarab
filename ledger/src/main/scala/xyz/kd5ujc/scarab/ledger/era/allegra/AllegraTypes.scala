@@ -2,22 +2,25 @@
 package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import cats.syntax.all.*
+import scala.annotation.unused
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, CborRead, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
   AllegraEraScript,
   AllegraScripts,
+  EraPParamsToMary,
   EraTxError,
   EraTxOut,
   NativeScriptRep,
+  PParams,
   ShelleyTxOutRep,
   Timelock,
   TimelockScripts,
   Val
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyMultiSig, ShelleyTxOut}
-import xyz.kd5ujc.scarab.ledger.state.Allegra
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin}
 
 // Allegra's types: the opaque types are transparent in this file only, so only this file makes a
 // value of Allegra.
@@ -52,6 +55,14 @@ object AllegraTxOut:
     def rep: ShelleyTxOutRep[AdaValue] = out
 
   given CanEqual[AllegraTxOut, AllegraTxOut] = CanEqual.derived
+
+  /** `getMinCoinTxOut` of `instance EraTxOut AllegraEra` (`getMinCoinTxOut pp _txOut = pp ^.
+    * ppMinUTxOValueL`, `eras/allegra/impl/src/Cardano/Ledger/Allegra/TxOut.hs:31`, cardano-ledger
+    * f649f975): the minimum UTxO value, whatever the output; a function, as Shelley's is
+    * ([[xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxOut.getMinCoinTxOut]]).
+    */
+  def getMinCoinTxOut(pp: PParams[Allegra], @unused txOut: AllegraTxOut): Coin =
+    EraPParamsToMary.ppMinUTxOValueCompactL[Allegra].get(pp).toCoin
 
   val instance: EraTxOut[Allegra] = new EraTxOut[Allegra]:
     override def valueOps: Val[AdaValue] = summon[Val[AdaValue]]

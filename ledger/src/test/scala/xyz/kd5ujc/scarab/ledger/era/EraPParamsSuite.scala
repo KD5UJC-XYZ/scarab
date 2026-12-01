@@ -263,8 +263,9 @@ class EraPParamsSuite extends ScalaCheckSuite:
     assert(compileErrors("Unsigned.lit[Unsigned.Width.W32](4294967296L)").contains("beyond Word32"))
     assertEquals(compileErrors("Unsigned.lit[Unsigned.Width.W32](4294967295L)"), "")
 
-  test("Conway has no instance of the eras' parameters it does not have"):
-    assert(compileErrors("summon[EraPParams[xyz.kd5ujc.scarab.ledger.state.Mary]]").nonEmpty)
+  test("an era has no instance of a parameter class of eras it is not among"):
+    assert(compileErrors("summon[ConwayEraPParams[xyz.kd5ujc.scarab.ledger.state.Mary]]").nonEmpty)
+    assert(compileErrors("summon[EraPParamsToBabbage[Conway]]").nonEmpty)
     assertEquals(compileErrors("summon[EraPParams[Conway]]"), "")
 
   // The update as Plutus data (`ToPlutusData (PParamsUpdate era)`) against the flat path's, which

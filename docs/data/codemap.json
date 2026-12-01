@@ -778,13 +778,16 @@
     {
       "module": "ledger",
       "path": "ledger/era/shelley",
-      "responsibility": "Shelley's own types: its output and MultiSig native script, opaque outside their file",
+      "responsibility": "Shelley's own types: its output and MultiSig native script, opaque outside their file; the protocol-parameter record of Shelley, Allegra and Mary and their instances of the parameter classes",
       "entryPoints": [
         "ShelleyTxOut",
-        "ShelleyMultiSig"
+        "ShelleyMultiSig",
+        "ShelleyPParams"
       ],
       "suites": [
-        "ShelleyTypesSuite"
+        "ShelleyTypesSuite",
+        "ShelleyPParamsSuite",
+        "EraPParamsStoredSuite"
       ],
       "docs": [
         "docs/design/era-typed-transactions.md"

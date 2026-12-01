@@ -13,5 +13,35 @@
   "object ledger.ParamUpdate": null,
   "object ledger.ParamUpdate.Rules": null
  },
+ "entries": {
+  "def ledger.ParamUpdate.toAlonzo": {
+   "class": "Mirror",
+   "digest": "0872142e120f2323",
+   "note": "upgradePParamsUpdate def on the node's stored form of a pending Mary proposal, the pinned expression: the minimum UTxO value (sppMinUTxOValue, key 15) dropped and every other field kept, as upgradeAlonzoPParams with no Alonzo field set; the suites hold it to the era types' upgrade and the flat vote, Scala against Scala, as no recorded Haskell result holds such a proposal",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
+     "lines": [
+      167,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ProposedPPUpdates"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      599,
+      633
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradeAlonzoPParams"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ParamUpdate.scala"
 }

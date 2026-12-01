@@ -35,6 +35,27 @@
     }
    ]
   },
+  "def ledger.era.allegra.AllegraTxOut.getMinCoinTxOut": {
+   "class": "Mirror",
+   "digest": "1a679ab091a7fc62",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "a function, not an EraTxOut member, as Alonzo's and Babbage's are; the flat path's least coin",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxOut.hs",
+     "lines": [
+      31,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
   "def ledger.era.allegra.AllegraTxOut.translate": {
    "class": "Mirror",
    "digest": "02eead19d6ac7a5b",

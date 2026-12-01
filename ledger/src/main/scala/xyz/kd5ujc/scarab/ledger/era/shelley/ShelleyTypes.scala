@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.shelley
 
 import cats.syntax.all.*
+import scala.annotation.unused
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -12,14 +13,16 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
   EraTxError,
+  EraPParamsToMary,
   EraTxOut,
   MultiSig,
   NativeScriptRep,
+  PParams,
   ShelleyEraScript,
   ShelleyTxOutRep,
   Val
 }
-import xyz.kd5ujc.scarab.ledger.state.Shelley
+import xyz.kd5ujc.scarab.ledger.state.{Coin, Shelley}
 
 // Shelley's types: the opaque types are transparent in this file only, so only this file makes a
 // value of Shelley.
@@ -49,6 +52,15 @@ object ShelleyTxOut:
     def rep: ShelleyTxOutRep[AdaValue] = out
 
   given CanEqual[ShelleyTxOut, ShelleyTxOut] = CanEqual.derived
+
+  /** `getMinCoinTxOut` of `instance EraTxOut ShelleyEra` (`getMinCoinTxOut pp _ = pp ^.
+    * ppMinUTxOValueL`, `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs:94`, cardano-ledger
+    * f649f975): the minimum UTxO value, whatever the output. The reference reaches it through
+    * `EraTxOut` (`Core.hs:391-392`); here it is a function, as Alonzo's and Babbage's are
+    * ([[xyz.kd5ujc.scarab.ledger.era.AlonzoTxOuts.getMinCoinTxOut]]).
+    */
+  def getMinCoinTxOut(pp: PParams[Shelley], @unused txOut: ShelleyTxOut): Coin =
+    EraPParamsToMary.ppMinUTxOValueCompactL[Shelley].get(pp).toCoin
 
   val instance: EraTxOut[Shelley] = new EraTxOut[Shelley]:
     override def valueOps: Val[AdaValue] = summon[Val[AdaValue]]

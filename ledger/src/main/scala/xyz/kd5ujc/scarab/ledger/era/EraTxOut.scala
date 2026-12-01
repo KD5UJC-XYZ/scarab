@@ -159,9 +159,10 @@ object StoredTxOut:
 object AlonzoTxOuts:
   /** `getMinCoinTxOut` of `instance EraTxOut AlonzoEra` (`Alonzo/TxOut.hs:370-372`, cardano-ledger
     * f649f975): the cost per UTxO word times the output's entry size. The reference reaches it
-    * through `EraTxOut` (`Core.hs:391-392`), whose instances of the eras before Alonzo have no
-    * parameter record here yet; it is a function, as Babbage's is ([[BabbageTxOuts]]), of the one
-    * era with the cost per UTxO word ([[AlonzoEraPParamsExactAlonzo]]).
+    * through `EraTxOut` (`Core.hs:391-392`); here it is a function, as every era's is until the
+    * class has the member (#85): Babbage's ([[BabbageTxOuts]]) and those of the eras before Alonzo
+    * ([[shelley.ShelleyTxOut.getMinCoinTxOut]]). It is the one era's with the cost per UTxO word
+    * ([[AlonzoEraPParamsExactAlonzo]]).
     */
   def getMinCoinTxOut[E <: EraTag](pp: PParams[E], txOut: TxOut[E])(using
       AlonzoEraPParamsExactAlonzo[E],
@@ -208,7 +209,7 @@ object BabbageTxOuts:
     * lovelace of an output of `sizedSize` bytes, `(160 + size) * coinsPerUTxOByte`. The reference
     * reaches it through `EraTxOut` 's `getMinCoinSizedTxOut` (`Core.hs:391-392`), which every era's
     * instance has; here it is a function, as Alonzo's is ([[AlonzoTxOuts.getMinCoinTxOut]]), until
-    * the eras before Alonzo have parameter records their instances could read (#85).
+    * the class has the member (#85).
     */
   def babbageMinUTxOValue[E <: EraTag, A](pp: PParams[E], sizedTxOut: Sized[A])(using
       BabbageEraPParams[E]

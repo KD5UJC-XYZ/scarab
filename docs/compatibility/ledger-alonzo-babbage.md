@@ -78,6 +78,16 @@ unread legacy key 17 unadoptable. This establishes a valid ordinary-version scen
 observed occurrence on an actual public chain. No retained reference divergence is approved;
 the pending proposals' replacement values are the era translation itself, with no schema change.
 
+The Mary-to-Alonzo translation upgrades both proposal maps as the reference does (`upgradePParamsUpdate def`,
+`Alonzo/Translation.hs:156-169`, cardano-ledger f649f975; #85): a pending Mary proposal loses its minimum UTxO
+value (key 15) and keeps every other field's bytes, so two proposals that differ only in key 15 are one update in
+Alonzo's vote. Until then the flat translation kept key 15 and counted them apart.
+`ProtocolParamProposalTranslationGapSuite` votes such a pair through the translation and the first Alonzo epoch
+boundary, and fails without the change; `ShelleyPParamsSuite` holds the drop to the era types' upgrade of a
+generated Mary update. No public network held such a proposal at the boundary, so this is a constructed
+scenario, not an observed one; the record's glue still reads key 15 from an Alonzo record an earlier build
+stored.
+
 ### The output index bound (#85)
 
 The reference numbers a body's outputs with the 16-bit `TxIx`, so its `txouts` creates at most 65,536 entries and a

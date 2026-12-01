@@ -1,0 +1,1460 @@
+{
+ "entries": {
+  "class ledger.era.shelley.ShelleyPParams": {
+   "class": "Mirror",
+   "digest": "31f123c2073e1915",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the reference's 17 fields in its order, F the HKD; the era the reference's record names as a phantom is the opaque PParams[E]'s and PParamsUpdate[E]'s",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      98,
+      133
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyPParams"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.applyPPUpdates": {
+   "class": "Mirror",
+   "digest": "2501b3d00abd2fbd",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the class default, genericApplyPPUpdates",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      383,
+      392
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "applyPPUpdates"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.emptyPParamsIdentity": {
+   "class": "Mirror",
+   "digest": "0ce4c45ca9ac9468",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      19,
+      19
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyPParamsIdentity"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.emptyPParamsStrictMaybe": {
+   "class": "Mirror",
+   "digest": "fe6b6eb4fededcb7",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      20,
+      20
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyPParamsStrictMaybe"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdA0L": {
+   "class": "Mirror",
+   "digest": "5bd37f334632dc5f",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      34,
+      34
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdA0L"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdDL": {
+   "class": "Mirror",
+   "digest": "bcc7f5fc9b83e2d8",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      37,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdDL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdEMaxL": {
+   "class": "Mirror",
+   "digest": "23c3d4a099ea78fe",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      32,
+      32
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdEMaxL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdExtraEntropyL": {
+   "class": "Mirror",
+   "digest": "03a34bbe9627cea1",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      38,
+      38
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdExtraEntropyL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdKeyDepositCompactL": {
+   "class": "Mirror",
+   "digest": "dfdf66a3b0d7e69c",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      30,
+      30
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdKeyDepositCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdMaxBBSizeL": {
+   "class": "Mirror",
+   "digest": "cc14f09cdcffb5bb",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      27,
+      27
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxBBSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdMaxBHSizeL": {
+   "class": "Mirror",
+   "digest": "313ca1c3d6846fe3",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      29,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxBHSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdMaxTxSizeL": {
+   "class": "Mirror",
+   "digest": "3680642514ee0d3b",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      28,
+      28
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxTxSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdMinPoolCostCompactL": {
+   "class": "Mirror",
+   "digest": "acb1a54c8bddd9bd",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      41,
+      41
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMinPoolCostCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdMinUTxOValueCompactL": {
+   "class": "Mirror",
+   "digest": "dfd4e2ec4e46f709",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      40,
+      40
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMinUTxOValueCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdNOptL": {
+   "class": "Mirror",
+   "digest": "2c8ea06ef09e68d2",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      33,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdNOptL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdPoolDepositCompactL": {
+   "class": "Mirror",
+   "digest": "71f56a5d5b39ec55",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      31,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdPoolDepositCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdProtocolVersionL": {
+   "class": "Mirror",
+   "digest": "84c0e5ae515875a6",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      39,
+      39
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdProtocolVersionL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdRhoL": {
+   "class": "Mirror",
+   "digest": "21e21626f33cd841",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      35,
+      35
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdRhoL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdTauL": {
+   "class": "Mirror",
+   "digest": "8b98148ba66b58ee",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      36,
+      36
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTauL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdTxFeeFixedCompactL": {
+   "class": "Mirror",
+   "digest": "33c15bdd4f190759",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTxFeeFixedCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsAllegra.hkdTxFeePerByteL": {
+   "class": "Mirror",
+   "digest": "48a902a3b6e8e0f3",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      25,
+      25
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTxFeePerByteL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.applyPPUpdates": {
+   "class": "Mirror",
+   "digest": "b386e0fc7a4726d4",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the class default, genericApplyPPUpdates",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      383,
+      392
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "applyPPUpdates"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.emptyPParamsIdentity": {
+   "class": "Mirror",
+   "digest": "605aa9901b6ad146",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyPParamsIdentity"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.emptyPParamsStrictMaybe": {
+   "class": "Mirror",
+   "digest": "fe6b6eb4fededcb7",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      27,
+      27
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyPParamsStrictMaybe"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdA0L": {
+   "class": "Mirror",
+   "digest": "5bd37f334632dc5f",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      41,
+      41
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdA0L"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdDL": {
+   "class": "Mirror",
+   "digest": "bcc7f5fc9b83e2d8",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      44,
+      44
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdDL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdEMaxL": {
+   "class": "Mirror",
+   "digest": "23c3d4a099ea78fe",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      39,
+      39
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdEMaxL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdExtraEntropyL": {
+   "class": "Mirror",
+   "digest": "03a34bbe9627cea1",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      45,
+      45
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdExtraEntropyL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdKeyDepositCompactL": {
+   "class": "Mirror",
+   "digest": "dfdf66a3b0d7e69c",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      37,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdKeyDepositCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdMaxBBSizeL": {
+   "class": "Mirror",
+   "digest": "cc14f09cdcffb5bb",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      34,
+      34
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxBBSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdMaxBHSizeL": {
+   "class": "Mirror",
+   "digest": "313ca1c3d6846fe3",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      36,
+      36
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxBHSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdMaxTxSizeL": {
+   "class": "Mirror",
+   "digest": "3680642514ee0d3b",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      35,
+      35
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxTxSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdMinPoolCostCompactL": {
+   "class": "Mirror",
+   "digest": "acb1a54c8bddd9bd",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      48,
+      48
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMinPoolCostCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdMinUTxOValueCompactL": {
+   "class": "Mirror",
+   "digest": "dfd4e2ec4e46f709",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      47,
+      47
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMinUTxOValueCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdNOptL": {
+   "class": "Mirror",
+   "digest": "2c8ea06ef09e68d2",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      40,
+      40
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdNOptL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdPoolDepositCompactL": {
+   "class": "Mirror",
+   "digest": "71f56a5d5b39ec55",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      38,
+      38
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdPoolDepositCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdProtocolVersionL": {
+   "class": "Mirror",
+   "digest": "84c0e5ae515875a6",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      46,
+      46
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdProtocolVersionL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdRhoL": {
+   "class": "Mirror",
+   "digest": "21e21626f33cd841",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      42,
+      42
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdRhoL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdTauL": {
+   "class": "Mirror",
+   "digest": "8b98148ba66b58ee",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      43,
+      43
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTauL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdTxFeeFixedCompactL": {
+   "class": "Mirror",
+   "digest": "33c15bdd4f190759",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      33,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTxFeeFixedCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsMary.hkdTxFeePerByteL": {
+   "class": "Mirror",
+   "digest": "48a902a3b6e8e0f3",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      32,
+      32
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTxFeePerByteL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.applyPPUpdates": {
+   "class": "Mirror",
+   "digest": "9887c7fdb0baff4b",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the class default, genericApplyPPUpdates",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      383,
+      392
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "applyPPUpdates"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.emptyPParamsIdentity": {
+   "class": "Mirror",
+   "digest": "b75fdb63dca02b8c",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      170,
+      170
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyPParamsIdentity"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.emptyPParamsStrictMaybe": {
+   "class": "Mirror",
+   "digest": "fe6b6eb4fededcb7",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      171,
+      171
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyPParamsStrictMaybe"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdA0L": {
+   "class": "Mirror",
+   "digest": "5bd37f334632dc5f",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      191,
+      191
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdA0L"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdDL": {
+   "class": "Mirror",
+   "digest": "bcc7f5fc9b83e2d8",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      194,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdDL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdEMaxL": {
+   "class": "Mirror",
+   "digest": "23c3d4a099ea78fe",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      189,
+      189
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdEMaxL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdExtraEntropyL": {
+   "class": "Mirror",
+   "digest": "03a34bbe9627cea1",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      195,
+      195
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdExtraEntropyL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdKeyDepositCompactL": {
+   "class": "Mirror",
+   "digest": "dfdf66a3b0d7e69c",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      187,
+      187
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdKeyDepositCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdMaxBBSizeL": {
+   "class": "Mirror",
+   "digest": "cc14f09cdcffb5bb",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      184,
+      184
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxBBSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdMaxBHSizeL": {
+   "class": "Mirror",
+   "digest": "313ca1c3d6846fe3",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      186,
+      186
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxBHSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdMaxTxSizeL": {
+   "class": "Mirror",
+   "digest": "3680642514ee0d3b",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      185,
+      185
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMaxTxSizeL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdMinPoolCostCompactL": {
+   "class": "Mirror",
+   "digest": "acb1a54c8bddd9bd",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      198,
+      198
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMinPoolCostCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdMinUTxOValueCompactL": {
+   "class": "Mirror",
+   "digest": "dfd4e2ec4e46f709",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      197,
+      197
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdMinUTxOValueCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdNOptL": {
+   "class": "Mirror",
+   "digest": "2c8ea06ef09e68d2",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      190,
+      190
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdNOptL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdPoolDepositCompactL": {
+   "class": "Mirror",
+   "digest": "71f56a5d5b39ec55",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      188,
+      188
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdPoolDepositCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdProtocolVersionL": {
+   "class": "Mirror",
+   "digest": "84c0e5ae515875a6",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      196,
+      196
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdProtocolVersionL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdRhoL": {
+   "class": "Mirror",
+   "digest": "21e21626f33cd841",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      192,
+      192
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdRhoL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdTauL": {
+   "class": "Mirror",
+   "digest": "8b98148ba66b58ee",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      193,
+      193
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTauL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdTxFeeFixedCompactL": {
+   "class": "Mirror",
+   "digest": "33c15bdd4f190759",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      183,
+      183
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTxFeeFixedCompactL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyEraPParamsShelley.hkdTxFeePerByteL": {
+   "class": "Mirror",
+   "digest": "48a902a3b6e8e0f3",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      182,
+      182
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "hkdTxFeePerByteL"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyPParams.applyUpdates": {
+   "class": "Mirror",
+   "digest": "bcbcac4d7948b2dd",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the class's generic default, which none of the three eras overrides",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      322,
+      358
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "genericApplyPPUpdates"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyPParams.empty": {
+   "class": "Mirror",
+   "digest": "227d36d7cadd9db3",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      202,
+      222
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyShelleyPParams"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyPParams.upgradeToAllegra": {
+   "class": "Mirror",
+   "digest": "7f70257ac63c842b",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "Allegra's coerce through upgradePParams: a function, not a class member yet (#85)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      22,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsHKD"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      749,
+      755
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParams"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyPParams.upgradeToMary": {
+   "class": "Mirror",
+   "digest": "e17163f8aa246ad2",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "Mary's coerce through upgradePParams: a function, not a class member yet (#85)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      29,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsHKD"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      749,
+      755
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParams"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyPParams.upgradeUpdateToAllegra": {
+   "class": "Mirror",
+   "digest": "e371a13500efae4a",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "Allegra's coerce through upgradePParamsUpdate: a function, not a class member yet (#85)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      22,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsHKD"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      765,
+      771
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsUpdate"
+    }
+   ]
+  },
+  "def ledger.era.shelley.ShelleyPParams.upgradeUpdateToMary": {
+   "class": "Mirror",
+   "digest": "9946add0430f9423",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "Mary's coerce through upgradePParamsUpdate: a function, not a class member yet (#85)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      29,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsHKD"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      765,
+      771
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsUpdate"
+    }
+   ]
+  },
+  "object ledger.era.shelley.ShelleyEraPParamsAllegra": {
+   "class": "Gap",
+   "digest": "854bbf2645515b67",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the instance of AllegraEra and the ranged classes of its range (the minimum UTxO value, the decentralisation and extra entropy, the protocol version), given in each class's companion, its descriptions and defaults shared with the other two eras (ShelleyEraPParamsInstance); the instance's upgradePParamsHKD and downgradePParamsHKD are not class members yet but functions (ShelleyPParams.upgradeToAllegra and upgradeToMary; Shelley's are Void in the reference), nor is emptyUpgradePParamsUpdate (#85)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6896116597",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      13,
+      43
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraPParams AllegraEra"
+    }
+   ]
+  },
+  "object ledger.era.shelley.ShelleyEraPParamsMary": {
+   "class": "Gap",
+   "digest": "f5607d363d1f1ff3",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the instance of MaryEra and the ranged classes of its range (the minimum UTxO value, the decentralisation and extra entropy, the protocol version), given in each class's companion, its descriptions and defaults shared with the other two eras (ShelleyEraPParamsInstance); the instance's upgradePParamsHKD and downgradePParamsHKD are not class members yet but functions (ShelleyPParams.upgradeToAllegra and upgradeToMary; Shelley's are Void in the reference), nor is emptyUpgradePParamsUpdate (#85)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6896116597",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      20,
+      50
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraPParams MaryEra"
+    }
+   ]
+  },
+  "object ledger.era.shelley.ShelleyEraPParamsShelley": {
+   "class": "Gap",
+   "digest": "4a1658845eba7419",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the instance of ShelleyEra and the ranged classes of its range (the minimum UTxO value, the decentralisation and extra entropy, the protocol version), given in each class's companion, its descriptions and defaults shared with the other two eras (ShelleyEraPParamsInstance); the instance's upgradePParamsHKD and downgradePParamsHKD are not class members yet but functions (ShelleyPParams.upgradeToAllegra and upgradeToMary; Shelley's are Void in the reference), nor is emptyUpgradePParamsUpdate (#85)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6896116597",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      164,
+      200
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraPParams ShelleyEra"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyEraPParamsInstance#eraPParams": {
+   "class": "Mirror",
+   "digest": "7d21e006dcaebb7c",
+   "evidence": [
+    "ShelleyPParamsSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "note": "the reference's 17 descriptions in its order, the update's tags the flat decoder's keys of the three eras",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      499,
+      524
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "shelleyPParams"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyEraPParamsInstance#ppMaxPledgeLeverageG": {
+   "class": "Deviation",
+   "digest": "23270535a3b0431e",
+   "evidence": [
+    "DijkstraPParamsSuite"
+   ],
+   "note": "a member at 9df9f98c that f649f975 lacks; up to Conway the class default, no limit",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6898975221",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      510,
+      516
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ppMaxPledgeLeverageG"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyEraPParamsInstance#ppMinPoolMarginG": {
+   "class": "Deviation",
+   "digest": "63db50d052d5de6a",
+   "evidence": [
+    "DijkstraPParamsSuite"
+   ],
+   "note": "a member at 9df9f98c that f649f975 lacks; up to Conway the class default, minBound",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6898975221",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      518,
+      524
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ppMinPoolMarginG"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyPParams.emptyUpdate": {
+   "class": "Mirror",
+   "digest": "085d6f25b9b9374c",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      224,
+      244
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyShelleyPParamsUpdate"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.shelley.ShelleyPParams"
+   ],
+   "reason": "companion objects that only hold an era's instances, constructors or the Scala `Ordering` of a type whose order the reference derives"
+  },
+  {
+   "definitions": [
+    "def ledger.era.shelley.ShelleyPParams.fromStored",
+    "def ledger.era.shelley.ShelleyPParams.toStored"
+   ],
+   "reason": "the conversions between Shelley's record and the parameters the node keeps (the flat `ProtocolParams`), both ways"
+  },
+  {
+   "definitions": [
+    "class ledger.era.shelley.ShelleyEraPParamsInstance"
+   ],
+   "reason": "what the instances of Shelley, Allegra and Mary share that does not read the record through the era's type of it: the descriptions and the class defaults, written once; each era's lenses are its own object's, as the reference's are"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyPParams.scala"
+}

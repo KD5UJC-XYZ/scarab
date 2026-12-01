@@ -6,17 +6,19 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraEraScript,
+  EraPParamsToMary,
   EraTxError,
   EraTxOut,
   MultiAssetValue,
   NativeScriptRep,
+  PParams,
   ShelleyTxOutRep,
   Timelock,
   TimelockScripts,
   Val
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTimelock, AllegraTxOut}
-import xyz.kd5ujc.scarab.ledger.state.Mary
+import xyz.kd5ujc.scarab.ledger.state.{Coin, Mary}
 
 // Mary's types: the opaque types are transparent in this file only, so only this file makes a
 // value of Mary.
@@ -62,6 +64,35 @@ object MaryTxOut:
     def rep: ShelleyTxOutRep[MultiAssetValue] = out
 
   given CanEqual[MaryTxOut, MaryTxOut] = CanEqual.derived
+
+  /** `getMinCoinTxOut` of `instance EraTxOut MaryEra` (`getMinCoinTxOut pp txOut = scaledMinDeposit
+    * (txOut ^. valueTxOutL) (pp ^. ppMinUTxOValueL)`,
+    * `eras/mary/impl/src/Cardano/Ledger/Mary/TxOut.hs:33`, cardano-ledger f649f975): the minimum
+    * UTxO value scaled to the output's value; a function, as Shelley's is
+    * ([[xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxOut.getMinCoinTxOut]]).
+    */
+  def getMinCoinTxOut(pp: PParams[Mary], txOut: MaryTxOut): Coin =
+    scaledMinDeposit(txOut.value, EraPParamsToMary.ppMinUTxOValueCompactL[Mary].get(pp).toCoin)
+
+  /** `scaledMinDeposit` (`Mary/TxOut.hs:52-76`, cardano-ledger f649f975): the minimum UTxO value
+    * `mv` of an ada-only value; otherwise the greater of `mv` and its cost per word (`quot mv 27`,
+    * a Shelley entry of 27 words with a coin of none) times the words of the entry, 27 and the
+    * value's `size`.
+    */
+  def scaledMinDeposit[V](v: V, mv: Coin)(using ops: Val[V]): Coin =
+    if ops.isAdaOnly(v) then mv
+    else
+      // `quot`: BigInt's division truncates toward zero, as `quot` does
+      val coinsPerUTxOWord = mv.value / (UtxoEntrySizeWithoutVal + CoinSize)
+      Coin(mv.value.max(coinsPerUTxOWord * (UtxoEntrySizeWithoutVal + ops.size(v))))
+
+  /** `utxoEntrySizeWithoutVal = 6 + txoutLenNoVal + txinLen`, `14` and `7` (`Mary/TxOut.hs:63-71`,
+    * cardano-ledger f649f975).
+    */
+  private val UtxoEntrySizeWithoutVal = BigInt(6 + 14 + 7)
+
+  /** `coinSize = 0` (`Mary/TxOut.hs:67-68`, cardano-ledger f649f975). */
+  private val CoinSize = BigInt(0)
 
   val instance: EraTxOut[Mary] = new EraTxOut[Mary]:
     override def valueOps: Val[MultiAssetValue] = summon[Val[MultiAssetValue]]

@@ -6,7 +6,8 @@ import monocle.macros.GenLens
 import xyz.kd5ujc.scarab.ledger.{DecodeField, Nonce, ProtocolParams, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.{W16, W32}
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Coin, CompactCoin, EpochInterval}
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyPParams
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Coin, CompactCoin, EpochInterval, Mary}
 
 /** Alonzo's protocol parameters as higher-kinded data (`data AlonzoPParams f era`, cardano-ledger
   * f649f975 `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs:228-284`): with `F` the
@@ -41,6 +42,36 @@ final case class AlonzoPParams[F[_]](
     collateralPercentage: F[Unsigned[W16]],
     maxCollateralInputs: F[Unsigned[W16]]
 )
+
+/** What an upgrade from Mary adds to the parameters (`data UpgradeAlonzoPParams f`,
+  * `Alonzo/PParams.hs:420-431`, cardano-ledger f649f975): the parameters Alonzo introduces, the
+  * cost model of PlutusV1 alone among the cost models.
+  */
+final case class UpgradeAlonzoPParams[F[_]](
+    coinsPerUTxOWord: F[CoinPerWord],
+    plutusV1CostModel: F[CostModel[Language.PlutusV1]],
+    prices: F[Prices],
+    maxTxExUnits: F[ExUnits],
+    maxBlockExUnits: F[ExUnits],
+    maxValSize: F[Unsigned[W32]],
+    collateralPercentage: F[Unsigned[W16]],
+    maxCollateralInputs: F[Unsigned[W16]]
+)
+
+object UpgradeAlonzoPParams:
+  /** `emptyAlonzoUpgradePParamsUpdate` (`Alonzo/PParams.hs:433-443`, cardano-ledger f649f975), the
+    * class's `emptyUpgradePParamsUpdate` at Alonzo (`:324`), and the `def` of its `Default`
+    * instance (`:453-464`), which the translation of the proposals into Alonzo upgrades them with
+    * (`Alonzo/Translation.hs:167-169`): no field set.
+    */
+  val emptyUpdate: UpgradeAlonzoPParams[StrictMaybe] =
+    UpgradeAlonzoPParams[StrictMaybe](None, None, None, None, None, None, None, None)
+
+/** What a downgrade to Mary gives back (`newtype DowngradeAlonzoPParams f`,
+  * `Alonzo/PParams.hs:466-470`, cardano-ledger f649f975): the minimum UTxO value, which Alonzo
+  * dropped.
+  */
+final case class DowngradeAlonzoPParams[F[_]](minUTxOValue: F[CompactCoin])
 
 object AlonzoPParams:
   /** `emptyAlonzoPParams` (`Alonzo/PParams.hs:481-509`, cardano-ledger f649f975): zero, but for a
@@ -138,6 +169,97 @@ object AlonzoPParams:
       ppu.collateralPercentage.getOrElse(pp.collateralPercentage),
       ppu.maxCollateralInputs.getOrElse(pp.maxCollateralInputs)
     )
+
+  // ---- the upgrade from Mary and the downgrade to it
+
+  /** `upgradeAlonzoPParams` (`Alonzo/PParams.hs:599-633`, cardano-ledger f649f975), the class's
+    * `upgradePParamsHKD` at Alonzo (`:322`): Mary's fields but the minimum UTxO value, and Alonzo's
+    * own the upgrade's, its PlutusV1 cost model the only one of the cost models (`mkCostModels .
+    * Map.singleton PlutusV1`).
+    */
+  def upgrade[F[_]](u: UpgradeAlonzoPParams[F], s: ShelleyPParams[F])(using
+      f: HKDFunctor[F]
+  ): AlonzoPParams[F] =
+    AlonzoPParams[F](
+      s.txFeePerByte,
+      s.txFeeFixed,
+      s.maxBBSize,
+      s.maxTxSize,
+      s.maxBHSize,
+      s.keyDeposit,
+      s.poolDeposit,
+      s.eMax,
+      s.nOpt,
+      s.a0,
+      s.rho,
+      s.tau,
+      s.d,
+      s.extraEntropy,
+      s.protocolVersion,
+      s.minPoolCost,
+      u.coinsPerUTxOWord,
+      f.hkdMap(CostModels.singleton[Language.PlutusV1])(u.plutusV1CostModel),
+      u.prices,
+      f.hkdMap(OrdExUnits(_))(u.maxTxExUnits),
+      f.hkdMap(OrdExUnits(_))(u.maxBlockExUnits),
+      u.maxValSize,
+      u.collateralPercentage,
+      u.maxCollateralInputs
+    )
+
+  /** `downgradeAlonzoPParams` (`Alonzo/PParams.hs:635-656`, cardano-ledger f649f975), the class's
+    * `downgradePParamsHKD` at Alonzo (`:323`): Alonzo's fields that Mary has, and the minimum UTxO
+    * value given back.
+    */
+  def downgrade[F[_]](d: DowngradeAlonzoPParams[F], a: AlonzoPParams[F]): ShelleyPParams[F] =
+    ShelleyPParams[F](
+      a.txFeePerByte,
+      a.txFeeFixed,
+      a.maxBBSize,
+      a.maxTxSize,
+      a.maxBHSize,
+      a.keyDeposit,
+      a.poolDeposit,
+      a.eMax,
+      a.nOpt,
+      a.a0,
+      a.rho,
+      a.tau,
+      a.d,
+      a.extraEntropy,
+      a.protocolVersion,
+      d.minUTxOValue,
+      a.minPoolCost
+    )
+
+  /** `upgradePParams` (`Core/PParams.hs:749-755`, cardano-ledger f649f975) at Alonzo: Mary's
+    * parameters upgraded ([[upgrade]]), as the translation of the parameters into Alonzo does
+    * (`Alonzo/Translation.hs:64-65`).
+    */
+  def upgradePParams(u: UpgradeAlonzoPParams[Identity], pp: PParams[Mary]): PParams[Alonzo] =
+    PParams[Alonzo](upgrade[Identity](u, pp.hkd))
+
+  /** `downgradePParams` (`Core/PParams.hs:757-763`, cardano-ledger f649f975) at Alonzo. */
+  def downgradePParams(d: DowngradeAlonzoPParams[Identity], pp: PParams[Alonzo]): PParams[Mary] =
+    PParams[Mary](downgrade[Identity](d, pp.hkd))
+
+  /** `upgradePParamsUpdate` (`Core/PParams.hs:765-771`, cardano-ledger f649f975) at Alonzo: Mary's
+    * update upgraded ([[upgrade]]), as the translation of the proposals into Alonzo does with no
+    * field of Alonzo's set ([[UpgradeAlonzoPParams.emptyUpdate]], `Alonzo/Translation.hs:167-169`):
+    * a minimum UTxO value the update sets is dropped.
+    */
+  def upgradePParamsUpdate(
+      u: UpgradeAlonzoPParams[StrictMaybe],
+      ppu: PParamsUpdate[Mary]
+  ): PParamsUpdate[Alonzo] =
+    PParamsUpdate[Alonzo](upgrade[StrictMaybe](u, ppu.hkd))
+
+  /** `downgradePParamsUpdate` (`Core/PParams.hs:773-779`, cardano-ledger f649f975) at Alonzo. */
+  def downgradePParamsUpdate(
+      d: DowngradeAlonzoPParams[StrictMaybe],
+      ppu: PParamsUpdate[Alonzo]
+  ): PParamsUpdate[Mary] =
+    PParamsUpdate[Mary](downgrade[StrictMaybe](d, ppu.hkd))
 
   // ---- the parameters the node keeps
 
@@ -238,9 +360,11 @@ object AlonzoPParams:
 /** Alonzo's instances (`instance EraPParams AlonzoEra` and `instance AlonzoEraPParams AlonzoEra`,
   * `Alonzo/PParams.hs:314-387`, cardano-ledger f649f975), with the members of the ranges Alonzo is
   * in: the cost per UTxO word ([[AlonzoEraPParamsExactAlonzo]]), the decentralisation and the extra
-  * entropy ([[EraPParamsToAlonzo]]) and the protocol version ([[EraPParamsToBabbage]]). Not here:
-  * the class's upgrade from Mary and downgrade to it (`upgradeAlonzoPParams`,
-  * `downgradeAlonzoPParams`, `:322-324, 599-656`), which need Mary's record (#85).
+  * entropy ([[EraPParamsToAlonzo]]) and the protocol version ([[EraPParamsToBabbage]]). The class's
+  * upgrade from Mary and downgrade to it (`upgradePParamsHKD = upgradeAlonzoPParams`,
+  * `downgradePParamsHKD = downgradeAlonzoPParams`, `:322-323`) are Alonzo's functions
+  * ([[AlonzoPParams.upgrade]], [[AlonzoPParams.downgrade]]), as Babbage's and Conway's are: the
+  * class has no members over the previous era's record yet (#85).
   */
 private[era] object AlonzoEraPParamsInstance
     extends AlonzoEraPParamsExactAlonzo[Alonzo]

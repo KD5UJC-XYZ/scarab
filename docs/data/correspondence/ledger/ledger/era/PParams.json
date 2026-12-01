@@ -391,10 +391,40 @@
   },
   "type ledger.era.PParamsHKD": {
    "class": "Mirror",
-   "digest": "250ea9b86141355d",
-   "note": "one case per era: Alonzo's, Babbage's and Conway's at f649f975, Dijkstra's at 9df9f98c",
+   "digest": "1636d26580e0ae35",
+   "note": "one case per era: Shelley's record for Shelley, Allegra and Mary, Alonzo's, Babbage's and Conway's at f649f975, Dijkstra's at 9df9f98c",
    "structure": "same",
    "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs",
+     "lines": [
+      165,
+      165
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "PParamsHKD"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "PParamsHKD"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      21,
+      21
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "PParamsHKD"
+    },
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
      "lines": [

@@ -18,6 +18,42 @@
     }
    ]
   },
+  "class ledger.era.alonzo.DowngradeAlonzoPParams": {
+   "class": "Mirror",
+   "digest": "31bd3685f50236e7",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      466,
+      470
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DowngradeAlonzoPParams"
+    }
+   ]
+  },
+  "class ledger.era.alonzo.UpgradeAlonzoPParams": {
+   "class": "Mirror",
+   "digest": "15b17f6761452682",
+   "note": "",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      420,
+      431
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UpgradeAlonzoPParams"
+    }
+   ]
+  },
   "def ledger.era.alonzo.AlonzoEraPParamsInstance.applyPPUpdates": {
    "class": "Mirror",
    "digest": "5580ba0f15ba87c7",
@@ -525,6 +561,132 @@
     }
    ]
   },
+  "def ledger.era.alonzo.AlonzoPParams.downgrade": {
+   "class": "Mirror",
+   "digest": "854fef809d007e5b",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "the class's downgradePParamsHKD at Alonzo, a function, not a class member yet (#85)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      635,
+      656
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "downgradeAlonzoPParams"
+    }
+   ]
+  },
+  "def ledger.era.alonzo.AlonzoPParams.downgradePParams": {
+   "class": "Mirror",
+   "digest": "74d0cd7d99b1d0a7",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "at Alonzo",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      757,
+      763
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "downgradePParams"
+    }
+   ]
+  },
+  "def ledger.era.alonzo.AlonzoPParams.downgradePParamsUpdate": {
+   "class": "Mirror",
+   "digest": "b1abcaa0e2c22b57",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "at Alonzo",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      773,
+      779
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "downgradePParamsUpdate"
+    }
+   ]
+  },
+  "def ledger.era.alonzo.AlonzoPParams.upgrade": {
+   "class": "Mirror",
+   "digest": "48fb2d0401287820",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "the class's upgradePParamsHKD at Alonzo, a function, not a class member yet (#85)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      599,
+      633
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradeAlonzoPParams"
+    }
+   ]
+  },
+  "def ledger.era.alonzo.AlonzoPParams.upgradePParams": {
+   "class": "Mirror",
+   "digest": "02cf3a7cc99ee514",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "at Alonzo; the flat translation of the parameters into Alonzo on the same record",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      749,
+      755
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParams"
+    }
+   ]
+  },
+  "def ledger.era.alonzo.AlonzoPParams.upgradePParamsUpdate": {
+   "class": "Mirror",
+   "digest": "4e11e0e23054a76d",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "at Alonzo: a minimum UTxO value the update sets is dropped",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs",
+     "lines": [
+      765,
+      771
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsUpdate"
+    }
+   ]
+  },
   "object ledger.era.alonzo.AlonzoEraPParamsInstance": {
    "class": "Gap",
    "digest": "f524f1a86011f52c",
@@ -532,7 +694,7 @@
     "AlonzoPParamsSuite",
     "EraPParamsStoredSuite"
    ],
-   "note": "Alonzo's two instances and the ranged classes of its range (the cost per UTxO word, the decentralisation and extra entropy, the protocol version) in one object, given in each class's companion; the instance's upgradePParamsHKD and downgradePParamsHKD (from and to Mary) and emptyUpgradePParamsUpdate need Mary's record and are not here yet (#85)",
+   "note": "Alonzo's two instances and the ranged classes of its range (the cost per UTxO word, the decentralisation and extra entropy, the protocol version) in one object, given in each class's companion; the instance's upgradePParamsHKD and downgradePParamsHKD (from and to Mary) and emptyUpgradePParamsUpdate are not class members yet but Alonzo's functions (AlonzoPParams.upgrade and downgrade, UpgradeAlonzoPParams.emptyUpdate) (#85)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6896116597",
    "structure": "differs",
    "upstream": [
@@ -659,12 +821,44 @@
      "symbol": "emptyAlonzoPParamsUpdate"
     }
    ]
+  },
+  "val ledger.era.alonzo.UpgradeAlonzoPParams.emptyUpdate": {
+   "class": "Mirror",
+   "digest": "4cbe8ac9e6d5d7cb",
+   "evidence": [
+    "ShelleyPParamsSuite"
+   ],
+   "note": "emptyUpgradePParamsUpdate at Alonzo, and the Default instance's def, which are the same",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      433,
+      443
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "emptyAlonzoUpgradePParamsUpdate"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      453,
+      464
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Default"
+    }
+   ]
   }
  },
  "glue": [
   {
    "definitions": [
-    "object ledger.era.alonzo.AlonzoPParams"
+    "object ledger.era.alonzo.AlonzoPParams",
+    "object ledger.era.alonzo.UpgradeAlonzoPParams"
    ],
    "reason": "companion objects that only hold an era's instances, constructors or the Scala `Ordering` of a type whose order the reference derives"
   },

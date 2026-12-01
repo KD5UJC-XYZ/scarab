@@ -345,8 +345,8 @@ object BabbagePParams:
   * with the protocol version of the eras up to Babbage ([[EraPParamsToBabbage]]). The class's
   * upgrade from Alonzo and downgrade to it (`upgradePParamsHKD () = upgradeBabbagePParams True`,
   * `downgradePParamsHKD`, `:180-181`) are Babbage's functions ([[BabbagePParams.upgrade]],
-  * [[BabbagePParams.downgrade]]): the class's members wait for Mary's record, without which
-  * Alonzo's instance cannot give its own (#85).
+  * [[BabbagePParams.downgrade]]), as each era's are: the class has no members over the previous
+  * era's record yet (#85).
   */
 private[era] object BabbageEraPParamsInstance
     extends BabbageEraPParams[Babbage]
