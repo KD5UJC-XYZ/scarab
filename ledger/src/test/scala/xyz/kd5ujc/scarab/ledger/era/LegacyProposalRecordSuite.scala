@@ -28,7 +28,10 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
   * and a field in a form the era's decoder refuses (key 20 as an indefinite list,
   * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7232304451). Each record reads,
   * writes back as it is stored, and votes for the parameters the flat rule's vote gives
-  * (`UpdateChecks.voted`), applied or not alike.
+  * (`UpdateChecks.voted`), applied or not alike. PPUP's state change of each update
+  * (`ShelleyPpup.votedThisEpoch`, `proposedForNextEpoch`), written back by the glue, is the flat
+  * rule's on every timely update, however little it changes the proposals, as the reference votes
+  * on each (`Shelley/Rules/Ppup.hs:180-192`, cardano-ledger f649f975), and on every late one.
   */
 class LegacyProposalRecordSuite extends FunSuite:
   private def right[E, A](what: String)(e: Either[E, A]): A =
@@ -80,25 +83,60 @@ class LegacyProposalRecordSuite extends FunSuite:
       StoredFuturePParams.NoPParamsUpdate
     )
 
-  /** Read through the glue, written back as stored, and voted as the flat rule votes: the era's
-    * prediction written over the current parameters is the flat rule's.
+  /** The delegates' proposals of an update or a record, the first `n` delegates' each. */
+  private def proposed(proposals: Vector[ParamUpdate]): SortedMap[KeyHash[Genesis], ParamUpdate] =
+    Sorted.map(proposals.zipWithIndex.map((u, i) => delegate(i + 1) -> u))
+
+  /** The flat rule's vote on the proposals `ps` over the current parameters. */
+  private def flatVoted[E <: EraTag](ps: SortedMap[KeyHash[Genesis], ParamUpdate])(using
+      sbe: ShelleyBasedEra[E]
+  ): Option[ProtocolParams] =
+    UpdateChecks.voted[E](current, ps.iterator.map((k, u) => k.bytes -> u).toMap, quorum)
+
+  /** A timely update proposing `update` on the record `base`, as the era's block run applies it:
+    * the record read through the glue, PPUP's state change of a timely update
+    * (`ShelleyPpup.votedThisEpoch`) and the record written back (`toStored`). What is written is
+    * the flat rule's state change (the flat PPUP, `ShelleyUtxo`): the update's proposals put over
+    * this epoch's and the prediction the flat rule's vote on them gives over the current parameters
+    * (`UpdateChecks.voted`), whatever the update changed. The flat rule's prediction is returned.
+    */
+  private def timelyWrittenAsFlat[E <: EraTag](
+      what: String,
+      base: StoredShelleyGovState,
+      update: SortedMap[KeyHash[Genesis], ParamUpdate]
+  )(using r: ShelleyGovStateRecord[E], sbe: ShelleyBasedEra[E]): Option[ProtocolParams] =
+    given EraPParams[E] = r.pparamsOf
+    val read = right(s"$what read")(ShelleyGovStateRecord.fromStored[E](base))
+    val pup = KeptProposedPPUpdates[E](
+      update.transform((_, u) =>
+        right(s"$what update")(KeptPParamsUpdate.fromRecord[E](u, current))
+      )
+    )
+    val voted = ShelleyPpup.votedThisEpoch[E](read, pup, read.sgsCurPParams, quorum)
+    val proposals = base.curProposals ++ update
+    val flatVote = flatVoted[E](proposals)
+    assertEquals(
+      ShelleyGovStateRecord.toStored[E](voted, base, quorum),
+      base.copy(
+        curProposals = proposals,
+        futurePParams = StoredFuturePParams.PotentialPParamsUpdate(flatVote)
+      ),
+      s"$what: written back as the flat rule writes it"
+    )
+    flatVote
+
+  /** Read through the glue and written back as stored; then voted on by an empty timely update, as
+    * the flat rule votes: the era's prediction written over the current parameters is the flat
+    * rule's.
     */
   private def judged[E <: EraTag](what: String, proposals: Vector[ParamUpdate])(using
       r: ShelleyGovStateRecord[E],
       sbe: ShelleyBasedEra[E]
   ): Option[ProtocolParams] =
-    given EraPParams[E] = r.pparamsOf
     val g = record(proposals)
     val era = right(s"$what read")(ShelleyGovStateRecord.fromStored[E](g))
     assertEquals(ShelleyGovStateRecord.toStored[E](era, g, quorum), g, s"$what: written back")
-    val eraVote = ShelleyPpup
-      .votedKeptFuturePParams[E](era.sgsCurProposals, era.sgsCurPParams, quorum)
-      .map(r.storedPParams(_, current))
-    val flatVote =
-      UpdateChecks
-        .voted[E](current, g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap, quorum)
-    assertEquals(eraVote, flatVote, s"$what: the vote")
-    eraVote
+    timelyWrittenAsFlat[E](s"$what, voted", g, Sorted.empty)
 
   private val unread = ParamUpdate(Map(0 -> hex("01"), 17 -> hex("6161")))
   private val canonicalUnits = ParamUpdate(Map(20 -> hex("821a000f42401a3b9aca00")))
@@ -145,37 +183,13 @@ class LegacyProposalRecordSuite extends FunSuite:
     }
 
   /** A vote of this epoch's proposals `proposals` as the era's block run casts it: the record read
-    * with no proposal, PPUP's proposals put over it and its prediction voted
-    * (`votedKeptFuturePParams`), then written back by the glue (`toStored`). The record written is
-    * the flat rule's: the proposals as stored and the prediction `UpdateChecks.voted` gives on the
-    * current parameters. The flat rule's prediction is returned.
+    * with no proposal and a timely update proposing them ([[timelyWrittenAsFlat]]).
     */
   private def voteWrittenAsFlat[E <: EraTag](what: String, proposals: Vector[ParamUpdate])(using
       r: ShelleyGovStateRecord[E],
       sbe: ShelleyBasedEra[E]
   ): Option[ProtocolParams] =
-    given EraPParams[E] = r.pparamsOf
-    val before = record(Vector.empty)
-    val g = record(proposals)
-    val read = right(s"$what read")(ShelleyGovStateRecord.fromStored[E](before))
-    val held = right(s"$what proposals")(ShelleyGovStateRecord.fromStored[E](g)).sgsCurProposals
-    val era = read.copy(
-      sgsCurProposals = held,
-      sgsFuturePParams = FuturePParams.PotentialPParamsUpdate(
-        ShelleyPpup.votedKeptFuturePParams[E](held, read.sgsCurPParams, quorum)
-      )
-    )
-    val flatVote = UpdateChecks.voted[E](
-      current,
-      g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap,
-      quorum
-    )
-    assertEquals(
-      ShelleyGovStateRecord.toStored[E](era, before, quorum),
-      g.copy(futurePParams = StoredFuturePParams.PotentialPParamsUpdate(flatVote)),
-      s"$what: written back as the flat rule writes it"
-    )
-    flatVote
+    timelyWrittenAsFlat[E](what, record(Vector.empty), proposed(proposals))
 
   /** A key that is not one of the era's update keys (15), whose value the flat rule applies to a
     * field of its record the era does not read, and a value outside the type of the era's parameter
@@ -270,8 +284,82 @@ class LegacyProposalRecordSuite extends FunSuite:
       }
     }
 
+  /** Every update PPUP records, timely or late, written back as the flat rule writes it: a timely
+    * update votes however little it changes this epoch's proposals
+    * (`Shelley/Rules/Ppup.hs:180-192`, cardano-ledger f649f975), and its prediction is written over
+    * the current parameters, as the flat rule's vote is made on them; a late update leaves the
+    * prediction as it is (`Shelley/Rules/Ppup.hs:193-200`, cardano-ledger f649f975).
+    */
+  private def everyUpdateCase[E <: EraTag](era: String)(using
+      r: ShelleyGovStateRecord[E],
+      sbe: ShelleyBasedEra[E]
+  ): Unit =
+    // a quorum proposes the fee and a key outside the era's update keys (15), and one delegate the
+    // fee alone; the record holds no prediction of them, as one written before the vote would
+    val outside = ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1863")))
+    val fee = ParamUpdate(Map(0 -> hex("01")))
+    val quorate = record(Vector.fill(3)(outside) :+ fee)
+      .copy(futurePParams = StoredFuturePParams.PotentialPParamsUpdate(None))
+    // the fourth delegate's proposal, proposed again
+    val again = Sorted.map(Vector(delegate(4) -> fee))
+
+    test(s"$era: a timely update that changes no proposal votes, a winner outside the era's too") {
+      val adopted = Some(current.copy(minFeeA = 1, minUTxOValue = 99))
+      assertEquals(timelyWrittenAsFlat[E]("again, outside", quorate, again), adopted)
+      assertEquals(timelyWrittenAsFlat[E]("empty, outside", quorate, Sorted.empty), adopted)
+    }
+
+    test(
+      s"$era: a timely vote is written over the current parameters, not the earlier prediction"
+    ) {
+      // the earlier prediction differs from the current parameters in a field the era does not read
+      val stale = current.copy(minFeeA = 1, minUTxOValue = 1234)
+      val held = record(Vector.fill(3)(fee))
+        .copy(futurePParams = StoredFuturePParams.PotentialPParamsUpdate(Some(stale)))
+      val adopted = Some(current.copy(minFeeA = 1))
+      assertEquals(
+        timelyWrittenAsFlat[E]("again, stale", held, Sorted.map(Vector(delegate(1) -> fee))),
+        adopted
+      )
+      assertEquals(timelyWrittenAsFlat[E]("empty, stale", held, Sorted.empty), adopted)
+    }
+
+    test(
+      s"$era: a late update puts its proposals over the next epoch's, the prediction as it was"
+    ) {
+      val stale = current.copy(minFeeA = 7, minUTxOValue = 1234)
+      Vector(
+        StoredFuturePParams.NoPParamsUpdate,
+        StoredFuturePParams.PotentialPParamsUpdate(None),
+        StoredFuturePParams.PotentialPParamsUpdate(Some(stale)),
+        StoredFuturePParams.DefinitePParamsUpdate(stale)
+      ).foreach { future =>
+        val base = quorate.copy(futureProposals = proposed(Vector(outside)), futurePParams = future)
+        val read = right(s"$future read")(ShelleyGovStateRecord.fromStored[E](base))
+        val pup = KeptProposedPPUpdates[E](
+          Sorted.map(
+            Vector(
+              delegate(1) -> right("late")(
+                KeptPParamsUpdate.fromStored[E](fee)(using r.pparamsOf, r.eraOf)
+              )
+            )
+          )
+        )
+        assertEquals(
+          ShelleyGovStateRecord
+            .toStored[E](ShelleyPpup.proposedForNextEpoch[E](read, pup), base, quorum),
+          base.copy(futureProposals =
+            base.futureProposals ++ Sorted.map(Vector(delegate(1) -> fee))
+          ),
+          s"$future"
+        )
+      }
+    }
+
   cases[Alonzo]("Alonzo")
   cases[Babbage]("Babbage")
+  everyUpdateCase[Alonzo]("Alonzo")
+  everyUpdateCase[Babbage]("Babbage")
   fallbackCases[Alonzo]("Alonzo")
   fallbackCases[Babbage]("Babbage")
   outsideCase[Alonzo]("Alonzo")

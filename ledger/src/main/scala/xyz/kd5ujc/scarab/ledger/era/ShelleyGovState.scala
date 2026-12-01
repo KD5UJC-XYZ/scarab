@@ -59,12 +59,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * proposal pending at the Alonzo boundary, key 15, which the flat translation keeps); or a value
   * outside the type of the era's parameter, which an earlier build's decoder admitted (a maximum
   * header size past a `Word16`). Such fields are kept apart, by key, as the flat rule reads them
-  * (`outside`), and take part in the equality as its vote compares them. A vote whose winner holds
-  * one is cast as the flat rule casts it, by the record's glue as it writes the record back
-  * ([[ShelleyGovStateRecord.toStored]]); the era's prediction of such a winner is none
-  * (`ShelleyPpup.votedKeptFuturePParams`). The reference has no such proposal: a body's proposal
-  * never holds one ([[decode]]), and one is read only from the node's record ([[fromRecord]]), as
-  * the flat rule applies it (#85, owner decision of 2026-11-30 on the plan's question 2,
+  * (`outside`), and take part in the equality as its vote compares them. A timely vote whose winner
+  * holds one is kept as such ([[KeptFuturePParams.VotedOutside]],
+  * `ShelleyPpup.votedKeptFuturePParams`) and cast as the flat rule casts it, by the record's glue
+  * as it writes the record back ([[ShelleyGovStateRecord.toStored]]); the era's parameters have no
+  * place for its prediction. The reference has no such proposal: a body's proposal never holds one
+  * ([[decode]]), and one is read only from the node's record ([[fromRecord]]), as the flat rule
+  * applies it (#85, owner decision of 2026-11-30 on the plan's question 2,
   * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
   */
 final class KeptPParamsUpdate[E <: EraTag] private (
@@ -238,17 +239,63 @@ object KeptProposedPPUpdates:
   /** `emptyPPPUpdates` (`Shelley/PParams.hs:294-295`, cardano-ledger f649f975). */
   def empty[E <: EraTag]: KeptProposedPPUpdates[E] = KeptProposedPPUpdates(Sorted.empty)
 
+/** The future parameters of the era's governance state (`sgsFuturePParams :: FuturePParams era`,
+  * `Shelley/Governance.hs:68`, cardano-ledger f649f975), kept with what PPUP did to them, from
+  * which the node writes them back into its record ([[ShelleyGovStateRecord.toStored]]). The
+  * reference's PPUP sets them on every timely update to `PotentialPParamsUpdate (votedFuturePParams
+  * curProposals pp quorumN)` (`Shelley/Rules/Ppup.hs:180-192`, cardano-ledger f649f975), whatever
+  * the update changed of the proposals, an empty one or one that proposes again what they hold
+  * among them, and the node's flat rule writes its vote then too. The node's record holds fields
+  * the era's parameters do not, and proposals may hold such fields ([[KeptPParamsUpdate.outside]]),
+  * so the vote is kept as PPUP cast it, not inferred where the record is written back (#85).
+  */
+enum KeptFuturePParams[E <: EraTag]:
+  /** Future parameters no timely update voted since the record was read: as the node's record holds
+    * them ([[ShelleyGovStateRecord.fromStored]]), or as a rule set them
+    * (`futurePParamsShelleyGovStateL`). Written back over the record's future parameters, or its
+    * current ones where it has none.
+    */
+  case NotVoted(held: FuturePParams[E])
+
+  /** A timely update's `PotentialPParamsUpdate (votedFuturePParams curProposals pp quorumN)`: the
+    * parameters of the one winning update, which holds no field outside the era's parameters, or
+    * none. Written back over the record's current parameters, those the vote applies the update to
+    * (PPUP's `pp`), as the flat rule votes on them.
+    */
+  case Voted(prediction: Option[PParams[E]])
+
+  /** A timely update's vote whose one winning update (`winner`) holds a field outside the era's
+    * parameters ([[KeptPParamsUpdate.outside]]), which the era's parameters cannot hold. Written
+    * back as the flat rule's vote on this epoch's proposals (`UpdateChecks.voted` on the record's
+    * current parameters), as the flat rule writes it (#85, owner decision of 2026-11-30 on the
+    * plan's question 2, https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7285989390).
+    */
+  case VotedOutside(winner: KeptPParamsUpdate[E])
+
+  /** The reference's `FuturePParams era`: the record's or a rule's, or the vote's prediction; of a
+    * winner holding a field outside the era's parameters, `PotentialPParamsUpdate Nothing`, the
+    * era's parameters having no place for its prediction, which the record alone holds.
+    */
+  def future: FuturePParams[E] = this match
+    case NotVoted(held)    => held
+    case Voted(prediction) => FuturePParams.PotentialPParamsUpdate(prediction)
+    case VotedOutside(_)   => FuturePParams.PotentialPParamsUpdate(None)
+
+object KeptFuturePParams:
+  given [E <: EraTag]: CanEqual[KeptFuturePParams[E], KeptFuturePParams[E]] = CanEqual.derived
+
 /** `data ShelleyGovState era` (`Shelley/Governance.hs:63-70`, cardano-ledger f649f975): the
   * proposed updates of this epoch and of the next, and the current, previous and future parameters,
   * in the reference's order, the order its `EncCBOR` writes them in (`:108-122`). The proposals are
-  * kept with their stored form ([[KeptProposedPPUpdates]]).
+  * kept with their stored form ([[KeptProposedPPUpdates]]), and the future parameters with what
+  * PPUP did to them ([[KeptFuturePParams]]).
   */
 final case class ShelleyGovState[E <: EraTag](
     sgsCurProposals: KeptProposedPPUpdates[E],
     sgsFutureProposals: KeptProposedPPUpdates[E],
     sgsCurPParams: PParams[E],
     sgsPrevPParams: PParams[E],
-    sgsFuturePParams: FuturePParams[E]
+    sgsFuturePParams: KeptFuturePParams[E]
 )
 
 object ShelleyGovState:
@@ -263,7 +310,7 @@ object ShelleyGovState:
       KeptProposedPPUpdates.empty[E],
       p.emptyPParams,
       p.emptyPParams,
-      FuturePParams.NoPParamsUpdate()
+      KeptFuturePParams.NotVoted(FuturePParams.NoPParamsUpdate())
     )
 
   /** `curPParamsShelleyGovStateL` (`Shelley/Governance.hs:74-75`, cardano-ledger f649f975). */
@@ -274,10 +321,13 @@ object ShelleyGovState:
   def prevPParamsShelleyGovStateL[E <: EraTag]: Lens[ShelleyGovState[E], PParams[E]] =
     Lens[ShelleyGovState[E], PParams[E]](_.sgsPrevPParams)(v => _.copy(sgsPrevPParams = v))
 
-  /** `futurePParamsShelleyGovStateL` (`Shelley/Governance.hs:80-82`, cardano-ledger f649f975). */
+  /** `futurePParamsShelleyGovStateL` (`Shelley/Governance.hs:80-82`, cardano-ledger f649f975), on
+    * the reference's `FuturePParams era` ([[KeptFuturePParams.future]]). Parameters set through it
+    * are no timely update's vote ([[KeptFuturePParams.NotVoted]]); PPUP sets its vote itself.
+    */
   def futurePParamsShelleyGovStateL[E <: EraTag]: Lens[ShelleyGovState[E], FuturePParams[E]] =
-    Lens[ShelleyGovState[E], FuturePParams[E]](_.sgsFuturePParams)(v =>
-      _.copy(sgsFuturePParams = v)
+    Lens[ShelleyGovState[E], FuturePParams[E]](_.sgsFuturePParams.future)(v =>
+      _.copy(sgsFuturePParams = KeptFuturePParams.NotVoted(v))
     )
 
 /** Which of the governance state's proposed updates a refusal to read it names. */
@@ -377,21 +427,22 @@ object ShelleyGovStateRecord:
       proposals(ShelleyProposals.Future, g.futureProposals),
       params(GovStateParams.Current, g.curPParams),
       params(GovStateParams.Previous, g.prevPParams),
-      future
+      future.map(KeptFuturePParams.NotVoted(_))
     ).mapN(ShelleyGovState[E](_, _, _, _, _))
 
   /** Era `E` 's record written back over the node's flat record `base`: each parameter record over
     * `base` 's of the same place, whose other eras' fields it keeps, and each proposed update as
-    * the bytes it keeps. The future parameters are written over `base` 's future ones where it has
-    * them and this epoch's proposals are as `base` holds them, and otherwise over its current ones,
-    * from which the vote of a change of them is made (`votedFuturePParams`, with `quorum`). Where
-    * this epoch's proposals changed and one holds a field outside the era's parameters
-    * ([[KeptPParamsUpdate.outside]]), the future parameters are the flat rule's vote on them
-    * (`UpdateChecks.voted` on `base` 's current parameters), as the flat rule writes them (#85,
-    * owner decision of 2026-11-30 on the plan's question 2): where the winner holds such a field,
-    * the era's prediction is none, and the flat rule's sets the field, or, for a value the era
-    * cannot hold, gives parameters the era cannot read, as the flat rule would hold them. The
-    * inverse of [[fromStored]]: a record read from `base` is written back as `base`.
+    * the bytes it keeps. The future parameters are written as PPUP left them
+    * ([[KeptFuturePParams]]): those no timely update voted over `base` 's future ones, or its
+    * current ones where it has none; a timely update's prediction over `base` 's current ones, to
+    * which the vote applies the winning update (`votedFuturePParams`,
+    * `Shelley/Rules/Ppup.hs:180-192`, cardano-ledger f649f975), as the flat rule does on every
+    * timely update, however little it changed the proposals; and a vote whose winner holds a field
+    * outside the era's parameters ([[KeptPParamsUpdate.outside]]) as the flat rule's vote on this
+    * epoch's proposals (`UpdateChecks.voted` on `base` 's current parameters, with `quorum`), which
+    * sets the field, or, for a value the era cannot hold, gives parameters the era cannot read, as
+    * the flat rule would hold them (#85, owner decision of 2026-11-30 on the plan's question 2).
+    * The inverse of [[fromStored]]: a record read from `base` is written back as `base`.
     */
   def toStored[E <: EraTag](g: ShelleyGovState[E], base: StoredShelleyGovState, quorum: Word64)(
       using r: ShelleyGovStateRecord[E]
@@ -399,11 +450,20 @@ object ShelleyGovStateRecord:
     def proposals(ps: KeptProposedPPUpdates[E]): SortedMap[KeyHash[Genesis], ParamUpdate] =
       ps.updates.transform((_, kept) => kept.stored)
     val current = proposals(g.sgsCurProposals)
-    val voted = current != base.curProposals
-    val futureBase =
-      if voted then base.curPParams else base.futurePParams.nextParams.getOrElse(base.curPParams)
-    val future =
-      if voted && g.sgsCurProposals.updates.valuesIterator.exists(_.outside.nonEmpty) then
+    val future = g.sgsFuturePParams match
+      case KeptFuturePParams.NotVoted(held) =>
+        val futureBase = base.futurePParams.nextParams.getOrElse(base.curPParams)
+        held match
+          case FuturePParams.NoPParamsUpdate() => StoredFuturePParams.NoPParamsUpdate
+          case FuturePParams.DefinitePParamsUpdate(pp) =>
+            StoredFuturePParams.DefinitePParamsUpdate(r.storedPParams(pp, futureBase))
+          case FuturePParams.PotentialPParamsUpdate(pp) =>
+            StoredFuturePParams.PotentialPParamsUpdate(pp.map(r.storedPParams(_, futureBase)))
+      case KeptFuturePParams.Voted(prediction) =>
+        StoredFuturePParams.PotentialPParamsUpdate(
+          prediction.map(r.storedPParams(_, base.curPParams))
+        )
+      case KeptFuturePParams.VotedOutside(_) =>
         StoredFuturePParams.PotentialPParamsUpdate(
           UpdateChecks.voted[E](
             base.curPParams,
@@ -411,13 +471,6 @@ object ShelleyGovStateRecord:
             quorum
           )(using r.sbe)
         )
-      else
-        g.sgsFuturePParams match
-          case FuturePParams.NoPParamsUpdate() => StoredFuturePParams.NoPParamsUpdate
-          case FuturePParams.DefinitePParamsUpdate(pp) =>
-            StoredFuturePParams.DefinitePParamsUpdate(r.storedPParams(pp, futureBase))
-          case FuturePParams.PotentialPParamsUpdate(pp) =>
-            StoredFuturePParams.PotentialPParamsUpdate(pp.map(r.storedPParams(_, futureBase)))
     StoredShelleyGovState(
       current,
       proposals(g.sgsFutureProposals),

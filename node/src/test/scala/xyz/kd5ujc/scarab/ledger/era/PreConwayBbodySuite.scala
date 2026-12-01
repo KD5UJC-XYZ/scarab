@@ -519,13 +519,17 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     * state and counters: the proposals written back as they are stored, and the prediction voted
     * from them as the flat rule votes it.
     */
-  test(s"$name: legacy stored proposals in the record, the era run gives the flat rules' verdict") {
-    def hex(h: String) = ok(h)(xyz.kd5ujc.scarab.codec.Bytes.fromHex(h))
-    def delegate(i: Int) = ok("genesis key hash")(
+  private def hex(h: String): Bytes = ok(h)(Bytes.fromHex(h))
+
+  /** A genesis key hash of none of the captures' delegates, whose proposal is injected. */
+  private def delegate(i: Int): KeyHash[xyz.kd5ujc.scarab.ledger.state.Genesis] =
+    ok("genesis key hash")(
       KeyHash.fromBytes[xyz.kd5ujc.scarab.ledger.state.Genesis](
-        xyz.kd5ujc.scarab.codec.Bytes(Vector.fill[Byte](28)((0x60 + i).toByte))
+        Bytes(Vector.fill[Byte](28)((0x60 + i).toByte))
       )
     )
+
+  test(s"$name: legacy stored proposals in the record, the era run gives the flat rules' verdict") {
     val unread = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(0 -> hex("01"), 17 -> hex("6161")))
     val indefinite =
       xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(20 -> hex("9f1a000f42401a3b9aca00ff")))
@@ -588,6 +592,67 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         pre.gov.get(ls.utxo).futurePParams.nextParams.exists(_.minUTxOValue == 99)
       ),
       "no recorded block voted the outside key's update"
+    )
+  }
+
+  /** The captures' blocks that propose an update for their own epoch, before its point of no
+    * return, each on its ticked state with the node's record already holding the block's own
+    * proposals, so that its updates leave this epoch's proposals as they were, beside a quorum of
+    * injected proposals holding a key outside the era's update keys (15), the quorum raised past
+    * the delegates' so that theirs is the one winner, and no prediction. The reference votes on
+    * every timely update however little it changes the proposals (`Shelley/Rules/Ppup.hs:180-192`,
+    * cardano-ledger f649f975), as the flat rule does: the era run gives the flat rules' verdict,
+    * state and counters, its record predicting the winner's fee and field (#85).
+    */
+  test(s"$name: a timely update that changes no proposal votes, the era run as the flat rules") {
+    val winning = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1863")))
+    val raised = Word64.fromUnsigned(4L)
+    val timely = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
+      recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
+        .flatMap { c =>
+          val updates = EraBlock
+            .decode(c.flat)
+            .flatMap(_.toOption.flatMap(_.body.update))
+            .filter(_.epoch == c.globals.epochOf(c.slot))
+          Option.when(updates.nonEmpty)(c -> updates)
+        }
+    }
+    assert(timely.nonEmpty, "no recorded block proposes an update for its own epoch")
+    val predicted = timely.map { (c, updates) =>
+      val own = updates
+        .flatMap(_.proposals.toVector)
+        .map((k, u) =>
+          ok("genesis key hash")(KeyHash.fromBytes[xyz.kd5ujc.scarab.ledger.state.Genesis](k)) -> u
+        )
+      val injected = NewEpochState
+        .es[E]
+        .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
+        .andThen(LedgerState.utxo[E])
+        .andThen(pre.gov)
+        .modify(g =>
+          g.copy(
+            curProposals = g.curProposals ++ Vector
+              .fill(4)(winning)
+              .zipWithIndex
+              .map((u, i) => delegate(i) -> u) ++ own,
+            futurePParams =
+              xyz.kd5ujc.scarab.ledger.state.FuturePParams.PotentialPParamsUpdate(None)
+          )
+        )(c.ticked)
+      val quorate = c.globals.copy(ledger = c.globals.ledger.copy(updateQuorum = raised))
+      val after = judged(
+        c.copy(what = s"${c.what}, its proposals held before", ticked = injected, globals = quorate)
+      ).fold(fs => fail(s"${c.what}: refused $fs"), _._1)
+      assertEquals(
+        pre.gov.get(after.utxo).curProposals,
+        pre.gov.get(injected.es.ls.utxo).curProposals,
+        s"${c.what}: the proposals as they were"
+      )
+      pre.gov.get(after.utxo).futurePParams
+    }
+    assert(
+      predicted.exists(_.nextParams.exists(p => p.minFeeA == 1 && p.minUTxOValue == 99)),
+      s"no timely update voted the outside key's update: $predicted"
     )
   }
 
