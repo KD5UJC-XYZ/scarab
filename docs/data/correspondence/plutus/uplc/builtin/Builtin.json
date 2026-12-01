@@ -60,6 +60,7 @@
   },
   {
    "definitions": [
+    "def uplc.builtin.Builtins#fast",
     "def uplc.builtin.FastApplication#apply",
     "def uplc.builtin.HeldDenotation#fast",
     "enum uplc.builtin.Fast",

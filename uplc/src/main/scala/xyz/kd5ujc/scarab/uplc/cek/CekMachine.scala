@@ -159,6 +159,16 @@ object CekMachine:
   private case object Forcing
   private case object NoTop
 
+  /** A saturated application evaluated by its held or vector forms: its result, and the budget and
+    * the logs after it.
+    */
+  private final case class Evaluated(result: CekValue, spent: ExBudget, logs: List[String])
+
+  /** What a saturated application by its held or vector forms gives: its result, or the report of
+    * its failure.
+    */
+  private type Saturated = Evaluated | CekReport
+
   /** One evaluation: the parameters every transition reads. */
   private final class Run[S](parameters: MachineParameters, mode: BudgetMode, stop: Stop[S])
       extends Spender:
@@ -201,45 +211,16 @@ object CekMachine:
         // was made in. An application whose arguments do not unlift costs nothing
         // (`builtinRuntimeFailure`, `PlutusCore/Builtin/Runtime.hs:111`, plutus 1.70.0.0).
         case b: VBuiltin if b.saturated =>
-          builtins.held(b.function) match
-            // on the arguments as the machine holds them, with nothing made for them
-            case Some(held) =>
-              held.fast(b.function, b.arguments, budget, this) match
-                // the plain success case of a builtin that has a success-only form, as the held
-                // forms below give it
-                case applied: Fast.Applied[CekValue] =>
-                  loop(ctx, env, applied.result, top, applied.spent, low, high, logs)
-                case Fast.Declined =>
-                  held.unlifting.refusal(b.function, b.arguments) match
-                    case Some(failure) =>
-                      builtinFailure(
-                        b,
-                        BuiltinFailure.Unlifting(failure),
-                        failure.message.toVector,
-                        budget,
-                        logs
-                      )
-                    case None =>
-                      val spent = held.costing.spend(b.function, b.arguments, budget, this)
-                      if exhausted(spent) then outOfBudget(spent, logs)
-                      else
-                        held.denotation.applied(b.function, b.arguments) match
-                          case Outcome.Success(result, emitted) =>
-                            loop(ctx, env, result, top, spent, low, high, emit(logs, emitted))
-                          case Outcome.Failure(failure, emitted) =>
-                            builtinFailure(b, failure, emitted, spent, logs)
-            // a builtin a component of which reads its arguments only in order: unlifted once,
-            // the costing and the denotation reading what the unlifting made
-            case None =>
-              val prepared = builtins.prepare(b.function, b.arguments.reverseIterator.toVector)
-              val spent = spendAll(budget, prepared.cost)
-              if exhausted(spent) then outOfBudget(spent, logs)
-              else
-                prepared.result() match
-                  case Outcome.Success(result, emitted) =>
-                    loop(ctx, env, result, top, spent, low, high, emit(logs, emitted))
-                  case Outcome.Failure(failure, emitted) =>
-                    builtinFailure(b, failure, emitted, spent, logs)
+          builtins.fast(b.function)(b.function, b.arguments, budget, this) match
+            // the plain success case of a builtin that has a success-only form, as `evaluated`
+            // gives it
+            case applied: Fast.Applied[CekValue] =>
+              loop(ctx, env, applied.result, top, applied.spent, low, high, logs)
+            case Fast.Declined =>
+              evaluated(b, budget, logs) match
+                case next: Evaluated =>
+                  loop(ctx, env, next.result, top, next.spent, low, high, next.logs)
+                case report: CekReport => report
 
         case value: CekValue =>
           top match
@@ -479,6 +460,45 @@ object CekMachine:
                       )
                     case TermF.Error =>
                       fail(CekError.ErrorTerm, Some(Cause(Term.error)), budget, logs)
+
+    /** A saturated application `b` by its held forms, or by [[Builtins.prepare]] (`evalBuiltinApp`,
+      * above): its result with the budget and the logs after it, or the report of its failure. It
+      * is out of [[loop]], so that the forms the success-only ones leave do not take the JIT's
+      * inlining budget of the loop's hot steps.
+      */
+    private def evaluated(b: VBuiltin, budget: ExBudget, logs: List[String]): Saturated =
+      builtins.held(b.function) match
+        // on the arguments as the machine holds them, with nothing made for them
+        case Some(held) =>
+          held.unlifting.refusal(b.function, b.arguments) match
+            case Some(failure) =>
+              builtinFailure(
+                b,
+                BuiltinFailure.Unlifting(failure),
+                failure.message.toVector,
+                budget,
+                logs
+              )
+            case None =>
+              val spent = held.costing.spend(b.function, b.arguments, budget, this)
+              if exhausted(spent) then outOfBudget(spent, logs)
+              else
+                held.denotation.applied(b.function, b.arguments) match
+                  case Outcome.Success(result, emitted) =>
+                    Evaluated(result, spent, emit(logs, emitted))
+                  case Outcome.Failure(failure, emitted) =>
+                    builtinFailure(b, failure, emitted, spent, logs)
+        // a builtin a component of which reads its arguments only in order: unlifted once, the
+        // costing and the denotation reading what the unlifting made
+        case None =>
+          val prepared = builtins.prepare(b.function, b.arguments.reverseIterator.toVector)
+          val spent = spendAll(budget, prepared.cost)
+          if exhausted(spent) then outOfBudget(spent, logs)
+          else
+            prepared.result() match
+              case Outcome.Success(result, emitted) => Evaluated(result, spent, emit(logs, emitted))
+              case Outcome.Failure(failure, emitted) =>
+                builtinFailure(b, failure, emitted, spent, logs)
 
     /** Whether computing `term` is one step that gives a value without a frame: a variable, a
       * constant, a `lam`, a `delay` or a builtin (`Cek/Internal.hs:833-848,858-862`, plutus

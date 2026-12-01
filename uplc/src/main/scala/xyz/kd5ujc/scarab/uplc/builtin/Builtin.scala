@@ -392,6 +392,13 @@ final case class Builtins(
     */
   def held(function: DefaultFun): Option[HeldApplication] = heldForms(function.ordinal).value
 
+  /** The success-only form of `function` 's application ([[HeldApplication.fast]]), or one that
+    * declines when it has no held forms.
+    */
+  def fast(function: DefaultFun): FastApplication = held(function) match
+    case Some(forms) => forms.fast
+    case None        => FastApplication.none
+
   // each builtin's forms are looked up when it is first applied, so that the costing and the
   // denotations are asked only for the builtins a script applies, as [[prepare]] asks them
   private val heldForms: Vector[Eval[Option[HeldApplication]]] =
