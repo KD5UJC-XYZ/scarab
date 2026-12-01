@@ -76,12 +76,12 @@
   },
   "def ledger.era.rules.AlonzoLedgers.alonzoLedgersTransition": {
    "class": "Mirror",
-   "digest": "d7962c8b1123bb2d",
+   "digest": "1cd2b5dd86a2f895",
    "evidence": [
     "AlonzoLedgerSuite",
     "AlonzoLedgersBlocksSuite"
    ],
-   "note": "at Alonzo; the epoch information and system start of Globals read from UTXO's context, which holds them, extended linearly from the environment's slot (unsafeLinearExtendEpochInfo, :129, PosixClock.Extended)",
+   "note": "at Alonzo; the epoch information and system start of Globals read from UTXO's context, which holds them, extended linearly from the environment's slot (unsafeLinearExtendEpochInfo, :129, PosixClock.Extended); the annotation takes the contexts made ahead of the selection worker (`ahead`, #1499) only where they are its own collection",
    "structure": "differs",
    "upstream": [
     {
@@ -108,14 +108,14 @@
   },
   "def ledger.era.rules.AlonzoLedgers.ledgersThrough": {
    "class": "Mirror",
-   "digest": "8d0d4a207135cd22",
+   "digest": "5facae6d69b405f9",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
     "AlonzoLedgersBlocksSuite",
     "BabbageLedgersBlocksSuite"
    ],
-   "note": "the body both eras' LEDGERS share, over ledgersFold: each transaction annotated by mkAlonzoStAnnTx (the eras' mkStAnnTx, Alonzo.hs:82, Babbage.hs:65) through the clock the era's entry gives, and judged by Alonzo's LEDGER",
+   "note": "the body both eras' LEDGERS share, over ledgersFold: each transaction annotated by mkAlonzoStAnnTx (the eras' mkStAnnTx, Alonzo.hs:82, Babbage.hs:65) through the clock the era's entry gives, and judged by Alonzo's LEDGER; the annotation takes the contexts made ahead of the selection worker (`ahead`, #1499) only where they are its own collection",
    "structure": "differs",
    "upstream": [
     {
@@ -142,12 +142,12 @@
   },
   "def ledger.era.rules.BabbageLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "900adad24647ef0c",
+   "digest": "4817e7aa2869570b",
    "evidence": [
     "BabbageLedgerSuite",
     "BabbageLedgersBlocksSuite"
    ],
-   "note": "at Babbage; the epoch information and system start of Globals read from UTXO's context, which holds them, as they are (:133, PosixClock.Forecast)",
+   "note": "at Babbage; the epoch information and system start of Globals read from UTXO's context, which holds them, as they are (:133, PosixClock.Forecast); the annotation takes the contexts made ahead of the selection worker (`ahead`, #1499) only where they are its own collection",
    "structure": "differs",
    "upstream": [
     {

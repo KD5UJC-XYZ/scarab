@@ -786,7 +786,9 @@ object AlonzoLedgers:
   /** The fold of both eras' LEDGERS: each transaction annotated by `mkStAnnTx`, Alonzo's
     * [[AlonzoStAnnTx.mkAlonzoStAnnTx]] at both eras (`Alonzo.hs:82`, `Babbage.hs:65`,
     * cardano-ledger f649f975), through `clock`, with the cache the one before left, and judged by
-    * Alonzo's LEDGER, its failures and events embedded ([[EmbedLedgerInLedgers]]).
+    * Alonzo's LEDGER, its failures and events embedded ([[EmbedLedgerInLedgers]]). Its contexts are
+    * those made `ahead` of the rules where they are its collection ([[ContextInputs.collected]],
+    * #1499).
     */
   private[era] def ledgersThrough[F[_]: Monad, E <: EraTag](
       env: LedgersEnv[E],
@@ -794,7 +796,8 @@ object AlonzoLedgers:
       context: UtxoContext[E],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
-      clock: PosixClock
+      clock: PosixClock,
+      ahead: ContextsAhead[E] = ContextsAhead.none[E]
   )(using
       t: AlonzoEraTx[E],
       c: EraCertState[E],
@@ -828,7 +831,7 @@ object AlonzoLedgers:
     ShelleyLedgers.ledgersFold[F, E](env, txs, cached.flip(Map.empty))((utxo, cache, tx) =>
       annotated(
         AlonzoStAnnTx
-          .mkAlonzoStAnnTx[E](clock.posix, env.ledgersPp, utxo, cached(cache), tx)(using
+          .mkAlonzoStAnnTx[E](clock.posix, env.ledgersPp, utxo, cached(cache), tx, ahead)(using
             pa,
             t,
             u,
@@ -852,7 +855,8 @@ object AlonzoLedgers:
       txs: Vector[Tx[TxLevel.Top, Alonzo]],
       context: UtxoContext[Alonzo],
       verdicts: Verdicts,
-      decoder: ScriptDecoder[Id]
+      decoder: ScriptDecoder[Id],
+      ahead: ContextsAhead[Alonzo] = ContextsAhead.none[Alonzo]
   )(using
       UtxowRule[F, Alonzo],
       Ask[F, Globals],
@@ -871,7 +875,8 @@ object AlonzoLedgers:
       PosixClock.Extended(
         env.ledgersSlotNo,
         PosixClock.Forecast(context.systemStart, context.epochInfo)
-      )
+      ),
+      ahead
     )
 
 /** Babbage's LEDGERS at Babbage (`Babbage/Rules/Ledgers.hs`, cardano-ledger f649f975). */
@@ -886,7 +891,8 @@ object BabbageLedgers:
       txs: Vector[Tx[TxLevel.Top, Babbage]],
       context: UtxoContext[Babbage],
       verdicts: Verdicts,
-      decoder: ScriptDecoder[Id]
+      decoder: ScriptDecoder[Id],
+      ahead: ContextsAhead[Babbage] = ContextsAhead.none[Babbage]
   )(using
       UtxowRule[F, Babbage],
       Ask[F, Globals],
@@ -902,5 +908,6 @@ object BabbageLedgers:
       context,
       verdicts,
       decoder,
-      PosixClock.Forecast(context.systemStart, context.epochInfo)
+      PosixClock.Forecast(context.systemStart, context.epochInfo),
+      ahead
     )

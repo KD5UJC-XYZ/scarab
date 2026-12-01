@@ -185,7 +185,7 @@ final class ContextInputs[E <: EraTag] private[era] (
     given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
     x.bodyOf.id[TxLevel.Top](x.body[TxLevel.Top](tx))
 
-  /** The transaction's size (`sizeTxForFeeCalculation`), for the bounds of what keeps these inputs. */
+  /** The transaction's size (`sizeTxForFeeCalculation`), for the bounds of what keeps them. */
   def txSize: Long =
     given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
     x.sizeTxForFeeCalculation[TxLevel.Top](tx)

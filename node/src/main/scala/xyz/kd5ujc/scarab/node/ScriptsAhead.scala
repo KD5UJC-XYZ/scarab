@@ -12,16 +12,7 @@ import scala.annotation.tailrec
 import scala.collection.immutable.TreeMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Tree}
 import xyz.kd5ujc.scarab.ledger.{Header, Phase2, ProtocolParams, Tx, TxIn, TxOut, Utxo}
-import xyz.kd5ujc.scarab.ledger.era.{
-  ContextInputs,
-  ContextsAhead,
-  EraTx,
-  EraTxBody,
-  KeptContexts,
-  PlutusWithContext,
-  Tx as EraTxOf,
-  TxLevel
-}
+import xyz.kd5ujc.scarab.ledger.era.{ContextInputs, ContextsAhead, KeptContexts, PlutusWithContext}
 import xyz.kd5ujc.scarab.ledger.rules.StAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.ledger.TranslationError
@@ -348,7 +339,6 @@ final class ScriptsAhead[F[_]: Async] private (
     )
 
 object ScriptsAhead:
-  private type ConwayEra = xyz.kd5ujc.scarab.ledger.state.Conway
 
   /** Requests waiting for the speculator: more than the add-block queue holds (ten, and the one
     * being added), as the verifier's ([[VerifyAhead.Requests]]).
@@ -1059,9 +1049,13 @@ object ScriptsAhead:
       */
     def contexts[E <: EraTag](era: ShelleyBasedEra[E]): ContextsAhead[E] = new ContextsAhead[E]:
       def contexts(inputs: ContextInputs[E]): Option[KeptContexts[E]] =
-        looked(state.get.collection(inputs.txId) { case Collection.Contexts(e, kept) =>
-          ScriptsAhead.sameEra(e, era)(kept)
-        }.flatten)
+        looked(
+          state.get
+            .collection(inputs.txId) { case Collection.Contexts(e, kept) =>
+              ScriptsAhead.sameEra(e, era)(kept)
+            }
+            .flatten
+        )
 
     /** What the rules take from this ([[MirrorRules.Ahead]]). */
     val ahead: MirrorRules.Ahead = MirrorRules.Ahead(

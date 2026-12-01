@@ -202,14 +202,16 @@ object AlonzoEraBbody:
   /** Alonzo's BBODY, LEDGERS Alonzo's (`alonzoLedgersTransition`, which `EraRule "LEDGERS"
     * AlonzoEra` names, `Alonzo/Era.hs:47`, cardano-ledger f649f975): its transactions annotated
     * through UTXO's context's epoch information extended linearly from the block's slot
-    * ([[AlonzoLedgers.alonzoLedgersTransition]]).
+    * ([[AlonzoLedgers.alonzoLedgersTransition]]), taking the contexts made `ahead` of the rules
+    * where they are its collection (#1499).
     */
   def alonzoBbody[F[_]: Monad, H](
       env: BbodyEnv[Alonzo],
       block: Block[H, Alonzo],
       context: UtxoContext[Alonzo],
       verdicts: Verdicts,
-      decoder: ScriptDecoder[Id]
+      decoder: ScriptDecoder[Id],
+      ahead: ContextsAhead[Alonzo] = ContextsAhead.none[Alonzo]
   )(using
       h: EraBlockHeader[H, Alonzo],
       @unused tpraos: TPraosEraBlockHeader[H, Alonzo],
@@ -228,19 +230,21 @@ object AlonzoEraBbody:
       given Stateful[F, LedgerState[Alonzo]] = state.focus(ShelleyBbodyState.ls[Alonzo])
       given Judge[F, LedgersPredFailure[Alonzo]] = judge.contramap(embed.wrapFailed)
       given Tell[F, Chain[LedgersEvent[Alonzo]]] = told(events)(embed.wrapEvent)
-      AlonzoLedgers.alonzoLedgersTransition[F](ledgersEnv, txs, context, verdicts, decoder)
+      AlonzoLedgers.alonzoLedgersTransition[F](ledgersEnv, txs, context, verdicts, decoder, ahead)
     }
 
   /** Babbage's BBODY, LEDGERS Babbage's (`EraRule "LEDGERS" BabbageEra`, `Babbage/Era.hs:80`,
     * cardano-ledger f649f975): its transactions annotated through UTXO's context's epoch
-    * information as it is ([[BabbageLedgers.ledgersTransition]]).
+    * information as it is ([[BabbageLedgers.ledgersTransition]]), taking the contexts made `ahead`
+    * of the rules where they are its collection (#1499).
     */
   def babbageBbody[F[_]: Monad, H](
       env: BbodyEnv[Babbage],
       block: Block[H, Babbage],
       context: UtxoContext[Babbage],
       verdicts: Verdicts,
-      decoder: ScriptDecoder[Id]
+      decoder: ScriptDecoder[Id],
+      ahead: ContextsAhead[Babbage] = ContextsAhead.none[Babbage]
   )(using
       h: EraBlockHeader[H, Babbage],
       @unused praos: PraosEraBlockHeader[H, Babbage],
@@ -259,7 +263,7 @@ object AlonzoEraBbody:
       given Stateful[F, LedgerState[Babbage]] = state.focus(ShelleyBbodyState.ls[Babbage])
       given Judge[F, LedgersPredFailure[Babbage]] = judge.contramap(embed.wrapFailed)
       given Tell[F, Chain[LedgersEvent[Babbage]]] = told(events)(embed.wrapEvent)
-      BabbageLedgers.ledgersTransition[F](ledgersEnv, txs, context, verdicts, decoder)
+      BabbageLedgers.ledgersTransition[F](ledgersEnv, txs, context, verdicts, decoder, ahead)
     }
 
 /** Where Conway's BBODY checks the header's protocol version (`HeaderProtVerTooHigh`), by the

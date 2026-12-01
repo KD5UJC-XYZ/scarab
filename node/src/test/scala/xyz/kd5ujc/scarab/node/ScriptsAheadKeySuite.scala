@@ -192,7 +192,7 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
     // collected as the speculator collects them, from the stored outputs it reads
     val collections = txs.map(e =>
       ScriptsAheadEras
-        .conwayCollection(ConwayScriptedBlocks.params, ConwayImp.slotToPosix, e, stored.get)
+        .eraCollection[Conway](ConwayScriptedBlocks.params, ConwayImp.slotToPosix, e, stored.get)
         .getOrElse(fail("not collected"))
     )
     assertEquals(results.collected(block(1), collections), 3)
@@ -204,7 +204,7 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
       .programAhead(scripted.raw, scripted.state, ConwayScriptedBlocks.params)(
         results.evaluator(counting(underlying, calls)),
         None,
-        results.conway
+        results.ahead.conway
       )
       .serial
     val base = scripted.program(underlying).serial

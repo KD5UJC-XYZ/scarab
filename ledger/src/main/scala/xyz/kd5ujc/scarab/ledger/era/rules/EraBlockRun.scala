@@ -665,10 +665,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
     * (`systemStart`, `epochInfo`), and every check validated, so that no caller runs the block's
     * rules under another policy or on another network. A script the evaluator gives no verdict for
     * is named by its transaction and redeemer where the rules met it ([[scriptUnavailableDefect]]).
-    * The contexts made `ahead` of the rules are handed to the era's BBODY ([[eraBbody]]): Conway's
-    * LEDGERS takes them where they are its collection ([[ContextInputs.collected]], #1499);
-    * Alonzo's and Babbage's do not take them yet, their blocks being applied by the flat rules
-    * (#85).
+    * The contexts made `ahead` of the rules are handed to the era's BBODY ([[eraBbody]]), whose
+    * LEDGERS takes them where they are its collection ([[ContextInputs.collected]], #1499).
     */
   def bbody[H](
       globals: Globals,

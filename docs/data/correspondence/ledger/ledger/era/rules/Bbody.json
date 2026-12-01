@@ -121,12 +121,12 @@
   },
   "def ledger.era.rules.AlonzoEraBbody.alonzoBbody": {
    "class": "Mirror",
-   "digest": "624d2a7115ca48f0",
+   "digest": "296e8fd3d5acda7d",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "its signal 9df9f98c's, the header with TPraosEraBlockHeader beside EraBlockHeader; alonzoBbodyTransition on Alonzo's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder) given by the caller; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "its signal 9df9f98c's, the header with TPraosEraBlockHeader beside EraBlockHeader; alonzoBbodyTransition on Alonzo's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder) given by the caller; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts; LEDGERS is given the contexts made ahead of the selection worker (`ahead`, #1499), which it takes only where they are its own collection",
    "structure": "differs",
    "upstream": [
     {
@@ -153,12 +153,12 @@
   },
   "def ledger.era.rules.AlonzoEraBbody.babbageBbody": {
    "class": "Mirror",
-   "digest": "c78513fe20640866",
+   "digest": "f2f1be257e7a27d7",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
    ],
-   "note": "its signal 9df9f98c's, the header with PraosEraBlockHeader beside EraBlockHeader; Alonzo's BBODY at Babbage on Babbage's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions given by the caller; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "note": "its signal 9df9f98c's, the header with PraosEraBlockHeader beside EraBlockHeader; Alonzo's BBODY at Babbage on Babbage's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions given by the caller; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts; LEDGERS is given the contexts made ahead of the selection worker (`ahead`, #1499), which it takes only where they are its own collection",
    "structure": "differs",
    "upstream": [
     {

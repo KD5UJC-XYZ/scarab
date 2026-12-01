@@ -75,7 +75,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
+import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup, ScriptsAhead, ScriptsAheadEras}
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ExUnits, ScarabEvaluator, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.uplc.PlutusData
@@ -181,8 +181,20 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       state: ShelleyBbodyState[E],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[E] => Unit],
-      evaluator: ScriptEvaluator[cats.Id] = ScarabEvaluator.default
+      evaluator: ScriptEvaluator[cats.Id] = ScarabEvaluator.default,
+      ahead: ContextsAhead[E] = ContextsAhead.none[E]
   ): Ran
+
+  /** The contexts of `tx` 's scripts as the node's speculator collects them ahead of the rules,
+    * with the parameters `pp` and the clock `posix`, from the outputs `outputs` gives
+    * (`ScriptsAheadEras.eraCollection`, #1499).
+    */
+  protected def keptAhead(
+      pp: PParams[E],
+      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
+      tx: Tx[TxLevel.Top, E],
+      outputs: xyz.kd5ujc.scarab.ledger.TxIn => Option[xyz.kd5ujc.scarab.ledger.TxOut]
+  ): Option[KeptContexts[E]]
 
   /** The era's BBODY on `block` at the root under `context`, every failure recorded, the governance
     * state written back to the node's record.
@@ -916,6 +928,62 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         Vector.fill(2)(Right(c.flat.transactions.head.isValid)),
         s"${c.what}: the observed outcomes"
       )
+    }
+  }
+
+  // the contexts the node's speculator collects ahead of the rules (#1499): the era's LEDGERS takes
+  // them, each script's request the very one collected, so no script is evaluated anew
+  test(
+    s"$name: blocks of the accepted V1-context submissions, the contexts collected ahead taken"
+  ) {
+    val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
+    assert(built.nonEmpty)
+    built.foreach { c =>
+      val block = decodeBlock(c.raw, layoutOf(c))
+      val stored = c.ticked.es.ls.utxo.utxo.utxo
+      val kept = bodies
+        .txSeqBlockBody(block.blockBody)
+        .map(tx =>
+          keptAhead(pparamsOf(c.ticked.es.ls), c.clock.posix(_), tx, stored.get)
+            .getOrElse(fail(s"${c.what}: not collected"))
+        )
+      val underlying = ScarabEvaluator.default
+      val results = kept.flatMap(_.scripts).map { pwc =>
+        val request = PlutusWithContext.evalRequest(pwc)
+        request -> underlying.evaluate(request)
+      }
+      assert(results.nonEmpty, s"${c.what}: no script collected")
+      val calls = new java.util.concurrent.atomic.AtomicInteger()
+      val looked = new java.util.concurrent.atomic.AtomicInteger()
+      // a result found by the request itself, as the speculator's are (`Held.found`)
+      val evaluator: ScriptEvaluator[cats.Id] = request =>
+        results
+          .collectFirst { case (r, result) if r eq request => result }
+          .getOrElse { val _ = calls.incrementAndGet(); underlying.evaluate(request) }
+      val ahead = new ContextsAhead[E]:
+        def contexts(inputs: ContextInputs[E]): Option[KeptContexts[E]] =
+          val _ = looked.incrementAndGet()
+          kept.find(_.inputs.txId == inputs.txId)
+      def run(evaluator: ScriptEvaluator[cats.Id], ahead: ContextsAhead[E]): Ran =
+        eraRun(
+          c.globals,
+          envOf(c),
+          block,
+          c.start,
+          c.horizon,
+          bbodyStateOf(c),
+          c.clock.posix(_),
+          None,
+          evaluator,
+          ahead
+        )
+      val base = run(underlying, ContextsAhead.none[E])
+      val taken = run(evaluator, ahead)
+      assert(base.serial.isInstanceOf[Norm.Applied], s"${c.what}: ${base.serial}")
+      assertEquals(taken.serial.toString, base.serial.toString, c.what)
+      assertEquals(taken.planned.toString, base.planned.toString, c.what)
+      assert(looked.get > 0, s"${c.what}: the rules did not look")
+      assertEquals(calls.get, 0, s"${c.what}: scripts evaluated anew")
     }
   }
 
@@ -1707,6 +1775,18 @@ class AlonzoBbodySuite
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[TPraosBlockHeader, Alonzo] =
     ok("Alonzo block")(AlonzoBlock.decodeAlonzo(raw, layout))
 
+  protected def keptAhead(
+      pp: PParams[Alonzo],
+      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
+      tx: Tx[TxLevel.Top, Alonzo],
+      outputs: xyz.kd5ujc.scarab.ledger.TxIn => Option[xyz.kd5ujc.scarab.ledger.TxOut]
+  ): Option[KeptContexts[Alonzo]] =
+    ScriptsAheadEras.eraCollection[Alonzo](pp, posix, tx, outputs).flatMap {
+      case ScriptsAhead.Collection.Contexts(e, kept) =>
+        ScriptsAhead.sameEra(e, ShelleyBasedEra.SAlonzo)(kept)
+      case ScriptsAhead.Collection.Flat(_) => None
+    }
+
   protected def pparamsOf(ls: LedgerState[Alonzo]): PParams[Alonzo] =
     PParams[Alonzo](ok("parameters")(alonzo.AlonzoPParams.fromStored(ls.utxo.gov.curPParams)))
 
@@ -1745,7 +1825,8 @@ class AlonzoBbodySuite
       state: ShelleyBbodyState[Alonzo],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[Alonzo] => Unit],
-      evaluator: ScriptEvaluator[cats.Id]
+      evaluator: ScriptEvaluator[cats.Id],
+      ahead: ContextsAhead[Alonzo]
   ): Ran =
     val body = AlonzoBlockRun.program(
       globals,
@@ -1758,7 +1839,8 @@ class AlonzoBbodySuite
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder,
       posix,
-      observe.map(AlonzoBlockRun.Observing(_, None))
+      observe.map(AlonzoBlockRun.Observing(_, None)),
+      ahead
     )
     val plan = body.prepare
     val planned =
@@ -1923,6 +2005,18 @@ class BabbageBbodySuite
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[PraosBlockHeader, Babbage] =
     ok("Alonzo block")(AlonzoBlock.decodeBabbage(raw, layout))
 
+  protected def keptAhead(
+      pp: PParams[Babbage],
+      posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
+      tx: Tx[TxLevel.Top, Babbage],
+      outputs: xyz.kd5ujc.scarab.ledger.TxIn => Option[xyz.kd5ujc.scarab.ledger.TxOut]
+  ): Option[KeptContexts[Babbage]] =
+    ScriptsAheadEras.eraCollection[Babbage](pp, posix, tx, outputs).flatMap {
+      case ScriptsAhead.Collection.Contexts(e, kept) =>
+        ScriptsAhead.sameEra(e, ShelleyBasedEra.SBabbage)(kept)
+      case ScriptsAhead.Collection.Flat(_) => None
+    }
+
   protected def pparamsOf(ls: LedgerState[Babbage]): PParams[Babbage] =
     PParams[Babbage](ok("parameters")(babbage.BabbagePParams.fromStored(ls.utxo.gov.curPParams)))
 
@@ -1961,7 +2055,8 @@ class BabbageBbodySuite
       state: ShelleyBbodyState[Babbage],
       posix: BigInt => Either[TranslationError, BigInt],
       observe: Option[EraPhase2.Observation[Babbage] => Unit],
-      evaluator: ScriptEvaluator[cats.Id]
+      evaluator: ScriptEvaluator[cats.Id],
+      ahead: ContextsAhead[Babbage]
   ): Ran =
     val body = BabbageBlockRun.program(
       globals,
@@ -1974,7 +2069,8 @@ class BabbageBbodySuite
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder,
       posix,
-      observe.map(BabbageBlockRun.Observing(_, None))
+      observe.map(BabbageBlockRun.Observing(_, None)),
+      ahead
     )
     val plan = body.prepare
     val planned =

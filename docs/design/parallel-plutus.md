@@ -366,20 +366,22 @@ The node's speculator (`ScriptsAhead`) takes the blocks waiting in the add-block
 in two stages that run beside each other:
 
 - **Reading.** It reads each block on the selection worker's tip, with the outputs of the blocks before it.
-  It collects each transaction's scripts with the rules' own collection: `Phase2.collect` before Conway,
-  through `Phase2.Kept`, and `mkAlonzoStAnnTx`'s contexts in Conway, through `KeptContexts`. It keeps the
-  collections for the rules at once.
+  It collects each transaction's scripts with the rules' own collection: `mkAlonzoStAnnTx`'s contexts from
+  Alonzo to Conway, through `KeptContexts`, with the clock the era's LEDGERS annotates through, and
+  `Phase2.collect` for the flat rules, through `Phase2.Kept`. It keeps the collections for the rules at once.
 - **Evaluating.** It evaluates the requests of two blocks at once on threads of its own (`ScriptsAhead.parallelism`)
   and keeps the results.
 
 Each kept collection holds what it was collected from and the clock's answer to each slot it asked for:
 
-- before Conway, `Phase2.Inputs`: the era, the transaction, the parameters, the scripts it has, and the outputs
-  it spends and reads;
-- in Conway, `ContextInputs`: the protocol version, the outputs of `allInputs`, the transaction, the scripts used
-  as resolved, and the cost models.
+- from Alonzo to Conway, `ContextInputs`: the protocol version, the outputs of `allInputs`, the transaction, the
+  scripts used as resolved, and the cost models;
+- for the flat rules, `Phase2.Inputs`: the era, the transaction, the parameters, the scripts it has, and the
+  outputs it spends and reads. The node applies no block that holds a script with the flat rules since Alonzo
+  and Babbage moved to their era rules (#85); the flat rules keep the hook while they remain.
 
-UTXOS (`TxChecks.phase2`) and Conway's annotation take a kept collection only where it is their own
+The annotation of Alonzo's, Babbage's and Conway's LEDGERS and the flat rules' UTXOS (`TxChecks.phase2`) take a
+kept collection only where it is their own
 (`Phase2.collected`, `ContextInputs.collected`): their inputs are equal, and their clock answers the same slots
 alike. The collection is a deterministic function of those, so what they take is what they would collect.
 Otherwise they collect as before, and with nothing kept they are unchanged. The clock's answers are compared
@@ -395,7 +397,8 @@ The reference collects a transaction's scripts and evaluates them where its rule
 `collectPlutusScriptsWithContext` and `evalPlutusScripts` (cardano-ledger f649f975
 `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Plutus/Evaluate.hs` 83-118 and 188-207), and `mkAlonzoStAnnTx`
 (cardano-ledger 9df9f98c `eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs` 125-166). Equivalence evidence:
-`ScriptsAheadSuite`, `ScriptsAheadKeySuite`, `ScriptsAheadSameSuite` and `ContextInputsSuite`. Dijkstra blocks
+`ScriptsAheadSuite`, `ScriptsAheadKeySuite`, `ScriptsAheadSameSuite`, `ContextInputsSuite`, and
+`AlonzoBbodySuite` and `BabbageBbodySuite` for the era runs of Alonzo and Babbage. Dijkstra blocks
 are not speculated.
 
 ## Reference correspondence

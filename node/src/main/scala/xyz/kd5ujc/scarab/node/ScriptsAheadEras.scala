@@ -39,7 +39,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * block that does not decode or whose redeemers declare more units than the block may hold, are
   * not speculated.
   */
-private[node] object ScriptsAheadEras:
+private[scarab] object ScriptsAheadEras:
   def scripts(
       start: SystemStart,
       placement: Placement,
@@ -179,7 +179,9 @@ private[node] object ScriptsAheadEras:
   /** What LEDGERS reads of the UTxO set for the transaction `e` of era `E` (`ledgersFold`): its
     * spent, collateral and, from Babbage, reference inputs (`allInputs`).
     */
-  private[node] def eraReads[E <: EraTag](e: Tx[TxLevel.Top, E])(using x: AlonzoEraTx[E]): Set[TxIn] =
+  private[node] def eraReads[E <: EraTag](e: Tx[TxLevel.Top, E])(using
+      x: AlonzoEraTx[E]
+  ): Set[TxIn] =
     given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
     x.bodyOf.allInputs(x.body[TxLevel.Top](e))
 
@@ -190,7 +192,7 @@ private[node] object ScriptsAheadEras:
     * without the runnables of the block's earlier transactions, which the comparison of the scripts
     * used looks through; none where an output is not given or they are not collected.
     */
-  private[node] def eraCollection[E <: EraTag](
+  private[scarab] def eraCollection[E <: EraTag](
       pp: PParams[E],
       posix: xyz.kd5ujc.scarab.ledger.Phase2.Posix,
       e: Tx[TxLevel.Top, E],
@@ -208,5 +210,7 @@ private[node] object ScriptsAheadEras:
     eraReads[E](e).toVector
       .traverse(in => outputs(in).map(in -> _))
       .flatMap(found => UTxOs.fromStored[E](found.toMap).toOption)
-      .flatMap(utxo => KeptContexts.of(AlonzoStAnnTx.resolve[E](pp, utxo, Map.empty, e).inputs, posix))
+      .flatMap(utxo =>
+        KeptContexts.of(AlonzoStAnnTx.resolve[E](pp, utxo, Map.empty, e).inputs, posix)
+      )
       .map(ScriptsAhead.Collection.Contexts(sbe, _))

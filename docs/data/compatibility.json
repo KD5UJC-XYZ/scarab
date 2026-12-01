@@ -179,7 +179,9 @@
           "ScriptsAheadSuite",
           "ScriptsAheadKeySuite",
           "ScriptsAheadSameSuite",
-          "ContextInputsSuite"
+          "ContextInputsSuite",
+          "AlonzoBbodySuite",
+          "BabbageBbodySuite"
         ],
         "docs": [
           "docs/design/parallel-plutus.md#scripts-collected-and-evaluated-ahead-of-the-worker"

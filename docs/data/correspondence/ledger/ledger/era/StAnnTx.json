@@ -153,6 +153,8 @@
     "def ledger.era.ContextInputs#hashCode",
     "def ledger.era.ContextInputs#outputBytes",
     "def ledger.era.ContextInputs#toString",
+    "def ledger.era.ContextInputs#txId",
+    "def ledger.era.ContextInputs#txSize",
     "def ledger.era.ContextInputs.collected",
     "def ledger.era.ContextsAhead#contexts",
     "def ledger.era.ContextsAhead.none",
@@ -171,7 +173,7 @@
     "val ledger.era.KeptContexts#inputs",
     "val ledger.era.KeptContexts#scripts"
    ],
-   "reason": "the contexts of Conway's transactions' scripts the node makes ahead of the selection worker (#1499, an Optimisation, REF-6, approved for #1499 item 4; the reference collects them where mkAlonzoStAnnTx annotates a transaction): what mkAlonzoStAnnTx collects them from but the clock (ContextInputs, its collect and its comparison, finer than the runnables' own equality), what it resolves before (AlonzoStAnnTx.Resolved, resolve), the contexts kept with the clock's answers to the slots they asked (KeptContexts), the annotation's taking of kept contexts only where they are its own collection (ContextInputs.collected), and the capability that holds them (ContextsAhead)"
+   "reason": "the contexts of Alonzo's, Babbage's and Conway's transactions' scripts the node makes ahead of the selection worker (#1499, an Optimisation, REF-6, approved for #1499 item 4; the reference collects them where mkAlonzoStAnnTx annotates a transaction): what mkAlonzoStAnnTx collects them from but the clock (ContextInputs, its collect and its comparison, finer than the runnables' own equality, and the transaction's id and size its keeper finds and bounds it by), what it resolves before (AlonzoStAnnTx.Resolved, resolve), the contexts kept with the clock's answers to the slots they asked (KeptContexts), the annotation's taking of kept contexts only where they are its own collection (ContextInputs.collected), and the capability that holds them (ContextsAhead)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/StAnnTx.scala"

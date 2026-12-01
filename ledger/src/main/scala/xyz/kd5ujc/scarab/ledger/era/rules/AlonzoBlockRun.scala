@@ -232,7 +232,7 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
-      @unused ahead: ContextsAhead[Alonzo]
+      ahead: ContextsAhead[Alonzo]
   )(using
       h: EraBlockHeader[H, Alonzo],
       header: TPraosEraBlockHeader[H, Alonzo],
@@ -240,7 +240,7 @@ object AlonzoBlockRun extends ShelleyGovBlockRun[Alonzo](AlonzoPhase2):
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Alonzo]
   ): F[Unit] =
-    AlonzoEraBbody.alonzoBbody[F, H](env, block, context, verdicts, decoder)
+    AlonzoEraBbody.alonzoBbody[F, H](env, block, context, verdicts, decoder, ahead)
 
   /** `unsafeLinearExtendEpochInfo slot ei` (`Alonzo/Rules/Ledgers.hs:129`, cardano-ledger
     * f649f975), as [[AlonzoLedgers.alonzoLedgersTransition]] annotates through it.
@@ -291,7 +291,7 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id],
       @unused slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
-      @unused ahead: ContextsAhead[Babbage]
+      ahead: ContextsAhead[Babbage]
   )(using
       h: EraBlockHeader[H, Babbage],
       header: PraosEraBlockHeader[H, Babbage],
@@ -299,7 +299,7 @@ object BabbageBlockRun extends ShelleyGovBlockRun[Babbage](BabbagePhase2):
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, Babbage]
   ): F[Unit] =
-    AlonzoEraBbody.babbageBbody[F, H](env, block, context, verdicts, decoder)
+    AlonzoEraBbody.babbageBbody[F, H](env, block, context, verdicts, decoder, ahead)
 
   /** `mkStAnnTx ei sysStart` (`Babbage/Rules/Ledgers.hs:133`, cardano-ledger f649f975), as
     * [[BabbageLedgers.ledgersTransition]] annotates through it.
