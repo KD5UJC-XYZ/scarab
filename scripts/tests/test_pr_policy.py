@@ -314,6 +314,20 @@ class PrBodyTests(unittest.TestCase):
         pr["body"], pr["user"] = "", {"type": "Bot"}
         self.assertIsNone(policy.check_body(pr))
 
+    def test_a_branch_named_dev_in_a_fork_gets_the_body_checks(self):
+        fork = pull_request(source_id=900)
+        fork["body"], fork["user"] = "", {"type": "User"}
+        with self.assertRaisesRegex(policy.PolicyError, "state the level"):
+            policy.check_body(fork)
+        fork["body"] = body_of(1, "None", "None", None)
+        with self.assertRaisesRegex(policy.PolicyError, "Independent review"):
+            policy.check_body(fork)
+        renamed = pull_request()
+        renamed["body"], renamed["user"] = "", {"type": "User"}
+        renamed["head"]["repo"] = {"id": 42, "full_name": "example/renamed"}
+        with self.assertRaisesRegex(policy.PolicyError, "state the level"):
+            policy.check_body(renamed)
+
     def test_the_promotion_controller_path_does_not_read_the_body(self):
         pr = pull_request()
         pr["body"] = ""
