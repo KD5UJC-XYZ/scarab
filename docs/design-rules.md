@@ -813,6 +813,34 @@ exception to the default is established only by reading the reference at its pin
 - **Why:** [ADR 0013](adr/0013-cbor-documents-are-an-index-over-the-input.md);
   [ADR 0001](adr/0001-haskell-node-as-reference.md).
 
+<a id="byt-2"></a>
+### BYT-2. Say what is derived from bytes, from which bytes, and who must agree
+
+A change, a review or a finding that reasons about bytes at a boundary (a decoder, an encoder, a hash, a
+signature) first answers three questions, in the pull request's description or in the finding:
+
+1. **What is derived from them:** an identity or hash, a signature, a validity verdict (a decoder's
+   refusal is one), or storage and relay only.
+2. **From which bytes,** for each of those: the bytes as received, the decoded value encoded again
+   ([BYT-1](#byt-1)), or an assembly of both, naming the slices and how they are joined, and the era or
+   decoder version where the answer depends on it.
+3. **Who must agree on the result:** every node (anything a block's validity reaches), the two peers of one
+   connection, a client or tool that reads the same format ([REF-1](#ref-1), I3 and I4), or the node alone.
+
+The answers are separate facts: that a signature covers a canonical encoding says nothing about the hash or
+about which encodings are accepted. Where every node must agree, the set of encodings a decoder accepts is
+part of the verdict ([REF-1](#ref-1), I1). A change to that set, whatever its reason and however closely it
+follows the reference's structure, is a change of validity: it carries the changed cases run through the
+reference's own decoder, at its pinned entry point and decoder version, with the same verdicts
+([REF-6](#ref-6) has the methods).
+[Hashed and signed bytes](design/hashed-bytes.md#three-questions-about-bytes-at-a-boundary) shows the
+answers for a block header.
+
+- **Scope:** main, tools and tests, and the pull request or finding that describes the change.
+- **Exceptions:** none.
+- **Enforcement:** review only.
+- **Why:** owner's decision, 2026-12-02 ([decisions register](decisions.md#code)).
+
 <a id="ref"></a>
 ## The reference
 

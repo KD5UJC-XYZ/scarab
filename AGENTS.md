@@ -124,7 +124,8 @@ tests), exceptions and how a kept site is marked, enforcement and reason. Read t
 - [Arithmetic](docs/design-rules.md#ari): [ARI-1](docs/design-rules.md#ari-1) exact arithmetic;
   [ARI-2](docs/design-rules.md#ari-2) overflow, underflow and narrowing by ADR 0001's procedure.
 - [Hashed bytes](docs/design-rules.md#byt): [BYT-1](docs/design-rules.md#byt-1) hash and sign exactly the
-  bytes the reference hashes and signs.
+  bytes the reference hashes and signs; [BYT-2](docs/design-rules.md#byt-2) say what is derived from bytes, from
+  which bytes, and who must agree.
 - [The reference](docs/design-rules.md#ref): [REF-1](docs/design-rules.md#ref-1) to
   [REF-4](docs/design-rules.md#ref-4) interoperability, reference defects, which reference governs, and the
   four classes (Mirror, Improvement, Deviation, Gap); [REF-5](docs/design-rules.md#ref-5) **agents may not

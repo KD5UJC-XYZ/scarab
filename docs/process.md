@@ -187,7 +187,12 @@ issue with the label `audit`, a title that starts with its audit ID (`[AUD-01]`,
 priority (`P0` consensus safety, `P1` the next stabilisation or audit-preparation work, `P2` a bounded
 follow-up) and a milestone. A finding is checked against the source before its ticket is written, and the
 ticket says which parts are confirmed from source, which come from an earlier reproduction and which are
-consequences still to verify.
+consequences still to verify. Its priority rests on what is established: behaviour confirmed from the cited source
+or by a recorded run (a verdict that differs from the reference's, a crash, a measured growth). A consequence
+reasoned from that behaviour and not run, such as that nodes would then diverge, is listed as still to verify
+and does not raise the priority; nor does it raise the severity [SECURITY.md](../SECURITY.md#reporting) judges
+by impact. A finding about bytes answers the three questions of
+[BYT-2](design-rules.md#byt-2).
 
 Every audit ticket states the **boundary** it concerns, the **trusted assumptions**, the **invariant**
 that must hold, the **acceptance criteria** and the **evidence** required (the
