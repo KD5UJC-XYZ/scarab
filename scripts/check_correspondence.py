@@ -1069,6 +1069,7 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
     baseline_check(root, baseline, outcome, write, base)
     if write and kept is not None and not outcome.problems:
         (root / EVIDENCE).write_text(render(evidence_document(kept)), encoding='utf-8')
+        outcome.evidence['baselined'] = len(kept)
         outcome.notes.append(f'wrote the evidence baseline: {len(kept)} suites')
     return outcome
 
@@ -1214,7 +1215,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT, environment: dict[str
         print(f'correspondence map: {len(outcome.problems)} problems ({RULE}, {DESIGN}):')
         print('\n'.join(outcome.problems))
         return 1
-    print('correspondence map: every definition is mapped, glue or baselined, and every entry is current')
+    print('correspondence map: every definition is mapped, glue or baselined, every entry is current, and every '
+          'evidence suite of a differing entry is bound by its contract or baselined')
     return 0
 
 
