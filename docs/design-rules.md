@@ -927,7 +927,8 @@ cites its upstream file and line at the pinned version, a revision registered in
 - Differ internally only with evidence. A definition whose structure differs from the reference's is allowed only
   where a differential test against the reference covers that behaviour: an exported reference corpus, an oracle,
   or a comparison with a running reference node. Its entry names that suite. Without such evidence, the structure
-  mirrors.
+  mirrors. An approved Deviation that no such test covers yet keeps its class, and its entry links the issue of
+  the missing comparison in `gap` ([decisions register](decisions.md#reference-fidelity), 2026-11-21).
 - An Optimisation is an internal difference made only for speed, memory or disk use, with I1 to I4 holding: the
   same results, the same bytes on the wire and on disk, the same inputs accepted, and inputs that mean the same, so
   that nothing a peer, client or operator sees changes but how fast or how lightly the node runs. It is not a
