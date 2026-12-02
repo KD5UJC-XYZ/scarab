@@ -17,8 +17,10 @@ INVENTORY = "docs/data/fixture-inventory.json"
 REGISTER = "docs/data/test-coverage-register.json"
 # A gap's issue is also recorded in the compatibility register entry that cites the corpus.
 COMPONENTS = "docs/data/compatibility.json"
+# equivalence: an Optimisation's equivalence test against the path it stands beside, whose evidence also names that
+# path's reference suites (REF-6; scripts/check_correspondence.py binds an evidence suite by it).
 KINDS = {"native-parity", "regression", "input-boundary", "reference-non-result",
-         "canonicalization", "sampling-limit", "external-input", "known-divergence"}
+         "canonicalization", "sampling-limit", "external-input", "known-divergence", "equivalence"}
 # covered: the entry's assertion proves the invariant its scope names. bounded: the assertion holds but proves
 # less than its scope names (membership instead of list equality, a projection instead of a whole state); the
 # rationale states the gap and the tracking issue owns the stronger contract. open / pending-integration: the

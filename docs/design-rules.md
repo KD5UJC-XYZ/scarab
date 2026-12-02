@@ -927,7 +927,8 @@ cites its upstream file and line at the pinned version, a revision registered in
 - Differ internally only with evidence. A definition whose structure differs from the reference's is allowed only
   where a differential test against the reference covers that behaviour: an exported reference corpus, an oracle,
   or a comparison with a running reference node. Its entry names that suite. Without such evidence, the structure
-  mirrors.
+  mirrors. An approved Deviation that no such test covers yet keeps its class, and its entry links the issue of
+  the missing comparison in `gap` ([decisions register](decisions.md#reference-fidelity), 2026-11-21).
 - An Optimisation is an internal difference made only for speed, memory or disk use, with I1 to I4 holding: the
   same results, the same bytes on the wire and on disk, the same inputs accepted, and inputs that mean the same, so
   that nothing a peer, client or operator sees changes but how fast or how lightly the node runs. It is not a
@@ -947,10 +948,14 @@ cites its upstream file and line at the pinned version, a revision registered in
 - **Enforcement:** in the documents `scripts/check_docs.py` reads, it refuses a new citation of an upstream
   version or revision that no registered pin covers (`UNREGISTERED_PIN`). In the five mirrored areas,
   `scripts/check_correspondence.py` refuses a definition that is neither mapped to its counterpart at a registered
-  pin nor listed as glue, and a mapped definition whose code changed while its entry did not (the
+  pin nor listed as glue, a mapped definition whose code changed while its entry did not, and an evidence suite of
+  a `differs` entry that no comparison contract against the reference (a corpus, an oracle or a running node, which
+  the suite's file names) binds in `docs/data/test-coverage-register.json`. A `differs` entry with no such suite is
+  a Gap, or an approved Deviation whose `gap` links the issue of the missing comparison (the
   [correspondence map](design/correspondence-map.md)). The definitions that existed when the map began are in a
-  baseline that only shrinks ([#1026](https://github.com/KD5UJC-XYZ/scarab/issues/1026)). A citation in a comment
-  is review only.
+  baseline that only shrinks ([#1026](https://github.com/KD5UJC-XYZ/scarab/issues/1026)), and so are the evidence
+  suites that had no contract when the contract rule began
+  ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)). A citation in a comment is review only.
 - **Why:** owner's decisions, 2026-10-27, 2026-11-14 and 2026-11-27 ([decisions register](decisions.md#reference-fidelity));
   [ADR 0001, amendment of 2026-11-14](adr/0001-haskell-node-as-reference.md#amendment-2026-11-14-what-mirroring-means);
   [ADR 0008](adr/0008-networking-mirrors-ouroboros-network.md).
