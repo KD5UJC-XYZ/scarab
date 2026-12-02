@@ -83,7 +83,8 @@ Dammstrasse 16, 6300 Zug, Switzerland, in Switzerland and other countries. See [
   ([K4, #51](https://github.com/KD5UJC-XYZ/scarab/issues/51)).
 - **Ouroboros Leios** (CIP-164): Scarab runs a block-producing stake pool (`SCRB1`) on the public Leios testnet,
   Musashi: it forges ranking blocks, announces the endorser blocks it forges with them, and votes on endorser blocks
-  with its BLS12-381 key ([evidence log](docs/compatibility/evidence-log-6.md), [docs/leios.md](docs/leios.md)). The
+  with its BLS12-381 key; the network has certified an endorser block it forged
+  ([evidence log](docs/compatibility/evidence-log-6.md), [docs/leios.md](docs/leios.md)). The
   blocks are Scarab's own; it mirrors the protocol of the testnet's unstable prototype build
   (`--reference-build leios-rc-2026w47`), and devnet scenarios with Haskell Leios nodes cover following, voting and
   forging ([N4, #73](https://github.com/KD5UJC-XYZ/scarab/issues/73)).
