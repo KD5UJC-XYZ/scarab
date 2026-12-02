@@ -21,6 +21,8 @@ keeps it complete and current. The rule it enforces is [REF-6](../design-rules.m
   A section with nothing in it is left out, and a map file with nothing in it is removed.
 - `docs/data/correspondence/_baseline.json` records that the baseline exists, and the areas of the map, so that an
   area whose directory is missing is refused. The baseline only shrinks.
+- `docs/data/correspondence/_evidence-baseline.json`, the [evidence baseline](#the-evidence-baseline): the evidence
+  suites of `differs` entries that no comparison contract binds yet. It only shrinks too.
 - `scripts/check_correspondence.py`: the guard, registered in `scripts/guards.json`. Its docstring lists what it
   refuses.
 - `scripts/scala_definitions.py`: the reader that finds the definitions.
@@ -133,7 +135,7 @@ a change to the helper changes its owner's digest.
 }
 ```
 
-An entry may also have `evidence` (suite names) and `record` (a link).
+An entry may also have `evidence` (suite names), `record` (a link) and `gap` (an issue link).
 
 - `upstream`: one or more counterparts. Each names a revision pinned in `docs/data/reference-pins.json`, and
   `lines` cover the counterpart at that revision.
@@ -148,9 +150,31 @@ An entry may also have `evidence` (suite names) and `record` (a link).
   It is `differs` when the definition merges or splits counterparts, or uses another algorithm or representation.
   A `differs` entry names in `evidence` the suites that compare that behaviour with the reference: an exported
   reference corpus, an oracle, or a comparison with a running reference node. A suite that only restates what
-  the source says is not such evidence. Without it the entry is a Gap, which links its issue instead. For an
-  Optimisation, `evidence` names the reference suites of the path it stands beside and its equivalence suite,
-  which carries that reference evidence over to it ([REF-6](../design-rules.md#ref-6)).
+  the source says is not such evidence, and nor is one that reads fixtures of unknown origin. Without it the
+  entry is a Gap, which links its issue instead. An approved Deviation that no suite compares with the reference
+  stays a Deviation, its `record` linking the decision, and links in `gap` the issue of the missing comparison.
+  For an Optimisation, `evidence` names the reference suites of the path it stands beside and its equivalence
+  suite, which carries that reference evidence over to it ([REF-6](../design-rules.md#ref-6)).
+
+  Each suite a `differs` entry names, whatever the entry's class, is bound by its comparison contract in the
+  [comparison register](../data/test-coverage-register.json), or listed in the
+  [evidence baseline](#the-evidence-baseline). The contract is a register entry with all of these:
+  - its `evidence` names the file that defines the suite;
+  - its `evidence` also names where the reference's results come from: a file of a documented corpus (one that
+    `scripts/check_test_coverage.py` finds, with its README), an oracle under `scripts/oracle/`, or a
+    running-node harness under `scripts/devnet/` or an external acceptance receipt;
+  - its `classification` is `native-parity`, `reference-non-result` or `known-divergence`;
+  - its `status` is `covered` or `bounded`, so its assertion is enforced.
+
+  It binds the suite only where the suite's file names that reference source: the corpus's directory (or, for a
+  corpus under a module's `src/test/resources`, its path there, as the test loads it), or the oracle's,
+  harness's or receipt's path. A suite that reaches its corpus through a helper binds where the contract also
+  names the helper's file, the suite's file names the helper (by its file name, as it names the object it
+  imports), and the helper names the source. Only one helper is followed.
+
+  One contract may cover several suites that read the same reference source. Its `scope`, `assertion` and
+  `resolution` say what the suites compare and on which cases; `scripts/check_test_coverage.py` validates the
+  corpus itself (identities, README and provenance record).
 - `digest`: the definition's code digest when the entry was last checked.
 
 **Glue** is a group with a `reason` and its `definitions`. It holds the code that has no counterpart: Scala
@@ -204,6 +228,23 @@ checks out two commits deep for this. Without it the check fails. Elsewhere the 
 `origin/main`, and without that history the check reports that it did not run. The base's baseline is read in
 either layout. A base with no baseline admits the first one.
 
+## The evidence baseline
+
+When the contract rule began ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)), most of the suites that
+`differs` entries name had no contract: some compare with the reference and were never registered, others compare
+nothing with it. `_evidence-baseline.json` lists them by suite name, in `suites`, and the guard admits a listed
+suite wherever an entry names it. Any other suite with no contract is refused. The list is worked down area by area:
+a suite that compares with the reference gets its contract, and one that does not leaves the entries' evidence,
+which may leave an entry a Gap.
+
+The evidence baseline shrinks as the baseline does:
+- a listed suite that a contract binds now, or that no `differs` entry names, fails the check until
+  `--write-baseline` drops it;
+- `--write-baseline` never adds a suite, and writes only when the rest of the check passes;
+- a suite that the base's evidence baseline did not list is refused, against the same base as the baseline's. A
+  base with no evidence baseline admits the first one, which `--write-baseline` writes with every suite no contract
+  binds.
+
 ## Upstream checks
 
 The guard always checks that an upstream counterpart names a pinned revision and is well formed. Where clones are
@@ -231,6 +272,11 @@ fails. Without clones, as in CI, the guard prints that the check did not run, an
   `--tidy` and the guard. Only changes to definitions of the same source meet in one file.
 - **A real difference found while mapping**: a Gap entry with its issue, or an Improvement or Deviation with its
   record, as [REF-7](../design-rules.md#ref-7) says. It is fixed in a change of its own.
+- **A `differs` entry**: name in `evidence` only suites that compare with the reference, and add or extend the
+  register entry that is each one's comparison contract. A suite that compares nothing with the reference stays
+  out of `evidence`. With no suite left, the entry is a Gap, or, for an approved Deviation, it links the issue of
+  the missing comparison in `gap`. A suite the evidence baseline lists may be named meanwhile; when its contract is
+  registered or no entry names it any more, run `--write-baseline`.
 
 ## What the guard does not check
 
@@ -238,7 +284,10 @@ fails. Without clones, as in CI, the guard prints that the check did not run, an
   the whole definition: a definition that also does what its counterpart does not, or only part of it, is
   `differs`.
 - Changes to a baselined or glue definition: neither has a digest.
-- Whether an evidence suite compares with the reference. The guard checks only that the suite exists.
+- Whether an evidence suite compares what its contract says. The guard checks that the suite exists and, for a
+  `differs` entry, that a contract names its file and a reference source that the file names. Whether the suite
+  reads that source and asserts the reference's results is the reviewer's to check. A suite in the evidence
+  baseline is not checked at all.
 - Whether a glue reason is honest.
 - Code outside the roots, including `node`.
 - A persisted format: storage entries are data only, and the storage code is under [FMT-1](../design-rules.md#fmt-1).

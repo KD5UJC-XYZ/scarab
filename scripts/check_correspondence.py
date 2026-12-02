@@ -24,7 +24,21 @@ guard refuses:
   * an entry whose `class` is not Mirror, Improvement, Deviation or Gap, or whose `structure` is not `same` or
     `differs`; an Improvement, Deviation or Gap without a `record` link (a Gap's is its issue); a `differs` entry
     without `evidence`, the test suites that compare that behaviour with the reference, unless it is a Gap (a
-    structure that differs with no such evidence is one); an evidence suite that no test source defines;
+    structure that differs with no such evidence is one) or a Deviation that links the issue of its missing
+    comparison in `gap`; a `gap` on any other entry, or one that is not an issue link; an evidence suite that no
+    test source defines;
+  * an evidence suite of a `differs` entry that no contract of `docs/data/test-coverage-register.json` binds, and
+    that the evidence baseline does not list. A comparison contract is a register entry whose assertion is enforced
+    (ENFORCED), whose classification compares with the reference (COMPARISON_KINDS), and whose `evidence` names a
+    file that defines the suite and a reference source: a file of a documented corpus
+    (`check_test_coverage.discover_corpora`, one with its README; its identities and provenance are that script's
+    to check), an oracle under `scripts/oracle/`, a running-node harness under `scripts/devnet/` or an external
+    acceptance receipt (REFERENCE_SOURCES). It binds the suite only where the suite's file names that source (the
+    corpus's directory, its path under the test resources, or the script's or receipt's path), itself or through
+    one helper: another Scala source the contract names, which the file names and which names the source;
+  * a suite the evidence baseline (`EVIDENCE`) lists that is bound now or that no `differs` entry names (the
+    evidence baseline must shrink: `--write-baseline`), a suite it lists that its base's did not, and a file not
+    in its one form;
   * an upstream counterpart (an entry's, or a baseline hint) whose repository and revision are not a pin of
     `docs/data/reference-pins.json`, or whose file, symbol and lines are malformed; and, where a clone of its
     repository is given (`--sources DIR` or SCARAB_REFERENCE_SOURCES: a directory holding one clone per
@@ -39,11 +53,13 @@ guard refuses:
     first one, which this check admits.
 
 What an entry asserts beyond its counterpart (its class, and whether its structure is the reference's) is the
-reviewer's to check: the guard checks only that the claim is complete.
+reviewer's to check: the guard checks only that the claim is complete. So is whether a bound suite compares what
+its contract says: the guard checks that the contract exists and that the suite's file names its reference source.
 
     python3 scripts/check_correspondence.py                      check (the default)
     python3 scripts/check_correspondence.py --sources DIR        check, and the upstream symbols in DIR's clones
-    python3 scripts/check_correspondence.py --write-baseline     record a smaller baseline; refuses any new key
+    python3 scripts/check_correspondence.py --write-baseline     record smaller baselines, of definitions and of
+                                                                 evidence suites; refuses any new key or suite
     python3 scripts/check_correspondence.py --tidy               move each key to its source's map file and write
                                                                  every map file in its one form; changes no data
     python3 scripts/check_correspondence.py --show KEY ...       a definition's file, lines, digest, listing and
@@ -65,12 +81,15 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_test_coverage  # noqa: E402
 import scala_definitions  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = 'docs/data/correspondence'
 AREA_FILE = '_area.json'
 BASELINE = f'{MAP}/_baseline.json'
+EVIDENCE = f'{MAP}/_evidence-baseline.json'
+REGISTER = check_test_coverage.REGISTER
 # The earlier layout (one file per area, `MAP/<area>.json`, and this baseline), read only from a base that has it.
 FLAT_BASELINE = 'docs/data/correspondence-baseline.json'
 PACKAGE = 'xyz/kd5ujc/scarab/'
@@ -81,7 +100,16 @@ SOURCES_ENV = 'SCARAB_REFERENCE_SOURCES'
 CLASSES = ('Mirror', 'Improvement', 'Deviation', 'Gap')
 NEEDS_RECORD = frozenset(('Improvement', 'Deviation', 'Gap'))
 STRUCTURES = ('same', 'differs')
-ENTRY_FIELDS = frozenset(('upstream', 'class', 'structure', 'digest', 'record', 'evidence', 'note'))
+# The register's classifications whose contract is a comparison with the reference's results, and the statuses whose
+# assertion is enforced (check_test_coverage.KINDS and STATES hold every one).
+COMPARISON_KINDS = ('native-parity', 'reference-non-result', 'known-divergence')
+ENFORCED = ('covered', 'bounded')
+# Where a comparison's reference results come from, besides a documented corpus: an oracle, or a running reference
+# node (a devnet harness, or the receipt of an external acceptance run against one).
+REFERENCE_SOURCES = (re.compile(r'scripts/oracle/.+'), re.compile(r'scripts/devnet/.+'),
+                     re.compile(r'docs/data/external-acceptance-[\w-]+\.json'))
+RESOURCES = '/src/test/resources/'
+ENTRY_FIELDS = frozenset(('upstream', 'class', 'structure', 'digest', 'record', 'evidence', 'gap', 'note'))
 UPSTREAM_FIELDS = frozenset(('repository', 'revision', 'file', 'symbol', 'lines'))
 AREA_FIELDS = frozenset(('_comment', 'area', 'roots'))
 SOURCE_FIELDS = frozenset(('source', 'entries', 'glue', 'baseline'))
@@ -95,6 +123,11 @@ BASELINE_COMMENT = (
     '"baseline" of their source\'s map file, each with null or with the upstream counterpart its own citation names, '
     'checked at the pin but not yet reviewed (docs/design/correspondence-map.md). Written by '
     'scripts/check_correspondence.py --write-baseline, which refuses a new key. It only shrinks.')
+EVIDENCE_COMMENT = (
+    'The evidence baseline: the evidence suites that structure: differs entries name and that no contract of '
+    'docs/data/test-coverage-register.json binds yet (REF-6, #1263). The guard admits these and refuses any other '
+    'suite that no contract binds (docs/design/correspondence-map.md). Written by scripts/check_correspondence.py '
+    '--write-baseline, which never adds a suite. It only shrinks.')
 
 
 @dataclass(frozen=True)
@@ -212,7 +245,8 @@ def revision_files(root: Path, revision: str) -> dict[str, str]:
 def layout(files: dict[str, str]) -> Layout:
     if BASELINE in files or any(p.startswith(MAP + '/') and p.endswith('/' + AREA_FILE) for p in files):
         return Layout.TREE
-    if FLAT_BASELINE in files or any(p.startswith(MAP + '/') and p.endswith('.json') for p in files):
+    if FLAT_BASELINE in files or any(p.startswith(MAP + '/') and p.endswith('.json') and p != EVIDENCE
+                                     for p in files):
         return Layout.FLAT
     return Layout.NONE
 
@@ -310,7 +344,7 @@ def take(area: Area, path: str, section: dict, items: dict, problems: list[str],
 
 
 def read_tree(files: dict[str, str]) -> Map:
-    """The map in its layout of one file per source."""
+    """The map in its layout of one file per source. The evidence baseline beside it is read by `read_evidence`."""
     problems: list[str] = []
     metas: dict[str, tuple[str, object]] = {}
     per_area: dict[str, dict[str, object]] = {}
@@ -318,6 +352,8 @@ def read_tree(files: dict[str, str]) -> Map:
     unread: list[str] = []
     recorded, marker = False, None
     for path, text in sorted(files.items()):
+        if path == EVIDENCE:
+            continue
         rel = path[len(MAP) + 1:] if path.startswith(MAP + '/') else None
         if rel is None or (rel.endswith('.json') and '/' not in rel and path != BASELINE):
             problems.append(f'{path}: a file of the earlier layout of the map: carry its changes over with '
@@ -403,7 +439,8 @@ def read_flat(files: dict[str, str]) -> Map:
     problems: list[str] = []
     out = Map([], FLAT_BASELINE in files, problems)
     for path, text in sorted(files.items()):
-        if not (path.startswith(MAP + '/') and path.endswith('.json') and '/' not in path[len(MAP) + 1:]):
+        if (not (path.startswith(MAP + '/') and path.endswith('.json') and '/' not in path[len(MAP) + 1:])
+                or path == EVIDENCE):
             continue
         name = path[len(MAP) + 1:-len('.json')]
         try:
@@ -540,10 +577,12 @@ def root_problems(root: Path, all_areas: list[Area]) -> list[str]:
     return out
 
 
-def test_suites(root: Path) -> set[str]:
-    names: set[str] = set()
+def test_suites(root: Path) -> dict[str, set[str]]:
+    """Each suite name, with the test sources (repository-relative) that define it."""
+    names: dict[str, set[str]] = {}
     for path in root.glob('*/src/test/**/*.scala'):
-        names.update(SUITE.findall(path.read_text(encoding='utf-8')))
+        for name in SUITE.findall(path.read_text(encoding='utf-8')):
+            names.setdefault(name, set()).add(path.relative_to(root).as_posix())
     return names
 
 
@@ -551,6 +590,105 @@ def pins(root: Path) -> set[tuple[str, str]]:
     data = load_json(root / PINS)
     return {(p['repository'], p['revision']) for p in data.get('pins', []) if p.get('revision')}
 
+
+# ------------------------------------------------------------------ the contracts of evidence suites
+
+@dataclass(frozen=True)
+class Contract:
+    """A register entry that binds evidence suites: its id, the files its `evidence` names, and the names by which
+    a test source reads the reference sources among them (`source_names`)."""
+    id: str
+    files: frozenset[str]
+    names: tuple[str, ...]
+
+
+def source_names(path: str, corpora: list[str]) -> list[str]:
+    """How a test source names a reference source, or nothing when `path` is none: a file of a documented corpus by
+    the corpus's directory, or by its path under a module's test resources (where the test reads it as a resource);
+    a running-node harness or an acceptance receipt by its path; an oracle by its path, or by its own directory
+    under scripts/oracle/."""
+    held = [corpus for corpus in corpora if path.startswith(corpus + '/')]
+    if held:
+        corpus = max(held, key=len)
+        return [corpus] + ([corpus.split(RESOURCES, 1)[1]] if RESOURCES in corpus else [])
+    if not any(source.fullmatch(path) for source in REFERENCE_SOURCES):
+        return []
+    parent = path.rsplit('/', 1)[0]
+    return [path] + ([parent] if parent.startswith('scripts/oracle/') else [])
+
+
+def contracts(root: Path) -> tuple[list[Contract], list[str]]:
+    """The register's comparison contracts, and what kept the register from being read."""
+    path = root / REGISTER
+    if not path.is_file():
+        return [], [f'{REGISTER} is missing: the contracts of evidence suites are read from it']
+    try:
+        rows = load_json(path).get('entries', [])
+        corpora = [c for c in check_test_coverage.discover_corpora(root) if (root / c / 'README.md').is_file()]
+    except (ValueError, OSError, AttributeError) as error:
+        return [], [f'{REGISTER}: cannot read its contracts ({error})']
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if (not isinstance(row, dict) or not isinstance(row.get('evidence'), list)
+                or row.get('classification') not in COMPARISON_KINDS or row.get('status') not in ENFORCED):
+            continue
+        files = frozenset(p for p in row['evidence'] if isinstance(p, str))
+        names = tuple(dict.fromkeys(n for p in sorted(files) for n in source_names(p, corpora)))
+        if names:
+            out.append(Contract(str(row.get('id')), files, names))
+    return out, []
+
+
+def names_any(text: str, names) -> bool:
+    """`text` names one of `names` as a whole path: not as part of a longer name."""
+    return any(re.search(r'(?<![\w.-])' + re.escape(name) + r'(?![\w-]|\.\w)', text) for name in names)
+
+
+class Binding:
+    """Whether the register binds an evidence suite. A comparison contract binds it where it names a file that
+    defines the suite and that file names a reference source of the contract, itself or through one helper: another
+    Scala source the contract names, which the file names by its file name and which names the source."""
+
+    def __init__(self, root: Path, rows: list[Contract], suites: dict[str, set[str]]):
+        self.root = root
+        self.rows = rows
+        self.suites = suites
+        self.texts: dict[str, str] = {}
+        self.bound: dict[str, bool] = {}
+
+    def text(self, file: str) -> str:
+        if file not in self.texts:
+            path = self.root / file
+            self.texts[file] = path.read_text(encoding='utf-8') if path.is_file() else ''
+        return self.texts[file]
+
+    def reads(self, file: str, contract: Contract) -> bool:
+        own = self.text(file)
+        if names_any(own, contract.names):
+            return True
+        helpers = sorted(h for h in contract.files - {file} if h.endswith('.scala'))
+        return any(re.search(r'\b' + re.escape(h.rsplit('/', 1)[-1].removesuffix('.scala')) + r'\b', own)
+                   and names_any(self.text(h), contract.names) for h in helpers)
+
+    def compared(self, suite: str) -> bool:
+        if suite not in self.bound:
+            self.bound[suite] = any(file in c.files and self.reads(file, c)
+                                    for file in sorted(self.suites.get(suite, ())) for c in self.rows)
+        return self.bound[suite]
+
+    def refusal(self, key: str, suite: str) -> str:
+        """Why `suite`, an evidence suite of `key`, is not bound."""
+        files = sorted(self.suites.get(suite, ()))
+        named = [c for c in self.rows if c.files & set(files)]
+        if not named:
+            return (f'{key}: evidence suite {suite} has no comparison contract in {REGISTER}: an entry, '
+                    f'{" or ".join(ENFORCED)} and classed {", ".join(COMPARISON_KINDS[:-1])} or '
+                    f'{COMPARISON_KINDS[-1]}, whose evidence names {" or ".join(files)} and the corpus, oracle or '
+                    'running node it compares with')
+        names = sorted({n for c in named for n in c.names})
+        return (f'{key}: evidence suite {suite}: {" and ".join(files)} names none of the reference sources of '
+                f'its contracts ({", ".join(sorted(c.id for c in named))}): {", ".join(names)}, itself or through a '
+                'helper those contracts name')
 
 
 
@@ -644,7 +782,7 @@ def record_problems(root: Path, what: str, kind: str, record) -> list[str]:
 
 
 def entry_problems(root: Path, key: str, entry, digest: str, registered, clones: Clones,
-                   suites: set[str]) -> list[str]:
+                   suites: dict[str, set[str]]) -> list[str]:
     if not isinstance(entry, dict):
         return [f'{key}: an entry is an object']
     out = []
@@ -663,9 +801,18 @@ def entry_problems(root: Path, key: str, entry, digest: str, registered, clones:
     if not isinstance(evidence, list) or not all(isinstance(s, str) for s in evidence):
         out.append(f'{key}: "evidence" is a list of test suite names')
         evidence = []
-    if structure == 'differs' and not evidence and kind != 'Gap':
+    gap = entry.get('gap')
+    if gap is not None:
+        if kind != 'Deviation' or structure != 'differs':
+            out.append(f'{key}: "gap" is the issue of the missing comparison of a Deviation whose structure differs; '
+                       'a Gap links its issue as its "record"')
+        elif not isinstance(gap, str) or not ISSUE.fullmatch(gap):
+            out.append(f'{key}: "gap" is the issue of the missing comparison '
+                       '(https://github.com/KD5UJC-XYZ/scarab/issues/N)')
+    if structure == 'differs' and not evidence and kind != 'Gap' and not (kind == 'Deviation' and gap is not None):
         out.append(f'{key}: its structure differs from the reference\'s, so it names the suites that compare that '
-                   'behaviour with the reference ("evidence")')
+                   'behaviour with the reference ("evidence"), or, for a Deviation, the issue of the missing '
+                   'comparison ("gap")')
     out += [f'{key}: evidence suite {s} is not defined by any test source' for s in evidence if s not in suites]
     if entry.get('digest') != digest:
         out.append(f'{key}: its code changed and its entry did not (digest {entry.get("digest")} -> {digest}): '
@@ -680,25 +827,111 @@ class NoBase(Exception):
     """The base of the change cannot be read where it must be."""
 
 
-def base_baseline(root: Path, environment: dict[str, str]) -> dict[str, dict] | str:
-    """The baseline of the change's base, in either layout, or why there is none to compare with. On a pull request
-    in CI the base is the merge commit's first parent, which must be there (`NoBase` otherwise); elsewhere it is the
-    merge base with origin/main, where that history is at hand."""
+Base = dict[str, str] | str | NoBase
+
+
+def base_files(root: Path, environment: dict[str, str]) -> Base:
+    """The files of the map at the change's base, in either layout; or why there is no base to compare with, as a
+    string where that is allowed and as `NoBase` where it is not. On a pull request in CI the base is the merge
+    commit's first parent, which must be there; elsewhere it is the merge base with origin/main, where that history
+    is at hand."""
     def git(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True)
     if environment.get('GITHUB_ACTIONS') == 'true' and environment.get('GITHUB_EVENT_NAME') == 'pull_request':
         base = git('rev-parse', '--verify', '--quiet', 'HEAD^1')
         if base.returncode != 0:
-            raise NoBase('the pull request\'s target is not in this checkout: check it out two commits deep')
+            return NoBase('the pull request\'s target is not in this checkout: check it out two commits deep')
     else:
         base = git('merge-base', 'HEAD', 'origin/main')
         if base.returncode != 0:
             return 'no history of origin/main here'
-    files = revision_files(root, base.stdout.strip())
-    if layout(files) is Layout.TREE and not read_tree(files).recorded:
+    return revision_files(root, base.stdout.strip())
+
+
+def base_baseline(base: Base) -> dict[str, dict] | str:
+    """The baseline of the change's base, or why there is none to compare with (`NoBase` where that fails)."""
+    if isinstance(base, NoBase):
+        raise base
+    if isinstance(base, str):
+        return base
+    if layout(base) is Layout.TREE and not read_tree(base).recorded:
         raise NoBase(f'the base has map files but no readable {BASELINE}')
-    baseline = read_map(files).baseline()
+    baseline = read_map(base).baseline()
     return 'the base has no baseline yet (this is the first)' if baseline is None else baseline
+
+
+# ------------------------------------------------------------------ the evidence baseline
+
+def evidence_document(suites) -> dict:
+    return {'_comment': EVIDENCE_COMMENT, 'suites': sorted(set(suites))}
+
+
+def read_evidence(text: str | None, where: str) -> tuple[list[str] | None, list[str]]:
+    """The suites an evidence baseline lists (None for no file), and why it does not read."""
+    if text is None:
+        return None, []
+    try:
+        data = parse(text)
+    except ValueError as error:
+        return [], [f'{where}: not JSON ({error})']
+    suites = data.get('suites') if isinstance(data, dict) else None
+    if not isinstance(suites, list) or not all(isinstance(s, str) for s in suites) or set(data) - {'_comment',
+                                                                                                    'suites'}:
+        return [], [f'{where}: an object with its "_comment" and the "suites" it lists, and no more']
+    return suites, []
+
+
+def evidence_check(root: Path, outcome: Outcome, binding: Binding, cited: dict[str, list[str]],
+                   unbound: dict[str, list[str]], write: bool, base: Base) -> list[str] | None:
+    """Refuses an evidence suite that no contract binds and the evidence baseline does not list, a listed suite
+    that is bound now or that no `differs` entry names, and a suite the base's evidence baseline did not list.
+    Returns the suites to write with --write-baseline (the first baseline: every unbound suite), or None."""
+    path = root / EVIDENCE
+    listed, problems = read_evidence(path.read_text(encoding='utf-8') if path.is_file() else None, EVIDENCE)
+    outcome.problems += problems
+    outcome.evidence = {'cited': len(cited), 'bound': len(cited) - len(unbound), 'baselined': len(listed or [])}
+    if isinstance(base, (str, NoBase)):
+        before, why = None, base
+    elif EVIDENCE in base:
+        before, unread = read_evidence(base[EVIDENCE], f'{EVIDENCE} at the base')
+        outcome.problems += unread
+        why = NoBase('it does not read') if unread else None
+        before = None if unread else before
+    else:
+        before, why = None, 'the base has no evidence baseline yet (this is the first)'
+    if listed is None:
+        if before is not None:
+            outcome.problems.append(f'{EVIDENCE} is missing and its base has one: restore it; a baseline is never '
+                                    'written again from scratch')
+        elif not write:
+            outcome.problems.append(f'{EVIDENCE} is missing: run with --write-baseline to record the first one')
+        else:
+            return sorted(unbound)
+        return None
+    if problems:
+        return None
+    if not write and render(evidence_document(listed)) != path.read_text(encoding='utf-8'):
+        outcome.problems.append(f'{EVIDENCE}: not in the one form of the map\'s files (its suites sorted, each once): '
+                                'run --write-baseline')
+    if before is None and not isinstance(why, NoBase):
+        outcome.notes.append(f'evidence baseline growth not checked: {why}')
+    elif before is not None:
+        grown = sorted(set(listed) - set(before))
+        if grown:
+            outcome.problems.append('suites added to the evidence baseline since its base: a suite a differs entry '
+                                    'names is bound by its contract, never baselined:')
+            outcome.problems += [f'  {suite}' for suite in grown]
+    refused = sorted((key, suite) for suite, keys in unbound.items() if suite not in listed for key in keys)
+    outcome.problems += [binding.refusal(key, suite) for key, suite in refused]
+    stale = sorted(set(s for s in listed if s not in unbound))
+    if write:
+        return sorted(set(s for s in listed if s in unbound))
+    if stale:
+        outcome.problems.append(f'suites the evidence baseline lists that a contract binds now or that no differs '
+                                'entry names: run with --write-baseline and commit it:')
+        outcome.problems += [f'  {suite} ({"bound" if suite in cited else "named by no differs entry"})'
+                             for suite in stale]
+    return None
 
 
 # ------------------------------------------------------------------ the check
@@ -711,6 +944,7 @@ class Outcome:
     counts: dict[str, dict[str, int]] = field(default_factory=dict)
     found: dict[str, dict[str, Found]] = field(default_factory=dict)
     mapped: Map = field(default_factory=lambda: Map([], False))
+    evidence: dict[str, int] = field(default_factory=dict)
 
 
 def placement_problems(area: Area, mine: dict[str, Found], found: list[Found]) -> list[str]:
@@ -749,8 +983,12 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
     registered = pins(root)
     clones = Clones(sources)
     suites = test_suites(root)
+    rows, unread_register = contracts(root)
+    binding = Binding(root, rows, suites)
+    cited: dict[str, list[str]] = {}
     baseline = mapped.baseline()
     outcome.problems += mapped.problems
+    outcome.problems += unread_register
     outcome.problems += root_problems(root, all_areas)
     by_key: dict[str, Found] = {}
     for area in all_areas:
@@ -777,6 +1015,11 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
             if key in mine:
                 outcome.problems += entry_problems(root, key, entry, mine[key].definition.digest, registered, clones,
                                                    suites)
+            if key in mine and isinstance(entry, dict) and entry.get('structure') == 'differs':
+                evidence = entry.get('evidence', [])
+                for suite in evidence if isinstance(evidence, list) else []:
+                    if isinstance(suite, str) and suite in suites:
+                        cited.setdefault(suite, []).append(key)
         for key, hint in sorted(was.items()):
             if hint is not None:
                 outcome.problems += upstream_problems(f'{key} (baseline hint)', hint, registered, clones)
@@ -791,12 +1034,18 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
         }
     if sources is None:
         outcome.notes.append(f'upstream symbols not checked: no clones given (--sources or {SOURCES_ENV})')
-    baseline_check(root, baseline, outcome, write, environment)
+    base = base_files(root, environment)
+    unbound = {suite: keys for suite, keys in cited.items() if not binding.compared(suite)}
+    kept = evidence_check(root, outcome, binding, cited, unbound, write, base)
+    baseline_check(root, baseline, outcome, write, base)
+    if write and kept is not None and not outcome.problems:
+        (root / EVIDENCE).write_text(render(evidence_document(kept)), encoding='utf-8')
+        outcome.notes.append(f'wrote the evidence baseline: {len(kept)} suites')
     return outcome
 
 
 def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcome, write: bool,
-                   environment: dict[str, str]) -> None:
+                   base_map: Base) -> None:
     now = {area: set(keys) for area, keys in outcome.unmapped.items()}
     names = {area.name for area in outcome.mapped.areas}
 
@@ -805,7 +1054,7 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
 
     if baseline is None:
         try:
-            base = base_baseline(root, environment)
+            base = base_baseline(base_map)
         except NoBase as error:
             outcome.problems.append(f'baseline growth cannot be checked: {error}')
             return
@@ -821,7 +1070,7 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
             outcome.notes.append(f'wrote the first baseline: {sum(map(len, now.values()))} definitions')
         return
     try:
-        base = base_baseline(root, environment)
+        base = base_baseline(base_map)
     except NoBase as error:
         outcome.problems.append(f'baseline growth cannot be checked: {error}')
         return
@@ -928,6 +1177,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT, environment: dict[str
     for name, c in sorted(outcome.counts.items()):
         print(f'{name}: {c["definitions"]} definitions: {c["mapped"]} mapped, {c["glue"]} glue, {c["baselined"]} '
               f'baselined ({c["hinted"]} with a cited counterpart)')
+    if outcome.evidence:
+        e = outcome.evidence
+        print(f'evidence: {e["cited"]} suites named by differs entries: {e["bound"]} bound by a contract, '
+              f'{e["baselined"]} in the evidence baseline')
     if outcome.problems:
         print(f'correspondence map: {len(outcome.problems)} problems ({RULE}, {DESIGN}):')
         print('\n'.join(outcome.problems))

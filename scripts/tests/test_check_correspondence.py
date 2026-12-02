@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """check_correspondence: every definition of a mirrored area is mapped, glue or baselined, and every entry is
-current, complete and true at its pin where a clone can show it; each key is stored in its source's map file; and
-migrate_correspondence: the earlier layout converts to the same map, and a change made in it is carried over."""
+current, complete and true at its pin where a clone can show it; each evidence suite of a differing entry is bound by
+its comparison contract or in the evidence baseline, which only shrinks; each key is stored in its source's map file;
+and migrate_correspondence: the earlier layout converts to the same map, and a change made in it is carried over."""
 from contextlib import redirect_stdout
 from pathlib import Path
 import io
@@ -41,6 +42,10 @@ data KeepAlive where
     StDone   :: KeepAlive
 '''
 UPSTREAM_FILE = 'protocols/lib/Ouroboros/Network/Protocol/KeepAlive/Type.hs'
+SUITE_FILE = 'net/src/test/scala/KeepAliveSuite.scala'
+CORPUS = 'fixtures/reference/keep-alive'
+CORPUS_FILE = f'{CORPUS}/cases.jsonl'
+ISSUE = 'https://github.com/KD5UJC-XYZ/scarab/issues/9'
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -50,7 +55,8 @@ def git(cwd: Path, *args: str) -> str:
 
 
 class Fixture:
-    """A repository with one area (`net`), one source, its map file, the pins and a test suite."""
+    """A repository with one area (`net`), one source, its map file, the pins, a test suite, a documented reference
+    corpus and a register of contracts that holds none yet."""
 
     def __init__(self, tmp: Path, revision: str = 'a' * 40):
         self.root = tmp / 'repo'
@@ -60,14 +66,43 @@ class Fixture:
         (self.root / 'docs/data/correspondence/net').mkdir(parents=True)
         (self.root / guard.MAP / 'net' / guard.AREA_FILE).write_text(
             guard.render({'area': 'net', 'roots': ['net/src/main/scala']}))
-        (self.root / 'net/src/test/scala/KeepAliveSuite.scala').write_text('class KeepAliveSuite extends munit.FunSuite\n')
+        self.suite()
+        (self.root / CORPUS_FILE).parent.mkdir(parents=True)
+        (self.root / CORPUS_FILE).write_text('{}\n')
+        (self.root / CORPUS / 'README.md').write_text('Recorded from the reference node.\n')
         self.write_pins([revision])
+        self.register([])
         self.source(CODE)
         self.area({}, [])
 
     def write_pins(self, revisions):
         pins = [{'name': 'ouroboros-network', 'repository': REPOSITORY, 'revision': r, 'role': 'x'} for r in revisions]
         (self.root / guard.PINS).write_text(json.dumps({'schemaVersion': 1, 'pins': pins}))
+
+    def suite(self, reads: str = '', name: str = 'KeepAliveSuite', file: str = SUITE_FILE) -> None:
+        """A suite whose file reads `reads` (a path, or a helper's name)."""
+        path = self.root / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'class {name} extends munit.FunSuite:\n  val cases = "{reads}"\n')
+
+    def register(self, rows: list[dict]) -> None:
+        (self.root / guard.REGISTER).write_text(json.dumps({'schemaVersion': 1, 'entries': rows}))
+
+    @staticmethod
+    def contract(evidence: list[str], **fields) -> dict:
+        """A register entry: a covered native-parity comparison, unless `fields` says otherwise."""
+        row = {'id': 'keep-alive', 'classification': 'native-parity', 'status': 'covered', 'scope': 's',
+               'assertion': 'a', 'rationale': 'r', 'owner': 'o', 'tracking': 't', 'resolution': 'r',
+               'evidence': evidence, 'candidateRequired': False}
+        row.update(fields)
+        return row
+
+    def evidence_baseline(self) -> list[str] | None:
+        path = self.root / guard.EVIDENCE
+        return json.loads(path.read_text())['suites'] if path.is_file() else None
+
+    def set_evidence_baseline(self, suites: list[str]) -> None:
+        (self.root / guard.EVIDENCE).write_text(guard.render(guard.evidence_document(suites)))
 
     def source(self, text: str) -> None:
         (self.root / SOURCE).write_text(text)
@@ -228,7 +263,7 @@ class GuardTest(unittest.TestCase):
                 status, out = self.fixture.run()
                 self.assertEqual(status, 1, out)
                 self.assertIn(message, out)
-        for fields in ({'structure': 'differs', 'evidence': ['KeepAliveSuite']},
+        for fields in ({'structure': 'same', 'evidence': ['KeepAliveSuite']},
                        {'class': 'Gap', 'record': 'https://github.com/KD5UJC-XYZ/scarab/issues/932'},
                        {'class': 'Gap', 'structure': 'differs', 'record': 'https://github.com/KD5UJC-XYZ/scarab/issues/9'},
                        {'class': 'Deviation', 'record': 'docs/data/reference-pins.json'}):
@@ -368,6 +403,258 @@ class GuardTest(unittest.TestCase):
         self.assertIn(f'map file {MAP_FILE}', out)
         self.assertEqual(self.fixture.run('--show', 'def net.Nothing')[0], 1)
 
+
+class EvidenceTest(unittest.TestCase):
+    """The evidence suites of `differs` entries: each bound by a comparison contract whose reference source the
+    suite's file names, or listed in the evidence baseline, which only shrinks; and the gap of a Deviation."""
+
+    KEY = 'enum net.KeepAlive.State'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fixture = Fixture(Path(self.tmp.name))
+        self.fixture.area({self.KEY: self.fixture.entry(self.KEY)}, [])
+        self.assertEqual(self.fixture.run('--write-baseline')[0], 0)
+        self.assertEqual(self.fixture.evidence_baseline(), [], 'the first evidence baseline is written with the rest')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def entry(self, **fields) -> None:
+        fields = {'structure': 'differs', 'evidence': ['KeepAliveSuite'], **fields}
+        self.fixture.area({self.KEY: self.fixture.entry(self.KEY, **fields)}, [])
+
+    def refused(self, *messages: str, args: tuple[str, ...] = ()) -> str:
+        status, out = self.fixture.run(*args)
+        self.assertEqual(status, 1, out)
+        for message in messages:
+            self.assertIn(message, out)
+        return out
+
+    def passes(self, *args: str) -> str:
+        status, out = self.fixture.run(*args)
+        self.assertEqual(status, 0, out)
+        return out
+
+    def commit_base(self) -> None:
+        root = self.fixture.root
+        git(root, 'init', '-q')
+        git(root, 'add', '-A')
+        git(root, 'commit', '-q', '-m', 'base')
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+    def test_an_evidence_suite_needs_a_comparison_contract_against_the_reference(self):
+        self.entry()
+        out = self.refused(f'{self.KEY}: evidence suite KeepAliveSuite has no comparison contract in '
+                           f'{guard.REGISTER}')
+        self.assertIn(SUITE_FILE, out, 'the refusal names the file to register')
+        contract = self.fixture.contract
+        passing = [
+            ('a corpus', CORPUS_FILE, [contract([SUITE_FILE, CORPUS_FILE])]),
+            ('an oracle', 'scripts/oracle/keep-alive', [contract([SUITE_FILE, 'scripts/oracle/keep-alive/Main.hs'])]),
+            ('a running node', 'scripts/devnet/scenarios/keepalive.py',
+             [contract([SUITE_FILE, 'scripts/devnet/scenarios/keepalive.py'])]),
+            ('an acceptance receipt', 'docs/data/external-acceptance-294.json',
+             [contract([SUITE_FILE, 'docs/data/external-acceptance-294.json'])]),
+            ('a bounded contract', CORPUS, [contract([SUITE_FILE, CORPUS_FILE], status='bounded')]),
+            ('a reference non-result', CORPUS,
+             [contract([SUITE_FILE, CORPUS_FILE], classification='reference-non-result')]),
+            ('a known divergence', CORPUS, [contract([SUITE_FILE, CORPUS_FILE], classification='known-divergence')]),
+            ('one of two entries', CORPUS, [contract([SUITE_FILE], id='plain', classification='regression'),
+                                            contract([SUITE_FILE, CORPUS_FILE])]),
+        ]
+        for name, reads, rows in passing:
+            with self.subTest(contract=name):
+                self.fixture.suite(reads)
+                self.fixture.register(rows)
+                self.passes()
+        undocumented = 'fixtures/reference/keep-alive-undocumented/a.json'
+        (self.fixture.root / undocumented).parent.mkdir(parents=True)
+        (self.fixture.root / undocumented).write_text('{}\n')
+        failing = [
+            ('no reference source', [contract([SUITE_FILE])]),
+            ('a file outside any corpus', [contract([SUITE_FILE, 'docs/notes.md'])]),
+            ('an undocumented corpus', [contract([SUITE_FILE, undocumented])]),
+            ('another suite\'s contract', [contract(['net/src/test/scala/OtherSuite.scala', CORPUS_FILE])]),
+            ('an open contract', [contract([SUITE_FILE, CORPUS_FILE], status='open')]),
+            ('a pending contract', [contract([SUITE_FILE, CORPUS_FILE], status='pending-integration')]),
+            ('a regression contract', [contract([SUITE_FILE, CORPUS_FILE], classification='regression')]),
+            ('an input-boundary contract', [contract([SUITE_FILE, CORPUS_FILE], classification='input-boundary')]),
+        ]
+        self.fixture.suite(f'{CORPUS_FILE} {undocumented} docs/notes.md')
+        for name, rows in failing:
+            with self.subTest(contract=name):
+                self.fixture.register(rows)
+                self.refused('KeepAliveSuite has no comparison contract')
+
+    def test_a_contract_binds_a_suite_only_where_its_file_names_the_reference_source(self):
+        self.entry()
+        self.fixture.register([self.fixture.contract([SUITE_FILE, CORPUS_FILE])])
+        unread = 'names none of the reference sources of its contracts (keep-alive): fixtures/reference/keep-alive'
+        for reads in ('', 'fixtures/reference/keep-alive-v2/cases.jsonl', 'xfixtures/reference/keep-alive'):
+            with self.subTest(reads=reads):
+                self.fixture.suite(reads)
+                self.refused(f'{self.KEY}: evidence suite KeepAliveSuite: {SUITE_FILE} {unread}')
+        for reads in (CORPUS, CORPUS_FILE, f'"{CORPUS}/cases.jsonl"', f'the corpus {CORPUS}.'):
+            with self.subTest(reads=reads):
+                self.fixture.suite(reads)
+                self.passes()
+        resource = 'net/src/test/resources/upstream/keep-alive'
+        (self.fixture.root / resource).mkdir(parents=True)
+        (self.fixture.root / resource / 'manifest.json').write_text('{}\n')
+        (self.fixture.root / resource / 'README.md').write_text('Exported from the reference.\n')
+        self.fixture.register([self.fixture.contract([SUITE_FILE, f'{resource}/manifest.json'])])
+        self.fixture.suite('/upstream/keep-alive/manifest.json')
+        self.passes()
+
+    def test_a_suite_may_name_its_reference_source_through_one_helper_the_contract_names(self):
+        self.entry()
+        helper, deeper = 'net/src/test/scala/KeepAliveCases.scala', 'net/src/test/scala/KeepAliveFiles.scala'
+        (self.fixture.root / helper).write_text(f'object KeepAliveCases:\n  val path = "{CORPUS_FILE}"\n')
+        (self.fixture.root / deeper).write_text('object KeepAliveFiles:\n  val cases = KeepAliveCases.path\n')
+        contract = self.fixture.contract
+        cases = [
+            ('the helper outside the contract', 'KeepAliveCases.path', [SUITE_FILE, CORPUS_FILE], 1),
+            ('the helper in the contract', 'KeepAliveCases.path', [SUITE_FILE, helper, CORPUS_FILE], 0),
+            ('a helper the suite does not name', 'nothing', [SUITE_FILE, helper, CORPUS_FILE], 1),
+            ('a longer name than the helper\'s', 'KeepAliveCasesV2', [SUITE_FILE, helper, CORPUS_FILE], 1),
+            ('two helpers deep', 'KeepAliveFiles.cases', [SUITE_FILE, deeper, helper, CORPUS_FILE], 1),
+        ]
+        for name, reads, evidence, status in cases:
+            with self.subTest(case=name):
+                self.fixture.suite(reads)
+                self.fixture.register([contract(evidence)])
+                out = self.fixture.run()[1]
+                self.assertEqual(self.fixture.run()[0], status, out)
+
+    def test_the_contract_rule_binds_every_class_of_differs_entry_and_no_same_one(self):
+        self.fixture.area({self.KEY: self.fixture.entry(self.KEY, evidence=['KeepAliveSuite'])}, [])
+        self.passes()
+        for fields in ({'class': 'Gap', 'record': ISSUE}, {'class': 'Deviation', 'record': ISSUE},
+                       {'class': 'Improvement', 'record': ISSUE}):
+            with self.subTest(fields=fields):
+                self.entry(**fields)
+                self.refused('KeepAliveSuite has no comparison contract')
+        self.entry(evidence=[], **{'class': 'Gap', 'record': ISSUE})
+        self.passes()
+
+    def test_a_differing_deviation_with_no_comparing_suite_links_the_issue_of_its_gap(self):
+        decision = 'docs/data/reference-pins.json'
+        issue = 'https://github.com/KD5UJC-XYZ/scarab/issues/1263#issuecomment-1'
+        deviation = {'class': 'Deviation', 'record': decision}
+        self.fixture.suite(CORPUS)
+        self.fixture.register([self.fixture.contract([SUITE_FILE, CORPUS_FILE])])
+        for name, fields in (('the gap linked', {**deviation, 'evidence': [], 'gap': issue}),
+                             ('the gap linked beside a bound suite', {**deviation, 'gap': issue})):
+            with self.subTest(case=name):
+                self.entry(**fields)
+                self.passes()
+        self.fixture.register([])
+        failing = [
+            ('no suite and no gap', {**deviation, 'evidence': []},
+             'or, for a Deviation, the issue of the missing comparison ("gap")'),
+            ('an unbound suite beside the gap', {**deviation, 'gap': issue},
+             'KeepAliveSuite has no comparison contract'),
+            ('a gap that is no issue', {**deviation, 'evidence': [], 'gap': 'docs/decisions.md'},
+             '"gap" is the issue of the missing comparison (https://'),
+            ('a gap on a Mirror', {'evidence': [], 'gap': issue},
+             '"gap" is the issue of the missing comparison of a Deviation whose structure differs'),
+            ('a gap on a Gap', {'class': 'Gap', 'evidence': [], 'record': issue, 'gap': issue},
+             '"gap" is the issue of the missing comparison of a Deviation whose structure differs'),
+            ('a gap on a Deviation of the same structure', {**deviation, 'structure': 'same', 'gap': issue},
+             '"gap" is the issue of the missing comparison of a Deviation whose structure differs'),
+        ]
+        for name, fields, message in failing:
+            with self.subTest(case=name):
+                self.entry(**fields)
+                self.refused(message)
+
+    def test_a_suite_defined_twice_needs_one_of_its_files_bound(self):
+        other = 'net/src/test/scala/more/KeepAliveSuite.scala'
+        self.fixture.suite(CORPUS, file=other)
+        self.entry()
+        self.refused(f'names {SUITE_FILE} or {other}')
+        self.fixture.register([self.fixture.contract([other, CORPUS_FILE])])
+        self.passes()
+
+    def test_a_missing_register_fails_the_check(self):
+        (self.fixture.root / guard.REGISTER).unlink()
+        self.refused(f'{guard.REGISTER} is missing')
+
+    def test_the_first_evidence_baseline_lists_every_unbound_suite_and_then_passes(self):
+        (self.fixture.root / guard.EVIDENCE).unlink()
+        self.entry()
+        self.refused(f'{guard.EVIDENCE} is missing: run with --write-baseline to record the first one')
+        self.passes('--write-baseline')
+        self.assertEqual(self.fixture.evidence_baseline(), ['KeepAliveSuite'])
+        out = self.passes()
+        self.assertIn('evidence: 1 suites named by differs entries: 0 bound by a contract, 1 in the evidence '
+                      'baseline', out)
+
+    def test_a_baselined_suite_is_admitted_and_any_other_unbound_suite_is_refused(self):
+        self.fixture.set_evidence_baseline(['KeepAliveSuite'])
+        self.entry()
+        self.passes()
+        self.fixture.suite(name='OtherSuite', file='net/src/test/scala/OtherSuite.scala')
+        self.entry(evidence=['KeepAliveSuite', 'OtherSuite'])
+        self.refused(f'{self.KEY}: evidence suite OtherSuite has no comparison contract')
+        self.refused('OtherSuite has no comparison contract', args=('--write-baseline',))
+        self.assertEqual(self.fixture.evidence_baseline(), ['KeepAliveSuite'], '--write-baseline never adds a suite')
+
+    def test_a_baselined_suite_that_is_bound_now_or_named_by_no_entry_leaves_the_baseline(self):
+        self.fixture.set_evidence_baseline(['KeepAliveSuite'])
+        self.entry()
+        self.fixture.suite(CORPUS)
+        self.fixture.register([self.fixture.contract([SUITE_FILE, CORPUS_FILE])])
+        self.refused('suites the evidence baseline lists that a contract binds now or that no differs entry names',
+                     '  KeepAliveSuite (bound)')
+        self.passes('--write-baseline')
+        self.assertEqual(self.fixture.evidence_baseline(), [])
+        self.fixture.register([])
+        self.fixture.set_evidence_baseline(['KeepAliveSuite'])
+        self.entry(structure='same')
+        self.refused('  KeepAliveSuite (named by no differs entry)')
+        self.passes('--write-baseline')
+        self.assertEqual(self.fixture.evidence_baseline(), [])
+
+    def test_a_suite_added_to_the_evidence_baseline_since_its_base_is_refused(self):
+        self.commit_base()
+        self.entry()
+        self.fixture.set_evidence_baseline(['KeepAliveSuite'])
+        self.refused('suites added to the evidence baseline since its base', '  KeepAliveSuite')
+        self.refused('  KeepAliveSuite', args=('--write-baseline',))
+        self.assertEqual(self.fixture.evidence_baseline(), ['KeepAliveSuite'], 'a refused write writes nothing')
+
+    def test_a_pull_request_in_ci_compares_its_evidence_baseline_with_its_target(self):
+        ci = {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'pull_request'}
+        self.commit_base()
+        self.entry()
+        self.fixture.set_evidence_baseline(['KeepAliveSuite'])
+        git(self.fixture.root, 'add', '-A')
+        git(self.fixture.root, 'commit', '-q', '-m', 'change')
+        problems = guard.check(self.fixture.root, None, False, ci).problems
+        self.assertIn('  KeepAliveSuite', problems, problems)
+
+    def test_a_missing_evidence_baseline_whose_base_has_one_is_refused(self):
+        self.commit_base()
+        (self.fixture.root / guard.EVIDENCE).unlink()
+        self.refused('is missing and its base has one', args=('--write-baseline',))
+        self.assertIsNone(self.fixture.evidence_baseline())
+
+    def test_an_evidence_baseline_out_of_its_form_or_unreadable_is_refused(self):
+        path = self.fixture.root / guard.EVIDENCE
+        self.entry()
+        self.fixture.suite(name='OtherSuite', file='net/src/test/scala/OtherSuite.scala')
+        self.entry(evidence=['OtherSuite', 'KeepAliveSuite'])
+        path.write_text(guard.render({'_comment': guard.EVIDENCE_COMMENT,
+                                      'suites': ['OtherSuite', 'KeepAliveSuite', 'OtherSuite']}))
+        self.refused(f'{guard.EVIDENCE}: not in the one form')
+        self.passes('--write-baseline')
+        self.assertEqual(self.fixture.evidence_baseline(), ['KeepAliveSuite', 'OtherSuite'])
+        for text in ('{"suites": "KeepAliveSuite"}', '{"suites": [], "more": 1}', '{'):
+            with self.subTest(text=text):
+                path.write_text(text)
+                self.refused(f'{guard.EVIDENCE}: ')
 
 
 class LayoutTest(unittest.TestCase):
