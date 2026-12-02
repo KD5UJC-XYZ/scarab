@@ -1,5 +1,5 @@
 {
- "_comment": "The evidence baseline: the evidence suites that structure: differs entries name and that no contract of docs/data/test-coverage-register.json binds yet (REF-6, #1263). The guard admits these and refuses any other suite that no contract binds (docs/design/correspondence-map.md). Written by scripts/check_correspondence.py --write-baseline, which never adds a suite. It only shrinks.",
+ "_comment": "The evidence baseline: the evidence suites that structure: differs entries name and that no contract of docs/data/test-coverage-register.json binds yet (REF-6, #1263). The guard admits these and refuses any other suite that no contract binds (docs/design/correspondence-map.md). Written once by scripts/check_correspondence.py --write-baseline, which never adds a suite after that: it only shrinks.",
  "suites": [
   "AllegraRedeemMirrorSuite",
   "AllegraTimelockSuite",

@@ -170,12 +170,13 @@ An entry may also have `evidence` (suite names), `record` (a link) and `gap` (an
   corpus under a module's `src/test/resources`, its path there, as the test loads it), or the oracle's,
   harness's or receipt's path. A suite that reaches its corpus through a helper binds where the contract also
   names the helper's file, the suite's file names the helper (by its file name, as it names the object it
-  imports), and the helper names the source. Only one helper is followed.
+  imports), and the helper names the source. Only one helper is followed. Where the suite's file defines other
+  suites too, the contract binds only the suites its `scope`, `assertion` or `resolution` names.
 
   An Optimisation's equivalence suite compares the Optimisation with the path it stands beside, not with the
   reference. It is bound instead by an equivalence contract: a register entry classed `equivalence`, `covered` or
-  `bounded`, whose `evidence` names the equivalence suite's file and the file of a reference suite of that path,
-  which the same entry names and a comparison contract binds.
+  `bounded`, whose `evidence` names the equivalence suite's file and, besides that suite's own files, the file
+  through which a comparison contract binds a reference suite of that path, which the same entry names.
 
   One contract may cover several suites that read the same reference source. Its `scope`, `assertion` and
   `resolution` say what the suites compare and on which cases; `scripts/check_test_coverage.py` validates the
@@ -291,8 +292,9 @@ fails. Without clones, as in CI, the guard prints that the check did not run, an
 - Changes to a baselined or glue definition: neither has a digest.
 - Whether an evidence suite compares what its contract says. The guard checks that the suite exists and, for a
   `differs` entry, that a contract names its file and a reference source that the file names. Whether the suite
-  reads that source and asserts the reference's results is the reviewer's to check. A suite in the evidence
-  baseline is not checked at all.
+  reads that source and asserts the reference's results is the reviewer's to check, as is whether it reads the
+  very files of the corpus that the contract names rather than others of that corpus: the guard matches the corpus's
+  directory. A suite in the evidence baseline is checked only for existence.
 - Whether a glue reason is honest.
 - Code outside the roots, including `node`.
 - A persisted format: storage entries are data only, and the storage code is under [FMT-1](../design-rules.md#fmt-1).

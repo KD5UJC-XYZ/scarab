@@ -535,7 +535,7 @@ class EvidenceTest(unittest.TestCase):
         comparison = contract([SUITE_FILE, CORPUS_FILE])
         equivalence = contract([loop, SUITE_FILE], id='keep-alive-loop', classification='equivalence')
         both = ['KeepAliveSuite', 'KeepAliveLoopSuite']
-        alone = 'its equivalence contracts (keep-alive-loop) name no other suite of this entry that a comparison'
+        alone = 'its equivalence contracts (keep-alive-loop) name, besides its own files, no file through which'
         cases = [
             ('beside its bound reference suite', both, [comparison, equivalence], None),
             ('alone', ['KeepAliveLoopSuite'], [comparison, equivalence], alone),
@@ -543,6 +543,8 @@ class EvidenceTest(unittest.TestCase):
             ('naming another suite', both,
              [comparison, contract([loop, 'net/src/test/scala/OtherSuite.scala'], id='keep-alive-loop',
                                    classification='equivalence')], alone),
+            ('naming only its own file', both,
+             [comparison, contract([loop], id='keep-alive-loop', classification='equivalence')], alone),
             ('an open equivalence', both, [comparison, dict(equivalence, status='open')],
              'KeepAliveLoopSuite has no comparison contract'),
             ('a regression contract', both, [comparison, dict(equivalence, classification='regression')],
@@ -556,6 +558,47 @@ class EvidenceTest(unittest.TestCase):
                     self.passes()
                 else:
                     self.refused(f'{self.KEY}: evidence suite KeepAliveLoopSuite', message)
+
+    def test_an_equivalence_contract_names_the_file_through_which_its_reference_suite_is_bound(self):
+        contract = self.fixture.contract
+        alone = 'its equivalence contracts (keep-alive-loop) name, besides its own files, no file through which'
+        other = 'net/src/test/scala/more/KeepAliveSuite.scala'
+        loop = 'net/src/test/scala/KeepAliveLoopSuite.scala'
+        self.fixture.suite(CORPUS)
+        self.fixture.suite(file=other)
+        self.fixture.suite(name='KeepAliveLoopSuite', file=loop)
+        self.entry(evidence=['KeepAliveSuite', 'KeepAliveLoopSuite'])
+        comparison = contract([SUITE_FILE, CORPUS_FILE])
+        self.fixture.register([comparison, contract([loop, other], id='keep-alive-loop', classification='equivalence')])
+        self.refused(alone)
+        self.fixture.register([comparison, contract([loop, SUITE_FILE], id='keep-alive-loop',
+                                                    classification='equivalence')])
+        self.passes()
+        (self.fixture.root / other).unlink()
+        (self.fixture.root / loop).unlink()
+        (self.fixture.root / SUITE_FILE).write_text(f'class KeepAliveSuite extends munit.FunSuite:\n'
+                                                    f'  val cases = "{CORPUS}"\n'
+                                                    'class KeepAliveLoopSuite extends munit.FunSuite\n')
+        self.fixture.register([contract([SUITE_FILE, CORPUS_FILE], resolution='KeepAliveSuite'),
+                               contract([SUITE_FILE], id='keep-alive-loop', classification='equivalence',
+                                        resolution='KeepAliveLoopSuite')])
+        self.refused(alone)
+
+    def test_a_file_that_defines_several_suites_binds_only_those_its_contract_names(self):
+        self.entry()
+        (self.fixture.root / SUITE_FILE).write_text(f'class KeepAliveSuite extends munit.FunSuite:\n'
+                                                    f'  val cases = "{CORPUS}"\n'
+                                                    'class KeepAliveV2Suite extends munit.FunSuite\n')
+        contract = self.fixture.contract
+        self.fixture.register([contract([SUITE_FILE, CORPUS_FILE], resolution='KeepAliveV2Suite runs every case.')])
+        self.refused(f'{self.KEY}: evidence suite KeepAliveSuite: {SUITE_FILE} also defines KeepAliveV2Suite, and '
+                     'its contracts (keep-alive) do not name KeepAliveSuite in their scope, assertion or resolution')
+        for field in ('scope', 'assertion', 'resolution'):
+            with self.subTest(field=field):
+                self.fixture.register([contract([SUITE_FILE, CORPUS_FILE], **{field: 'KeepAliveSuite, all cases'})])
+                self.passes()
+        self.fixture.register([contract([SUITE_FILE, CORPUS_FILE], resolution='KeepAliveSuiteV3')])
+        self.refused('do not name KeepAliveSuite')
 
     def test_the_contract_rule_binds_every_class_of_differs_entry_and_no_same_one(self):
         self.fixture.area({self.KEY: self.fixture.entry(self.KEY, evidence=['KeepAliveSuite'])}, [])
@@ -589,6 +632,10 @@ class EvidenceTest(unittest.TestCase):
              '"gap" is the issue of the missing comparison (https://'),
             ('a gap on a Mirror', {'evidence': [], 'gap': issue},
              '"gap" is the issue of the missing comparison of a Deviation whose structure differs'),
+            ('a null gap on a Mirror', {'gap': None},
+             '"gap" is the issue of the missing comparison of a Deviation whose structure differs'),
+            ('a null gap on a Deviation', {**deviation, 'evidence': [], 'gap': None},
+             '"gap" is the issue of the missing comparison (https://'),
             ('a gap on a Gap', {'class': 'Gap', 'evidence': [], 'record': issue, 'gap': issue},
              '"gap" is the issue of the missing comparison of a Deviation whose structure differs'),
             ('a gap on a Deviation of the same structure', {**deviation, 'structure': 'same', 'gap': issue},
@@ -604,6 +651,8 @@ class EvidenceTest(unittest.TestCase):
         self.fixture.suite(CORPUS, file=other)
         self.entry()
         self.refused(f'names {SUITE_FILE} or {other}')
+        self.fixture.register([self.fixture.contract([SUITE_FILE, CORPUS_FILE])])
+        self.refused(f'{SUITE_FILE} and {other} names none of the reference sources')
         self.fixture.register([self.fixture.contract([other, CORPUS_FILE])])
         self.passes()
 
@@ -662,8 +711,11 @@ class EvidenceTest(unittest.TestCase):
         self.fixture.set_evidence_baseline(['KeepAliveSuite'])
         git(self.fixture.root, 'add', '-A')
         git(self.fixture.root, 'commit', '-q', '-m', 'change')
+        git(self.fixture.root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.assertNotIn('  KeepAliveSuite', guard.check(self.fixture.root, None, False, {}).problems,
+                         'locally the base is the merge base with origin/main, here the change itself')
         problems = guard.check(self.fixture.root, None, False, ci).problems
-        self.assertIn('  KeepAliveSuite', problems, problems)
+        self.assertIn('  KeepAliveSuite', problems, 'in CI the base is the merge commit\'s first parent')
 
     def test_a_missing_evidence_baseline_whose_base_has_one_is_refused(self):
         self.commit_base()

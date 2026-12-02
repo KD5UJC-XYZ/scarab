@@ -130,8 +130,8 @@ BASELINE_COMMENT = (
 EVIDENCE_COMMENT = (
     'The evidence baseline: the evidence suites that structure: differs entries name and that no contract of '
     'docs/data/test-coverage-register.json binds yet (REF-6, #1263). The guard admits these and refuses any other '
-    'suite that no contract binds (docs/design/correspondence-map.md). Written by scripts/check_correspondence.py '
-    '--write-baseline, which never adds a suite. It only shrinks.')
+    'suite that no contract binds (docs/design/correspondence-map.md). Written once by '
+    'scripts/check_correspondence.py --write-baseline, which never adds a suite after that: it only shrinks.')
 
 
 @dataclass(frozen=True)
@@ -599,12 +599,14 @@ def pins(root: Path) -> set[tuple[str, str]]:
 
 @dataclass(frozen=True)
 class Contract:
-    """A register entry that binds evidence suites: its id, the files its `evidence` names, and the names by which
-    a test source reads the reference sources among them (`source_names`; none for an equivalence contract)."""
+    """A register entry that binds evidence suites: its id, the files its `evidence` names, the names by which a
+    test source reads the reference sources among them (`source_names`; none for an equivalence contract), and its
+    scope, assertion and resolution, which name the suites it binds in a file that defines several."""
     id: str
     files: frozenset[str]
     names: tuple[str, ...]
     equivalence: bool = False
+    text: str = ''
 
 
 def source_names(path: str, corpora: list[str]) -> list[str]:
@@ -639,12 +641,13 @@ def contracts(root: Path) -> tuple[list[Contract], list[str]]:
                 or row.get('status') not in ENFORCED):
             continue
         files = frozenset(p for p in row['evidence'] if isinstance(p, str))
+        text = ' '.join(str(row.get(name, '')) for name in ('scope', 'assertion', 'resolution'))
         if row['classification'] == EQUIVALENCE:
-            out.append(Contract(str(row.get('id')), files, (), equivalence=True))
+            out.append(Contract(str(row.get('id')), files, (), equivalence=True, text=text))
             continue
         names = tuple(dict.fromkeys(n for p in sorted(files) for n in source_names(p, corpora)))
         if names:
-            out.append(Contract(str(row.get('id')), files, names))
+            out.append(Contract(str(row.get('id')), files, names, text=text))
     return out, []
 
 
@@ -655,18 +658,22 @@ def names_any(text: str, names) -> bool:
 
 class Binding:
     """Whether the register binds an evidence suite. A comparison contract binds it where it names a file that
-    defines the suite and that file names a reference source of the contract, itself or through one helper: another
-    Scala source the contract names, which the file names by its file name and which names the source. An
+    defines the suite (`owns`) and that file names a reference source of the contract, itself or through one helper:
+    another Scala source the contract names, which the file names by its file name and which names the source. An
     equivalence contract binds an Optimisation's equivalence suite in an entry where it names a file of the suite
-    and a file of another suite of the entry that a comparison contract binds: the reference suites of the path the
-    Optimisation stands beside (REF-6)."""
+    and, besides the suite's own files, a file through which a comparison contract binds another suite of the entry:
+    the reference suites of the path the Optimisation stands beside (REF-6)."""
 
     def __init__(self, root: Path, rows: list[Contract], suites: dict[str, set[str]]):
         self.root = root
         self.rows = rows
         self.suites = suites
+        self.defines: dict[str, set[str]] = {}
+        for suite, files in suites.items():
+            for file in files:
+                self.defines.setdefault(file, set()).add(suite)
         self.texts: dict[str, str] = {}
-        self.bound: dict[str, bool] = {}
+        self.bound: dict[str, frozenset[str]] = {}
 
     def text(self, file: str) -> str:
         if file not in self.texts:
@@ -682,17 +689,26 @@ class Binding:
         return any(re.search(r'\b' + re.escape(h.rsplit('/', 1)[-1].removesuffix('.scala')) + r'\b', own)
                    and names_any(self.text(h), contract.names) for h in helpers)
 
-    def compared(self, suite: str) -> bool:
+    def owns(self, contract: Contract, file: str, suite: str) -> bool:
+        """`contract` names `file` for `suite`: the file defines no other suite, or the contract's scope, assertion
+        or resolution names this one."""
+        return file in contract.files and (self.defines.get(file, set()) <= {suite}
+                                           or re.search(r'\b' + re.escape(suite) + r'\b', contract.text) is not None)
+
+    def bound_files(self, suite: str) -> frozenset[str]:
+        """The files of `suite` through which a comparison contract binds it."""
         if suite not in self.bound:
-            self.bound[suite] = any(file in c.files and self.reads(file, c)
-                                    for file in sorted(self.suites.get(suite, ())) for c in self.rows
-                                    if not c.equivalence)
+            self.bound[suite] = frozenset(file for file in sorted(self.suites.get(suite, ())) for c in self.rows
+                                          if not c.equivalence and self.owns(c, file, suite) and self.reads(file, c))
         return self.bound[suite]
 
+    def compared(self, suite: str) -> bool:
+        return bool(self.bound_files(suite))
+
     def equivalent(self, suite: str, beside) -> bool:
-        files = self.suites.get(suite, set())
-        return any(c.files & files and any(other != suite and c.files & self.suites.get(other, set())
-                                           and self.compared(other) for other in beside)
+        own = self.suites.get(suite, set())
+        return any(any(self.owns(c, file, suite) for file in own)
+                   and any(other != suite and (c.files & self.bound_files(other)) - own for other in beside)
                    for c in self.rows if c.equivalence)
 
     def admits(self, suite: str, beside) -> bool:
@@ -703,12 +719,19 @@ class Binding:
         """Why `suite`, an evidence suite of `key`, is not bound."""
         files = sorted(self.suites.get(suite, ()))
         equivalences = sorted(c.id for c in self.rows if c.equivalence and c.files & set(files))
-        named = [c for c in self.rows if c.files & set(files) and not c.equivalence]
+        naming = [c for c in self.rows if c.files & set(files) and not c.equivalence]
+        named = [c for c in naming if any(self.owns(c, file, suite) for file in files)]
         if equivalences and not named:
-            return (f'{key}: evidence suite {suite}: its equivalence contracts ({", ".join(equivalences)}) name no '
-                    'other suite of this entry that a comparison contract binds: an Optimisation\'s evidence is the '
-                    'reference suites of the path it stands beside and its equivalence suite (REF-6)')
-        if not named:
+            return (f'{key}: evidence suite {suite}: its equivalence contracts ({", ".join(equivalences)}) name, '
+                    'besides its own files, no file through which a comparison contract binds another suite of this '
+                    'entry: an Optimisation\'s evidence is the reference suites of the path it stands beside and its '
+                    'equivalence suite (REF-6)')
+        if naming and not named:
+            others = sorted(set().union(*(self.defines.get(file, set()) for file in files)) - {suite})
+            return (f'{key}: evidence suite {suite}: {" and ".join(files)} also defines {", ".join(others)}, and '
+                    f'its contracts ({", ".join(sorted(c.id for c in naming))}) do not name {suite} in their scope, '
+                    'assertion or resolution')
+        if not naming:
             return (f'{key}: evidence suite {suite} has no comparison contract in {REGISTER}: an entry, '
                     f'{" or ".join(ENFORCED)} and classed {", ".join(COMPARISON_KINDS[:-1])} or '
                     f'{COMPARISON_KINDS[-1]}, whose evidence names {" or ".join(files)} and the corpus, oracle or '
@@ -829,14 +852,14 @@ def entry_problems(root: Path, key: str, entry, digest: str, registered, clones:
         out.append(f'{key}: "evidence" is a list of test suite names')
         evidence = []
     gap = entry.get('gap')
-    if gap is not None:
+    if 'gap' in entry:
         if kind != 'Deviation' or structure != 'differs':
             out.append(f'{key}: "gap" is the issue of the missing comparison of a Deviation whose structure differs; '
                        'a Gap links its issue as its "record"')
         elif not isinstance(gap, str) or not ISSUE.fullmatch(gap):
             out.append(f'{key}: "gap" is the issue of the missing comparison '
                        '(https://github.com/KD5UJC-XYZ/scarab/issues/N)')
-    if structure == 'differs' and not evidence and kind != 'Gap' and not (kind == 'Deviation' and gap is not None):
+    if structure == 'differs' and not evidence and kind != 'Gap' and not (kind == 'Deviation' and 'gap' in entry):
         out.append(f'{key}: its structure differs from the reference\'s, so it names the suites that compare that '
                    'behaviour with the reference ("evidence"), or, for a Deviation, the issue of the missing '
                    'comparison ("gap")')
