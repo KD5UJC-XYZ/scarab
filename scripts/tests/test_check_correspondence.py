@@ -584,6 +584,35 @@ class EvidenceTest(unittest.TestCase):
                                         resolution='KeepAliveLoopSuite')])
         self.refused(alone)
 
+    def test_an_equivalence_contract_names_both_its_suites_in_a_shared_file(self):
+        contract = self.fixture.contract
+        loop = 'net/src/test/scala/KeepAliveLoopSuite.scala'
+        alone = 'its equivalence contracts (keep-alive-loop) name, besides its own files, no file through which'
+        comparison = contract([SUITE_FILE, CORPUS_FILE], resolution='KeepAliveSuite')
+        (self.fixture.root / SUITE_FILE).write_text(f'class KeepAliveSuite extends munit.FunSuite:\n'
+                                                    f'  val cases = "{CORPUS}"\n'
+                                                    'class KeepAliveV2Suite extends munit.FunSuite\n')
+        self.fixture.suite(name='KeepAliveLoopSuite', file=loop)
+        self.entry(evidence=['KeepAliveSuite', 'KeepAliveLoopSuite'])
+        for name, text, message in (('the reference suite named', 'KeepAliveSuite', None),
+                                    ('another suite of its file named', 'KeepAliveV2Suite', alone)):
+            with self.subTest(side='reference', case=name):
+                self.fixture.register([comparison, contract([loop, SUITE_FILE], id='keep-alive-loop',
+                                                            classification='equivalence', resolution=text)])
+                self.refused(message) if message else self.passes()
+        self.fixture.suite(CORPUS)
+        (self.fixture.root / loop).write_text('class KeepAliveLoopSuite extends munit.FunSuite\n'
+                                              'class KeepAliveLoopV2Suite extends munit.FunSuite\n')
+        for name, text, message in (('the equivalence suite named', 'KeepAliveLoopSuite', None),
+                                    ('another suite of its file named', 'KeepAliveLoopV2Suite',
+                                     f'{loop} also defines KeepAliveLoopV2Suite, and its equivalence contracts '
+                                     '(keep-alive-loop) do not name KeepAliveLoopSuite')):
+            with self.subTest(side='equivalence', case=name):
+                self.fixture.register([contract([SUITE_FILE, CORPUS_FILE]),
+                                       contract([loop, SUITE_FILE], id='keep-alive-loop',
+                                                classification='equivalence', resolution=text)])
+                self.refused(message) if message else self.passes()
+
     def test_a_file_that_defines_several_suites_binds_only_those_its_contract_names(self):
         self.entry()
         (self.fixture.root / SUITE_FILE).write_text(f'class KeepAliveSuite extends munit.FunSuite:\n'
@@ -652,7 +681,7 @@ class EvidenceTest(unittest.TestCase):
         self.entry()
         self.refused(f'names {SUITE_FILE} or {other}')
         self.fixture.register([self.fixture.contract([SUITE_FILE, CORPUS_FILE])])
-        self.refused(f'{SUITE_FILE} and {other} names none of the reference sources')
+        self.refused(f'evidence suite KeepAliveSuite: {SUITE_FILE} names none of the reference sources')
         self.fixture.register([self.fixture.contract([other, CORPUS_FILE])])
         self.passes()
 

@@ -661,8 +661,9 @@ class Binding:
     defines the suite (`owns`) and that file names a reference source of the contract, itself or through one helper:
     another Scala source the contract names, which the file names by its file name and which names the source. An
     equivalence contract binds an Optimisation's equivalence suite in an entry where it names a file of the suite
-    and, besides the suite's own files, a file through which a comparison contract binds another suite of the entry:
-    the reference suites of the path the Optimisation stands beside (REF-6)."""
+    and, besides the suite's own files, a file through which a comparison contract binds another suite of the entry,
+    each file owned for its suite (`owns`): the reference suites of the path the Optimisation stands beside
+    (REF-6)."""
 
     def __init__(self, root: Path, rows: list[Contract], suites: dict[str, set[str]]):
         self.root = root
@@ -708,7 +709,9 @@ class Binding:
     def equivalent(self, suite: str, beside) -> bool:
         own = self.suites.get(suite, set())
         return any(any(self.owns(c, file, suite) for file in own)
-                   and any(other != suite and (c.files & self.bound_files(other)) - own for other in beside)
+                   and any(other != suite and any(self.owns(c, file, other)
+                                                  for file in (c.files & self.bound_files(other)) - own)
+                           for other in beside)
                    for c in self.rows if c.equivalence)
 
     def admits(self, suite: str, beside) -> bool:
@@ -718,25 +721,32 @@ class Binding:
     def refusal(self, key: str, suite: str) -> str:
         """Why `suite`, an evidence suite of `key`, is not bound."""
         files = sorted(self.suites.get(suite, ()))
-        equivalences = sorted(c.id for c in self.rows if c.equivalence and c.files & set(files))
+        others = sorted(set().union(*(self.defines.get(file, set()) for file in files)) - {suite})
+        equivalences = [c for c in self.rows if c.equivalence and c.files & set(files)]
         naming = [c for c in self.rows if c.files & set(files) and not c.equivalence]
         named = [c for c in naming if any(self.owns(c, file, suite) for file in files)]
+
+        def unnamed(contracts: list[Contract], kind: str) -> str:
+            return (f'{key}: evidence suite {suite}: {" and ".join(files)} also defines {", ".join(others)}, and '
+                    f'its {kind}contracts ({", ".join(sorted(c.id for c in contracts))}) do not name {suite} in '
+                    'their scope, assertion or resolution')
         if equivalences and not named:
-            return (f'{key}: evidence suite {suite}: its equivalence contracts ({", ".join(equivalences)}) name, '
-                    'besides its own files, no file through which a comparison contract binds another suite of this '
-                    'entry: an Optimisation\'s evidence is the reference suites of the path it stands beside and its '
+            if not any(self.owns(c, file, suite) for c in equivalences for file in files):
+                return unnamed(equivalences, 'equivalence ')
+            return (f'{key}: evidence suite {suite}: its equivalence contracts '
+                    f'({", ".join(sorted(c.id for c in equivalences))}) name, besides its own files, no file through '
+                    'which a comparison contract binds another suite of this entry, named for that suite: an '
+                    'Optimisation\'s evidence is the reference suites of the path it stands beside and its '
                     'equivalence suite (REF-6)')
         if naming and not named:
-            others = sorted(set().union(*(self.defines.get(file, set()) for file in files)) - {suite})
-            return (f'{key}: evidence suite {suite}: {" and ".join(files)} also defines {", ".join(others)}, and '
-                    f'its contracts ({", ".join(sorted(c.id for c in naming))}) do not name {suite} in their scope, '
-                    'assertion or resolution')
+            return unnamed(naming, '')
         if not naming:
             return (f'{key}: evidence suite {suite} has no comparison contract in {REGISTER}: an entry, '
                     f'{" or ".join(ENFORCED)} and classed {", ".join(COMPARISON_KINDS[:-1])} or '
                     f'{COMPARISON_KINDS[-1]}, whose evidence names {" or ".join(files)} and the corpus, oracle or '
                     'running node it compares with')
         names = sorted({n for c in named for n in c.names})
+        files = [file for file in files if any(self.owns(c, file, suite) for c in named)]
         return (f'{key}: evidence suite {suite}: {" and ".join(files)} names none of the reference sources of '
                 f'its contracts ({", ".join(sorted(c.id for c in named))}): {", ".join(names)}, itself or through a '
                 'helper those contracts name')
