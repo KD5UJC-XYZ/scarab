@@ -11,8 +11,12 @@ both from here. `--effort` may raise the effort above the floor, never lower it.
 
 The review runs with the network on and the file system read-only: a permission profile that extends Codex's
 `:read-only` profile with network access, no approvals and no user or project exec-policy rules (which could allow a
-command outside the sandbox), so every command the reviewer runs stays in that sandbox. Live web search is requested; whether Codex grants it is not checked. Every setting is passed on the
-command line, so the user's own Codex configuration cannot change the model, the effort or the sandbox.
+command outside the sandbox), so every command the reviewer runs stays in that sandbox. Live web search is requested;
+whether Codex grants it is not checked. Every setting is passed on the command line, and the user's Codex
+configuration is not loaded (`--ignore-user-config`; the sign-in still comes from `CODEX_HOME`): it cannot change the
+model, the effort or the sandbox, a permission profile of the same name there cannot add grants, and the project
+trust it records cannot make Codex load a `.codex/config.toml` of the change under review, whose MCP servers and hooks
+would run outside the sandbox. Without a trusted project, Codex disables project configuration.
 
 The floor comes from the pull request's whole diff (`--pr-base`); `--base` sets the review's scope, which a second
 review narrows to the fix commits. The scope is resolved before the run, added to the brief as a `git diff` range,
@@ -57,7 +61,8 @@ REQUIRED = ("model", "effort")
 LINK = re.compile(r"\[([^\]\n]{1,300})\]\((/[^)\s]{1,500})\)")
 LINE = re.compile(r"(?:#L|:)(\d+)(?:-L?\d+)?$")
 ATTRIBUTION = "Independent review by Codex "
-HOME_PATH = re.compile(r"(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9._-]*/")
+HOME_PATH = re.compile(r"(?<![\w.-])(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9._-]*")
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 class ReviewError(Exception):
@@ -102,13 +107,14 @@ def stamp_line(line):
 
 def stamp_of(text):
     """The fields of the stamp on the first line of `text` (a posted comment or review), or None when the first line
-    is not a stamp. A stamp refused by `stamp_line`, or with no review after it and its attribution line, is
-    refused."""
+    is not a stamp. A stamp refused by `stamp_line`, or with no review after it besides its attribution line and
+    HTML comments, is refused."""
     first, _, rest = (text or "").partition("\n")
     fields = stamp_line(first)
     if fields is None:
         return None
-    body = [line for line in rest.split("\n") if line.strip() and not line.strip().startswith(ATTRIBUTION)]
+    body = [line for line in COMMENT.sub("", rest).split("\n")
+            if line.strip() and not line.strip().startswith(ATTRIBUTION)]
     if not body:
         raise ReviewError("the stamp has no review after it")
     return fields
@@ -133,7 +139,8 @@ def command(effort, workdir, last_message, codex="codex"):
     return [codex, "exec", "-m", MODEL, "-c", f'model_reasoning_effort="{effort}"',
             "-c", f'default_permissions="{PROFILE}"', "-c", f'permissions.{PROFILE}.extends=":read-only"',
             "-c", f"permissions.{PROFILE}.network.enabled=true", "-c", 'approval_policy="never"',
-            "-c", 'web_search="live"', "--ignore-rules", "--json", "-o", str(last_message), "-C", str(workdir), "-"]
+            "-c", 'web_search="live"', "--ignore-user-config", "--ignore-rules", "--json", "-o", str(last_message),
+            "-C", str(workdir), "-"]
 
 
 def no_constant(name):
@@ -255,9 +262,11 @@ def resolve(workdir, revision):
 
 
 def changed_files(workdir, base):
-    """The paths the diff touches, both sides of a rename, as Git stores them (no quoting)."""
-    out = git(workdir, "diff", "-z", "--no-renames", "--name-only", f"{base}...HEAD")
-    return [path for path in out.split("\0") if path]
+    """The paths the diff touches, both sides of a rename, as Git stores them (no quoting); a path that is not UTF-8
+    keeps its bytes as surrogates, as `pr_policy.changed_paths` reads them."""
+    out = subprocess.run(["git", "-C", str(workdir), "diff", "-z", "--no-renames", "--name-only", f"{base}...HEAD"],
+                         check=True, capture_output=True).stdout
+    return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
 def main(argv=None):

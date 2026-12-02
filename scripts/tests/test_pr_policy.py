@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -389,7 +390,7 @@ class StampTests(unittest.TestCase):
     def test_the_cutoff_is_the_creation_time_and_an_unreadable_time_is_held_to_the_stamp(self):
         for created, required in [(BEFORE_CUTOFF, False), (AFTER_CUTOFF, True), ("2027-01-01T00:00:00Z", True),
                                   (None, True), ("", True), ("2026-12-01", True), ("2026-12-01T00:00:00+00:00", True),
-                                  (1764806400, True)]:
+                                  (1764806400, True), ("2026-02-31T00:00:00Z", True), ("2026-11-30T24:00:00Z", True)]:
             with self.subTest(created=created):
                 self.assertEqual(policy.stamp_required({"created_at": created}), required)
         self.assertEqual(policy.STAMP_CUTOFF, "2026-12-04T00:00:00Z")
@@ -472,6 +473,21 @@ class StampTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "the stamp in the section: the stamp repeats"):
             self.check(1, stamp("high", effort2=None).replace("effort2=None", "effort=high") + "\n" + INLINE)
 
+    def test_a_stamp_written_in_the_section_is_read_with_crlf_line_ends_and_only_where_github_shows_none(self):
+        crlf = lambda text: text.replace("\n", "\r\n")
+        self.assertEqual(self.check(1, crlf(stamp("high") + "\n" + INLINE)), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "the stamp in the section: .*below high"):
+            self.check(1, crlf(stamp("medium") + "\n" + INLINE + self.linked("#pullrequestreview-21")),
+                       reviews=[review_of(21)])
+        mark = policy.STAMP_MARK
+        inner = stamp("high")[4:-3]
+        for hidden in [INLINE + mark + inner + mark + "\n",
+                       INLINE + "`\n" + stamp("high") + "\n`\n",
+                       INLINE + "<pre>\n" + stamp("high") + "\n</pre>\n",
+                       INLINE + "<code>\n" + stamp("high") + "\n</code>\n"]:
+            with self.subTest(hidden=hidden), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, hidden)
+
     def test_an_unstamped_comment_may_be_linked_beside_a_review_and_every_stamp_meets_the_floor(self):
         self.assertEqual(self.check(1, self.linked("#issuecomment-11", "#issuecomment-12"),
                                     [comment(11, stamped("high")), comment(12, "Dispositions below.")]), 1)
@@ -481,12 +497,17 @@ class StampTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "the linked review 21: .*below high"):
             self.check(1, self.linked("#pullrequestreview-21", "#issuecomment-11"), [comment(11, stamped("high"))],
                        [review_of(21, stamped("medium"))])
+        for state in ["DISMISSED", "PENDING"]:
+            with self.subTest(state=state), self.assertRaisesRegex(policy.PolicyError, "the linked review 21: .*below"):
+                self.check(1, self.linked("#pullrequestreview-21", "#issuecomment-11"), [comment(11, stamped("high"))],
+                           [review_of(21, stamped("medium"), AUTHOR, state)])
 
     def test_the_stamp_is_the_first_line_with_a_review_after_it(self):
         for body in ["Dispositions.\n\n> " + stamped("high"), "\n" + stamped("high"), "    " + stamped("high")]:
             with self.subTest(body=body), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
                 self.check(1, self.linked("#issuecomment-11"), [comment(11, body)])
         for body, message in [(stamp("high"), "has no review after"),
+                              (stamp("high") + "\n<!-- only hidden text -->\n", "has no review after"),
                               (stamp("high") + "\n" + policy.codex_review.ATTRIBUTION + "`x`.\n", "has no review after"),
                               (stamp("high").replace(" effort=high", "") + "\nx", "lacks effort")]:
             with self.subTest(body=body), self.assertRaisesRegex(policy.PolicyError, "the linked comment 11: the stamp " + message):
@@ -531,25 +552,42 @@ class StampTests(unittest.TestCase):
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn("were not read", missing.stderr)
 
+    # Pages of the API's answers, as GitHub sends them: more fields than the policy reads, a body over several lines.
+    COMMENT_PAGES = [[{"id": 11, "body": "Thanks.\r\nMore below.", "html_url": "u", "user": {"login": "a", "id": 1,
+                                                                                         "type": "User"}},
+                      {"id": 12, "body": stamped("high"), "user": {"login": "a", "id": 1, "type": "User"}}],
+                     [{"id": 13, "body": "late", "user": {"login": "bot", "id": 3, "type": "Bot"}}]]
+    REVIEW_PAGES = [[{"id": 21, "state": "APPROVED", "body": "", "commit_id": "a" * 40, "submitted_at": "t",
+                      "user": {"login": "m", "id": 2, "type": "User"}}]]
+
     def evidence_step(self, tmp, number="8", fail=""):
         import check_ci_parity
         steps = check_ci_parity.read_yaml(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["metadata"]["steps"]
         step = next(s for s in steps if s.get("name") == "Read the comments and reviews")
-        bin_dir = Path(tmp) / "bin"
+        bin_dir, pages = Path(tmp) / "bin", Path(tmp) / "pages"
         bin_dir.mkdir(exist_ok=True)
+        pages.mkdir(exist_ok=True)
+        for kind, answers in [("comments", self.COMMENT_PAGES), ("reviews", self.REVIEW_PAGES)]:
+            for i, page in enumerate(answers):
+                (pages / f"{kind}.{i}.json").write_text(json.dumps(page), encoding="utf-8")
         log = Path(tmp) / "calls.log"
+        # A stand-in for `gh api --paginate --jq`: the step's own filter, applied to each page with jq.
         (bin_dir / "gh").write_text(
             "#!/bin/bash\n" f'echo "gh $*" >> "{log}"\n'
+            'args=("$@"); filter=""\n'
+            'for i in "${!args[@]}"; do [ "${args[$i]}" = --jq ] && filter="${args[$((i+1))]}"; done\n'
             'case "$*" in\n'
-            f'  *issues/*/comments*) [ "{fail}" = comments ] && exit 1; echo \'{{"id": 11, "body": "x"}}\';;\n'
-            f'  *pulls/*/reviews*) [ "{fail}" = reviews ] && exit 1; echo \'{{"id": 21, "state": "APPROVED"}}\';;\n'
-            "esac\n", encoding="utf-8")
+            f'  *issues/*/comments*) [ "{fail}" = comments ] && exit 1; kind=comments;;\n'
+            f'  *pulls/*/reviews*) [ "{fail}" = reviews ] && exit 1; kind=reviews;;\n'
+            "  *) exit 1;;\nesac\n"
+            f'for page in "{pages}/$kind".*.json; do jq -c "$filter" "$page" || exit 1; done\n', encoding="utf-8")
         (bin_dir / "gh").chmod(0o755)
         env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "RUNNER_TEMP": tmp, "GITHUB_REPOSITORY": "example/scarab",
                "GH_TOKEN": "token", "PR_NUMBER": number}
         run = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, env=env)
         return step, run, (log.read_text(encoding="utf-8") if log.exists() else "")
 
+    @unittest.skipUnless(shutil.which("jq"), "jq applies the step's filter")
     def test_the_workflow_reads_the_comments_and_reviews_with_their_bodies_and_passes_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             step, run, calls = self.evidence_step(tmp)
@@ -558,10 +596,16 @@ class StampTests(unittest.TestCase):
             self.assertNotIn("${{", step["run"])
             self.assertIn("gh api --paginate repos/example/scarab/issues/8/comments", calls)
             self.assertIn("gh api --paginate repos/example/scarab/pulls/8/reviews", calls)
-            self.assertIn("{id, body, user:", step["run"])
-            self.assertIn("{id, state, body, user:", step["run"])
-            self.assertEqual(policy.codex_review.records((Path(tmp) / "reviews.jsonl").read_text()),
-                             [{"id": 21, "state": "APPROVED"}])
+            comments = policy.review_evidence(Path(tmp) / "comments.jsonl")
+            reviews = policy.review_evidence(Path(tmp) / "reviews.jsonl")
+            self.assertEqual(comments, [{"id": 11, "body": "Thanks.\r\nMore below.", "user": {"id": 1, "type": "User"}},
+                                        {"id": 12, "body": stamped("high"), "user": {"id": 1, "type": "User"}},
+                                        {"id": 13, "body": "late", "user": {"id": 3, "type": "Bot"}}])
+            self.assertEqual(reviews, [{"id": 21, "state": "APPROVED", "body": "", "user": {"id": 2, "type": "User"}}])
+            for links in [("#issuecomment-12",), ("#pullrequestreview-21",)]:
+                with self.subTest(links=links):
+                    self.assertEqual(policy.check_body(self.pr(1, self.linked(*links)), ["scripts/x.py"],
+                                                       (comments, reviews)), 1)
         for number, fail in [("8", "comments"), ("8", "reviews"), ("8; true", ""), ("", "")]:
             with self.subTest(number=number, fail=fail), tempfile.TemporaryDirectory() as tmp:
                 _, run, _ = self.evidence_step(tmp, number, fail)

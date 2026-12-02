@@ -120,6 +120,8 @@ class FloorAndStampTests(unittest.TestCase):
         self.assertIsNone(review.stamp_of("\n" + line + "\nreview"))
         with self.assertRaisesRegex(review.ReviewError, "no review"):
             review.stamp_of(line + "\n  " + review.ATTRIBUTION + "`x`.\n")
+        with self.assertRaisesRegex(review.ReviewError, "no review"):
+            review.stamp_of(line + "\n<!-- hidden\ntext -->\n" + review.ATTRIBUTION + "`x`.\n")
 
     def test_links_into_the_worktree_become_path_and_line_other_absolute_links_their_label(self):
         work = "/srv/w/scarab"
@@ -128,11 +130,17 @@ class FloorAndStampTests(unittest.TestCase):
                          "A.scala (`x/A.scala:3`) x/B.scala:4 C (`x/C.scala:5`) doc D.scala")
         with self.assertRaisesRegex(review.ReviewError, "home directory"):
             review.scrub("see " + HOME + "notes.txt", work)
+        for text in ["the home " + HOME.rstrip("/"), "`" + HOME.rstrip("/") + "`.", "[a](<" + HOME + "a b.md>)"]:
+            with self.subTest(text=text), self.assertRaisesRegex(review.ReviewError, "home directory"):
+                review.scrub(text, work)
+        self.assertEqual(review.scrub("https://example.org/home/page and /srv/home/x", work),
+                         "https://example.org/home/page and /srv/home/x")
 
     def test_the_command_pins_the_first_model_effort_read_only_network_and_no_approvals(self):
         line = " ".join(review.command("high", Path("/w"), Path("/o")))
         for part in [f"-m {review.MODEL}", 'model_reasoning_effort="high"', 'extends=":read-only"',
-                     "network.enabled=true", 'approval_policy="never"', 'web_search="live"', "-C /w", "--json", "--ignore-rules"]:
+                     "network.enabled=true", 'approval_policy="never"', 'web_search="live"', "-C /w", "--json",
+                     "--ignore-rules", "--ignore-user-config"]:
             self.assertIn(part, line)
         self.assertNotIn("--sandbox", line)
 
@@ -265,6 +273,11 @@ class RunTests(unittest.TestCase):
         subprocess.run(git + ["mv", "docs/adr/0001-ré.md", "docs/old.md"], check=True)
         subprocess.run(git + ["commit", "-qm", "move"], check=True)
         self.assertEqual(sorted(review.changed_files(self.work, "base")), ["docs/adr/0001-ré.md", "docs/old.md"])
+        subprocess.run(git + ["branch", "-f", "base"], check=True)
+        (self.work / os.fsdecode(b"caf\xe9.md")).write_text("x\n")
+        subprocess.run(git + ["add", "."], check=True)
+        subprocess.run(git + ["commit", "-qm", "latin-1 name"], check=True)
+        self.assertEqual(review.changed_files(self.work, "base"), ["caf\udce9.md"])
 
 
 if __name__ == "__main__":

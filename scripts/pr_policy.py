@@ -288,23 +288,33 @@ def check_review(pr, level=None, files=(), evidence=None):
 STAMP_CUTOFF = "2026-12-04T00:00:00Z"
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 SUBMITTED = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
-STAMP_LINE = re.compile(r"^([ \t]*)<!--( codex-review [^\n]*? )-->([ \t]*)$", re.MULTILINE)
+STAMP_LINE = re.compile(r"^([ \t]*)<!--( codex-review [^\n]*? )-->([ \t\r]*)$", re.MULTILINE)
 STAMP_MARK = "\ue000"
 
 
 def stamp_required(pr):
     """Whether the pull request's review must show who reviewed it (`check_stamps`): one created at or after
-    `STAMP_CUTOFF`, by the event's `created_at` as GitHub writes it (UTC, to the second), or without a readable one."""
+    `STAMP_CUTOFF`, by the event's `created_at` as GitHub writes it (UTC, to the second), or without a readable one
+    (missing, in another form, or not a date of the calendar)."""
     created = pr.get("created_at")
-    return not (isinstance(created, str) and TIMESTAMP.fullmatch(created)) or created >= STAMP_CUTOFF
+    if not (isinstance(created, str) and TIMESTAMP.fullmatch(created)):
+        return True
+    try:
+        datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return True
+    return created >= STAMP_CUTOFF
 
 
 def section_stamps(body):
     """The stamps written in the "Independent review" section, each a line of its own, read where GitHub renders the
-    section (`rendered_section`), so a stamp in a code block is none. A stamp is an HTML comment, which the reading
-    drops, so each stamp line is marked first and read back after."""
-    marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{STAMP_MARK}{m.group(2)}{STAMP_MARK}{m.group(3)}", body or "")
-    lines = [line.strip() for line in (rendered_section(marked, REVIEW) or "").split("\n")]
+    section (`rendered_section`), outside code spans and HTML code elements, so a stamp shown as code is none. A stamp
+    is an HTML comment, which the reading drops, so each stamp line is marked first, with a character removed from the
+    body beforehand so that no other text carries the mark, and read back after."""
+    marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{STAMP_MARK}{m.group(2)}{STAMP_MARK}{m.group(3)}",
+                            (body or "").replace(STAMP_MARK, ""))
+    section = HTML_CODE.sub(" ", without_code_spans(rendered_section(marked, REVIEW) or ""))
+    lines = [line.strip() for line in section.split("\n")]
     found = [codex_review.stamp_line(f"<!--{line[1:-1]}-->") for line in lines
              if len(line) > 1 and line[0] == STAMP_MARK and line[-1] == STAMP_MARK]
     return [fields for fields in found if fields is not None]
@@ -322,38 +332,43 @@ def check_stamps(pr, level, files, evidence, linked, inline):
     """The section shows who reviewed the pull request: among the comments and reviews it links (`linked`, pairs of
     kind and id, looked up in `evidence`), a comment or a submitted review whose first line is the stamp of
     `codex_review.py`, or a submitted review by a person other than the author (`person_review`); or, when the review is
-    written in the section (`inline`), a stamp on a line of its own there (`section_stamps`). Every stamp linked, and
-    every stamp of a review written in the section, meets `codex_review.stamp_problem` for the stated level and the
-    changed files; an unstamped comment (a disposition, a reply) may be linked beside them."""
+    written in the section (`inline`), a stamp on a line of its own there (`section_stamps`). Every stamp linked,
+    whatever the state of the review that carries it, and every stamp of a review written in the section, meets
+    `codex_review.stamp_problem` for the stated level and the changed files; an unstamped comment (a disposition, a
+    reply) may be linked beside them."""
     require(evidence is not None, "the comments and reviews of the pull request were not read (--comments, --reviews), "
             "so the review the section links cannot be checked")
     comments, reviews = ({str(item.get("id")): item for item in group} for group in evidence)
     author = (pr.get("user") or {}).get("id")
-    stamps, people = [], []
+    stamps, reviewers = [], []
     for kind, number in linked:
         item = (comments if kind == "issuecomment" else reviews).get(number)
-        if item is None or kind == "pullrequestreview" and item.get("state") not in SUBMITTED:
+        if item is None:
             continue
         where = f"the linked {'comment' if kind == 'issuecomment' else 'review'} {number}"
+        submitted = kind == "issuecomment" or item.get("state") in SUBMITTED
         try:
             fields = codex_review.stamp_of(item.get("body"))
         except codex_review.ReviewError as error:
             raise PolicyError(f"{where}: {error}") from error
         if fields is not None:
             stamps.append((where, fields))
+            reviewers += [where] if submitted else []
         elif kind == "pullrequestreview" and person_review(item, author):
-            people.append(number)
+            reviewers.append(where)
     if inline:
         try:
-            stamps += [("the stamp in the section", fields) for fields in section_stamps(pr.get("body"))]
+            found = [("the stamp in the section", fields) for fields in section_stamps(pr.get("body"))]
         except codex_review.ReviewError as error:
             raise PolicyError(f"the stamp in the section: {error}") from error
+        stamps += found
+        reviewers += [where for where, _ in found]
     for where, fields in stamps:
         problem = codex_review.stamp_problem(fields, level, files)
         require(problem is None, f"{where}: {problem}; run the review again with scripts/codex_review.py "
                 "(CONTRIBUTING.md, \"Independent review\")")
     need = codex_review.floor(level, files)
-    require(stamps or people, 'the "Independent review" section shows no reviewer: link a comment or a review that '
+    require(reviewers, 'the "Independent review" section shows no reviewer: link a comment or a review that '
             f"starts with the stamp of scripts/codex_review.py at effort {need} or above, or a GitHub review submitted "
             "by a person other than the author, or write the review in the section with its stamp on a line of its own "
             "(CONTRIBUTING.md, \"Independent review\")")
