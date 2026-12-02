@@ -1458,8 +1458,8 @@
       "classification": "native-parity",
       "status": "covered",
       "scope": "The 70 Conway transactions submitted to the reference node 11.1.3 (the Plutus V1 context, context-error and Plutus boundary submissions) and the reference's multi-script results, judged by the era-typed UTXOS, UTXO, UTXOW and LEDGER.",
-      "assertion": "As submitted, each era-typed rule gives the reference node's verdict; the scripts that passed and failed are the reference's, in its order; the effects of an admitted invalid-flag transaction are the reference's.",
-      "rationale": "The era-typed rules replaced the flat ones, which are deleted; the reference's verdicts on these submissions are the comparison. With the flag flipped, and under each build and validation policy, the comparison is with the flat rules' judgments, recorded before those rules were deleted.",
+      "assertion": "As submitted, each era-typed rule gives the reference node's verdict; the scripts that passed and failed are the reference's, in its order.",
+      "rationale": "The era-typed rules replaced the flat ones, which are deleted; the reference's verdicts on these submissions are the comparison. With the flag flipped, and under each build and validation policy, the comparison is with the flat rules' judgments, recorded before those rules were deleted; so is the state after a transaction whose scripts passed as its flag says, the admitted invalid-flag submission among them.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
       "resolution": "EraUtxosSuite and EraUtxoSuite compare every submission with the verdict the reference node recorded.",
@@ -1541,7 +1541,7 @@
       "classification": "native-parity",
       "status": "bounded",
       "scope": "The Leios testnet chain's transactions and batches that its ledger accepted, the context refusals and the Dijkstra rules oracle's UTXOW cases, judged by Dijkstra's UTXO, UTXOW, SUBUTXO, SUBUTXOW and UTxO functions on the era types.",
-      "assertion": "UTXOW admits every ranking block transaction without sub-transactions, its scripts passing; SUBUTXOW admits every sub-transaction of the chain's batches, threaded; the value, keys, scripts and datums the accepted transactions need hold; UTXOS reports the recorded collection errors; the oracle's UTXOW refusals record the values, keys, scripts and fee the functions give.",
+      "assertion": "UTXOW admits every ranking block transaction without sub-transactions, its scripts passing; SUBUTXOW admits every sub-transaction of the chain's batches, threaded; the value, keys, scripts and datums the accepted transactions need hold; UTXOS reports, as CollectErrors, the errors of each context refusal that the era's own collection gives (DijkstraPlutusContextSuite compares those with the reference's, under leios-testnet-script-contexts), and evaluates no script; the oracle's UTXOW refusals record the values, keys, scripts and fee the functions give.",
       "rationale": "The fixture records neither the chain's certificate state nor the state after SUBLEDGERS, so these are component checks of the reference's acceptance, not its verdict on whole batches (CNF-2).",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
@@ -1645,6 +1645,8 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/consensus/DijkstraCrossingSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosCertificateFixtureSuite.scala",
         "fixtures/dijkstra-devnet/manifest.json",
+        "fixtures/dijkstra-devnet/blocks.tsv",
+        "fixtures/dijkstra-devnet/headers.tsv",
         "fixtures/leios/testnet/headers-after-2168639.tsv",
         "fixtures/leios/testnet/blocks-after-2168639.tsv"
       ],
@@ -1718,6 +1720,7 @@
       "resolution": "GeneratedOracle171Suite compares every generated program; a negative control doubles every cost.",
       "evidence": [
         "uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/oracle/GeneratedOracleSuite.scala",
+        "uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/oracle/GeneratedCorpus.scala",
         "fixtures/reference/uplc-generated-171/verdicts.jsonl",
         "scripts/oracle/plutus/generated-171/Main.hs"
       ],
@@ -1736,7 +1739,8 @@
       "evidence": [
         "uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/builtin/core/DataReferenceSuite.scala",
         "fixtures/reference/plutus-serialise-data/verdicts.jsonl",
-        "fixtures/reference/plutus-equals-data/verdicts.jsonl"
+        "fixtures/reference/plutus-equals-data/verdicts.jsonl",
+        "fixtures/reference/plutus-serialise-data/constr-index-verdicts.jsonl"
       ],
       "candidateRequired": false
     },
@@ -1810,15 +1814,22 @@
       "classification": "native-parity",
       "status": "covered",
       "scope": "The 95 MemPack outputs of the preprod snapshot's tables file that cardano-node 11.1.3 wrote, and the tables files of the seven devnet snapshots.",
-      "assertion": "Every output decodes to what the independent decoder reads and packs back to the bytes the node wrote.",
+      "assertion": "Every sampled preprod output decodes to what the independent decoder reads and packs back to the bytes the node wrote. Every output of the devnet tables decodes and packs back to the same output: in the bytes the node wrote, or, for a base-address output the node stored in the general form (tag 0 or 1), in the compact form (tag 2 or 3). The Byron table is empty.",
       "rationale": "The MemPack codec differs in structure from the reference's; the node's bytes are the comparison.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/294",
-      "resolution": "TxOutMemPackSuite compares every sampled output and every devnet table.",
+      "resolution": "TxOutMemPackSuite compares every sampled output with the node's bytes and the independent decoder, and repacks every output of the devnet tables.",
       "evidence": [
         "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/mempack/TxOutMemPackSuite.scala",
         "fixtures/mempack/preprod-conway-sample.tsv",
-        "scripts/oracle/mempack.py"
+        "scripts/oracle/mempack.py",
+        "fixtures/haskell-state/byron-25/tables",
+        "fixtures/haskell-state/shelley-1000/tables",
+        "fixtures/haskell-state/allegra-1800/tables",
+        "fixtures/haskell-state/mary-2308/tables",
+        "fixtures/haskell-state/alonzo-3013/tables",
+        "fixtures/haskell-state/babbage-4000/tables",
+        "fixtures/haskell-state/conway-4593/tables"
       ],
       "candidateRequired": false
     },
