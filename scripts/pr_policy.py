@@ -468,10 +468,10 @@ def check_one_off(pr, files, head_guard, states):
 
 def check_body(pr, files=()):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
-    passed this check as their own pull request."""
+    passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one)."""
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
-    if pr.get("head", {}).get("ref") == "dev" and pr.get("base", {}).get("ref") == "main":
+    if promotion(pr):
         return None
     body = pr.get("body") or ""
     level = level_of(body)
