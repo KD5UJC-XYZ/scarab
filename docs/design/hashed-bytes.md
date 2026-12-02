@@ -41,18 +41,20 @@ does not yet.
 ## Three questions about bytes at a boundary
 
 [BYT-2](../design-rules.md#byt-2) asks what is derived from bytes, from which bytes, and who must agree. The
-answers for a Praos block header, at the pinned reference, show why they are asked separately:
+answers for a Praos block header, at the 11.1.3 pin (cardano-ledger f649f975, the decoder the corpus below
+records), show why they are asked separately:
 
 | Derived | From which bytes | Who must agree |
 |---|---|---|
 | The KES signature's message | the header body encoded again (the first entry above) | every node |
 | The header's hash, which the next block names | the header's bytes as received | every node |
 | Whether the header is a header at all | the decoder's verdict on the bytes as received ([the header decoding corpus](../../fixtures/reference/header-decoding/README.md)) | every node |
-| What is stored and relayed | the bytes as received | every node that fetches the block |
+| What is stored and relayed | the header's bytes as received, kept whole inside the framing of the store and of ChainSync | every node that fetches the block or is sent its header |
 
-One header therefore has one signed message and as many hashes as it has accepted encodings. A reader who
-knows only the first row cannot tell which encodings are accepted, and a decoder that accepts one encoding
-more, or one fewer, than the reference's gives another verdict on a block.
+One header therefore has one signed message, and each of its accepted encodings is hashed on its own. A
+reader who knows only the first row cannot tell which encodings are accepted. A decoder that accepts one
+encoding more, or one fewer, than the reference's gives another decoding verdict, and so another verdict on
+the block wherever that encoding passes the checks that follow decoding on the side that accepts it.
 
 A new entry needs the reference read at its pinned version first. Making this list something the
 compiler enforces, by giving received bytes and re-encodings different types, is tracked in
