@@ -6,7 +6,8 @@ name: PR policy
 # compare API, and the head and merge-base commits and trees (no file content) fetched into a bare repository outside
 # the checkout, whose names `git diff` lists; nothing of the pull request is checked out or run.
 # When the pull request changes the storage format guard, its version of the guard is read as data, with the
-# states of the pull requests its one-off exceptions name (FMT-1).
+# states of the pull requests its one-off exceptions name (FMT-1). The pull request's comments and reviews are read
+# too, for the stamp of the independent review its body links; their bodies are data, in files, never in the shell.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited, ready_for_review]
@@ -75,9 +76,22 @@ jobs:
               fi
             done < "$RUNNER_TEMP/one-off-keys.txt"
           fi
+      # The comments and reviews of the pull request, one JSON object per line with the fields scripts/pr_policy.py
+      # reads (the review the "Independent review" section links, and its stamp). A read that fails fails the job.
+      - name: Read the comments and reviews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | {id, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/comments.jsonl"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            --jq '.[] | {id, state, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
       - name: Validate event metadata
         env:
           SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
         run: |
           python3 scripts/pr_policy.py --files-nul "$RUNNER_TEMP/files.nul" --head-guard "$RUNNER_TEMP/head-guard.py" \
-            --one-off-states "$RUNNER_TEMP/one-off-states.jsonl"
+            --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
+            --reviews "$RUNNER_TEMP/reviews.jsonl"

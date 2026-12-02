@@ -12,7 +12,16 @@ request (`https://github.com/<repository>/pull/<number>#issuecomment-<id>` or `#
 CONTRIBUTING.md, "Independent review"); any other link, such as an attribution line after the section, is not one,
 and a draft passes without it. The stated level has floors from the changed files (`--files-nul`, the pull request's
 changed paths): a file that is not documentation makes it at least 1, and the persisted-format register at least 3, as the
-levels table of CONTRIBUTING.md defines them. A bot's pull request (a release
+levels table of CONTRIBUTING.md defines them.
+
+A pull request created at or after `STAMP_CUTOFF` (the event's `created_at`; one without a readable time is held to it
+too) also shows who reviewed it. Given its comments (`--comments`) and reviews (`--reviews`), one JSON object per line
+with `id`, `body`, `user` (`id`, `type`) and, for a review, `state`, the section counts only when it links a comment or
+a submitted review whose first line is the stamp of `scripts/codex_review.py`, or a submitted review by a person other
+than the author (by account id), or holds the review written in the section with a stamp on a line of its own there.
+Every stamp it links, and every stamp in a review written there, names a model `codex_review.MODELS` accepts at an
+effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). An
+older pull request keeps the rule of the paragraph above. A bot's pull request (a release
 proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
 (`promote_main.py`) calls `evaluate` only, never the body checks.
 
@@ -52,6 +61,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_storage_format import GUARD, approval_problems, outside_format_change, touches_freeze  # noqa: E402
+import codex_review  # noqa: E402
 
 
 MODES = ("transition", "dev-only-main")
@@ -222,7 +232,7 @@ def review_link(pr):
     if type(number) is not int or not isinstance(repository, str) or not REPOSITORY.fullmatch(repository):
         return None
     return re.compile(rf"https://github\.com/{re.escape(repository)}/pull/{number}"
-                      rf"#(?:issuecomment|pullrequestreview)-\d+(?![\w-])", re.IGNORECASE)
+                      rf"#(issuecomment|pullrequestreview)-(\d+)(?![\w-])", re.IGNORECASE)
 
 
 ATTRIBUTION = re.compile(r"^.*Generated with \[Claude Code\]\(https://claude\.com/claude-code\).*$", re.M)
@@ -251,23 +261,102 @@ def inline_review(text):
     return len(visible_prose(text)) >= INLINE_REVIEW_WORDS
 
 
-def check_review(pr):
+def check_review(pr, level=None, files=(), evidence=None):
     """A pull request that is not a draft records the independent review of its final diff in its "Independent
     review" section, as `rendered_section` reads it: either a link GitHub renders (`link_targets`: its destination,
     with reference definitions read from the whole body), outside code spans, to a comment or a review of that pull
     request (`review_link`), or the review written in the section itself (`inline_review`). Another link, such as
-    the attribution line a body ends with, which falls in its last section, is not a review."""
+    the attribution line a body ends with, which falls in its last section, is not a review. A pull request held to
+    the stamp (`stamp_required`) also passes `check_stamps`, given its comments and reviews (`evidence`)."""
     if pr.get("draft") is True:
         return
     text, link = rendered_section(pr.get("body"), REVIEW), review_link(pr)
-    linked = text is not None and link is not None and any(
-        link.match(target) for target in link_targets(HTML_CODE.sub(" ", without_code_spans(text)), pr.get("body")))
-    require(linked or (text is not None and inline_review(text)),
+    linked = [] if text is None or link is None else [
+        found for found in (link.match(target) for target in
+                            link_targets(HTML_CODE.sub(" ", without_code_spans(text)), pr.get("body"))) if found]
+    inline = text is not None and inline_review(text)
+    require(linked or inline,
             'a pull request that is not a draft needs an "## Independent review" section that links the review of its '
             "final diff posted on it, a comment or a review of this pull request (https://github.com/<repository>/pull/"
             "<number>#issuecomment-<id> or #pullrequestreview-<id>), or holds that review written in the section "
             f"(at least {INLINE_REVIEW_WORDS} words besides the attribution line; CONTRIBUTING.md, \"Independent "
             'review"); keep it a draft until then')
+    if stamp_required(pr):
+        check_stamps(pr, level, files, evidence, [(m.group(1).lower(), m.group(2)) for m in linked], inline)
+
+
+STAMP_CUTOFF = "2026-12-04T00:00:00Z"
+TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+SUBMITTED = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
+STAMP_LINE = re.compile(r"^([ \t]*)<!--( codex-review [^\n]*? )-->([ \t]*)$", re.MULTILINE)
+STAMP_MARK = "\ue000"
+
+
+def stamp_required(pr):
+    """Whether the pull request's review must show who reviewed it (`check_stamps`): one created at or after
+    `STAMP_CUTOFF`, by the event's `created_at` as GitHub writes it (UTC, to the second), or without a readable one."""
+    created = pr.get("created_at")
+    return not (isinstance(created, str) and TIMESTAMP.fullmatch(created)) or created >= STAMP_CUTOFF
+
+
+def section_stamps(body):
+    """The stamps written in the "Independent review" section, each a line of its own, read where GitHub renders the
+    section (`rendered_section`), so a stamp in a code block is none. A stamp is an HTML comment, which the reading
+    drops, so each stamp line is marked first and read back after."""
+    marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{STAMP_MARK}{m.group(2)}{STAMP_MARK}{m.group(3)}", body or "")
+    lines = [line.strip() for line in (rendered_section(marked, REVIEW) or "").split("\n")]
+    found = [codex_review.stamp_line(f"<!--{line[1:-1]}-->") for line in lines
+             if len(line) > 1 and line[0] == STAMP_MARK and line[-1] == STAMP_MARK]
+    return [fields for fields in found if fields is not None]
+
+
+def person_review(review, author):
+    """Whether `review` is a submitted GitHub review by a person other than the pull request's `author` (account
+    ids)."""
+    user = review.get("user") or {}
+    return (type(user.get("id")) is int and type(author) is int and user["id"] != author
+            and user.get("type") == "User" and review.get("state") in SUBMITTED)
+
+
+def check_stamps(pr, level, files, evidence, linked, inline):
+    """The section shows who reviewed the pull request: among the comments and reviews it links (`linked`, pairs of
+    kind and id, looked up in `evidence`), a comment or a submitted review whose first line is the stamp of
+    `codex_review.py`, or a submitted review by a person other than the author (`person_review`); or, when the review is
+    written in the section (`inline`), a stamp on a line of its own there (`section_stamps`). Every stamp linked, and
+    every stamp of a review written in the section, meets `codex_review.stamp_problem` for the stated level and the
+    changed files; an unstamped comment (a disposition, a reply) may be linked beside them."""
+    require(evidence is not None, "the comments and reviews of the pull request were not read (--comments, --reviews), "
+            "so the review the section links cannot be checked")
+    comments, reviews = ({str(item.get("id")): item for item in group} for group in evidence)
+    author = (pr.get("user") or {}).get("id")
+    stamps, people = [], []
+    for kind, number in linked:
+        item = (comments if kind == "issuecomment" else reviews).get(number)
+        if item is None or kind == "pullrequestreview" and item.get("state") not in SUBMITTED:
+            continue
+        where = f"the linked {'comment' if kind == 'issuecomment' else 'review'} {number}"
+        try:
+            fields = codex_review.stamp_of(item.get("body"))
+        except codex_review.ReviewError as error:
+            raise PolicyError(f"{where}: {error}") from error
+        if fields is not None:
+            stamps.append((where, fields))
+        elif kind == "pullrequestreview" and person_review(item, author):
+            people.append(number)
+    if inline:
+        try:
+            stamps += [("the stamp in the section", fields) for fields in section_stamps(pr.get("body"))]
+        except codex_review.ReviewError as error:
+            raise PolicyError(f"the stamp in the section: {error}") from error
+    for where, fields in stamps:
+        problem = codex_review.stamp_problem(fields, level, files)
+        require(problem is None, f"{where}: {problem}; run the review again with scripts/codex_review.py "
+                "(CONTRIBUTING.md, \"Independent review\")")
+    need = codex_review.floor(level, files)
+    require(stamps or people, 'the "Independent review" section shows no reviewer: link a comment or a review that '
+            f"starts with the stamp of scripts/codex_review.py at effort {need} or above, or a GitHub review submitted "
+            "by a person other than the author, or write the review in the section with its stamp on a line of its own "
+            "(CONTRIBUTING.md, \"Independent review\")")
 
 
 def level_floor(files):
@@ -466,9 +555,10 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
-def check_body(pr, files=()):
+def check_body(pr, files=(), evidence=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
-    passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one)."""
+    passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
+    the pull request's comments and reviews, for `check_review`."""
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
     if promotion(pr):
@@ -485,7 +575,7 @@ def check_body(pr, files=()):
         found = sections(body)
         check_deviations(found.get(DEVIATIONS))
         check_gaps(found.get(GAPS))
-    check_review(pr)
+    check_review(pr, level, files, evidence)
     return level
 
 
@@ -513,6 +603,15 @@ def evaluate(pr, repository, repository_id, mode):
             "titleSha256": hashlib.sha256(pr["title"].encode()).hexdigest()}
 
 
+def review_evidence(path):
+    """The comments or the reviews in `path`, one JSON object per line as the workflow writes them; a line that is not
+    one fails."""
+    try:
+        return codex_review.records(path.read_text(encoding="utf-8"))
+    except codex_review.ReviewError as error:
+        raise PolicyError(f"the review evidence in {path.name}: {error}") from error
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event", type=Path, default=os.environ.get("GITHUB_EVENT_PATH"))
@@ -522,6 +621,8 @@ def main():
     parser.add_argument("--files-nul", type=Path, help="the pull request's changed paths, each ended by NUL")
     parser.add_argument("--head-guard", type=Path, help=f"the pull request's version of {GUARD}, read only when it changes")
     parser.add_argument("--one-off-states", type=Path, help="the states of the pull requests its ONE_OFF_PATHS names")
+    parser.add_argument("--comments", type=Path, help="the pull request's comments, one JSON object per line")
+    parser.add_argument("--reviews", type=Path, help="the pull request's reviews, one JSON object per line")
     parser.add_argument("--print-one-off-keys", type=Path, metavar="GUARD",
                         help="print the pull requests ONE_OFF_PATHS names in GUARD, one per line, and stop")
     args = parser.parse_args()
@@ -542,8 +643,10 @@ def main():
                   if GUARD in files and args.head_guard is not None and args.head_guard.is_file() else None)
     states = one_off_states(args.one_off_states.read_text(encoding="utf-8")) if args.one_off_states else {}
     one_off = check_one_off(pr, files, head_guard, states)
-    print(json.dumps(dict(result, level=check_body(pr, files), storageFormatChange=storage, oneOffPullRequests=one_off),
-                     sort_keys=True))
+    evidence = None if args.comments is None or args.reviews is None else (
+        review_evidence(args.comments), review_evidence(args.reviews))
+    print(json.dumps(dict(result, level=check_body(pr, files, evidence), storageFormatChange=storage,
+                          oneOffPullRequests=one_off), sort_keys=True))
 
 
 if __name__ == "__main__":
