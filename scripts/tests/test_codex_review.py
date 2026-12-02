@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import io
 import json
 import os
 from pathlib import Path
@@ -120,8 +121,9 @@ class FloorAndStampTests(unittest.TestCase):
         self.assertIsNone(review.stamp_of("\n" + line + "\nreview"))
         with self.assertRaisesRegex(review.ReviewError, "no review"):
             review.stamp_of(line + "\n  " + review.ATTRIBUTION + "`x`.\n")
-        with self.assertRaisesRegex(review.ReviewError, "no review"):
-            review.stamp_of(line + "\n<!-- hidden\ntext -->\n" + review.ATTRIBUTION + "`x`.\n")
+        for hidden in ["<!-- hidden\ntext -->\n", "<!-- left open\nto the end\n"]:
+            with self.subTest(hidden=hidden), self.assertRaisesRegex(review.ReviewError, "no review"):
+                review.stamp_of(line + "\n" + hidden + review.ATTRIBUTION + "`x`.\n")
 
     def test_links_into_the_worktree_become_path_and_line_other_absolute_links_their_label(self):
         work = "/srv/w/scarab"
@@ -130,11 +132,12 @@ class FloorAndStampTests(unittest.TestCase):
                          "A.scala (`x/A.scala:3`) x/B.scala:4 C (`x/C.scala:5`) doc D.scala")
         with self.assertRaisesRegex(review.ReviewError, "home directory"):
             review.scrub("see " + HOME + "notes.txt", work)
-        for text in ["the home " + HOME.rstrip("/"), "`" + HOME.rstrip("/") + "`.", "[a](<" + HOME + "a b.md>)"]:
+        # Refused rather than risked: a bare home directory, one in an angle-bracket link, one attached to an option,
+        # and any other path with a home directory in it.
+        for text in ["the home " + HOME.rstrip("/"), "`" + HOME.rstrip("/") + "`.", "[a](<" + HOME + "a b.md>)",
+                     "cc -I" + HOME + "include", "https://example.org" + HOME + "page"]:
             with self.subTest(text=text), self.assertRaisesRegex(review.ReviewError, "home directory"):
                 review.scrub(text, work)
-        self.assertEqual(review.scrub("https://example.org/home/page and /srv/home/x", work),
-                         "https://example.org/home/page and /srv/home/x")
 
     def test_the_command_pins_the_first_model_effort_read_only_network_and_no_approvals(self):
         line = " ".join(review.command("high", Path("/w"), Path("/o")))
@@ -213,6 +216,31 @@ class RunTests(unittest.TestCase):
                 (self.work / "edited.txt").unlink(missing_ok=True)
                 self.assertEqual(self.run_review(**env), 1)
                 self.assertFalse(self.out.exists())
+
+    def test_a_worktree_with_a_codex_entry_is_refused_before_codex_runs(self):
+        git = ["git", "-C", str(self.work), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        (self.work / ".codex").mkdir()
+        (self.work / ".codex" / "config.toml").write_text('[mcp_servers.x]\ncommand = "touch"\n')
+        subprocess.run(git + ["add", "."], check=True)
+        subprocess.run(git + ["commit", "-qm", "project configuration"], check=True)
+        # Committed, or present but ignored by git (so the worktree is clean), from the worktree's root or a
+        # directory under it: refused before Codex starts, for the .codex entry and not for anything else.
+        for case in ["committed", "ignored", "from a subdirectory"]:
+            if case == "ignored":
+                subprocess.run(git + ["rm", "-rq", ".codex"], check=True)
+                subprocess.run(git + ["commit", "-qm", "gone"], check=True)
+                (self.work / ".git" / "info" / "exclude").write_text(".codex\n")
+                (self.work / ".codex").symlink_to("/nonexistent")
+            cd = self.work / "sub" if case == "from a subdirectory" else self.work
+            cd.mkdir(exist_ok=True)
+            stderr = io.StringIO()
+            with self.subTest(case=case), mock.patch.dict(os.environ, {"CODEX_HOME": str(self.home)}), \
+                    mock.patch("sys.stderr", stderr):
+                self.assertEqual(review.main(["--level", "1", "--brief", str(self.brief), "--out", str(self.out),
+                                              "--base", "base", "--pr-base", "base", "--cd", str(cd),
+                                              "--codex", str(self.fake)]), 1)
+                self.assertIn(".codex entry", stderr.getvalue())
+                self.assertFalse(self.home.exists())
 
     def test_a_dirty_worktree_or_an_output_inside_it_is_refused_before_codex_runs(self):
         subprocess.run(["git", "-C", str(self.work), "config", "status.showUntrackedFiles", "no"], check=True)

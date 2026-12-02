@@ -390,7 +390,8 @@ class StampTests(unittest.TestCase):
     def test_the_cutoff_is_the_creation_time_and_an_unreadable_time_is_held_to_the_stamp(self):
         for created, required in [(BEFORE_CUTOFF, False), (AFTER_CUTOFF, True), ("2027-01-01T00:00:00Z", True),
                                   (None, True), ("", True), ("2026-12-01", True), ("2026-12-01T00:00:00+00:00", True),
-                                  (1764806400, True), ("2026-02-31T00:00:00Z", True), ("2026-11-30T24:00:00Z", True)]:
+                                  (1764806400, True), ("2026-02-31T00:00:00Z", True), ("2026-11-30T24:00:00Z", True),
+                                  ("199\uff19-01-01T00:00:00Z", True)]:
             with self.subTest(created=created):
                 self.assertEqual(policy.stamp_required({"created_at": created}), required)
         self.assertEqual(policy.STAMP_CUTOFF, "2026-12-04T00:00:00Z")
@@ -481,12 +482,23 @@ class StampTests(unittest.TestCase):
                        reviews=[review_of(21)])
         mark = policy.STAMP_MARK
         inner = stamp("high")[4:-3]
-        for hidden in [INLINE + mark + inner + mark + "\n",
-                       INLINE + "`\n" + stamp("high") + "\n`\n",
-                       INLINE + "<pre>\n" + stamp("high") + "\n</pre>\n",
-                       INLINE + "<code>\n" + stamp("high") + "\n</code>\n"]:
-            with self.subTest(hidden=hidden), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
-                self.check(1, hidden)
+        spliced = stamp("high").replace("codex-review", "codex-re" + mark + "view")
+        for forged in [INLINE + mark + inner + mark + "\n", INLINE + spliced + "\n",
+                       INLINE + stamp("high").replace(" effort=", mark + " effort=") + "\n"]:
+            with self.subTest(forged=forged), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, forged)
+        # A line that starts with `<!--` opens an HTML block in GitHub's Markdown, so neither backticks around it nor an
+        # HTML element make it text a reader sees: it is a hidden stamp line like any other.
+        for section in [INLINE + "`\n" + stamp("high") + "\n`\n", INLINE + "<pre>\n" + stamp("high") + "\n</pre>\n",
+                        INLINE + "a ` b\n\n" + stamp("high") + "\n\nc ` d\n"]:
+            with self.subTest(section=section):
+                self.assertEqual(self.check(1, section), 1)
+        # Indented four spaces or a tab, the line no longer opens an HTML block: after a paragraph line it continues
+        # the paragraph, where a code span can show it as text, so it is no stamp line.
+        for indent in ["    ", "\t"]:
+            with self.subTest(indent=indent), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, INLINE + "a `\n" + indent + stamp("high") + "\n`\n")
+        self.assertEqual(self.check(1, INLINE + "   " + stamp("high") + "\n"), 1)
 
     def test_an_unstamped_comment_may_be_linked_beside_a_review_and_every_stamp_meets_the_floor(self):
         self.assertEqual(self.check(1, self.linked("#issuecomment-11", "#issuecomment-12"),
@@ -508,6 +520,7 @@ class StampTests(unittest.TestCase):
                 self.check(1, self.linked("#issuecomment-11"), [comment(11, body)])
         for body, message in [(stamp("high"), "has no review after"),
                               (stamp("high") + "\n<!-- only hidden text -->\n", "has no review after"),
+                              (stamp("high") + "\n<!-- left open\nto the end\n", "has no review after"),
                               (stamp("high") + "\n" + policy.codex_review.ATTRIBUTION + "`x`.\n", "has no review after"),
                               (stamp("high").replace(" effort=high", "") + "\nx", "lacks effort")]:
             with self.subTest(body=body), self.assertRaisesRegex(policy.PolicyError, "the linked comment 11: the stamp " + message):
@@ -558,7 +571,9 @@ class StampTests(unittest.TestCase):
                       {"id": 12, "body": stamped("high"), "user": {"login": "a", "id": 1, "type": "User"}}],
                      [{"id": 13, "body": "late", "user": {"login": "bot", "id": 3, "type": "Bot"}}]]
     REVIEW_PAGES = [[{"id": 21, "state": "APPROVED", "body": "", "commit_id": "a" * 40, "submitted_at": "t",
-                      "user": {"login": "m", "id": 2, "type": "User"}}]]
+                      "user": {"login": "m", "id": 2, "type": "User"}}],
+                    [{"id": 22, "state": "COMMENTED", "body": stamped("high"), "commit_id": "a" * 40,
+                      "user": {"login": "a", "id": 1, "type": "User"}}]]
 
     def evidence_step(self, tmp, number="8", fail=""):
         import check_ci_parity
@@ -580,7 +595,8 @@ class StampTests(unittest.TestCase):
             f'  *issues/*/comments*) [ "{fail}" = comments ] && exit 1; kind=comments;;\n'
             f'  *pulls/*/reviews*) [ "{fail}" = reviews ] && exit 1; kind=reviews;;\n'
             "  *) exit 1;;\nesac\n"
-            f'for page in "{pages}/$kind".*.json; do jq -c "$filter" "$page" || exit 1; done\n', encoding="utf-8")
+            f'for page in "{pages}/$kind".*.json; do "{shutil.which("jq")}" -c "$filter" "$page" || exit 1; done\n',
+            encoding="utf-8")
         (bin_dir / "gh").chmod(0o755)
         env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "RUNNER_TEMP": tmp, "GITHUB_REPOSITORY": "example/scarab",
                "GH_TOKEN": "token", "PR_NUMBER": number}
@@ -601,8 +617,10 @@ class StampTests(unittest.TestCase):
             self.assertEqual(comments, [{"id": 11, "body": "Thanks.\r\nMore below.", "user": {"id": 1, "type": "User"}},
                                         {"id": 12, "body": stamped("high"), "user": {"id": 1, "type": "User"}},
                                         {"id": 13, "body": "late", "user": {"id": 3, "type": "Bot"}}])
-            self.assertEqual(reviews, [{"id": 21, "state": "APPROVED", "body": "", "user": {"id": 2, "type": "User"}}])
-            for links in [("#issuecomment-12",), ("#pullrequestreview-21",)]:
+            self.assertEqual(reviews, [{"id": 21, "state": "APPROVED", "body": "", "user": {"id": 2, "type": "User"}},
+                                       {"id": 22, "state": "COMMENTED", "body": stamped("high"),
+                                        "user": {"id": 1, "type": "User"}}])
+            for links in [("#issuecomment-12",), ("#pullrequestreview-21",), ("#pullrequestreview-22",)]:
                 with self.subTest(links=links):
                     self.assertEqual(policy.check_body(self.pr(1, self.linked(*links)), ["scripts/x.py"],
                                                        (comments, reviews)), 1)

@@ -9,8 +9,9 @@ approval link) and "Gaps" (`None`, or bullets that each start with an issue link
 `None` may go on in prose. A pull request that is not a draft (the event's `draft` flag) also carries an
 "Independent review" section that links the review of its final diff posted on it, a comment or a review of that pull
 request (`https://github.com/<repository>/pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`;
-CONTRIBUTING.md, "Independent review"); any other link, such as an attribution line after the section, is not one,
-and a draft passes without it. The stated level has floors from the changed files (`--files-nul`, the pull request's
+CONTRIBUTING.md, "Independent review"), or holds that review written in the section (`INLINE_REVIEW_WORDS` words of
+visible prose or more); any other link, such as an attribution line after the section, is not one, and a draft passes
+without it. The stated level has floors from the changed files (`--files-nul`, the pull request's
 changed paths): a file that is not documentation makes it at least 1, and the persisted-format register at least 3, as the
 levels table of CONTRIBUTING.md defines them.
 
@@ -286,9 +287,9 @@ def check_review(pr, level=None, files=(), evidence=None):
 
 
 STAMP_CUTOFF = "2026-12-04T00:00:00Z"
-TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 SUBMITTED = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
-STAMP_LINE = re.compile(r"^([ \t]*)<!--( codex-review [^\n]*? )-->([ \t\r]*)$", re.MULTILINE)
+STAMP_LINE = re.compile(r"^( {0,3})<!--( codex-review [^\n]*? )-->([ \t\r]*)$", re.MULTILINE)
 STAMP_MARK = "\ue000"
 
 
@@ -308,13 +309,15 @@ def stamp_required(pr):
 
 def section_stamps(body):
     """The stamps written in the "Independent review" section, each a line of its own, read where GitHub renders the
-    section (`rendered_section`), outside code spans and HTML code elements, so a stamp shown as code is none. A stamp
-    is an HTML comment, which the reading drops, so each stamp line is marked first, with a character removed from the
-    body beforehand so that no other text carries the mark, and read back after."""
+    section (`rendered_section`), so a stamp in a fenced or indented code block, which GitHub shows as text, is none.
+    A line that starts with `<!--`, indented three spaces at most, opens an HTML block in GitHub's Markdown, so no code
+    span holds a stamp line; a line indented further is no stamp line. A
+    stamp is an HTML comment, which the reading drops, so each stamp line is marked first and read back after; the
+    marking character is first replaced by a space wherever the body has it, so that no other text carries the mark
+    and none is spliced into a stamp."""
     marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{STAMP_MARK}{m.group(2)}{STAMP_MARK}{m.group(3)}",
-                            (body or "").replace(STAMP_MARK, ""))
-    section = HTML_CODE.sub(" ", without_code_spans(rendered_section(marked, REVIEW) or ""))
-    lines = [line.strip() for line in section.split("\n")]
+                            (body or "").replace(STAMP_MARK, " "))
+    lines = [line.strip() for line in (rendered_section(marked, REVIEW) or "").split("\n")]
     found = [codex_review.stamp_line(f"<!--{line[1:-1]}-->") for line in lines
              if len(line) > 1 and line[0] == STAMP_MARK and line[-1] == STAMP_MARK]
     return [fields for fields in found if fields is not None]

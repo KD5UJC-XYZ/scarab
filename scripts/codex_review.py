@@ -13,10 +13,12 @@ The review runs with the network on and the file system read-only: a permission 
 `:read-only` profile with network access, no approvals and no user or project exec-policy rules (which could allow a
 command outside the sandbox), so every command the reviewer runs stays in that sandbox. Live web search is requested;
 whether Codex grants it is not checked. Every setting is passed on the command line, and the user's Codex
-configuration is not loaded (`--ignore-user-config`; the sign-in still comes from `CODEX_HOME`): it cannot change the
-model, the effort or the sandbox, a permission profile of the same name there cannot add grants, and the project
-trust it records cannot make Codex load a `.codex/config.toml` of the change under review, whose MCP servers and hooks
-would run outside the sandbox. Without a trusted project, Codex disables project configuration.
+configuration is not loaded (`--ignore-user-config`): it cannot change the model, the effort or the sandbox, and a
+permission profile of the same name there cannot add grants. The sign-in still comes from `CODEX_HOME`, in the
+default file store; a sign-in kept only in the keyring is not found, and the run fails. A worktree with a `.codex`
+entry at its root is refused before Codex starts: a project trusted by any configuration layer, system or managed
+ones included, would have Codex load that configuration, whose MCP servers and hooks run outside the sandbox, so the
+change under review cannot supply any.
 
 The floor comes from the pull request's whole diff (`--pr-base`); `--base` sets the review's scope, which a second
 review narrows to the fix commits. The scope is resolved before the run, added to the brief as a `git diff` range,
@@ -61,8 +63,8 @@ REQUIRED = ("model", "effort")
 LINK = re.compile(r"\[([^\]\n]{1,300})\]\((/[^)\s]{1,500})\)")
 LINE = re.compile(r"(?:#L|:)(\d+)(?:-L?\d+)?$")
 ATTRIBUTION = "Independent review by Codex "
-HOME_PATH = re.compile(r"(?<![\w.-])(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9._-]*")
-COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+HOME_PATH = re.compile(r"(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9._-]*")
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 
 class ReviewError(Exception):
@@ -108,7 +110,7 @@ def stamp_line(line):
 def stamp_of(text):
     """The fields of the stamp on the first line of `text` (a posted comment or review), or None when the first line
     is not a stamp. A stamp refused by `stamp_line`, or with no review after it besides its attribution line and
-    HTML comments, is refused."""
+    HTML comments (one left open runs to the end, as GitHub renders it), is refused."""
     first, _, rest = (text or "").partition("\n")
     fields = stamp_line(first)
     if fields is None:
@@ -294,6 +296,9 @@ def main(argv=None):
             raise ReviewError(f"effort {effort} is below {need}, the floor for this change")
         if git(workdir, "status", "--porcelain", "--untracked-files=normal"):
             raise ReviewError("the worktree has uncommitted changes; the review covers committed work only")
+        if os.path.lexists(workdir / ".codex"):
+            raise ReviewError("the worktree has a .codex entry at its root, whose configuration Codex would load in a "
+                              "trusted project, MCP servers and hooks outside the sandbox included; review it without")
         head = git(workdir, "rev-parse", "HEAD").strip()
         base = args.base or args.pr_base
         start = git(workdir, "merge-base", "--end-of-options", resolve(workdir, base), head).strip()
