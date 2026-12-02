@@ -172,6 +172,11 @@ An entry may also have `evidence` (suite names), `record` (a link) and `gap` (an
   names the helper's file, the suite's file names the helper (by its file name, as it names the object it
   imports), and the helper names the source. Only one helper is followed.
 
+  An Optimisation's equivalence suite compares the Optimisation with the path it stands beside, not with the
+  reference. It is bound instead by an equivalence contract: a register entry classed `equivalence`, `covered` or
+  `bounded`, whose `evidence` names the equivalence suite's file and the file of a reference suite of that path,
+  which the same entry names and a comparison contract binds.
+
   One contract may cover several suites that read the same reference source. Its `scope`, `assertion` and
   `resolution` say what the suites compare and on which cases; `scripts/check_test_coverage.py` validates the
   corpus itself (identities, README and provenance record).

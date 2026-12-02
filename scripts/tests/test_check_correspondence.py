@@ -527,6 +527,36 @@ class EvidenceTest(unittest.TestCase):
                 out = self.fixture.run()[1]
                 self.assertEqual(self.fixture.run()[0], status, out)
 
+    def test_an_optimisations_equivalence_suite_is_bound_beside_the_reference_suites_of_its_path(self):
+        loop = 'net/src/test/scala/KeepAliveLoopSuite.scala'
+        self.fixture.suite(CORPUS)
+        self.fixture.suite(name='KeepAliveLoopSuite', file=loop)
+        contract = self.fixture.contract
+        comparison = contract([SUITE_FILE, CORPUS_FILE])
+        equivalence = contract([loop, SUITE_FILE], id='keep-alive-loop', classification='equivalence')
+        both = ['KeepAliveSuite', 'KeepAliveLoopSuite']
+        alone = 'its equivalence contracts (keep-alive-loop) name no other suite of this entry that a comparison'
+        cases = [
+            ('beside its bound reference suite', both, [comparison, equivalence], None),
+            ('alone', ['KeepAliveLoopSuite'], [comparison, equivalence], alone),
+            ('beside an unbound reference suite', both, [equivalence], alone),
+            ('naming another suite', both,
+             [comparison, contract([loop, 'net/src/test/scala/OtherSuite.scala'], id='keep-alive-loop',
+                                   classification='equivalence')], alone),
+            ('an open equivalence', both, [comparison, dict(equivalence, status='open')],
+             'KeepAliveLoopSuite has no comparison contract'),
+            ('a regression contract', both, [comparison, dict(equivalence, classification='regression')],
+             'KeepAliveLoopSuite has no comparison contract'),
+        ]
+        for name, evidence, rows, message in cases:
+            with self.subTest(case=name):
+                self.entry(evidence=evidence)
+                self.fixture.register(rows)
+                if message is None:
+                    self.passes()
+                else:
+                    self.refused(f'{self.KEY}: evidence suite KeepAliveLoopSuite', message)
+
     def test_the_contract_rule_binds_every_class_of_differs_entry_and_no_same_one(self):
         self.fixture.area({self.KEY: self.fixture.entry(self.KEY, evidence=['KeepAliveSuite'])}, [])
         self.passes()

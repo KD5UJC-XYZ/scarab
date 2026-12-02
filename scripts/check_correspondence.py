@@ -35,7 +35,9 @@ guard refuses:
     to check), an oracle under `scripts/oracle/`, a running-node harness under `scripts/devnet/` or an external
     acceptance receipt (REFERENCE_SOURCES). It binds the suite only where the suite's file names that source (the
     corpus's directory, its path under the test resources, or the script's or receipt's path), itself or through
-    one helper: another Scala source the contract names, which the file names and which names the source;
+    one helper: another Scala source the contract names, which the file names and which names the source. An
+    Optimisation's equivalence suite (REF-6) is bound instead by an `equivalence` contract, enforced, that names
+    its file and the file of another suite of the same entry that a comparison contract binds;
   * a suite the evidence baseline (`EVIDENCE`) lists that is bound now or that no `differs` entry names (the
     evidence baseline must shrink: `--write-baseline`), a suite it lists that its base's did not, and a file not
     in its one form;
@@ -100,9 +102,11 @@ SOURCES_ENV = 'SCARAB_REFERENCE_SOURCES'
 CLASSES = ('Mirror', 'Improvement', 'Deviation', 'Gap')
 NEEDS_RECORD = frozenset(('Improvement', 'Deviation', 'Gap'))
 STRUCTURES = ('same', 'differs')
-# The register's classifications whose contract is a comparison with the reference's results, and the statuses whose
-# assertion is enforced (check_test_coverage.KINDS and STATES hold every one).
+# The register's classifications whose contract is a comparison with the reference's results, the one whose contract
+# is an Optimisation's equivalence with the path it stands beside, and the statuses whose assertion is enforced
+# (check_test_coverage.KINDS and STATES hold every one).
 COMPARISON_KINDS = ('native-parity', 'reference-non-result', 'known-divergence')
+EQUIVALENCE = 'equivalence'
 ENFORCED = ('covered', 'bounded')
 # Where a comparison's reference results come from, besides a documented corpus: an oracle, or a running reference
 # node (a devnet harness, or the receipt of an external acceptance run against one).
@@ -596,10 +600,11 @@ def pins(root: Path) -> set[tuple[str, str]]:
 @dataclass(frozen=True)
 class Contract:
     """A register entry that binds evidence suites: its id, the files its `evidence` names, and the names by which
-    a test source reads the reference sources among them (`source_names`)."""
+    a test source reads the reference sources among them (`source_names`; none for an equivalence contract)."""
     id: str
     files: frozenset[str]
     names: tuple[str, ...]
+    equivalence: bool = False
 
 
 def source_names(path: str, corpora: list[str]) -> list[str]:
@@ -618,7 +623,7 @@ def source_names(path: str, corpora: list[str]) -> list[str]:
 
 
 def contracts(root: Path) -> tuple[list[Contract], list[str]]:
-    """The register's comparison contracts, and what kept the register from being read."""
+    """The register's comparison and equivalence contracts, and what kept the register from being read."""
     path = root / REGISTER
     if not path.is_file():
         return [], [f'{REGISTER} is missing: the contracts of evidence suites are read from it']
@@ -630,9 +635,13 @@ def contracts(root: Path) -> tuple[list[Contract], list[str]]:
     out = []
     for row in rows if isinstance(rows, list) else []:
         if (not isinstance(row, dict) or not isinstance(row.get('evidence'), list)
-                or row.get('classification') not in COMPARISON_KINDS or row.get('status') not in ENFORCED):
+                or row.get('classification') not in (*COMPARISON_KINDS, EQUIVALENCE)
+                or row.get('status') not in ENFORCED):
             continue
         files = frozenset(p for p in row['evidence'] if isinstance(p, str))
+        if row['classification'] == EQUIVALENCE:
+            out.append(Contract(str(row.get('id')), files, (), equivalence=True))
+            continue
         names = tuple(dict.fromkeys(n for p in sorted(files) for n in source_names(p, corpora)))
         if names:
             out.append(Contract(str(row.get('id')), files, names))
@@ -647,7 +656,10 @@ def names_any(text: str, names) -> bool:
 class Binding:
     """Whether the register binds an evidence suite. A comparison contract binds it where it names a file that
     defines the suite and that file names a reference source of the contract, itself or through one helper: another
-    Scala source the contract names, which the file names by its file name and which names the source."""
+    Scala source the contract names, which the file names by its file name and which names the source. An
+    equivalence contract binds an Optimisation's equivalence suite in an entry where it names a file of the suite
+    and a file of another suite of the entry that a comparison contract binds: the reference suites of the path the
+    Optimisation stands beside (REF-6)."""
 
     def __init__(self, root: Path, rows: list[Contract], suites: dict[str, set[str]]):
         self.root = root
@@ -673,13 +685,29 @@ class Binding:
     def compared(self, suite: str) -> bool:
         if suite not in self.bound:
             self.bound[suite] = any(file in c.files and self.reads(file, c)
-                                    for file in sorted(self.suites.get(suite, ())) for c in self.rows)
+                                    for file in sorted(self.suites.get(suite, ())) for c in self.rows
+                                    if not c.equivalence)
         return self.bound[suite]
+
+    def equivalent(self, suite: str, beside) -> bool:
+        files = self.suites.get(suite, set())
+        return any(c.files & files and any(other != suite and c.files & self.suites.get(other, set())
+                                           and self.compared(other) for other in beside)
+                   for c in self.rows if c.equivalence)
+
+    def admits(self, suite: str, beside) -> bool:
+        """`suite`, named with `beside` in one entry's evidence, is bound there."""
+        return self.compared(suite) or self.equivalent(suite, beside)
 
     def refusal(self, key: str, suite: str) -> str:
         """Why `suite`, an evidence suite of `key`, is not bound."""
         files = sorted(self.suites.get(suite, ()))
-        named = [c for c in self.rows if c.files & set(files)]
+        equivalences = sorted(c.id for c in self.rows if c.equivalence and c.files & set(files))
+        named = [c for c in self.rows if c.files & set(files) and not c.equivalence]
+        if equivalences and not named:
+            return (f'{key}: evidence suite {suite}: its equivalence contracts ({", ".join(equivalences)}) name no '
+                    'other suite of this entry that a comparison contract binds: an Optimisation\'s evidence is the '
+                    'reference suites of the path it stands beside and its equivalence suite (REF-6)')
         if not named:
             return (f'{key}: evidence suite {suite} has no comparison contract in {REGISTER}: an entry, '
                     f'{" or ".join(ENFORCED)} and classed {", ".join(COMPARISON_KINDS[:-1])} or '
@@ -689,7 +717,6 @@ class Binding:
         return (f'{key}: evidence suite {suite}: {" and ".join(files)} names none of the reference sources of '
                 f'its contracts ({", ".join(sorted(c.id for c in named))}): {", ".join(names)}, itself or through a '
                 'helper those contracts name')
-
 
 
 # ------------------------------------------------------------------ upstream counterparts
@@ -881,7 +908,7 @@ def read_evidence(text: str | None, where: str) -> tuple[list[str] | None, list[
     return suites, []
 
 
-def evidence_check(root: Path, outcome: Outcome, binding: Binding, cited: dict[str, list[str]],
+def evidence_check(root: Path, outcome: Outcome, binding: Binding, cited: dict[str, list],
                    unbound: dict[str, list[str]], write: bool, base: Base) -> list[str] | None:
     """Refuses an evidence suite that no contract binds and the evidence baseline does not list, a listed suite
     that is bound now or that no `differs` entry names, and a suite the base's evidence baseline did not list.
@@ -985,7 +1012,7 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
     suites = test_suites(root)
     rows, unread_register = contracts(root)
     binding = Binding(root, rows, suites)
-    cited: dict[str, list[str]] = {}
+    cited: dict[str, list[tuple[str, tuple[str, ...]]]] = {}
     baseline = mapped.baseline()
     outcome.problems += mapped.problems
     outcome.problems += unread_register
@@ -1017,9 +1044,10 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
                                                    suites)
             if key in mine and isinstance(entry, dict) and entry.get('structure') == 'differs':
                 evidence = entry.get('evidence', [])
-                for suite in evidence if isinstance(evidence, list) else []:
-                    if isinstance(suite, str) and suite in suites:
-                        cited.setdefault(suite, []).append(key)
+                beside = tuple(s for s in evidence if isinstance(s, str)) if isinstance(evidence, list) else ()
+                for suite in beside:
+                    if suite in suites:
+                        cited.setdefault(suite, []).append((key, beside))
         for key, hint in sorted(was.items()):
             if hint is not None:
                 outcome.problems += upstream_problems(f'{key} (baseline hint)', hint, registered, clones)
@@ -1035,7 +1063,8 @@ def check(root: Path, sources: Path | None, write: bool, environment: dict[str, 
     if sources is None:
         outcome.notes.append(f'upstream symbols not checked: no clones given (--sources or {SOURCES_ENV})')
     base = base_files(root, environment)
-    unbound = {suite: keys for suite, keys in cited.items() if not binding.compared(suite)}
+    unbound = {suite: keys for suite, keys in ((s, [k for k, beside in named if not binding.admits(s, beside)])
+                                               for s, named in cited.items()) if keys}
     kept = evidence_check(root, outcome, binding, cited, unbound, write, base)
     baseline_check(root, baseline, outcome, write, base)
     if write and kept is not None and not outcome.problems:
