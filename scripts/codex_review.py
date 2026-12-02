@@ -10,12 +10,14 @@ decides what later code does; CONTRIBUTING.md "Independent review" states the ru
 both from here. `--effort` may raise the effort above the floor, never lower it.
 
 The review runs with the network on and the file system read-only: a permission profile that extends Codex's
-`:read-only` profile with network access, no approvals and no user or project exec-policy rules (which could allow a
-command outside the sandbox), so every command the reviewer runs stays in that sandbox. Live web search is requested;
+`:read-only` profile with network access, no approvals and no user or project exec-policy rules, which could allow a
+command outside the sandbox. Rules and requirements of the machine's system or managed configuration still apply, as
+they do to every Codex run there. Live web search is requested;
 whether Codex grants it is not checked. Every setting is passed on the command line, and the user's Codex
 configuration is not loaded (`--ignore-user-config`): it cannot change the model, the effort or the sandbox, and a
-permission profile of the same name there cannot add grants. The sign-in still comes from `CODEX_HOME`, in the
-default file store; a sign-in kept only in the keyring is not found, and the run fails. A worktree with a `.codex`
+permission profile of the same name there cannot add grants. The sign-in still comes from `CODEX_HOME`; when the
+ignored user configuration was what chose the keyring to keep it, a sign-in kept only there is not found, and the run
+fails. A worktree with a `.codex`
 entry at its root is refused before Codex starts: a project trusted by any configuration layer, system or managed
 ones included, would have Codex load that configuration, whose MCP servers and hooks run outside the sandbox, so the
 change under review cannot supply any.
@@ -63,7 +65,7 @@ REQUIRED = ("model", "effort")
 LINK = re.compile(r"\[([^\]\n]{1,300})\]\((/[^)\s]{1,500})\)")
 LINE = re.compile(r"(?:#L|:)(\d+)(?:-L?\d+)?$")
 ATTRIBUTION = "Independent review by Codex "
-HOME_PATH = re.compile(r"(?:/home|/Users)/[A-Za-z0-9_][A-Za-z0-9._-]*")
+HOME_PATH = re.compile(r"(?:/home|/Users)/[^\s/`'\"<>()\[\]]+")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 

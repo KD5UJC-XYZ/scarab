@@ -480,13 +480,23 @@ class StampTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "the stamp in the section: .*below high"):
             self.check(1, crlf(stamp("medium") + "\n" + INLINE + self.linked("#pullrequestreview-21")),
                        reviews=[review_of(21)])
-        mark = policy.STAMP_MARK
+        # The marking character is one the body does not hold: text carrying the first candidate is not read as a
+        # marked stamp, and the candidate neither splices a keyword nor separates two fields.
+        mark = "\ue000"
         inner = stamp("high")[4:-3]
         spliced = stamp("high").replace("codex-review", "codex-re" + mark + "view")
-        for forged in [INLINE + mark + inner + mark + "\n", INLINE + spliced + "\n",
-                       INLINE + stamp("high").replace(" effort=", mark + " effort=") + "\n"]:
+        for forged in [INLINE + mark + inner + mark + "\n", INLINE + spliced + "\n"]:
             with self.subTest(forged=forged), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
                 self.check(1, forged)
+        for forged, message in [(stamp("high").replace(" effort=", mark + " effort="), "not on an accepted model"),
+                                (stamp("high").replace(" effort=", mark + "effort="), "lacks effort")]:
+            with self.subTest(forged=forged), self.assertRaisesRegex(policy.PolicyError,
+                                                                     "the stamp in the section: .*" + message):
+                self.check(1, INLINE + forged + "\n")
+        self.assertEqual(self.check(1, INLINE + mark + "\n" + stamp("high") + "\n"), 1)
+        every = "".join(map(chr, range(0xE000, 0xF900)))
+        with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+            self.check(1, INLINE + every + "\n" + stamp("high") + "\n")
         # A line that starts with `<!--` opens an HTML block in GitHub's Markdown, so neither backticks around it nor an
         # HTML element make it text a reader sees: it is a hidden stamp line like any other.
         for section in [INLINE + "`\n" + stamp("high") + "\n`\n", INLINE + "<pre>\n" + stamp("high") + "\n</pre>\n",

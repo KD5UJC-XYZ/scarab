@@ -135,9 +135,13 @@ class FloorAndStampTests(unittest.TestCase):
         # Refused rather than risked: a bare home directory, one in an angle-bracket link, one attached to an option,
         # and any other path with a home directory in it.
         for text in ["the home " + HOME.rstrip("/"), "`" + HOME.rstrip("/") + "`.", "[a](<" + HOME + "a b.md>)",
-                     "cc -I" + HOME + "include", "https://example.org" + HOME + "page"]:
+                     "cc -I" + HOME + "include", "https://example.org" + HOME + "page", "/" + "home/\u00c9mile/x",
+                     "/" + "Users/.hidden/x"]:
             with self.subTest(text=text), self.assertRaisesRegex(review.ReviewError, "home directory"):
                 review.scrub(text, work)
+        # The prefix alone names no one.
+        self.assertEqual(review.scrub("the `/" + "home/` prefix, or /" + "home/ alone", work),
+                         "the `/" + "home/` prefix, or /" + "home/ alone")
 
     def test_the_command_pins_the_first_model_effort_read_only_network_and_no_approvals(self):
         line = " ".join(review.command("high", Path("/w"), Path("/o")))

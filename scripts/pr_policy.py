@@ -290,7 +290,6 @@ STAMP_CUTOFF = "2026-12-04T00:00:00Z"
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 SUBMITTED = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
 STAMP_LINE = re.compile(r"^( {0,3})<!--( codex-review [^\n]*? )-->([ \t\r]*)$", re.MULTILINE)
-STAMP_MARK = "\ue000"
 
 
 def stamp_required(pr):
@@ -312,14 +311,17 @@ def section_stamps(body):
     section (`rendered_section`), so a stamp in a fenced or indented code block, which GitHub shows as text, is none.
     A line that starts with `<!--`, indented three spaces at most, opens an HTML block in GitHub's Markdown, so no code
     span holds a stamp line; a line indented further is no stamp line. A
-    stamp is an HTML comment, which the reading drops, so each stamp line is marked first and read back after; the
-    marking character is first replaced by a space wherever the body has it, so that no other text carries the mark
-    and none is spliced into a stamp."""
-    marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{STAMP_MARK}{m.group(2)}{STAMP_MARK}{m.group(3)}",
-                            (body or "").replace(STAMP_MARK, " "))
+    stamp is an HTML comment, which the reading drops, so each stamp line is marked first and read back after, with a
+    character of the private use area that the body does not hold, so that no other text carries the mark."""
+    body = body or ""
+    held = set(body)
+    mark = next((c for c in map(chr, range(0xE000, 0xF900)) if c not in held), None)
+    if mark is None:
+        return []
+    marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{mark}{m.group(2)}{mark}{m.group(3)}", body)
     lines = [line.strip() for line in (rendered_section(marked, REVIEW) or "").split("\n")]
     found = [codex_review.stamp_line(f"<!--{line[1:-1]}-->") for line in lines
-             if len(line) > 1 and line[0] == STAMP_MARK and line[-1] == STAMP_MARK]
+             if len(line) > 1 and line[0] == mark and line[-1] == mark]
     return [fields for fields in found if fields is not None]
 
 
