@@ -278,16 +278,17 @@ class DijkstraBbodySuite extends FunSuite:
           .updated(7, encoded(Value.ByteString(hash(9).bytes)))
     )
     // the size is checked before the hash; the judgment reports what each predicate recorded in
-    // the order the reference's `applySTS` returns it (`DijkstraRulesOracleSuite`,
-    // `bbody/other-body-size-and-hash`)
+    // the order the reference's `applySTS` returns it, at rc-2026w48 the order they are emitted
+    // (cardano-ledger 4aa786fdf, dd6e99648; `DijkstraRulesOracleSuite` 's
+    // `bbody/other-body-size-and-hash` is rc-2026w47's, the reverse, until it is recorded again)
     assertEquals(
       refused(other, testnetPParams),
       Vector[DijkstraBbodyPredFailure[Dijkstra]](
-        DijkstraBbodyPredFailure.InvalidBodyHashBBODY[Dijkstra](
-          Mismatch(ok(xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(original.bodyHash)), hash(9))
-        ),
         DijkstraBbodyPredFailure.WrongBlockBodySizeBBODY[Dijkstra](
           Mismatch(original.bodySize, declaredSize.toLong)
+        ),
+        DijkstraBbodyPredFailure.InvalidBodyHashBBODY[Dijkstra](
+          Mismatch(ok(xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(original.bodyHash)), hash(9))
         )
       )
     )
@@ -535,18 +536,19 @@ class DijkstraBbodySuite extends FunSuite:
     val fs = run(withTxs, limited, seeded, nonStatic) match
       case Right(Left(fs)) => fs.toChain.toVector
       case other           => fail(s"not refused: $other")
-    // the whole refusal, in the order the reference returns it (the last recorded first): the
-    // reference scripts, the units, then LEDGERS's failures of the block's transactions, which
-    // the devnet block's slot and the empty certificate state refuse
+    // the whole refusal, in the order the reference returns it, at rc-2026w48 the order they are
+    // emitted (cardano-ledger 4aa786fdf, dd6e99648): LEDGERS's failures of the block's
+    // transactions, which the devnet block's slot and the empty certificate state refuse, then the
+    // units, then the reference scripts
     assertEquals(
-      fs.take(2),
+      fs.takeRight(2),
       Vector[DijkstraBbodyPredFailure[Dijkstra]](
-        DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](Mismatch(total, total - 1)),
-        DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer))
+        DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer)),
+        DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](Mismatch(total, total - 1))
       )
     )
     assert(fs.size > 2, s"$fs")
-    fs.drop(2).foreach {
+    fs.dropRight(2).foreach {
       case DijkstraBbodyPredFailure.LedgersFailure(_) => ()
       case other                                      => fail(s"not LEDGERS's: $other")
     }
