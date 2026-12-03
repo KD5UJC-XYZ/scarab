@@ -525,7 +525,7 @@ object ShelleyUTxO:
     )
 
   /** `getConsumedCoin` (`Shelley/UTxO.hs:145-159`, cardano-ledger f649f975): the lovelace of the
-    * spent outputs, the refunds and the withdrawals.
+    * spent outputs, summed as a `Word64` that wraps, then the refunds and the withdrawals.
     */
   def getConsumedCoin[E <: EraTag, L <: TxLevel](
       pp: PParams[E],
@@ -533,13 +533,11 @@ object ShelleyUTxO:
       utxo: UTxO[E],
       body: TxBody[L, E]
   )(using b: EraTxBody[E], l: b.Level[L]): Coin =
-    val o = b.outputsOf
-    val spent = UTxOs
-      .txInsFilter(utxo, b.inputs[L](body))
-      .unUTxO
-      .valuesIterator
-      .map(out => o.valueOps.coin(o.value(out)).value)
-      .sum
+    // `sumCoinUTxO` (`State/UTxO.hs:194-196`, cardano-ledger f649f975): the spent outputs' lovelace
+    // added up in a `Word64` that wraps (`sumAllCoin`), before the refunds and the withdrawals are
+    // added as `Coin`
+    val spent = xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxo
+      .sumAllCoin[E](UTxOs.txInsFilter(utxo, b.inputs[L](body)).unUTxO.values)(using b.outputsOf)
     val refunds = b.getTotalRefundsTxBody(pp, lookupRefund, body)
     val withdrawals = b.withdrawals[L](body).unWithdrawals.valuesIterator.map(_.value).sum
     Coin(spent + refunds.value + withdrawals)

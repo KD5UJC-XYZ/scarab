@@ -117,6 +117,54 @@ class PreAlonzoUTxOSuite extends FunSuite:
     }
   }
 
+  /** `getConsumedCoin` sums the spent outputs' lovelace in a `Word64` that wraps (`sumCoinUTxO`,
+    * `State/UTxO.hs:194-212`, cardano-ledger f649f975): two outputs of `2^64 - 1` and 1 consume 0.
+    */
+  test("Shelley and Allegra: the spent outputs' lovelace wraps in a Word64, as sumCoinUTxO") {
+    val max = "1bffffffffffffffff"
+    def body(prefix: String, extra: String): Bytes =
+      hex(
+        prefix + "0082825820" + "11" * 32 + "00825820" + "11" * 32 + "01" + "0182825839" + "00" +
+          "22" * 56 + max + "825839" + "00" + "22" * 56 + "01" + "021a00030d40031903e8" + extra
+      )
+    val sb = EraTxBody.shelley
+    val shelleyTx = ShelleyTx
+      .fromEnvelope(arr(body("a4", ""), map(), `null`), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    val sOuts = sb.outputs[TxLevel.Top](shelleyTx.body)(using sb.top)
+    val sIns = sb.inputs[TxLevel.Top](shelleyTx.body)(using sb.top).toVector.sorted
+    val sUtxo = UTxO[Shelley](sIns.zip(sOuts).toMap)
+    assertEquals(
+      EraUTxO.shelley
+        .getConsumedValue[TxLevel.Top](
+          EraPParams.shelley.emptyPParams,
+          _ => None,
+          sUtxo,
+          shelleyTx.body
+        )(using sb.top)
+        .lovelace,
+      BigInt(0)
+    )
+    val ab = EraTxBody.allegra
+    val allegraTx = AllegraTx
+      .fromEnvelope(arr(body("a5", "081864"), map(), `null`), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    val aOuts = ab.outputs[TxLevel.Top](allegraTx.body)(using ab.top)
+    val aIns = ab.inputs[TxLevel.Top](allegraTx.body)(using ab.top).toVector.sorted
+    val aUtxo = UTxO[Allegra](aIns.zip(aOuts).toMap)
+    assertEquals(
+      EraUTxO.allegra
+        .getConsumedValue[TxLevel.Top](
+          EraPParams.allegra.emptyPParams,
+          _ => None,
+          aUtxo,
+          allegraTx.body
+        )(using ab.top)
+        .lovelace,
+      BigInt(0)
+    )
+  }
+
   test("Mary: the minted assets consumed, the burned produced, the minted policies needed") {
     val u = EraUTxO.mary
     val b = EraTxBody.mary

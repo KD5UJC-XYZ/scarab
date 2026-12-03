@@ -790,7 +790,7 @@
   },
   "def ledger.era.ShelleyUTxO.getConsumedCoin": {
    "class": "Mirror",
-   "digest": "6d9a7f8f0efae90a",
+   "digest": "a666ce54ffc00e87",
    "evidence": [
     "PreAlonzoUTxOSuite"
    ],
