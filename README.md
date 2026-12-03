@@ -46,7 +46,8 @@ Stop it with Ctrl-C or `docker stop -t 120 scarab-preview`, which gives it time 
 from it on the next start. The disk and memory Preview needs are in
 [the configuration guide](docs/running/configuration.md#preview). Preprod works the same way with
 [its own configuration](docs/running/configuration.md#preprod); mainnet also needs `checkpoints.json`, as
-[the tester's runbook](docs/running/tester-runbook.md#3-mainnet-from-a-mithril-snapshot-to-the-tip) shows.
+[the tester's runbook](docs/running/tester-runbook.md#3-mainnet-from-a-mithril-snapshot-to-the-tip) shows, and a much
+larger `SCARAB_HEAP_SIZE` than Preview's ([the measured mainnet sync](docs/performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25)).
 
 From a writable Scarab checkout, with Nix on x86-64 Linux, one command fetches the configuration and runs the
 node: `nix run .#preview`
@@ -109,8 +110,8 @@ def within[F[_]: Monad, Env, S, S0, Sig](sub: Sts[Env, S, Sig, TickFailure], env
     using Ask[F, Globals], Stateful[F, S0], Raise[F, TickFailure]): F[Unit]
 ```
 
-- **Tagless final** at every effect boundary; `IO` appears only in `Main`, the node's shipped commands, the tools
-  and tests.
+- **Tagless final** at every effect boundary: the core is polymorphic in `F`, and the design rules confine `IO` to
+  the program's edges ([EFF-2](docs/design-rules.md#eff-2)).
 - **Closed error types** raised with `Raise` and handled with `Handle`; no exceptions for domain errors, no
   stringly-typed control flow.
 - **Original bytes kept**: what is hashed or signed is the bytes the reference hashes and signs.
@@ -141,7 +142,7 @@ defines them.
 | `node` | Peers, follower, relay, mempool, forging, node-to-client, query server, `Main` |
 | `models-gen`, `models` | A CDDL parser and code generator; the models generated from the pinned upstream CDDL (used by tests, and its runtime by the ledger-state codec) |
 | `fuzz` | Structured fuzzing of the decoders ([coverage and gaps](docs/running/fuzzing.md)) |
-| `tools` | Programs run by hand (benchmarks, probes, importers), outside the node ([TOOL-1](docs/design-rules.md#tool-1)) |
+| `tools` | Programs run by hand (benchmarks, probes, fixture writers), outside the node ([TOOL-1](docs/design-rules.md#tool-1)) |
 | `warts` | The design rules' own WartRemover warts, which the compiler runs on the main sources of every module but `tools` and `warts`, generated code excluded |
 
 Alongside: `fixtures/` (test vectors and captured chain data, each with its provenance), `scripts/` (`devnet.py`
