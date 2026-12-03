@@ -62,6 +62,12 @@ enum LeiosClosureDefect:
     */
   case InvalidReferences(cause: InvalidEndorserBlockReferences)
 
+  /** An announcement in the ledger state of an era without endorser blocks, which only Dijkstra's
+    * BBODY records (`NotSupportedApplyEndorserBlock`, ouroboros-consensus e22007791
+    * `Shelley/Leios.hs:74-77`): no state holds one.
+    */
+  case NotSupported(eb: EbHash)
+
 object LeiosClosureDefect:
   given CanEqual[LeiosClosureDefect, LeiosClosureDefect] = CanEqual.derived
 

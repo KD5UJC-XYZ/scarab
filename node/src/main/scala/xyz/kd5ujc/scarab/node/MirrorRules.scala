@@ -267,7 +267,7 @@ final class MirrorRules[F[_]: Monad](
       yield MirrorStep.mapUtxo(next)(_.settled(flushed))
     header match
       case h: Header.Shelley if MirrorRules.runsDijkstra(globals, h) =>
-        dijkstraRead(state, h, raw).flatMap { (read, inputs) =>
+        dijkstraRead(state, raw).flatMap { (read, inputs) =>
           utxoStore.fold(run(state, None, read))(backed(_, inputs, None, read))
         }
       case h: Header.Shelley =>
@@ -305,14 +305,13 @@ final class MirrorRules[F[_]: Monad](
 
   /** What a Dijkstra block's rules read beyond the state, read before they run
     * ([[MirrorDijkstra.Read]]), and the inputs whose stored outputs they read
-    * ([[MirrorDijkstra.readSet]]): the block in the era's types; for a certifying block, its Leios
-    * checks with the committee of the state, kept for its basis, and only once they hold the
-    * closure the endorser-block store holds for the endorser block they verified, resolved once
-    * (`verifyLeiosCert`, then `lookupEbClosure` and `readTables`, `Forker.hs:660-682`, ouroboros-
-    * consensus 2416493b; [[MirrorDijkstra.certify]]). A block that does not decode reads nothing,
-    * and its failure is carried to the rules, so the bytes are decoded once.
+    * ([[MirrorDijkstra.readSet]]): the block in the era's types; for a block that carries a
+    * certificate on a state whose ledger holds an announcement, the endorser block announced as the
+    * endorser-block store holds it, resolved once (`applyEndorserBlockIfCertified`, `Forker.hs:
+    * 518-545`, ouroboros-consensus e22007791; [[MirrorDijkstra.resolve]]). A block that does not
+    * decode reads nothing, and its failure is carried to the rules, so the bytes are decoded once.
     */
-  private def dijkstraRead(state: MirrorState, header: Header.Shelley, raw: Bytes)(using
+  private def dijkstraRead(state: MirrorState, raw: Bytes)(using
       Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
   ): F[(MirrorDijkstra.Read, Set[xyz.kd5ujc.scarab.ledger.TxIn])] =
     xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock.decode(raw) match
@@ -332,21 +331,17 @@ final class MirrorRules[F[_]: Monad](
                   .contramap(xyz.kd5ujc.scarab.ledger.StorageError.LeiosStore(_))
               (l.store.lookupEbBody(hash), l.store.lookupEbClosure(hash)).tupled
             }
-        block.blockBody.leiosCert
-          .traverse(cert =>
-            MirrorDijkstra.certify[F](
-              header.slot,
-              state.protocol.dep,
-              header.prevHash,
-              ().pure[F].flatMap(_ => committeeOf(state)).map(_.getOrElse(Right(None))),
-              cert.certificate,
-              lookup
-            )
-          )
-          .map(certification =>
+        // the endorser block the block applies (`applyEndorserBlockIfCertified`,
+        // ouroboros-consensus e22007791 `Forker.hs:518-545`): the parent ledger state's
+        // announcement, where the block carries a certificate
+        MirrorStep
+          .nesOf(state)
+          .flatMap(MirrorDijkstra.announcedPoint(_, block.blockBody.leiosCert.isDefined))
+          .traverse(MirrorDijkstra.resolve[F](_, lookup))
+          .map(certified =>
             (
-              MirrorDijkstra.Read(Some(Right(block)), certification),
-              MirrorDijkstra.readSet(txs, certification)
+              MirrorDijkstra.Read(Some(Right(block)), certified),
+              MirrorDijkstra.readSet(txs, certified)
             )
           )
 

@@ -870,3 +870,4 @@ object Traced:
       s"UndecodableEndorserBlock ${eb.bytes.hex} $cause"
     case LeiosClosureDefect.InvalidReferences(cause) =>
       s"InvalidEndorserBlockReferences ${cause.failures.toChain.toList.mkString(", ")}"
+    case LeiosClosureDefect.NotSupported(eb) => s"NotSupportedApplyEndorserBlock ${eb.bytes.hex}"

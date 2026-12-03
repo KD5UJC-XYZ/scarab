@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.ledger.{
   VrfCert
 }
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, Globals}
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, Globals}
 import xyz.kd5ujc.scarab.ledger.state.{
   CompactCoin,
   Dijkstra,
@@ -716,23 +716,28 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       BlockTransport.check(certifyingBlock.header, certifyingBlock.raw) match
         case Right(d: Block.Dijkstra) => assertEquals(d.block.faults, Vector.empty)
         case other                    => fail(s"not a well-formed Dijkstra block: $other")
-      // the node's own application of the block, with the closure the store holds
-      val certification = MirrorDijkstra.certify[cats.Id](
-        certifyingBlock.slot,
-        after.protocol.dep,
-        Some(tip.hash),
-        Right(Some(committeeOf(after))),
-        cert,
-        hash =>
-          val closure = closureOf(endorsing).get(hash)
-          (
-            closure.map(c =>
-              xyz.kd5ujc.scarab.storage.LeiosEb.encode(
-                c.map((t, b) => t -> xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(b.size))
-              )
-            ),
-            closure
-          )
+      // the node's own application of the block, with the endorser block the store holds at the
+      // point the parent's ledger state announced (`applyEndorserBlockIfCertified`,
+      // ouroboros-consensus e22007791 `Forker.hs:518-545`), the certificate judged by BBODY
+      val point = MirrorDijkstra.announcedPoint(
+        EraNes.InEra(xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra, nesOf(after)),
+        certifies = true
+      )
+      assertEquals(point, Some(endorsing.forged.point))
+      val certified = point.map(p =>
+        MirrorDijkstra.resolve[cats.Id](
+          p,
+          hash =>
+            val closure = closureOf(endorsing).get(hash)
+            (
+              closure.map(c =>
+                xyz.kd5ujc.scarab.storage.LeiosEb.encode(
+                  c.map((t, b) => t -> xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(b.size))
+                )
+              ),
+              closure
+            )
+        )
       )
       MirrorRules.applyBlock(
         after,
@@ -744,7 +749,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         setup.handOver,
         setup.byronHistory,
         PlutusBackend.default,
-        dijkstra = MirrorDijkstra.Read(None, Some(certification))
+        dijkstra = MirrorDijkstra.Read(None, certified)
       ) match
         case Right(Right(next)) =>
           // the closure's transaction is applied: its outputs are in the UTxO set

@@ -8,14 +8,14 @@ import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
-import xyz.kd5ujc.scarab.consensus.{BlockNoVerdict, Praos2}
+import xyz.kd5ujc.scarab.consensus.BlockNoVerdict
 import xyz.kd5ujc.scarab.consensus.leios.{LeiosCertification, TipCommittee}
 import xyz.kd5ujc.scarab.consensus.state.{
-  ChainDepState,
+  EraLedgerState,
   MirrorState,
   MirrorStep,
-  ProtocolState,
   RestoredParams,
+  ShelleyLedgerState,
   StateMirror
 }
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -28,7 +28,6 @@ import xyz.kd5ujc.scarab.ledger.{
   DijkstraBlockDefect,
   EbAnnouncement,
   Header,
-  LeiosExtValidationError,
   NodeError,
   ProtocolParams,
   TxIn
@@ -36,7 +35,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.Proposals as EraProposals
 import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraClosure, LeiosClosureDefect}
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
-import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, LeiosCommittee, LeiosSeat}
+import xyz.kd5ujc.scarab.ledger.state.{LeiosCommittee, LeiosSeat}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, EbHash, Era, LeiosTxHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.MemoryUtxoStore
@@ -349,90 +348,126 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
 
   private val eb: EbHash = EbHash.fromBytes(Bytes.fromArray(Array.fill(32)(7.toByte)))
 
-  /** The parent's bookkeeping, its chain-dependent state announcing [[eb]] where `announcing`. */
-  private def preOf(state: MirrorState, announcing: Boolean): MirrorRules.Pre =
-    val protocol = state.protocol
-    val dep = protocol.dep match
-      case ChainDepState.Praos2(p) =>
-        val issuer = KeyHash
-          .fromBytes[BlockIssuer](Bytes.fromArray(Array.fill(28)(1.toByte)))
-          .fold(e => fail(e.toString), identity)
-        ChainDepState.Praos2(
-          Praos2.State(
-            p.praos,
-            Option.when(announcing)(Praos2.AnnouncedBy(issuer, EbAnnouncement(eb, 0L)))
-          )
-        )
-      case other => fail(s"not a Praos2 state: $other")
+  /** The parent's bookkeeping. */
+  private def preOf(state: MirrorState): MirrorRules.Pre =
     MirrorRules.Pre(
       MirrorStep.nesOf(state).getOrElse(fail("no ledger")),
-      ProtocolState(dep, protocol.extras),
+      state.protocol,
       state.consensus,
       state.plutus,
       entered = false
     )
 
-  /** The certificate `block` carries. */
-  private def certOf(block: (Header.Shelley, Bytes)): Certificate =
-    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
-      .decode(block._2)
-      .fold(e => fail(e.toString), _.blockBody.leiosCert.map(_.certificate))
-      .getOrElse(fail("no certificate"))
+  /** The references of an endorser block whose closure is `closure`, as the store writes its body
+    * (`LeiosEb.encode`), and the announcement of them: their hash and size.
+    */
+  private def referencesOf(closure: Vector[(LeiosTxHash, Bytes)]): Bytes =
+    xyz.kd5ujc.scarab.storage.LeiosEb
+      .encode(closure.map((t, b) => t -> xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(b.size)))
+  private def announcementOf(references: Bytes): EbAnnouncement =
+    EbAnnouncement(EbHash.fromBytes(Blake2b.hash256.hash(references)), references.size.toLong)
+
+  /** `state` with its ledger state's last announcement `announced`, made by the header `announcer`,
+    * unapplied, as BBODY records one (cardano-ledger 2db03976 `Bbody.hs:490-502`); or none.
+    */
+  private def announcing(
+      state: MirrorState,
+      announcer: Header,
+      announced: Option[EbAnnouncement]
+  ): MirrorState =
+    val recorded = announced.map(a =>
+      xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+        a,
+        xyz.kd5ujc.scarab.ledger.state.SlotNo.fromUnsigned(announcer.slot.toLong),
+        xyz.kd5ujc.scarab.ledger.state.Hash32
+          .fromBytes(announcer.hash)
+          .fold(e => fail(e.toString), identity),
+        isApplied = false
+      )
+    )
+    state.ext.ledgerState.state match
+      case i: EraLedgerState.InShelleyEra[e] =>
+        val field = ShelleyLedgerState
+          .nes[e]
+          .andThen(xyz.kd5ujc.scarab.ledger.state.NewEpochState.es[e])
+          .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[e])
+          .andThen(xyz.kd5ujc.scarab.ledger.state.LedgerState.lastEbAnnouncement[e])
+        state.copy(ext =
+          state.ext.copy(ledgerState =
+            state.ext.ledgerState.withState(
+              EraLedgerState.InShelleyEra(i.era, field.replace(recorded)(i.state))
+            )
+          )
+        )
+      case EraLedgerState.ByronCurrent(_) => fail("a Byron state")
 
   /** What the store holds for an endorser block whose closure `closure` gives: its references as
-    * the store writes a body of those transactions (`LeiosEb.encode`), and the closure.
+    * the store writes a body of those transactions, and the closure.
     */
   private def stored(
       closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]]
   ): EbHash => MirrorDijkstra.Stored = h =>
     val txs = closure(h)
-    (
-      txs.map(c =>
-        xyz.kd5ujc.scarab.storage.LeiosEb
-          .encode(c.map((t, b) => t -> xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(b.size)))
-      ),
-      txs
-    )
+    (txs.map(referencesOf), txs)
 
-  /** The Leios checks of `block` on `pre` with [[committee]], the closure from `closure`. */
-  private def certification(
-      pre: MirrorRules.Pre,
+  /** The endorser block `block` applies on `state` (`applyEndorserBlockIfCertified`), as the store
+    * holds it, its closure from `closure`.
+    */
+  private def readOf(
+      state: MirrorState,
       block: (Header.Shelley, Bytes),
       closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]]
-  ): MirrorDijkstra.Certification =
-    MirrorDijkstra.certify[cats.Id](
-      block._1.slot,
-      pre.protocol.dep,
-      block._1.prevHash,
-      Right(Some(committee)),
-      certOf(block),
-      stored(closure)
+  ): MirrorDijkstra.Read =
+    val certifies = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
+      .decode(block._2)
+      .fold(e => fail(e.toString), _.blockBody.leiosCert.isDefined)
+    MirrorDijkstra.Read(
+      None,
+      MirrorStep
+        .nesOf(state)
+        .flatMap(MirrorDijkstra.announcedPoint(_, certifies))
+        .map(MirrorDijkstra.resolve[cats.Id](_, stored(closure)))
     )
 
   private def applyCertifying(
       state: MirrorState,
-      pre: MirrorRules.Pre,
       block: (Header.Shelley, Bytes),
       closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]]
   ): MirrorDijkstra.Applied =
     MirrorDijkstra(
       state,
-      pre,
+      preOf(state),
       block._1,
       block._2,
       leiosSetup.praos,
       leiosSetup.globals,
       leiosSetup.byronHistory,
       xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
-      MirrorDijkstra.Read(None, Some(certification(pre, block, closure)))
+      readOf(state, block, closure)
     )
 
-  test("a certifying block whose closure the store lacks stops the node, never applied as empty") {
+  /** BBODY's failures of a refusal, or the test's. */
+  private def bbodyFailures(applied: MirrorDijkstra.Applied) = applied match
+    case Right(Left(BlockFailure.DijkstraBbody(failures))) => failures.toChain.toVector
+    case other                                             => fail(s"not BBODY's refusal: $other")
+
+  private def isLeiosCertFailure(
+      f: xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure[
+        xyz.kd5ujc.scarab.ledger.state.Dijkstra
+      ]
+  ): Boolean = f match
+    case xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure.LeiosCertFailure(_) => true
+    case _                                                                               => false
+
+  // `applyEndorserBlockIfCertified` (ouroboros-consensus e22007791 `Forker.hs:518-545`): an endorser
+  // block the store must hold (`ResolveEndorserBlock`, `:639-644`) and decode (`ExnCannotApplyEndorserBlock`,
+  // `:646-650`), else the node stops
+  test("a certified endorser block the store lacks stops the node, never applied as empty") {
     devnetStates.map { states =>
-      val parent = states.last
+      val parent = announcing(states.last, devnetChain.last._1, Some(EbAnnouncement(eb, 100L)))
       val block = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
       assertEquals(
-        applyCertifying(parent, preOf(parent, true), block, _ => None),
+        applyCertifying(parent, block, _ => None),
         Left(
           ChainError.DijkstraBlock(
             BigInt(240),
@@ -441,15 +476,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         )
       )
       // the body held, empty: no endorser block lists no transaction (`Endorser.hs:66-69`,
-      // cardano-ledger 2db03976), so its references do not decode, which stops the node as the
-      // reference's `ExnCannotApplyEndorserBlock` does (ouroboros-consensus e22007791
-      // `Forker.hs:646-650`)
-      applyCertifying(
-        parent,
-        preOf(parent, true),
-        block,
-        h => Option.when(h == eb)(Vector.empty)
-      ) match
+      // cardano-ledger 2db03976), so its references do not decode
+      applyCertifying(parent, block, h => Option.when(h == eb)(Vector.empty)) match
         case Left(
               ChainError.DijkstraBlock(
                 _,
@@ -461,30 +489,32 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     }
   }
 
-  test("an invalid certificate or one without an announcement is the block's refusal, not a stop") {
+  // the certificate is BBODY's alone (LEIOSCERT, cardano-ledger 2db03976 `Bbody.hs:464-488`)
+  test("a certificate without an announcement, or an invalid one, is BBODY's refusal, not a stop") {
     devnetStates.map { states =>
-      val parent = states.last
-      // signed over another hash than the parent's
-      val forged = certifying(BigInt(240), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
-      applyCertifying(parent, preOf(parent, true), forged, _ => None) match
-        case Right(
-              Left(
-                BlockFailure.LeiosCertificate(_: LeiosExtValidationError.LeiosInvalidCertificate)
-              )
-            ) =>
-          ()
-        case other => fail(s"not refused as an invalid certificate: $other")
       val good = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
-      applyCertifying(parent, preOf(parent, false), good, _ => None) match
-        case Right(
-              Left(
-                BlockFailure.LeiosCertificate(
-                  _: LeiosExtValidationError.LeiosCertificateWithoutAnnouncement
-                )
-              )
-            ) =>
-          ()
-        case other => fail(s"not refused as without an announcement: $other")
+      // no announcement in the parent's ledger: no endorser block applied, and none read
+      val unannounced = announcing(states.last, devnetChain.last._1, None)
+      assertEquals(readOf(unannounced, good, _ => None).certified, None)
+      assert(
+        bbodyFailures(applyCertifying(unannounced, good, _ => None)).contains(
+          xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure
+            .LeiosCertWithoutEbAnnouncement[xyz.kd5ujc.scarab.ledger.state.Dijkstra]()
+        )
+      )
+      // announced and held: the endorser block applies, and LEIOSCERT refuses a certificate over
+      // another hash than the announcing header's
+      val closure = Vector(
+        LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal)) -> testnetProposal
+      )
+      val announced = announcementOf(referencesOf(closure))
+      val parent = announcing(states.last, devnetChain.last._1, Some(announced))
+      val forged = certifying(BigInt(240), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
+      val failures =
+        bbodyFailures(
+          applyCertifying(parent, forged, h => Option.when(h == announced.hash)(closure))
+        )
+      assert(failures.exists(isLeiosCertFailure), failures.toString)
     }
   }
 
@@ -509,24 +539,14 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       }
       .getOrElse(fail("no proposal in the testnet's transactions"))
 
-  // Pending (#1573): rc-2026w48 applies a certified endorser block by the EB rule against the
-  // ledger state's announcement (cardano-ledger 10320be00, ec3b6cb98, f332c8262;
-  // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
-  // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
-  // wiring of that is the lead's.
-  test("a valid proposal of a key Dijkstra adds is applied, and the state holds it (#85)".ignore) {
+  test("a valid proposal of a key Dijkstra adds is applied, and the state holds it (#85)") {
     devnetStates.map { states =>
-      val parent = states.last
-      val block = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
       val held = LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal))
-      val pre = preOf(parent, true)
-      val checked = Some(
-        signedOver(devnetChain.last._1.hash) -> certification(
-          pre,
-          block,
-          h => Option.when(h == eb)(Vector(held -> testnetProposal))
-        )
-      )
+      val closure = Vector(held -> testnetProposal)
+      val announced = announcementOf(referencesOf(closure))
+      val parent = announcing(states.last, devnetChain.last._1, Some(announced))
+      val block = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
+      val pre = preOf(parent)
       val env = MirrorDijkstra.envOf(
         parent,
         block._1,
@@ -535,8 +555,17 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         leiosSetup.byronHistory,
         xyz.kd5ujc.scarab.plutus.PlutusBackend.default
       )
-      // the closure applied to the unticked parent: its proposal in the state's governance state
-      MirrorDijkstra.certified(env, parent, pre.nes, checked).value match
+      // the endorser block applied to the unticked parent: its proposal in the state's governance
+      // state, and the announcement marked applied
+      MirrorDijkstra
+        .applyEndorserBlockIfCertified(
+          env,
+          parent,
+          pre.nes,
+          certifies = true,
+          readOf(parent, block, h => Option.when(h == announced.hash)(closure)).certified
+        )
+        .value match
         case Right(Right((applied, _))) =>
           val nes = MirrorDijkstra.inDijkstra(applied).getOrElse(fail("not a Dijkstra state"))
           val keys = EraProposals
@@ -546,7 +575,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
               xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraProposals.updateKeys(u).toSet
             }
           assertEquals(keys, Vector(Set(BigInt(45), BigInt(46))))
-        case other => fail(s"the closure not applied: $other")
+          assertEquals(nes.es.ls.lastEbAnnouncement.map(_.isApplied), Some(true))
+        case other => fail(s"the endorser block not applied: $other")
     }
   }
 
@@ -554,13 +584,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   // `NodeKernel/Forge.hs:826-857` at ouroboros-consensus 2416493b) on a closure that holds the
   // testnet's keys-45/46 proposal: the closure applies on the era types and the pool's snapshot is
   // taken on the state that holds the proposal; only a closure that does not apply stops the node
-  // Pending (#1573): rc-2026w48 applies a certified endorser block by the EB rule against the
-  // ledger state's announcement (cardano-ledger 10320be00, ec3b6cb98, f332c8262;
-  // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
-  // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
-  // wiring of that is the lead's.
   test(
-    "the forger certifies a closure holding the keys-45/46 proposal; a missing closure stops it".ignore
+    "the forger certifies a closure holding the keys-45/46 proposal; a missing closure stops it"
   ) {
     import xyz.kd5ujc.scarab.consensus.BlockRef
     import xyz.kd5ujc.scarab.consensus.leios.CertifyDecision
@@ -590,13 +615,18 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val parent = states.last
       val tipHeader = devnetChain.last._1
       val tip = BlockRef(tipHeader.slot, tipHeader.hash, tipHeader.blockNo)
-      val unticked =
-        MirrorStep.nesOf(parent).flatMap(MirrorDijkstra.inDijkstra).getOrElse(fail("no Dijkstra"))
-      val point = EbPoint(Word64.clamped(tip.slot), eb)
       val held = LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal))
+      val closure = Vector(held -> testnetProposal)
+      val announced = announcementOf(referencesOf(closure))
+      val announcedParent = announcing(parent, tipHeader, Some(announced))
+      val unticked = MirrorStep
+        .nesOf(announcedParent)
+        .flatMap(MirrorDijkstra.inDijkstra)
+        .getOrElse(fail("no Dijkstra"))
+      val point = EbPoint(Word64.clamped(tip.slot), announced.hash)
       val slot = BigInt(240)
       def certifier(stored: Option[Vector[(LeiosTxHash, Bytes)]]) = LeiosCertifier[IO](
-        MirrorDijkstraSuite.Holding(stored.map(eb -> _).toMap),
+        MirrorDijkstraSuite.Holding(stored.map(announced.hash -> _).toMap),
         _ => IO.pure(None),
         None,
         (state, at) =>
@@ -630,7 +660,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
               tip: Option[xyz.kd5ujc.scarab.codec.Bytes],
               at: BigInt
           ) = IO.pure(None)
-      val parentOf = DijkstraParent(parent, Some(tip), unticked, unticked, Some(point))
+      val parentOf = DijkstraParent(announcedParent, Some(tip), unticked, unticked, Some(point))
       val cert = signedOver(tip.hash)
       val decision = CertifyDecision.Certify(cert, point)
       def partition(c: forge.LeiosCertifying[IO, MirrorState], s: DijkstraSnapshots[IO]) =
@@ -646,14 +676,14 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
                 s,
                 c,
                 nes => Right(nes),
-                leiosSetup.txClock.at(parent, Era.Dijkstra, slot)
+                leiosSetup.txClock.at(announcedParent, Era.Dijkstra, slot)
               )
               .map(Right(_))
           )
           .rescue(f => IO.pure(Left(f)))
       for
         seen <- cats.effect.Ref.of[IO, Option[NewEpochState[Dijkstra]]](None)
-        applied <- partition(certifier(Some(Vector(held -> testnetProposal))), recording(seen))
+        applied <- partition(certifier(Some(closure)), recording(seen))
         snapshotState <- seen.get
         missing <- partition(certifier(None), DijkstraSnapshots.unadmitted[IO])
       yield
@@ -670,10 +700,13 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           snapshotState.map(keysOf),
           Some(Vector(Set(BigInt(45), BigInt(46))))
         )
-        // a closure the store does not hold is the reference's `error`: the node stops
+        // an endorser block the store does not hold is the reference's `error`: the node stops
         missing match
           case Left(Fatal.Internal(xyz.kd5ujc.scarab.ledger.ChainError.DijkstraBlock(_, d))) =>
-            assertEquals(d, DijkstraBlockDefect.Closure(LeiosClosureDefect.Missing(eb)))
+            assertEquals(
+              d,
+              DijkstraBlockDefect.Closure(LeiosClosureDefect.ReferencesMissing(announced.hash))
+            )
           case other => fail(s"a missing closure did not stop the forger: $other")
     }
   }
@@ -702,37 +735,43 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
 
   // `applyHelper` (ouroboros-consensus 2416493b `Ledger/Extended.hs:297-311`): BBODY, then the
   // header; the declared size is BBODY's (cardano-ledger 9df9f98c `Dijkstra/Rules/Bbody.hs:362`)
-  // Pending (#1573): rc-2026w48 applies a certified endorser block by the EB rule against the
-  // ledger state's announcement (cardano-ledger 10320be00, ec3b6cb98, f332c8262;
-  // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
-  // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
-  // wiring of that is the lead's.
-  test("a wrong declared size reaches BBODY, whose refusal comes before the header's".ignore) {
+  test("a wrong declared size reaches BBODY, whose refusal comes before the header's") {
     devnetStates.map { states =>
-      val parent = states.last
+      val closure = Vector(
+        LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal)) -> testnetProposal
+      )
+      val announced = announcementOf(referencesOf(closure))
+      val parent = announcing(states.last, devnetChain.last._1, Some(announced))
       val cert = signedOver(devnetChain.last._1.hash)
       val right = certifying(BigInt(240), cert)
       val actual = right._1.bodySize
       // the body hash is right, the declared size one more; its KES signature also fails Praos2
       val wrong = certifying(BigInt(240), cert, declaredSize = Some(actual + 1))
-      val held = (h: EbHash) => Option.when(h == eb)(Vector.empty[(LeiosTxHash, Bytes)])
-      applyCertifying(parent, preOf(parent, true), wrong, held) match
-        case Right(Left(BlockFailure.DijkstraBbody(failures))) =>
-          assert(
-            failures.exists {
-              case xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure
-                    .WrongBlockBodySizeBBODY(m) =>
-                m.supplied == actual.toLong && m.expected == actual.toLong + 1 ||
-                m.supplied == actual.toLong + 1 && m.expected == actual.toLong
-              case _ => false
-            },
-            failures.toString
-          )
-        case other => fail(s"not BBODY's size refusal: $other")
-      // the right size: BBODY passes, and the header is refused
-      applyCertifying(parent, preOf(parent, true), right, held) match
-        case Right(Left(BlockFailure.Praos2(_) | BlockFailure.Unverifiable(_, _))) => ()
-        case other => fail(s"not refused by the header rules: $other")
+      val held = (h: EbHash) => Option.when(h == announced.hash)(closure)
+      def wrongSize(
+          f: xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure[
+            xyz.kd5ujc.scarab.ledger.state.Dijkstra
+          ]
+      ) = f match
+        case xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure
+              .WrongBlockBodySizeBBODY(_) =>
+          true
+        case _ => false
+      val failures = bbodyFailures(applyCertifying(parent, wrong, held))
+      assert(
+        failures.exists {
+          case xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure
+                .WrongBlockBodySizeBBODY(m) =>
+            m.supplied == actual.toLong && m.expected == actual.toLong + 1
+          case _ => false
+        },
+        failures.toString
+      )
+      // the right size: BBODY's verdict is still the block's, before the header's, now its
+      // certificate's (this committee is not the devnet's), and not the size's
+      val rightFailures = bbodyFailures(applyCertifying(parent, right, held))
+      assert(!rightFailures.exists(wrongSize), rightFailures.toString)
+      assert(rightFailures.exists(isLeiosCertFailure), rightFailures.toString)
     }
   }
 
@@ -772,95 +811,106 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     }
   }
 
-  test("the closure is read only once the certificate holds, and resolved once") {
+  // `ledgerAnnouncedLeiosPoint (ledgerState st) <* blockLeiosCert blk` (ouroboros-consensus
+  // e22007791 `Forker.hs:532`): read only for a block with a certificate on an announcing parent
+  test(
+    "the endorser block is read where the parent's ledger announced one and the block certifies"
+  ) {
     import cats.data.State
     type Recorded[A] = State[Vector[EbHash], A]
     devnetStates.map { states =>
-      val parent = states.last
-      val pre = preOf(parent, true)
-      def checked(block: (Header.Shelley, Bytes)) =
-        MirrorDijkstra
-          .certify[Recorded](
-            block._1.slot,
-            pre.protocol.dep,
-            block._1.prevHash,
-            State.pure(Right(Some(committee))),
-            certOf(block),
-            h => State(asked => (asked :+ h, stored(_ => Some(Vector.empty))(h)))
+      val closure = Vector(
+        LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal)) -> testnetProposal
+      )
+      val announced = announcementOf(referencesOf(closure))
+      val parent = announcing(states.last, devnetChain.last._1, Some(announced))
+      val unannounced = announcing(states.last, devnetChain.last._1, None)
+      def read(state: MirrorState, certifies: Boolean) =
+        MirrorStep
+          .nesOf(state)
+          .flatMap(MirrorDijkstra.announcedPoint(_, certifies))
+          .traverse(p =>
+            MirrorDijkstra.resolve[Recorded](
+              p,
+              h =>
+                State(asked =>
+                  (asked :+ h, stored(x => Option.when(x == announced.hash)(closure))(h))
+                )
+            )
           )
           .run(Vector.empty)
           .value
-      val (forgedAsked, forged) =
-        checked(certifying(BigInt(240), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte)))))
-      assertEquals(forgedAsked, Vector.empty)
-      forged match
-        case Right(
-              Left(
-                BlockFailure.LeiosCertificate(_: LeiosExtValidationError.LeiosInvalidCertificate)
-              )
-            ) =>
-          ()
-        case other => fail(s"not refused as an invalid certificate: $other")
-      val (goodAsked, good) = checked(certifying(BigInt(240), signedOver(devnetChain.last._1.hash)))
-      assertEquals(goodAsked, Vector(eb))
-      good match
-        // an endorser block's references list at least one transaction (`Endorser.hs:66-69`,
-        // cardano-ledger 2db03976): a body of none does not decode
-        case Right(
-              Right(
-                MirrorDijkstra.Verified(
-                  point,
-                  Left(LeiosClosureDefect.ReferencesUndecodable(undecodable, _))
-                )
-              )
-            ) =>
-          assertEquals(point.hash, eb)
-          assertEquals(undecodable, eb)
-        case other => fail(s"not verified: $other")
+      assertEquals(read(unannounced, certifies = true), (Vector.empty, None))
+      assertEquals(read(parent, certifies = false), (Vector.empty, None))
+      read(parent, certifies = true) match
+        case (asked, Some(MirrorDijkstra.Certified(point, Right(endorser)))) =>
+          assertEquals(asked, Vector(announced.hash))
+          assertEquals(point.hash, announced.hash)
+          assertEquals(point.slot.toBigInt, devnetChain.last._1.slot)
+          assertEquals(endorser.references.hash, announced.hash)
+          assertEquals(endorser.transactions.size, 1)
+        case other => fail(s"not read: $other")
     }
   }
 
   test(
-    "an invalid certificate reads nothing from the endorser-block store, through the block rules"
+    "through the block rules, a certifying block reads the endorser block its parent announced"
   ) {
     devnetStates.flatMap { states =>
-      val parent = states.last
-      val dep = preOf(parent, true).protocol.dep
-      // the parent's chain-dependent state announces the endorser block
-      val announcing = parent.copy(ext =
-        parent.ext.copy(headerState =
-          parent.ext.headerState.copy(chainDep = parent.ext.headerState.chainDep.withState(dep))
-        )
-      )
+      val parent = announcing(states.last, devnetChain.last._1, Some(EbAnnouncement(eb, 100L)))
+      // whatever its certificate: the endorser block is read before BBODY judges it
       val block = certifying(BigInt(240), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
+      def applied(state: MirrorState) =
+        for
+          asked <- cats.effect.Ref.of[IO, Vector[EbHash]](Vector.empty)
+          committees <- cats.effect.Ref.of[IO, Option[
+            ((LeiosCommittee, Rational), TipCommittee)
+          ]](None)
+          utxo <- MemoryUtxoStore[IO]
+          rules = new MirrorRules[IO](
+            leiosSetup.praos,
+            leiosSetup.globals,
+            leiosSetup.byronRules,
+            leiosSetup.handOver,
+            leiosSetup.byronHistory,
+            xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
+            utxoStore = Some(utxo),
+            leios = Some(MirrorRules.Leios(new MirrorDijkstraSuite.Recording(asked), committees))
+          )
+          result <- Handle
+            .allow[NodeError](rules(state, block._1, block._2).map(_ => None))
+            .rescue(e => IO.pure(Some(e)))
+          read <- asked.get
+        yield (read, result)
       for
-        asked <- cats.effect.Ref.of[IO, Vector[EbHash]](Vector.empty)
-        committees <- cats.effect.Ref.of[IO, Option[
-          ((LeiosCommittee, Rational), TipCommittee)
-        ]](None)
-        utxo <- MemoryUtxoStore[IO]
-        rules = new MirrorRules[IO](
-          leiosSetup.praos,
-          leiosSetup.globals,
-          leiosSetup.byronRules,
-          leiosSetup.handOver,
-          leiosSetup.byronHistory,
-          xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
-          utxoStore = Some(utxo),
-          leios = Some(MirrorRules.Leios(new MirrorDijkstraSuite.Recording(asked), committees))
-        )
-        result <- Handle
-          .allow[NodeError](rules(announcing, block._1, block._2).map(_ => None))
-          .rescue(e => IO.pure(Some(e)))
-        read <- asked.get
+        announcedRun <- applied(parent)
+        unannouncedRun <- applied(announcing(states.last, devnetChain.last._1, None))
       yield
-        assertEquals(read, Vector.empty)
-        result match
+        // the store holds none of it: the node stops, as `ResolveEndorserBlock` says it must exist
+        assertEquals(announcedRun._1, Vector(eb))
+        announcedRun._2 match
           case Some(
-                xyz.kd5ujc.scarab.ledger.ValidationError(_, BlockFailure.LeiosCertificate(_))
+                ChainError.DijkstraBlock(
+                  _,
+                  DijkstraBlockDefect.Closure(LeiosClosureDefect.ReferencesMissing(`eb`))
+                )
               ) =>
             ()
-          case other => fail(s"not the certificate's refusal: $other")
+          case other => fail(s"not the missing endorser block's stop: $other")
+        // nothing announced: nothing read, and BBODY refuses the certificate
+        assertEquals(unannouncedRun._1, Vector.empty)
+        unannouncedRun._2 match
+          case Some(
+                xyz.kd5ujc.scarab.ledger.ValidationError(_, BlockFailure.DijkstraBbody(failures))
+              ) =>
+            assert(
+              failures.toChain.toVector.contains(
+                xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure
+                  .LeiosCertWithoutEbAnnouncement[xyz.kd5ujc.scarab.ledger.state.Dijkstra]()
+              ),
+              failures.toString
+            )
+          case other => fail(s"not BBODY's refusal: $other")
     }
   }
 
@@ -884,13 +934,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     assertEquals(MirrorDijkstra.blockInputs(txs), all.filterNot(_.id == inner))
   }
 
-  // Pending (#1573): rc-2026w48 applies a certified endorser block by the EB rule against the
-  // ledger state's announcement (cardano-ledger 10320be00, ec3b6cb98, f332c8262;
-  // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
-  // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
-  // wiring of that is the lead's.
   test(
-    "the closure is applied to the parent unticked: a block of the next epoch ticks after it".ignore
+    "the closure is applied to the parent unticked: a block of the next epoch ticks after it"
   ) {
     devnetStates.map { states =>
       // block 36's state; the closure is block 37's transaction; the certifying block is at slot
@@ -903,28 +948,29 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         case other     => fail(s"not one transaction: ${other.size}")
       val txHash = LeiosTxHash.fromBytes(Blake2b.hash256.hash(tx))
       val block = certifying(BigInt(400), signedOver(devnetChain(36)._1.hash), parent = 36)
-      val pre = preOf(parent, true)
+      val closure = Vector(txHash -> tx)
+      val announced = announcementOf(referencesOf(closure))
+      val announcedParent = announcing(parent, devnetChain(36)._1, Some(announced))
+      val pre = preOf(announcedParent)
       val stamped = EraNes.mapUtxo(pre.nes)(_.at(41L))
       val eraTx = DijkstraClosure.deserializeTxForLeios(tx).fold(e => fail(e.toString), identity)
       val spent = MirrorDijkstra.inputs(Vector(eraTx))
       def utxo(nes: EraNes) = nes match
         case i: EraNes.InEra[e] => i.nes.es.ls.utxo.utxo.utxo
       val created = TxIn(eraTx.id, 0)
-      val applied = MirrorDijkstra.certified(
+      val applied = MirrorDijkstra.applyEndorserBlockIfCertified(
         MirrorDijkstra.envOf(
-          parent,
+          announcedParent,
           block._1,
           leiosSetup.praos,
           leiosSetup.globals,
           leiosSetup.byronHistory,
           xyz.kd5ujc.scarab.plutus.PlutusBackend.default
         ),
-        parent,
+        announcedParent,
         stamped,
-        Some(
-          signedOver(devnetChain(36)._1.hash) ->
-            certification(pre, block, h => Option.when(h == eb)(Vector(txHash -> tx)))
-        )
+        certifies = true,
+        readOf(announcedParent, block, h => Option.when(h == announced.hash)(closure)).certified
       )
       assert(spent.nonEmpty && spent.forall(utxo(stamped).contains))
       applied.value match
@@ -941,13 +987,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         case other => fail(s"the closure not applied: $other")
     }
   }
-  // Pending (#1573): rc-2026w48 applies a certified endorser block by the EB rule against the
-  // ledger state's announcement (cardano-ledger 10320be00, ec3b6cb98, f332c8262;
-  // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
-  // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
-  // wiring of that is the lead's.
   test(
-    "the closure before the tick, not after: a ticked-parent mutant leaves another state".ignore
+    "the closure before the tick, not after: a ticked-parent mutant leaves another state"
   ) {
     devnetStates.map { states =>
       // the parent is block 36's state, in epoch 1; the certifying block is at slot 400, the first of
@@ -960,26 +1001,24 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val eraTx = DijkstraClosure.deserializeTxForLeios(item).fold(e => fail(e.toString), identity)
       val cert = signedOver(devnetChain(36)._1.hash)
       val block = certifying(BigInt(400), cert, parent = 36)
-      val pre = preOf(parent, true)
+      val closure = Vector(LeiosTxHash.fromBytes(Blake2b.hash256.hash(item)) -> item)
+      val announced = announcementOf(referencesOf(closure))
+      val announcedParent = announcing(parent, devnetChain(36)._1, Some(announced))
+      val pre = preOf(announcedParent)
       val stamped = EraNes.mapUtxo(pre.nes)(_.at(37L))
-      val checked = Some(
-        cert -> certification(
-          pre,
-          block,
-          h => Option.when(h == eb)(Vector(LeiosTxHash.fromBytes(eraTx.id) -> item))
-        )
-      )
+      val checked =
+        readOf(announcedParent, block, h => Option.when(h == announced.hash)(closure)).certified
       val env = MirrorDijkstra.envOf(
-        parent,
+        announcedParent,
         block._1,
         leiosSetup.praos,
         leiosSetup.globals,
         leiosSetup.byronHistory,
         xyz.kd5ujc.scarab.plutus.PlutusBackend.default
       )
-      val tick = MirrorDijkstra.tickContextOf(env, parent)
+      val tick = MirrorDijkstra.tickContextOf(env, announcedParent)
       val mirrored = MirrorDijkstra
-        .closedThenTicked(env, tick, parent, block._1, stamped, checked)
+        .closedThenTicked(env, tick, announcedParent, block._1, stamped, true, checked)
         .value match
         case Right(Right((nes, _))) => nes
         case other                  => fail(s"not applied: $other")
@@ -988,7 +1027,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         .tickedTo(tick)(stamped, block._1, Era.Dijkstra, block._1.hash)
         .fold(f => fail(s"the tick refused: $f"), identity)
       val mutant = MirrorDijkstra
-        .certified(env, parent, tickedFirst, checked)
+        .applyEndorserBlockIfCertified(env, announcedParent, tickedFirst, true, checked)
         .value match
         case Right(Right((i: EraNes.InEra[e], _))) => i
         case other                                 => fail(s"not applied: $other")
