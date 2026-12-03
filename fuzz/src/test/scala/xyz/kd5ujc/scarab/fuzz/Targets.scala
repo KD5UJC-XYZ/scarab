@@ -100,7 +100,9 @@ object Targets:
       corpus: () => Vector[Array[Byte]],
       decode: (S, R, Bytes) => DecodeResult[M],
       encode: (S, R, M) => Either[E, Bytes],
-      equivalent: (M, M) => Boolean = (left: M, right: M) => left == right
+      equivalent: (M, M) => Boolean = (left: M, right: M) => left == right,
+      // a message whose encoding the decoder may refuse, as the reference's does
+      refusable: (M, DecodeResult[M]) => Boolean = (_: M, _: DecodeResult[M]) => false
   ): Target =
     Target(
       name,
@@ -127,7 +129,7 @@ object Targets:
                     decode(s, r, enc) match
                       case DecodeResult.Decoded(again, consumed) =>
                         consumed == enc.size && equivalent(message, again)
-                      case _ => false,
+                      case refused => refusable(message, refused),
                     s"$s/$r: $message re-decodes differently"
                   )
             case _ => ()
@@ -223,8 +225,10 @@ object Targets:
       LeiosFetch.Message.Done,
       LeiosFetch.Message.BlockRequest(point),
       LeiosFetch.Message.Block(
-        Vector(100L, 0xffffffffL).map(size =>
-          LeiosTxHash.fromBytes(point.hash.bytes) -> leiosSeed(LeiosWord.Word32.from(size))
+        xyz.kd5ujc.scarab.storage.LeiosEb.encode(
+          Vector(100L, 0xffffffffL).map(size =>
+            LeiosTxHash.fromBytes(point.hash.bytes) -> leiosSeed(LeiosWord.Word32.from(size))
+          )
         )
       ),
       LeiosFetch.Message.BlockTxsRequest(point, bitmaps),
@@ -796,7 +800,30 @@ object Targets:
       Seq(()),
       leiosFetchSeeds,
       (s, _, b) => leiosResult(LeiosFetch.decodePrefix(s, b)),
-      (_, _, m) => LeiosFetch.encode(m)
+      (_, _, m) => LeiosFetch.encode(m),
+      // an endorser block is written again from its term, as cborg's `encodeTerm` writes it, and
+      // that is not always a fixed point: a tag 2 or 3 in a wider head is written as `0xc2` or
+      // `0xc3`, which `decodeTerm` then reads as an integer, a bignum, and so refuses over anything
+      // but a definite byte string. Written again once more, what it reads is a fixed point
+      (left, right) =>
+        left == right || (right match
+          case LeiosFetch.Message.Block(eb) =>
+            LeiosFetch
+              .encode(right)
+              .toOption
+              .flatMap(bytes => LeiosFetch.decodePrefix(LeiosFetch.State.Block, bytes).toOption)
+              .contains((LeiosFetch.Message.Block(eb), eb.size + 2))
+          case _ => false),
+      (message, refused) =>
+        (message, refused) match
+          case (
+                LeiosFetch.Message.Block(_),
+                DecodeResult.Failed(
+                  ProtocolError.Leios(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
+                )
+              ) =>
+            true
+          case _ => false
     ),
     roundTrip(
       "leios-notify",

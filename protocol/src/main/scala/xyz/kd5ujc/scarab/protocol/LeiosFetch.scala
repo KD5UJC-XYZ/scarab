@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.protocol
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 
 import LeiosWire.*
-import LeiosWord.Word32
 
 /** Pure codec of the LeiosFetch mini-protocol (number 19) as the build of the public Leios testnet
   * runs it, the Leios reference (#711): `codecLeiosFetch` of ouroboros-consensus `2416493b`
@@ -17,8 +16,10 @@ import LeiosWord.Word32
   * A message is a definite list (`decodeListLen`) whose length and key are checked together before
   * any field is read (`:279-282, 350-388`). The current wire form:
   *
-  *   - `MsgLeiosBlock` is `[2, { + hash => word32 }]`: at least one and at most [[MaxTxsPerEb]]
-  *     entries;
+  *   - `MsgLeiosBlock` is `[2, endorser_block]`, the endorser block's bytes, any one CBOR item, as
+  *     ouroboros-consensus e22007791 sends and reads them (`encodeSerialisedEndorserBlock`,
+  *     `decodeSerialisedEndorserBlock`, `Leios/Types.hs:462-479`; `leiosFetch.cddl` 's
+  *     `endorser_block = dijkstra.eb_references`): the client hashes them, then decodes them;
   *   - `MsgLeiosBlockTxs` is `[4, [* tx]]`, only the transactions: the client checks them against
   *     its own request ([[answers]]), the message echoes neither the point nor the bitmaps. The
   *     encoder writes a definite list (`:319-323`); the decoder reads a definite or an indefinite
@@ -65,14 +66,14 @@ object LeiosFetch:
   enum State:
     case Idle, Block, BlockTxs, Done
 
-  /** `byteLimitsLeiosFetch` (ouroboros-consensus `2416493b`, `LeiosDemoOnlyTestFetch.hs:231-245`):
-    * `smallByteLimit` (65,535, ouroboros-network `2f1c154f` `Protocol/Limits.hs:131-132`) in Idle,
-    * then `addSafetyMargin` (a tenth more,
-    * `cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:327-328`) of the 600 kB endorser block
-    * and the 500 kB transaction reply. Done has no receiver. The receiving driver applies it; the
-    * decoder has no other bound.
+  /** `byteLimitsLeiosFetch` (ouroboros-consensus e22007791,
+    * `MiniProtocol/LeiosFetch/Type.hs:215-238`): `smallByteLimit` (65,535, ouroboros-network
+    * `2f1c154f` `Protocol/Limits.hs:131-132`) in Idle; in Block the 600 kB endorser block
+    * ([[MaxEbBytes]]) and the ten bytes a `MsgLeiosBlock` adds to it; in BlockTxs a tenth more than
+    * the 500 kB transaction reply (`withMargin`). Done has no receiver. The receiving driver
+    * applies it; the decoder has no other bound.
     */
-  val BlockByteLimit: Int = 660000
+  val BlockByteLimit: Int = MaxEbBytes + 10
   val BlockTxsByteLimit: Int = 550000
 
   def byteLimit(state: State): Option[Int] = state match
@@ -85,8 +86,12 @@ object LeiosFetch:
     case Done
     case BlockRequest(point: EbPoint)
 
-    /** `{* hash => word32}`: transaction hash to serialised size, in wire order. */
-    case Block(transactions: Vector[(LeiosTxHash, Word32)])
+    /** `[2, endorser_block]`: the endorser block's bytes (`Serialised EndorserBlock`,
+      * ouroboros-consensus e22007791 `Leios/Types.hs:423-479`), one CBOR item, sent as they are and
+      * read as `decodeSerialisedEndorserBlock` reads them, written again from the term they are
+      * ([[LeiosFetchDecoder]]). Neither the codec nor a server decodes them as an endorser block.
+      */
+    case Block(endorserBlock: Bytes)
     case BlockTxsRequest(point: EbPoint, bitmaps: TxBitmaps)
 
     /** `[4, [* #6.24(bytes)]]`: the bytes inside each tag 24, as they came, in wire order. */
@@ -103,16 +108,9 @@ object LeiosFetch:
   def encode(message: Message): Either[LeiosWireError, Bytes] = message match
     case Message.Done            => LeiosWire.encode(tagged(0), EncodingLimits)
     case Message.BlockRequest(p) => LeiosWire.encode(tagged(1, pointValue(p)), EncodingLimits)
-    case Message.Block(txs) =>
-      LeiosWire.encode(
-        tagged(
-          2,
-          Value.Map(txs.map { case (h, size) =>
-            (nodeOf(Value.ByteString(h.bytes)), nodeOf(Value.UInt(BigInt(size.toLong))))
-          })
-        ),
-        EncodingLimits
-      )
+    // `encodeSerialisedEndorserBlock` (`Types.hs:462-464` at e22007791): `encodePreEncoded`, the
+    // bytes written as they are, not checked
+    case Message.Block(eb) => Right(Bytes.wrap(Array(0x82.toByte, 0x02.toByte)) ++ eb)
     case Message.BlockTxsRequest(p, b) =>
       bitmapsBytes(b, EncodingLimits).flatMap(bytes =>
         arrayWithVerbatim(

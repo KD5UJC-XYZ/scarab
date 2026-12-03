@@ -8,15 +8,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{
-  EbPoint,
-  LeiosFetch,
-  LeiosTxHash,
-  LeiosWireError,
-  ProtocolError,
-  TxBitmaps
-}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetch, LeiosWireError, ProtocolError, TxBitmaps}
 
 /** A request of the LeiosFetch client with what to do with its answer (`SomeLeiosFetchJob`,
   * `LeiosDemoOnlyTestFetch.hs` 494-499 of ouroboros-consensus 2416493b): the message the client
@@ -26,10 +18,12 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
   * as the reference's thread death does.
   */
 enum LeiosFetchJob[F[_]]:
-  /** `MsgLeiosBlockRequest`, answered by `MsgLeiosBlock`. */
+  /** `MsgLeiosBlockRequest`, answered by `MsgLeiosBlock`, the endorser block's bytes as the codec
+    * read them ([[LeiosFetch.Message.Block]]).
+    */
   case Block(
       point: EbPoint,
-      onReply: Vector[(LeiosTxHash, Word32)] => Raise[F, NetworkError] ?=> F[Unit]
+      onReply: Bytes => Raise[F, NetworkError] ?=> F[Unit]
   )
 
   /** `MsgLeiosBlockTxsRequest`, answered by `MsgLeiosBlockTxs`, its transactions as they came. */
@@ -118,8 +112,8 @@ object LeiosFetchPipelined:
             case None => F.unit
             case Some(LeiosFetchJob.Block(_, onReply)) =>
               receive(LeiosFetch.State.Block, LeiosFetch.BlockByteLimit).flatMap {
-                case LeiosFetch.Message.Block(txs) => handed(onReply(txs))
-                case other                         => unexpected(other)
+                case LeiosFetch.Message.Block(eb) => handed(onReply(eb))
+                case other                        => unexpected(other)
               } *> arrived.offer(()) *> loop
             case Some(LeiosFetchJob.BlockTxs(_, _, onReply)) =>
               receive(LeiosFetch.State.BlockTxs, LeiosFetch.BlockTxsByteLimit).flatMap {
@@ -152,12 +146,13 @@ object LeiosFetchPipelined:
     case LeiosFetch.Message.BlockTxs(_)           => 4
 
 /** What the LeiosFetch server answers with (`LeiosFetchRequestHandler`, `LeiosDemoOnlyTestFetch.hs`
-  * 538-543 at 2416493b): the body of a requested endorser block, and the requested transactions in
-  * the order of the request's bitmaps. Either raises the refusal that ends the connection
+  * 538-543 at 2416493b): the bytes of a requested endorser block (`Serialised EndorserBlock`, as
+  * ouroboros-consensus e22007791 serves them), and the requested transactions in the order of the
+  * request's bitmaps. Either raises the refusal that ends the connection
   * ([[NetworkError.LeiosFetchRefused]]).
   */
 trait LeiosFetchRequestHandler[F[_]]:
-  def block(point: EbPoint)(using Raise[F, NetworkError]): F[Vector[(LeiosTxHash, Word32)]]
+  def block(point: EbPoint)(using Raise[F, NetworkError]): F[Bytes]
   def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[F, NetworkError]): F[Vector[Bytes]]
 
 /** The LeiosFetch server (`leiosFetchServerPeer`, `LeiosDemoOnlyTestFetch.hs` 545-568 at 2416493b):
@@ -183,7 +178,7 @@ object LeiosFetchServer:
       channel.recv(IdleByteLimit)(LeiosFetch.incremental(LeiosFetch.State.Idle)).flatMap {
         case LeiosFetch.Message.Done => F.unit
         case LeiosFetch.Message.BlockRequest(point) =>
-          handler.block(point).flatMap(txs => send(LeiosFetch.Message.Block(txs))) *> loop
+          handler.block(point).flatMap(eb => send(LeiosFetch.Message.Block(eb))) *> loop
         case LeiosFetch.Message.BlockTxsRequest(point, bitmaps) =>
           handler
             .blockTxs(point, bitmaps)

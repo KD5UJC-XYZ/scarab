@@ -29,9 +29,11 @@ class LeiosFetchDecoderSuite extends FunSuite:
         decodePrefix(State.Idle, bs(0x82, 1, 0x82, 0) ++ chunked),
         Left(LeiosWireError.BadField(1, LeiosField.Hash))
       )
+      // an endorser block is a term the codec does not judge (`decodeSerialisedEndorserBlock`,
+      // ouroboros-consensus e22007791 `Leios/Types.hs:466-479`), its chunks kept
       assertEquals(
-        decodePrefix(State.Block, bs(0x82, 2, 0xa1) ++ chunked ++ bs(0)),
-        Left(LeiosWireError.BadField(2, LeiosField.Hash))
+        decodePrefix(State.Block, bs(0x82, 2, 0xa1) ++ chunked ++ bs(0)).map(_._1),
+        Right(Message.Block(bs(0xa1) ++ chunked ++ bs(0)))
       )
     }
   }
@@ -66,9 +68,16 @@ class LeiosFetchDecoderSuite extends FunSuite:
   }
 
   test("declared collection bounds fail before any entry or declared body arrives") {
+    // an endorser block's term has no bound on its count, only its bytes do, so it waits; a count
+    // beyond cborg's `Int` is refused (`decodeSerialisedEndorserBlock`, ouroboros-consensus
+    // e22007791 `Leios/Types.hs:466-479`)
     assertEquals(
       decodePrefix(State.Block, bs(0x82, 2, 0xb9, 0x42, 0xf7)),
-      Left(LeiosWireError.TooMany(2, LeiosField.EndorserBlock, 17142, 17143))
+      Left(LeiosWireError.Incomplete)
+    )
+    assertEquals(
+      decodePrefix(State.Block, bs(0x82, 2, 0xbb, 0x80, 0, 0, 0, 0, 0, 0, 0)),
+      Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
     )
     assertEquals(
       decodePrefix(State.BlockTxs, bs(0x82, 4, 0x99, 0x42, 0xf7)),
@@ -80,7 +89,7 @@ class LeiosFetchDecoderSuite extends FunSuite:
     )
     assertEquals(
       decodePrefix(State.Block, bs(0x82, 2, 0xbb, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)),
-      Left(LeiosWireError.TooMany(2, LeiosField.EndorserBlock, 17142, BigInt(Long.MaxValue)))
+      Left(LeiosWireError.Incomplete)
     )
   }
 
@@ -209,15 +218,17 @@ class LeiosFetchDecoderSuite extends FunSuite:
     val payload = Bytes.wrap(Array.fill[Byte](1048577)(0x5a))
     val slot = ok(LeiosWord.Word64.from(0))
     val size = ok(LeiosWord.Word32.from(0))
+    val eb = LeiosEbBytes.of(Vector(LeiosTxHash.fromBytes(payload) -> size))
     val messages = Vector(
       State.Idle -> Message.BlockRequest(EbPoint(slot, EbHash.fromBytes(payload))),
-      State.Block -> Message.Block(Vector(LeiosTxHash.fromBytes(payload) -> size)),
+      State.Block -> Message.Block(eb),
       State.BlockTxs -> Message.BlockTxs(Vector(payload))
     )
-    // the decoder reads a hash of 32 bytes only, so the first two are refused there
+    // the decoder reads a hash of 32 bytes only, and an endorser block of at most
+    // `maxEndorserBlockBytesSize` bytes, so the first two are refused there
     val decoded = Vector(
       Left(LeiosWireError.BadField(1, LeiosField.Hash)),
-      Left(LeiosWireError.BadField(2, LeiosField.Hash))
+      Left(LeiosWireError.EndorserBlockTooLarge(eb.size.toLong, LeiosFetch.MaxEbBytes))
     )
     messages.zip(decoded.map(Some(_)) :+ None).foreach { case ((state, message), refusal) =>
       val encoded = ok(LeiosFetch.encode(message))
@@ -251,23 +262,21 @@ class LeiosFetchDecoderSuite extends FunSuite:
       })
       assertEquals(ok(LeiosFetch.encode(Message.BlockTxsRequest(p, bitmaps))).drop(5), native)
     }
-    val repeated = Message.Block(
+    // an endorser block is written as it is given, whatever it holds (`encodePreEncoded`)
+    val repeated = LeiosEbBytes.of(
       Vector.fill(LeiosFetch.MaxTxsPerEb + 1)(
         LeiosTxHash.fromBytes(Bytes.empty) -> ok(LeiosWord.Word32.from(0))
       )
     )
-    val encoded = ok(LeiosFetch.encode(repeated))
+    val encoded = ok(LeiosFetch.encode(Message.Block(repeated)))
+    assertEquals(encoded, bs(0x82, 2) ++ repeated)
     assertEquals(encoded.take(5), bs(0x82, 2, 0xb9, 0x42, 0xf7))
-    assertEquals(encoded.size - 2, 34289)
-    assertEquals(
-      decodePrefix(State.Block, encoded),
-      Left(LeiosWireError.TooMany(2, LeiosField.EndorserBlock, 17142, 17143))
-    )
+    assertEquals(decodePrefix(State.Block, encoded), Right(Message.Block(repeated) -> encoded.size))
   }
 
   test("reference byte policy is separate for each receiving state") {
     assertEquals(LeiosFetch.byteLimit(State.Idle), Some(65535))
-    assertEquals(LeiosFetch.byteLimit(State.Block), Some(660000))
+    assertEquals(LeiosFetch.byteLimit(State.Block), Some(600010))
     assertEquals(LeiosFetch.byteLimit(State.BlockTxs), Some(550000))
     assertEquals(LeiosFetch.byteLimit(State.Done), None)
   }
