@@ -100,7 +100,8 @@ object Empty:
         govState[E](params),
         instantStake[E],
         Coin.zero
-      )
+      ),
+      None
     )
 
   def epochState[E <: EraTag](params: ProtocolParams)(using

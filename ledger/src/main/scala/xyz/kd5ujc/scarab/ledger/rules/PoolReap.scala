@@ -22,7 +22,9 @@ object PoolreapState:
   def lens[E <: EraTag]: Lens[EpochState[E], PoolreapState[E]] =
     Lens[EpochState[E], PoolreapState[E]](es =>
       PoolreapState(es.ls.utxo, es.chainAccount, es.ls.cert)
-    )(p => es => es.copy(chainAccount = p.chainAccount, ls = LedgerState[E](p.cert, p.utxo)))
+    )(p =>
+      es => es.copy(chainAccount = p.chainAccount, ls = es.ls.copy[E](cert = p.cert, utxo = p.utxo))
+    )
 
 /** POOLREAP (`Shelley/Rules/PoolReap.hs:131` (cardano-ledger f649f975), the same rule in Conway):
   * at the epoch boundary the pools' future parameters take effect, and the pools that retire at the
@@ -104,7 +106,7 @@ object PoolReap:
       release: Release,
       adopt: Adopt
   )(using ShelleyBasedEra[E]): Either[TickFailure, PoolreapState[E]] =
-    val ls0 = LedgerState[E](st.cert, st.utxo)
+    val ls0 = LedgerState[E](st.cert, st.utxo, None)
     val ps0 = EraLedger.pState(ls0)
     // the active VRF key hash of each pool re-registered with another key, in pool order
     val superseded: Vector[VRFVerKeyHash] =

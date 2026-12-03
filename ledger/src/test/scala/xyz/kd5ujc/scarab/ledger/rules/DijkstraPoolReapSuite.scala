@@ -68,7 +68,7 @@ class DijkstraPoolReapSuite extends FunSuite:
       reaped
     )
       .map { after =>
-        val p = EraLedger.pState(LedgerState[Dijkstra](after.cert, after.utxo))
+        val p = EraLedger.pState(LedgerState[Dijkstra](after.cert, after.utxo, None))
         assertEquals(p.future.size, 0)
         p.stakePools(id).blsKey
       }

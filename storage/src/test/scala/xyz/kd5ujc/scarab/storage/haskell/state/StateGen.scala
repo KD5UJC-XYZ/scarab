@@ -519,7 +519,7 @@ object StateGen:
   def ledgerState[E <: EraTag](using era: ShelleyBasedEra[E]): Gen[LedgerState[E]] =
     Gen
       .zip(certState[E], utxoState[E](govState[E], instantStake[E]))
-      .map(LedgerState[E](_, _))
+      .map(LedgerState[E](_, _, None))
 
   /** Snapshots whose delegator counts are what Haskell's `Int` holds: the mirror keeps the count in
     * a word, the generators of the ledger tree use all of it.

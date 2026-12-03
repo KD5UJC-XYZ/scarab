@@ -143,7 +143,8 @@ object Translate:
             params[B](govs(utxo.gov))(f),
             stakes(utxo.instantStake),
             utxo.donation
-          )
+          ),
+          ls.lastEbAnnouncement
         ),
         nes.es.snapshots,
         nes.es.nonMyopic
@@ -350,7 +351,8 @@ object Translate:
               conwayGov,
               ConwayInstantStake(ls.utxo.instantStake.credentialStake),
               ls.utxo.donation
-            )
+            ),
+            ls.lastEbAnnouncement
           ),
           nes.es.snapshots,
           nes.es.nonMyopic
@@ -432,7 +434,8 @@ object Translate:
                   gov,
                   ls.utxo.instantStake,
                   ls.utxo.donation
-                )
+                ),
+                ls.lastEbAnnouncement
               ),
               nes.es.snapshots,
               nes.es.nonMyopic

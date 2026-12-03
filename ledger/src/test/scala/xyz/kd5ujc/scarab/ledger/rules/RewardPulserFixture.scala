@@ -106,7 +106,8 @@ object RewardPulserFixture extends Assertions:
         gov,
         instant,
         coin(0)
-      )
+      ),
+      None
     )
     val active = EraLedger.activeStake(ls)
     val go = StakeDistribution.snapshot(active, stakePools)
@@ -172,7 +173,8 @@ object RewardPulserFixture extends Assertions:
             ),
             ShelleyInstantStake(ls.utxo.instantStake.credentialStake, Sorted.empty),
             ls.utxo.donation
-          )
+          ),
+          None
         ),
         c.es.snapshots,
         c.es.nonMyopic

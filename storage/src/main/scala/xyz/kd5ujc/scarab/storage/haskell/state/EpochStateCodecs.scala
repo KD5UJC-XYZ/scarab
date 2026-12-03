@@ -28,6 +28,9 @@ private[state] final case class NewEpochStateLeios[E <: EraTag](
     avvm: StashedAVVM[E]
 )
 
+/** `LedgerState` of the layouts read so far: the two fields they write, in their order. */
+private[state] final case class LedgerStateFields[E <: EraTag](cert: CertState[E], utxo: UTxOState[E])
+
 /** The encoding version an era's state is written at: the lowest protocol version of the era
   * (`eraProtVerLow`, which `toEraCBOR` uses, `Core/Era.hs:233`, cardano-ledger f649f975). A Conway
   * state at protocol 11 is still written at 9.
@@ -182,7 +185,14 @@ trait EpochStateCodecs extends RewardCodecs:
     * state]`, in that order.
     */
   def ledgerState[E <: EraTag](using era: ShelleyBasedEra[E], v: ProtVer): Codec[LedgerState[E]] =
-    Record.of[LedgerState[E]]((certState[E], utxoState[E]))
+    // w49 layout: encoded by the lead (#1573). `lsLastEbAnnouncement` is not written; read as none.
+    val record = Record.of[LedgerStateFields[E]]((certState[E], utxoState[E]))
+    new Codec[LedgerState[E]]:
+      def decode(n: Node): Decoded[LedgerState[E]] =
+        record.decode(n).map(s => LedgerState(s.cert, s.utxo, None))
+      private def view(s: LedgerState[E]): LedgerStateFields[E] = LedgerStateFields(s.cert, s.utxo)
+      def encode(a: LedgerState[E], out: Writer): Unit = record.encode(view(a), out)
+      override def check(a: LedgerState[E]): Option[ConstraintViolation] = record.check(view(a))
 
   /** `EpochState` (`Types.hs:136-142`, cardano-ledger f649f975): `[chain account, ledger state,
     * snapshots, non-myopic]`.

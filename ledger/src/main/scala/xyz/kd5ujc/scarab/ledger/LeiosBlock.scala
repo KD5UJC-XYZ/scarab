@@ -24,6 +24,14 @@ final case class HeaderVersionInfo(highestSupportedMajor: BigInt, softwareTag: B
   */
 final case class EbAnnouncement(hash: EbHash, size: Long)
 
+/** The reference's name of [[EbAnnouncement]]: `EbReferencesAnnouncement`
+  * (`libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:181-189`, cardano-ledger 2db03976), the
+  * hash and the size of the endorser block's references a header announces. The ledger state's
+  * record of the last one, with the slot and header that made it, is
+  * [[xyz.kd5ujc.scarab.ledger.state.EbAnnouncement]] (`State/Leios.hs`).
+  */
+type EbReferencesAnnouncement = EbAnnouncement
+
 /** The two header fields Leios adds to the Praos header body, after the version info
   * (`cardano-protocol` `Cardano/Protocol/Leios/BlockHeader.hs`, `HeaderBodyRaw`).
   */

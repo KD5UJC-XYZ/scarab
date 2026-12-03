@@ -714,7 +714,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
           history,
           xyz.kd5ujc.scarab.ledger.TxEnv.Validation.All
         ),
-      LedgerState(cert, start.utxo),
+      LedgerState(cert, start.utxo, None),
       xyz.kd5ujc.scarab.ledger.era.EraGovRun.dijkstraEmpty,
       xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
       xyz.kd5ujc.scarab.ledger.Verdicts.Direct,

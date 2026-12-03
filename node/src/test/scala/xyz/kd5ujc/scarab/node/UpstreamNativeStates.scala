@@ -10,6 +10,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{EpochStateCodecs, ProposalsReadi
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
 import xyz.kd5ujc.scarab.storage.scls.{SclsKey, SclsRecord}
 
+/** The two fields of the 11.1 line's `LedgerState`, in their order. */
+private final case class NativeLedgerState(cert: ConwayCertState, utxo: UTxOState[Conway])
+
 // Ordinary state-file codecs deliberately read an empty UTxO plus an external table. The
 // upstream integration hook writes its actual map inline, using ordinary little-endian
 // MemPack keys and Conway MemPack values. Reuse those production codecs without dropping it.
@@ -55,8 +58,14 @@ private[node] object UpstreamNativeStates extends EpochStateCodecs with munit.As
       (inlineUtxoTables, coin, coin, conwayGovState, conwayInstantStake, coin)
     )
 
+  /** The 11.1 line's `LedgerState`, two fields: it has no `lsLastEbAnnouncement`, none here. */
   def nativeLedgerState(using ProtVer): Codec[LedgerState[Conway]] =
-    Record.of[LedgerState[Conway]]((conwayCertState, nativeUtxoState))
+    val record = Record.of[NativeLedgerState]((conwayCertState, nativeUtxoState))
+    new Codec[LedgerState[Conway]]:
+      def decode(n: Node): Decoded[LedgerState[Conway]] =
+        record.decode(n).map(s => LedgerState(s.cert, s.utxo, None))
+      def encode(a: LedgerState[Conway], out: Writer): Unit =
+        record.encode(NativeLedgerState(a.cert, a.utxo), out)
 
   def nativeNewEpochState(using ProtVer): Codec[NewEpochState[Conway]] =
     val epoch =
