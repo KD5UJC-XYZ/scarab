@@ -20,14 +20,13 @@ import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.plutus.ScriptDecoder
 import xyz.kd5ujc.scarab.protocol.Era as ProtocolEra
 
-/** The auxiliary data the reference shares between Allegra and Mary (`newtype AllegraTxAuxData era
-  * =MkAlegraTxAuxData (MemoBytes (AllegraTxAuxDataRaw era))` over the metadata and the native
- scripts, cardano-ledger f649f975
- `eras/allegra/impl/src/Cardano/Ledger/Allegra/TxAuxData.hs:81-89, 133`; `type TxAuxData MaryEra=
-  * AllegraTxAuxData MaryEra`, `eras/mary/impl/src/Cardano/Ledger/Mary/TxAuxData.hs:28`), with the
-  * bytes it arrived as, which the body's auxiliary data hash is over. Parameterised by the era's
-  * native script `S`. Each era's auxiliary data is an opaque type over it; it has no `CanEqual`, so
-  * under strict equality two of its values are compared only as the same era's. Made only by
+/** The auxiliary data the reference shares between Allegra and Mary (`AllegraTxAuxData era`, a
+  * `MemoBytes` of `AllegraTxAuxDataRaw era`, the metadata and the native scripts, cardano-ledger
+  * f649f975 `eras/allegra/impl/src/Cardano/Ledger/Allegra/TxAuxData.hs:81-89, 133`; Mary's is
+  * Allegra's, `eras/mary/impl/src/Cardano/Ledger/Mary/TxAuxData.hs:28`), with the bytes it arrived
+  * as, which the body's auxiliary data hash is over. Parameterised by the era's native script `S`.
+  * Each era's auxiliary data is an opaque type over it; it has no `CanEqual`, so under strict
+  * equality two of its values are compared only as the same era's. Made only by
   * [[AllegraTxAuxDataRep.decode]].
   *
   * @param metadata
