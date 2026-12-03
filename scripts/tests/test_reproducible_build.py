@@ -160,6 +160,9 @@ class ReproducibleBuildTests(unittest.TestCase):
 
             write(entries)
             repro.verify_resources(artifact, source, [dependency], "a" * 40)
+            # the platform folders' directory entries, which the assembled jar carries, are not libraries
+            write(dict(entries, **{"supranational/blst/Linux/": b"", "supranational/blst/Linux/amd64/": b""}))
+            repro.verify_resources(artifact, source, [dependency], "a" * 40)
             for changed, expected in [
                     ({services: b"example.One\n"}, "service providers"),
                     ({"META-INF/scarab/NOTICE": b"changed notice"}, "project legal metadata"),
