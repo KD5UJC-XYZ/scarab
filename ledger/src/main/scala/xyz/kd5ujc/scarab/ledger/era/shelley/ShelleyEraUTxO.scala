@@ -43,7 +43,11 @@ object ShelleyEraUTxO:
           utxo: UTxO[Shelley],
           body: TxBody[L, Shelley]
       )(using l: txOf.bodyOf.Level[L]): AdaValue =
-        AdaValue(ShelleyUTxO.getConsumedCoin[Shelley, L](pp, lookupStakingDeposit, utxo, body)(using b, l).value)
+        AdaValue(
+          ShelleyUTxO
+            .getConsumedCoin[Shelley, L](pp, lookupStakingDeposit, utxo, body)(using b, l)
+            .value
+        )
 
       // `getProducedValue = shelleyProducedValue`, `:169`
       override def getProducedValue(
@@ -60,13 +64,15 @@ object ShelleyEraUTxO:
         ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[L](tx)))
 
       // `getScriptsNeeded = getShelleyScriptsNeeded`, `:173`
-      override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Shelley], body: TxBody[L, Shelley])(using
-          l: txOf.bodyOf.Level[L]
+      override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Shelley], body: TxBody[L, Shelley])(
+          using l: txOf.bodyOf.Level[L]
       ): ShelleyScriptsNeeded[Shelley] =
         ShelleyUTxO.getShelleyScriptsNeeded[Shelley, L](utxo, body)(using b, l)
 
       // `getScriptsHashesNeeded (ShelleyScriptsNeeded scriptHashes) = scriptHashes`, `:175`
-      override def getScriptsHashesNeeded(scriptsNeeded: ShelleyScriptsNeeded[Shelley]): Set[Bytes] =
+      override def getScriptsHashesNeeded(
+          scriptsNeeded: ShelleyScriptsNeeded[Shelley]
+      ): Set[Bytes] =
         scriptsNeeded.scriptHashes
 
       // `getWitsVKeyNeeded = getShelleyWitsVKeyNeeded`, `:177`: the genesis delegations read from

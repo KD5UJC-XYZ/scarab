@@ -519,7 +519,9 @@ object ShelleyUTxO:
       )
     val certificates = b.certs[L](body).flatMap(b.certsOf.getScriptWitnessTxCert).toSet
     ShelleyScriptsNeeded(
-      txinsScriptHashes[E](b.inputs[L](body), utxo)(using b.outputsOf) ++ withdrawals ++ certificates
+      txinsScriptHashes[E](b.inputs[L](body), utxo)(using
+        b.outputsOf
+      ) ++ withdrawals ++ certificates
     )
 
   /** `getConsumedCoin` (`Shelley/UTxO.hs:145-159`, cardano-ledger f649f975): the lovelace of the

@@ -76,8 +76,8 @@ object MaryState:
       ShelleyAccountState.ptr.asGetter
 
   /** `instance EraCertState MaryEra`
-    * (`eras/mary/impl/src/Cardano/Ledger/Mary/State/CertState.hs:11-24`, cardano-ledger
-    * f649f975): Shelley's record, lenses and functions (`Shelley/State/CertState.hs:77-94`).
+    * (`eras/mary/impl/src/Cardano/Ledger/Mary/State/CertState.hs:11-24`, cardano-ledger f649f975):
+    * Shelley's record, lenses and functions (`Shelley/State/CertState.hs:77-94`).
     */
   val certState: EraCertState[Mary] = new EraCertState[Mary]:
     override def accountsOf: ShelleyEraAccounts[Mary] = accounts
