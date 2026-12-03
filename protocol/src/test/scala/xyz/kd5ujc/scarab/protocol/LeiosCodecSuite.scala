@@ -308,7 +308,9 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     )
     rt(
       State.Block,
-      Message.Block(Vector(txHash(1) -> word32(100), txHash(2) -> word32(0xffffffffL)))
+      Message.Block(
+        LeiosEbBytes.of(Vector(txHash(1) -> word32(100), txHash(2) -> word32(0xffffffffL)))
+      )
     )
     rt(State.BlockTxs, Message.BlockTxs(Vector(bs(0x81, 0x01), bs(0x01))))
     rt(State.BlockTxs, Message.BlockTxs(Vector.empty))
@@ -334,11 +336,11 @@ class LeiosCodecSuite extends ScalaCheckSuite:
 
   test("LeiosFetch: agency and malformed input") {
     import LeiosFetch.*
-    val block = ok(encode(Message.Block(Vector(txHash(1) -> word32(1)))))
+    val block = ok(encode(Message.Block(LeiosEbBytes.of(Vector(txHash(1) -> word32(1))))))
     assertEquals(decodePrefix(State.Idle, block), Left(LeiosWireError.NotAdmitted(2)))
     assertEquals(
-      decodePrefix(State.Block, bs(0x82, 0x02, 0x01)),
-      Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
+      decodePrefix(State.Block, bs(0x82, 0x02, 0xff)),
+      Left(LeiosWireError.Syntax(ProtocolError.UnexpectedBreak))
     )
     assertEquals(
       decodePrefix(State.Idle, bs(0x81, 0x05)),
@@ -438,30 +440,60 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     )
   }
 
-  test("LeiosFetch: an endorser block names at least one and at most maxTxsPerEb transactions") {
+  test("LeiosFetch: an endorser block is one CBOR item, written again from its term (#1573)") {
     import LeiosFetch.*
-    val entry = bs(0x58, 0x20) ++ Bytes.wrap(Array.fill[Byte](32)(1)) ++ bs(0x01)
+    // `decodeSerialisedEndorserBlock` (ouroboros-consensus e22007791 `Leios/Types.hs:466-479`):
+    // `encodeTerm <$> decodeTerm`, then the bytes refused beyond `maxEndorserBlockBytesSize`
+    def read(eb: Bytes) = decodePrefix(State.Block, bs(0x82, 0x02) ++ eb)
+    def block(eb: Bytes) = Right((Message.Block(eb), eb.size + 2))
+    val key = Bytes.wrap(Array.fill[Byte](32)(1))
+    val entry = bs(0x58, 0x20) ++ key ++ bs(0x01)
+    // as written: a definite map, an indefinite one, an empty one and keys that repeat, which the
+    // codec does not judge
+    Vector(
+      bs(0xa1) ++ entry,
+      bs(0xbf) ++ entry ++ bs(0xff),
+      bs(0xbf, 0xff),
+      bs(0xa0),
+      bs(0xa2) ++ entry ++ entry
+    ).foreach(eb => assertEquals(read(eb), block(eb), eb.hex))
+    // written again: each integer, length and tag in its shortest head, empty chunks dropped, a
+    // bignum the integer it is, a simple value in the head of its value
+    val half = Bytes.wrap(Array.fill[Byte](16)(2))
+    Vector(
+      bs(0xa1) ++ bs(0x58, 0x20) ++ key ++ bs(0x18, 0x01) -> (bs(0xa1) ++ entry),
+      bs(0xb8, 0x01) ++ entry -> (bs(0xa1) ++ entry),
+      bs(0xbf, 0x5f, 0x58, 0x10) ++ half ++ bs(0x40, 0x50) ++ half ++ bs(0xff, 0x01, 0xff) ->
+        (bs(0xbf, 0x5f, 0x50) ++ half ++ bs(0x50) ++ half ++ bs(0xff, 0x01, 0xff)),
+      bs(0xc2, 0x42, 0x00, 0x05) -> bs(0x05),
+      bs(0xc3, 0x41, 0x05) -> bs(0x25),
+      bs(0xd8, 0x02, 0x41, 0x05) -> bs(0xc2, 0x41, 0x05),
+      bs(0xc2, 0x49, 0x01, 0, 0, 0, 0, 0, 0, 0, 0) -> bs(0xc2, 0x49, 0x01, 0, 0, 0, 0, 0, 0, 0, 0),
+      bs(0xf8, 0x14) -> bs(0xf4),
+      bs(0xf8, 0x05) -> bs(0xe5),
+      bs(0x7f, 0x60, 0x61, 0x61, 0xff) -> bs(0x7f, 0x61, 0x61, 0xff),
+      bs(0xfa, 0x3f, 0x80, 0, 0) -> bs(0xfa, 0x3f, 0x80, 0, 0)
+    ).foreach((sent, written) => assertEquals(read(sent).map(_._1), Right(Message.Block(written))))
+    // refused as cborg refuses the term
+    Vector(
+      bs(0xbf, 0x01, 0xff) -> LeiosWireError.Syntax(ProtocolError.UnexpectedBreak),
+      bs(0x62, 0xc3, 0x28) -> LeiosWireError.Syntax(ProtocolError.InvalidUTF8),
+      bs(0x5f, 0x60, 0xff) -> LeiosWireError.Syntax(ProtocolError.InvalidIndefiniteStringChunk),
+      bs(0x5f, 0x5f, 0xff, 0xff) -> LeiosWireError.Syntax(
+        ProtocolError.InvalidIndefiniteStringChunk
+      ),
+      bs(0x1c) -> LeiosWireError.Syntax(ProtocolError.ReservedCBORArgument),
+      bs(0xc2, 0x5f, 0xff) -> LeiosWireError.BadField(2, LeiosField.EndorserBlock)
+    ).foreach((sent, refusal) => assertEquals(read(sent), Left(refusal), sent.hex))
+    // at most `maxEndorserBlockBytesSize` bytes as written again: a byte string of 599995 bytes
+    // under its five-byte head is the largest
+    def string(n: Int) =
+      bs(0x5a, n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff) ++
+        Bytes.wrap(Array.fill[Byte](n)(7))
+    assertEquals(read(string(MaxEbBytes - 5)), block(string(MaxEbBytes - 5)))
     assertEquals(
-      decodePrefix(State.Block, bs(0x82, 0x02, 0xa0)),
-      Left(LeiosWireError.EmptyEndorserBlock)
-    )
-    assertEquals(encode(Message.Block(Vector.empty)), Right(bs(0x82, 2, 0xa0)))
-    // `decodeLeiosEb` reads `decodeMapLen`, a definite map (`LeiosDemoTypes.hs:1301-1310`,
-    // ouroboros-consensus 2416493b): an indefinite one is refused, empty or not
-    Vector(bs(0xbf, 0xff), bs(0xbf) ++ entry ++ bs(0xff)).foreach { indefinite =>
-      assertEquals(
-        decodePrefix(State.Block, bs(0x82, 0x02) ++ indefinite),
-        Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
-      )
-    }
-    // a definite map of one entry is read; the keys here repeat, which the codec does not judge
-    assert(decodePrefix(State.Block, bs(0x82, 0x02, 0xa2) ++ entry ++ entry).isRight)
-    def eb(n: Int) =
-      bs(0x82, 0x02, 0xb9, n >> 8, n & 0xff) ++ Bytes.wrap(Array.fill(n)(entry.toArray).flatten)
-    assert(decodePrefix(State.Block, eb(MaxTxsPerEb)).isRight)
-    assertEquals(
-      decodePrefix(State.Block, eb(MaxTxsPerEb + 1)),
-      Left(LeiosWireError.TooMany(2, LeiosField.EndorserBlock, MaxTxsPerEb, MaxTxsPerEb + 1))
+      read(string(MaxEbBytes - 4)),
+      Left(LeiosWireError.EndorserBlockTooLarge(MaxEbBytes.toLong + 1, MaxEbBytes))
     )
   }
 

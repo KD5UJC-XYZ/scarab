@@ -112,7 +112,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
       client = vars.requestsToSend.take.flatMap {
         case LeiosRequestsToSend.Taken.Request(b: LeiosFetchRequest.Block) =>
           since.flatMap(at => asked.update(_ :+ Asked.Body(at))) *>
-            answered(typed(arrival.block(peer, b, eb.transactions.toVector)))
+            answered(typed(arrival.block(peer, b, eb.encoded)))
         case LeiosRequestsToSend.Taken.Request(t: LeiosFetchRequest.BlockTxs) =>
           since.flatMap(at => asked.update(_ :+ Asked.Txs(at, offsetsOf(t)))) *>
             answered(typed(arrival.blockTxs(peer, t, offsetsOf(t).map(txs))))

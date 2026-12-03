@@ -123,8 +123,9 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
 
   property("every proper prefix of a message waits for more, wherever it is cut") {
     Prop.forAll(Gen.choose(1, 40), Gen.listOf(Gen.choose(1, 2000))) { (n, cuts) =>
-      val message =
-        LeiosFetch.Message.Block(Vector.tabulate(n)(i => hash(i % 256) -> word32(i.toLong + 1)))
+      val message = LeiosFetch.Message.Block(
+        LeiosEbBytes.of(Vector.tabulate(n)(i => hash(i % 256) -> word32(i.toLong + 1)))
+      )
       val bytes = encoded(message)
       val ends = cuts.filter(_ < bytes.size).sorted.distinct.toVector
       verdicts(LeiosFetch.State.Block, bytes, ends).forall(_ == DecodeResult.NeedMore) &&
@@ -136,10 +137,28 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
 
   property("a body arriving in parts decodes as the whole") {
     Prop.forAll(Gen.choose(1, 300), Gen.listOf(Gen.choose(0, 12000))) { (n, cuts) =>
-      val message =
-        LeiosFetch.Message.Block(Vector.tabulate(n)(i => hash(i % 256) -> word32(i.toLong + 1)))
+      val message = LeiosFetch.Message.Block(
+        LeiosEbBytes.of(Vector.tabulate(n)(i => hash(i % 256) -> word32(i.toLong + 1)))
+      )
       val bytes = LeiosFetch.encode(message).fold(e => fail(e.toString), identity)
       fed(LeiosFetch.State.Block, bytes, cuts.toVector) == DecodeResult.Decoded(message, bytes.size)
+    }
+  }
+
+  property("an indefinite body with wide heads, cut anywhere, decodes as its term written again") {
+    // `decodeSerialisedEndorserBlock` (ouroboros-consensus e22007791 `Leios/Types.hs:466-479`):
+    // each size sent in a four-byte head comes back in its shortest, the map stays indefinite
+    Prop.forAll(Gen.choose(1, 60), Gen.listOf(Gen.choose(1, 4000))) { (n, cuts) =>
+      def entry(i: Int, size: Bytes) = bytes(0x58, 0x20) ++ hash(i % 256).bytes ++ size
+      val sent = bytes(0x82, 0x02, 0xbf) ++ Bytes.wrap(
+        Array.tabulate(n)(i => entry(i, bytes(0x1a, 0, 0, 0, 7)).toArray).flatten
+      ) ++ bytes(0xff)
+      val written = bytes(0xbf) ++ Bytes.wrap(
+        Array.tabulate(n)(i => entry(i, bytes(0x07)).toArray).flatten
+      ) ++ bytes(0xff)
+      val ends = cuts.filter(_ < sent.size).sorted.distinct.toVector
+      fed(LeiosFetch.State.Block, sent, ends) ==
+        DecodeResult.Decoded(LeiosFetch.Message.Block(written), sent.size)
     }
   }
 
@@ -156,7 +175,7 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
     )
     // a Block answer where BlockTxs is awaited is refused as decodePrefix refuses it
     val block = LeiosFetch
-      .encode(LeiosFetch.Message.Block(Vector(hash(1) -> word32(5))))
+      .encode(LeiosFetch.Message.Block(LeiosEbBytes.of(Vector(hash(1) -> word32(5)))))
       .fold(e => fail(e.toString), identity)
     val expected =
       LeiosFetch.decodePrefix(LeiosFetch.State.BlockTxs, block).left.map(ProtocolError.Leios(_))

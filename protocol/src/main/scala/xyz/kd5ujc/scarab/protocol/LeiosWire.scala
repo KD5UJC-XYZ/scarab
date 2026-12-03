@@ -41,8 +41,11 @@ enum LeiosWireError:
   /** The CBOR encoder refused the value of the message; `cause` retains its typed reason. */
   case Unencodable(cause: Cbor.Error)
 
-  /** An endorser block that names no transaction: `{ + hash => word32 }` needs at least one. */
-  case EmptyEndorserBlock
+  /** An endorser block of `size` bytes, as `MsgLeiosBlock` 's decoder writes it again, beyond
+    * `maxEndorserBlockBytesSize`, `limit` (`decodeSerialisedEndorserBlock`, ouroboros-consensus
+    * e22007791 `Leios/Types.hs:472-479`).
+    */
+  case EndorserBlockTooLarge(size: Long, limit: Int)
 
   /** A list or map of `actual` entries where the message admits at most `limit`. */
   case TooMany(tag: Int, field: LeiosField, limit: Int, actual: BigInt)

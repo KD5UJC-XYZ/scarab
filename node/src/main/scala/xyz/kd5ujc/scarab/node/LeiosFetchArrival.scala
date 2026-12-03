@@ -23,7 +23,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.network.NetworkError
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, LeiosTxHash}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError}
 
@@ -76,66 +77,81 @@ final class LeiosFetchArrival[F[_], P](
     pull: LeiosMempoolPull[F],
     prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[Unit]] = None
 )(using F: Async[F]):
-  /** `processLeiosBlock` of a body `peer` sent for `request`. */
-  def block(peer: P, request: LeiosFetchRequest.Block, txs: Vector[(LeiosTxHash, Word32)])(using
+  /** `processLeiosBlock` of the bytes `peer` sent for `request` (ouroboros-consensus e22007791,
+    * `MiniProtocol/LeiosFetch/Client/Replies.hs:257-360`). "The hash is the whole of it": bytes
+    * that do not hash to the endorser block asked for end the connection before they are decoded
+    * (`ExnLeiosBlockWrongHash`). Then the verdict, before the state is touched: the bytes decoded
+    * as the ledger decodes an endorser block ([[LeiosEb.decode]], `deserialiseEndorserBlock`), and
+    * the transactions they reference within the closure's bound. Under the state the request is
+    * refunded; bytes the verdict refuses are held with nothing to fetch, never written, and then
+    * end the connection (`ExnLeiosBlockUndecodable`, `ExnLeiosClosureTooBig`), so that neither the
+    * body nor a resend of it costs anything more; a body it takes is written as before, the bytes
+    * as they came, which the store gives back to block application. Bytes of another size than the
+    * peer offered end the connection last, once the body is taken (`ExnLeiosBlockWrongSize`).
+    *
+    * Not mirrored: the body's own bound before it is decoded (`ExnLeiosBlockTooBig` of
+    * `lebBodySize`), as the request carries no bound on the body (#1573).
+    */
+  def block(peer: P, request: LeiosFetchRequest.Block, bytes: Bytes)(using
       Raise[F, NetworkError]
   ): F[Unit] =
     val point = request.point
     val h = point.hash
-    val encoded = LeiosEb.encode(txs)
-    // `encodeLeiosEbSize`, a `BytesSize`
-    val sent = BytesSize.wrap(encoded.size.toLong)
-    // a `Word64` sum of at most `maxTxsPerEb` 32-bit sizes, so it never wraps
-    val closure = txs.foldLeft(0L)(_ + _._2.toLong)
-    val tooBig = Option.when(closure > request.maxEbTxsSize.toLong)(request.maxEbTxsSize)
+    // `ebBytesSize`, a `BytesSize`
+    val sent = BytesSize.wrap(bytes.size.toLong)
     val wrongLength = sent != request.offeredSize
-    val received = LeiosEb.hashOf(txs)
-    val duplicates = LeiosFetchArrival.duplicateTxHashes(txs)
+    // `hashSerialisedEndorserBlock`: the bytes' own digest, before they are decoded
+    val received = EbHash.fromBytes(Blake2b.hash256.hash(bytes))
+    // `checkedEb`: the body, or why it is refused
+    val verdict: Either[LeiosFetchFault, LeiosEb] =
+      LeiosEb
+        .decode(bytes)
+        .leftMap(LeiosFetchFault.BlockUndecodable(point, _))
+        .flatMap { eb =>
+          // a `Word64` sum of at most `maxTxsPerEb` 32-bit sizes, so it never wraps
+          val closure = eb.transactions.foldLeft(0L)(_ + _._2.toLong)
+          Either.cond(
+            closure <= request.maxEbTxsSize.toLong,
+            eb,
+            LeiosFetchFault.ClosureTooBig(point, closure, word32(request.maxEbTxsSize))
+          )
+        }
     for
-      _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received))
-        .unlessA(received.bytes == h.bytes)
-      _ <- fault(LeiosFetchFault.DuplicateTxHashes(point, duplicates)).whenA(duplicates.nonEmpty)
-      eb <- NonEmptyVector
-        .fromVector(txs)
-        .toRight(LeiosEb.Error.Empty)
-        .flatMap(LeiosEb.from)
-        .fold(e => fault[LeiosEb](LeiosFetchFault.BodyNotStorable(point, e)), F.pure)
-      // the novelty check, under the state: a body too old, already held or over its closure's
-      // bound is not written; one over its bound is held with nothing to fetch. A novel body's
-      // transactions are looked up in the mempool there, as the reference pulls them under its lock
+      _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received)).unlessA(received == h)
+      // the novelty check, under the state: a body too old or already held is not written, and
+      // one the verdict refuses is held with nothing to fetch. A novel body's transactions are
+      // looked up in the mempool there, as the reference pulls them under its lock
       // (`LeiosDemoLogic.hs` 1026-1040)
       persist <- shared.outstanding.evalModify { o =>
         val tooOld = point.slot.toBigInt < o.outstandingPrunedSlot.toBigInt
         val novel = !o.ebState.get(h).exists(_.hasBody)
         val cleaned = LeiosFetchLogic.refundEbRequest(peer, h, request.offeredSize, o)
-        if tooOld || !novel || tooBig.isDefined then
-          F.pure(
-            (
-              tooBig.fold(cleaned)(_ => cleaned.acquireEbBody(h, LeiosJobPool.empty)),
-              Option.empty[LeiosFetchArrival.Pulled]
+        verdict match
+          case Left(_) =>
+            F.pure(
+              (cleaned.acquireEbBody(h, LeiosJobPool.empty), Option.empty[LeiosFetchArrival.Pulled])
             )
-          )
-        else
-          // the body's entries in the transaction cache, then the pull (`insertBody` and
-          // `pullFromMempool`, `LeiosDemoLogic.hs` 1003-1033)
-          shared.txCache.insertBody(h, eb) *>
-            pull(LeiosFetchArrival.txSet(eb)).map(p =>
-              (cleaned, Some(LeiosFetchArrival.pulled(eb, p)))
-            )
+          case Right(_) if tooOld || !novel =>
+            F.pure((cleaned, Option.empty[LeiosFetchArrival.Pulled]))
+          case Right(eb) =>
+            // the body's entries in the transaction cache, then the pull (`insertBody` and
+            // `pullFromMempool`, `LeiosDemoLogic.hs` 1003-1033)
+            shared.txCache.insertBody(h, eb) *>
+              pull(LeiosFetchArrival.txSet(eb)).map(p =>
+                (cleaned, Some(LeiosFetchArrival.pulled(eb, p)))
+              )
       }
       _ <- shared.wake
+      _ <- verdict.fold(fault[Unit], _ => F.unit)
       // the state is cleaned before the write is queued, as the reference's is (`LeiosDemoLogic.hs`
       // 1063-1098): the peer's bytes for the body are released even while the queue is full
-      _ <- persist.traverse_(p =>
+      _ <- (verdict.toOption, persist).tupled.traverse_((eb, p) =>
         submitted(p.writes)(landed => written(acquire(point, eb, sent, p, landed)))
       )
       // the body is accounted for: now the peer answers for what it offered
       _ <- fault(
         LeiosFetchFault.BlockWrongSize(point, word32(request.offeredSize), word32(sent))
       ).whenA(wrongLength)
-      _ <- tooBig.traverse_(bound =>
-        fault[Unit](LeiosFetchFault.ClosureTooBig(point, closure, word32(bound)))
-      )
     yield ()
 
   /** `processLeiosBlockTxs` of the transactions `peer` sent for `request`. */
@@ -321,21 +337,6 @@ object LeiosFetchArrival:
       * transactions.
       */
     def writes: Long = if ingest.isEmpty then 2 else 3
-
-  /** `duplicateTxHashes` (`LeiosDemoLogic.hs` 930-936 at ouroboros-consensus 2416493b): the hashes
-    * a body lists more than once, in their bytes' order, counted in a map ordered by `order`, as
-    * `Map.fromListWith` counts them. They are never hashed: a producer chooses them, and
-    * `Bytes.hashCode` collisions are cheap to make.
-    */
-  def duplicateTxHashes(txs: Vector[(LeiosTxHash, Word32)])(using
-      order: Ordering[LeiosTxHash]
-  ): Vector[LeiosTxHash] =
-    txs
-      .foldLeft(SortedMap.empty[LeiosTxHash, Int])((counts, entry) =>
-        counts.updatedWith(entry._1)(n => Some(n.fold(1)(_ + 1)))
-      )
-      .collect { case (hash, n) if n > 1 => hash }
-      .toVector
 
   /** The body's transactions by offset (`fullTxSet`, `LeiosDemoLogic.hs` 1028-1029). */
   def txSet(eb: LeiosEb): SortedMap[Int, (LeiosTxHash, BytesSize)] =
