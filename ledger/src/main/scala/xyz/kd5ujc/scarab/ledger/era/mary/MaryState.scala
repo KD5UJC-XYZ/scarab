@@ -4,21 +4,32 @@ package xyz.kd5ujc.scarab.ledger.era.mary
 import monocle.{Getter, Lens}
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.Ptr
-import xyz.kd5ujc.scarab.ledger.era.ShelleyEraAccounts
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraCertState,
+  EraTxBody,
+  Obligations,
+  PParams,
+  ShelleyEraAccounts,
+  TxBody,
+  TxLevel
+}
 import xyz.kd5ujc.scarab.ledger.state.{
   Mary,
+  Coin,
   CompactCoin,
   Credential,
+  DState,
   KeyHash,
+  PState,
   ShelleyAccountState,
   ShelleyAccounts,
+  ShelleyCertState,
   StakePool,
   Staking
 }
 
-/** Mary's instances of the state classes, over the records the node keeps ([[ShelleyAccounts]]), as
-  * Shelley's and Allegra's are. Its certificate state (`Mary/State/CertState.hs:11-24`,
-  * cardano-ledger f649f975) waits for Mary's transaction body (#85, stage 5 slice 3b).
+/** Mary's instances of the state classes, over the records the node keeps ([[ShelleyAccounts]],
+  * [[ShelleyCertState]]), as Shelley's and Allegra's are.
   */
 object MaryState:
   /** `instance EraAccounts MaryEra` and `instance ShelleyEraAccounts MaryEra`
@@ -63,3 +74,37 @@ object MaryState:
 
     override val ptrAccountStateG: Getter[ShelleyAccountState, Ptr] =
       ShelleyAccountState.ptr.asGetter
+
+  /** `instance EraCertState MaryEra`
+    * (`eras/mary/impl/src/Cardano/Ledger/Mary/State/CertState.hs:11-24`, cardano-ledger
+    * f649f975): Shelley's record, lenses and functions (`Shelley/State/CertState.hs:77-94`).
+    */
+  val certState: EraCertState[Mary] = new EraCertState[Mary]:
+    override def accountsOf: ShelleyEraAccounts[Mary] = accounts
+
+    /** `certDStateL = shelleyCertDStateL`. */
+    override val certDStateL: Lens[ShelleyCertState, DState[ShelleyAccounts]] =
+      ShelleyCertState.dState
+
+    /** `certPStateL = shelleyCertPStateL`. */
+    override val certPStateL: Lens[ShelleyCertState, PState] = ShelleyCertState.pState
+
+    /** `obligationCertState = shelleyObligationCertState`. */
+    override def obligationCertState(certState: ShelleyCertState): Obligations =
+      EraCertState.shelleyObligationCertState[Mary](certState)(using this)
+
+    /** `certsTotalDepositsTxBody = shelleyCertsTotalDepositsTxBody`. */
+    override def certsTotalDepositsTxBody(
+        pp: PParams[Mary],
+        certState: ShelleyCertState,
+        body: TxBody[TxLevel.Top, Mary]
+    )(using EraTxBody[Mary]): Coin =
+      EraCertState.shelleyCertsTotalDepositsTxBody[Mary](pp, certState, body)(using this)
+
+    /** `certsTotalRefundsTxBody = shelleyCertsTotalRefundsTxBody`. */
+    override def certsTotalRefundsTxBody[L <: TxLevel](
+        pp: PParams[Mary],
+        accounts: ShelleyAccounts,
+        body: TxBody[L, Mary]
+    )(using b: EraTxBody[Mary], l: b.Level[L]): Coin =
+      EraCertState.shelleyCertsTotalRefundsTxBody[Mary, L](pp, accounts, body)(using this)

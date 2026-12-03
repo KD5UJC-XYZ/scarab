@@ -5,6 +5,7 @@ import cats.Monoid
 import monocle.Lens
 import xyz.kd5ujc.scarab.ledger.state.{
   Accounts,
+  Allegra,
   Alonzo,
   Babbage,
   CertState,
@@ -19,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   DState,
   EraTag,
   KeyHash,
+  Mary,
   PState,
   Shelley,
   StakePool,
@@ -99,6 +101,10 @@ trait ConwayEraCertState[E <: EraTag] extends EraCertState[E]:
 object EraCertState:
   given shelley: EraCertState[Shelley] =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyState.certState
+  given allegra: EraCertState[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraState.certState
+  given mary: EraCertState[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryState.certState
   given alonzo: EraCertState[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoState.certState
   given babbage: EraCertState[Babbage] =

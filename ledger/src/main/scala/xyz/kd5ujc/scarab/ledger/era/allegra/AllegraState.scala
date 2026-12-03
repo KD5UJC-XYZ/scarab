@@ -4,21 +4,32 @@ package xyz.kd5ujc.scarab.ledger.era.allegra
 import monocle.{Getter, Lens}
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.Ptr
-import xyz.kd5ujc.scarab.ledger.era.ShelleyEraAccounts
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraCertState,
+  EraTxBody,
+  Obligations,
+  PParams,
+  ShelleyEraAccounts,
+  TxBody,
+  TxLevel
+}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
+  Coin,
   CompactCoin,
   Credential,
+  DState,
   KeyHash,
+  PState,
   ShelleyAccountState,
   ShelleyAccounts,
+  ShelleyCertState,
   StakePool,
   Staking
 }
 
-/** Allegra's instances of the state classes, over the records the node keeps ([[ShelleyAccounts]]),
-  * as Shelley's and Mary's are. Its certificate state (`Allegra/State/CertState.hs:11-24`,
-  * cardano-ledger f649f975) waits for Allegra's transaction body (#85, stage 5 slice 3b).
+/** Allegra's instances of the state classes, over the records the node keeps ([[ShelleyAccounts]],
+  * [[ShelleyCertState]]), as Shelley's and Mary's are.
   */
 object AllegraState:
   /** `instance EraAccounts AllegraEra` and `instance ShelleyEraAccounts AllegraEra`
@@ -63,3 +74,37 @@ object AllegraState:
 
     override val ptrAccountStateG: Getter[ShelleyAccountState, Ptr] =
       ShelleyAccountState.ptr.asGetter
+
+  /** `instance EraCertState AllegraEra`
+    * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/State/CertState.hs:11-24`, cardano-ledger
+    * f649f975): Shelley's record, lenses and functions (`Shelley/State/CertState.hs:77-94`).
+    */
+  val certState: EraCertState[Allegra] = new EraCertState[Allegra]:
+    override def accountsOf: ShelleyEraAccounts[Allegra] = accounts
+
+    /** `certDStateL = shelleyCertDStateL`. */
+    override val certDStateL: Lens[ShelleyCertState, DState[ShelleyAccounts]] =
+      ShelleyCertState.dState
+
+    /** `certPStateL = shelleyCertPStateL`. */
+    override val certPStateL: Lens[ShelleyCertState, PState] = ShelleyCertState.pState
+
+    /** `obligationCertState = shelleyObligationCertState`. */
+    override def obligationCertState(certState: ShelleyCertState): Obligations =
+      EraCertState.shelleyObligationCertState[Allegra](certState)(using this)
+
+    /** `certsTotalDepositsTxBody = shelleyCertsTotalDepositsTxBody`. */
+    override def certsTotalDepositsTxBody(
+        pp: PParams[Allegra],
+        certState: ShelleyCertState,
+        body: TxBody[TxLevel.Top, Allegra]
+    )(using EraTxBody[Allegra]): Coin =
+      EraCertState.shelleyCertsTotalDepositsTxBody[Allegra](pp, certState, body)(using this)
+
+    /** `certsTotalRefundsTxBody = shelleyCertsTotalRefundsTxBody`. */
+    override def certsTotalRefundsTxBody[L <: TxLevel](
+        pp: PParams[Allegra],
+        accounts: ShelleyAccounts,
+        body: TxBody[L, Allegra]
+    )(using b: EraTxBody[Allegra], l: b.Level[L]): Coin =
+      EraCertState.shelleyCertsTotalRefundsTxBody[Allegra, L](pp, accounts, body)(using this)
