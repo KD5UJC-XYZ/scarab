@@ -353,9 +353,9 @@ def review_of(number, body="", user=MAINTAINER, state="APPROVED", user_type="Use
     return {"id": number, "state": state, "body": body, "user": {"id": user, "type": user_type}}
 
 
-def stamp(effort, model=None, **extra):
+def stamp(effort, model=None):
     return policy.codex_review.stamp({"model": model or policy.codex_review.MODEL, "effort": effort, "level": 1,
-                                      "head": "a" * 40, **extra})
+                                      "head": "a" * 40})
 
 
 def stamped(effort, model=None, text="No findings; checked the diff."):
