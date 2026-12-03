@@ -58,9 +58,11 @@ final case class LeiosHeaderBody(
   * The reference is the build of the public Leios testnet (cardano-node b004fe0c, cardano-ledger
   * 9df9f98c, `docs/leios.md` section 1), whose Dijkstra block holds it (`ShelleyProtocolHeader
   * (Praos2 c) = Leios.Header c`, ouroboros-consensus 2416493b
-  * `Ouroboros/Consensus/Protocol/Praos2.hs:57`). `raw` is the exact encoding; the block hash is its
-  * Blake2b-256 digest. The KES signature is over `signable`, the header body's original bytes: the
-  * body is memoized and `getSignableRepresentation = originalBytes`
+  * `Ouroboros/Consensus/Protocol/Praos2.hs:57`). `raw` is the exact encoding as it came; the block
+  * hash is the Blake2b-256 digest of the header encoded again ([[LeiosHeader.hashed]]), which is
+  * `raw` itself for a header whose outer list and signature have their shortest heads. The KES
+  * signature is over `signable`, the header body's original bytes: the body is memoized and
+  * `getSignableRepresentation = originalBytes`
   * (`libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:164-165`).
   */
 final case class LeiosHeader(
@@ -116,6 +118,12 @@ final case class LeiosHeader(
   def point: ChainSync.Point =
     ChainSync.Point.Block(ChainSync.UInt64.saturating(slot), hash)
 
+  /** `headerSize` (`libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:240-242`,
+    * cardano-ledger 2db03976): the length of the header encoded again, whose digest is [[hash]]
+    * ([[LeiosHeader.hashed]]), not of `raw`.
+    */
+  def size: Int = LeiosHeader.signed(signable, kesSignature).size
+
   /** The fields of the header body, without its bytes. */
   def body: LeiosHeaderBody =
     LeiosHeaderBody(
@@ -141,12 +149,32 @@ object LeiosHeader:
     * encoded again. For a header that was read, they are its [[LeiosHeader.signable]], which a
     * header body with a non-minimal head or an indefinite list holds as it came and an encoding of
     * its fields would not; for a block being forged, the [[LeiosHeaderBody.encode]] that was
-    * signed. The reference memoizes the header so (`mkHeader`, `:251-258`): these are its bytes,
-    * and their Blake2b-256 digest the block hash.
+    * signed. These are the bytes the block hash is the digest of ([[hashed]]).
     */
   def signed(signable: Bytes, kesSignature: Bytes): Bytes =
     import HeaderBodyEncoding.{bytes as bstr, join, list}
     join(Vector(list(2), signable.toArray, bstr(kesSignature)))
+
+  /** The block hash of a header whose body's original bytes are `signable` and whose KES signature
+    * is `kesSignature`: the Blake2b-256 digest of the header encoded again ([[signed]]), not of the
+    * bytes it came as (`headerHash = extractHash . hashAnnotated`, with `instance SafeToHash
+    * (Header crypto) where originalBytes = Plain.serialize'`, `libs/cardano-protocol/src/Cardano/
+    * Protocol/Leios/BlockHeader.hs:234-248` and `:311-313`, cardano-ledger 2db03976), which
+    * consensus takes as the block's hash (`pHeaderHash`, ouroboros-consensus e22007791
+    * `Ouroboros/Consensus/Shelley/Protocol/Praos.hs:220-221`). Its size, `headerSize =
+    * originalBytesSize` (`BlockHeader.hs:240-242`), is the length of the same bytes
+    * ([[LeiosHeader.size]]).
+    *
+    * The one place of a compatibility choice of the build (cardano-ledger 2db039761, "Hash the
+    * whole encoded Leios header, as the prototype does", marked `COMPAT` at `:234`), which a later
+    * release may change. The build of rc-2026w47 memoized the whole header and hashed the bytes it
+    * came as (`newtype Header crypto = HeaderConstr (MemoBytes (HeaderRaw crypto))`, `hashAnnotated
+    * = getMemoSafeHash`, `BlockHeader.hs:239-249`, cardano-ledger 9df9f98c): the two differ only
+    * for a header whose outer list or signature has a longer head than the shortest, or an
+    * indefinite list, which a peer can send without breaking the KES signature over the body.
+    */
+  def hashed(signable: Bytes, kesSignature: Bytes): Bytes =
+    Blake2b.hash256.hash(signed(signable, kesSignature))
 
   /** Decode `[header_body, body_signature]` with the 12-element body, as the Leios header of the
     * testnet's build reads it at decoder version 12 (`libs/cardano-protocol/src/Cardano/Protocol/
@@ -198,7 +226,7 @@ object LeiosHeader:
     yield LeiosHeader(
       raw,
       outer(0).original,
-      Blake2b.hash256.hash(raw),
+      hashed(outer(0).original, kes),
       blockNo,
       slot,
       prev,
