@@ -557,10 +557,8 @@ object QueryAnswers:
       .filter(_.nonEmpty)
       .fold(pd)(keep => pd.copy(distribution = pd.distribution.filter((id, _) => keep(id.bytes))))
 
-  /** `GetStakeDistribution2` in Dijkstra of the Leios build: `poolsByTotalStakeFraction` of the
-    * current stake, written as `PoolDistr` is at version 12, a pool's voting key its fourth item
-    * where it has one (`EncCBOR IndividualPoolStake`, `State/PoolDistr.hs:86-98`, cardano-ledger
-    * 2db03976; [[LeiosStateCodecs.poolDistr]]).
+  /** `poolsByTotalStakeFraction` of the current stake, as `GetStakeDistribution2` asks it in
+    * Dijkstra of the Leios build.
     */
   private def currentStakeFraction(
       env: QueryEnv,
@@ -570,7 +568,13 @@ object QueryAnswers:
       scaledByTotalStake(current, env.maxSupply - scalars.chainAccount.reserves.value)
     }
 
-  private val leiosPoolDistr: Codec[mirror.PoolDistr] =
+  /** `PoolDistr` at version 12, what `GetStakeDistribution2` answers in Dijkstra of the Leios build
+    * (`LC.toEraCBOR @era`, `Shelley/Ledger/Query.hs:950`, ouroboros-consensus e22007791db8): a
+    * pool's voting key its fourth item where it has one, three items where it has none (`EncCBOR
+    * IndividualPoolStake`, `State/PoolDistr.hs:86-98`, cardano-ledger 2db03976), as
+    * [[LeiosStateCodecs.poolDistr]] writes it.
+    */
+  private[ntc] val leiosPoolDistr: Codec[mirror.PoolDistr] =
     LeiosStateCodecs.poolDistr(using dijkstraVersion)
 
   /** `QueryResultPoolDistr` at version 12 (`Api/State/Query.hs:882-945`, cardano-ledger 2db03976),
@@ -580,7 +584,7 @@ object QueryAnswers:
     * (`nesStakePoolDistrG`, `Shelley/LedgerState/Types.hs:692-693`; `calculatePoolDistr`,
     * `State/SnapShots.hs:676-696`).
     */
-  private val leiosSetDistribution: Codec[mirror.PoolDistr] =
+  private[ntc] val leiosSetDistribution: Codec[mirror.PoolDistr] =
     given ProtVer = dijkstraVersion
     import LeiosStateCodecs.given
     Record.of[mirror.PoolDistr](

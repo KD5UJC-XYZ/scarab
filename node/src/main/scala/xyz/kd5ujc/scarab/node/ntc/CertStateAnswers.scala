@@ -274,7 +274,7 @@ object CertStateAnswers:
     * its state (`bksKey <$> spsBlsKey`), as Dijkstra's answers write them. Its metadata is read as
     * a stored term is ([[mirror.PoolMetadata.held]]).
     */
-  private def withKey(
+  private[ntc] def withKey(
       network: Int,
       id: Bytes,
       p: mirror.StakePoolState
