@@ -79,7 +79,14 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       val h = b.header
       assertEquals(b.era, era(row.tag), s"block ${row.blockNo}")
       assertEquals(h.era, b.era, s"block ${row.blockNo}")
-      assertEquals(h.hash.hex, row.hash, s"block ${row.blockNo}")
+      assertEquals(Blake2b.hash256.hash(h.raw).hex, row.hash, s"block ${row.blockNo}")
+      // a Dijkstra header hashes its body's original bytes and its raw KES signature
+      // (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), which the devnet's build did not
+      h match
+        case s: Header.Shelley if row.tag == 8 =>
+          assertEquals(s.hash, Blake2b.hash256.hash(s.signable ++ s.kesSignature))
+          assertNotEquals(s.hash.hex, row.hash, s"block ${row.blockNo}")
+        case _ => assertEquals(h.hash.hex, row.hash, s"block ${row.blockNo}")
       assertEquals((h.blockNo, h.slot), (row.blockNo, row.slot))
     }
     later.foreach { row =>
@@ -91,14 +98,20 @@ class DijkstraCodecsSuite extends munit.FunSuite:
     }
   }
 
-  test("a header read by its era hashes its original bytes; Dijkstra's signs its body's") {
+  test(
+    "a header read by its era hashes its original bytes, Dijkstra's its body's and signature"
+  ) {
     assertEquals(headers.map(_.tag).distinct, Vector(7, 8))
     headers.foreach { row =>
       val h = Header.fromRaw(era(row.tag), row.raw).fold(e => fail(e.message), identity)
       assertEquals(h.era, era(row.tag))
       assertEquals(h.raw, row.raw)
-      assertEquals(h.hash, Blake2b.hash256.hash(row.raw))
-      assertEquals(h.hash.hex, row.hash)
+      // the devnet recorded the hash of the whole header, which Conway's still is
+      assertEquals(Blake2b.hash256.hash(row.raw).hex, row.hash)
+      if row.tag == 8 then
+        assertEquals(h.hash, Blake2b.hash256.hash(h.signable ++ h.kesSignature))
+        assertNotEquals(h.hash.hex, row.hash)
+      else assertEquals(h.hash.hex, row.hash)
       if row.tag == 8 then
         val body = node(row.raw).value match
           case Value.Arr(xs) => xs(0).original
@@ -364,7 +377,12 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       val raw = hex(p(5))
       Block.decodeShelley(raw) match
         case Right(b: Block.Dijkstra) =>
-          assertEquals(b.header.hash.hex, p(4), p(0))
+          // the testnet recorded the hash of the whole header (rc-2026w44)
+          assertEquals(Blake2b.hash256.hash(b.header.raw).hex, p(4), p(0))
+          assertEquals(
+            b.header.hash,
+            Blake2b.hash256.hash(b.header.signable ++ b.header.kesSignature)
+          )
           assertEquals(b.block, LeiosBlock.decode(raw).fold(e => fail(e.message), identity))
         case other => fail(s"${p(0)}: $other")
     }

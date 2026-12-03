@@ -296,9 +296,9 @@ object Praos2:
     * consensus 2416493b), the envelope checks a relayed announcement's header meets out of context
     * (`validateAnnouncementHeader`, `LeiosDemoLogic/Announcements/Validate.hs:218-224`): the node's
     * major version, the header's size and the body's size in `view`. The header's size is
-    * `headerSize`, of the header encoded again ([[LeiosHeader.size]]), not of the bytes it came in
-    * (`envelopeChecks` of `Praos2`, ouroboros-consensus e22007791
-    * `Shelley/Protocol/Praos.hs:232-237`).
+    * `pHeaderSize = LeiosCodec.headerSize` ([[LeiosHeader.size]], whose bytes are the format's one
+    * place), not the length of the bytes it came in (`envelopeChecks` of `Praos2`,
+    * ouroboros-consensus e22007791 `Shelley/Protocol/Praos.hs:232-237`).
     */
   def additionalEnvelope(
       config: Config,

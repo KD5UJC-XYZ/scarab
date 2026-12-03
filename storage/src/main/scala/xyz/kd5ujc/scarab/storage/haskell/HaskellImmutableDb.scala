@@ -9,6 +9,8 @@ import scodec.codecs.{int32, uint16, uint32, vector}
 import xyz.kd5ujc.scarab.storage.{Binary, FileNumber}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{ChainError, LeiosHeader}
+import xyz.kd5ujc.scarab.protocol.HfcHeader
 
 /** A chunk number of the Haskell ImmutableDB (`NNNNN.chunk`, five digits). */
 opaque type ChunkNo = Int
@@ -107,6 +109,9 @@ enum ChunkFault:
   case HeaderOutOfBlock(entry: Int)
   case CrcMismatch(entry: Int, expected: Int, actual: Int)
   case HeaderHashMismatch(entry: Int)
+
+  /** A Dijkstra block's header that does not decode, so its hash cannot be taken. */
+  case HeaderUndecodable(entry: Int, cause: ChainError)
   case SlotMismatch(entry: Int, expected: Long, found: Long)
 
   def message: String = this match
@@ -127,6 +132,7 @@ enum ChunkFault:
     case HeaderOutOfBlock(i)       => s"entry $i: header lies outside the block"
     case CrcMismatch(i, e, a)      => s"entry $i: CRC32 ${hex(a)}, index says ${hex(e)}"
     case HeaderHashMismatch(i)     => s"entry $i: header hash differs from the index"
+    case HeaderUndecodable(i, c)   => s"entry $i: Dijkstra header does not decode: ${c.message}"
     case SlotMismatch(i, e, f)     => s"entry $i: slot $f, expected $e"
 
   private def hex(i: Int): String = f"$i%08x"
@@ -373,14 +379,8 @@ object ChunkValidator:
           )
           actual = crc(data, start.toInt, size)
           _ <- Either.cond(actual == e.crc, (), ChunkFault.CrcMismatch(i, e.crc, actual))
-          _ <- Either.cond(
-            !shelleyBased(data, start.toInt, size) ||
-              Blake2b.hash256.hash(
-                Bytes.wrap(data, start.toInt + e.headerOffset, e.headerSize)
-              ) == e.headerHash,
-            (),
-            ChunkFault.HeaderHashMismatch(i)
-          )
+          hash <- headerHash(i, data, start.toInt, size, e)
+          _ <- Either.cond(hash.forall(_ == e.headerHash), (), ChunkFault.HeaderHashMismatch(i))
           expectedSlot = pos match
             case BlockPosition.Ebb(epoch) => epoch
             case BlockPosition.Regular(s) => s
@@ -426,12 +426,30 @@ object ChunkValidator:
     c.update(a, from, len)
     c.getValue.toInt
 
-  /** `[tag, block]` with a tag of 2 or more: a Shelley-based block, whose header hash is the
-    * Blake2b-256 of the header bytes (Byron's is over a wrapper and is checked by decoding the
-    * block).
+  /** `[tag, block]` with a tag of 2 or more: a Shelley-based block, whose header hash is taken here
+    * (Byron's is over a wrapper and is checked by decoding the block).
     */
   private def shelleyBased(a: Array[Byte], from: Int, size: Int): Boolean =
     size >= 2 && a(from) == 0x82.toByte && (a(from + 1) & 0xff) >= 2 && (a(from + 1) & 0xff) < 24
+
+  /** The header hash of the Shelley-based block of entry `i` at `from`, none for a Byron block: a
+    * Dijkstra block's as [[LeiosHeader.hash]], which is not the digest of the header's bytes
+    * ([[LeiosHeader.hashedBytes]]), an earlier era's the Blake2b-256 of its header's bytes.
+    */
+  private def headerHash(
+      i: Int,
+      a: Array[Byte],
+      from: Int,
+      size: Int,
+      e: SecondaryEntry
+  ): Either[ChunkFault, Option[Bytes]] =
+    val header = Bytes.wrap(a, from + e.headerOffset, e.headerSize)
+    if !shelleyBased(a, from, size) then Right(None)
+    else if (a(from + 1) & 0xff) == HfcHeader.DijkstraBlockTag then
+      LeiosHeader
+        .decode(header)
+        .fold(c => Left(ChunkFault.HeaderUndecodable(i, c)), h => Right(Some(h.hash)))
+    else Right(Some(Blake2b.hash256.hash(header)))
 
 /** The three files of a chunk. */
 enum FileKind:

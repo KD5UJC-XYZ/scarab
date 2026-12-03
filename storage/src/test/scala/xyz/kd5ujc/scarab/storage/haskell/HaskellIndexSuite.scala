@@ -260,6 +260,61 @@ class HaskellIndexSuite extends ScalaCheckSuite:
     }
   }
 
+  /** The first Dijkstra header of the public Leios testnet, from its ChainSync envelope
+    * (`fixtures/leios/testnet/headers-from-origin.tsv`).
+    */
+  private lazy val leiosHeader: Bytes =
+    import scala.jdk.CollectionConverters.*
+    val row = java.nio.file.Files
+      .readAllLines(
+        java.nio.file.Path.of("fixtures", "leios", "testnet", "headers-from-origin.tsv")
+      )
+      .asScala
+      .find(l => !l.startsWith("#") && l.nonEmpty)
+      .getOrElse(fail("no header"))
+      .split('\t')
+    xyz.kd5ujc.scarab.protocol.HfcHeader.decode(
+      Bytes.fromHex(row(4)).fold(e => fail(e.toString), identity)
+    ) match
+      case Right(xyz.kd5ujc.scarab.protocol.HfcHeader.Dijkstra(raw)) => raw
+      case other                                                     => fail(other.toString)
+
+  test("a Dijkstra block's header hash is checked as the Leios header hashes, not its bytes'") {
+    val tag = xyz.kd5ujc.scarab.protocol.HfcHeader.DijkstraBlockTag
+    val decoded = xyz.kd5ujc.scarab.ledger.LeiosHeader
+      .decode(leiosHeader)
+      .fold(e => fail(e.message), identity)
+    // `[8, [header]]`, the header at offset 3
+    def item(header: Bytes, hash: Bytes): Item =
+      val block = Array(0x82.toByte, tag.toByte, 0x81.toByte) ++ header.toArray
+      Item(BlockPosition.Regular(chunkSlots.firstSlot(chunk)), block, hash, 3, header.size)
+    def validated(i: Item) =
+      val files = chunkFiles(chunkSlots, Vector(i))
+      ChunkValidator.validate(
+        chunk,
+        chunkSlots,
+        PrimaryIndex.parse(files.primary, chunkSlots, false).toOption.get,
+        SecondaryIndex.parse(files.secondary, false).toOption.get,
+        files.chunk,
+        mostRecent = false
+      )
+    // the hash of its body's original bytes and its raw KES signature
+    assertEquals(validated(item(leiosHeader, decoded.hash)).map(_.blocks.size), Right(1))
+    // the digest of the header's bytes, which the build of rc-2026w48 took, is not it
+    val whole = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(leiosHeader)
+    assertNotEquals(whole, decoded.hash)
+    assert(isLeft(validated(item(leiosHeader, whole))) {
+      case ChunkFault.HeaderHashMismatch(0) => true
+      case _                                => false
+    })
+    // a header that does not decode has no hash to compare
+    val cut = Bytes.fromArray(cborBytes(leiosHeader.toArray.take(100)))
+    assert(isLeft(validated(item(cut, whole))) {
+      case ChunkFault.HeaderUndecodable(0, _) => true
+      case _                                  => false
+    })
+  }
+
   property(
     "a truncated chunk file is a typed fault; the most recent chunk keeps its whole blocks"
   ) {
