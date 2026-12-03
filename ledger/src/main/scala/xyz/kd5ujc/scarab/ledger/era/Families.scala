@@ -148,6 +148,8 @@ type ScriptsNeeded[E <: EraTag] = E match
   */
 type TxAuxData[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxAuxData
+  case Allegra  => allegra.AllegraTxAuxData
+  case Mary     => mary.MaryTxAuxData
   case Alonzo   => alonzo.AlonzoTxAuxData
   case Babbage  => babbage.BabbageTxAuxData
   case Conway   => conway.ConwayTxAuxData
@@ -189,6 +191,8 @@ type StAnnTx[L <: TxLevel, E <: EraTag] = E match
   */
 type StAnnTxCache[E <: EraTag] = E match
   case Shelley  => Unit
+  case Allegra  => Unit
+  case Mary     => Unit
   case Alonzo   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Alonzo]]
   case Babbage  => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Babbage]]
   case Conway   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Conway]]

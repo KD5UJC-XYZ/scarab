@@ -100,6 +100,14 @@ object AllegraTxOut:
 opaque type AllegraTimelock = Timelock
 
 object AllegraTimelock:
+  /** Allegra's native-script reader of a node, with the flat decoder's refusal: the time-lock
+    * language.
+    */
+  private[era] def read(n: Node)(using ByteStrings): Either[LedgerDecodeError, AllegraTimelock] =
+    NativeScriptRep
+      .decode[xyz.kd5ujc.scarab.ledger.era.NativeForm.Timelock](n)
+      .leftMap(LedgerDecodeError.NativeScript(_))
+
   /** Allegra's native-script decoder: the time-lock language. */
   def decode(n: Node)(using ByteStrings): Either[EraTxError, AllegraTimelock] =
     NativeScriptRep

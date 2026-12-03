@@ -137,6 +137,14 @@ object MaryTxOut:
 opaque type MaryTimelock = Timelock
 
 object MaryTimelock:
+  /** Mary's native-script reader of a node, with the flat decoder's refusal: the time-lock
+    * language.
+    */
+  private[era] def read(n: Node)(using ByteStrings): Either[LedgerDecodeError, MaryTimelock] =
+    NativeScriptRep
+      .decode[xyz.kd5ujc.scarab.ledger.era.NativeForm.Timelock](n)
+      .leftMap(LedgerDecodeError.NativeScript(_))
+
   /** Mary's native-script decoder: the time-lock language. */
   def decode(n: Node)(using ByteStrings): Either[EraTxError, MaryTimelock] =
     NativeScriptRep

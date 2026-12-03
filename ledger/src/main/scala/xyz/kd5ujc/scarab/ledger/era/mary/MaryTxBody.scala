@@ -24,9 +24,9 @@ import xyz.kd5ujc.scarab.ledger.state.{Coin, Mary, Withdrawals}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A Mary transaction body: `TxBody TopTx MaryEra`
-  * (`eras/mary/impl/src/Cardano/Ledger/Mary/TxBody.hs:173-174, 183`), the representation the
-  * reference shares between Allegra and Mary ([[AllegraTxBodyRep]]) with Mary's outputs,
-  * certificates and update, and a multi-asset to mint (`MaryTxBodyRaw l = AllegraTxBodyRaw
+  * (`eras/mary/impl/src/Cardano/Ledger/Mary/TxBody.hs:173-174, 183`, cardano-ledger f649f975), the
+  * representation the reference shares between Allegra and Mary ([[AllegraTxBodyRep]]) with Mary's
+  * outputs, certificates and update, and a multi-asset to mint (`MaryTxBodyRaw l = AllegraTxBodyRaw
   * MultiAsset l MaryEra`, `eras/mary/impl/src/Cardano/Ledger/Mary/TxBody.hs:86`), a type of its
   * own. Made only by [[MaryTxBody.decode]].
   */

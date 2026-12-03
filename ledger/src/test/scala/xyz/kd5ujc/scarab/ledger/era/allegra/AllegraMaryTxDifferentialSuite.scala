@@ -8,7 +8,10 @@ import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
+  AuxiliaryScripts,
   Block,
+  ByteStrings,
+  DecoderVersion,
   DecodeField,
   LedgerDecodeError,
   Tx as FlatTx,
@@ -16,7 +19,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.era.{AllegraTxBodyRep, EraTxError, KeptUpdate, TxCert}
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
-import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxBody, MaryTxOut}
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxAuxData, MaryTxBody, MaryTxOut}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, EraTag, Mary}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -283,4 +286,55 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         .map(_.rep.vldt),
       Right(xyz.kd5ujc.scarab.ledger.era.ValidityInterval(Some(BigInt(10)), Some(BigInt(100))))
     )
+  }
+
+  /** Auxiliary data read both ways: the era's decoder accepts what the flat reader accepts, with
+    * the scripts' bytes in order, and refuses what it refuses.
+    */
+  private def sameAux(era: Era, raw: Bytes, what: String): Boolean =
+    val version = DecoderVersion.of(era)
+    val flat = AuxiliaryScripts.read(raw, era, version.value)(using ByteStrings.of(version))
+    val read = era match
+      case Era.Allegra =>
+        AllegraTxAuxData.decode(raw).map(a => (a.rep.raw, a.rep.nativeScripts.map(_.rep.raw)))
+      case _ => MaryTxAuxData.decode(raw).map(a => (a.rep.raw, a.rep.nativeScripts.map(_.rep.raw)))
+    assertEquals(read.isRight, flat.isRight, s"$what: era $read, flat $flat")
+    read.foreach((r, _) => assertEquals(r, raw, what))
+    read.isRight
+
+  test("no recorded Allegra or Mary transaction holds auxiliary data") {
+    val counts = Vector(Era.Allegra, Era.Mary).map { era =>
+      val aux = wholeTxs(era).flatMap((_, raw) =>
+        Option.when(items(raw)(2).value != Value.Null)(items(raw)(2).original)
+      )
+      (era, aux.size, aux.count(sameAux(era, _, s"$era")))
+    }
+    // the recorded transactions hold no auxiliary data: the crafted ones below are the coverage
+    assertEquals(counts, Vector((Era.Allegra, 0, 0), (Era.Mary, 0, 0)))
+  }
+
+  test("crafted auxiliary data, in the map and the array forms, are read alike both ways") {
+    val sig = "8200581c" + "22" * 28
+    val before = "820401"
+    val long = "7840" + "61" * 64 + "61"
+    Vector(Era.Allegra, Era.Mary).foreach { era =>
+      def ok(h: String) = assert(sameAux(era, hex(h), s"$era $h"))
+      def no(h: String) = assert(!sameAux(era, hex(h), s"$era $h"))
+      ok("a0")
+      ok("a10163616263")
+      ok("82a080")
+      ok(s"82a10102 82$sig$before".replace(" ", ""))
+      ok(s"82a1010282${sig}${before}")
+      no("83a08080")
+      no("9fa080ff")
+      no("80")
+      no(s"a101$long")
+      no("8280a0")
+      no("01")
+    }
+    assertEquals(
+      AllegraTxAuxData.decode(hex(s"82a1010282$sig$before")).map(_.rep.nativeScripts.size),
+      Right(2)
+    )
+    assertEquals(MaryTxAuxData.decode(hex("a10102")).map(_.rep.metadata.size), Right(1))
   }

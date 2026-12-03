@@ -31,10 +31,10 @@ import xyz.kd5ujc.scarab.ledger.state.{Coin, Allegra, Withdrawals}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** An Allegra transaction body: `TxBody TopTx AllegraEra`
-  * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/TxBody.hs:254-255`), the representation the
-  * reference shares between Allegra and Mary ([[AllegraTxBodyRep]]) with Allegra's outputs,
-  * certificates and update, and nothing to mint (`AllegraTxBodyRaw ()`), a type of its own. Made
-  * only by [[AllegraTxBody.decode]].
+  * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/TxBody.hs:254-255`, cardano-ledger f649f975), the
+  * representation the reference shares between Allegra and Mary ([[AllegraTxBodyRep]]) with
+  * Allegra's outputs, certificates and update, and nothing to mint (`AllegraTxBodyRaw ()`), a type
+  * of its own. Made only by [[AllegraTxBody.decode]].
   */
 opaque type AllegraTxBody = AllegraTxBodyRep[Allegra, Unit]
 
