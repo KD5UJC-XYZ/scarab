@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger.era.allegra
+
+import java.nio.file.{Files, Path}
+import scala.collection.immutable.SortedSet
+import scala.jdk.CollectionConverters.*
+import io.circe.{Json, parser}
+import munit.FunSuite
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  DecodeField,
+  LedgerDecodeError,
+  Tx as FlatTx,
+  TxBody as FlatTxBody
+}
+import xyz.kd5ujc.scarab.ledger.era.{AllegraTxBodyRep, EraTxError, KeptUpdate, TxCert}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxBody, MaryTxOut}
+import xyz.kd5ujc.scarab.ledger.rules.Convert
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, EraTag, Mary}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+
+/** Allegra's and Mary's era decoders against the flat decoder at each era, the path the node runs
+  * for them, at every layout: on every Allegra and Mary transaction the repository holds (the era
+  * walk, the chain-dependent capture, the recorded mainnet block and transaction, and the
+  * reference's refusal corpora), the two accept and refuse alike, and an accepted value projects to
+  * the flat one field by field.
+  */
+class AllegraMaryTxDifferentialSuite extends FunSuite:
+  private val layouts: Vector[StateLayout] = StateLayout.values.toVector
+
+  private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
+
+  private def lines(path: String): Vector[Json] =
+    Files
+      .readAllLines(Path.of(path))
+      .asScala
+      .toVector
+      .filter(_.trim.nonEmpty)
+      .map(l => parser.parse(l).fold(e => fail(e.message), identity))
+
+  private def str(j: Json, name: String): String =
+    j.hcursor.get[String](name).fold(e => fail(s"$name: ${e.message}"), identity)
+
+  private def items(raw: Bytes): Vector[Node] =
+    Cbor.decode(raw).toOption.map(_.value) match
+      case Some(Value.Arr(xs)) => xs
+      case other               => fail(s"not a list: $other")
+
+  private def envelope(t: Block.Transaction): Bytes =
+    Bytes(Vector(0x83.toByte)) ++ t.body ++ t.witnesses ++
+      t.auxiliaryData.getOrElse(Bytes(Vector(0xf6.toByte)))
+
+  // ---- the recorded transactions and blocks
+
+  private val blockFiles: Vector[String] = Vector(
+    "fixtures/eras/blocks.hex",
+    "fixtures/chain-dep/blocks.hex",
+    "fixtures/mainnet/mary-garbage-address-block.hex"
+  )
+
+  /** Every Shelley-based block of the block files, its source and the flat decoder's reading. */
+  private lazy val blocks: Vector[(String, Bytes, Block.Shelley)] =
+    blockFiles.flatMap { f =>
+      Files
+        .readString(Path.of(f))
+        .linesIterator
+        .zipWithIndex
+        .map((l, i) => (s"$f:${i + 1}", l.trim.split("\\s+").last))
+        .filter((_, h) => h.nonEmpty && !h.startsWith("8200") && !h.startsWith("8201"))
+        .map((at, h) => (at, hex(h)))
+        .flatMap { (at, raw) =>
+          Block.decodeShelley(raw) match
+            case Right(b: Block.Shelley) => Some((at, raw, b))
+            case _                       => None
+        }
+    }
+
+  /** The transactions of the reference's refusal corpora of `era`, `[era, #6.24(bytes .cbor tx)]`.
+    */
+  private def refusalTxs(era: String): Vector[(String, Bytes)] =
+    Vector(s"$era-families", s"$era-bootstrap-attributes").flatMap(d =>
+      lines(s"fixtures/reference/refusals/$d/cases/cases.jsonl").map(j =>
+        Cbor.decode(hex(str(j, "item"))).toOption.map(_.value) match
+          case Some(Value.Arr(Vector(_, tagged))) =>
+            tagged.value match
+              case Value.Tag(_, inner) =>
+                inner.value match
+                  case Value.ByteString(b) => (d, b)
+                  case other               => fail(s"not a byte string: $other")
+              case other => fail(s"not tagged: $other")
+          case other => fail(s"not a submitted transaction: $other")
+      )
+    )
+
+  /** Every whole transaction of `era` the repository records, with its source. */
+  private def wholeTxs(era: Era): Vector[(String, Bytes)] =
+    val name = era match
+      case Era.Allegra => "allegra"
+      case _           => "mary"
+    blocks
+      .filter(_._3.era == era)
+      .flatMap((at, _, b) => b.transactions.map(t => at.takeWhile(_ != ':') -> envelope(t))) ++
+      refusalTxs(name) ++
+      Option
+        .when(era == Era.Mary)(
+          "mary-pointer-tx" -> hex(
+            Files.readString(Path.of("fixtures/mainnet/mary-pointer-tx-9a47e091.hex")).trim
+          )
+        )
+        .toVector
+
+  // ---- the comparisons
+
+  private def check[A](field: String, era: A, flat: A): Vector[String] =
+    if era == flat then Vector.empty else Vector(s"$field: era $era, flat $flat")
+
+  /** Where the shared body projected onto the flat body's fields differs from it. */
+  private def bodyDifferences[E <: EraTag, M](
+      era: AllegraTxBodyRep[E, M],
+      flat: FlatTxBody,
+      outputs: Vector[xyz.kd5ujc.scarab.ledger.TxOut],
+      certs: Vector[xyz.kd5ujc.scarab.ledger.Certificate],
+      mint: Map[Bytes, Map[Bytes, BigInt]]
+  ): Vector[String] =
+    Vector(
+      check("raw", era.raw, flat.raw),
+      check("id", era.id, flat.id),
+      check("inputs", era.inputs, SortedSet.from(flat.inputs)),
+      check("outputs", outputs, flat.outputs),
+      check("fee", era.fee, Coin(flat.fee)),
+      check("validity end", era.vldt.invalidHereafter, flat.ttl),
+      check("validity start", era.vldt.invalidBefore, flat.validityStart),
+      check("certificates", certs, flat.certificates),
+      check("withdrawals", Right(era.withdrawals), Convert.withdrawals(flat.withdrawals)),
+      check("update bytes", era.update.map(_.stored), flat.update),
+      check("auxiliary data hash", era.auxDataHash, flat.auxDataHash),
+      check("mint", mint, flat.mint)
+    ).flatten
+
+  private def allegraDifferences(era: AllegraTxBody, flat: FlatTxBody): Vector[String] =
+    val r = era.rep
+    bodyDifferences(
+      r,
+      flat,
+      r.outputs.map(AllegraTxOut.toStored),
+      r.certs.map(c => BabbageTestKit.flatCertRep((c: TxCert[Allegra]).rep)),
+      Map.empty
+    ) ++ check(
+      "update values",
+      r.update.map(u => Right(u.update)),
+      flat.update.map(KeptUpdate.fromStored[Allegra](_).map(_.update))
+    )
+
+  private def maryDifferences(era: MaryTxBody, flat: FlatTxBody): Vector[String] =
+    val r = era.rep
+    bodyDifferences(
+      r,
+      flat,
+      r.outputs.map(MaryTxOut.toStored),
+      r.certs.map(c => BabbageTestKit.flatCertRep((c: TxCert[Mary]).rep)),
+      r.mint
+    ) ++ check(
+      "update values",
+      r.update.map(u => Right(u.update)),
+      flat.update.map(KeptUpdate.fromStored[Mary](_).map(_.update))
+    )
+
+  /** A body read both ways at every layout: both accept it and agree field by field, or both refuse
+    * it.
+    */
+  private def sameBody(era: Era, raw: Bytes, what: String): Boolean =
+    val flat = FlatTxBody.decode(raw, era)
+    layouts.forall { l =>
+      (era, flat) match
+        case (Era.Allegra, Right(f)) =>
+          val b = AllegraTxBody.decode(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
+          assertEquals(allegraDifferences(b, f), Vector.empty, s"$what at $l")
+          true
+        case (_, Right(f)) =>
+          val b = MaryTxBody.decode(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
+          assertEquals(maryDifferences(b, f), Vector.empty, s"$what at $l")
+          true
+        case (Era.Allegra, Left(e)) =>
+          assert(AllegraTxBody.decode(raw, l).isLeft, s"$what at $l: flat refuses with $e")
+          false
+        case (_, Left(e)) =>
+          assert(MaryTxBody.decode(raw, l).isLeft, s"$what at $l: flat refuses with $e")
+          false
+    }
+
+  test("every recorded Allegra and Mary body reads alike both ways, field by field") {
+    val counts = Vector(Era.Allegra, Era.Mary).map { era =>
+      val txs = wholeTxs(era)
+      val accepted = txs.zipWithIndex.count { case ((source, raw), i) =>
+        assert(FlatTx.fromEnvelope(raw, era).isRight, s"$source #$i")
+        sameBody(era, items(raw)(0).original, s"$era $source #$i")
+      }
+      (era, txs.groupMapReduce(_._1)(_ => 1)(_ + _), accepted)
+    }
+    assertEquals(
+      counts,
+      Vector(
+        (
+          Era.Allegra,
+          Map(
+            "fixtures/eras/blocks.hex" -> 1,
+            "fixtures/chain-dep/blocks.hex" -> 1,
+            "allegra-families" -> 7,
+            "allegra-bootstrap-attributes" -> 1
+          ),
+          10
+        ),
+        (
+          Era.Mary,
+          Map(
+            "fixtures/eras/blocks.hex" -> 1,
+            "fixtures/chain-dep/blocks.hex" -> 1,
+            "fixtures/mainnet/mary-garbage-address-block.hex" -> 6,
+            "mary-families" -> 7,
+            "mary-bootstrap-attributes" -> 1,
+            "mary-pointer-tx" -> 1
+          ),
+          17
+        )
+      )
+    )
+  }
+
+  /** A body of the given entries, keys and values written as CBOR. */
+  private def body(entries: (Int, Bytes)*): Bytes =
+    val head = Bytes(Vector((0xa0 + entries.size).toByte))
+    entries.foldLeft(head)((acc, kv) => acc ++ Bytes(Vector(kv._1.toByte)) ++ kv._2)
+
+  // a minimal body: one input, no outputs, a fee of 0
+  private val input = hex(
+    "818258200000000000000000000000000000000000000000000000000000000000000000" + "00"
+  )
+  private val minimal: Vector[(Int, Bytes)] =
+    Vector(0 -> input, 1 -> hex("80"), 2 -> hex("00"))
+
+  test("key 9 is null at Allegra and a signed multi-asset at Mary, as the flat decoder reads it") {
+    val nul = hex("f6")
+    val policy = "581c" + "11" * 28
+    val burn = hex(s"a1${policy}a14141" + "20") // one asset burnt: -1
+    val zero = hex(s"a1${policy}a14141" + "00")
+    assert(sameBody(Era.Allegra, body((minimal :+ (9 -> nul))*), "Allegra null mint"))
+    assert(!sameBody(Era.Allegra, body((minimal :+ (9 -> burn))*), "Allegra mint"))
+    assert(sameBody(Era.Mary, body((minimal :+ (9 -> burn))*), "Mary burn"))
+    assert(sameBody(Era.Mary, body((minimal :+ (9 -> zero))*), "Mary zero quantity"))
+    assert(!sameBody(Era.Mary, body((minimal :+ (9 -> nul))*), "Mary null mint"))
+    assertEquals(
+      MaryTxBody.decode(body((minimal :+ (9 -> burn))*), StateLayout.Node11_1).map(_.rep.mint),
+      Right(Map(hex("11" * 28) -> Map(hex("41") -> BigInt(-1))))
+    )
+    assertEquals(
+      AllegraTxBody.decode(body((minimal :+ (9 -> hex("a0")))*), StateLayout.Node11_1),
+      Left(
+        EraTxError.Decode(
+          LedgerDecodeError.Expected(
+            DecodeField.Mint,
+            LedgerDecodeError.Shape.Null,
+            Cbor.decode(hex("a0")).fold(e => fail(e.toString), _.value)
+          )
+        )
+      )
+    )
+  }
+
+  test(
+    "the validity interval is keys 8 and 3, both optional, and the time to live is not required"
+  ) {
+    Vector(Era.Allegra, Era.Mary).foreach { era =>
+      assert(sameBody(era, body(minimal*), s"$era no interval"))
+      assert(sameBody(era, body((minimal ++ Vector(3 -> hex("1864"), 8 -> hex("0a")))*), s"$era"))
+      assert(!sameBody(era, body(minimal.take(2)*), s"$era no fee"))
+      assert(!sameBody(era, body((minimal :+ (10 -> hex("00")))*), s"$era key 10"))
+    }
+    assertEquals(
+      AllegraTxBody
+        .decode(body((minimal ++ Vector(3 -> hex("1864"), 8 -> hex("0a")))*), StateLayout.Node11_1)
+        .map(_.rep.vldt),
+      Right(xyz.kd5ujc.scarab.ledger.era.ValidityInterval(Some(BigInt(10)), Some(BigInt(100))))
+    )
+  }
