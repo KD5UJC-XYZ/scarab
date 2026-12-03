@@ -356,7 +356,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
   test("crafted auxiliary data, in the map and the array forms, are read alike both ways") {
     val sig = "8200581c" + "22" * 28
     val before = "820401"
-    // a text of 64 bytes, at the bound, and one of 65, past it (`Metadata.hs:156`, from version 3)
+    // a text of 64 bytes, at the bound, and one of 65, past it, from version 3
+    // (`libs/cardano-ledger-core/src/Cardano/Ledger/Metadata.hs:156`, cardano-ledger f649f975)
     val atBound = "7840" + "61" * 64
     val long = "7841" + "61" * 65
     Vector(Era.Allegra, Era.Mary).foreach { era =>
