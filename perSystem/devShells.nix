@@ -16,13 +16,13 @@
         config.treefmt.build.wrapper
       ];
       JAVA_HOME = "${scalaToolchain.jdk}";
-      # Without a UTF-8 locale the JDK cannot encode non-ASCII file names, which the storage tests use (a minimal
-      # container or CI image often sets none): use C.UTF-8 then, and keep any UTF-8 locale the caller set.
+      # The JDK takes its file-name encoding from the effective character-type locale as this shell's glibc sees it.
+      # When that is not UTF-8 (no locale set, or one this glibc does not have, as in a minimal container), set
+      # LC_ALL to C.UTF-8: the JDK sets every category at once, and one unavailable locale makes all of them fail.
       shellHook = ''
-        case "''${LC_ALL:-''${LC_CTYPE:-''${LANG:-}}}" in
-          *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) ;;
-          *) export LANG=C.UTF-8 LC_ALL=C.UTF-8 ;;
-        esac
+        if [ "$(${pkgs.glibc.bin}/bin/locale charmap 2>/dev/null)" != UTF-8 ]; then
+          export LC_ALL=C.UTF-8
+        fi
       '';
     };
   };

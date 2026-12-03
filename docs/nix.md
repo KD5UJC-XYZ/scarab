@@ -31,8 +31,10 @@ Docker or convert the Docker-based preflight and reference scenarios to Nix:
 `scripts/preflight --check` and the reference scenarios still need Docker
 ([CONTRIBUTING.md](../CONTRIBUTING.md#build-docker-or-the-nix-shell)).
 
-The shell sets `LANG` and `LC_ALL` to `C.UTF-8` when the environment names no UTF-8 locale, since the JDK
-cannot otherwise encode the non-ASCII file names some storage tests create. Run `check` as an ordinary user:
+When the effective character-type locale is not UTF-8 as the shell's glibc sees it (none set, or one it does
+not have, as in a minimal container), the shell sets `LC_ALL` to `C.UTF-8`, since the JDK cannot otherwise encode
+the non-ASCII file names some storage tests create. That applies to every locale category, and commands started
+from the shell inherit it; a UTF-8 locale this glibc has is left as it is. Run `check` as an ordinary user:
 the storage tests that simulate a refused cleanup rely on file permissions, which root bypasses, so they fail
 when the shell runs as root (in the `nixos/nix` container, for example).
 
