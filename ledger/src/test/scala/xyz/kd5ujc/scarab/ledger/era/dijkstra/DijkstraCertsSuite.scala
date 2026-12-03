@@ -392,7 +392,9 @@ class DijkstraCertsSuite extends FunSuite:
     assert(againstWaiting(params(9, 3).copy(accountAddress = elsewhere.accountAddress)))
   }
 
-  test("UTXOW needs a new pool's owners, not those of a key-only update or of a phase-2 invalid tx") {
+  test(
+    "UTXOW needs a new pool's owners, not those of a key-only update or of a phase-2 invalid tx"
+  ) {
     // `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger 2db03976,
     // 7ec62bae0) on a recorded transaction that registers a pool with owners
     val (tx, p) = jsonLines("fixtures/reference/leios-testnet-blocks/cases.jsonl").iterator
@@ -401,7 +403,8 @@ class DijkstraCertsSuite extends FunSuite:
         val accepted =
           h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true)
         Option.when(accepted)(j).iterator.flatMap { _ =>
-          val tx = ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail("bytes"))))))
+          val tx =
+            ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail("bytes"))))))
           b.certs[TxLevel.Top](tx.body).collect {
             case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(p)) if p.owners.nonEmpty =>
               tx -> p
