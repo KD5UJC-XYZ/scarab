@@ -15,11 +15,20 @@ import xyz.kd5ujc.scarab.ledger.{
   DecodeField,
   LedgerDecodeError,
   Tx as FlatTx,
-  TxBody as FlatTxBody
+  TxBody as FlatTxBody,
+  Witnesses as FlatWitnesses
 }
 import xyz.kd5ujc.scarab.ledger.era.{AllegraTxBodyRep, EraTxError, KeptUpdate, TxCert}
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
-import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxAuxData, MaryTxBody, MaryTxOut}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.WitsView
+import xyz.kd5ujc.scarab.ledger.era.mary.{
+  MaryTimelock,
+  MaryTx,
+  MaryTxAuxData,
+  MaryTxBody,
+  MaryTxOut,
+  MaryTxWits
+}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, EraTag, Mary}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -337,4 +346,123 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       Right(2)
     )
     assertEquals(MaryTxAuxData.decode(hex("a10102")).map(_.rep.metadata.size), Right(1))
+  }
+
+  private def allegraWits(era: AllegraTxWits): WitsView =
+    val s = AllegraTimelock.instance
+    WitsView(
+      Some(era.raw),
+      era.vkeys,
+      era.bootstrap,
+      era.scripts.toVector.map((h, x) =>
+        (h, Some(s.originalBytes(x)), s.getNativeScript(x).map(_.rep.script))
+      ),
+      era.scriptArrival,
+      None,
+      Map.empty,
+      None,
+      Vector.empty
+    )
+
+  private def maryWits(era: MaryTxWits): WitsView =
+    val s = MaryTimelock.instance
+    WitsView(
+      Some(era.raw),
+      era.vkeys,
+      era.bootstrap,
+      era.scripts.toVector.map((h, x) =>
+        (h, Some(s.originalBytes(x)), s.getNativeScript(x).map(_.rep.script))
+      ),
+      era.scriptArrival,
+      None,
+      Map.empty,
+      None,
+      Vector.empty
+    )
+
+  /** A whole transaction read both ways at every layout: its body is the body's decoder's, its
+    * witness set projects to the flat witnesses, its fee size is the flat transaction's, and a
+    * block's transaction read from its parts is the one read whole.
+    */
+  private def sameTx(era: Era, raw: Bytes, parts: Option[Block.Transaction], what: String): Unit =
+    val flat = FlatTx.fromEnvelope(raw, era).fold(e => fail(s"$what: $e"), identity)
+    val xs = items(raw)
+    layouts.foreach { l =>
+      era match
+        case Era.Allegra =>
+          val tx = AllegraTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
+          assertEquals(AllegraTxBody.decode(xs(0).original, l), Right(tx.body), what)
+          assertEquals(
+            BabbageTestKit.witsViewDifferences(
+              allegraWits(tx.wits),
+              BabbageTestKit.flatWitsView(flat.witnesses)
+            ),
+            Vector.empty,
+            what
+          )
+          assertEquals(tx.sizeTxForFeeCalculation, flat.size, what)
+          parts.foreach(t => assertEquals(AllegraTx.decode(t, l), Right(tx), what))
+        case _ =>
+          val tx = MaryTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
+          assertEquals(MaryTxBody.decode(xs(0).original, l), Right(tx.body), what)
+          assertEquals(
+            BabbageTestKit.witsViewDifferences(
+              maryWits(tx.wits),
+              BabbageTestKit.flatWitsView(flat.witnesses)
+            ),
+            Vector.empty,
+            what
+          )
+          assertEquals(tx.sizeTxForFeeCalculation, flat.size, what)
+          parts.foreach(t => assertEquals(MaryTx.decode(t, l), Right(tx), what))
+    }
+
+  test("every recorded Allegra and Mary transaction reads alike both ways, whole and in parts") {
+    Vector(Era.Allegra, Era.Mary).foreach { era =>
+      blocks
+        .filter(_._3.era == era)
+        .flatMap((at, _, b) => b.transactions.map(at -> _))
+        .zipWithIndex
+        .foreach { case ((at, t), i) => sameTx(era, envelope(t), Some(t), s"$era $at #$i") }
+      wholeTxs(era).zipWithIndex.foreach { case ((at, raw), i) =>
+        sameTx(era, raw, None, s"$era $at #$i")
+      }
+    }
+  }
+
+  test("crafted witness sets with time-lock scripts are read alike both ways") {
+    val sig = "8200581c" + "22" * 28
+    val scripts = Vector(
+      sig,
+      "820401",
+      "820564",
+      s"8201 81$sig".replace(" ", ""),
+      s"830301 81$sig".replace(" ", "")
+    )
+    Vector(Era.Allegra, Era.Mary).foreach { era =>
+      Vector(
+        "a0",
+        s"a101 85${scripts.mkString}".replace(" ", ""),
+        s"a101 82${sig}${sig}".replace(" ", ""),
+        "a10180",
+        "a10380",
+        "a101a0",
+        s"a10181 8206 00".replace(" ", "")
+      ).foreach { h =>
+        val raw = hex(h)
+        val flat = FlatWitnesses.decode(raw, era)
+        val read = era match
+          case Era.Allegra => AllegraTxWits.decode(raw).map(allegraWits)
+          case _           => MaryTxWits.decode(raw).map(maryWits)
+        (read, flat) match
+          case (Right(w), Right(f)) =>
+            assertEquals(
+              BabbageTestKit.witsViewDifferences(w, BabbageTestKit.flatWitsView(f)),
+              Vector.empty,
+              s"$era $h"
+            )
+          case (Left(_), Left(_)) => ()
+          case other              => fail(s"$era $h: $other")
+      }
+    }
   }
