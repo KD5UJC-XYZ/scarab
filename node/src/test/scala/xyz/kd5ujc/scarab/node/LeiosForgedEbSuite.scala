@@ -165,7 +165,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               )
             )
           )
-          assertEquals(answered, Right(forged.body.transactions.toVector))
+          assertEquals(answered, Right(forged.body.encoded))
           assertEquals(some, Right(Vector(0, 7, 39).map(txs(_)._2)))
           assertEquals(all, Right(txs.map(_._2)))
       }

@@ -761,7 +761,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
               LeiosNotify.Message.BlockAnnouncement(envelope),
               LeiosNotify.Message.BlockOffer(p, word32(eb.encoded.size.toLong)),
               LeiosNotify.Message.BlockTxsOffer(p),
-              LeiosFetch.Message.Block(eb.transactions.toVector)
+              LeiosFetch.Message.Block(eb.encoded)
             )
           )
         )

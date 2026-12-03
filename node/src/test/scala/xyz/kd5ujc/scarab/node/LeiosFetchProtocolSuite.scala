@@ -36,7 +36,7 @@ import xyz.kd5ujc.scarab.protocol.{
   LeiosTxHash,
   TxBitmaps
 }
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 import Peers.*
@@ -145,12 +145,12 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     filled(dir / "leios", Vector(p -> eb)).use { store =>
       for
         got <- Ref.of[IO, Vector[Vector[Bytes]]](Vector.empty)
-        listed <- Ref.of[IO, Vector[Vector[(LeiosTxHash, Word32)]]](Vector.empty)
+        listed <- Ref.of[IO, Vector[Bytes]](Vector.empty)
         result <- connected(store)(ch =>
           fetch(
             ch,
             Vector(
-              LeiosFetchJob.Block[IO](p, txs => listed.update(_ :+ txs)),
+              LeiosFetchJob.Block[IO](p, bytes => listed.update(_ :+ bytes)),
               LeiosFetchJob.BlockTxs[IO](p, bitmaps((0 until 70)*), txs => got.update(_ :+ txs)),
               LeiosFetchJob.BlockTxs[IO](p, bitmaps(1, 63, 64, 69), txs => got.update(_ :+ txs))
             )
@@ -160,7 +160,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
         answers <- got.get
       yield
         assertEquals(result, (Right(()), None))
-        assertEquals(bodies, Vector(eb.transactions.toVector))
+        assertEquals(bodies, Vector(eb.encoded))
         assertEquals(answers, Vector(Vector.tabulate(70)(tx), Vector(1, 63, 64, 69).map(tx)))
     }
   }

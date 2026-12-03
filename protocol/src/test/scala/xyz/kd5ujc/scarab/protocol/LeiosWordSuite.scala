@@ -61,25 +61,26 @@ class LeiosWordSuite extends FunSuite:
       val point = EbPoint(ok(Word64.from(1)), hash)
       val offer = LeiosNotify.Message.BlockOffer(point, ok(Word32.from(0)))
       val notified = ok(LeiosNotify.encode(offer))
-      val block = LeiosFetch.Message.Block(Vector(txHash -> ok(Word32.from(Word32.Max))))
+      val block = LeiosFetch.Message.Block(
+        LeiosEbBytes.of(Vector(txHash -> ok(Word32.from(Word32.Max))))
+      )
       val fetched = ok(LeiosFetch.encode(block))
+      // LeiosFetch's codec reads an endorser block as a term and judges none of it
+      // (`decodeSerialisedEndorserBlock`, ouroboros-consensus e22007791 `Leios/Types.hs:466-479`):
+      // the ledger's decoder refuses a hash of another length, once the client has the bytes
+      assertEquals(
+        LeiosFetch.decodePrefix(LeiosFetch.State.Block, fetched),
+        Right((block, fetched.size))
+      )
       if size == 32 then
         assertEquals(
           LeiosNotify.decodePrefix(LeiosNotify.State.Busy, notified),
           Right((offer, notified.size))
         )
-        assertEquals(
-          LeiosFetch.decodePrefix(LeiosFetch.State.Block, fetched),
-          Right((block, fetched.size))
-        )
       else
         assertEquals(
           LeiosNotify.decodePrefix(LeiosNotify.State.Busy, notified),
           Left(LeiosWireError.BadField(5, LeiosField.Hash))
-        )
-        assertEquals(
-          LeiosFetch.decodePrefix(LeiosFetch.State.Block, fetched),
-          Left(LeiosWireError.BadField(2, LeiosField.Hash))
         )
     }
   }

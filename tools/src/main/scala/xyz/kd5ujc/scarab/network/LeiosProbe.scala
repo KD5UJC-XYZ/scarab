@@ -146,8 +146,8 @@ object LeiosProbe extends IOApp:
                           tally.update(x => x.copy(fetched = x.fetched + 1)) *>
                             fetch.block(point).flatMap { b =>
                               val k = b.message match
-                                case LeiosFetch.Message.Block(txs) =>
-                                  s"block(${txs.size} txs, offered $size bytes)"
+                                case LeiosFetch.Message.Block(bytes) =>
+                                  s"block(${bytes.size} bytes, offered $size bytes)"
                                 case _ => "other"
                               log(Protocols.LeiosFetch, k, b.raw.hex) *> IO.println(
                                 s"fetch: $k (${b.raw.size} bytes)"

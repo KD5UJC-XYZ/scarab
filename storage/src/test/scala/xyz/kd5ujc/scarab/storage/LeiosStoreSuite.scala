@@ -68,12 +68,51 @@ class LeiosStoreSuite extends CatsEffectSuite:
     )
     val small = eb(NonEmptyVector.fromVectorUnsafe(Vector.tabulate(30)(i => entry(tx(i)))))
     Vector(wide, small, body(1)).foreach { b =>
+      assertEquals(b.encoded, LeiosEb.encode(b.transactions.toVector))
       assertEquals(
-        LeiosFetch.encode(LeiosFetch.Message.Block(b.transactions.toVector)),
+        LeiosFetch.encode(LeiosFetch.Message.Block(b.encoded)),
         Right(Bytes(Vector(0x82.toByte, 0x02.toByte)) ++ b.encoded)
       )
       assertEquals(LeiosEb.decode(b.encoded), Right(b))
     }
+  }
+
+  dirs.test("a body is the bytes it was read from, an indefinite map's too, stored as they are") {
+    dir =>
+      // `deserialiseEndorserBlock` keeps the bytes it decodes: "its hash and encoding are of the bytes
+      // received" (ouroboros-consensus e22007791 `Leios/Types.hs:438-439`), and the LeiosDB stores
+      // and serves them (`endorserBlockBytes`, `:420-421`)
+      val canonical = body(3)
+      val indefinite = Bytes(Vector(0xbf.toByte)) ++ canonical.encoded.drop(1) ++
+        Bytes(Vector(0xff.toByte))
+      val decoded = LeiosEb.decode(indefinite).fold(e => fail(e.toString), identity)
+      assertEquals(decoded.encoded, indefinite)
+      assertEquals(decoded.encodedSize, indefinite.size.toLong)
+      assertEquals(decoded.transactions, canonical.transactions)
+      assertNotEquals(decoded, canonical)
+      store(dir / "leios").use { s =>
+        ok(for
+          _ <- s.writeEbPoint(point(10, 1), word32(indefinite.size.toLong))
+          _ <- s.writeEbBody(point(10, 1), decoded, Vector.empty)
+          stored <- s.lookupEbBody(hash(1))
+        yield assertEquals(stored, Some(indefinite)))
+      }
+  }
+
+  test("a body the ledger's decoder refuses is not one: a hash twice, none, a hash of 31 bytes") {
+    val one = body(1).encoded
+    val twice = Bytes(Vector(0xa2.toByte)) ++ one.drop(1) ++ one.drop(1)
+    val short = Bytes(Vector(0xa1.toByte, 0x58.toByte, 0x1f.toByte)) ++
+      Bytes(Vector.fill(31)(1.toByte)) ++ Bytes(Vector(0x05.toByte))
+    Vector(twice, Bytes(Vector(0xa0.toByte)), short).foreach(bytes =>
+      assert(
+        LeiosEb.decode(bytes).left.exists {
+          case LeiosEb.Error.Undecodable(_) => true
+          case _                            => false
+        },
+        bytes.hex
+      )
+    )
   }
 
   dirs.test("a body before its point is refused") { dir =>

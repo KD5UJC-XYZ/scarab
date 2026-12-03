@@ -29,14 +29,12 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.protocol.{
   EbHash,
   EbPoint,
-  LeiosFetch,
   LeiosFetchRefusal,
-  LeiosTxHash,
   LeiosWireError,
   ProtocolError,
   TxBitmaps
 }
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError}
 
 import LeiosOrders.given
@@ -208,14 +206,11 @@ object LeiosFetchShared:
 object LeiosFetchJobs:
   def of[F[_]](
       request: LeiosFetchRequest,
-      onBlock: (LeiosFetchRequest.Block, Vector[(LeiosTxHash, Word32)]) => Raise[
-        F,
-        NetworkError
-      ] ?=> F[Unit],
+      onBlock: (LeiosFetchRequest.Block, Bytes) => Raise[F, NetworkError] ?=> F[Unit],
       onTxs: (LeiosFetchRequest.BlockTxs, Vector[Bytes]) => Raise[F, NetworkError] ?=> F[Unit]
   ): Either[LeiosWireError, LeiosFetchJob[F]] = request match
     case block: LeiosFetchRequest.Block =>
-      Right(LeiosFetchJob.Block(block.point, txs => onBlock(block, txs)))
+      Right(LeiosFetchJob.Block(block.point, eb => onBlock(block, eb)))
     case txs: LeiosFetchRequest.BlockTxs =>
       bitmaps(txs).map(b => LeiosFetchJob.BlockTxs(txs.point, b, answer => onTxs(txs, answer)))
 
@@ -262,22 +257,18 @@ object LeiosFetchJobs:
 
 /** The LeiosFetch server's answers, from the node's endorser-block store (`leiosFetchHandler`,
   * `msgLeiosBlockRequest` and `msgLeiosBlockTxsRequest`, `LeiosDemoLogic.hs` 246-307 at 2416493b).
-  * A body is answered as the store holds it, read back and bounded by `maxTxsPerEb` as the
-  * reference's decoder bounds it. Transactions are answered in the order of the request's bitmaps;
-  * each offset must come back, written, or the request named what this node never offered.
+  * A body is answered with the bytes the store holds, as they arrived, never decoded (`serveEb`,
+  * ouroboros-consensus e22007791 `Network/NodeToNode/LeiosFetch.hs:112-126`). Transactions are
+  * answered in the order of the request's bitmaps; each offset must come back, written, or the
+  * request named what this node never offered.
   */
 object LeiosFetchStoreHandler:
   def apply[F[_]](store: LeiosStore[F])(using F: Async[F]): LeiosFetchRequestHandler[F] =
     new LeiosFetchRequestHandler[F]:
-      def block(point: EbPoint)(using Raise[F, NetworkError]): F[Vector[(LeiosTxHash, Word32)]] =
+      def block(point: EbPoint)(using Raise[F, NetworkError]): F[Bytes] =
         stored(store.lookupEbBody(point.hash)).flatMap {
-          case None => refused(LeiosFetchRefusal.UnknownBlockRequested(point))
-          case Some(bytes) =>
-            LeiosEb.decode(bytes) match
-              case Left(cause) => refused(LeiosFetchRefusal.StoredBodyUndecodable(point, cause))
-              case Right(eb) if eb.size > LeiosFetch.MaxTxsPerEb =>
-                refused(LeiosFetchRefusal.StoredBodyTooLarge(point, eb.size))
-              case Right(eb) => F.pure(eb.transactions.toVector)
+          case None        => refused(LeiosFetchRefusal.UnknownBlockRequested(point))
+          case Some(bytes) => F.pure(bytes)
         }
 
       def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using

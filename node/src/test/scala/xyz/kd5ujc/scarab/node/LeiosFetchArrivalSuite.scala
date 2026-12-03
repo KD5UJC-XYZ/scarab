@@ -37,7 +37,16 @@ import xyz.kd5ujc.scarab.network.{
   Peers,
   Protocols
 }
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetch, LeiosFetchFault, LeiosTxHash, TxBitmaps}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
+import xyz.kd5ujc.scarab.protocol.{
+  EbHash,
+  EbPoint,
+  LeiosFetch,
+  LeiosFetchFault,
+  LeiosTxHash,
+  TxBitmaps
+}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
   BodyWritten,
@@ -74,10 +83,21 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       NonEmptyVector.fromVectorUnsafe(txs.map(t => LeiosEb.hashTx(t) -> word32(t.size.toLong)))
     )
   private def size(eb: LeiosEb): BytesSize = BytesSize.wrap(eb.encoded.size.toLong)
+
+  // transactions of the public testnet's chain (`fixtures/reference/leios-testnet-chain-contexts`),
+  // each one that block application decodes as a closure's
+  private lazy val closureTxs: Vector[Bytes] =
+    import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus
+    DijkstraCorpus.chainContextCases
+      .map(j => DijkstraCorpus.hex(DijkstraCorpus.str(j, "bytes")))
+      .filter(raw => DijkstraClosure.deserializeTxForLeios(raw).isRight)
+      .distinct
+      .take(3)
   private def closure(eb: LeiosEb): BytesSize =
     BytesSize.wrap(eb.transactions.toVector.map(_._2.toLong).sum)
+  // the endorser block's hash: its bytes' own (`hashSerialisedEndorserBlock`)
   private def pointOf(eb: LeiosEb, at: Long): EbPoint =
-    EbPoint(slot(at), LeiosEb.hashOf(eb.transactions.toVector))
+    EbPoint(slot(at), EbHash.fromBytes(Blake2b.hash256.hash(eb.encoded)))
 
   /** The state, from `from`, that has asked the peer for `eb` 's body announced at slot `at`,
     * offered at `offered` and bounded by `bound`, as the decision asks: an announcement focuses it
@@ -191,7 +211,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          bodyResult <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+          bodyResult <- typed(r.arrival.block(peer, request, eb.encoded))
           _ <- r.settled.take
           afterBody <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(p.hash))
@@ -259,7 +279,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash(1),
           p.hash
         )
-        _ <- typed(r.arrival.block(peer, request, eb.transactions.toVector)) <* r.settled.take
+        _ <- typed(r.arrival.block(peer, request, eb.encoded)) <* r.settled.take
         afterBody <- r.shared.outstanding.get
         (deciding, requests) = closureRequests(afterBody, p)
         _ <- r.shared.outstanding.set(deciding)
@@ -304,7 +324,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           log <- Ref.of[IO, Vector[Written]](Vector.empty)
           r <- rig(new Recording(rocks, log), asking, pull = mempoolOf(txs))
           result <- r.acquired.notifications.subscribe.use(published =>
-            typed(r.arrival.block(peer, request, eb.transactions.toVector)) <* r.settled.take
+            typed(r.arrival.block(peer, request, eb.encoded)) <* r.settled.take
               <* published.take.iterateUntil(_ == LeiosEbNotification.AcquiredEbTxs(p))
           )
           after <- r.shared.outstanding.get
@@ -348,7 +368,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         // read as the completion is published, before the arrival settles: a vote that the
         // completion wakes finds them tagged (the reference's TODO, `LeiosDemoLogic.hs` 1560)
         found <- r.acquired.notifications.subscribe.use(published =>
-          typed(r.arrival.block(peer, request, eb.transactions.toVector)).background.use(_ =>
+          typed(r.arrival.block(peer, request, eb.encoded)).background.use(_ =>
             published.take.iterateUntil(_ == LeiosEbNotification.AcquiredEbTxs(p)) *>
               r.shared.txCache.lookup <* r.settled.take
           )
@@ -375,7 +395,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         log <- Ref.of[IO, Vector[Written]](Vector.empty)
         r <- rig(new Recording(rocks, log), asking, pull = mempoolOf(inPool.map(txs)))
-        bodyResult <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+        bodyResult <- typed(r.arrival.block(peer, request, eb.encoded))
         _ <- r.settled.take
         afterBody <- r.shared.outstanding.get
         (deciding, requests) = closureRequests(afterBody, p)
@@ -407,7 +427,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, other.transactions.toVector))
+        result <- typed(r.arrival.block(peer, request, other.encoded))
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point.hash))
       yield
@@ -425,54 +445,102 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     }
   }
 
-  dirs.test("a body that lists a transaction twice is refused before anything is accounted") {
+  dirs.test("a body that lists a transaction twice does not decode: held with nothing to fetch") {
     dir =>
+      // `checkedEb`'s `deserialiseEndorserBlock` refuses it (`decodeListLikeEnforceNoDuplicates`),
+      // and a refused body is held with nothing to fetch, never written (ouroboros-consensus
+      // e22007791 `Client/Replies.hs:296-301, 353-354`)
       val eb = body(Vector(tx(0), tx(1), tx(0), tx(2), tx(1)))
       val (asking, request) = asked(eb, size(eb), closure(eb))
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          result <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+          result <- typed(r.arrival.block(peer, request, eb.encoded))
           after <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(request.point.hash))
         yield
-          val twice = Vector(tx(0), tx(1))
-            .map(LeiosEb.hashTx)
-            .sortWith((a, b) => a.bytes.compareTo(b.bytes) < 0)
-          assertEquals(result, fault(LeiosFetchFault.DuplicateTxHashes(request.point, twice)))
-          assertEquals(after, asking)
+          result match
+            case Left(
+                  NetworkError.LeiosFetchInvalidReply(LeiosFetchFault.BlockUndecodable(p, cause))
+                ) =>
+              assertEquals(p, request.point)
+              assert(
+                cause match
+                  case LeiosEb.Error.Undecodable(_) => true
+                  case _                            => false
+                ,
+                cause.toString
+              )
+            case other => fail(s"not refused as undecodable: $other")
           assertEquals(body, None)
+          assert(!after.requestedBytesSizePerPeer.contains(peer))
+          held(after, request.point) match
+            case Some(EbFetchState.BodyAcquired(pool, _)) => assert(pool.isEmpty)
+            case other                                    => fail(s"not held: $other")
       }
   }
 
-  test(
-    "duplicates of hashes a producer chose with one hashCode are counted in bounded comparisons"
-  ) {
+  dirs.test(
+    "a body sent as an indefinite map is taken: its hash the bytes', stored as they came (#1573)"
+  ) { dir =>
+    // `decodeSerialisedEndorserBlock` keeps an indefinite map indefinite, the client hashes those
+    // bytes and the store holds them (ouroboros-consensus e22007791 `Leios/Types.hs:438-479`,
+    // `Client/Replies.hs:280-287`); block application resolves the endorser block from them
+    // (`ResolveEndorserBlock`, `Shelley/Leios.hs:86-98`), its closure the transactions written
+    val txs = closureTxs
+    val canonical = body(txs)
+    val sent = Bytes(Vector(0xbf.toByte)) ++ canonical.encoded.drop(1) ++ Bytes(Vector(0xff.toByte))
+    val eb = LeiosEb.decode(sent).fold(e => fail(e.toString), identity)
+    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val p = request.point
+    stored(dir / "leios").use { store =>
+      for
+        r <- rig(store, asking)
+        result <- typed(r.arrival.block(peer, request, sent))
+        _ <- r.settled.take
+        afterBody <- r.shared.outstanding.get
+        (deciding, requests) = closureRequests(afterBody, p)
+        _ <- r.shared.outstanding.set(deciding)
+        _ <- requests.traverse(req =>
+          typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
+        )
+        references <- ok(store.lookupEbBody(p.hash))
+        held <- ok(store.lookupEbClosure(p.hash))
+      yield
+        assertEquals(result, Right(()))
+        assertEquals(p.hash, EbHash.fromBytes(Blake2b.hash256.hash(sent)))
+        assertNotEquals(p.hash, LeiosEb.hashOf(canonical.transactions.toVector))
+        assertEquals(references, Some(sent))
+        DijkstraClosure.resolveEndorserBlock(p.hash, references, held) match
+          case Right(resolved) =>
+            assertEquals(resolved.references.original, sent)
+            assertEquals(resolved.references.hash, p.hash)
+            assertEquals(
+              resolved.references.txRefs.toVector.map((h, n) => h -> n.value.toLong),
+              canonical.transactions.toVector.map((h, n) => h -> n.toLong)
+            )
+            assertEquals(resolved.transactions.size, txs.size)
+          case Left(defect) => fail(s"not resolved: $defect")
+    }
+  }
+
+  test("hashes a producer chose with one hashCode, one of them twice, are refused by the decoder") {
     // `Bytes.hashCode` is the polynomial of base 31 over the signed bytes, so a pair of adjacent bytes
-    // `(k, 124 - 31 k)` contributes the same for every `k` in `0..7`; sixteen pairs give `8^16` hashes
+    // `(k, 124 - 31 k)` contributes the same for every `k` in `0..7`; sixteen pairs give `8^16`
+    // hashes. The ledger's decoder finds a repeat by sorting (`Unique.repeats`), whatever the
+    // hashes' codes, so such a body is refused as `decodeListLikeEnforceNoDuplicates` refuses it
     val n = 17142
     val distinct = Vector.tabulate(n) { i =>
       val digits = Vector.tabulate(16)(p => (i >> (3 * p)) & 7)
       LeiosTxHash.fromBytes(Bytes(digits.flatMap(k => Vector(k.toByte, (124 - 31 * k).toByte))))
     }
     assertEquals(distinct.map(_.bytes.hashCode).distinct.size, 1)
-    assertEquals(distinct.distinct.size, n)
-    // every hundredth listed again at the end
-    val again = distinct.indices.filter(_ % 100 == 0).map(distinct).toVector
-    val listed = (distinct ++ again).map(_ -> Word32.wrap(1L))
-    val comparisons = new java.util.concurrent.atomic.AtomicLong(0)
-    val counting: Ordering[LeiosTxHash] = (a, b) =>
-      comparisons.incrementAndGet()
-      a.bytes.compareTo(b.bytes)
-    val found = LeiosFetchArrival.duplicateTxHashes(listed)(using counting)
-    assertEquals(found, again.sortWith((a, b) => a.bytes.compareTo(b.bytes) < 0))
-    // one lookup and one update a listed hash, each at most the depth of a red-black tree:
-    // 2 m (2 log2 m + 2), about 1.2 million, where one hash bucket would cost O(m^2), some 150 million
-    val m = listed.size.toLong
-    val log2 = 64 - java.lang.Long.numberOfLeadingZeros(m)
-    assert(comparisons.get <= 2 * m * (2 * log2 + 2), clue(comparisons.get))
-    // and every listed hash was placed by comparison, none hashed
-    assert(comparisons.get >= m, clue(comparisons.get))
+    val listed = (distinct :+ distinct(n / 2)).map(_ -> Word32.wrap(1L))
+    assert(LeiosEb.decode(LeiosEb.encode(listed)).left.exists {
+      case LeiosEb.Error.Undecodable(_) => true
+      case _                            => false
+    })
+    assert(LeiosEb.decode(LeiosEb.encode(listed.dropRight(1))).isRight)
   }
 
   dirs.test("a body of another size than offered is written and held, and then refused") { dir =>
@@ -482,7 +550,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+        result <- typed(r.arrival.block(peer, request, eb.encoded))
         _ <- r.settled.take
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point.hash))
@@ -510,7 +578,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        result <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+        result <- typed(r.arrival.block(peer, request, eb.encoded))
         after <- r.shared.outstanding.get
         body <- ok(store.lookupEbBody(request.point.hash))
       yield
@@ -531,25 +599,28 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     }
   }
 
-  dirs.test("the wrong size is refused before the bound, even for a body already held") { dir =>
+  dirs.test("the bound is refused before the wrong size, even for a body already held") { dir =>
+    // the verdict is thrown before the size the peer offered is checked, which comes last, and
+    // only for a body taken (ouroboros-consensus e22007791 `Client/Replies.hs:318-333`)
     val eb = body(Vector.tabulate(3)(tx))
     val offered = size(eb) + BytesSize.wrap(2)
-    val (asking, request) = asked(eb, offered, closure(eb) - BytesSize.wrap(1))
+    val bound = closure(eb) - BytesSize.wrap(1)
+    val (asking, request) = asked(eb, offered, bound)
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
-        first <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
-        again <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+        first <- typed(r.arrival.block(peer, request, eb.encoded))
+        again <- typed(r.arrival.block(peer, request, eb.encoded))
       yield
-        val wrong = fault(
-          LeiosFetchFault.BlockWrongSize(
+        val tooBig = fault(
+          LeiosFetchFault.ClosureTooBig(
             request.point,
-            Word32.wrap(offered.toLong),
-            Word32.wrap(size(eb).toLong)
+            closure(eb).toLong,
+            Word32.wrap(bound.toLong)
           )
         )
-        assertEquals(first, wrong)
-        assertEquals(again, wrong)
+        assertEquals(first, tooBig)
+        assertEquals(again, tooBig)
     }
   }
 
@@ -559,13 +630,12 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       eb: LeiosEb,
       request: LeiosFetchRequest.Block
   ): IO[Vector[LeiosFetchRequest.BlockTxs]] =
-    (typed(r.arrival.block(peer, request, eb.transactions.toVector)) <* r.settled.take).flatMap {
-      result =>
-        assertEquals(result, Right(()))
-        r.shared.outstanding.get.flatMap { o =>
-          val (deciding, requests) = closureRequests(o, request.point)
-          r.shared.outstanding.set(deciding).as(requests)
-        }
+    (typed(r.arrival.block(peer, request, eb.encoded)) <* r.settled.take).flatMap { result =>
+      assertEquals(result, Right(()))
+      r.shared.outstanding.get.flatMap { o =>
+        val (deciding, requests) = closureRequests(o, request.point)
+        r.shared.outstanding.set(deciding).as(requests)
+      }
     }
 
   private def offsetsOf(req: LeiosFetchRequest.BlockTxs): Vector[Int] =
@@ -612,7 +682,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          _ <- typed(r.arrival.block(peer, request, eb.transactions.toVector)) <* r.settled.take
+          _ <- typed(r.arrival.block(peer, request, eb.encoded)) <* r.settled.take
           o <- r.shared.outstanding.get
           // both peers offer the closure: each is asked for the same jobs
           decision = LeiosFetchLogic.iteration[Int, Unit](
@@ -666,7 +736,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       (reasking, again) = asked(eb, size(eb), closure(eb), pruned, 20)
       _ <- r.shared.outstanding.set(reasking)
       _ <- stock
-      result <- typed(r.arrival.block(peer, again, eb.transactions.toVector)) <* r.settled.take
+      result <- typed(r.arrival.block(peer, again, eb.encoded)) <* r.settled.take
     yield
       assertEquals(result, Right(()))
       again
@@ -894,7 +964,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(failing, asking)
         // the answer is the peer's to give and it gave it; the write fails on the node's fiber,
         // and what reaches the node's sink is the store's error
-        result <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+        result <- typed(r.arrival.block(peer, request, eb.encoded))
         error <- r.fatal.get
         _ <- r.settled.take
         after <- r.shared.outstanding.get
@@ -915,7 +985,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         for
           r <- rig(held, asking)
           // the write waits at the gate: the peer answers for the size meanwhile
-          result <- typed(r.arrival.block(peer, request, eb.transactions.toVector))
+          result <- typed(r.arrival.block(peer, request, eb.encoded))
           before <- r.shared.outstanding.get
           _ <- gate.complete(())
           _ <- r.settled.take
@@ -950,7 +1020,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(new Gated(store, gate), asking, depth = 2)
         returned <- Ref.of[IO, Vector[Either[NetworkError, Unit]]](Vector.empty)
         control <- TestControl.execute(
-          typed(r.arrival.block(peer, request, eb.transactions.toVector))
+          typed(r.arrival.block(peer, request, eb.encoded))
             .flatMap(result => returned.update(_ :+ result))
             .replicateA_(2)
         )
@@ -993,7 +1063,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       val (asking, request) = asked(eb, size(eb), closure(eb))
       val lying = new LeiosFetchRequestHandler[IO]:
         def block(point: EbPoint)(using Raise[IO, NetworkError]) =
-          IO.pure(other.transactions.toVector)
+          IO.pure(other.encoded)
         def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
           IO.pure(Vector.empty[Bytes])
       stored(dir / "leios").use { store =>
