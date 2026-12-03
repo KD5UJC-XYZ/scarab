@@ -41,9 +41,12 @@ object LeiosCertifier:
         point: EbPoint,
         slot: BigInt
     )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
-      store.lookupEbClosure(point.hash)(using LeiosStorage.lifted[F]).flatMap { stored =>
-        val resolved = DijkstraClosure.resolveLeiosClosure(point.hash, stored)
-        val reads = resolved.fold(_ => Set.empty, c => MirrorDijkstra.inputs(c.map(_._2)))
+      (
+        store.lookupEbBody(point.hash)(using LeiosStorage.lifted[F]),
+        store.lookupEbClosure(point.hash)(using LeiosStorage.lifted[F])
+      ).tupled.flatMap { (references, stored) =>
+        val resolved = DijkstraClosure.resolveEndorserBlock(point.hash, references, stored)
+        val reads = resolved.fold(_ => Set.empty, eb => MirrorDijkstra.inputs(eb.transactions))
         val ls = parent.es.ls
         UtxoStore.complete(utxoStore, ls.utxo.utxo.utxo, reads).flatMap { utxo =>
           val read = parent.copy[Dijkstra](es =

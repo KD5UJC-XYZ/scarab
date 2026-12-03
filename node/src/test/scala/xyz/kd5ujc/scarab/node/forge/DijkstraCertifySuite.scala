@@ -723,7 +723,16 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         Some(tip.hash),
         Right(Some(committeeOf(after))),
         cert,
-        closureOf(endorsing).get
+        hash =>
+          val closure = closureOf(endorsing).get(hash)
+          (
+            closure.map(c =>
+              xyz.kd5ujc.scarab.storage.LeiosEb.encode(
+                c.map((t, b) => t -> xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(b.size))
+              )
+            ),
+            closure
+          )
       )
       MirrorRules.applyBlock(
         after,

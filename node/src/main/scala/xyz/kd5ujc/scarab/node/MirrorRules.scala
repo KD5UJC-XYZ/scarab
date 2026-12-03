@@ -99,7 +99,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.read.MirrorEraRead
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.storage.UtxoStore
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, LeiosTxHash, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
 import xyz.kd5ujc.scarab.consensus.leios.TipCommittee
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
@@ -322,13 +322,15 @@ final class MirrorRules[F[_]: Monad](
           .pure[F]
       case Right(block) =>
         val txs = xyz.kd5ujc.scarab.ledger.era.EraBlockBody.dijkstra.txSeqBlockBody(block.blockBody)
-        val lookup: xyz.kd5ujc.scarab.protocol.EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]] =
+        // the endorser block's references and its closure (`ResolveEndorserBlock`,
+        // ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:639-644`)
+        val lookup: xyz.kd5ujc.scarab.protocol.EbHash => F[MirrorDijkstra.Stored] =
           hash =>
-            leios.fold(Option.empty[Vector[(LeiosTxHash, Bytes)]].pure[F]) { l =>
+            leios.fold[F[MirrorDijkstra.Stored]]((None, None).pure[F]) { l =>
               given Raise[F, LeiosStoreError] =
                 summon[Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]]
                   .contramap(xyz.kd5ujc.scarab.ledger.StorageError.LeiosStore(_))
-              l.store.lookupEbClosure(hash)
+              (l.store.lookupEbBody(hash), l.store.lookupEbClosure(hash)).tupled
             }
         block.blockBody.leiosCert
           .traverse(cert =>
