@@ -481,13 +481,13 @@ object QueryAnswers:
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         None
 
-  /** Dijkstra's accounts in the Leios build's layout by credential, as every era's accounts are
-    * seen ([[EraViews.accounts]]); none in another era, nor in the 11.1 line's layout, whose
-    * Dijkstra state is not read.
+  /** Dijkstra's accounts by credential, as every era's accounts are seen ([[EraViews.accounts]]),
+    * to a session of the Leios build's table; none in another era, nor to a session of the 11.1
+    * build's table, which answers none in Dijkstra.
     */
   private def dijkstraAccounts[E <: EraTag](
       l: EraRead[E],
-      layout: StateLayout
+      table: QueryTable
   ): Option[Read[Map[Credential, EraViews.Account]]] =
     def accounts: Read[Map[Credential, EraViews.Account]] =
       l.cert.map(c =>
@@ -495,9 +495,9 @@ object QueryAnswers:
       )
     l.era match
       case ShelleyBasedEra.SDijkstra =>
-        layout match
-          case StateLayout.Node11_1 => None
-          case StateLayout.Leios    => Some(accounts)
+        table match
+          case QueryTable.Node11_1 => None
+          case QueryTable.Leios    => Some(accounts)
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         None
@@ -649,7 +649,11 @@ object QueryAnswers:
     // GetCBOR intentionally assumes the latest result encoding, independent of the connection
     // (`answerPureBlockQuery`, Shelley/Ledger/Query.hs:427-433 at the pinned consensus).
     val encodingVersion = if depth == 0 then version else NtcVersion.LatestReleased
-    ledgerLeafAnswer(env, view, utxo, leaf, encodingVersion).map { answer =>
+    // the session's table: a Dijkstra state answers in the Leios build's forms only to a session
+    // that reads queries as that build does (version 23), as at 16 to 22 a query is answered as the
+    // 11.1 build answers it ([[QueryTable.of]], #826)
+    val table = QueryTable.of(env.layout, version)
+    ledgerLeafAnswer(env, view, utxo, leaf, encodingVersion, table).map { answer =>
       // Build inside out, then emit outside in once: repeatedly copying the encoded inner
       // result would make a legal deeply nested query quadratic in time and allocation.
       val (_, headers) = (0 until depth).foldLeft((answer.size, List.empty[Bytes])) {
@@ -668,7 +672,8 @@ object QueryAnswers:
       view: QueryView[S],
       utxo: Map[TxIn, TxOut],
       q: LedgerQuery,
-      version: NtcVersion
+      version: NtcVersion,
+      table: QueryTable
   ): Either[Unanswered, Bytes] =
     import LedgerQuery.*
     // the outputs as the era's `TxOut` writes them (`UtxoCodecs.utxoIn`)
@@ -700,8 +705,8 @@ object QueryAnswers:
           .getOrElse(Left(Unanswered.Unsupported))
       }
     // The view of an era from Shelley to Conway and the era's lowest version, which its `toEraCBOR`
-    // writes at; in Dijkstra of the Leios build `inDijkstra`, at Dijkstra's lowest version
-    // (`dijkstraVersion`); none in Dijkstra of the 11.1 layout, whose Dijkstra state is not read.
+    // writes at; in Dijkstra `inDijkstra`, at Dijkstra's lowest version (`dijkstraVersion`), to a
+    // session of the Leios build's table; none to another, as the 11.1 build answers none there.
     def byEra[A](f: (EraFacts[?], ProtVer) => Either[Unanswered, A])(
         inDijkstra: EraFacts[?] => Either[Unanswered, A]
     ) =
@@ -711,9 +716,9 @@ object QueryAnswers:
               ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
             f(facts, Versions.eraLow(facts.l.era))
           case ShelleyBasedEra.SDijkstra =>
-            env.layout match
-              case StateLayout.Leios    => inDijkstra(facts)
-              case StateLayout.Node11_1 => Left(Unanswered.Unsupported)
+            table match
+              case QueryTable.Leios    => inDijkstra(facts)
+              case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
       }
     // Up to Conway only: a Dijkstra state answers none of the queries that ask it, as before.
     def throughConway[A](f: (EraFacts[?], ProtVer) => Either[Unanswered, A]) =
@@ -766,29 +771,25 @@ object QueryAnswers:
       // cardano-ledger f649f975), written alike in every era: the first's `a0` and margins are
       // bounded ratios, under tag 30 at every version (`BaseTypes.hs:380-404`, Query.hs:1026), the
       // second has no ratio (`toCBOR`, Query.hs:1010).
-      // In Dijkstra of the Leios build alike, at every version (`Query.hs:364-365, 391-392, 918, 932`,
-      // ouroboros-consensus e22007791db8).
-      case GetRewardInfoPools =>
-        byEra((f, _) => RewardQueries.poolInfo(env, f))(RewardQueries.poolInfo(env, _))
+      // Not in Dijkstra: there rc-2026w48 ranks pools with their cost and margin raised to the
+      // parameters' minima (`Shelley/PoolRank.hs:436-444`, cardano-ledger 2db03976), which these
+      // answers do not mirror yet.
+      case GetRewardInfoPools => throughConway((f, _) => RewardQueries.poolInfo(env, f))
       case GetNonMyopicMemberRewards(credentials) =>
-        byEra((f, _) => RewardQueries.queryMembers(env, f, credentials))(
-          RewardQueries.queryMembers(env, _, credentials)
-        )
+        throughConway((f, _) => RewardQueries.queryMembers(env, f, credentials))
       // The queries of the certificate state, answered alike in every Shelley-based era
       // (Query.hs:430-431, 440-453, ouroboros-consensus 82ecba32; `CertStateAnswers`).
       case GetFilteredDelegationsAndRewardAccounts(credentials) =>
-        shelleyBased(f => CertStateAnswers.delegationsAndRewards(f.l, env.layout, credentials))
-      case GetStakePools => shelleyBased(f => CertStateAnswers.stakePools(f.l, env.layout))
+        shelleyBased(f => CertStateAnswers.delegationsAndRewards(f.l, table, credentials))
+      case GetStakePools => shelleyBased(f => CertStateAnswers.stakePools(f.l, table))
       case GetStakePoolParams(ids) =>
-        shelleyBased(f =>
-          CertStateAnswers.stakePoolParams(f.l, env.layout, env.mirror.network, ids)
-        )
+        shelleyBased(f => CertStateAnswers.stakePoolParams(f.l, table, env.mirror.network, ids))
       case GetPoolState(ids) =>
-        shelleyBased(f => CertStateAnswers.poolState(f.l, env.layout, env.mirror.network, ids))
+        shelleyBased(f => CertStateAnswers.poolState(f.l, table, env.mirror.network, ids))
       case GetStakeSnapshots(ids) =>
-        shelleyBased(f => CertStateAnswers.stakeSnapshots(f.l, env.layout, ids))
+        shelleyBased(f => CertStateAnswers.stakeSnapshots(f.l, table, ids))
       case GetStakeDelegDeposits(credentials) =>
-        shelleyBased(f => CertStateAnswers.stakeDelegDeposits(f.l, env.layout, credentials))
+        shelleyBased(f => CertStateAnswers.stakeDelegDeposits(f.l, table, credentials))
       case GetConstitution => conway(f => constitution.answerRead(f.gov.map(_.constitution)))
       // The era's governance state, at every version (Query.hs:456-457, 1032, ouroboros-consensus
       // 82ecba32; `GovStateAnswers`).
@@ -816,23 +817,23 @@ object QueryAnswers:
       // and `encodeShelleyResult`, `Shelley/Ledger/Query.hs:409-410, 941`, ouroboros-consensus
       // e22007791db8), as `cardano-cli query stake-address-info` asks it.
       case GetFilteredVoteDelegatees(credentials) =>
-        def delegatees(all: Map[Credential, Option[mirror.DRep]]): Map[Credential, DRep] =
-          restrict(all, credentials).flatMap((c, d) => d.map(x => c -> EraViews.drep(x)))
+        // the accounts asked for first, then their DReps (`queryDRepDelegatees`,
+        // `Api/State/Query/Account.hs:46-51`, cardano-ledger 2db03976)
+        def delegatees[A](all: Map[Credential, A])(drep: A => Option[mirror.DRep]) =
+          restrict(all, credentials).flatMap((c, a) => drep(a).map(d => c -> EraViews.drep(d)))
         shelleyBased { facts =>
           facts.conway match
             case Some(f) =>
               Wire
                 .sortedMapOf(nodeCredential, nodeDRep)
-                .answerRead(f.accounts.map(all => delegatees(all.map((c, a) => c -> a.drep))))
+                .answerRead(f.accounts.map(delegatees(_)(_.drep)))
             case None =>
               given ProtVer = dijkstraVersion
-              dijkstraAccounts(facts.l, env.layout)
+              dijkstraAccounts(facts.l, table)
                 .map(accounts =>
                   Wire
                     .sortedMapOf(nodeCredential, nodeDRep)
-                    .answerRead(
-                      accounts.map(all => delegatees(all.map((c, a) => c -> a.drep)))
-                    )
+                    .answerRead(accounts.map(delegatees(_)(_.drep)))
                 )
                 .getOrElse(Left(Unanswered.Unsupported))
         }

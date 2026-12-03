@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.ledger.state as mirror
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ProtVer, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.models.runtime.Codec
 import xyz.kd5ujc.scarab.node.read.{EraRead, EraViews, Read}
-import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellStateCodecs,
   LeiosStateCodecs,
@@ -35,8 +34,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
   * In Dijkstra of the Leios build the reference answers them alike (`answerPureBlockQuery`,
   * `Shelley/Ledger/Query.hs:377-398`, ouroboros-consensus e22007791db8) and writes them at
   * Dijkstra's lowest version, 12 (`encodeShelleyResult`, `:915-934`), where a pool's parameters
-  * carry its voting key ([[Form.LeiosDijkstra]]). The 11.1 layout reads no Dijkstra state, and
-  * answers none of them there.
+  * carry its voting key ([[Form.LeiosDijkstra]]), to a session that reads queries as that build
+  * does ([[QueryTable.Leios]]); a session of the 11.1 build's table gets none of them there, as
+  * that build answers none.
   */
 object CertStateAnswers:
   /** `GetFilteredDelegationsAndRewardAccounts`: `queryStakePoolDelegsAndRewards`, the accounts of
@@ -45,10 +45,10 @@ object CertStateAnswers:
     */
   def delegationsAndRewards[E <: EraTag](
       l: EraRead[E],
-      layout: StateLayout,
+      table: QueryTable,
       credentials: Set[Credential]
   ): Either[Unanswered, Bytes] =
-    inEra(l, layout) { _ =>
+    inEra(l, table) { _ =>
       delegationsAndRewardsCodec.answerRead(accounts(l).map { all =>
         val asked = all.filter((c, _) => credentials(c)).toMap
         (
@@ -63,8 +63,8 @@ object CertStateAnswers:
     * 82ecba32): a set under tag 258 in every era, as the reference's answer in Babbage on the
     * devnet that walks the eras was (`d90102`, recorded 2026-11-15).
     */
-  def stakePools[E <: EraTag](l: EraRead[E], layout: StateLayout): Either[Unanswered, Bytes] =
-    inEra(l, layout) { _ =>
+  def stakePools[E <: EraTag](l: EraRead[E], table: QueryTable): Either[Unanswered, Bytes] =
+    inEra(l, table) { _ =>
       pools(l).leftMap(Unanswered.Refused(_)).map { all =>
         CborOut.build { w =>
           w.set(all.size)
@@ -80,11 +80,11 @@ object CertStateAnswers:
     */
   def stakePoolParams[E <: EraTag](
       l: EraRead[E],
-      layout: StateLayout,
+      table: QueryTable,
       network: Int,
       ids: Set[Bytes]
   ): Either[Unanswered, Bytes] =
-    inEra(l, layout) {
+    inEra(l, table) {
       case Form.UpToConway(_) =>
         Wire
           .sortedMapOf(poolId, HaskellStateCodecs.poolParams)
@@ -114,13 +114,13 @@ object CertStateAnswers:
     */
   def poolState[E <: EraTag](
       l: EraRead[E],
-      layout: StateLayout,
+      table: QueryTable,
       network: Int,
       ids: Option[Set[Bytes]]
   ): Either[Unanswered, Bytes] =
     def pick[V](m: Map[Bytes, V]): Map[Bytes, V] =
       ids.fold(m)(keep => m.filter((id, _) => keep(id)))
-    inEra(l, layout) { form =>
+    inEra(l, table) { form =>
       pState(l).leftMap(Unanswered.Refused(_)).flatMap { state =>
         val registeredPools = pick(state.stakePools.iterator.map((id, p) => id.bytes -> p).toMap)
         val future = pick(state.future.iterator.map((id, p) => id.bytes -> p).toMap)
@@ -156,10 +156,10 @@ object CertStateAnswers:
     */
   def stakeSnapshots[E <: EraTag](
       l: EraRead[E],
-      layout: StateLayout,
+      table: QueryTable,
       ids: Option[Set[Bytes]]
   ): Either[Unanswered, Bytes] =
-    inEra(l, layout)(_ =>
+    inEra(l, table)(_ =>
       stakeSnapshotsCodec.answerRead(l.snapshots.map(stakeSnapshotsOf(l.params, _, ids)))
     )
 
@@ -169,10 +169,10 @@ object CertStateAnswers:
     */
   def stakeDelegDeposits[E <: EraTag](
       l: EraRead[E],
-      layout: StateLayout,
+      table: QueryTable,
       credentials: Set[Credential]
   ): Either[Unanswered, Bytes] =
-    inEra(l, layout) { _ =>
+    inEra(l, table) { _ =>
       Wire
         .sortedMapOf(HaskellStateCodecs.nodeCredential, coin)
         .answerRead(accounts(l).map { all =>
@@ -183,7 +183,7 @@ object CertStateAnswers:
         })
     }
 
-  /** How the answers of a state are written, by its era and the node's layout: each at the era's
+  /** How the answers of a state are written, by its era and the session's table: each at the era's
     * lowest version (`LC.toEraCBOR @era`). The era decides what a pool's parameters hold.
     */
   private enum Form:
@@ -201,9 +201,10 @@ object CertStateAnswers:
       case LeiosDijkstra      => Versions.eraLow(ShelleyBasedEra.SDijkstra)
 
   /** An answer of a query of the era of `l`, in its era's form, at the era's lowest version. A
-    * Dijkstra state of the 11.1 layout answers none.
+    * Dijkstra state answers in the Leios build's form only to a session of that build's table
+    * (version 23); to one of the 11.1 build's table it answers none, as that build answers none.
     */
-  private def inEra[E <: EraTag](l: EraRead[E], layout: StateLayout)(
+  private def inEra[E <: EraTag](l: EraRead[E], table: QueryTable)(
       answer: Form => ProtVer ?=> Either[Unanswered, Bytes]
   ): Either[Unanswered, Bytes] =
     val form = l.era match
@@ -211,9 +212,9 @@ object CertStateAnswers:
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         Right(Form.UpToConway(Versions.eraLow(l.era)))
       case ShelleyBasedEra.SDijkstra =>
-        layout match
-          case StateLayout.Leios    => Right(Form.LeiosDijkstra)
-          case StateLayout.Node11_1 => Left(Unanswered.Unsupported)
+        table match
+          case QueryTable.Leios    => Right(Form.LeiosDijkstra)
+          case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
     form.flatMap(f => answer(f)(using f.version))
 
   /** The bytes of an answer, or why there are none: its value is outside what the Haskell type
