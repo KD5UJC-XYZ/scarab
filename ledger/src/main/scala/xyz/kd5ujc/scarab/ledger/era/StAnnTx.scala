@@ -97,7 +97,7 @@ object AlonzoStAnnTx:
     val top = u.txOf.bodyOf.top
     val scriptsNeeded =
       u.getScriptsNeeded[TxLevel.Top](utxo, u.txOf.body[TxLevel.Top](tx)(using top))(using top)
-    val scriptsProvided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using top)
+    val scriptsProvided = u.getScriptsProvided(utxo, tx)
     val (newStAnnTxCache, plutusScriptsUsed) =
       AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose(
         protVer,

@@ -172,8 +172,25 @@ object ConwayUTxO:
       b: ConwayEraTxBody[E],
       l: b.Level[L]
   ): Set[Bytes] =
-    ShelleyUTxO.getShelleyWitsVKeyNeededNoGov[E, L](utxo, body)(using b, l) ++
-      b.reqSignerHashes[L](body) ++ voterWitnesses[E, L](body)
+    getConwayWitsVKeyNeededWith[E, L](_ => true, utxo, body)
+
+  /** `getConwayWitsVKeyNeededWith` (`Conway/UTxO.hs:196-207`, cardano-ledger 2db03976, commit
+    * 7ec62bae0): [[getConwayWitsVKeyNeeded]], the owners of a pool the body registers required
+    * only when `ownersWitnessRequired` holds of its parameters
+    * ([[ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith]]). Conway's is `const True` (`:194`).
+    */
+  def getConwayWitsVKeyNeededWith[E <: EraTag, L <: TxLevel](
+      ownersWitnessRequired: xyz.kd5ujc.scarab.ledger.state.StakePoolParams => Boolean,
+      utxo: UTxO[E],
+      body: TxBody[L, E]
+  )(using
+      b: ConwayEraTxBody[E],
+      l: b.Level[L]
+  ): Set[Bytes] =
+    ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith[E, L](ownersWitnessRequired, utxo, body)(using
+      b,
+      l
+    ) ++ b.reqSignerHashes[L](body) ++ voterWitnesses[E, L](body)
 
   /** `voterWitnesses` (`Conway/UTxO.hs:182-194`, cardano-ledger f649f975, the same at 9df9f98c):
     * the key of each voter a key witnesses: a committee member's or a DRep's key credential, and a
@@ -214,10 +231,16 @@ object ConwayUTxO:
     ): MultiAssetValue = conwayProducedValue(pp, isPoolRegistered, body)
     // `getScriptsProvided = getBabbageScriptsProvided`, `Conway/UTxO.hs:126`, cardano-ledger
     // f649f975
-    override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Conway], tx: Tx[L, Conway])(using
-        l: txOf.bodyOf.Level[L]
+    override def getScriptsProvided(
+        utxo: UTxO[Conway],
+        tx: Tx[TxLevel.Top, Conway]
     ): ScriptsProvided[Conway] =
-      BabbageUTxO.getBabbageScriptsProvided[Conway, L](utxo, tx)(using txOf, txOf.bodyOf, l, l)
+      BabbageUTxO.getBabbageScriptsProvided[Conway, TxLevel.Top](utxo, tx)(using
+        txOf,
+        txOf.bodyOf,
+        txOf.bodyOf.top,
+        txOf.bodyOf.top
+      )
 
     // `getScriptsNeeded = getConwayScriptsNeeded`, `Conway/UTxO.hs:128`, cardano-ledger f649f975
     override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Conway], body: TxBody[L, Conway])(using

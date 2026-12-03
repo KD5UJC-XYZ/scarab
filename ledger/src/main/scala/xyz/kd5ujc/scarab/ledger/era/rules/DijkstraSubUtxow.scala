@@ -453,12 +453,13 @@ object DijkstraSubUtxow:
         )
       )
       _ <- test(
-        ShelleyUtxow.validateNeededWitnesses[Dijkstra, TxLevel.Sub](
+        DijkstraUtxow.validateDijkstraNeededWitnesses[TxLevel.Sub](
+          env.topTxIsPhase2Valid,
           witsKeyHashes,
-          env.certState,
+          env.certState.pState,
           env.originalUtxo,
           txBody
-        )
+        )(using BothLevels.Sub)
       )
       _ <- test(
         AlonzoUtxow.missingRequiredDatums[Dijkstra, TxLevel.Sub](
