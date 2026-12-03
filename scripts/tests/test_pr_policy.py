@@ -152,10 +152,14 @@ class PrBodyTests(unittest.TestCase):
                   "Decided at: 2026-11-20T10:05:00Z\n")
         self.assertEqual(self.check(body_of(1, "None", "None") + "\n" + record), 1)
         self.assertEqual(self.check(body_of(0) + "\n" + record.replace("## Preflight waiver", "Preflight waiver\n---")), 0)
-        for bad in [record.replace("PR #8", "PR #7"), record.replace("Decision:", "Note:"),
+        for bad in [record.replace("## Preflight waiver", "Preflight\nwaiver\n---").replace("PR #8", "PR #7"),
+                    record.replace("PR #8", "PR #7"), record.replace("Decision:", "Note:"),
                     record.replace("10:05:00", "09:59:00"), record.replace("Scope: PR #8", "Scope: this session"),
                     record + "\n## Preflight waiver\n\nScope: PR #9",
-                    record + "\nPreflight waiver\n---\nScope: PR #9"]:
+                    record + "\nPreflight waiver\n---\nScope: PR #9",
+                    record + "\nPreflight\nwaiver\n---\nScope: PR #9",
+                    record + "\n## Preflight  waiver\n\nScope: PR #9",
+                    record + "\n## Preflight *waiver*\n\nScope: PR #9"]:
             with self.subTest(bad=bad), self.assertRaisesRegex(policy.PolicyError, "Preflight waiver"):
                 self.check(body_of(0) + "\n" + bad)
 
@@ -172,6 +176,8 @@ class PrBodyTests(unittest.TestCase):
                       "Not run locally, under this session’s exception from the owner.",
                       "We waive the local preflight for this PR and rely on CI.",
                       "Skipped local preflight per the owner's explicit approval.",
+                      "Schema changed? No\n\nSkipped local preflight per the owner's explicit approval.",
+                      "Local preflight was skipped for this\nsession at the owner's request.",
                       "Gate exception: use the previous PR.", "Preflight waiver: #1575"]:
             for head in ["feature", "dev"]:
                 with self.subTest(claim=claim, head=head), self.assertRaisesRegex(policy.PolicyError, "owner record"):

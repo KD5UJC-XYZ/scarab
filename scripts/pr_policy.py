@@ -590,23 +590,41 @@ NEGATED_WAIVER = re.compile(
 def check_preflight_waiver(pr):
     """Check the recorded claim for this PR. The owner's decision remains a human check."""
     lines = rendered_lines(pr.get("body"))
-    # Normalize a level-two Setext heading to its ATX form so the same reader handles either spelling.
+    # A waiver heading has two words. Normalize their whitespace and both level-two heading forms
+    # before counting and reading, including a Setext title wrapped between the words.
     normalized = []
+    count = 0
     for line in lines:
-        if normalized and normalized[-1].strip().lower() == "preflight waiver" and re.fullmatch(r" {0,3}-+\s*", line):
-            normalized[-1] = "## Preflight waiver"
-        else:
-            normalized.append(line)
-    headings = (ANY_HEADING.fullmatch(line) for line in normalized)
-    count = sum(1 for h in headings if h and h.group(1) == "##"
-                and (h.group(2) or "").strip().lower() == "preflight waiver")
+        heading = ANY_HEADING.fullmatch(line)
+        if heading and heading.group(1) == "##" and (heading.group(2) or "").lower().split() == ["preflight", "waiver"]:
+            line = "## Preflight waiver"
+            count += 1
+        elif re.fullmatch(r" {0,3}-+\s*", line):
+            if normalized and normalized[-1].lower().split() == ["preflight", "waiver"]:
+                normalized.pop()
+            elif len(normalized) >= 2 and [part.strip().lower() for part in normalized[-2:]] == ["preflight", "waiver"]:
+                del normalized[-2:]
+            else:
+                normalized.append(line)
+                continue
+            line = "## Preflight waiver"
+            count += 1
+        normalized.append(line)
     require(count <= 1, "Preflight waiver: use a single record for this PR")
     if not count:
-        prose = " ".join(line.strip() for line in normalized).replace("**", "").replace("`", "")
-        for match in WAIVER_CLAIM.finditer(prose):
-            require(NEGATED_WAIVER.search(prose[max(0, match.start() - 80):match.start()]),
-                    'a gate exception needs the PR-specific owner record under "## Preflight waiver" (CONTRIBUTING.md)')
+        # Check one paragraph at a time. A negative answer ending the preceding paragraph has no
+        # bearing on the gate claim. A soft line break within the same sentence is just whitespace.
+        for paragraph in re.split(r"\n[ \t]*\n", "\n".join(lines)):
+            prose = " ".join(paragraph.split()).replace("**", "").replace("`", "")
+            for match in WAIVER_CLAIM.finditer(prose):
+                prefix = prose[max(0, match.start() - 80):match.start()]
+                require(NEGATED_WAIVER.search(prefix),
+                        'a gate exception needs the PR-specific owner record under "## Preflight waiver" (CONTRIBUTING.md)')
         return
+    # Every formal PR-scope line in a body claiming a waiver belongs to this record. This also
+    # catches a copied scope under a heading decorated differently by a Markdown author.
+    declared = re.findall(r"(?im)^[ \t]*(?:[-*][ \t]+)?Scope:[ \t]+PR[ \t]+#(\d+)\b", "\n".join(lines))
+    require(declared == [str(pr["number"])], "Preflight waiver: record a single scope for this PR")
     record = section_lines(normalized, "preflight waiver")
     scopes = re.findall(r"(?im)^\s*(?:[-*]\s+)?Scope:\s*([^\n]+?)\s*$", record)
     require(scopes == [f"PR #{pr['number']}"], "Preflight waiver: Scope must name this PR only")
