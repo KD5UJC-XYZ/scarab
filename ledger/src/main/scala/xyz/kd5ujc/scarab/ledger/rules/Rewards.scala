@@ -202,6 +202,12 @@ object Rewards:
     val totalStake = globals.maxLovelaceSupply - reserves
     val totalActive = go.totalActiveStake.value.value
     val registered = EraLedger.registered(es.ls)
+    // `pr ^. ppMinPoolCostL` and `pr ^. ppMinPoolMarginG` (`PulsingReward.hs:204-205`,
+    // cardano-ledger 2db03976), fields of the Leios layout only, which the state's snapshots name
+    val minimums = es.snapshots.layout.stateLayout match
+      case StateLayout.Node11_1 => RewardFreeVars.Minimums.Node11_1
+      case StateLayout.Leios =>
+        RewardFreeVars.Minimums.Leios(Coin(pr.minPoolCost), pr.minPoolMargin)
 
     // `mkPoolRewardInfo`: only block-producing pools participate in monetary rewards.
     val infos = go.pools.iterator.toVector.flatTraverse { (id, spss) =>
@@ -225,14 +231,15 @@ object Rewards:
           else if d < Eighty then ratio(made.toBigInt, blocksMade.max(1)) / sigmaA
           else Rational.one
         val poolPot = (performance * Rational(maxP)).floor
+        val (cost, margin) = minimums.effective(major, spss.cost.value, spss.margin)
         for
           blockCount <- RewardBlockCount.fromBigInt(made.toBigInt)
           rewardPot = Coin(poolPot)
           leader = Coin(
             operatorReward(
               poolPot,
-              spss.cost.value,
-              spss.margin,
+              cost,
+              margin,
               ratio(ownersStake, totalStake),
               sigma
             )
@@ -257,12 +264,6 @@ object Rewards:
           (4 * BigInt(security.value))).max(1)
       )
       stake = Coin(totalStake)
-      // `pr ^. ppMinPoolCostL` and `pr ^. ppMinPoolMarginG` (`PulsingReward.hs:204-205`,
-      // cardano-ledger 2db03976), fields of the Leios layout only, which the state's snapshots name
-      minimums = es.snapshots.layout.stateLayout match
-        case StateLayout.Node11_1 => RewardFreeVars.Minimums.Node11_1
-        case StateLayout.Leios =>
-          RewardFreeVars.Minimums.Leios(Coin(pr.minPoolCost), pr.minPoolMargin)
       deltaR = Coin(deltaR1)
       r = Coin(pot)
       deltaT = Coin(deltaT1)
@@ -301,18 +302,36 @@ object Rewards:
             credential
           ))
         then Right(None)
-        else if info.pot.value > info.snapshot.cost.value && info.relativeStake.numerator.signum <= 0
-        then Left(VocabError.InvalidRewardRelativeStake(info.relativeStake))
         else
-          val amount = memberReward(
-            info.pot.value,
+          val (cost, margin) = free.minimums.effective(
+            free.protocolVersion.major.toBigInt,
             info.snapshot.cost.value,
-            info.snapshot.margin,
-            ratio(swd.stake.value.toBigInt, free.totalStake.value),
-            info.relativeStake
+            info.snapshot.margin
           )
-          if amount == 0 then Right(None)
-          else Right(Some(Reward(RewardType.MemberReward, swd.delegation, Coin(amount))))
+          memberOf(free, swd, info, cost, margin)
+
+  /** `rewardOnePoolMember` 's reward of a member of `info` 's pool with the effective `cost` and
+    * `margin` ([[RewardFreeVars.Minimums.effective]]).
+    */
+  private def memberOf(
+      free: RewardFreeVars,
+      swd: StakeWithDelegation,
+      info: PoolRewardInfo,
+      cost: BigInt,
+      margin: Rational
+  ): Either[VocabError, Option[Reward]] =
+    if info.pot.value > cost && info.relativeStake.numerator.signum <= 0
+    then Left(VocabError.InvalidRewardRelativeStake(info.relativeStake))
+    else
+      val amount = memberReward(
+        info.pot.value,
+        cost,
+        margin,
+        ratio(swd.stake.value.toBigInt, free.totalStake.value),
+        info.relativeStake
+      )
+      if amount == 0 then Right(None)
+      else Right(Some(Reward(RewardType.MemberReward, swd.delegation, Coin(amount))))
 
   private def members(
       pulser: RewardPulser,
