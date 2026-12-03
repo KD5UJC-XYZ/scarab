@@ -393,13 +393,13 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
 
   // ---- outputs -------------------------------------------------------------------------------
 
+  // the preview blocks give the outputs of the eras after Mary, for the carrying to the tip below
   private lazy val blocks =
     EraCorpus.shelleyBlocks(
       Vector(
         "fixtures/eras/blocks.hex",
         "fixtures/mainnet/shelley-pool-network-block.hex",
         "fixtures/mainnet/mary-garbage-address-block.hex",
-        // the outputs of the eras after Mary, for the carrying to the tip below
         "fixtures/preview/alonzo-first-20.hex",
         "fixtures/preview/alonzo-txs.hex",
         "fixtures/preview/babbage-mint.hex",
