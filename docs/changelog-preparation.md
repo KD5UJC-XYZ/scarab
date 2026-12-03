@@ -12,8 +12,10 @@ current transition; the future promotion policy does not take effect through thi
 
 The release design now renders a stable release's changelog as standard per-area pages and keeps release notes
 a curated summary ([full changelog pages and release notes](design/releases.md#full-changelog-pages-and-release-notes),
-2026-12-03). This tool still renders one version section; its change to pages, with the topic-to-area register,
-is tracked under [#161](https://github.com/KD5UJC-XYZ/scarab/issues/161).
+2026-12-03). This tool still renders one version section and notes equal to it. The change, tracked under
+[#161](https://github.com/KD5UJC-XYZ/scarab/issues/161), reaches the collector (pages for every release, prerelease
+snapshots included, with the topic-to-area register), the proposal verifier (curated notes checked by their
+recorded hash) and the publisher (its artifact links before the notes' closing link).
 
 ## Install and input authority
 

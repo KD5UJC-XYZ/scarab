@@ -103,18 +103,23 @@ also reach `main` through `dev`; the other targets retain the source freedom sta
 
 ### Review model
 
-Scarab has one maintainer, so no review here is independent of the owner (owner decision, 2026-12-03). The
-controls are an automated review and a second party for every protected run:
+Scarab has one maintainer, so no review here is independent of the owner (the decisions register's
+[process rows of 2026-12-03](../decisions.md#process)). The controls are an automated review and a second party for
+every protected step. Each actor has one role:
 
-- Every pull request gets the read-only Codex review of [CONTRIBUTING](../../CONTRIBUTING.md#independent-review)
-  before it leaves draft.
-- An agent, under the repository's bot account, starts every promotion of `dev` to `main` and every release
-  run. The owner is the only listed reviewer of `promotion-main`, `scarab-release-pr` and the `release-*`
-  environments and approves the run; `prevent self-review` stays on, so the account that started a run cannot
-  approve it, and a run the owner starts is not approved by the owner. The bot account never approves.
-- Before approving a promotion or a release, the owner has Codex review it in a session of the owner's own,
-  following [review a promotion or a release](../playbooks/review-a-promotion-or-release.md), and the review is
-  posted on the pull request.
+| Step | Who does it | Who approves it |
+|---|---|---|
+| A pull request to `dev`, `main` or a `release/*` branch | an agent writes and pushes it under the repository's bot account; an owner's own change is handed to an agent to open | the [independent review](../../CONTRIBUTING.md#independent-review) before it leaves draft; the owner gives the required approving review |
+| A promotion of `dev` to `main` (**Promote dev to main**) | an agent dispatches it under the bot account | the owner, in `promotion-main` |
+| A release preparation or publication run | an agent dispatches it under the bot account; the release App dispatches the run at a reserved tag | the owner, in `scarab-release-pr` or the `release-*` environment |
+
+`prevent self-review` stays on in every protected environment and the owner is its only reviewer, so the account
+that started a run cannot approve it. The bot account never approves a pull request or a run. A run the owner
+starts, or a pull request the owner pushed to last, has no eligible approver: the reviewed branches' ruleset asks
+for an approving review by someone other than the last pusher. Before approving a promotion or a release run, the
+owner has Codex review that exact run in a session of the owner's own, following
+[review a promotion or a release](../playbooks/review-a-promotion-or-release.md), and the review is posted where
+that playbook says.
 
 Reopen when a second maintainer has write access.
 
@@ -203,8 +208,8 @@ The release PR is the consolidation review, with a reproducible algorithm:
 
 ### Full changelog pages and release notes
 
-Owner decision, 2026-12-03: the full changelog of a release is a directory of standard per-area pages, and the
-release notes are a curated summary that links to them. This is the standing rule, for every release.
+The full changelog of a release is a directory of standard per-area pages, and the release notes are a curated
+summary that links to them (the decisions register's [process rows of 2026-12-03](../decisions.md#process)). This is the standing rule, for every release.
 
 `docs/changelog/<version>/` holds one page per area, in this order; an area with no entry has no page:
 
@@ -220,10 +225,15 @@ release notes are a curated summary that links to them. This is the standing rul
 | `leios.md` | the Leios build and the Dijkstra era |
 | `tooling.md` | scripts, CI, the build, the devnet and the documentation |
 
-Each fragment heading's topic maps to exactly one area through a register the preparation tool reads, so a
-fragment names its topic as before and the register, not the fragment, changes when an area does. A topic
-without an area fails the preview. Each page groups its entries under Added, Changed, Fixed and Removed, keeps
-every entry once and unshortened, and orders them as step 2. The directory's `README.md` lists the pages with
+The unit placed is a fragment's section: one `### Added|Changed|Fixed|Removed (...)` heading and its whole body, so
+a fragment with sections on two topics lands on two pages. A register the preparation tool reads maps each
+heading topic to one area, and each existing section without a topic (a bare category heading, or an issue
+number alone) by its file and heading; cross-cutting topics such as `crypto` get an area there too. The fragment
+format does not change, and the register, not a fragment, changes when an area does. The register is checked
+against the whole corpus before an unmapped section fails the preview. Each page groups its sections under
+Added, Changed, Fixed and Removed, keeps every section once and unshortened, orders them as step 2, and keeps
+the link destinations of text it moves (legacy text written relative to the repository root included); the
+rendered pages' links are checked. The receipt records each section's source file and hash. The directory's `README.md` lists the pages with
 their entry counts. `CHANGELOG.md` becomes an index: a section per released version that links its pages;
 earlier sections stay as they are, and the legacy Unreleased text goes into the first stable release's pages
 under its areas.
@@ -231,6 +241,12 @@ under its areas.
 Release notes are written for the release, not rendered: highlights, the security advisories it fixes, the
 operator-visible changes and upgrade steps, known gaps, and the artifacts and their verification (below), and
 they end with a link to the version's changelog pages. Prerelease notes follow the same rule.
+
+This changes the tools as well as the collector: the proposal's notes are curated, so the proposal verifier
+checks them by their recorded hash and the pages by regeneration instead of regenerating the notes, and the
+publisher places its artifact links before the closing link to the pages. The tooling still renders one
+version section and notes equal to it; its change, prerelease pages included, is tracked under
+[#161](https://github.com/KD5UJC-XYZ/scarab/issues/161).
 
 Alpha, beta and preprod/RC notes are versioned snapshots, initially cumulative since the last
 stable release; all prerelease preparation retains the fragments. Stable consolidation consumes

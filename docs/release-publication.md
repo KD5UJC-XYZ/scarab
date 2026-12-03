@@ -58,7 +58,8 @@ receipt bytes, their reviewed SHA256/source, and a genuine canonical attestation
 
 ## Coordinator sequence
 
-Dispatch [release-publication.yml](../.github/workflows/release-publication.yml)
+An agent dispatches [release-publication.yml](../.github/workflows/release-publication.yml) under the repository's
+bot account ([review model](design/releases.md#review-model); the owner approves each protected run)
 on trusted `main` with `operation=reserve`, the approved exact cut, tag, channel
 and current control-plane SHA. The protected App reserves a deterministic lightweight
 tag and explicitly dispatches the same workflow **at that tag**. It never relies on
