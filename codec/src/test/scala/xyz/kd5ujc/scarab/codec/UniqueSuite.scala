@@ -34,7 +34,10 @@ class UniqueSuite extends ScalaCheckSuite:
 
   test("the colliding strings are distinct and share one hash code") {
     val strings = CollidingBytes.of(20000, 7)
-    assertEquals(strings.distinct.size, 20000)
+    // distinct by sorting: `distinct` itself would compare each string with every one before it (#1614)
+    val sorted = strings.sortWith(_.compareTo(_) < 0)
+    assertEquals(strings.size, 20000)
+    assert(sorted.lazyZip(sorted.tail).forall(_.compareTo(_) != 0))
     assertEquals(strings.map(_.hashCode).distinct, Vector(strings.head.hashCode))
     val prefixed = strings.map(Bytes(Vector.fill(21)(7.toByte)) ++ _)
     assertEquals(prefixed.map(_.hashCode).distinct.size, 1)
