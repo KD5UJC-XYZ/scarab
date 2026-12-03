@@ -146,6 +146,8 @@ object RuleT:
       */
     def judge(policy: Policy, globals: Globals, state: S): Outcome[Rec, Fail, S, A] =
       val first = policy == Policy.FirstFailure
+      // the order the build reports failures in, which no scope of the run changes
+      val order = Judgment.FailureOrder.of(globals.ledger.referenceBuild)
       // One loop, so that it is a tail call: the machine is either running a program or unwinding
       // a raise (dropping the continuations and closing the nests up to the nearest handler,
       // restoring the constants of the scopes it leaves, and resuming there; with no handler left
@@ -170,7 +172,7 @@ object RuleT:
               case Frames.Done() =>
                 // the nests left on the way out closed into the root's trace
                 NonEmptyChain
-                  .fromChain(Judgment.flatten(trace))
+                  .fromChain(Judgment.flatten(trace, order))
                   .fold(Outcome.Raised(e))(Outcome.Halted(_, e))
               case Frames.Cons(head, tail) =>
                 head match
@@ -188,7 +190,7 @@ object RuleT:
                     if trace.isEmpty then Outcome.Passed(s, a)
                     else
                       NonEmptyChain
-                        .fromChain(Judgment.flatten(trace))
+                        .fromChain(Judgment.flatten(trace, order))
                         .fold(Outcome.Passed(s, a))(Outcome.Refused(_))
                   case Frames.Cons(head, tail) =>
                     head match
