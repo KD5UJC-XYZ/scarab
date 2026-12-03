@@ -985,7 +985,8 @@ class DijkstraBbodySuite extends FunSuite:
   private lazy val leiosCommittee: LeiosCommittee =
     LeiosCommittee(leiosKeys.map(k => LeiosSeat(Rational(1, 4), Some(k._2.bytes))))
 
-  /** A certificate of three of the four seats over the CBOR of `over` (cardano-ledger 17c3bda47).
+  /** A certificate of three of the four seats over `over`
+    * ([[xyz.kd5ujc.scarab.crypto.bls.RbHash.signable]]).
     */
   private def leiosCertOver(over: xyz.kd5ujc.scarab.ledger.state.Hash32) =
     val committee = ok(DijkstraLeiosCert.committee(leiosCommittee))

@@ -218,15 +218,16 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     }
   }
 
-  property("votes and certificates sign the hash's CBOR encoding, not its 32 bytes alone") {
+  property("votes and certificates sign the hash's 32 bytes, not its CBOR encoding") {
     forAll(genHash) { h =>
       val encoded = Cbor.encode(Value.ByteString(h.bytes)).fold(e => fail(e.toString), identity)
-      assertEquals(h.signable, encoded)
-      assertEquals(h.signable.take(2), Bytes.wrap(Array[Byte](0x58, 0x20)))
+      assertEquals(h.signable, h.bytes)
+      assertEquals(h.signable.size, RbHash.size)
       val vote = right(Vote.sign(keys(0)._1, seatId(0), h))
-      assertEquals(MinSig.verify(keys(0)._2, h.signable, vote.signature), Right(()))
+      assertEquals(MinSig.verify(keys(0)._2, h.bytes, vote.signature), Right(()))
+      // the CBOR of the hash, which rc-2026w48 signed (ouroboros-consensus 55fd85049), does not verify
       assertEquals(
-        MinSig.verify(keys(0)._2, h.bytes, vote.signature),
+        MinSig.verify(keys(0)._2, encoded, vote.signature),
         Left(BlsError.SignatureInvalid)
       )
     }
