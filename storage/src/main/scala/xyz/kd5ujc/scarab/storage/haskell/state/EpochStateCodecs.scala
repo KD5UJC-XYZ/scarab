@@ -18,8 +18,11 @@ import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, StateLayout}
 import NodeOrders.given
 import Wire.*
 
-/** `NewEpochState` of the Leios layout: the six fields it writes, in their order. */
+/** `NewEpochState` of the Leios layout: the seven fields it writes, in their order, the last tick
+  * slot first (cardano-ledger 2db03976 `Shelley/LedgerState/Types.hs:300-330`).
+  */
 private[state] final case class NewEpochStateLeios[E <: EraTag](
+    lastTick: SlotNo,
     epoch: EpochNo,
     bprev: BlocksMade,
     bcur: BlocksMade,
@@ -181,18 +184,50 @@ trait EpochStateCodecs extends RewardCodecs:
       (utxoTables, coin, coin, govState[E], instantStake[E], coin)
     )
 
-  /** `LedgerState` (`Types.hs:504-509`, cardano-ledger f649f975): `[certificate state, UTxO
-    * state]`, in that order.
+  /** `EbReferencesAnnouncement` (`Block.hs:160-173`, cardano-ledger 2db03976): `[endorser block
+    * hash, size]`, the size a `Word32`.
+    */
+  private val ebReferencesAnnouncement: Codec[xyz.kd5ujc.scarab.ledger.EbAnnouncement] =
+    Record.of[xyz.kd5ujc.scarab.ledger.EbAnnouncement](
+      (
+        hash(32).imap(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes)(_.bytes),
+        Codec.uintLong(0xffffffffL)
+      )
+    )
+
+  /** `EbAnnouncement` (`State/Leios.hs`, cardano-ledger 2db03976): `[announcement, slot,
+    * announcing header hash, applied]`.
+    */
+  given ebAnnouncementState: Codec[EbAnnouncement] =
+    Record.of[EbAnnouncement]((ebReferencesAnnouncement, slotNo, hash32, Codec.bool))
+
+  /** `LedgerState`: `[certificate state, UTxO state]` in the 11.1 layout (`Types.hs:504-509`,
+    * cardano-ledger f649f975), and the last endorser block announcement, `[]` or `[x]`, third in
+    * the Leios layout, in every era (`Shelley/LedgerState/Types.hs:448-535`, cardano-ledger
+    * 2db03976). The 11.1 layout holds no announcement.
     */
   def ledgerState[E <: EraTag](using era: ShelleyBasedEra[E], v: ProtVer): Codec[LedgerState[E]] =
-    // w49 layout: encoded by the lead (#1573). `lsLastEbAnnouncement` is not written; read as none.
-    val record = Record.of[LedgerStateFields[E]]((certState[E], utxoState[E]))
-    new Codec[LedgerState[E]]:
-      def decode(n: Node): Decoded[LedgerState[E]] =
-        record.decode(n).map(s => LedgerState(s.cert, s.utxo, None))
-      private def view(s: LedgerState[E]): LedgerStateFields[E] = LedgerStateFields(s.cert, s.utxo)
-      def encode(a: LedgerState[E], out: Writer): Unit = record.encode(view(a), out)
-      override def check(a: LedgerState[E]): Option[ConstraintViolation] = record.check(view(a))
+    stateLayout match
+      case StateLayout.Node11_1 =>
+        val record = Record.of[LedgerStateFields[E]]((certState[E], utxoState[E]))
+        new Codec[LedgerState[E]]:
+          def decode(n: Node): Decoded[LedgerState[E]] =
+            record.decode(n).map(s => LedgerState(s.cert, s.utxo, None))
+          private def view(s: LedgerState[E]): LedgerStateFields[E] =
+            LedgerStateFields(s.cert, s.utxo)
+          def encode(a: LedgerState[E], out: Writer): Unit = record.encode(view(a), out)
+          override def check(a: LedgerState[E]): Option[ConstraintViolation] =
+            a.lastEbAnnouncement
+              .map(_ =>
+                ConstraintViolation(
+                  "LedgerState",
+                  "no endorser block announcement in the 11.1 layout",
+                  "an announcement"
+                )
+              )
+              .orElse(record.check(view(a)))
+      case StateLayout.Leios =>
+        Record.of[LedgerState[E]]((certState[E], utxoState[E], strictMaybe(ebAnnouncementState)))
 
   /** `EpochState` (`Types.hs:136-142`, cardano-ledger f649f975): `[chain account, ledger state,
     * snapshots, non-myopic]`.
@@ -237,6 +272,7 @@ trait EpochStateCodecs extends RewardCodecs:
     case StateLayout.Leios =>
       val record = Record.of[NewEpochStateLeios[E]](
         (
+          slotNo,
           epochNo,
           blocksMade,
           blocksMade,
@@ -246,8 +282,6 @@ trait EpochStateCodecs extends RewardCodecs:
         )
       )
       new Codec[NewEpochState[E]]:
-        // w49 layout: encoded by the lead (#1573). `nesLastTickSlotNo` (first at cardano-ledger
-        // 2db03976) is not written, and reads as `minBound`.
         def decode(n: Node): Decoded[NewEpochState[E]] = record.decode(n).map { s =>
           NewEpochState(
             s.epoch,
@@ -255,12 +289,15 @@ trait EpochStateCodecs extends RewardCodecs:
             s.bcur,
             s.es,
             s.ru,
-            NewEpochState.Layout.empty(StateLayout.Leios),
+            NewEpochState.Layout.Leios(s.lastTick),
             s.avvm
           )
         }
         private def view(s: NewEpochState[E]): NewEpochStateLeios[E] =
-          NewEpochStateLeios(s.epoch, s.bprev, s.bcur, s.es, s.ru, s.avvm)
+          val lastTick = s.layout match
+            case NewEpochState.Layout.Leios(slot) => slot
+            case NewEpochState.Layout.Node11_1(_) => SlotNo.fromUnsigned(0L) // refused by `check`
+          NewEpochStateLeios(lastTick, s.epoch, s.bprev, s.bcur, s.es, s.ru, s.avvm)
         def encode(a: NewEpochState[E], out: Writer): Unit = record.encode(view(a), out)
         override def check(a: NewEpochState[E]): Option[ConstraintViolation] =
           ofThisLayout("NewEpochState", a.layout).map(_.at("layout")).orElse(record.check(view(a)))

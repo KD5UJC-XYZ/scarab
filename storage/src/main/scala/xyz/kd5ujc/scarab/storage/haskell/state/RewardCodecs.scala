@@ -106,27 +106,57 @@ trait RewardCodecs extends SnapshotCodecs:
   given poolRewardInfo(using ProtVer): Codec[PoolRewardInfo] =
     Record.of[PoolRewardInfo]((ratio, coin, stakePoolSnapShot, rewardBlockCount, leaderOnlyReward))
 
+  /** `FreeVars` (`RewardUpdate.hs:211-245`): `[registered, total stake, protocol version, pool
+    * reward info]` in the 11.1 layout (cardano-ledger f649f975), and in the Leios layout the
+    * minimum pool cost and margin between the version and the pool reward info (cardano-ledger
+    * 2db03976).
+    */
   given rewardFreeVars(using ProtVer): Codec[RewardFreeVars] =
-    // w49 layout: encoded by the lead (#1573). The four fields of the existing layouts; the
-    // minimum pool cost and margin of the Leios build (`fvMinPoolCost`, `fvMinPoolMargin`, fourth
-    // and fifth at cardano-ledger 2db03976) are not written and read as zero.
-    Record
-      .of[
-        (
-            SortedSet[Credential[Staking]],
-            Coin,
-            ProtVer,
-            SortedMap[KeyHash[StakePool], PoolRewardInfo]
-        )
-      ]((setOf(credential[Staking]), coin, protVer, mapOf(keyHash[StakePool], poolRewardInfo)))
-      .imap((r, t, v, p) => RewardFreeVars(r, t, v, unwrittenMinimums, p))(f =>
-        (f.registered, f.totalStake, f.protocolVersion, f.pools)
-      )
-
-  // w49 layout: encoded by the lead (#1573)
-  private def unwrittenMinimums: RewardFreeVars.Minimums = stateLayout match
-    case StateLayout.Node11_1 => RewardFreeVars.Minimums.Node11_1
-    case StateLayout.Leios    => RewardFreeVars.Minimums.Leios(Coin(0), Rational.zero)
+    val registered = setOf(credential[Staking])
+    val pools = mapOf(keyHash[StakePool], poolRewardInfo)
+    stateLayout match
+      case StateLayout.Node11_1 =>
+        val record = Record
+          .of[
+            (
+                SortedSet[Credential[Staking]],
+                Coin,
+                ProtVer,
+                SortedMap[KeyHash[StakePool], PoolRewardInfo]
+            )
+          ]((registered, coin, protVer, pools))
+          .imap((r, t, v, p) => RewardFreeVars(r, t, v, RewardFreeVars.Minimums.Node11_1, p))(f =>
+            (f.registered, f.totalStake, f.protocolVersion, f.pools)
+          )
+        new Codec[RewardFreeVars]:
+          def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n)
+          def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(a, out)
+          override def check(a: RewardFreeVars): Option[ConstraintViolation] =
+            ofThisLayout("FreeVars", a.minimums).orElse(record.check(a))
+      case StateLayout.Leios =>
+        val record = Record.of[
+          (
+              SortedSet[Credential[Staking]],
+              Coin,
+              ProtVer,
+              Coin,
+              Rational,
+              SortedMap[KeyHash[StakePool], PoolRewardInfo]
+          )
+        ]((registered, coin, protVer, coin, unitIntervalAt, pools))
+        new Codec[RewardFreeVars]:
+          def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n).map {
+            (r, t, v, cost, margin, p) =>
+              RewardFreeVars(r, t, v, RewardFreeVars.Minimums.Leios(cost, margin), p)
+          }
+          private def view(f: RewardFreeVars) =
+            val (cost, margin) = f.minimums match
+              case RewardFreeVars.Minimums.Leios(c, m) => (c, m)
+              case RewardFreeVars.Minimums.Node11_1    => (Coin(0), Rational.zero) // refused by `check`
+            (f.registered, f.totalStake, f.protocolVersion, cost, margin, f.pools)
+          def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(view(a), out)
+          override def check(a: RewardFreeVars): Option[ConstraintViolation] =
+            ofThisLayout("FreeVars", a.minimums).orElse(record.check(view(a)))
 
   given singletonReward: Codec[SingletonReward] = reward.imap(SingletonReward(_))(_.reward)
 
