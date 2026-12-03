@@ -313,10 +313,10 @@ class LegacyProposalRecordSuite extends FunSuite:
     test(s"$era: a timely update that changes no proposal votes, a winner outside the era's too") {
       val adopted = flatVoted[E](quorate.curProposals)
       assertEquals(
-        adopted.map(p => (p.minFeeA, p.minUTxOValue, p.coinsPerUTxOWord)),
+        adopted,
         Some(
-          if outsideKey == 15 then (BigInt(1), BigInt(99), current.coinsPerUTxOWord)
-          else (BigInt(1), current.minUTxOValue, BigInt(99))
+          if outsideKey == 15 then current.copy(minFeeA = 1, minUTxOValue = 99)
+          else current.copy(minFeeA = 1, coinsPerUTxOWord = 99)
         )
       )
       assertEquals(timelyWrittenAsFlat[E]("again, outside", quorate, again), adopted)
@@ -431,7 +431,7 @@ class LegacyProposalRecordSuite extends FunSuite:
         10 -> (ratio :+ "d81e820302"),
         11 -> (ratio :+ "d81e820302"),
         12 -> (ratio :+ "d81e820302"),
-        13 -> Vector("8100", "820158200000000000000000000000000000000000000000000000000000000000"),
+        13 -> Vector("8100", "82015820" + "00" * 32),
         14 -> Vector("820300", "9f0300ff", "82031a00000001", "82030100"),
         15 -> Vector("1a000f4240", "1b00000000000f4240", "1b0000000100000000"),
         16 -> Vector("1a1443fd00", "1b000000001443fd00")
@@ -518,7 +518,9 @@ class LegacyProposalRecordSuite extends FunSuite:
       * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7298091925, which the reference
       * never meets (its decoder refuses the value).
       */
-    test(s"$era: a wide winner the flat size check admits is written as the flat rule writes it") {
+    test(
+      s"$era: a wide winner the flat size check admits is written as the flat rule writes it, and its record is then refused (7298091925)"
+    ) {
       val roomy = current.copy(maxBlockBodySize = 100000)
       val base = record(Vector.empty).copy(curPParams = roomy, prevPParams = roomy)
       val read = right("read")(ShelleyGovStateRecord.fromStored[E](base))
@@ -542,6 +544,29 @@ class LegacyProposalRecordSuite extends FunSuite:
           case Left(ShelleyGovStateReadError.Parameters(GovStateParams.Future, _)) => true
           case _                                                                   => false
       )
+    }
+
+    /** The same value held by the current or the previous parameters, as the flat rule holds them
+      * once such a prediction is adopted: the record is refused there too (7298091925).
+      */
+    test(s"$era: a parameter record past the era's types is refused in every place (7298091925)") {
+      val wideParams = current.copy(maxBlockBodySize = 100000, maxBlockHeaderSize = 65536)
+      val base = record(Vector.empty)
+      Vector(
+        GovStateParams.Current -> base.copy(curPParams = wideParams),
+        GovStateParams.Previous -> base.copy(prevPParams = wideParams),
+        GovStateParams.Future -> base.copy(futurePParams =
+          StoredFuturePParams.DefinitePParamsUpdate(wideParams)
+        )
+      ).foreach { (place, g) =>
+        assert(
+          ShelleyGovStateRecord.fromStored[E](g) match
+            case Left(ShelleyGovStateReadError.Parameters(`place`, _)) => true
+            case _                                                     => false
+          ,
+          s"$place"
+        )
+      }
     }
 
   preAlonzoCases[Shelley]("Shelley")
