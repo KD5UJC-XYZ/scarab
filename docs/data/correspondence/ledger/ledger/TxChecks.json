@@ -106,7 +106,7 @@
    "evidence": [
     "EraValueSuite"
    ],
-   "note": "the arithmetic of MaryValue's `size`: `representationSize`'s bytes (714-728) rounded up to words with `roundupBytesToWords` and `repOverhead` added (264-282); counted exactly where the reference's 64-bit `Int` wraps only past 2^63 bytes, which no value reaches",
+   "note": "the arithmetic of MaryValue's `size`: `representationSize`'s bytes (714-728) rounded up to words with `roundupBytesToWords` and `repOverhead` added (264-282); counted exactly where the reference's 64-bit `Int` wraps from 2^63 - 7 bytes (`roundupBytesToWords` adds 7 first); a decoded value's representation is at most 65,535 bytes",
    "structure": "same",
    "upstream": [
     {

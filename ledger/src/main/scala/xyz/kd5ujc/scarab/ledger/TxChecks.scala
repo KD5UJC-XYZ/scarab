@@ -197,8 +197,9 @@ object TxChecks:
     *
     * The reference counts in its 64-bit `Int`; here the count is exact (ARI-1). Each count is a
     * `Long`, a sum of at most `Int.MaxValue` sizes of at most `Int.MaxValue` each, which cannot
-    * overflow, and the bytes and words are a `BigInt`. The reference's `Int` would wrap only past
-    * 2^63 bytes, which no value in memory reaches, so the two agree on every value.
+    * overflow, and the bytes and words are a `BigInt`. The reference's `Int` wraps from 2^63 - 7
+    * bytes (`roundupBytesToWords` adds 7 first); a decoded value's representation is at most 65,535
+    * bytes, so the two agree on every value a decoded output can hold.
     */
   private[ledger] def representationWords(triples: Long, policies: Long, nameBytes: Long): BigInt =
     val bytes = BigInt(triples) * 12 + BigInt(policies) * 28 + BigInt(nameBytes)
