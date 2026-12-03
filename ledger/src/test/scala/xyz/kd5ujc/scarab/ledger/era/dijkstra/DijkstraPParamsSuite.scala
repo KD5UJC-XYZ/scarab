@@ -345,6 +345,12 @@ class DijkstraPParamsSuite extends DisciplineSuite:
       refusals.keySet
     )
 
+  /** The cases recorded at cardano-ledger 9df9f98c whose well-formedness the Leios build's new pin
+    * 2db03976 changed: a maximum pledge leverage below one, here 1/2, is not well formed from
+    * commit d85f58814 (`Dijkstra/PParams.hs:1171`), at every version.
+    */
+  private val illFormedAtPin = Set("maxPledgeLeverage non-zero", "every field non-zero")
+
   rows.foreach { row =>
     test(s"${row.id}: decoded, well-formed and grouped as the Leios build does"):
       val c = row.reference.hcursor
@@ -355,14 +361,10 @@ class DijkstraPParamsSuite extends DisciplineSuite:
         case Right(u) =>
           assert(!c.downField("refused").succeeded, "decoded, the build refused it")
           val ppu = PParamsUpdate[Dijkstra](record(row.id, u))
-          assertEquals(
-            instance.ppuWellFormed(v12, ppu),
-            c.get[Boolean]("wellFormed12").fold(e => fail(e.message), identity)
-          )
-          assertEquals(
-            instance.ppuWellFormed(v10, ppu),
-            c.get[Boolean]("wellFormed10").fold(e => fail(e.message), identity)
-          )
+          def wellFormed(key: String) =
+            c.get[Boolean](key).fold(e => fail(e.message), identity) && !illFormedAtPin(row.id)
+          assertEquals(instance.ppuWellFormed(v12, ppu), wellFormed("wellFormed12"))
+          assertEquals(instance.ppuWellFormed(v10, ppu), wellFormed("wellFormed10"))
           assertEquals(
             instance.modifiedPPGroups(ppu).toList.map(groupName),
             c.get[List[List[String]]]("groups").fold(e => fail(e.message), identity)

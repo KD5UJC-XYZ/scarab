@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.ledger.{
   BootstrapWitness,
   CborRead,
   DecodeField,
+  DecodeSite,
   LedgerDecodeError,
   Unsigned
 }
@@ -73,8 +74,8 @@ object DijkstraTxWits
       v3 <- fields.get(7).traverse(plutusScripts(_, FlatLanguage.PlutusV3))
       v4 <- fields.get(8).traverse(plutusScripts(_, FlatLanguage.PlutusV4))
     yield
-      // of the scripts with one hash, which are one script, the first read, native ones first; of
-      // the redeemers of one purpose, the last read (`Map.fromList`), which `SortedMap.from` keeps
+      // of the scripts with one hash, which are one script, the first read, native ones first; the
+      // redeemers name each purpose once
       val arrived = Vector(native, v1, v2, v3, v4).flatMap(_.orEmpty).distinctBy(_._1)
       AlonzoTxWitsRep(
         n.original,
@@ -125,8 +126,10 @@ object DijkstraTxWits
         .bimap(LedgerDecodeError.PlutusData(DecodeField.Datums, _), x => x.hashData -> x)
     )(_._1)
 
-  // Key 5: `RedeemersRaw` from version 12 (`TxWits.hs:566-614`, cardano-ledger 9df9f98c), a map only,
-  // not empty (the list form and a map whose length is written in eight bytes refused).
+  // Key 5: `RedeemersRaw` from version 12 (`TxWits.hs:566-601`, cardano-ledger 2db03976), a map only
+  // (the list form and a map whose length is written in eight bytes refused), every entry read, then
+  // a purpose named twice refused (`decodeMapRedeemersNoDuplicates`, commit 262016784, where the
+  // version before took the last), then an empty map refused.
   private def redeemerMap(
       n: Node
   ): Either[LedgerDecodeError, Vector[(DijkstraPlutusPurpose[AsIx], (Data, ExUnits))]] =
@@ -135,6 +138,7 @@ object DijkstraTxWits
         V12
           .entries(n, DecodeField.Redeemers)
           .flatMap(_.traverse(redeemer))
+          .flatMap(V12.unique(_, DecodeField.Redeemers / DecodeSite.Qualifier.Key)(_._1))
           .flatMap(V12.nonEmpty(_, DecodeField.Redeemers))
       case other =>
         Left(LedgerDecodeError.Expected(DecodeField.Redeemers, LedgerDecodeError.Shape.Map, other))

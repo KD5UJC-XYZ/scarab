@@ -53,6 +53,16 @@ class DijkstraTxTranslationSuite extends munit.FunSuite:
           assert(bool(expected, "accepted"), s"${c.name}: carried, the reference refuses it")
           same(c.name, expected, tx, isValid(tx), mempoolForm(tx))
           assertEquals(tx.sizeTxF, mempoolForm(tx).size.toLong, s"${c.name}: size")
+        case Left(DijkstraTxTranslationError.Undecodable(part, _))
+            if !xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(c.name) =>
+          // carried at cardano-ledger 9df9f98c; the build's new pin refuses its witnesses
+          // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
+          assert(bool(expected, "accepted"), c.name)
+          assertEquals(
+            part,
+            DijkstraTxPart.TxWits,
+            xyz.kd5ujc.scarab.ledger.LeiosPinChanges.changed(c.name)
+          )
         case Left(DijkstraTxTranslationError.Undecodable(part, cause)) =>
           assert(!bool(expected, "accepted"), s"${c.name}: refused ($part: $cause)")
           assertEquals(Some(part), refusedPart(c.reference), c.name)

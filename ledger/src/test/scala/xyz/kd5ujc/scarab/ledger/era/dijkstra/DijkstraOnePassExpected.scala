@@ -441,7 +441,42 @@ private[dijkstra] object DijkstraOnePassExpected:
     533 -> D(L.Expected(F.AuxiliaryData, L.Shape.Map, V.Arr(Vector()))),
     534 -> D(L.Expected(F.AuxiliaryData, L.Shape.ArrayOrMap, V.UInt(b("0"))))
   )
-  lazy val corpus: Map[Int, EraTxError] = corpus0 ++ corpus1 ++ corpus2
+  lazy val corpus: Map[Int, EraTxError] = corpus0 ++ corpus1 ++ corpus2 ++ corpusAtPin
+
+  // ---- what the Leios build's new pin changed (cardano-ledger 2db03976, #1573)
+
+  /** An empty set of guards, refused from cardano-ledger 3c1f6bbd0. */
+  val emptyGuards: EraTxError = D(L.Empty(F.Guards))
+
+  /** A redeemer purpose named twice, refused from version 12 since cardano-ledger 262016784. */
+  val redeemerTwice: EraTxError = D(L.DuplicateElement(S.Within(F.Redeemers, S.Qualifier.Key)))
+
+  /** The refusals the new pin gives where the verdicts recorded here, at 9df9f98c, accept. */
+  val refusalsAtPin: Set[EraTxError] = Set(emptyGuards, redeemerTwice)
+
+  private lazy val codesAtPin: Set[String] = refusalsAtPin.map(e => code(Some(Left(e))))
+
+  /** The verdict `recorded` here as the new pin gives it, the decoder having given `got`: an
+    * acceptance the new pin refuses with one of [[refusalsAtPin]] is that refusal; any other
+    * verdict stays as recorded.
+    */
+  def atPin(recorded: String, got: String): String =
+    if recorded == "A" && codesAtPin(got) then got else recorded
+
+  /** The corpus transactions, by index, the new pin refuses where 9df9f98c accepted them
+    * ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]), with the refusal.
+    */
+  lazy val corpusAtPin: Map[Int, EraTxError] =
+    DijkstraCorpus.leiosCorpusRecorded
+      .filter(j => DijkstraCorpus.str(j, "kind") == "tx")
+      .zipWithIndex
+      .collect {
+        case (j, i) if DijkstraCorpus.str(j, "name") == "tx guards empty" => i -> emptyGuards
+        case (j, i)
+            if DijkstraCorpus.str(j, "name").startsWith("tx witnesses redeemers with a purpose twice") =>
+          i -> redeemerTwice
+      }
+      .toMap
 
   /** Where the mempool form of a corpus transaction is refused otherwise than its block form. */
   val corpusMempool: Map[Int, EraTxError] = Map(

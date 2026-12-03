@@ -179,8 +179,9 @@ class DijkstraUTxOSuite extends FunSuite:
     // its blocks' 63, the testnet's 40, the devnet's one, the contexts' 11 and 200, the reference's
     // 18 UTXOW cases (12 distinct transactions: the 17 earlier cases, and the collateral return to
     // a pointer address of the cases of 2026-11-24, `utxow/collateral-return-pointer`), the devnet's
-    // submitted one and the crossing corpus's 149
-    assertEquals(cases.size, 273 + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + 149)
+    // submitted one and the crossing corpus's 149; less the corpus's three and the crossing corpus's
+    // one the build's new pin refuses (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`)
+    assertEquals(cases.size, (273 - 3) + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + (149 - 1))
   }
 
   test("the scripts needed at each level are those the flat rules needed, by purpose") {
@@ -337,7 +338,7 @@ class DijkstraUTxOSuite extends FunSuite:
     // inputs' outputs name (`getSupplementalDataHashes`)
     chainCases.foreach { c =>
       val u = utxosOf(c)
-      val provided = utxos.getScriptsProvided[TxLevel.Top](u.era, c.era)
+      val provided = utxos.getScriptsProvided(u.era, c.era)
       val (inputHashes, _) = AlonzoUTxO.getInputDataHashesTxBody[Dijkstra, TxLevel.Top](
         u.era,
         c.era.body,
@@ -483,7 +484,7 @@ class DijkstraUTxOSuite extends FunSuite:
     )
     val refScripts = BabbageUTxO.getReferenceScripts(u.era, inputs)(using bodies.outputsOf).keySet
     assertEquals(
-      utxos.getScriptsProvided[TxLevel.Top](u.era, c.era).unScriptsProvided.keySet.toSet,
+      utxos.getScriptsProvided(u.era, c.era).unScriptsProvided.keySet.toSet,
       refScripts ++ witnessScripts,
       s"${c.name}: the scripts provided"
     )
@@ -573,7 +574,7 @@ class DijkstraUTxOSuite extends FunSuite:
     // never looked up here
     val unforced =
       new DijkstraTxInfoResult(fail("forced"), fail("forced"), fail("forced"), fail("forced"))
-    val provided = utxos.getScriptsProvided[TxLevel.Top](u.era, c.era)
+    val provided = utxos.getScriptsProvided(u.era, c.era)
     val subNeeded = utxos.getScriptsNeeded[TxLevel.Sub](u.era, sub.body)(using BothLevels.Sub)
     val topNeeded = utxos.getScriptsNeeded[TxLevel.Top](u.era, c.era.body)
     val noCostModel = CollectError.NoCostModel[Dijkstra](PlutusLanguage.V4)

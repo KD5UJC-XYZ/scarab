@@ -124,7 +124,8 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
   private val outputs: Vector[(String, TxOut)] = lines(
     "fixtures/reference/leios-testnet-blocks/cases.jsonl"
   ).filter(r =>
-    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true)
+    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true) &&
+      xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(string(r, "name"))
   ).flatMap { r =>
     val tx = right(DijkstraTx.inBlock(node(hex(string(r, "bytes")))))
     DijkstraCorpus.outputItems(tx).map(o => string(r, "name") -> stored(o))

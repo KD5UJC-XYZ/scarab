@@ -139,6 +139,17 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
   for row <- rows do
     test(row.name) {
       row.kind match
+        case Kind.Tx if !LeiosPinChanges.unchanged(row.name) =>
+          // recorded as accepted at cardano-ledger 9df9f98c; the build's new pin 2db03976 refuses
+          // it ([[LeiosPinChanges]]) until the corpus is recorded again
+          assert(row.accepted, row.name)
+          assert(
+            CborRead
+              .decode(row.raw, V12.nestedLimits)
+              .toOption
+              .exists(EraDijkstraTx.inBlock(_).isLeft),
+            LeiosPinChanges.changed(row.name)
+          )
         case Kind.Tx => transaction(row)
         case Kind.Header =>
           LeiosHeader.decode(row.raw) match

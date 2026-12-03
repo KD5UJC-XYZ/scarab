@@ -68,7 +68,8 @@ class DijkstraTxOutSuite extends FunSuite:
   private val outputs: Vector[(String, FlatDijkstraTxOut)] = lines(
     "fixtures/reference/leios-testnet-blocks/cases.jsonl"
   ).filter(r =>
-    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true)
+    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true) &&
+      xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(string(r, "name"))
   ).flatMap { r =>
     val tx = node(hex(string(r, "bytes")))
       .fold(e => fail(s"${string(r, "name")}: not CBOR: $e"), DijkstraTx.inBlock)
