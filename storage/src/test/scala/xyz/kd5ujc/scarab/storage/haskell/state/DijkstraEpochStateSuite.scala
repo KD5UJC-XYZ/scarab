@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{ConwayParam, DecodeField, GovAction, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError, Writer}
-import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 
 import DecodeError.{Arity, Kind}
@@ -47,7 +47,7 @@ class DijkstraEpochStateSuite extends FunSuite:
     val codec = LeiosStateCodecs.newEpochState[Dijkstra]
     assertEquals(items(nes).size, 6)
     val state = read(codec, nes)
-    assertEquals(state.layout, NewEpochState.Layout.Leios)
+    assertEquals(state.layout, NewEpochState.Layout.empty(StateLayout.Leios))
     assertEquals(codec.write(state), Right(nes.original))
     // the three pools of the devnet, each with no voting key yet
     val pools = LedgerState.pState[Dijkstra].get(state.es.ls).stakePools

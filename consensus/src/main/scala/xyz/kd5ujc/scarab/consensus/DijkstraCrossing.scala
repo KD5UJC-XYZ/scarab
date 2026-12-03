@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochNo,
   FuturePParams,
+  LeiosCommittee,
   NewEpochState,
   PoolDistr,
   ProtVer,
@@ -21,10 +22,11 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
 
 /** The parts of the hard-fork combinator's crossing from Conway (Praos) into Dijkstra (Praos2) that
-  * concern the protocol, at ouroboros-consensus 2416493b with cardano-ledger 9df9f98c: the
-  * chain-dependent state and the ledger view forecast across the boundary, and Dijkstra's own
-  * forecast ([[forecastInEra]]). All are pure; the node's header rules use them under the Leios
-  * build (`NodeHeaderRules`), and its ledger does not enter Dijkstra (#54).
+  * concern the protocol, at ouroboros-consensus 2416493b with cardano-ledger 9df9f98c (the forecast
+  * across the boundary at ouroboros-consensus e2200779, [[forecast]]): the chain-dependent state
+  * and the ledger view forecast across the boundary, and Dijkstra's own forecast
+  * ([[forecastInEra]]). All are pure; the node's header rules use them under the Leios build
+  * (`NodeHeaderRules`), and its ledger does not enter Dijkstra (#54).
   */
 object DijkstraCrossing:
 
@@ -54,20 +56,24 @@ object DijkstraCrossing:
       if fromCurrent.toBigInt < fromNext.toBigInt then fromCurrent else fromNext
     else fromNext
 
-  /** `crossEraForecastConwayToDijkstraWrapper` (`Cardano/CanHardFork.hs:767-808`,
-    * ouroboros-consensus 2416493b): the Dijkstra ledger view of `forecastFor` from the Conway state
-    * `nes` at `tip`, the transition at `transition`. It does not translate the Conway view, which
-    * has no Leios parameters; it translates the state, as the combinator does when it ticks across
-    * the boundary, and forecasts with Dijkstra's own rules (`ledgerViewForecastAtPolyPraos`,
-    * `Shelley/Ledger/SupportsProtocol.hs:105-140`). The reference's translation is lazy and its
-    * forecast state holds no ledger tables (`forgetLedgerTables`), so only what the view reads is
-    * translated here ([[Basis.translated]]): the parameters, upgraded as
-    * `Translate.conwayToDijkstra` upgrades them, the snapshots and the epoch, never the UTxO.
+  /** `crossEraForecastAcrossShelley` from Conway into Dijkstra (`Cardano/CanHardFork.hs:173-178`,
+    * `forecastAcrossShelley`, `Shelley/ShelleyHFC.hs:314-356`, ouroboros-consensus e2200779): the
+    * Dijkstra ledger view of `forecastFor` from the Conway state `nes` at `tip`, the transition at
+    * `transition`. Conway's own view is forecast (`ledgerViewForecastAt` of Conway, Praos's
+    * `ledgerViewForecastAtPolyPraos`, `Shelley/Ledger/SupportsProtocol.hs:120-154`) and translated
+    * into Praos2's by `translateLedgerView` of `TranslateProto (Praos c) (Praos2 c)`
+    * (`Protocol/Praos2.hs:230-268`), with the Dijkstra genesis as its context: the pools, the size
+    * bounds and the protocol version are Conway's view's, the Leios parameters the genesis's
+    * (`dgUpgradePParams`), and the committee is empty, none being seated before a snapshot rotation
+    * within Dijkstra. This replaces consensus 2416493b's `crossEraForecastConwayToDijkstraWrapper`,
+    * which forecast with Dijkstra's rules on the translated state and so seated the set snapshot's
+    * committee.
     *
-    * The slot must be before both bounds: the crossing's ([[forecastBound]], the stability windows
-    * of `conway` and `dijkstra`) and then the Dijkstra forecast's own, the stability window past
-    * the tip's successor. At the tip the view is the state's (`currentForecast`); after it the
-    * state is first ticked by TICKF ([[tickf]]).
+    * The slot must be before the crossing's bound ([[forecastBound]], the stability windows of
+    * `conway` and `dijkstra`); then Conway's forecast's own bound, the stability window past the
+    * tip's successor, holds as well where the windows are equal, and where it does not the
+    * reference's `error` is the failure here. At the tip Conway's view is the state's
+    * (`ledgerViewAtTip`); after it the state is first ticked by TICKF ([[praosAt]]).
     */
   def forecast(
       conway: Globals,
@@ -79,12 +85,19 @@ object DijkstraCrossing:
   ): Either[CrossingForecastFailure, Praos2.LedgerView] =
     val maxFor =
       forecastBound(tip, transition, conway.stabilityWindow, dijkstra.stabilityWindow)
-    // both bounds read only the tip, which the reference's lazy translation leaves for last
     for
       _ <- within(tip, maxFor, forecastFor)
-      _ <- inEraBound(dijkstra, forecastFor, tip)
-      translated <- Basis.translated(dijkstra, nes)
-      view <- viewAt(dijkstra, forecastFor, tip, translated)
+      genesis <- dijkstra.ledger.dijkstra
+        .toRight(CrossingForecastFailure.Translation(TickFailure.NoDijkstraGenesis))
+      _ <- inEraBound(conway, forecastFor, tip)
+      praos = praosAt(conway, forecastFor, tip, Basis.ofConway(nes))
+      // `translateLedgerView`: the Leios parameters are the genesis's, which `upgrade` lays over
+      // the Conway parameters, keeping the bounds and the protocol version the view reads
+      view <- ledgerView(
+        praos._1,
+        genesis.upgrade(praos._2),
+        Praos2.CommitteeSeats.Seated(LeiosCommittee.empty)
+      )
     yield view
 
   /** `ledgerViewForecastAtPolyPraos` of Dijkstra (`Shelley/Ledger/SupportsProtocol.hs:105-140`,
@@ -136,26 +149,10 @@ object DijkstraCrossing:
         GovStateRecord.futureView(gov.cgsFuturePParams)
       )
 
-    /** The basis of the Dijkstra state `Translate.conwayToDijkstra` makes of `nes`: the epoch and
-      * the snapshots carried over, the current and future parameters upgraded by the Dijkstra
-      * genesis (`TranslationContext DijkstraEra`), refused without one as the translation is
-      * ([[TickFailure.NoDijkstraGenesis]]).
-      */
-    def translated(
-        dijkstra: Globals,
-        nes: NewEpochState[Conway]
-    ): Either[CrossingForecastFailure, Basis] =
-      dijkstra.ledger.dijkstra
-        .toRight(CrossingForecastFailure.Translation(TickFailure.NoDijkstraGenesis))
-        .map { genesis =>
-          val gov = nes.es.ls.utxo.gov
-          Basis(
-            nes.epoch,
-            nes.es.snapshots,
-            genesis.upgrade(gov.curPParams),
-            FuturePParams.map(gov.futurePParams)(genesis.upgrade)
-          )
-        }
+    /** What Conway's forecast reads of a Conway state. */
+    def ofConway(nes: NewEpochState[Conway]): Basis =
+      val gov = nes.es.ls.utxo.gov
+      Basis(nes.epoch, nes.es.snapshots, gov.curPParams, gov.futurePParams)
 
   /** The view of [[forecastInEra]] once its bound holds. */
   private def viewAt(
@@ -180,6 +177,34 @@ object DijkstraCrossing:
       case SnapShots.Layout.Leios(_, _, _, set) => Right(Praos2.CommitteeSeats.Seated(set))
       case SnapShots.Layout.Node11_1            => Left(CrossingForecastFailure.CommitteeOfNode11_1)
 
+  /** The pools and the parameters of the view of `slot` from `basis` at `tip` that Conway's TICKF
+    * gives and Praos's view reads (`forecastToPolyPraosLedgerView`): the state's own at the tip,
+    * else as [[tickf]] ticks them.
+    */
+  private def praosAt(
+      globals: Globals,
+      slot: SlotNo,
+      tip: WithOrigin[SlotNo],
+      basis: Basis
+  ): (PoolDistr, ProtocolParams) =
+    if tip == WithOrigin.At(slot) then (PoolDistr.of(basis.snapshots.set), basis.current)
+    else
+      val (crossed, solid) = ticked(globals, slot, basis)
+      if crossed then (PoolDistr.of(basis.snapshots.mark), solid)
+      else (PoolDistr.of(basis.snapshots.set), basis.current)
+
+  /** Whether TICKF to `slot` crosses into the epoch after the state's, and the parameters it puts
+    * in force there: the future parameters made certain from the slot of no return, the next
+    * epoch's taking effect.
+    */
+  private def ticked(globals: Globals, slot: SlotNo, basis: Basis): (Boolean, ProtocolParams) =
+    val now = slot.toBigInt
+    val epoch = globals.epochOf(now)
+    val pointOfNoReturn = globals.slotOfNoReturn(epoch)
+    val future = basis.future
+    val solid = if now < pointOfNoReturn then future else EraLedger.solidify(future)
+    (epoch == basis.epoch.toBigInt + 1, solid.definite.getOrElse(basis.current))
+
   /** TICKF of Dijkstra, Conway's (`EraRule "TICKF" DijkstraEra = Conway.TICKF`,
     * `Dijkstra/Era.hs:224`; `Conway/Rules/Tickf.hs:59-85`; cardano-ledger 9df9f98c), as far as the
     * header view reads it: the future parameters made certain from the slot of no return
@@ -197,19 +222,15 @@ object DijkstraCrossing:
       slot: SlotNo,
       basis: Basis
   ): Either[CrossingForecastFailure, (PoolDistr, ProtocolParams, Praos2.CommitteeSeats)] =
-    val now = slot.toBigInt
-    val epoch = globals.epochOf(now)
-    val pointOfNoReturn = globals.slotOfNoReturn(epoch)
-    val future = basis.future
-    val solid = if now < pointOfNoReturn then future else EraLedger.solidify(future)
-    if epoch != basis.epoch.toBigInt + 1 then
+    val (crossed, next) = ticked(globals, slot, basis)
+    if !crossed then
       seated(basis.snapshots).map((PoolDistr.of(basis.snapshots.set), basis.current, _))
     else
       (basis.snapshots.layout match
         case l: SnapShots.Layout.Leios =>
           Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l))
         case SnapShots.Layout.Node11_1 => Left(CrossingForecastFailure.CommitteeOfNode11_1)
-      ).map((PoolDistr.of(basis.snapshots.mark), solid.definite.getOrElse(basis.current), _))
+      ).map((PoolDistr.of(basis.snapshots.mark), next, _))
 
   /** `forecastToPolyPraosLedgerView` of Praos2 (`Protocol/Praos2.hs:136-159`, ouroboros-consensus
     * 2416493b) over `mkDijkstraForecast` (`Dijkstra/Forecast.hs:124-152`, cardano-ledger 9df9f98c),

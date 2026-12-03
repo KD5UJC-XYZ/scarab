@@ -143,7 +143,9 @@ object DijkstraNewEpoch:
   * `getTheSlotOfNoReturn`); NEWEPOCH for the slot's epoch ([[DijkstraNewEpoch]]);
   * `adoptGenesisDelegs` ([[NodeTick.adoptGenesisDelegs]]); and RUPD for the slot with the blocks of
   * the previous epoch and the epoch state the tick began with (`RupdEnv bprev es`), its previous
-  * parameters the era's ([[StoredGov.synced]]) even where the tick crosses the boundary.
+  * parameters the era's ([[StoredGov.synced]]) even where the tick crosses the boundary; then the
+  * slot recorded as the last one ticked to (`nesLastTickSlotNo`, `:277-278` at cardano-ledger
+  * 2db03976).
   */
 object DijkstraTick:
   private given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
@@ -198,6 +200,8 @@ object DijkstraTick:
               slot
             )
           }
+          // `nesLastTickSlotNo = slot` (`Shelley/Rules/Tick.hs:278`, cardano-ledger 2db03976)
+          _ <- st.modify(s => s.copy(nes = s.nes.copy(layout = s.nes.layout.ticked(slot))))
         yield ()
 
   /** [[sts]] on the node's new-epoch state, its governance state taken out before the tick and put

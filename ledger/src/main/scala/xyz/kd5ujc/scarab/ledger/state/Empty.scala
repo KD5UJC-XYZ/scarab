@@ -21,7 +21,8 @@ import xyz.kd5ujc.scarab.ledger.ConwayGenesis
   * a chain at its first block: nothing registered, nothing staked, nothing proposed.
   */
 object Empty:
-  val pState: PState = PState(Sorted.empty, Sorted.empty, Sorted.empty, Sorted.empty)
+  val pState: PState =
+    PState(Sorted.empty, Sorted.empty, Sorted.empty, Sorted.empty, Sorted.emptySet[BlsVerKeyHash])
 
   private val noRewards: InstantaneousRewards =
     InstantaneousRewards(Sorted.empty, Sorted.empty, DeltaCoin(BigInt(0)), DeltaCoin(BigInt(0)))

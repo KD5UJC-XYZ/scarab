@@ -501,7 +501,7 @@ object StateGen:
         sortedMap(arb[KeyHash[StakePool]], poolParams.map(Build.stakePoolParams(_))),
         sortedMap(arb[KeyHash[StakePool]], arb[EpochNo])
       )
-      .map(PState(_, _, _, _))
+      .map(PState(_, _, _, _, Sorted.emptySet[BlsVerKeyHash]))
 
   def certState[E <: EraTag](using era: ShelleyBasedEra[E]): Gen[CertState[E]] =
     era.cert.instance(

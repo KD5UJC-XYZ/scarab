@@ -7,6 +7,7 @@ import cats.syntax.eq.*
 import monocle.{Focus, Lens}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{LayoutPart, StateLayout}
 
 // The stake snapshots of the epoch state (mark, set, go) and the pool distribution derived from
@@ -57,6 +58,13 @@ object ActiveStake:
   * compressed encodings (96 and 48 bytes).
   */
 final case class BlsKey(key: Bytes, proofOfPossession: Bytes) derives Eq, Show, Diff
+
+object BlsKey:
+  /** `hashBlsKey` (`State/StakePool.hs:515-519`, cardano-ledger 2db03976): the hash of the key
+    * alone, `BlsVerKeyHash . hashVerKeyDSIGN . blsPubKey`, Blake2b-256 of its compressed encoding;
+    * the proof of possession is not hashed, so two keys that differ only in it hash alike.
+    */
+  def hash(k: BlsKey): BlsVerKeyHash = BlsVerKeyHash.ofDigest(Blake2b.hash256.hash(k.key))
 
 /** `BlsKeyState` (9df9f98c `State/StakePool.hs:548-570`): a registered voting key and the epoch its
   * registration took effect in.

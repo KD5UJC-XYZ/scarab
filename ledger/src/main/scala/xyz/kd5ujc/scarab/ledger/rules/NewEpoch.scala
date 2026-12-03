@@ -83,13 +83,14 @@ object NewEpoch:
     * 11.1 layout's pool distribution is the one of the `mark` snapshot before EPOCH
     * (`ssStakeMarkPoolDistr`); the Leios layout has no `nesPd` (cardano-ledger 9df9f98c
     * `Shelley/Rules/NewEpoch.hs:147-175`, `Conway/Rules/NewEpoch.hs:153-184`: the boundary sets the
-    * epoch, the blocks, the epoch state and the reward update only).
+    * epoch, the blocks, the epoch state and the reward update only), so its slot of the last tick
+    * is kept (a record update, `Conway/Rules/NewEpoch.hs:157-184`, cardano-ledger 2db03976).
     */
   private[ledger] def boundaryLayout[E <: EraTag](before: NewEpochState[E]): NewEpochState.Layout =
     before.layout match
       case NewEpochState.Layout.Node11_1(_) =>
         NewEpochState.Layout.Node11_1(before.es.snapshots.markPoolDistr)
-      case NewEpochState.Layout.Leios => NewEpochState.Layout.Leios
+      case l @ NewEpochState.Layout.Leios(_) => l
 
   /** The existing future-parameter prediction branch, corresponding to
     * `Conway/Rules/NewEpoch.hs:160-166` at cardano-ledger

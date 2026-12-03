@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
-import xyz.kd5ujc.scarab.codec.Value
+import scala.collection.immutable.{SortedMap, SortedSet}
+import xyz.kd5ujc.scarab.codec.{Rational, Value}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{
   Codec,
@@ -12,6 +13,7 @@ import xyz.kd5ujc.scarab.models.runtime.{
   Writer,
   at
 }
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 import DecodeError.Kind
 import Wire.*
@@ -105,9 +107,26 @@ trait RewardCodecs extends SnapshotCodecs:
     Record.of[PoolRewardInfo]((ratio, coin, stakePoolSnapShot, rewardBlockCount, leaderOnlyReward))
 
   given rewardFreeVars(using ProtVer): Codec[RewardFreeVars] =
-    Record.of[RewardFreeVars](
-      (setOf(credential[Staking]), coin, protVer, mapOf(keyHash[StakePool], poolRewardInfo))
-    )
+    // w49 layout: encoded by the lead (#1573). The four fields of the existing layouts; the
+    // minimum pool cost and margin of the Leios build (`fvMinPoolCost`, `fvMinPoolMargin`, fourth
+    // and fifth at cardano-ledger 2db03976) are not written and read as zero.
+    Record
+      .of[
+        (
+            SortedSet[Credential[Staking]],
+            Coin,
+            ProtVer,
+            SortedMap[KeyHash[StakePool], PoolRewardInfo]
+        )
+      ]((setOf(credential[Staking]), coin, protVer, mapOf(keyHash[StakePool], poolRewardInfo)))
+      .imap((r, t, v, p) => RewardFreeVars(r, t, v, unwrittenMinimums, p))(f =>
+        (f.registered, f.totalStake, f.protocolVersion, f.pools)
+      )
+
+  // w49 layout: encoded by the lead (#1573)
+  private def unwrittenMinimums: RewardFreeVars.Minimums = stateLayout match
+    case StateLayout.Node11_1 => RewardFreeVars.Minimums.Node11_1
+    case StateLayout.Leios    => RewardFreeVars.Minimums.Leios(Coin(0), Rational.zero)
 
   given singletonReward: Codec[SingletonReward] = reward.imap(SingletonReward(_))(_.reward)
 

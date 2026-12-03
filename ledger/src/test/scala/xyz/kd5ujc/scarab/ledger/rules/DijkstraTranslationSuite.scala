@@ -161,7 +161,8 @@ class DijkstraTranslationSuite extends FunSuite:
           pool(9) -> reRegistration(9, 9)
         )
       ),
-      Sorted.empty
+      Sorted.empty,
+      Sorted.emptySet[BlsVerKeyHash]
     )
     val counted = Translate.populateVRFKeyHashes(stale)
     assertEquals(

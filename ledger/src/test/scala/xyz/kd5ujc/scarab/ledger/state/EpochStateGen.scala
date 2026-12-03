@@ -161,7 +161,7 @@ object EpochStateGen:
         arb[ProtVer],
         sortedMap(arb[KeyHash[StakePool]], arb[PoolRewardInfo])
       )
-      .map(RewardFreeVars(_, _, _, _))
+      .map(RewardFreeVars(_, _, _, RewardFreeVars.Minimums.Node11_1, _))
   )
 
   given Arbitrary[SingletonReward] = Arbitrary(arb[Reward].map(SingletonReward(_)))

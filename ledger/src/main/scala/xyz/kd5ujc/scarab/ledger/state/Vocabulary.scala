@@ -30,8 +30,8 @@ object VocabError:
   /** The vocabulary type a [[VocabError]] is about. */
   enum Kind derives Show:
     case Coin, CompactCoin, EpochNo, SlotNo, BlockNo, BlockCount, KeyHash, ScriptHash,
-      VRFVerKeyHash, Hash32, NonZero, OcertCounter, RewardPulseSize, RewardBlockCount,
-      ProtocolMajor, ProtocolMinor, Word32, Network
+      VRFVerKeyHash, BlsVerKeyHash, Hash32, NonZero, OcertCounter, RewardPulseSize,
+      RewardBlockCount, ProtocolMajor, ProtocolMinor, Word32, Network
 
 // ---- key roles (`Cardano.Ledger.Keys`: `KeyRole`, a phantom of key hashes and credentials)
 
@@ -111,6 +111,25 @@ object VRFVerKeyHash:
 
   given Order[VRFVerKeyHash] = hashOrder
   given Show[VRFVerKeyHash] = Show.show(h => s"VRFVerKeyHash(${h.hex})")
+
+/** `BlsVerKeyHash` (`Hashes.hs:237-251`, cardano-ledger 2db03976): Blake2b-256 of a pool's BLS
+  * verification key, as `hashVerKeyDSIGN` hashes its compressed encoding (`hashWith
+  * rawEncodeFixedSized`, cardano-base c1e1ed8d `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
+  * Class.hs:159-160`). It stands in for the key where an order is needed; it orders as its bytes.
+  */
+opaque type BlsVerKeyHash = Bytes
+
+object BlsVerKeyHash:
+  def fromBytes(bytes: Bytes): Either[VocabError, BlsVerKeyHash] =
+    checked(VocabError.Kind.BlsVerKeyHash, 32, bytes)
+
+  /** The hash of a key's Blake2b-256 digest, 32 bytes. Only [[BlsKey.hash]] makes one. */
+  private[state] def ofDigest(digest: Bytes): BlsVerKeyHash = digest
+
+  extension (h: BlsVerKeyHash) def bytes: Bytes = h
+
+  given Order[BlsVerKeyHash] = hashOrder
+  given Show[BlsVerKeyHash] = Show.show(h => s"BlsVerKeyHash(${h.hex})")
 
 /** A 32-byte hash: transaction ids, block hashes, nonces. */
 opaque type Hash32 = Bytes

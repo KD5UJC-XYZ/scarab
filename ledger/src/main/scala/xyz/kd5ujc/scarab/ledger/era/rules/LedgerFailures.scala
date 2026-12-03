@@ -898,8 +898,9 @@ object InjectLedgersFailure:
     through[ConwayDelegPredFailure[Dijkstra]]
 
   /** `Dijkstra/Rules/Ledgers.hs:72-73`, cardano-ledger 9df9f98c. */
-  given dijkstraShelleyPool: InjectLedgersFailure[ShelleyPoolPredFailure[Dijkstra], Dijkstra] =
-    through[ShelleyPoolPredFailure[Dijkstra]]
+  given dijkstraShelleyPool
+      : InjectLedgersFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra] =
+    through[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra]]
 
   /** `Dijkstra/Rules/Ledgers.hs:75-76`, cardano-ledger 9df9f98c. */
   given dijkstraGovCert: InjectLedgersFailure[DijkstraGovCertPredFailure[Dijkstra], Dijkstra] =
