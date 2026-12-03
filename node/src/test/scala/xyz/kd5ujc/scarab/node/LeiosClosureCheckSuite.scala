@@ -335,7 +335,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         LeiosClosureCheck.ticked(envOf(s).rules, nesOf(s), at).fold(e => fail(e.toString), identity)
       val inputs = MirrorDijkstra.inputs(Vector(tx))
       val held = state.utxo
-      val spent = inputs.flatMap(i => held.get(i).map(i -> _)).toMap
+      val spent = inputs.iterator.flatMap(i => held.get(i).map(i -> _)).toMap
       assert(spent.nonEmpty, "the transaction's inputs are in the state")
       // the state without the spent outputs, which only the store holds; an absent key is no entry
       val stripped = held.copy(diff = held.diff -- inputs, resident = held.resident -- inputs)

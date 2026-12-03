@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import scala.annotation.unused
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{
@@ -59,6 +59,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Guard,
   KeyHash,
   ScriptHash,
+  Sorted,
   StakePool,
   Withdrawals
 }
@@ -87,7 +88,11 @@ object AccountBalanceInterval:
     case DijkstraBalanceInterval.Exact(c) => AccountBalanceExact(Coin(c))
 
 /** The fields a Dijkstra body has at both levels: those `DijkstraTxBodyRaw` 's two constructors
-  * share (`TxBody.hs:172-220`, cardano-ledger 9df9f98c), each at the era's type.
+  * share (`TxBody.hs:172-220`, cardano-ledger 9df9f98c), each at the era's type. The maps keyed by
+  * accounts and guards are the ordered maps the reference's are (`Map`, `TxBody.hs:156, 194-197`;
+  * `DirectDeposits`, `libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs:997`;
+  * `AccountBalanceIntervals`, `Dijkstra/Scripts.hs:715-717`, cardano-ledger 9df9f98c), so that none
+  * is built in hash order from the bytes it was read from.
   */
 private[dijkstra] final case class DijkstraBodyFields(
     raw: Bytes,
@@ -106,9 +111,9 @@ private[dijkstra] final case class DijkstraBodyFields(
     proposalProcedures: OSet[ProposalProcedure[Dijkstra]],
     currentTreasuryValue: Option[Coin],
     treasuryDonation: Coin,
-    requiredTopLevelGuards: Map[Credential[Guard], Option[Data]],
-    directDeposits: Map[RewardAccount, Coin],
-    accountBalanceIntervals: Map[RewardAccount, AccountBalanceInterval]
+    requiredTopLevelGuards: SortedMap[Credential[Guard], Option[Data]],
+    directDeposits: SortedMap[RewardAccount, Coin],
+    accountBalanceIntervals: SortedMap[RewardAccount, AccountBalanceInterval]
 )
 
 /** A Dijkstra transaction body of level `L`: `TxBody l DijkstraEra` (`data DijkstraTxBodyRaw l
@@ -142,9 +147,10 @@ sealed abstract class DijkstraTxBody[L <: TxLevel] private[dijkstra] (
   def proposalProcedures: OSet[ProposalProcedure[Dijkstra]] = fields.proposalProcedures
   def currentTreasuryValue: Option[Coin] = fields.currentTreasuryValue
   def treasuryDonation: Coin = fields.treasuryDonation
-  def requiredTopLevelGuards: Map[Credential[Guard], Option[Data]] = fields.requiredTopLevelGuards
-  def directDeposits: Map[RewardAccount, Coin] = fields.directDeposits
-  def accountBalanceIntervals: Map[RewardAccount, AccountBalanceInterval] =
+  def requiredTopLevelGuards: SortedMap[Credential[Guard], Option[Data]] =
+    fields.requiredTopLevelGuards
+  def directDeposits: SortedMap[RewardAccount, Coin] = fields.directDeposits
+  def accountBalanceIntervals: SortedMap[RewardAccount, AccountBalanceInterval] =
     fields.accountBalanceIntervals
 
   lazy val id: Bytes = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(fields.raw)
@@ -158,7 +164,7 @@ object DijkstraTxBody:
       val totalCollateral: Option[Coin],
       val fee: Coin,
       val subTransactions: OMap[Bytes, DijkstraTx[TxLevel.Sub]],
-      val startingAccountBalanceIntervals: Map[RewardAccount, AccountBalanceInterval]
+      val startingAccountBalanceIntervals: SortedMap[RewardAccount, AccountBalanceInterval]
   ) extends DijkstraTxBody[TxLevel.Top](topFields):
     // Not a case class: its derived `Mirror` would make one from any fields, whatever its bytes.
     private def all: Any = (
@@ -208,8 +214,8 @@ object DijkstraTxBody:
 
   private def intervals(
       xs: Vector[(RewardAccount, DijkstraBalanceInterval)]
-  ): Map[RewardAccount, AccountBalanceInterval] =
-    xs.map((a, i) => a -> AccountBalanceInterval.of(i)).toMap
+  ): SortedMap[RewardAccount, AccountBalanceInterval] =
+    SortedMap.from(xs.iterator.map((a, i) => a -> AccountBalanceInterval.of(i)))
 
   // The keys of a body of each level and those it requires (`decoderByKey`, `requiredFields`,
   // `TxBody.hs:347-479`, cardano-ledger 9df9f98c), made once.
@@ -231,7 +237,7 @@ object DijkstraTxBody:
       collateralReturn: Option[Sized[DijkstraTxOut]],
       totalCollateral: Option[Coin],
       subTransactions: Vector[DijkstraTx[TxLevel.Sub]],
-      startingAccountBalanceIntervals: Map[RewardAccount, AccountBalanceInterval]
+      startingAccountBalanceIntervals: SortedMap[RewardAccount, AccountBalanceInterval]
   )
 
   /** `DecCBOR (Annotator (DijkstraTxBodyRaw l era))` (`decodeSparseKeyed`, `TxBody.hs:340-479`,
@@ -355,8 +361,8 @@ object DijkstraTxBody:
         OSet.decoded(proposals),
         treasury.map(Coin(_)),
         Coin(donation.getOrElse(BigInt(0))),
-        requiredGuards.getOrElse(Map.empty),
-        deposits.orEmpty.map((a, c) => a -> Coin(c)).toMap,
+        requiredGuards.getOrElse(Sorted.empty[Credential[Guard], Option[Data]]),
+        SortedMap.from(deposits.orEmpty.iterator.map((a, c) => a -> Coin(c))),
         intervals(balances.orEmpty)
       ),
       fee.map(Coin(_)),
@@ -413,7 +419,7 @@ object DijkstraTxBody:
     */
   private def requiredTopLevelGuards(
       n: Node
-  ): Either[EraTxError, Map[Credential[Guard], Option[Data]]] =
+  ): Either[EraTxError, SortedMap[Credential[Guard], Option[Data]]] =
     V12
       .nonEmptyMap(n, DecodeField.RequiredTopLevelGuards)(
         FlatCredential.decode(_, DecodeField.RequiredTopLevelGuards)
@@ -424,7 +430,7 @@ object DijkstraTxBody:
       )
       .leftMap(EraTxError.Decode(_))
       .flatMap(_.traverse((c, d) => guard(c).tupleRight(d)))
-      .map(_.toMap)
+      .map(Sorted.map(_))
 
   /** A top-level body read from its item ([[read]]), with its sub-transactions read by `subTx`. */
   private[dijkstra] def readTop(
@@ -642,13 +648,14 @@ object DijkstraTxBody:
       ): OMap[Bytes, DijkstraTx[TxLevel.Sub]] = topBody(body).subTransactions
       override def requiredTopLevelGuards[L <: TxLevel](body: TxBody[L, Dijkstra])(using
           BothLevels[L]
-      ): Map[Credential[Guard], Option[Data]] = body.requiredTopLevelGuards
+      ): SortedMap[Credential[Guard], Option[Data]] = body.requiredTopLevelGuards
       override def directDeposits[L <: TxLevel](body: TxBody[L, Dijkstra])(using
           BothLevels[L]
-      ): Map[RewardAccount, Coin] = body.directDeposits
+      ): SortedMap[RewardAccount, Coin] = body.directDeposits
       override def accountBalanceIntervals[L <: TxLevel](body: TxBody[L, Dijkstra])(using
           BothLevels[L]
-      ): Map[RewardAccount, AccountBalanceInterval] = body.accountBalanceIntervals
+      ): SortedMap[RewardAccount, AccountBalanceInterval] = body.accountBalanceIntervals
       override def startingAccountBalanceIntervals(
           body: TxBody[TxLevel.Top, Dijkstra]
-      ): Map[RewardAccount, AccountBalanceInterval] = topBody(body).startingAccountBalanceIntervals
+      ): SortedMap[RewardAccount, AccountBalanceInterval] =
+        topBody(body).startingAccountBalanceIntervals

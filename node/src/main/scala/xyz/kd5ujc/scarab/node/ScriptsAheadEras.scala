@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, MirrorState, Placement}
 import xyz.kd5ujc.scarab.ledger.{
   Header,
@@ -104,8 +105,8 @@ private[scarab] object ScriptsAheadEras:
     }
 
   /** What transactions with redeemers read: their inputs and reference inputs. */
-  private def reads(scripted: Vector[FlatTx]): Set[TxIn] =
-    scripted.iterator.flatMap(t => t.body.inputs ++ t.body.referenceInputs).toSet
+  private def reads(scripted: Vector[FlatTx]): SortedSet[TxIn] =
+    SortedSet.from(scripted.iterator.flatMap(t => t.body.inputs ++ t.body.referenceInputs))
 
   /** Whether the units the transactions `txs` declare fit the block's limit of `pp`. */
   private def fits(pp: ProtocolParams, txs: Vector[FlatTx]): Boolean =
@@ -161,7 +162,7 @@ private[scarab] object ScriptsAheadEras:
       ScriptsAhead.Scripts(
         scripted.size,
         created,
-        scriptedTxs.iterator.flatMap(eraReads[E]).toSet,
+        SortedSet.from(scriptedTxs.iterator.flatMap(eraReads[E])),
         current.maxBlockExUnits,
         outputs =>
           scriptedTxs.foldLeft(ScriptsAhead.Collected.empty) { (acc, e) =>
@@ -181,7 +182,7 @@ private[scarab] object ScriptsAheadEras:
     */
   private[node] def eraReads[E <: EraTag](e: Tx[TxLevel.Top, E])(using
       x: AlonzoEraTx[E]
-  ): Set[TxIn] =
+  ): SortedSet[TxIn] =
     given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
     x.bodyOf.allInputs(x.body[TxLevel.Top](e))
 

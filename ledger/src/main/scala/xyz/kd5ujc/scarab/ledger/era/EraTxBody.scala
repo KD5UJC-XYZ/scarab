@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, RewardAccount, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.AccountBalanceInterval
@@ -290,20 +290,22 @@ trait DijkstraEraTxBody[E <: EraTag] extends ConwayEraTxBody[E]:
     */
   def requiredTopLevelGuards[L <: TxLevel](body: TxBody[L, E])(using
       Level[L]
-  ): Map[Credential[Guard], Option[Data]]
+  ): SortedMap[Credential[Guard], Option[Data]]
 
   /** `directDepositsTxBodyL`: the coin deposited into each account. */
-  def directDeposits[L <: TxLevel](body: TxBody[L, E])(using Level[L]): Map[RewardAccount, Coin]
+  def directDeposits[L <: TxLevel](body: TxBody[L, E])(using
+      Level[L]
+  ): SortedMap[RewardAccount, Coin]
 
   /** `accountBalanceIntervalsTxBodyL`: the interval each account's balance must be in. */
   def accountBalanceIntervals[L <: TxLevel](body: TxBody[L, E])(using
       Level[L]
-  ): Map[RewardAccount, AccountBalanceInterval]
+  ): SortedMap[RewardAccount, AccountBalanceInterval]
 
   /** `startingAccountBalanceIntervalsTxBodyL`, of a top-level body only. */
   def startingAccountBalanceIntervals(
       body: TxBody[TxLevel.Top, E]
-  ): Map[RewardAccount, AccountBalanceInterval]
+  ): SortedMap[RewardAccount, AccountBalanceInterval]
 
 /** Why bytes or a stored value are not a value of an era. */
 enum EraTxError:

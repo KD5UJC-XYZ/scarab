@@ -82,7 +82,7 @@ object ShelleyTxBody:
       inputs: Option[SortedSet[TxIn]] = None,
       outputs: Option[Vector[ShelleyTxOut]] = None,
       certs: Vector[ShelleyTxCert] = Vector.empty,
-      withdrawals: Withdrawals = Withdrawals(Map.empty),
+      withdrawals: Withdrawals = Withdrawals.empty,
       fee: Option[Coin] = None,
       ttl: Option[SlotNo] = None,
       update: Option[KeptUpdate[Shelley]] = None,

@@ -108,7 +108,7 @@ object AlonzoTxBody:
       collateral: SortedSet[TxIn] = SortedSet.empty,
       outputs: Option[Vector[AlonzoTxOut]] = None,
       certs: Vector[AlonzoTxCert] = Vector.empty,
-      withdrawals: Withdrawals = Withdrawals(Map.empty),
+      withdrawals: Withdrawals = Withdrawals.empty,
       fee: Option[Coin] = None,
       invalidHereafter: Option[BigInt] = None,
       invalidBefore: Option[BigInt] = None,

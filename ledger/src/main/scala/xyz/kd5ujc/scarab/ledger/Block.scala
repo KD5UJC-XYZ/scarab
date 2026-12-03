@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.all.*
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, CborOrder, Node, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.state.Word64
@@ -311,8 +312,9 @@ object Block:
     * era))`) in wire order, before the indices are checked against the bodies
     * (`auxDataSeqDecoder`). From decoder version 9 it is
     * `decodeMapLikeEnforceNoDuplicatesInternal`, which refuses a map that names an index twice;
-    * every entry is then kept. Below 9 `IntMap.fromList` keeps the last entry of an index, as
-    * `toMap` does, after every value is read.
+    * every entry is then kept. Below 9 `IntMap.fromList` keeps the last entry of an index, after
+    * every value is read; so does the sorted map here, in the order of the keys, as the reference's
+    * `IntMap` is ordered, so that keys of one hash code cost no more than others.
     *
     * A kept entry is read by [[Tx.fromBlock]], with the reader and at the version used here
     * ([[AuxiliaryScripts.read]]). So only the entries the map drops are read here: those whose key
@@ -342,7 +344,7 @@ object Block:
       )
     else
       val keyed = entries.map((key, value) => integer(key) -> value).zipWithIndex
-      val last = keyed.collect { case ((Some(key), _), at) => key -> at }.toMap
+      val last = SortedMap.from(keyed.collect { case ((Some(key), _), at) => key -> at })
       given ByteStrings = ByteStrings.of(version)
       keyed.traverse_ {
         case ((Some(key), value), at) if !last.get(key).contains(at) =>

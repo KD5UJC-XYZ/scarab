@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
@@ -52,6 +53,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Network,
   PoolParamsBlsKey,
   ScriptHash,
+  Sorted,
   StakePool,
   Staking
 }
@@ -908,7 +910,7 @@ class EraConwaySuite extends munit.FunSuite:
         ProtVer(Version.lit(12), Unsigned.lit[Unsigned.Width.W32](0xffffffffL))
       ),
       s"8302a1${r2}1bfffffffffffffffff6" -> GovAction.TreasuryWithdrawals(
-        Map(
+        SortedMap(
           RewardAccount.decode(Bytes.fromHex(r2.drop(4)).toOption.get).toOption.get ->
             Coin(BigInt("18446744073709551615"))
         ),
@@ -918,8 +920,8 @@ class EraConwaySuite extends munit.FunSuite:
       s"8504f681$key" + s"a1${key}1bffffffffffffffff" + "d81e820101" -> GovAction
         .UpdateCommittee(
           None,
-          Set(cold),
-          Map(cold -> EpochNo.fromUnsigned(-1L)),
+          Sorted.set(Vector(cold)),
+          Sorted.map(Vector(cold -> EpochNo.fromUnsigned(-1L))),
           UnitInterval.boundRational(Rational.one).get
         ),
       s"8305f682${anchor}f6" -> GovAction.NewConstitution(

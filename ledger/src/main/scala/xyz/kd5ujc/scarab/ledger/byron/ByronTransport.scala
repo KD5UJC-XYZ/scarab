@@ -188,7 +188,7 @@ object ByronTransport:
         32,
         DecodeField.SoftwareNumber
       )
-      _ <- installerMetadata(fields(3))
+      _ <- installerEntries(fields(3))
       _ <- emptyAttributes(fields(4), DecodeField.ProposalAttributes)
       _ <- verificationKey(fields(5), DecodeField.ProposalIssuer) *> fixedBytes(
         fields(6),
@@ -206,6 +206,13 @@ object ByronTransport:
     * the second byte string, the other three being dropped.
     */
   private[byron] def installerMetadata(node: Node): Result[Map[String, Bytes]] =
+    installerEntries(node).map(_.toMap)
+
+  /** The entries of a proposal's `metadata` as [[installerMetadata]] reads them, in their order and
+    * with no map: the fetched body's check reads them before its proof is compared with the
+    * header's, so it builds none from the tags a peer wrote.
+    */
+  private def installerEntries(node: Node): Result[Vector[(String, Bytes)]] =
     for
       metadata <- map(node, DecodeField.InstallerMetadata)
       entries <- metadata.traverse { (key, value) =>
@@ -224,7 +231,7 @@ object ByronTransport:
       )((a, b) =>
         a.zip(b).collectFirst { case (x, y) if x != y => x < y }.getOrElse(a.sizeIs < b.size)
       )
-    yield entries.toMap
+    yield entries
 
   /** A header's body proof as the reference reads it at decoder version 1. A boundary header's is
     * dropped with `dropBytes` (`Block/Header.hs:620-621`): a definite byte string. A main header's

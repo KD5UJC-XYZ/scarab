@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.Monad
 import cats.data.{EitherT, NonEmptyChain}
 import cats.syntax.all.*
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.{DijkstraCrossing, Praos2, PraosConfig}
 import xyz.kd5ujc.scarab.consensus.leios.{LeiosCertification, TipCommittee}
@@ -167,10 +168,11 @@ private[node] object MirrorDijkstra:
 
   /** The inputs of transactions, at every level, whose stored outputs the rules read: the keys of
     * an endorser block's closure, each transaction's own (`leiosClosureTxKeySets`, which is
-    * `getTransactionKeySets`, `Shelley/Ledger/Leios.hs:198`, ouroboros-consensus 2416493b).
+    * `getTransactionKeySets`, `Shelley/Ledger/Leios.hs:198`, ouroboros-consensus 2416493b), in the
+    * ledger's order of inputs, so that inputs of one hash code cost no more than others.
     */
-  def inputs(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): Set[TxIn] =
-    txs.foldLeft(Set.empty[TxIn])((keys, tx) =>
+  def inputs(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): SortedSet[TxIn] =
+    txs.foldLeft(SortedSet.empty[TxIn])((keys, tx) =>
       keys ++ EraTx.dijkstra.bodyOf.allInputs(
         EraTx.dijkstra.body[TxLevel.Top](tx)(using BothLevels.Top)
       )
@@ -178,10 +180,10 @@ private[node] object MirrorDijkstra:
 
   /** The keys of a ranking block's transactions (`getBlockKeySets`, `Shelley/Ledger/Ledger.hs:669`,
     * through `neededTxInsForBlock`, cardano-ledger 9df9f98c `Cardano/Ledger/Block.hs:104-110`):
-    * their inputs at every level, less those that spend an output of a transaction of the same
-    * block, which no store holds.
+    * their inputs at every level, less those whose transaction is one of the same block, whatever
+    * their index, which no store holds.
     */
-  def blockInputs(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): Set[TxIn] =
+  def blockInputs(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): SortedSet[TxIn] =
     val b = EraTx.dijkstra.bodyOf
     val ids = txs
       .map(tx =>
@@ -197,11 +199,11 @@ private[node] object MirrorDijkstra:
   def readSet(
       txs: Vector[Tx[TxLevel.Top, Dijkstra]],
       certification: Option[Certification]
-  ): Set[TxIn] =
+  ): SortedSet[TxIn] =
     blockInputs(txs) ++ (certification match
       case Some(Right(Right(Verified(_, Right(closure))))) => inputs(closure.map(_._2))
       case Some(Right(Right(Verified(_, Left(_))))) | Some(Right(Left(_))) | Some(Left(_)) | None =>
-        Set.empty)
+        SortedSet.empty[TxIn])
 
   private def halt[A](e: Either[ChainError, A]): Step[A] = EitherT.liftF(e)
   private def refuse[A](e: Either[BlockFailure, A]): Step[A] =

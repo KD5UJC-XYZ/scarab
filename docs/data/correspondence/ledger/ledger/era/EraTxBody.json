@@ -172,7 +172,7 @@
   },
   "def ledger.era.DijkstraEraTxBody#accountBalanceIntervals": {
    "class": "Mirror",
-   "digest": "e2ec188f3f2fb125",
+   "digest": "ca9f74a888715ea0",
    "evidence": [
     "DijkstraTxSuite"
    ],
@@ -192,7 +192,7 @@
   },
   "def ledger.era.DijkstraEraTxBody#directDeposits": {
    "class": "Mirror",
-   "digest": "b306b47b72f3820b",
+   "digest": "503fb31fb8c61f14",
    "evidence": [
     "DijkstraTxSuite"
    ],
@@ -232,7 +232,7 @@
   },
   "def ledger.era.DijkstraEraTxBody#requiredTopLevelGuards": {
    "class": "Mirror",
-   "digest": "4b82aa190d65bed6",
+   "digest": "dde1c90e646ce926",
    "evidence": [
     "DijkstraTxSuite"
    ],
@@ -252,7 +252,7 @@
   },
   "def ledger.era.DijkstraEraTxBody#startingAccountBalanceIntervals": {
    "class": "Mirror",
-   "digest": "6571c90b6dcb63d8",
+   "digest": "2b95cc9fa3fa4fd7",
    "evidence": [
     "DijkstraTxSuite"
    ],

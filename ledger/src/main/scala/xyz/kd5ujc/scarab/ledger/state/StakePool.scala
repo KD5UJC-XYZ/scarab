@@ -51,8 +51,10 @@ object AccountAddress:
 opaque type Withdrawals = SortedMap[AccountAddress, Coin]
 
 object Withdrawals:
-  /** `Withdrawals`, the accounts in their order. */
-  def apply(withdrawals: Map[AccountAddress, Coin]): Withdrawals =
+  /** `Withdrawals`, the accounts in their order: a map already ordered, so that no caller builds
+    * one in hash order from the accounts a body names.
+    */
+  def apply(withdrawals: SortedMap[AccountAddress, Coin]): Withdrawals =
     SortedMap.from(withdrawals)(using AccountAddress.ordering)
 
   /** `mempty` (`instance Monoid Withdrawals`, `Address.hs:987-988`, cardano-ledger f649f975). */

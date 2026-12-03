@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.ledger.{
   Anchor,
   Committee as StoredCommittee,
@@ -67,10 +67,12 @@ object GovPurposeId:
 
 /** A governance action of era `E` (`data GovAction era`, `Procedures.hs:815-868`, cardano-ledger
   * f649f975), its update the era's (`PParamsUpdate era`) and each parent of the action's purpose.
-  * Equal as the reference derives `Eq`: treasury withdrawals as the `Map AccountAddress Coin` they
-  * are, an update by the typed value of each field. The constitution is the node's
-  * [[Constitution]], the one the governance state holds, whose guardrails script is its hash's
-  * bytes (tracked on #85).
+  * The withdrawals and the committee's members are the ordered `Map` and `Set` the reference's are
+  * (`Procedures.hs:830-846`, cardano-ledger f649f975), in the order of their keys, so that none is
+  * built in hash order from the bytes it was read from. Equal as the reference derives `Eq`:
+  * treasury withdrawals as the `Map AccountAddress Coin` they are, an update by the typed value of
+  * each field. The constitution is the node's [[Constitution]], the one the governance state holds,
+  * whose guardrails script is its hash's bytes (tracked on #85).
   */
 enum GovAction[E <: EraTag]:
   case ParameterChange(
@@ -79,12 +81,15 @@ enum GovAction[E <: EraTag]:
       guardrails: Option[ScriptHash]
   )
   case HardForkInitiation(parent: Option[GovPurposeId[GovActionPurpose.HardFork]], version: ProtVer)
-  case TreasuryWithdrawals(withdrawals: Map[RewardAccount, Coin], guardrails: Option[ScriptHash])
+  case TreasuryWithdrawals(
+      withdrawals: SortedMap[RewardAccount, Coin],
+      guardrails: Option[ScriptHash]
+  )
   case NoConfidence(parent: Option[GovPurposeId[GovActionPurpose.Committee]])
   case UpdateCommittee(
       parent: Option[GovPurposeId[GovActionPurpose.Committee]],
-      removed: Set[Credential[ColdCommittee]],
-      added: Map[Credential[ColdCommittee], EpochNo],
+      removed: SortedSet[Credential[ColdCommittee]],
+      added: SortedMap[Credential[ColdCommittee], EpochNo],
       threshold: UnitInterval
   )
   case NewConstitution(

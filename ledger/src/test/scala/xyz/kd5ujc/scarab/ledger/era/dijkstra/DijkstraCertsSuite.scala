@@ -365,6 +365,7 @@ class DijkstraCertsSuite extends FunSuite:
         .toVector
         .flatMap(st => b.withdrawals[TxLevel.Sub](st.body)(using BothLevels.Sub).unWithdrawals)
         .groupMapReduce(_._1)(_._2)((x, y) => Coin(x.value + y.value))
+        .to(SortedMap)
     )
     val deposits = ok(ENTITIES.keyed(b.directDeposits[TxLevel.Top](body)))
     val legacy = EraUTxO.dijkstra.plutusLegacyModeStAnnTx(annotated(j))
@@ -850,8 +851,8 @@ class DijkstraCertsSuite extends FunSuite:
   }
 
   test("the withdrawals against the original accounts in either mode, and against the current") {
-    val top = Withdrawals(Map(address(1) -> Coin(6), address(3) -> Coin(1)))
-    val sub = Withdrawals(Map(address(1) -> Coin(5)))
+    val top = Withdrawals(SortedMap(address(1) -> Coin(6), address(3) -> Coin(1)))
+    val sub = Withdrawals(SortedMap(address(1) -> Coin(5)))
     assertEquals(
       ENTITIES
         .validateWithdrawalsAgainstOriginalAccounts(

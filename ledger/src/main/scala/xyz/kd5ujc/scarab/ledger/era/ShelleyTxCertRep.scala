@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Certificate, Pot}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
@@ -45,10 +46,11 @@ enum MIRPot:
   case ReservesMIR, TreasuryMIR
 
 /** Where instantaneous rewards go (`data MIRTarget`, `Shelley/TxCert.hs:340-343`, cardano-ledger
-  * f649f975): to staking credentials, each a signed change, or to the other pot.
+  * f649f975): to staking credentials, each a signed change, in the ordered `Map` the reference's
+  * is, or to the other pot.
   */
 enum MIRTarget:
-  case StakeAddressesMIR(rewards: Map[Credential[Staking], DeltaCoin])
+  case StakeAddressesMIR(rewards: SortedMap[Credential[Staking], DeltaCoin])
   case SendToOppositePotMIR(coin: Coin)
 
 /** A move of instantaneous rewards (`data MIRCert`, `Shelley/TxCert.hs:368-372`, cardano-ledger

@@ -239,16 +239,19 @@ object DijkstraProcedures:
     case DijkstraGovAction.TreasuryWithdrawals(withdrawals, policy) =>
       // the decoder refused a repeated account (`decodeMap`), so the map holds every withdrawal
       guardrails(policy).map(g =>
-        GovAction.TreasuryWithdrawals(withdrawals.map((a, c) => a -> Coin(c)), g)
+        GovAction.TreasuryWithdrawals(
+          SortedMap.from(withdrawals.iterator.map((a, c) => a -> Coin(c))),
+          g
+        )
       )
     case DijkstraGovAction.NoConfidence(previous) =>
       Right(GovAction.NoConfidence(previous.map(p => GovPurposeId(actionId(p)))))
     case DijkstraGovAction.UpdateCommittee(previous, removed, added, threshold) =>
       (
-        removed.toVector.traverse(credential[ColdCommittee](_)).map(_.toSet),
+        removed.toVector.traverse(credential[ColdCommittee](_)).map(Sorted.set(_)),
         added.toVector
           .traverse((c, e) => (credential[ColdCommittee](c), vocab(EpochNo.fromBigInt(e))).tupled)
-          .map(_.toMap),
+          .map(Sorted.map(_)),
         UnitInterval
           .boundRational(threshold)
           .toRight(

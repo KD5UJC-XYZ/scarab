@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.era.{AlonzoBlock, DecodedBlock, PraosBlockHeader, TPraosBlockHeader}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
@@ -33,17 +34,19 @@ enum Prepared:
     case Babbage(read)  => read.envelope
     case Conway(read)   => read.envelope
 
-  /** Everything the transactions can read from the UTxO set (not what the block itself creates). */
-  def inputs: Set[TxIn] = this match
+  /** Everything the transactions can read from the UTxO set (not what the block itself creates), in
+    * the ledger's order of inputs.
+    */
+  def inputs: SortedSet[TxIn] = this match
     case Flat(_, txs) =>
       val created = txs.collect { case Right(t) => t.body.id }.toSet
-      txs.iterator.flatMap {
+      SortedSet.from(txs.iterator.flatMap {
         case Right(t) =>
           (t.body.inputs ++ t.body.referenceInputs ++ t.body.collateral).filterNot(i =>
             created.contains(i.id)
           )
         case Left(_) => Vector.empty
-      }.toSet
+      })
     case Alonzo(read)  => read.inputs
     case Babbage(read) => read.inputs
     case Conway(read)  => read.inputs

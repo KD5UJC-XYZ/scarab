@@ -19,37 +19,53 @@ import xyz.kd5ujc.scarab.protocol.Era
 object SharedHashCodeInputs:
   type Strings = (Int, Int) => Vector[Bytes]
 
-  lazy val conwayRaw: Bytes = Files
+  /** The first block of `era` among the fixtures of the era walk (`fixtures/eras/blocks.hex`). */
+  private def eraRaw(era: Era): Bytes = Files
     .readString(Path.of("fixtures/eras/blocks.hex"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => Bytes.fromHex(line).fold(e => fail(e.message), identity))
-    .find(raw => Block.decode(raw, BigInt(50)).exists(_.era == Era.Conway))
-    .getOrElse(fail("no Conway block among the fixtures"))
+    .find(raw => Block.decode(raw, BigInt(50)).exists(_.era == era))
+    .getOrElse(fail(s"no $era block among the fixtures"))
+
+  lazy val conwayRaw: Bytes = eraRaw(Era.Conway)
 
   lazy val conway: Block =
     Block.decode(conwayRaw, BigInt(50)).fold(e => fail(e.message), identity)
 
-  /** The fixture block with its header kept and its body replaced by one transaction, its witness
-    * set `witnesses` and the auxiliary data `auxiliary`.
+  /** The items of the block `[era, [header, ...]]` encoded as `raw`. */
+  private def blockParts(raw: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
+    Cbor.decode(raw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity).value match
+      case CborValue.Arr(Vector(_, block)) =>
+        block.value match
+          case CborValue.Arr(items) => items
+          case other                => fail(s"expected the block's parts, got $other")
+      case other => fail(s"expected [era, block], got $other")
+
+  /** One input, `[[id, 0]]`. */
+  private val oneInput: CborOut => Unit =
+    _.array(1).array(2).bytes(Bytes(Vector.fill(32)(1.toByte))).uint(0)
+
+  /** The fixture block `block` (Conway's by default) with its header kept and its body replaced by
+    * one transaction, its inputs `inputs`, its witness set `witnesses` and the auxiliary data
+    * `auxiliary`; a block of an era from Alonzo also has its list of invalid transactions, empty.
     */
   private def forged(
       witnesses: CborOut => Unit,
       auxiliary: CborOut => Unit,
       fields: Vector[CborOut => Unit] = Vector.empty,
       outputs: CborOut => Unit = w =>
-        w.array(1).array(2).bytes(Bytes(0x61.toByte +: Vector.fill(28)(7.toByte))).uint(1000000)
+        w.array(1).array(2).bytes(Bytes(0x61.toByte +: Vector.fill(28)(7.toByte))).uint(1000000),
+      inputs: CborOut => Unit = oneInput,
+      block: Bytes = conwayRaw,
+      invalid: Boolean = true
   ): Bytes =
-    val parts = Cbor.decode(conwayRaw).fold(e => fail(e.message), identity).value match
-      case CborValue.Arr(Vector(_, block)) =>
-        block.value match
-          case CborValue.Arr(items) => items
-          case other                => fail(s"expected the block's parts, got $other")
-      case other => fail(s"expected [era, block], got $other")
+    val parts = blockParts(block)
     val body = CborOut.build { w =>
-      // `{0: [[id, 0]], 1: outputs, 2: 200000}` and `fields`
+      // `{0: inputs, 1: outputs, 2: 200000}` and `fields`
       w.array(1).map(3 + fields.size)
-      w.uint(0).array(1).array(2).bytes(Bytes(Vector.fill(32)(1.toByte))).uint(0)
+      w.uint(0)
+      inputs(w)
       w.uint(1)
       outputs(w)
       w.uint(2).uint(200000)
@@ -57,9 +73,9 @@ object SharedHashCodeInputs:
       w.array(1)
       witnesses(w)
       auxiliary(w)
-      w.array(0)
+      if invalid then w.array(0): Unit
     }
-    conwayRaw.take(parts(1).offset) ++ body
+    block.take(parts(1).offset) ++ body
 
   /** A fetched body of one transaction whose witness set holds `n` datums of seven bytes. */
   def datumsBody(strings: Strings, n: Int): Bytes =
@@ -70,6 +86,58 @@ object SharedHashCodeInputs:
   def auxiliaryKeysBody(strings: Strings, n: Int): Bytes =
     val keys = strings(n, 7)
     forged(_.map(0), w => { w.map(keys.size); keys.foreach(k => w.bytes(k).uint(0)) })
+
+  /** `n` integers in the range of `Int64`, `(h << 32) | (h ^ c)` for `h` from 1: `Long.hashCode`,
+    * and so a `BigInt` 's, is `c` for each.
+    */
+  def collidingIntegers(n: Int): Vector[BigInt] =
+    val c = 0x5a5a5a5a
+    Vector.tabulate(n)(i => BigInt(((i + 1).toLong << 32) | ((i + 1) ^ c).toLong))
+
+  /** A fetched Babbage body (read at Babbage's decoder version, 7) whose auxiliary data map has `n`
+    * keys, integers of one hash code in ascending order, none the index of a transaction.
+    */
+  def auxiliaryIndicesBody(n: Int): Bytes =
+    val keys = collidingIntegers(n)
+    forged(
+      _.map(0),
+      w => { w.map(keys.size); keys.foreach(k => w.uint(k).uint(0)) },
+      block = eraRaw(Era.Babbage)
+    )
+
+  /** `n` system tags of one `String.hashCode` in ascending order: the bits of each one's index,
+    * most significant first, written as the blocks "Aa" and "BB", whose hash codes are equal.
+    */
+  def collidingTags(n: Int): Vector[String] =
+    Vector.tabulate(n)(i =>
+      (15 to 0 by -1).map(b => if ((i >> b) & 1) == 0 then "Aa" else "BB").mkString
+    )
+
+  /** A Byron main body and its extra data (as `ByronTransportSuite` builds them: no transactions,
+    * an SSC certificates payload, no delegations), whose one update proposal's installer metadata
+    * names `tags`, each with an installer hash.
+    */
+  def byronUpdateBody(tags: Vector[String]): (Bytes, Bytes) =
+    val indefiniteEmpty = Bytes(Vector(0x9f.toByte, 0xff.toByte))
+    val body = CborOut.build { w =>
+      w.array(4).raw(indefiniteEmpty)
+      w.array(2).uint(3).tag(258).array(1).array(4)
+      w.bytes(Bytes.empty).uint(0).bytes(Bytes.empty).bytes(Bytes.empty)
+      w.raw(indefiniteEmpty)
+      w.array(2).array(1).array(7)
+      w.array(3).uint(0).uint(0).uint(0)
+      w.array(14)
+      (1 to 14).foreach(_ => w.array(0))
+      w.array(2).text("").uint(0)
+      w.map(tags.size)
+      tags.foreach { t =>
+        w.text(t).array(4).bytes(Bytes.empty).bytes(Bytes(Vector.fill(32)(7.toByte)))
+        w.bytes(Bytes.empty).bytes(Bytes.empty)
+      }
+      w.map(0).bytes(Bytes(Vector.fill(64)(0.toByte))).bytes(Bytes(Vector.fill(64)(0.toByte)))
+      w.raw(indefiniteEmpty)
+    }
+    (body, CborOut.build(_.array(1).map(0)))
 
   /** A fetched body whose transaction registers `n` stake credentials, a fixed prefix and seven
     * bytes each (Conway's certificates, an ordered set, key 4).
@@ -207,3 +275,183 @@ object SharedHashCodeInputs:
       w.array(2).uint(0).array(2).uint(0).array(2).uint(6).array(2).uint(10).array(ids.size)
       ids.foreach(h => w.array(2).uint(0).bytes(h))
     }
+
+  /** A field of a body: its key and its value. */
+  type Field = CborOut => Unit
+
+  /** `n` reward accounts of a key hash on the test network: the header `0xe0`, a fixed prefix and
+    * seven bytes.
+    */
+  private def accounts(strings: Strings, n: Int): Vector[Bytes] =
+    strings(n, 7).map(s => Bytes(0xe0.toByte +: Vector.fill(21)(4.toByte)) ++ s)
+
+  /** `n` key hashes of 28 bytes, a fixed prefix and seven bytes. */
+  private def hashes(strings: Strings, n: Int): Vector[Bytes] =
+    strings(n, 7).map(Bytes(Vector.fill(21)(5.toByte)) ++ _)
+
+  /** A map of `n` accounts, each to the unsigned integer 1 (a coin, or an exact balance). */
+  private def accountMap(key: Int)(strings: Strings, n: Int): Field = w =>
+    val as = accounts(strings, n)
+    w.uint(key).map(as.size)
+    as.foreach(a => w.bytes(a).uint(1))
+
+  /** Key 5: withdrawals from `n` accounts. */
+  def withdrawals(strings: Strings, n: Int): Field = accountMap(5)(strings, n)
+
+  /** Key 24 of a Dijkstra body: `n` required guards, key credentials, each without a datum. */
+  def requiredGuards(strings: Strings, n: Int): Field = w =>
+    val hs = hashes(strings, n)
+    w.uint(24).map(hs.size)
+    hs.foreach(h => w.array(2).uint(0).bytes(h).nul)
+
+  /** Key 25 of a Dijkstra body: direct deposits into `n` accounts. */
+  def directDeposits(strings: Strings, n: Int): Field = accountMap(25)(strings, n)
+
+  /** Key 26 of a Dijkstra body: the balance intervals of `n` accounts, each an exact balance. */
+  def balanceIntervals(strings: Strings, n: Int): Field = accountMap(26)(strings, n)
+
+  /** Key 27 of a Dijkstra top-level body: the starting balance intervals of `n` accounts. */
+  def startingBalanceIntervals(strings: Strings, n: Int): Field = accountMap(27)(strings, n)
+
+  /** Key 20: one proposal of the action `action`, returning its deposit to a fixed account. */
+  private def proposal(action: Field): Field = w =>
+    w.uint(20).array(1).array(4).uint(1000)
+    w.bytes(Bytes(0xe0.toByte +: Vector.fill(28)(3.toByte)))
+    action(w)
+    w.array(2).text("u").bytes(Bytes(Vector.fill(32)(2.toByte)))
+
+  /** A proposal to withdraw from the treasury to `n` accounts, `[2, {account: coin}, null]`. */
+  def treasuryWithdrawals(strings: Strings, n: Int): Field = proposal { w =>
+    val as = accounts(strings, n)
+    w.array(3).uint(2).map(as.size)
+    as.foreach(a => w.bytes(a).uint(1))
+    w.nul
+  }
+
+  /** A proposal to remove `n` members, key credentials, from the committee, `[4, null, [*
+    * credential], {}, 1/2]`.
+    */
+  def committeeRemoved(strings: Strings, n: Int): Field = proposal { w =>
+    val hs = hashes(strings, n)
+    w.array(5).uint(4).nul.array(hs.size)
+    hs.foreach(h => w.array(2).uint(0).bytes(h))
+    w.map(0).tag(30).array(2).uint(1).uint(2)
+  }
+
+  /** A proposal to add `n` members, key credentials, to the committee, `[4, null, [], {credential:
+    * epoch}, 1/2]`.
+    */
+  def committeeAdded(strings: Strings, n: Int): Field = proposal { w =>
+    val hs = hashes(strings, n)
+    w.array(5).uint(4).nul.array(0).map(hs.size)
+    hs.foreach(h => w.array(2).uint(0).bytes(h).uint(100))
+    w.tag(30).array(2).uint(1).uint(2)
+  }
+
+  /** The first block of the public Leios testnet (`fixtures/leios/testnet`), a Dijkstra block of
+    * tag 8.
+    */
+  private lazy val leiosRaw: Bytes = Files
+    .readString(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+    .linesIterator
+    .map(_.split('\t'))
+    .find(_.headOption.contains("block-0"))
+    .map(p => Bytes.fromHex(p(5)).fold(e => fail(e.message), identity))
+    .getOrElse(fail("no block-0 among the Leios testnet's blocks"))
+
+  /** A block of tag 8 (Dijkstra), the testnet's header kept and its body `[[tx], null, null]`: one
+    * transaction `[body, {}, null, true]` whose body is `{0: [[id, 0]], 1: [], 2: 200000}` and
+    * `fields`.
+    */
+  def dijkstraBlock(fields: Field*): Bytes = dijkstraSpending(oneInput, fields)
+
+  /** A block of tag 8 as [[dijkstraBlock]], its one transaction spending `n` inputs, their ids a
+    * fixed prefix and seven bytes.
+    */
+  def dijkstraInputsBlock(strings: Strings, n: Int): Bytes =
+    val ids = inputs(strings, n)
+    dijkstraSpending(
+      w => {
+        w.array(ids.size)
+        ids.foreach(i => w.array(2).bytes(i.id).uint(0))
+      },
+      Vector.empty
+    )
+
+  private def dijkstraSpending(spent: Field, fields: Seq[Field]): Bytes =
+    val parts = blockParts(leiosRaw)
+    val body = CborOut.build { w =>
+      w.array(3).array(1).array(4).map(3 + fields.size)
+      w.uint(0)
+      spent(w)
+      w.uint(1).array(0)
+      w.uint(2).uint(200000)
+      fields.foreach(_(w))
+      w.map(0).nul.bool(true)
+      w.nul.nul
+    }
+    leiosRaw.take(parts(1).offset) ++ body
+
+  /** A pool over a Conway ledger of one output, and a transaction as a peer relays it,
+    * `[body, {}, true, null]`, whose body is `{0: [[id, 0]], 1: [[address, 1000000]], 2: 200000}`
+    * and `fields`.
+    */
+  def conwayPoolTx(fields: Field*): (MempoolState, Bytes) =
+    val raw = CborOut.build { w =>
+      w.array(4).map(3 + fields.size)
+      w.uint(0)
+      oneInput(w)
+      w.uint(1).array(1).array(2).bytes(Bytes(0x61.toByte +: Vector.fill(28)(7.toByte)))
+      w.uint(1000000)
+      w.uint(2).uint(200000)
+      fields.foreach(_(w))
+      w.map(0).bool(true).nul
+    }
+    (MempoolState.empty(Right(TxKit.ledger(1)), 1000, None), raw)
+
+  /** A fetched block of `era` (from Alonzo, its list of invalid transactions empty) whose one
+    * transaction spends `n` inputs, their ids a fixed prefix and seven bytes.
+    */
+  def inputsBody(strings: Strings, n: Int, era: Era): Bytes =
+    val ids = inputs(strings, n)
+    forged(
+      _.map(0),
+      _.map(0),
+      inputs = w => {
+        w.array(ids.size)
+        ids.foreach(i => w.array(2).bytes(i.id).uint(0))
+      },
+      block = eraRaw(era),
+      invalid = era.index >= Era.Alonzo.index
+    )
+
+  /** A fetched Alonzo block whose transaction moves instantaneous rewards from the reserves to `n`
+    * key credentials (key 4, `[6, [0, {credential: delta}]]`).
+    */
+  def mirBody(strings: Strings, n: Int): Bytes =
+    val hs = hashes(strings, n)
+    forged(
+      _.map(0),
+      _.map(0),
+      Vector(w => {
+        w.uint(4).array(1).array(2).uint(6).array(2).uint(0).map(hs.size)
+        hs.foreach(h => w.array(2).uint(0).bytes(h).uint(1))
+      }),
+      block = eraRaw(Era.Alonzo)
+    )
+
+  /** A fetched Alonzo block whose transaction proposes, for `n` genesis key hashes, an update of
+    * the minimum fee's coefficient (key 6, `[{hash: {0: 1}}, 10]`).
+    */
+  def updateBody(strings: Strings, n: Int): Bytes =
+    val hs = hashes(strings, n)
+    forged(
+      _.map(0),
+      _.map(0),
+      Vector(w => {
+        w.uint(6).array(2).map(hs.size)
+        hs.foreach(h => w.bytes(h).map(1).uint(0).uint(1))
+        w.uint(10)
+      }),
+      block = eraRaw(Era.Alonzo)
+    )

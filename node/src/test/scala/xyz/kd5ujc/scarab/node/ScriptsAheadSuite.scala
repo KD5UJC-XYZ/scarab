@@ -6,6 +6,7 @@ import cats.effect.{Deferred, IO}
 import cats.syntax.all.*
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
+import scala.collection.immutable.SortedSet
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
@@ -816,7 +817,7 @@ object ScriptsAheadSuite:
           ScriptsAhead.Scripts(
             1,
             created.getOrElse(header.hash, Map.empty),
-            needs.get(header.hash).toSet,
+            SortedSet.from(needs.get(header.hash)),
             ExUnits(BigInt(1) << 40, BigInt(1) << 40),
             outputs =>
               if needs.get(header.hash).forall(outputs(_).isDefined) then

@@ -114,15 +114,15 @@
   },
   "def ledger.era.AlonzoBlock.inputs": {
    "class": "Mirror",
-   "digest": "9e2f24f242cb2e66",
-   "note": "every input of the block's transactions (allInputsTxBodyF) less those a transaction of the block creates",
+   "digest": "cb142482795fa93e",
+   "note": "every input of the block's transactions (allInputsTxBodyF) less those whose transaction is one of the block, by its id, whatever their index; a sorted set, the reference's ordered `Set TxIn`",
    "structure": "same",
    "upstream": [
     {
      "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
      "lines": [
       132,
-      141
+      142
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",

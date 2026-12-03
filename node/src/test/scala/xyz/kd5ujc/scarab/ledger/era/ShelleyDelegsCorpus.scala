@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NewEpochState,
   ShelleyBasedEra,
   SlotNo,
+  Sorted,
   Staking,
   TxIx,
   UtxoTables
@@ -187,10 +188,16 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     val mirs = accounts.headOption.toVector.flatMap((c, _) =>
       Vector(
         t.mkMirTxCert(
-          MIRCert(MIRPot.ReservesMIR, MIRTarget.StakeAddressesMIR(Map(c -> DeltaCoin(1))))
+          MIRCert(
+            MIRPot.ReservesMIR,
+            MIRTarget.StakeAddressesMIR(Sorted.map(Vector(c -> DeltaCoin(1))))
+          )
         ),
         t.mkMirTxCert(
-          MIRCert(MIRPot.TreasuryMIR, MIRTarget.StakeAddressesMIR(Map(c -> DeltaCoin(2))))
+          MIRCert(
+            MIRPot.TreasuryMIR,
+            MIRTarget.StakeAddressesMIR(Sorted.map(Vector(c -> DeltaCoin(2))))
+          )
         ),
         t.mkMirTxCert(MIRCert(MIRPot.TreasuryMIR, MIRTarget.SendToOppositePotMIR(Coin(BigInt(3)))))
       )

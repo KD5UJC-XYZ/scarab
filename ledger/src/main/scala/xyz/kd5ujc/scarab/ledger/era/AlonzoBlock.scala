@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, Header, HeaderVrf, TxIn, Unsigned}
@@ -273,7 +274,7 @@ object AlonzoBlock:
     /** What the block's transactions read from the UTxO set ([[inputs]]); none where its contents
       * are not a block of the era.
       */
-    def inputs: Set[TxIn] = block.fold(_ => Set.empty, AlonzoBlock.inputs)
+    def inputs: SortedSet[TxIn] = block.fold(_ => SortedSet.empty, AlonzoBlock.inputs)
 
   /** The block the decoder read ([[DecodedBlock]]): a block of `era` as [[Read]], its header read
     * by `header` and its body by `body` in the pool parameters' `layout`, the two made a block of
@@ -373,15 +374,17 @@ object AlonzoBlock:
   ): Either[AlonzoBlockError, Block[PraosBlockHeader, Babbage]] = decoded(readBabbage(raw, layout))
 
   /** What the transactions of `block` read from the UTxO set, fetched from the store before its
-    * rules run: every input of each (`allInputsTxBodyF`), less those that an output of a
-    * transaction of the same block holds (`neededTxInsForBlock`,
-    * `libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:132-141`, cardano-ledger f649f975).
+    * rules run: every input of each (`allInputsTxBodyF`), less those whose transaction is one of
+    * the same block, whatever their index (`neededTxInsForBlock`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:132-142`, cardano-ledger f649f975), the
+    * ordered `Set TxIn` the reference's is, so that it is not built in hash order from the inputs
+    * the block names.
     */
-  def inputs[H, E <: EraTag](block: Block[H, E])(using bb: EraBlockBody[E]): Set[TxIn] =
+  def inputs[H, E <: EraTag](block: Block[H, E])(using bb: EraBlockBody[E]): SortedSet[TxIn] =
     val t = bb.txOf
     val bodies =
       bb.txSeqBlockBody(block.blockBody).map(tx => t.body[TxLevel.Top](tx)(using t.bodyOf.top))
     val created = bodies.map(b => t.bodyOf.id[TxLevel.Top](b)(using t.bodyOf.top)).toSet
     bodies
-      .foldLeft(Set.empty[TxIn])((all, b) => all ++ t.bodyOf.allInputs(b))
+      .foldLeft(SortedSet.empty[TxIn])((all, b) => all ++ t.bodyOf.allInputs(b))
       .filterNot(in => created.contains(in.id))

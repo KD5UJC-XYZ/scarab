@@ -514,6 +514,9 @@
       "status": "implemented",
       "summary": "Every decoder returns a value or a typed error in bounded time and memory, including deep nesting",
       "evidence": {
+        "suites": [
+          "SharedHashCodeSuite"
+        ],
         "docs": [
           "docs/findings.md"
         ]

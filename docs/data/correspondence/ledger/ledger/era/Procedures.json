@@ -145,11 +145,11 @@
   },
   "enum ledger.era.GovAction": {
    "class": "Gap",
-   "digest": "a3498495bea06bee",
+   "digest": "0f8de94048388481",
    "evidence": [
     "EraConwaySuite"
    ],
-   "note": "no Ord until an update's order is the reference's; the constitution is the node's, its guardrails hash as bytes (#85)",
+   "note": "no Ord until an update's order is the reference's; the constitution is the node's, its guardrails hash as bytes (#85); treasury withdrawals and the committee's members are sorted maps and sets, the reference's ordered `Map` and `Set`",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6896247213",
    "structure": "differs",
    "upstream": [

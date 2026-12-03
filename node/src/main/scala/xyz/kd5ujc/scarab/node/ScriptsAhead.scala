@@ -9,7 +9,7 @@ import cats.syntax.all.*
 import fs2.concurrent.{Signal, SignallingRef}
 import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
-import scala.collection.immutable.TreeMap
+import scala.collection.immutable.{SortedSet, TreeMap}
 import xyz.kd5ujc.scarab.codec.{Bytes, Tree}
 import xyz.kd5ujc.scarab.ledger.{Header, Phase2, ProtocolParams, Tx, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.{ContextInputs, ContextsAhead, KeptContexts, PlutusWithContext}
@@ -527,12 +527,13 @@ object ScriptsAhead:
   /** A block's scripts as the speculator sees them: its `transactions` with redeemers, the outputs
     * it creates (`created`: a valid transaction's outputs, an invalid one's collateral return),
     * what its transactions with redeemers read from the UTxO set before it (`reads`: their inputs
-    * and reference inputs), and their requests, collected from the outputs of those (`collect`).
+    * and reference inputs, in the ledger's order of inputs), and their requests, collected from the
+    * outputs of those (`collect`).
     */
   final case class Scripts(
       transactions: Int,
       created: Map[TxIn, TxOut],
-      reads: Set[TxIn],
+      reads: SortedSet[TxIn],
       limit: ExUnits,
       collect: (TxIn => Option[TxOut]) => Collected
   )

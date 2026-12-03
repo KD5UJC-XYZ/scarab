@@ -177,7 +177,9 @@ object EraAccounts:
           .flatMap(lookupAccountState[E](_, accounts))
       )
     )
-    val missing = found.collect { case (account, amount, None) => account -> amount }.toMap
+    val missing = SortedMap.from(found.collect { case (account, amount, None) =>
+      account -> amount
+    })
     val incomplete = found.collect {
       case (account, amount, Some(state))
           if amount.value != a.balanceAccountStateL.get(state).toBigInt =>

@@ -2,7 +2,8 @@
  "entries": {
   "class ledger.era.ProposedPPUpdates": {
    "class": "Mirror",
-   "digest": "fcfd98766a7fe22a",
+   "digest": "8910fc51a8d76266",
+   "note": "a sorted map by the genesis key's hash, the reference's ordered `Map (KeyHash GenesisRole) (PParamsUpdate era)`",
    "structure": "same",
    "upstream": [
     {
@@ -36,7 +37,7 @@
   },
   "def ledger.era.KeptUpdate.decode": {
    "class": "Mirror",
-   "digest": "41e9445e6a81b1fe",
+   "digest": "8122ae1279ce9dff",
    "evidence": [
     "BabbageUpdateSuite",
     "EraPParamsStoredSuite",

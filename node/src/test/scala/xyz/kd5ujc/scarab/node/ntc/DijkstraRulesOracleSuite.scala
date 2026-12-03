@@ -5,6 +5,7 @@ import io.circe.{ACursor, Json, parser}
 import java.nio.file.{Files, Path}
 import java.time.Instant
 import munit.FunSuite
+import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
@@ -586,7 +587,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
           fs.toChain.toVector,
           Vector(
             DijkstraGovPredFailure.ZeroTreasuryWithdrawals[Dijkstra](
-              GovAction.TreasuryWithdrawals(Map(account -> Coin(0)), None)
+              GovAction.TreasuryWithdrawals(SortedMap(account -> Coin(0)), None)
             )
           )
         )

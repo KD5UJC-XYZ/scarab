@@ -51,6 +51,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   GenesisDelegate,
   KeyHash,
   KeyRole,
+  Sorted,
   StakePool,
   Staking,
   VRFVerKeyHash
@@ -173,7 +174,11 @@ class BabbageTxSuite extends FunSuite:
         MIRCert(
           MIRPot.ReservesMIR,
           MIRTarget.StakeAddressesMIR(
-            Map(Convert.credential[Staking](Credential.Key(owner)).toOption.get -> DeltaCoin(-5))
+            Sorted.map(
+              Vector(
+                Convert.credential[Staking](Credential.Key(owner)).toOption.get -> DeltaCoin(-5)
+              )
+            )
           )
         ),
         MIRCert(MIRPot.TreasuryMIR, MIRTarget.SendToOppositePotMIR(Coin(1000)))
@@ -185,7 +190,10 @@ class BabbageTxSuite extends FunSuite:
     // the update proposal, typed, by the genesis delegate's key hash, and its stored form the flat one
     val update = b.update(body)
     assertEquals(update.map(_.epoch), Some(EpochNo.fromBigInt(5).toOption.get))
-    assertEquals(update.map(_.proposals.updates.keySet), Some(Set(keyHash[Genesis](genesis))))
+    assertEquals(
+      update.map(_.proposals.updates.keySet),
+      Some(Sorted.set(Vector(keyHash[Genesis](genesis))))
+    )
     assertEquals(body.update.map(_.stored), Some(built.flat.body.update.get))
     // the inputs and outputs of the classes
     assertEquals(b.allInputs(body), SortedSet(in(0), in(1), in(2), in(3)))

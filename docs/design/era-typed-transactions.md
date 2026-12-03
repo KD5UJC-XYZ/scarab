@@ -196,6 +196,19 @@ differential compares the old and new decoders on:
 
 It compares typed results, including the `LedgerDecodeError` of a refusal, not only success.
 
+As built, these maps and sets of the era types are declared `SortedMap` or `SortedSet` and built in the key's
+order, as the reference's `Map` and `Set` (`Data.Map.Strict`, `Data.Set`) are ordered, so that no reader builds
+them in hash order (`.toMap`, `.toSet`):
+- Dijkstra's required top-level guards, direct deposits and account balance intervals;
+- `Withdrawals`;
+- a proposal's treasury withdrawals and committee members;
+- a MIR certificate's rewards;
+- an update's proposals;
+- the inputs a block reads from the UTxO set.
+
+The mint maps stay hash maps, bounded per value instead (#1216). `SharedHashCodeSuite` reads keys of one hash code
+through a fetched block, the mempool's read and a block's read set.
+
 ### 3.6 The store, unchanged
 
 The persisted form stays exactly as it is: the store keeps no era, as the reference's tables keep none (§2).

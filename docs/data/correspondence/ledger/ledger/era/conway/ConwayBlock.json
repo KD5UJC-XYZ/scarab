@@ -44,15 +44,15 @@
   },
   "def ledger.era.conway.ConwayBlock.inputs": {
    "class": "Mirror",
-   "digest": "95ed84baa3a44ad0",
-   "note": "every input of the block's transactions (allInputsTxBodyF) less those a transaction of the block creates; the node's read set of a Conway block from the store",
+   "digest": "557eb7e976836669",
+   "note": "every input of the block's transactions (allInputsTxBodyF) less those whose transaction is one of the block, by its id, whatever their index; the node's read set of a Conway block from the store; a sorted set, the reference's ordered `Set TxIn`",
    "structure": "same",
    "upstream": [
     {
      "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
      "lines": [
       132,
-      141
+      142
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",

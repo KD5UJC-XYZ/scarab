@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   PoolParamsBlsKey,
   StakePool,
   StakePoolParams,
+  Sorted,
   Staking,
   VRFVerKeyHash
 }
@@ -116,7 +117,7 @@ object AlonzoTxCert:
             rewards =>
               rewards.toVector
                 .traverse((cred, delta) => credential[Staking](cred).map(_ -> DeltaCoin(delta)))
-                .map(rs => MIRTarget.StakeAddressesMIR(rs.toMap))
+                .map(rs => MIRTarget.StakeAddressesMIR(Sorted.map(rs)))
           )
           .map(target => ShelleyTxCertMir(MIRCert(mirPot, target.merge)))
       case Certificate.Register(_, Some(_)) | Certificate.Unregister(_, Some(_)) |

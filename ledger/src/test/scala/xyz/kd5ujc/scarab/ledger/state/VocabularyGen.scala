@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.state
 import cats.Show
 import cats.syntax.all.*
 import org.scalacheck.{Arbitrary, Cogen, Gen}
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** Generators of the vocabulary. Hashes differ in few places and use bytes on both sides of 0x80,
@@ -67,7 +68,9 @@ object VocabularyGen:
   given Arbitrary[Withdrawals] = Arbitrary(
     Gen
       .listOfN(3, Gen.zip(Arbitrary.arbitrary[AccountAddress], Arbitrary.arbitrary[Coin]))
-      .flatMap(entries => Gen.choose(0, entries.size).map(n => Withdrawals(entries.take(n).toMap)))
+      .flatMap(entries =>
+        Gen.choose(0, entries.size).map(n => Withdrawals(entries.take(n).to(SortedMap)))
+      )
   )
 
   /** Words around the edges of both halves: values from 2^63 up are negative `Long` s, and must

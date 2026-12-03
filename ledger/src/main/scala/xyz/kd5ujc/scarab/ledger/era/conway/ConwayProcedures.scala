@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Version,
   VotingProcedures
 }
-import xyz.kd5ujc.scarab.ledger.state.{ColdCommittee, Coin, Conway, EpochNo, ScriptHash}
+import xyz.kd5ujc.scarab.ledger.state.{ColdCommittee, Coin, Conway, EpochNo, ScriptHash, Sorted}
 
 // Conway's governance procedures, read from what Conway's decoder read: only this object makes a
 // Conway proposal or Conway's votes.
@@ -65,7 +65,10 @@ object ConwayProcedures:
       // the decoder refused a repeated account (`decodeMap` from version 9), so the map holds
       // every withdrawal read
       guardrails(policy).map(g =>
-        GovAction.TreasuryWithdrawals(withdrawals.map((a, c) => a -> Coin(c)).toMap, g)
+        GovAction.TreasuryWithdrawals(
+          SortedMap.from(withdrawals.iterator.map((a, c) => a -> Coin(c))),
+          g
+        )
       )
     case FlatGovAction.NoConfidence(previous) =>
       Right(GovAction.NoConfidence(previous.map(GovPurposeId(_))))
@@ -73,11 +76,11 @@ object ConwayProcedures:
       (
         removed.toVector
           .traverse(Convert.credential[ColdCommittee](_))
-          .map(_.toSet)
+          .map(Sorted.set(_))
           .leftMap(EraTxError.Vocab(_)),
         added.toVector
           .traverse((c, e) => (Convert.credential[ColdCommittee](c), EpochNo.fromBigInt(e)).tupled)
-          .map(_.toMap)
+          .map(Sorted.map(_))
           .leftMap(EraTxError.Vocab(_)),
         UnitInterval
           .boundRational(quorum)

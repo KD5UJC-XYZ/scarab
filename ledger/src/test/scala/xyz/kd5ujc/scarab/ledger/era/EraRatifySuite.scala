@@ -6,7 +6,7 @@ import java.nio.file.{Files, Path}
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
@@ -619,8 +619,8 @@ class EraRatifySuite extends ScalaCheckSuite:
           actionId(2),
           GovAction.UpdateCommittee[Dijkstra](
             None,
-            Set(cold),
-            Map(added -> EpochNo.fromUnsigned(40), cold -> EpochNo.fromUnsigned(41)),
+            Sorted.set(Vector(cold)),
+            Sorted.map(Vector(added -> EpochNo.fromUnsigned(40), cold -> EpochNo.fromUnsigned(41))),
             unit(2, 3)
           )
         )
@@ -660,7 +660,10 @@ class EraRatifySuite extends ScalaCheckSuite:
         EnactSignal[Dijkstra](
           actionId(4),
           GovAction.TreasuryWithdrawals[Dijkstra](
-            Map(RewardAccount(1, credential) -> Coin(7), RewardAccount(0, credential) -> Coin(3)),
+            SortedMap(
+              RewardAccount(1, credential) -> Coin(7),
+              RewardAccount(0, credential) -> Coin(3)
+            ),
             None
           )
         )
@@ -675,9 +678,9 @@ class EraRatifySuite extends ScalaCheckSuite:
   property("ENACT of withdrawals to distinct accounts moves their sum out of the treasury") {
     forAll(Gen.listOf(Gen.zip(Gen.choose(1, 60), Gen.choose(0L, 1000L)))) {
       (entries: List[(Int, Long)]) =>
-        val wdrls = entries.toMap.map((n: Int, v: Long) =>
-          RewardAccount(0, FlatCredential.Key(bytes(n, 28))) -> Coin(v)
-        )
+        val wdrls = entries.toMap
+          .to(SortedMap)
+          .map((n: Int, v: Long) => RewardAccount(0, FlatCredential.Key(bytes(n, 28))) -> Coin(v))
         val before = enactState(100000).copy(
           ensWithdrawals = Sorted.map(Vector(Credential.KeyHashObj(keyHash(1)) -> Coin(5)))
         )

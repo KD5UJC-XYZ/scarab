@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
-import scala.collection.immutable.TreeMap
+import scala.collection.immutable.{SortedMap, TreeMap}
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{
   ByteStrings,
@@ -16,10 +16,12 @@ import xyz.kd5ujc.scarab.ledger.state.{EpochNo, EraTag, Genesis, KeyHash, Sorted
 
 /** The updates of the parameters the genesis delegates propose (`newtype ProposedPPUpdates era`,
   * cardano-ledger f649f975 `eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs:270-272`), by
-  * the key hash of each delegate. Equal as the reference derives `Eq` (`:274`), by the updates'
-  * values.
+  * the hash of each genesis key, in the order of the reference's `Map`. Equal as the reference
+  * derives `Eq` (`:274`), by the updates' values.
   */
-final case class ProposedPPUpdates[E <: EraTag](updates: Map[KeyHash[Genesis], PParamsUpdate[E]])
+final case class ProposedPPUpdates[E <: EraTag](
+    updates: SortedMap[KeyHash[Genesis], PParamsUpdate[E]]
+)
 
 /** An update proposal of the eras before Conway (`data Update era = Update !(ProposedPPUpdates era)
   * !EpochNo`, `Shelley/PParams.hs:247-249`, cardano-ledger f649f975): the proposed updates and the
@@ -94,7 +96,7 @@ object KeptUpdate:
       epoch <- CborRead.uint(xs(1), DecodeField.UpdateEpoch)
       typed <- epochNo(epoch)
     yield KeptUpdate(
-      Update(ProposedPPUpdates(proposals.map((_, h, k) => h -> k.update).toMap), typed),
+      Update(ProposedPPUpdates(Sorted.map(proposals.map((_, h, k) => h -> k.update))), typed),
       StoredUpdate(TreeMap.from(proposals.map((raw, _, k) => raw -> k.stored)), epoch)
     )(KeptProposedPPUpdates(Sorted.map(proposals.map((_, h, k) => h -> k))))
 
@@ -118,6 +120,6 @@ object KeptUpdate:
       )
       epoch <- epochNo(u.epoch)
     yield KeptUpdate(
-      Update(ProposedPPUpdates(proposals.map((h, k) => h -> k.update).toMap), epoch),
+      Update(ProposedPPUpdates(Sorted.map(proposals.map((h, k) => h -> k.update))), epoch),
       u
     )(KeptProposedPPUpdates(Sorted.map(proposals)))

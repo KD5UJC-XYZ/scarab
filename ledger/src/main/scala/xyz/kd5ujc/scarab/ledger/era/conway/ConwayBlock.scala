@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.conway
 
 import cats.syntax.all.*
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, Header, TxIn, Unsigned}
@@ -173,7 +174,7 @@ object ConwayBlock:
     /** What the block's transactions read from the UTxO set ([[inputs]]); none where its contents
       * are not a block of the era, whose rules then read nothing.
       */
-    def inputs: Set[TxIn] = block.fold(_ => Set.empty, ConwayBlock.inputs)
+    def inputs: SortedSet[TxIn] = block.fold(_ => SortedSet.empty, ConwayBlock.inputs)
 
   /** The block encoded as `raw` read by the block decoder (`Block.decodeShelley`, whose failure is
     * the `Left`): a Conway block as [[Read]], each transaction read in the pool parameters'
@@ -218,17 +219,18 @@ object ConwayBlock:
 
   /** What the transactions of `block` read from the UTxO set, fetched from the store before its
     * rules run: every input of each (`allInputsTxBodyF`: the spent, collateral and reference
-    * inputs, `Conway/TxBody.hs:344`, cardano-ledger f649f975), less those that an output of a
-    * transaction of the same block holds, which no store holds (`neededTxInsForBlock`,
-    * `libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:132-141`, cardano-ledger f649f975). The
+    * inputs, `Conway/TxBody.hs:344`, cardano-ledger f649f975), less those whose transaction is one
+    * of the same block, whatever their index, which no store holds (`neededTxInsForBlock`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:132-142`, cardano-ledger f649f975). The
     * set must hold every input the rules read, or they would refuse a valid block for an output the
-    * store holds.
+    * store holds. It is the ordered `Set TxIn` the reference's is, so that it is not built in hash
+    * order from the inputs the block names.
     */
-  def inputs(block: Block[ConwayBlockHeader, Conway]): Set[TxIn] =
+  def inputs(block: Block[ConwayBlockHeader, Conway]): SortedSet[TxIn] =
     val t = EraTx.conway
     val txs = EraBlockBody.conway.txSeqBlockBody(block.blockBody)
     val bodies = txs.map(tx => t.body[TxLevel.Top](tx)(using t.bodyOf.top))
     val created = bodies.map(b => t.bodyOf.id[TxLevel.Top](b)(using t.bodyOf.top)).toSet
     bodies
-      .foldLeft(Set.empty[TxIn])((all, b) => all ++ t.bodyOf.allInputs(b))
+      .foldLeft(SortedSet.empty[TxIn])((all, b) => all ++ t.bodyOf.allInputs(b))
       .filterNot(in => created.contains(in.id))

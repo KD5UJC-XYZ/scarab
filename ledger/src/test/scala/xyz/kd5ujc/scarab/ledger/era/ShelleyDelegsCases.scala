@@ -144,7 +144,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     t.mkMirTxCert(
       MIRCert(
         pot,
-        MIRTarget.StakeAddressesMIR(rewards.map((i, n) => cred(i) -> DeltaCoin(n)).toMap)
+        MIRTarget.StakeAddressesMIR(Sorted.map(rewards.map((i, n) => cred(i) -> DeltaCoin(n))))
       )
     )
   private def transfer(pot: MIRPot, n: BigInt): TxCert[E] =

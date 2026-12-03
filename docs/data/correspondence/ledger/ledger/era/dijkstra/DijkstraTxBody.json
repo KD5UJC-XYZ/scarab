@@ -65,11 +65,11 @@
   },
   "def ledger.era.dijkstra.DijkstraTxBody#accountBalanceIntervals": {
    "class": "Mirror",
-   "digest": "0854983145997f36",
+   "digest": "68b1a2994b77f0b1",
    "evidence": [
     "DijkstraTxSuite"
    ],
-   "note": "the reference's `AccountBalanceIntervals era` newtype is its map",
+   "note": "the reference's `AccountBalanceIntervals era` newtype is its map, a sorted map",
    "structure": "same",
    "upstream": [
     {
@@ -186,11 +186,11 @@
   },
   "def ledger.era.dijkstra.DijkstraTxBody#directDeposits": {
    "class": "Mirror",
-   "digest": "2fc7845eb392464b",
+   "digest": "769b6d29dbb417c9",
    "evidence": [
     "DijkstraTxSuite"
    ],
-   "note": "the reference's `DirectDeposits` newtype is its map",
+   "note": "the reference's `DirectDeposits` newtype is its map, a sorted map",
    "structure": "same",
    "upstream": [
     {
@@ -418,11 +418,11 @@
   },
   "def ledger.era.dijkstra.DijkstraTxBody#requiredTopLevelGuards": {
    "class": "Mirror",
-   "digest": "719bfb23b88730e6",
+   "digest": "1b64a3e1a7e63c3e",
    "evidence": [
     "DijkstraTxSuite"
    ],
-   "note": "each guard's data decoded (`Data`, its bytes kept), as the reference's `Data era`",
+   "note": "each guard's data decoded (`Data`, its bytes kept), as the reference's `Data era`; the guards a sorted map, the reference's ordered `Map (Credential Guard)`",
    "structure": "same",
    "upstream": [
     {
@@ -826,7 +826,7 @@
   },
   "val ledger.era.dijkstra.DijkstraTxBody.TopTxBody#startingAccountBalanceIntervals": {
    "class": "Mirror",
-   "digest": "8abf5ef4db42e7db",
+   "digest": "97fbd93e1d734d2b",
    "evidence": [
     "DijkstraTxSuite"
    ],
@@ -887,7 +887,7 @@
   },
   "val ledger.era.dijkstra.DijkstraTxBody.instance": {
    "class": "Mirror",
-   "digest": "de67d2a143e872d5",
+   "digest": "6f8604b3457c4ec7",
    "evidence": [
     "DijkstraTxSuite"
    ],

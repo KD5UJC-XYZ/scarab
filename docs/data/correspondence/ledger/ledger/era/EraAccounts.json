@@ -395,7 +395,7 @@
   },
   "def ledger.era.EraAccounts.withdrawalsThatDoNotDrainAccounts": {
    "class": "Mirror",
-   "digest": "212795f5e04c1e43",
+   "digest": "043585911928b09a",
    "evidence": [
     "ConwayCertsChecksSuite"
    ],

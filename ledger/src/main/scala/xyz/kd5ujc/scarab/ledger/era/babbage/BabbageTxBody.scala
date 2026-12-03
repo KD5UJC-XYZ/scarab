@@ -121,7 +121,7 @@ object BabbageTxBody:
       collateralReturn: Option[Sized[BabbageTxOut]] = None,
       totalCollateral: Option[Coin] = None,
       certs: Vector[BabbageTxCert] = Vector.empty,
-      withdrawals: Withdrawals = Withdrawals(Map.empty),
+      withdrawals: Withdrawals = Withdrawals.empty,
       fee: Option[Coin] = None,
       invalidHereafter: Option[BigInt] = None,
       invalidBefore: Option[BigInt] = None,

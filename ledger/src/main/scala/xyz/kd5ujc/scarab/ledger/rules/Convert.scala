@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.rules
 
 import cats.syntax.all.*
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.state.*
@@ -59,7 +59,7 @@ object Convert:
   def withdrawals(m: Iterable[(node.RewardAccount, Coin)]): Either[VocabError, Withdrawals] =
     m.toVector
       .traverse((account, amount) => accountAddress(account).map(_ -> amount))
-      .map(read => Withdrawals(read.toMap))
+      .map(read => Withdrawals(SortedMap.from(read)(using AccountAddress.ordering)))
 
   /** The node's reward account of an account address. */
   def rewardAccountBack(a: AccountAddress): node.RewardAccount =

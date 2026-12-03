@@ -214,7 +214,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val inputs = MirrorDijkstra.inputs(txs)
     val held = state.utxo
     // the closure also spends outputs earlier transactions of it make, which no state holds
-    val spent = inputs.flatMap(i => held.get(i).map(i -> _)).toMap
+    val spent = inputs.iterator.flatMap(i => held.get(i).map(i -> _)).toMap
     assert(spent.nonEmpty, "the state holds outputs the closure spends")
     (
       state.withUtxo(

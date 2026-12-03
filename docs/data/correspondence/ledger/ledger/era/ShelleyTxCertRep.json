@@ -165,7 +165,8 @@
   },
   "enum ledger.era.MIRTarget": {
    "class": "Mirror",
-   "digest": "592305122e3063eb",
+   "digest": "871f55bece8cf326",
+   "note": "the rewards a sorted map, the reference's ordered `Map (Credential Staking) DeltaCoin`",
    "structure": "same",
    "upstream": [
     {

@@ -228,11 +228,11 @@
   },
   "def ledger.state.Withdrawals.apply": {
    "class": "Mirror",
-   "digest": "67e06d50f0af4cd1",
+   "digest": "21395d73d8eca97d",
    "evidence": [
     "VocabularySuite"
    ],
-   "note": "the constructor, the map sorted by Ord AccountAddress",
+   "note": "the constructor, the map sorted by Ord AccountAddress, which it takes already sorted",
    "structure": "same",
    "upstream": [
     {
