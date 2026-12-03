@@ -863,3 +863,10 @@ object Traced:
     case LeiosClosureDefect.Missing(eb) => s"LeiosClosureMissing ${eb.bytes.hex}"
     case LeiosClosureDefect.TxUndecodable(eb, tx, cause) =>
       s"LeiosClosureTxUndecodable ${eb.bytes.hex} ${tx.bytes.hex} $cause"
+    // `ExnCannotApplyEndorserBlock` and `InvalidEndorserBlockReferences` (ouroboros-consensus
+    // e22007791, cardano-ledger 2db03976), which the node meets on application, not when voting
+    case LeiosClosureDefect.ReferencesMissing(eb) => s"EndorserBlockMissing ${eb.bytes.hex}"
+    case LeiosClosureDefect.ReferencesUndecodable(eb, cause) =>
+      s"UndecodableEndorserBlock ${eb.bytes.hex} $cause"
+    case LeiosClosureDefect.InvalidReferences(cause) =>
+      s"InvalidEndorserBlockReferences ${cause.failures.toChain.toList.mkString(", ")}"

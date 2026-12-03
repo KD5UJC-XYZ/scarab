@@ -379,6 +379,21 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       .fold(e => fail(e.toString), _.blockBody.leiosCert.map(_.certificate))
       .getOrElse(fail("no certificate"))
 
+  /** What the store holds for an endorser block whose closure `closure` gives: its references as
+    * the store writes a body of those transactions (`LeiosEb.encode`), and the closure.
+    */
+  private def stored(
+      closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]]
+  ): EbHash => MirrorDijkstra.Stored = h =>
+    val txs = closure(h)
+    (
+      txs.map(c =>
+        xyz.kd5ujc.scarab.storage.LeiosEb
+          .encode(c.map((t, b) => t -> xyz.kd5ujc.scarab.protocol.LeiosWord.Word32.wrap(b.size)))
+      ),
+      txs
+    )
+
   /** The Leios checks of `block` on `pre` with [[committee]], the closure from `closure`. */
   private def certification(
       pre: MirrorRules.Pre,
@@ -391,7 +406,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       block._1.prevHash,
       Right(Some(committee)),
       certOf(block),
-      closure
+      stored(closure)
     )
 
   private def applyCertifying(
@@ -747,7 +762,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
             block._1.prevHash,
             State.pure(Right(Some(committee))),
             certOf(block),
-            h => State(asked => (asked :+ h, Some(Vector.empty)))
+            h => State(asked => (asked :+ h, stored(_ => Some(Vector.empty))(h)))
           )
           .run(Vector.empty)
           .value
@@ -765,9 +780,18 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val (goodAsked, good) = checked(certifying(BigInt(240), signedOver(devnetChain.last._1.hash)))
       assertEquals(goodAsked, Vector(eb))
       good match
-        case Right(Right(MirrorDijkstra.Verified(point, Right(closure)))) =>
+        // an endorser block's references list at least one transaction (`Endorser.hs:66-69`,
+        // cardano-ledger 2db03976): a body of none does not decode
+        case Right(
+              Right(
+                MirrorDijkstra.Verified(
+                  point,
+                  Left(LeiosClosureDefect.ReferencesUndecodable(undecodable, _))
+                )
+              )
+            ) =>
           assertEquals(point.hash, eb)
-          assertEquals(closure, Vector.empty)
+          assertEquals(undecodable, eb)
         case other => fail(s"not verified: $other")
     }
   }

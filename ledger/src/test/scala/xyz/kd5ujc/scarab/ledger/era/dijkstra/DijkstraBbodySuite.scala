@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   KeyHash,
   LeiosCommittee,
+  LeiosSeat,
   Network,
   StakePool,
   UnitInterval
@@ -925,5 +926,229 @@ class DijkstraBbodySuite extends FunSuite:
       compileErrors(
         "summon[InjectBbodyFailure[ConwayBbodyPredFailure[Dijkstra], Dijkstra]]"
       ).nonEmpty
+    )
+  }
+
+  // ---- the Leios certificate and the announcement (cardano-ledger 2db03976, `Bbody.hs:464-502`)
+
+  /** The parameters with announcement and vote periods of none, a diffusion period of one slot and
+    * a quorum of three quarters: a certificate may be one slot after its announcement, and three of
+    * four equal seats reach it.
+    */
+  private lazy val oneSlotPParams: PParams[Dijkstra] =
+    val dp = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraEraPParams.dijkstra
+    def period(n: Long) = Milliseconds32(Unsigned.wrapping[W32](BigInt(n)))
+    PParams
+      .lensHKD[Dijkstra]
+      .andThen(dp.hkdLeiosAnnouncementPeriodLengthL[Identity])
+      .replace(period(0L))
+      .andThen(
+        PParams.lensHKD[Dijkstra].andThen(dp.hkdLeiosVotePeriodLengthL[Identity]).replace(period(0L))
+      )
+      .andThen(
+        PParams
+          .lensHKD[Dijkstra]
+          .andThen(dp.hkdLeiosDiffusionPeriodLengthL[Identity])
+          .replace(period(1000L))
+      )
+      .andThen(
+        PParams
+          .lensHKD[Dijkstra]
+          .andThen(dp.hkdLeiosQuorumStakeThresholdL[Identity])
+          .replace(UnitInterval.boundRational(Rational(3, 4)).getOrElse(fail("3/4")))
+      )(testnetPParams)
+
+  private val leiosKeys: Vector[(xyz.kd5ujc.scarab.crypto.bls.SecretKey, xyz.kd5ujc.scarab.crypto.bls.VerificationKey)] =
+    Vector.tabulate(4) { n =>
+      val seed = ok(
+        xyz.kd5ujc.scarab.crypto.bls.Seed
+          .fromBytes(Bytes.fromArray(Array.tabulate[Byte](32)(i => (n + i * 3).toByte)))
+      )
+      val sk = ok(xyz.kd5ujc.scarab.crypto.bls.SecretKey.generate(seed))
+      (sk, ok(xyz.kd5ujc.scarab.crypto.bls.VerificationKey.derive(sk)))
+    }
+
+  private lazy val leiosCommittee: LeiosCommittee =
+    LeiosCommittee(leiosKeys.map(k => LeiosSeat(Rational(1, 4), Some(k._2.bytes))))
+
+  /** A certificate of three of the four seats over the CBOR of `over` (cardano-ledger 17c3bda47). */
+  private def leiosCertOver(over: xyz.kd5ujc.scarab.ledger.state.Hash32) =
+    val committee = ok(DijkstraLeiosCert.committee(leiosCommittee))
+    val message = ok(xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(over.bytes).toRight("width")).signable
+    ok(
+      xyz.kd5ujc.scarab.crypto.bls.Certificate.aggregateLeiosCert(
+        committee,
+        (0 until 3)
+          .map(i =>
+            ok(xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(i)) ->
+              ok(xyz.kd5ujc.scarab.crypto.bls.MinSig.sign(leiosKeys(i)._1, message))
+          )
+          .toMap
+      )
+    )
+
+  /** [[plain]] (slot 202) with the header's certificate flag `flag` and announcement `announced`,
+    * its body's Leios certificate `cert`, the header committing to the body.
+    */
+  private def leiosBlock(
+      flag: Boolean,
+      announced: Option[flat.EbAnnouncement],
+      cert: Option[xyz.kd5ujc.scarab.crypto.bls.Certificate]
+  ): Bytes =
+    crafted(plain)(
+      parts => parts.updated(1, cert.fold(encoded(Value.Null))(_.encode)),
+      (fields, body) =>
+        committing(fields, body)
+          .updated(10, encoded(Value.Bool(flag)))
+          .updated(
+            11,
+            announced.fold(encoded(Value.Null))(a =>
+              array(
+                Vector(encoded(Value.ByteString(a.hash.bytes)), encoded(Value.UInt(BigInt(a.size))))
+              )
+            )
+          )
+    )
+
+  private def leiosRun(
+      raw: Bytes,
+      lastEbAnnouncement: Option[xyz.kd5ujc.scarab.ledger.state.EbAnnouncement]
+  ) =
+    DijkstraBbodyRun.bbody(
+      globals,
+      DijkstraBbodyEnv.of(oneSlotPParams, ChainAccountState(Coin(0), Coin(0)), Right(leiosCommittee)),
+      ok(DijkstraBlock.decode(raw)),
+      context,
+      empty.copy(ls = empty.ls.copy(lastEbAnnouncement = lastEbAnnouncement)),
+      EraGovRun.dijkstraEmpty,
+      ScarabEvaluator.default,
+      flat.Verdicts.Direct,
+      ScarabEvaluator.defaultDecoder,
+      slot => Right(slot * 1000)
+    )
+
+  private def leiosRefused(
+      raw: Bytes,
+      lastEbAnnouncement: Option[xyz.kd5ujc.scarab.ledger.state.EbAnnouncement]
+  ) =
+    leiosRun(raw, lastEbAnnouncement) match
+      case Right(Left(fs)) => fs.toChain.toVector
+      case other           => fail(s"not refused: $other")
+
+  private def leiosAdmitted(
+      raw: Bytes,
+      lastEbAnnouncement: Option[xyz.kd5ujc.scarab.ledger.state.EbAnnouncement]
+  ) =
+    leiosRun(raw, lastEbAnnouncement) match
+      case Right(Right(after)) => after._1
+      case other               => fail(s"not admitted: $other")
+
+  private val announcedEb = flat.EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash(3).bytes), 223L)
+
+  /** The announcement of [[announcedEb]] made by a header of hash `over` in slot 201. */
+  private def announcement(over: xyz.kd5ujc.scarab.ledger.state.Hash32, applied: Boolean) =
+    xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+      announcedEb,
+      xyz.kd5ujc.scarab.ledger.state.SlotNo.fromUnsigned(201L),
+      over,
+      isApplied = applied
+    )
+
+  private def headerHashOf(raw: Bytes) =
+    ok(DijkstraBlock.decode(raw)).blockHeader.hash
+
+  test("BBODY records the announcement made in the block header, unapplied, with its slot and hash") {
+    val raw = leiosBlock(flag = false, Some(announcedEb), None)
+    val after = leiosAdmitted(raw, None)
+    assertEquals(
+      after.ls.lastEbAnnouncement,
+      Some(
+        xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+          announcedEb,
+          xyz.kd5ujc.scarab.ledger.state.SlotNo.fromUnsigned(202L),
+          headerHashOf(raw),
+          isApplied = false
+        )
+      )
+    )
+    // the hash recorded is the header's, as the block's own hash is
+    assertEquals(headerHashOf(raw).bytes, ok(LeiosBlock.decode(raw)).header.hash)
+  }
+
+  test("BBODY replaces an announcement with a newer one, and clears it when a block announces none") {
+    val earlier = Some(announcement(hash(4), applied = true))
+    assertEquals(leiosAdmitted(leiosBlock(false, None, None), earlier).ls.lastEbAnnouncement, None)
+    val raw = leiosBlock(false, Some(announcedEb), None)
+    assertEquals(
+      leiosAdmitted(raw, earlier).ls.lastEbAnnouncement.map(_.announcedInBlockHeader),
+      Some(headerHashOf(raw))
+    )
+  }
+
+  test("LeiosCertMissing: the header says the body holds a certificate, and it holds none") {
+    assertEquals(
+      leiosRefused(leiosBlock(flag = true, None, None), None),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](DijkstraBbodyPredFailure.LeiosCertMissing())
+    )
+  }
+
+  test("LeiosCertWithoutEbAnnouncement") {
+    assertEquals(
+      leiosRefused(leiosBlock(flag = true, None, Some(leiosCertOver(hash(4)))), None),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement()
+      )
+    )
+  }
+
+  test("LeiosCertEbNotApplied, and LEIOSCERT checks no signature after it (whenFailureFree)") {
+    // a certificate over another hash: had the signature been checked, it would not verify
+    assertEquals(
+      leiosRefused(
+        leiosBlock(flag = true, None, Some(leiosCertOver(hash(5)))),
+        Some(announcement(hash(4), applied = false))
+      ),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](DijkstraBbodyPredFailure.LeiosCertEbNotApplied())
+    )
+  }
+
+  test("a certificate of the applied endorser block over its announcing header is accepted") {
+    val after = leiosAdmitted(
+      leiosBlock(flag = true, None, Some(leiosCertOver(hash(4)))),
+      Some(announcement(hash(4), applied = true))
+    )
+    // the certifying block announces nothing: the announcement it certified is gone
+    assertEquals(after.ls.lastEbAnnouncement, None)
+  }
+
+  test("LEIOSCERT's failures are BBODY's LeiosCertFailure, after the announcement's") {
+    assertEquals(
+      leiosRefused(
+        leiosBlock(flag = true, None, Some(leiosCertOver(hash(5)))),
+        Some(announcement(hash(4), applied = true))
+      ),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertFailure(
+          DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature()
+        )
+      )
+    )
+  }
+
+  test("a certificate in the announcing slot is too early") {
+    val early = announcement(hash(4), applied = true)
+      .copy(slotNo = xyz.kd5ujc.scarab.ledger.state.SlotNo.fromUnsigned(202L))
+    assertEquals(
+      leiosRefused(leiosBlock(flag = true, None, Some(leiosCertOver(hash(4)))), Some(early)),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertFailure(
+          DijkstraLeiosCertPredFailure.LeiosCertTooEarly(
+            Mismatch[RelGTEQ, xyz.kd5ujc.scarab.ledger.state.SlotNo](
+              xyz.kd5ujc.scarab.ledger.state.SlotNo.fromUnsigned(202L),
+              xyz.kd5ujc.scarab.ledger.state.SlotNo.fromUnsigned(203L)
+            )
+          )
+        )
+      )
     )
   }

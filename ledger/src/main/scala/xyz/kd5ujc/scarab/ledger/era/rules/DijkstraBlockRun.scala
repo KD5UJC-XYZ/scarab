@@ -50,7 +50,14 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   contramap,
   focus
 }
-import xyz.kd5ujc.scarab.ledger.state.{BlocksMade, Dijkstra, LedgerState}
+import xyz.kd5ujc.scarab.ledger.state.{
+  BlocksMade,
+  ChainAccountState,
+  Dijkstra,
+  LedgerState,
+  SlotNo
+}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.EndorserBlock
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, EvalResult, ExUnits, ScriptDecoder, ScriptEvaluator}
 
 /** What ends a run of Dijkstra's rules on a block without a verdict: the defects the rules raise,
@@ -72,11 +79,16 @@ enum DijkstraRuleDefect:
     */
   case Leios(cause: LeiosCertificationDefect)
 
+  /** The references of an endorser block applied without validation are not the announced ones,
+    * or it was applied before ([[DijkstraEb.applyEndorserBlockNoValidation]]).
+    */
+  case EndorserBlock(cause: InvalidEndorserBlockReferences)
+
 /** Dijkstra's rules on a block, run as the node applies the block (`applyBlockEither` with
   * `ValidateAll`, cardano-ledger 9df9f98c `Shelley/API/Validation.hs`): BBODY in one judgment,
   * every failure accumulated (`RuleT.Policy.Accumulate`), every check of its transactions validated
   * (`TxEnv.Validation.All`, the `ValidateAll` of `applyBlockEither`), and the application of an
-  * endorser block's closure, which records none ([[DijkstraClosure.applyLeiosClosure]]). The
+  * endorser block certified, which records none ([[DijkstraEb.applyEndorserBlockNoValidation]]). The
   * proposals are their own state beside the ledger's, as LEDGER keeps them ([[ProposalsRecord]]).
   * Of the events, only what the node's phase-2 counters read is kept ([[ScriptsTold]],
   * [[DijkstraPhase2.counted]]), and a script the evaluator gives no verdict for is named by its
@@ -747,17 +759,20 @@ object DijkstraBlockRun:
           observe(landed.map((j, e, _) => j -> e))
           ran.map(settled(txs, _, landed.iterator.map((j, _, v) => j -> v).toMap))
 
-  /** The closure `txs` applied with `env` to `state` and `proposals`
-    * ([[DijkstraClosure.applyLeiosClosure]]): a defect, the refusal's failures, or the ledger state
-    * and the proposals after. Its judgment records nothing (`ValidateNone`), so a refusal does not
-    * come of it; the reference's would be the block's (`SL.BlockTransitionError . fmap
-    * injectFailure`, ouroboros-consensus 2416493b `Shelley/Ledger/Leios.hs:214-215`), which is the
-    * type of the failures here.
+  /** The endorser block `eb` applied to `state` and `proposals`, the ledger state and proposals the
+    * block that announced it left, unticked, without validation
+    * ([[DijkstraEb.applyEndorserBlockNoValidation]]) at `lastTickSlotNo`, the slot of that block
+    * (`nesLastTickSlotNo`), with that state's parameters `pp` and account `account`: a defect, the
+    * refusal's failures, or the ledger state and the proposals after. Its judgment records nothing
+    * (`ValidateNone`), so a refusal does not come of it; references that are not the announced
+    * ones are its defect ([[DijkstraRuleDefect.EndorserBlock]]).
     */
-  def closure(
+  def endorserBlock(
       globals: Globals,
-      env: LedgerEnv[Dijkstra],
-      txs: Vector[Tx[TxLevel.Top, Dijkstra]],
+      lastTickSlotNo: SlotNo,
+      pp: PParams[Dijkstra],
+      account: ChainAccountState,
+      eb: EndorserBlock,
       context: DijkstraUtxoContext,
       state: LedgerState[Dijkstra],
       proposals: Proposals[Dijkstra],
@@ -773,9 +788,20 @@ object DijkstraBlockRun:
     // no script is evaluated (`ValidateNone`): one raised is not named
     given Raise[F, ScriptVerdictUnavailable] =
       summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Unavailable(_))
+    given Raise[F, InvalidEndorserBlockReferences] =
+      summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.EndorserBlock(_))
     Judgment
       .judge(
-        DijkstraClosure.applyLeiosClosure[F](env, txs, context, verdicts, decoder, slotToPOSIXTime),
+        DijkstraEb.applyEndorserBlockNoValidation[F](
+          lastTickSlotNo,
+          pp,
+          account,
+          eb,
+          context,
+          verdicts,
+          decoder,
+          slotToPOSIXTime
+        ),
         RuleT.Policy.Accumulate
       )(
         globals,
