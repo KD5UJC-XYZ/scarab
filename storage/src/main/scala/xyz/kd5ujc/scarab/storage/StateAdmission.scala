@@ -29,18 +29,19 @@ object StateAdmission:
   def admit(build: ReferenceBuild, state: EraLedgerState): Either[UnreachableStateProblem, Unit] =
     build match
       // HARDFORK adds the pools to the map it has on entering 11 (cardano-ledger f649f975
-      // `Conway/Rules/HardFork.hs:107-125`; the Leios build's too, `oldPopulateVRFKeyHashes`,
-      // `:105-118` at 2db03976, e752e5588), so a map the reference cannot hold below 11 would
-      // count each pool a second time there. The Leios build's reference holds none either: its
-      // POOL writes the map only from 11 (`Shelley/Rules/Pool.hs:254-297`, `Shelley/Era.hs:259-262`
-      // at 2db03976)
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => vrfKeyHashesEmptyBefore11(state)
+      // `Conway/Rules/HardFork.hs:107-125`), so a map the reference cannot hold below 11 would
+      // count each pool a second time there
+      case ReferenceBuild.Release11_1 => vrfKeyHashesEmptyBefore11(state)
       // HARDFORK recomputes the map from nothing on entering 11 (cardano-ledger 29a7d656
       // `Conway/Rules/HardFork.hs:74-75`, `State/CertState.hs:525-535`) and POOL reads it only
       // from 11 (`Shelley/Era.hs:259-262`), so the rules take such a state to the reference's at
       // the fork; no layout of 11.2 is read yet, so no state is restored or imported under it
       case ReferenceBuild.Release11_2 => Right(())
-
+      // its HARDFORK adds the pools to the map it has on entering 11, as 11.1's does
+      // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`),
+      // but its snapshots are of its own layout, which no retired conversion wrote, so none holds
+      // a map below 11; whether to refuse one as 11.1 does is open (#1573)
+      case ReferenceBuild.Leios => Right(())
 
   /** [[admit]] of a restored snapshot, as the snapshot format refuses it, named by the file the
     * node writes the snapshot of its anchor under.
