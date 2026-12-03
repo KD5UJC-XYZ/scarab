@@ -303,7 +303,12 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
         parentOf,
         certifyingSource
       ),
-      Right(CertifyDecision.TooEarly(point, BigInt(14)))
+      Right(
+        CertifyDecision.TooEarly(
+          point,
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(point.slot.toBigInt.toLong + 14)
+        )
+      )
     )
     val body = BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert), None) match
       case BlockBuilder.Assembly.InDijkstra(b, _) => b

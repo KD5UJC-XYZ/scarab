@@ -236,7 +236,10 @@ class LeiosVotingSuite extends ScalaCheckSuite:
     )
 
   test("decideLeiosCertify: one slot short of the gap is too early, at the gap it certifies") {
-    assertEquals(decide(slot + 13), Right(CertifyDecision.TooEarly(point, 14)))
+    assertEquals(
+      decide(slot + 13),
+      Right(CertifyDecision.TooEarly(point, Word64.fromUnsigned(slot + 14)))
+    )
     assertEquals(decide(slot + 14), Right(CertifyDecision.Certify(cert, point)))
     assertEquals(decide(slot + 15), Right(CertifyDecision.Certify(cert, point)))
   }
@@ -259,8 +262,21 @@ class LeiosVotingSuite extends ScalaCheckSuite:
     assertEquals(decide(slot + 20, tipHash = None), Left(CertifyDefect.OnGenesis))
   }
 
-  test("decideLeiosCertify: the slots are subtracted as Word64s, so a slot before wraps") {
-    assertEquals(decide(slot - 1), Right(CertifyDecision.Certify(cert, point)))
+  test("decideLeiosCertify: the earliest slot is the announcement's and the gap, as SlotNo s add") {
+    // as header validation and LEIOSCERT find it (`minCertificationSlot`, ouroboros-consensus
+    // e22007791 `Leios/Types.hs:591-609`; cardano-ledger 2db03976 `LeiosCert.hs:111-117`): a slot
+    // before the announcement is too early, and an announcement whose earliest slot wraps is
+    // certifiable from the wrapped slot on
+    assertEquals(
+      decide(slot - 1),
+      Right(CertifyDecision.TooEarly(point, Word64.fromUnsigned(slot + 14)))
+    )
+    val late = point.copy(slot = Word64.fromUnsigned(-2L))
+    assertEquals(decide(12, announced = Some(late)), Right(CertifyDecision.Certify(cert, late)))
+    assertEquals(
+      decide(11, announced = Some(late)),
+      Right(CertifyDecision.TooEarly(late, Word64.fromUnsigned(12L)))
+    )
   }
 
   property("tipAnnouncerFor: the tip's hash exactly when the last header announced the point") {

@@ -503,7 +503,13 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       later <- decide(parentOf(after, tip, forged.slot + gap + 1), forged.slot + gap + 1, c)
     yield
       val certificate = cert.getOrElse(fail("no certificate of four votes"))
-      assertEquals(early, CertifyDecision.TooEarly(point, gap))
+      assertEquals(
+        early,
+        CertifyDecision.TooEarly(
+          point,
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned((forged.slot + gap).toLong)
+        )
+      )
       assertEquals(at, CertifyDecision.Certify(certificate, point))
       assertEquals(later, CertifyDecision.Certify(certificate, point))
       assertEquals(

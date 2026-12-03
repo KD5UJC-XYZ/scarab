@@ -129,8 +129,10 @@ enum CertifyDecision derives CanEqual:
   /** The parent announced nothing this block may still certify, or the era has no Leios. */
   case NothingAnnounced
 
-  /** Fewer than `gap` slots have passed since the announcement. */
-  case TooEarly(announced: EbPoint, gap: BigInt)
+  /** The slot is before `earliest`, the first a block may certify the announcement in (`TooYoung`,
+    * ouroboros-consensus e22007791 `Protocol/PolyPraos.hs:923`).
+    */
+  case TooEarly(announced: EbPoint, earliest: Word64)
 
   /** The closure of the announced endorser block is not in the store (traced there). */
   case ClosureNotDownloaded(announced: EbPoint)
@@ -248,7 +250,15 @@ object LeiosVoting:
     *      clears it across an epoch boundary), and the era's minimum certification gap
     *      (`getMinCertificationGap`, `Shelley/Ledger/Ledger.hs:969-973`, [[minCertificationGap]]);
     *      either missing, nothing;
-    *   1. at least the gap since the announcement, the slots subtracted as `Word64` s;
+    *   1. the slot at or after the earliest a block may certify the announcement in: its slot and
+    *      the gap, added as `SlotNo` s, which wrap (`minCertificationSlot`, ouroboros-consensus
+    *      e22007791 `Leios/Types.hs:591-609`), the rule header validation applies
+    *      (`certifiablePolyPraos`, `PolyPraos.hs:901-935`, [[xyz.kd5ujc.scarab.consensus.Praos2]])
+    *      and LEIOSCERT too (`LeiosCertTooEarly`, cardano-ledger 2db03976 `LeiosCert.hs:111-117`),
+    *      so the forger never certifies where they refuse, as rc-2026w48's forger asks header
+    *      validation's rule (`certifiableTip`, `NodeKernel/Forge.hs:504-518`). The other rule they
+    *      share, the announcement's epoch, is the tick's: the state ticked to `slot` across an
+    *      epoch boundary holds no announcement to certify;
     *   1. the closure in the store (`lookupEbClosure`);
     *   1. the certificate the vote state assembled for the parent (`queryCert`), the parent being
     *      the announcing block.
@@ -262,10 +272,12 @@ object LeiosVoting:
       queryCert: RbHash => F[Option[Certificate]]
   )(using defect: Raise[F, CertifyDefect]): F[CertifyDecision] =
     (announced, minGap).tupled match
-      case None => Monad[F].pure(CertifyDecision.NothingAnnounced)
+      case None               => Monad[F].pure(CertifyDecision.NothingAnnounced)
       case Some((point, gap)) =>
-        val elapsed = Word64.fromUnsigned((slot.toBigInt - point.slot.toBigInt).toLong)
-        if elapsed.toBigInt < gap then Monad[F].pure(CertifyDecision.TooEarly(point, gap))
+        // `announcingSlot + SlotNo n` keeps the low 64 bits
+        val earliest = Word64.fromUnsigned((point.slot.toBigInt + gap).toLong)
+        if slot.toBigInt < earliest.toBigInt then
+          Monad[F].pure(CertifyDecision.TooEarly(point, earliest))
         else
           closureHeld(point.hash).flatMap {
             case false => Monad[F].pure(CertifyDecision.ClosureNotDownloaded(point))
