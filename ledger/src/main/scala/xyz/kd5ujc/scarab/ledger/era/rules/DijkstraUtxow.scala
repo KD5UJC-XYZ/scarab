@@ -10,9 +10,18 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TxIn, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayUTxO
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraUTxO, PlutusLegacyMode}
 import xyz.kd5ujc.scarab.ledger.rules.{Judge, Sts, Test}
-import xyz.kd5ujc.scarab.ledger.state.{Credential, Dijkstra, EraTag, Guard, UTxOState}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Credential,
+  Dijkstra,
+  EraTag,
+  Guard,
+  PState,
+  StakePoolParams,
+  UTxOState
+}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
 // UTXOW of Dijkstra as the reference writes it (cardano-ledger 9df9f98c,
@@ -152,6 +161,32 @@ object DijkstraUtxow:
   private val u = EraUTxO.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
 
+  /** `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger
+    * 2db03976, 7ec62bae0): Shelley's `validateNeededWitnesses`, but the owners of a pool the body
+    * registers are needed only where `poolOwnersWitnessRequired` holds of the pool state `pState`
+    * ([[DijkstraUTxO.poolOwnersWitnessRequired]]), and never for a phase-2 invalid transaction.
+    * UTXOW gives it the transaction's own flag and the pool state after its sub-transactions;
+    * SUBUTXOW the top-level transaction's flag and the certificate state it starts from.
+    */
+  def validateDijkstraNeededWitnesses[L <: TxLevel](
+      isPhase2Valid: IsPhase2Valid,
+      witsKeyHashes: Set[Bytes],
+      pState: PState,
+      utxo: UTxO[Dijkstra],
+      txBody: TxBody[L, Dijkstra]
+  )(using l: BothLevels[L]): Test[ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW[Dijkstra]] =
+    val ownersWitnessRequired: StakePoolParams => Boolean = isPhase2Valid match
+      case IsPhase2Valid.Phase2Valid   => DijkstraUTxO.poolOwnersWitnessRequired(pState)
+      case IsPhase2Valid.Phase2Invalid => _ => false
+    val needed =
+      ConwayUTxO.getConwayWitsVKeyNeededWith[Dijkstra, L](ownersWitnessRequired)(utxo, txBody)(using
+        b,
+        l
+      )
+    Test.failureOnJust(NonEmptySet.fromSet(SortedSet.from(needed -- witsKeyHashes)))(
+      new ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW[Dijkstra](_)
+    )
+
   /** The guards the levels of the batch require of the top level (`requiredTopLevelGuards`, of the
     * top level and of each sub-transaction) that its guards lack
     * (`Dijkstra/Rules/Utxow.hs:312-318`, cardano-ledger 9df9f98c).
@@ -287,10 +322,13 @@ object DijkstraUtxow:
         )
       )
       _ <- onSignal(checked(ShelleyUtxow.validateVerifiedWits[Dijkstra, TxLevel.Top](tx, verdicts)))
+      // `validateDijkstraNeededWitnesses isPhase2Valid witsKeyHashes pState originalUtxo txBody`
+      // (`Dijkstra/Rules/Utxow.hs:309-310`, cardano-ledger 2db03976)
       _ <- test(
-        ShelleyUtxow.validateNeededWitnesses[Dijkstra, TxLevel.Top](
+        validateDijkstraNeededWitnesses[TxLevel.Top](
+          t.isValid(tx),
           witsKeyHashes,
-          env.originalCertState,
+          env.pState,
           originalUtxo,
           txBody
         )
