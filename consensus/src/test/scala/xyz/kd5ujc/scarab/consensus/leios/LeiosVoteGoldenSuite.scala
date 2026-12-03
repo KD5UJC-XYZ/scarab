@@ -5,6 +5,7 @@ import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.bls.{
   Committee,
+  MinSig,
   RbHash,
   Seat,
   SeatId,
@@ -22,6 +23,11 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{dir, right}
   * `generateWith genLeiosSigningKey 42` at seat 1000 over the hash `[0 .. 31]`. That key is made
   * again here, as the reference's test library makes it, so the signature is the reference's
   * signing of the same key and message, byte for byte.
+  *
+  * That build signed the hash's CBOR encoding (`58 20` and the 32 bytes), as rc-2026w48 still did
+  * (ouroboros-consensus 55fd85049); the vote this node signs is over the 32 bytes alone
+  * ([[RbHash.signable]]), so the golden signature is checked over the CBOR here, and the golden
+  * vote, which no longer counts, is refused.
   *
   * `generateWith gen seed = unGen gen (mkQCGen seed) 30` (cardano-base c1e1ed8d
   * `cardano-crypto-leios/testlib/Test/Cardano/Crypto/Leios/Gen.hs:162-163`), and
@@ -60,13 +66,29 @@ class LeiosVoteGoldenSuite extends munit.FunSuite:
   private val hash: RbHash = RbHash.fromBytes(Bytes.wrap(Array.tabulate[Byte](32)(_.toByte))).get
   private val seat: SeatId = right(SeatId.fromInt(1000))
 
+  /** The message the golden vote is over: the CBOR encoding of [[hash]]. */
+  private val cborOfHash: Bytes = Bytes.wrap(Array[Byte](0x58, 0x20)) ++ hash.bytes
+
   test(
-    "the vote signed with the reference's key, seat and hash is the reference's, byte for byte"
+    "the reference's key, signing the CBOR of its hash, gives the golden signature, byte for byte"
   ) {
-    assertEquals(right(Vote.sign(goldenKey, seat, hash)).encode, golden)
+    val vote = right(Vote.decode(golden))
+    assertEquals(vote.announcingRbHash, hash)
+    assertEquals(vote.voter, seat)
+    assertEquals(right(MinSig.sign(goldenKey, cborOfHash)), vote.signature)
+    assertEquals(Vote(hash, seat, right(MinSig.sign(goldenKey, cborOfHash))).encode, golden)
   }
 
-  test("the reference's vote counts with its seat's weight against a committee holding its key") {
+  test("the vote this node signs with the reference's key is over the hash's 32 bytes") {
+    val vk = right(VerificationKey.derive(goldenKey))
+    val ours = right(Vote.sign(goldenKey, seat, hash))
+    assertNotEquals(ours.encode, golden)
+    assertEquals(MinSig.verify(vk, hash.bytes, ours.signature), Right(()))
+  }
+
+  test(
+    "the golden vote, over the CBOR of its hash, is refused against a committee holding its key"
+  ) {
     val vk = right(VerificationKey.derive(goldenKey))
     val weight = Weight(Rational(1, 4))
     val committee = right(
@@ -75,5 +97,12 @@ class LeiosVoteGoldenSuite extends munit.FunSuite:
       )
     )
     assertEquals(committee.seatOf(vk), Some(seat))
-    assertEquals(VoteInvalid.validate(committee, right(Vote.decode(golden))), Right(Right(weight)))
+    assertEquals(
+      VoteInvalid.validate(committee, right(Vote.decode(golden))),
+      Right(Left(VoteInvalid.InvalidSignature))
+    )
+    assertEquals(
+      VoteInvalid.validate(committee, right(Vote.sign(goldenKey, seat, hash))),
+      Right(Right(weight))
+    )
   }

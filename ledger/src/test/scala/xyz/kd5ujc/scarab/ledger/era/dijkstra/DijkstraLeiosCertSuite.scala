@@ -101,7 +101,7 @@ class DijkstraLeiosCertSuite extends FunSuite:
       ms(diffusion)
     )
 
-  /** The certificate of the seats `signers`, each signing the CBOR of `over` (17c3bda47). */
+  /** The certificate of the seats `signers`, each signing `over` ([[RbHash.signable]]). */
   private def certOf(signers: Seq[Int], over: Hash32, keyless: Set[Int] = Set.empty): Certificate =
     val committee = right(DijkstraLeiosCert.committee(seated(keyless)))
     val message = right(RbHash.fromBytes(over.bytes).toRight("not 32 bytes")).signable
@@ -203,18 +203,19 @@ class DijkstraLeiosCertSuite extends FunSuite:
     )
   }
 
-  test("the signature is over the CBOR of the header hash, not its 32 bytes (17c3bda47)") {
+  test("the signature is over the header hash's 32 bytes, not its CBOR (rc-2026w48's 17c3bda47)") {
     val committee = right(DijkstraLeiosCert.committee(seated()))
-    val bare = right(
+    val cbor = Bytes.wrap(Array[Byte](0x58, 0x20)) ++ headerHash.bytes
+    val overCbor = right(
       Certificate.aggregateLeiosCert(
         committee,
         (0 until 3)
-          .map(i => right(SeatId.fromInt(i)) -> right(MinSig.sign(keys(i)._1, headerHash.bytes)))
+          .map(i => right(SeatId.fromInt(i)) -> right(MinSig.sign(keys(i)._1, cbor)))
           .toMap
       )
     )
     assertEquals(
-      refused(env(current = 114, announced = 100), bare),
+      refused(env(current = 114, announced = 100), overCbor),
       NonEmptyChain.one(DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature[Dijkstra]())
     )
   }
