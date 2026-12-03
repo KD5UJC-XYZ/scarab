@@ -74,7 +74,13 @@ enum ReferenceBuild(
     * every Shelley-based era, Dijkstra among them ([[StateLayout.Leios]]); its rules are not run
     * ([[ReferenceBuildNotYet.Rules]]). The testnet releases weekly: each re-pin gives this value
     * the new release's name and pins, and moves the name it had into [[renamed]] when the layout is
-    * the same (the owner's decision of 2026-11-23, #1365; the playbook's re-pin steps).
+    * the same (the owner's decision of 2026-11-23, #1365; the playbook's re-pin steps). It is being
+    * re-pinned to the rc-2026w49 respin with a new layout (#1573, approved 2026-12-03); until w49 is
+    * tagged its rules follow rc-2026w48's revisions: cardano-node
+    * 8a33f46f1a21b82190ddd90c566f47f668e03faf (branch leios-main-compat), cardano-ledger
+    * 2db0397616435f9d91462243b5fc52424fdf50db, ouroboros-consensus
+    * e22007791db81d97296717c2ca8d66bccecf9f09 and ouroboros-network
+    * a89cba684889a27c04f352c135a9f3932d075244.
     */
   case Leios
       extends ReferenceBuild(

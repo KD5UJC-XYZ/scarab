@@ -139,6 +139,16 @@
    ]
   },
   {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "revision": "8a33f46f1a21b82190ddd90c566f47f668e03faf",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "Leios testnet release rc-2026w48 (#1573), the floor of the rc-2026w49 respin the Leios build is being re-pinned to: the node (branch leios-main-compat) its Docker image reports.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
    "name": "cardano-ledger",
    "repository": "IntersectMBO/cardano-ledger",
    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
@@ -208,6 +218,16 @@
     "scripts/oracle/leios-praos2/README.md",
     "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
     "scripts/devnet/scenarios/leios_traffic.py"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "2db0397616435f9d91462243b5fc52424fdf50db",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "Leios testnet release rc-2026w48 (#1573), the floor of the rc-2026w49 respin the Leios build is being re-pinned to: the ledger (branch leios-main-compat) that node pins.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
    ]
   },
   {
@@ -319,6 +339,16 @@
    ]
   },
   {
+   "name": "ouroboros-network",
+   "repository": "IntersectMBO/ouroboros-network",
+   "revision": "a89cba684889a27c04f352c135a9f3932d075244",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-network/commit/{revision}",
+   "role": "Leios testnet release rc-2026w48 (#1573), the floor of the rc-2026w49 respin the Leios build is being re-pinned to: the network layer (branch karknu/leios.main) that node pins.",
+   "dependents": [
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
    "name": "ouroboros-consensus",
    "repository": "IntersectMBO/ouroboros-consensus",
    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
@@ -401,6 +431,16 @@
     "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchKernel.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala",
     "docs/data/correspondence/consensus/consensus/leios/LeiosVoteState.json",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "revision": "e22007791db81d97296717c2ca8d66bccecf9f09",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "Leios testnet release rc-2026w48 (#1573), the floor of the rc-2026w49 respin the Leios build is being re-pinned to: consensus (branch leios-main-compat: main 9c25f1f0a and the commits that keep the prototype's formats) that node pins.",
+   "dependents": [
     "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
    ]
   },
