@@ -7,6 +7,7 @@ import scala.jdk.CollectionConverters.*
 import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   AuxiliaryScripts,
   Block,
@@ -16,9 +17,24 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   Tx as FlatTx,
   TxBody as FlatTxBody,
+  Unsigned,
   Witnesses as FlatWitnesses
 }
-import xyz.kd5ujc.scarab.ledger.era.{AllegraTxBodyRep, EraTxError, KeptUpdate, TxCert}
+import xyz.kd5ujc.scarab.ledger.era.{
+  AllegraTxBodyRep,
+  BlockBody,
+  DecodedBlock,
+  EraBlockBody,
+  EraTx,
+  EraTxError,
+  EraTxWits,
+  KeptUpdate,
+  ProtVer,
+  ShelleyBlockBody,
+  TxCert,
+  TxLevel,
+  Version
+}
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.WitsView
 import xyz.kd5ujc.scarab.ledger.era.mary.{
@@ -465,4 +481,71 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
           case other              => fail(s"$era $h: $other")
       }
     }
+  }
+
+  /** Every block body of `era` read as the reference reads it (`read`): its hash and size the flat
+    * decoder's and the header's, and each transaction's id, fee size and witnesses' key hashes the
+    * flat transaction's. The number of blocks and of transactions read.
+    */
+  private def sameBlockBodies[E <: EraTag](
+      era: Era,
+      bb: EraBlockBody[E],
+      read: (DecodedBlock, StateLayout) => Either[EraTxError, BlockBody[E]]
+  )(using w: EraTxWits[E]): (Int, Int) =
+    val t: EraTx[E] = bb.txOf
+    given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
+    val counts = blocks.filter(_._3.era == era).map { (at, raw, flat) =>
+      val decoded = DecodedBlock.decode(raw) match
+        case Right(Right(d)) => d
+        case other           => fail(s"$at: $other")
+      layouts.foreach { l =>
+        val body = read(decoded, l).fold(e => fail(s"$at at $l: $e"), identity)
+        val txs = bb.txSeqBlockBody(body)
+        assertEquals(bb.hashBlockBody(body).bytes, flat.bodyHash, at)
+        assertEquals(bb.hashBlockBody(body).bytes, flat.header.bodyHash, at)
+        assertEquals(
+          bb.blockBodySize(
+            ProtVer(
+              Version.lit(3),
+              Unsigned.from[Unsigned.Width.W32](0).getOrElse(fail("minor 0"))
+            ),
+            body
+          ),
+          flat.bodySize,
+          at
+        )
+        assertEquals(txs.size, flat.transactions.size, at)
+        txs.zip(flat.transactions).foreach { (tx, ft) =>
+          assertEquals(t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx)), ft.id, at)
+          assertEquals(
+            t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx)),
+            Blake2b.hash256.hash(ft.body),
+            at
+          )
+          assertEquals(t.sizeTxF[TxLevel.Top](tx), ft.size, at)
+          val flatWits =
+            FlatWitnesses.decode(ft.witnesses, era).fold(e => fail(e.toString), identity)
+          assertEquals(
+            EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)),
+            flatWits.vkeys.map((vk, _) => Blake2b.hash224.hash(vk)).toSet ++
+              flatWits.bootstrap.map(_.addressRoot),
+            at
+          )
+        }
+      }
+      flat.transactions.size
+    }
+    (counts.size, counts.sum)
+
+  test(
+    "every recorded Allegra and Mary block body is read with the flat path's ids, sizes and key hashes"
+  ) {
+    assertEquals(
+      sameBlockBodies[Allegra](Era.Allegra, EraBlockBody.allegra, ShelleyBlockBody.allegraOf),
+      (200, 2)
+    )
+    assertEquals(
+      sameBlockBodies[Mary](Era.Mary, EraBlockBody.mary, ShelleyBlockBody.maryOf),
+      (195, 8)
+    )
   }

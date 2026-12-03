@@ -6,6 +6,7 @@ import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{LeiosBlock, Nonce, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   BlockIssuer,
@@ -14,6 +15,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Hash32,
   KeyHash,
+  Mary,
   Shelley,
   SlotNo
 }
@@ -37,6 +39,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   */
 type BlockBody[E <: EraTag] = E match
   case Shelley  => ShelleyBlockBody[Shelley]
+  case Allegra  => ShelleyBlockBody[Allegra]
+  case Mary     => ShelleyBlockBody[Mary]
   case Alonzo   => AlonzoBlockBody[Alonzo]
   case Babbage  => AlonzoBlockBody[Babbage]
   case Conway   => conway.ConwayBlockBody
@@ -103,6 +107,8 @@ trait DijkstraEraBlockBody[E <: EraTag] extends EraBlockBody[E]:
 
 object EraBlockBody:
   given shelley: EraBlockBody[Shelley] = ShelleyBlockBody.shelley
+  given allegra: EraBlockBody[Allegra] = ShelleyBlockBody.allegra
+  given mary: EraBlockBody[Mary] = ShelleyBlockBody.mary
   given alonzo: EraBlockBody[Alonzo] = AlonzoBlockBody.alonzo
   given babbage: EraBlockBody[Babbage] = AlonzoBlockBody.babbage
   given conway: EraBlockBody[Conway] = xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlockBody.instance
