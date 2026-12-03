@@ -650,15 +650,16 @@ turned that leak into an inconclusive run. The table above predates the KES targ
 ## 73. Mainnet from genesis to the tip on one build, uninterrupted (#25)
 
 **What.** Mainnet synced from genesis to the tip in Genesis mode on one build, main `e85bbb52a`, from an empty
-database and with no restart. The node reached the tip 26 h 20 min 54 s after it started, and its tip block equalled
-Koios's. No ledger defect events. This is the run #25 (D6) asked for.
+database and with no restart. The node reached the tip 26 h 21 min after its container started (2026-12-01 18:57:07 to 2026-12-02
+21:18:02 UTC), and its tip block equalled Koios's at 21:29 UTC. No ledger defect events. This is the run #25 (D6) asked for.
 
 **Setup.** One machine with an Intel Core Ultra 9 285K (24 cores), WSL2 and Docker Desktop. The node's container had
 16 cores (a cpuset) and a 64 GiB memory limit, raised to 72 GiB with `docker update` during the run (no restart).
 The JVM ran with `-Xms16g -Xmx48g`, G1 and the C2 workaround of #1521. The database and UTxO store were bind mounts
 on the Linux filesystem (SSD). The node used the mainnet configuration in `GenesisMode`, the backbone relays as local
 roots and the official peer snapshot. A cardano-node 11.2.1 synced alongside on 8 other cores from the same moment,
-with the same topology, peer snapshot and consensus mode; the comparison with it is recorded when it reaches the tip.
+with the same topology, peer snapshot and consensus mode. On 2026-12-02 that node had not reached the tip; the
+comparison follows in #25.
 
 **Per era.** Times come from the node's block height, sampled every 30 s. CPU is the process's CPU time read at the
 era boundaries; the first 6 minutes, before metrics were collected, are interpolated.
@@ -681,24 +682,24 @@ era boundaries; the first 6 minutes, before metrics were collected, are interpol
 <!-- register:table perf-79.t2 -->
 | Measure | Value |
 |---|---|
-| Time, empty database to the tip | 26 h 20 min 54 s (2026-12-01 18:57:07 to 2026-12-02 21:18:02 UTC) |
+| Time, empty database to the tip | 26 h 21 min: from the container's start (2026-12-01 18:57:07 UTC) to 2026-12-02 21:18:02 UTC, the first sample with the node's slot within 10 minutes of the wall clock |
 | Restarts | none |
 | Ledger defect events | 0 |
-| Tip compared with Koios | block 14,278,203, hash `3b58f6bed0300122…`, equal |
+| Tip compared with Koios | at 21:29 UTC: block 14,278,203, hash `3b58f6bed0300122…`, equal |
 | CPU time | 346,103 s: 3.65 cores on average, at most 5.0 over any 5 minutes |
 | Collection time (G1) | 2,307 s |
 | Resident memory, peak | 57.3 GiB |
-| Live heap, peak (the lowest heap use in each 5 minutes) | 23.9 GiB |
+| Heap in use, highest of the 5-minute lows (an estimate of what survives collection) | 23.9 GiB |
 | Heap reserved | reached the 48 GiB maximum |
 | Database at the tip | 225 GB (blocks, UTxO store, ledger snapshots) |
 <!-- /register -->
 
 **Reading it.**
-- The work per block grows with the eras: Byron's near-empty blocks run at about 570 a second, and the script eras at
-  80 to 130. Alonzo and Babbage cost the most CPU per block.
-- The node used 3 to 5 of its 16 cores; the work it spreads is the look-ahead of #1499 (signatures checked and UTxO
+- Byron's near-empty blocks run at about 570 a second and the script eras at 80 to 130; the CPU per block peaks in
+  Alonzo and Babbage.
+- The node averaged 3.65 of its 16 cores, and at most 5.0 over any 5 minutes; the work it spreads is the look-ahead of #1499 (signatures checked and UTxO
   read when a block is queued, scripts evaluated ahead) and parallel script evaluation.
-- The JVM reserves its whole heap and does not hand it back, so resident memory follows the reserved heap (57.3 GiB
-  at its peak). What the node kept after collections peaked at 23.9 GiB.
+- Resident memory followed the reserved heap, which reached its 48 GiB maximum; resident memory peaked at 57.3 GiB.
+  The lowest heap use in each 5 minutes, an estimate of what survives collection, peaked at 23.9 GiB.
 - The earlier single-build pass of main `c9d91bbba` (tag `v0.2.0-alpha.2`) on another host, with 8 cores and a 16 GiB
   heap, took 62.6 hours of syncing and was resumed on the same build after faults of that host's memory.

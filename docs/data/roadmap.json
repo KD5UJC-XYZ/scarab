@@ -591,7 +591,7 @@
       "issues": [
         25
       ],
-      "notes": "Measured mainnet sync. Mainnet synced from genesis to the tip on one build (main `e85bbb52a`), uninterrupted, in Genesis mode: 14,278,170 blocks in 26 h 21 min, the tip equal to Koios; throughput per era, CPU, memory and disk are in [performance section 73](performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25). Before that, the live follower reached the tip across several builds, each stop fixed and the run resumed on a newer build (the stops are in [evidence log 3](compatibility/evidence-log-3.md)). Optimising continues under [#1499](https://github.com/KD5UJC-XYZ/scarab/issues/1499) and [#1484](https://github.com/KD5UJC-XYZ/scarab/issues/1484)."
+      "notes": "Measured mainnet sync. Mainnet synced from genesis to the tip on one build (main `e85bbb52a`), uninterrupted, in Genesis mode, the tip equal to Koios; the measurements are in [performance section 73](performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25). Before that, the live follower reached the tip across several builds, each stop fixed and the run resumed on a newer build (the stops are in [evidence log 3](compatibility/evidence-log-3.md)). Optimising continues under [#1499](https://github.com/KD5UJC-XYZ/scarab/issues/1499) and [#1484](https://github.com/KD5UJC-XYZ/scarab/issues/1484)."
     },
     {
       "id": "D7",

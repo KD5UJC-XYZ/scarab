@@ -7020,7 +7020,7 @@
      "rows": [
       [
        "Time, empty database to the tip",
-       "26 h 20 min 54 s (2026-12-01 18:57:07 to 2026-12-02 21:18:02 UTC)"
+       "26 h 21 min: from the container's start (2026-12-01 18:57:07 UTC) to 2026-12-02 21:18:02 UTC, the first sample with the node's slot within 10 minutes of the wall clock"
       ],
       [
        "Restarts",
@@ -7032,7 +7032,7 @@
       ],
       [
        "Tip compared with Koios",
-       "block 14,278,203, hash `3b58f6bed0300122…`, equal"
+       "at 21:29 UTC: block 14,278,203, hash `3b58f6bed0300122…`, equal"
       ],
       [
        "CPU time",
@@ -7047,7 +7047,7 @@
        "57.3 GiB"
       ],
       [
-       "Live heap, peak (the lowest heap use in each 5 minutes)",
+       "Heap in use, highest of the 5-minute lows (an estimate of what survives collection)",
        "23.9 GiB"
       ],
       [
