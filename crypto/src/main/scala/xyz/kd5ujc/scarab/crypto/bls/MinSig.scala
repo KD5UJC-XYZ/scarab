@@ -104,9 +104,9 @@ object Signature:
   private[bls] def fromPoint(p: P1_Affine): Either[BlsError, Signature] =
     MinSig.guard(p.compress()).flatMap(raw => fromBytes(Bytes.wrap(raw)))
 
-/** A proof of possession: the signature of the key's own compressed encoding under the `BLS_POP_`
-  * tag. 48 bytes (the Dijkstra and cardano-base form; the older Rust specification's 96-byte pair
-  * is a different construction).
+/** A proof of possession: the signature of the key's own compressed encoding under
+  * [[MinSig.possessionDst]]. 48 bytes (the Dijkstra and cardano-base form; the older Rust
+  * specification's 96-byte pair is a different construction).
   */
 final class ProofOfPossession private (val bytes: Bytes, private[bls] val point: P1_Affine):
   override def equals(that: Any): Boolean = that match
@@ -134,9 +134,30 @@ object ProofOfPossession:
   */
 object MinSig:
   /** `BLS_SIG_` + hash-to-curve suite of the signature group (G1) + `_POP_` (RFC draft 06, 4.2.3).
+    * Every build signs votes under it: `signDSIGN leiosSignContext` with `leiosSignContext =
+    * minSigPoPDST` (cardano-base 242f1ebde4 `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:
+    * 109-110`; `minSigPoPDST`, 12168e4b32 `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
+    * BLS12381/Internal.hs:129-130`, no augmentation), and `signDSIGN ()` with the tag fixed inside
+    * (`signatureDST`, c1e1ed8d `Internal.hs:261-263, 392-395`), are the same signature.
     */
   val signatureDst: String = "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
-  val possessionDst: String = "BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
+
+  /** The tag a proof of possession is made and checked under: the signing tag, as the Leios build's
+    * cardano-base proves possession (`createPossessionProofDSIGN ctx sk = signDSIGN ctx
+    * (rawEncodeFixedSized vk) sk`, `verifyPossessionProofDSIGN` likewise, cardano-base 12168e4b32
+    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:543-551`, CHaP's
+    * cardano-crypto-class 2.6.0.0) under `minSigPoPDST`: at pool registration
+    * (`Dijkstra/Rules/Pool.hs:243-250`, cardano-ledger 16f321e871), in `mkLeiosCommittee`
+    * (cardano-crypto-leios 0.3.0.0, 242f1ebde4 `Leios.hs:166`) and in the CLI's key generation
+    * (cardano-api 888ba8ebc5 `Cardano/Api/Key/Internal/Leios.hs:29`).
+    *
+    * The one place of this format. The build of rc-2026w48 linked cardano-base c1e1ed8d, which
+    * proves possession under the IETF `BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_` instead
+    * (`popDST`, `Internal.hs:266-269, 588-597`), only to stay compatible with the Leios prototype
+    * (cardano-ledger 8293f3035, "Build against cardano-base master"; ouroboros-consensus
+    * da33ad80c), as rc-2026w47 did.
+    */
+  val possessionDst: String = signatureDst
 
   /** The only place that turns a native failure (an exception) into a value. */
   private[bls] def guard[A](body: => A): Either[BlsError, A] =
@@ -195,7 +216,7 @@ object MinSig:
       if r == BLST_ERROR.BLST_SUCCESS then Right(()) else Left(BlsError.SignatureInvalid)
     }
 
-  /** Proof of possession: sign the key's compressed encoding under the `BLS_POP_` tag. */
+  /** Proof of possession: sign the key's compressed encoding under [[possessionDst]]. */
   def provePossession(sk: SecretKey): Either[BlsError, ProofOfPossession] =
     for
       vk <- VerificationKey.derive(sk)
@@ -204,7 +225,7 @@ object MinSig:
       pop <- ProofOfPossession.fromBytes(Bytes.wrap(raw))
     yield pop
 
-  /** `verifyPossessionProofDSIGN` (cardano-base c1e1ed8d `BLS12381/Internal.hs:593-596`). A proof
+  /** `verifyPossessionProofDSIGN` (cardano-base 12168e4b32 `BLS12381/Internal.hs:547-551`). A proof
     * that does not verify is [[BlsError.ProofOfPossessionInvalid]]; a failure of the native library
     * stays [[BlsError.Backend]], which the reference has no counterpart of and a caller must not
     * read as an invalid proof.

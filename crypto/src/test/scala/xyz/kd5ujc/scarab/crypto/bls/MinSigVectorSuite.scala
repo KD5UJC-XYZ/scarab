@@ -16,34 +16,91 @@ class MinSigVectorSuite extends munit.FunSuite:
     devnetPools.foreach(p => assertEquals(right(VerificationKey.derive(p.sk)), p.vk, p.name))
   }
 
-  test("devnet pools: registered proofs of possession verify (BLS_POP_ tag, message = key bytes)") {
-    devnetPools.foreach(p => assertEquals(MinSig.verifyPossession(p.vk, p.pop), Right(()), p.name))
+  /** The tag the proto-devnet's cardano-cli proved possession under, cardano-base master's IETF
+    * `BLS_POP_` tag, which rc-2026w47 and rc-2026w48 used (cardano-base c1e1ed8d
+    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:266-269`).
+    */
+  private val ietfPossessionDst = "BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
+
+  test("devnet pools: the registered proofs were made under BLS_POP_, which the build refuses") {
+    devnetPools.foreach { p =>
+      assertEquals(MinSig.verifyUnder(p.vk, p.vk.bytes, p.pop.point, ietfPossessionDst), Right(()))
+      assertEquals(MinSig.verifyPossession(p.vk, p.pop), Left(BlsError.ProofOfPossessionInvalid))
+    }
   }
 
   test(
-    "devnet pools: our proof equals the registered one byte for byte (BLS signing is deterministic)"
+    "devnet pools: signing the key bytes under BLS_POP_ gives the registered proof byte for byte"
   ) {
-    devnetPools.foreach(p =>
-      assertEquals(right(MinSig.provePossession(p.sk)).bytes, p.pop.bytes, p.name)
+    devnetPools.foreach { p =>
+      val underPop = right(MinSig.signUnder(p.sk, p.vk.bytes, ietfPossessionDst))
+      assertEquals(Bytes.wrap(underPop.compress()), p.pop.bytes)
+      val ours = right(MinSig.provePossession(p.sk))
+      assertNotEquals(ours.bytes, p.pop.bytes)
+      assertEquals(MinSig.verifyPossession(p.vk, ours), Right(()))
+    }
+  }
+
+  /** The BLS key of the Dijkstra golden transaction of cardano-ledger 16f321e871
+    * (`eras/dijkstra/impl/golden/tx.cbor`, bytes 2,759 to 2,854 and 2,857 to 2,904, again from
+    * 9,119), the pool registration's `exampleBlsKey`, whose proof of possession the ledger's test
+    * library made with `createPossessionProofDSIGN minSigPoPDST sk` of the key
+    * `genKeyDSIGNWithContext Nothing` makes of 32 bytes of 42 (`Dijkstra/Examples.hs:411-420` in
+    * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/` at 16f321e871), the form
+    * `Dijkstra/Rules/Pool.hs:243-250` checks there. The golden is the same at 2db03976, where
+    * 8293f3035 left the Dijkstra goldens as they were.
+    */
+  private val ledgerGoldenKey = right(
+    VerificationKey.fromBytes(
+      hex(
+        "a57565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc" +
+          "572ebf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb966" +
+          "3de54db288e760a8e14f"
+      )
     )
+  )
+  private val ledgerGoldenProof = right(
+    ProofOfPossession.fromBytes(
+      hex(
+        "8114c1b1ef41b6b826f612f6383989ccefc82fb4df4a49dbd828b8fd94db9d0e86a55e22861b585edf411a48" +
+          "374aa42a"
+      )
+    )
+  )
+
+  test("the ledger's golden proof of possession verifies under the signing tag, not BLS_POP_") {
+    assertEquals(MinSig.verifyPossession(ledgerGoldenKey, ledgerGoldenProof), Right(()))
+    assertEquals(
+      MinSig.verifyUnder(
+        ledgerGoldenKey,
+        ledgerGoldenKey.bytes,
+        ledgerGoldenProof.point,
+        ietfPossessionDst
+      ),
+      Left(BlsError.SignatureInvalid)
+    )
+  }
+
+  test(
+    "the ledger's example key, made again here, proves possession as the golden, byte for byte"
+  ) {
+    val sk = right(SecretKey.generate(right(Seed.fromBytes(Bytes.wrap(Array.fill[Byte](32)(42))))))
+    assertEquals(right(VerificationKey.derive(sk)), ledgerGoldenKey)
+    assertEquals(right(MinSig.provePossession(sk)), ledgerGoldenProof)
   }
 
   test("a proof of possession does not verify for another pool's key") {
-    val Vector(a, b, _) = devnetPools
-    assertEquals(MinSig.verifyPossession(a.vk, b.pop), Left(BlsError.ProofOfPossessionInvalid))
+    val Vector(a, b, _) = devnetPools.map(p => (p.vk, right(MinSig.provePossession(p.sk))))
+    assertEquals(MinSig.verifyPossession(a._1, b._2), Left(BlsError.ProofOfPossessionInvalid))
   }
 
-  test("a proof of possession is not a vote signature, and a vote signature is not a proof") {
+  test("a proof of possession is the key's signature of its own bytes under the signing tag") {
     val p = devnetPools.head
-    // the proof is a valid signature of the key bytes under the POP tag only
+    val proof = right(MinSig.provePossession(p.sk))
+    assertEquals(right(MinSig.sign(p.sk, p.vk.bytes)).bytes, proof.bytes)
     assertEquals(
-      MinSig.verify(p.vk, p.vk.bytes, right(Signature.fromBytes(p.pop.bytes))),
-      Left(BlsError.SignatureInvalid)
-    )
-    val sig = right(MinSig.sign(p.sk, p.vk.bytes))
-    assertEquals(
-      MinSig.verifyPossession(p.vk, right(ProofOfPossession.fromBytes(sig.bytes))),
-      Left(BlsError.ProofOfPossessionInvalid)
+      MinSig.verify(p.vk, p.vk.bytes, right(Signature.fromBytes(proof.bytes))),
+      Right(())
     )
   }
 

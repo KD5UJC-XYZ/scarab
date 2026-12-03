@@ -6,7 +6,7 @@ import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger as flat
-import xyz.kd5ujc.scarab.crypto.bls.VerificationKey
+import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, MinSig, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.{TestLedger, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.*
@@ -111,8 +111,17 @@ class DijkstraCertsSuite extends FunSuite:
         case _                                    => None
     }.toMap
 
-  /** The key and proof of a pool of the Leios devnet. */
-  private lazy val devnetKey = genesisKeys("bls-key-of-a-devnet-pool")
+  /** The key of a pool of the Leios devnet, pool1 of `fixtures/leios/bls/devnet-pools.tsv`, whose
+    * secret key that fixture holds, with its proof of possession made again here: the devnet's own
+    * (`bls-key-of-a-devnet-pool`) was made under rc-2026w48's `BLS_POP_` tag, which the build no
+    * longer takes ([[xyz.kd5ujc.scarab.crypto.bls.MinSig.possessionDst]]).
+    */
+  private lazy val devnetKey =
+    val recorded = genesisKeys("bls-key-of-a-devnet-pool")
+    val owner = BlsFixtures.devnetPools
+      .find(_.vk.bytes == recorded.key)
+      .getOrElse(fail("the devnet pool's key is not one of devnet-pools.tsv"))
+    BlsKey(recorded.key, ok(MinSig.provePossession(owner.sk)).bytes)
 
   /** The devnet pool's key with the proof of another key. */
   private lazy val otherProof = genesisKeys("bls-key-proof-of-another-key")
