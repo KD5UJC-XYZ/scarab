@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.ledger.{Address, GenDelegPair, TxIn, Unsigned}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.ledger.state.{
   Accounts,
+  Allegra,
   Alonzo,
   Babbage,
   CertState,
@@ -17,7 +18,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Genesis,
   KeyHash,
+  Mary,
   PState,
+  Shelley,
   StakePool,
   Staking
 }
@@ -148,6 +151,12 @@ final case class AlonzoScriptsNeeded[E <: EraTag](
   /** The derived `Semigroup` (`Alonzo/UTxO.hs:104`, cardano-ledger f649f975): both, in order. */
   def ++(that: AlonzoScriptsNeeded[E]): AlonzoScriptsNeeded[E] =
     AlonzoScriptsNeeded(unAlonzoScriptsNeeded ++ that.unAlonzoScriptsNeeded)
+
+/** `ShelleyScriptsNeeded` (`Shelley/UTxO.hs:161-162`, cardano-ledger f649f975): the hashes of the
+  * scripts a transaction of Shelley, Allegra or Mary must run, Allegra's and Mary's the same
+  * (`Allegra/UTxO.hs:24`, `Mary/UTxO.hs:40`).
+  */
+final case class ShelleyScriptsNeeded[E <: EraTag](scriptHashes: Set[Bytes])
 
 /** Alonzo's functions of the UTxO set (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/UTxO.hs`,
   * cardano-ledger f649f975, the same at 9df9f98c). Each purpose is built through the era's script
@@ -474,6 +483,65 @@ object ShelleyUTxO:
     val certAuthors = certs.flatMap(b.certsOf.getVKeyWitnessTxCert).toSet
     certAuthors ++ inputAuthors ++ owners ++ wdrlAuthors
 
+  /** `txinsScriptHashes` (`Shelley/UTxO.hs:74-89`, cardano-ledger f649f975): the hashes of the
+    * scripts that lock the outputs of `txIns` the UTxO set holds, by their payment credential.
+    */
+  def txinsScriptHashes[E <: EraTag](txIns: Set[TxIn], utxo: UTxO[E])(using
+      o: EraTxOut[E]
+  ): Set[Bytes] =
+    txIns.flatMap(in =>
+      utxo.unUTxO
+        .get(in)
+        .flatMap(out =>
+          o.address(out).kind match
+            case Address.Kind.Shelley(_, xyz.kd5ujc.scarab.ledger.Credential.Script(h), _, _) =>
+              Some(h)
+            case Address.Kind.Shelley(_, _, _, _) | Address.Kind.Byron(_) => None
+        )
+    )
+
+  /** `getShelleyScriptsNeeded` (`Shelley/UTxO.hs:91-106`, cardano-ledger f649f975): the scripts
+    * locking the spent outputs, those of the accounts withdrawn from, and those witnessing the
+    * certificates.
+    */
+  def getShelleyScriptsNeeded[E <: EraTag, L <: TxLevel](utxo: UTxO[E], body: TxBody[L, E])(using
+      b: EraTxBody[E],
+      l: b.Level[L]
+  ): ShelleyScriptsNeeded[E] =
+    val withdrawals = b
+      .withdrawals[L](body)
+      .unWithdrawals
+      .keySet
+      .flatMap(account =>
+        account.id.credential match
+          case Credential.ScriptHashObj(h) => Some(h.bytes)
+          case Credential.KeyHashObj(_)    => None
+      )
+    val certificates = b.certs[L](body).flatMap(b.certsOf.getScriptWitnessTxCert).toSet
+    ShelleyScriptsNeeded(
+      txinsScriptHashes[E](b.inputs[L](body), utxo)(using b.outputsOf) ++ withdrawals ++ certificates
+    )
+
+  /** `getConsumedCoin` (`Shelley/UTxO.hs:145-159`, cardano-ledger f649f975): the lovelace of the
+    * spent outputs, the refunds and the withdrawals.
+    */
+  def getConsumedCoin[E <: EraTag, L <: TxLevel](
+      pp: PParams[E],
+      lookupRefund: Credential[Staking] => Option[Coin],
+      utxo: UTxO[E],
+      body: TxBody[L, E]
+  )(using b: EraTxBody[E], l: b.Level[L]): Coin =
+    val o = b.outputsOf
+    val spent = UTxOs
+      .txInsFilter(utxo, b.inputs[L](body))
+      .unUTxO
+      .valuesIterator
+      .map(out => o.valueOps.coin(o.value(out)).value)
+      .sum
+    val refunds = b.getTotalRefundsTxBody(pp, lookupRefund, body)
+    val withdrawals = b.withdrawals[L](body).unWithdrawals.valuesIterator.map(_.value).sum
+    Coin(spent + refunds.value + withdrawals)
+
   /** `shelleyConsumed` (`Shelley/UTxO.hs:109-118`, cardano-ledger f649f975): what the body
     * consumes, each refunded credential's deposit looked up in `accounts`.
     */
@@ -560,6 +628,16 @@ object MaryUTxO:
       l: b.Level[L]
   ): MultiAssetValue =
     MultiAssetValue.of(xyz.kd5ujc.scarab.ledger.Value.burned(b.mint(body)))
+
+  /** `getMaryScriptsNeeded` (`Mary/UTxO.hs:99-111`, cardano-ledger f649f975): Shelley's, and the
+    * policies the body mints or burns (`mintedTxBodyF`).
+    */
+  def getMaryScriptsNeeded[E <: EraTag, L <: TxLevel](utxo: UTxO[E], body: TxBody[L, E])(using
+      b: MaryEraTxBody[E],
+      l: b.Level[L]
+  ): ShelleyScriptsNeeded[E] =
+    val shelley = ShelleyUTxO.getShelleyScriptsNeeded[E, L](utxo, body)(using b, l)
+    ShelleyScriptsNeeded(shelley.scriptHashes ++ b.mint[L](body).keySet)
 
 /** Babbage's functions of the UTxO set (`eras/babbage/impl/src/Cardano/Ledger/Babbage/UTxO.hs`,
   * cardano-ledger f649f975).
@@ -660,6 +738,12 @@ object BabbageUTxO:
   * Dijkstra's (`Dijkstra/UTxO.hs:148-163, 200-211, 291-298`, cardano-ledger 9df9f98c).
   */
 object EraUTxO:
+  given shelley: (EraUTxO[Shelley] { val txOf: EraTx.shelley.type }) =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyEraUTxO.instance
+  given allegra: (EraUTxO[Allegra] { val txOf: EraTx.allegra.type }) =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraEraUTxO.instance
+  given mary: (EraUTxO[Mary] { val txOf: EraTx.mary.type }) =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryEraUTxO.instance
   given alonzo: (AlonzoEraUTxO[Alonzo] { val txOf: EraTx.alonzo.type }) =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoEraUTxO.instance
   given babbage: (AlonzoEraUTxO[Babbage] { val txOf: EraTx.babbage.type }) =

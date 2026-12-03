@@ -132,7 +132,9 @@ type PlutusPurpose[F[_, _], E <: EraTag] = E match
   case Dijkstra => dijkstra.DijkstraPlutusPurpose[F]
 
 /** `ScriptsNeeded era` (`State/UTxO.hs:243-245`, cardano-ledger f649f975): what UTXOW needs to find
-  * the scripts a transaction must run, by era. Alonzo's is Alonzo's form (`type ScriptsNeeded
+  * the scripts a transaction must run, by era. Shelley's, Allegra's and Mary's are Shelley's form
+  * (`Shelley/UTxO.hs:165`, `Allegra/UTxO.hs:24`, `Mary/UTxO.hs:40`, cardano-ledger f649f975).
+  * Alonzo's is Alonzo's form (`type ScriptsNeeded
   * AlonzoEra = AlonzoScriptsNeeded AlonzoEra`, `Alonzo/UTxO.hs:113`), and so are Babbage's and
   * Conway's (`type ScriptsNeeded BabbageEra = AlonzoScriptsNeeded BabbageEra`,
   * `Babbage/UTxO.hs:44`; `type ScriptsNeeded ConwayEra = AlonzoScriptsNeeded ConwayEra`,
@@ -140,6 +142,9 @@ type PlutusPurpose[F[_, _], E <: EraTag] = E match
   * (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs:149`, cardano-ledger 9df9f98c).
   */
 type ScriptsNeeded[E <: EraTag] = E match
+  case Shelley  => ShelleyScriptsNeeded[Shelley]
+  case Allegra  => ShelleyScriptsNeeded[Allegra]
+  case Mary     => ShelleyScriptsNeeded[Mary]
   case Alonzo   => AlonzoScriptsNeeded[Alonzo]
   case Babbage  => AlonzoScriptsNeeded[Babbage]
   case Conway   => AlonzoScriptsNeeded[Conway]
