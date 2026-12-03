@@ -58,9 +58,10 @@ class RenderedBody(HTMLParser):
 
     def flush(self):
         text = "".join(self.parts).strip()
-        if text:
+        if text or self.tag in ("h1", "h2"):
             self.blocks.append((self.tag, text))
         self.parts.clear()
+        self.tag = ""
 
     def handle_starttag(self, tag, attrs):
         if tag == "pre":
@@ -78,7 +79,6 @@ class RenderedBody(HTMLParser):
             self.pre_depth -= 1
         elif not self.pre_depth and tag in self.boundaries:
             self.flush()
-            self.tag = ""
 
     def handle_data(self, data):
         if not self.pre_depth:

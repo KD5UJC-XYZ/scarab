@@ -60,6 +60,9 @@ class PreflightWaiverTests(unittest.TestCase):
                     RECORD.replace("10:05:00", "09:59:00"), "<h2>Gaps</h2>" + RECORD]:
             with self.subTest(bad=bad), self.assertRaisesRegex(PolicyError, "Preflight waiver"):
                 waiver.check_waiver(8, CLAIM + TITLE + bad)
+        for boundary in ["<h1></h1>", "<h2></h2>", "<h2><img alt='Review' src='review.svg'></h2>"]:
+            with self.subTest(boundary=boundary), self.assertRaisesRegex(PolicyError, "requested gate"):
+                waiver.check_waiver(8, TITLE + RECORD.replace("<li>Question:", "</ul>" + boundary + "<ul><li>Question:"))
         with self.assertRaisesRegex(PolicyError, "owner record"):
             waiver.check_waiver(8, CLAIM + "<h2>Example of a\nPreflight\nwaiver</h2>" + RECORD)
 
