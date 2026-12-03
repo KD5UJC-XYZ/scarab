@@ -617,11 +617,40 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       what
     )
 
+  /** A stored Babbage output in the map form holding the script of `scriptHex` as its reference
+    * script.
+    */
+  private def withReferenceScript(scriptHex: String): FlatTxOut =
+    val size = right("hex")(Bytes.fromHex(scriptHex)).size
+    val wrapped =
+      if size < 24 then f"d818${0x40 + size}%02x$scriptHex" else f"d81858$size%02x$scriptHex"
+    right("output")(
+      FlatTxOut.decode(
+        read(right("hex")(Bytes.fromHex(s"a300581d61${"ab" * 28}011a000f424003$wrapped"))),
+        xyz.kd5ujc.scarab.ledger.Address.Mode.Rigorous,
+        FlatTxOut.Forms.PairDatumHashOrMap,
+        xyz.kd5ujc.scarab.ledger.ScriptKind.newestKnown
+      )
+    )
+
+  // a native reference script in the encoding Allegra's constructors write, one whose list is of
+  // indefinite length, which the crossing into Dijkstra writes anew, and a Plutus V2 script
+  private lazy val referenceScripts = Vector(
+    s"82008201818200581c${"44" * 28}",
+    s"820082019f8200581c${"44" * 28}ff",
+    "8202420102"
+  ).map(withReferenceScript)
+
   test("a recorded Babbage or Conway output carried to the tip is the output read at each era") {
     // design §3.6, from Babbage and Conway: the crossing into Dijkstra rewrites an output whose
-    // encoding changes there, so the output read at Dijkstra is the rewritten one
+    // encoding changes there, so the output read at Dijkstra is the rewritten one; outputs holding
+    // a reference script of each kind are added to the recorded ones
     assert(babbageOuts.nonEmpty && conwayOuts.nonEmpty, (babbageOuts.size, conwayOuts.size))
-    babbageOuts.foreach { o =>
+    assert(
+      referenceScripts.exists(o => Translate.upgradeTxOut(o).raw != o.raw),
+      "no output's native reference script is written anew at the crossing"
+    )
+    (babbageOuts ++ referenceScripts).foreach { o =>
       val babbage = right("Babbage")(BabbageTxOut.fromStored(o))
       val conway = ConwayTxOut.translate(babbage)
       assertEquals(BabbageTxOut.toStored(babbage), o)
@@ -629,7 +658,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       assertEquals(conway, right("Conway")(ConwayTxOut.fromStored(o)), s"Babbage ${hex(o.raw)}")
       carriedToDijkstra(conway, o, s"Babbage ${hex(o.raw)}")
     }
-    conwayOuts.foreach(o =>
+    (conwayOuts ++ referenceScripts).foreach(o =>
       carriedToDijkstra(right("Conway")(ConwayTxOut.fromStored(o)), o, s"Conway ${hex(o.raw)}")
     )
   }
@@ -648,7 +677,10 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
         case Era.Alonzo => alonzo
         case _          => ada
       val each = carried(era, out)
-      Prop(each == readAtEach(out)) && Prop(each.all.forall(_ == out))
+      val readInMary = era match
+        case Era.Alonzo => Prop.passed
+        case _          => Prop(roundTrip[Mary](out) == out)
+      Prop(each == readAtEach(out)) && Prop(each.all.forall(_ == out)) && readInMary
     }
   }
 
