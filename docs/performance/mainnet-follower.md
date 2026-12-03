@@ -699,7 +699,7 @@ era boundaries; the first 6 minutes, before metrics were collected, are interpol
   Alonzo and Babbage.
 - The node averaged 3.65 of its 16 cores, and at most 5.0 over any 5 minutes; the work it spreads is the look-ahead of #1499 (signatures checked and UTxO
   read when a block is queued, scripts evaluated ahead) and parallel script evaluation.
-- Resident memory followed the reserved heap, which reached its 48 GiB maximum; resident memory peaked at 57.3 GiB.
+- The reserved heap reached its 48 GiB maximum, and resident memory peaked at 57.3 GiB.
   The lowest heap use in each 5 minutes, an estimate of what survives collection, peaked at 23.9 GiB.
 - The earlier single-build pass of main `c9d91bbba` (tag `v0.2.0-alpha.2`) on another host, with 8 cores and a 16 GiB
   heap, took 62.6 hours of syncing and was resumed on the same build after faults of that host's memory.
