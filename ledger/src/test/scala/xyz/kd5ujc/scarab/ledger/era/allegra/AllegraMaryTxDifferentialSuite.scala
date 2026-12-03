@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   AuxiliaryScripts,
+  ReferenceCorpus,
   Block,
   ByteStrings,
   DecoderVersion,
@@ -20,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Unsigned,
   Witnesses as FlatWitnesses
 }
+import xyz.kd5ujc.scarab.ledger.ReferenceCorpus.{Corpus, Kind}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraTxBodyRep,
   BlockBody,
@@ -29,6 +31,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraTxError,
   EraTxWits,
   KeptUpdate,
+  PParamsDecodeError,
   ProtVer,
   ShelleyBlockBody,
   TxCert,
@@ -402,12 +405,15 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
     */
   private def sameTx(era: Era, raw: Bytes, parts: Option[Block.Transaction], what: String): Unit =
     val flat = FlatTx.fromEnvelope(raw, era).fold(e => fail(s"$what: $e"), identity)
-    val xs = items(raw)
+    // the body's own bytes, where the transaction parses with no detached record
+    val xs = Cbor.decode(raw).toOption.map(_.value).collect { case Value.Arr(xs) => xs }
     layouts.foreach { l =>
       era match
         case Era.Allegra =>
           val tx = AllegraTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-          assertEquals(AllegraTxBody.decode(xs(0).original, l), Right(tx.body), what)
+          xs.foreach(x =>
+            assertEquals(AllegraTxBody.decode(x(0).original, l), Right(tx.body), what)
+          )
           assertEquals(
             BabbageTestKit.witsViewDifferences(
               allegraWits(tx.wits),
@@ -420,7 +426,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
           parts.foreach(t => assertEquals(AllegraTx.decode(t, l), Right(tx), what))
         case _ =>
           val tx = MaryTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-          assertEquals(MaryTxBody.decode(xs(0).original, l), Right(tx.body), what)
+          xs.foreach(x => assertEquals(MaryTxBody.decode(x(0).original, l), Right(tx.body), what))
           assertEquals(
             BabbageTestKit.witsViewDifferences(
               maryWits(tx.wits),
@@ -549,3 +555,206 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       (195, 8)
     )
   }
+
+  // ---- the decoder corpora
+
+  /** What a part of a transaction is read as. */
+  private enum Part derives CanEqual:
+    case Body, Witnesses, Transaction, Auxiliary
+
+  /** A row of a corpus at Allegra or Mary: what it is read as, its bytes and the reference's
+    * verdict.
+    */
+  private final case class Row(
+      era: Era,
+      corpus: String,
+      name: String,
+      part: Part,
+      raw: Bytes,
+      accepted: Boolean
+  )
+
+  private def typedRows(era: Era): Vector[Row] =
+    Corpus.values.toVector.flatMap(c =>
+      ReferenceCorpus
+        .load(c)
+        .fold(e => fail(s"${c.directory}: $e"), identity)
+        .filter(_.era == era)
+        .map(r =>
+          val part = r.kind match
+            case Kind.Body        => Part.Body
+            case Kind.Witnesses   => Part.Witnesses
+            case Kind.Transaction => Part.Transaction
+          Row(era, c.directory, r.name, part, r.raw, r.accepted)
+        )
+    )
+
+  private val untyped: Vector[String] = Vector(
+    "recd-detached",
+    "tx-envelope",
+    "bootstrap-duplicates",
+    "bootstrap-chain-codes",
+    "era-decoders"
+  )
+
+  private def untypedRows(era: Era): Vector[Row] =
+    val (name, version) = era match
+      case Era.Allegra => ("allegra", 3)
+      case _           => ("mary", 4)
+    untyped.flatMap(c =>
+      lines(s"fixtures/reference/$c/cases.jsonl")
+        .filter(j => j.hcursor.get[String]("era").toOption.contains(name))
+        // a row recorded at another decoder version is not the era's to read
+        .filter(j => j.hcursor.get[Int]("version").toOption.forall(_ == version))
+        .flatMap(j =>
+          j.hcursor
+            .get[String]("kind")
+            .toOption
+            .collect {
+              case "body"        => Part.Body
+              case "witnesses"   => Part.Witnesses
+              case "transaction" => Part.Transaction
+              case "auxiliary"   => Part.Auxiliary
+            }
+            .map(part =>
+              Row(
+                era,
+                c,
+                str(j, "name"),
+                part,
+                hex(str(j, "bytes")),
+                j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity)
+              )
+            )
+        )
+    )
+
+  private def cause(e: EraTxError): Option[LedgerDecodeError] = e match
+    case EraTxError.Decode(c) => Some(c)
+    case _                    => None
+
+  /** The refusal of each way, or none; an accepted row is compared as the recorded ones are. */
+  private def refusals(row: Row): (Option[LedgerDecodeError], Vector[Option[LedgerDecodeError]]) =
+    val era = row.era
+    val version = DecoderVersion.of(era)
+    def mine[A](r: Either[EraTxError, A]): Option[LedgerDecodeError] =
+      r.left.toOption.map(e =>
+        cause(e).getOrElse(fail(s"${row.name}: not a decoder's refusal: $e"))
+      )
+    row.part match
+      case Part.Body =>
+        val flat = FlatTxBody.decode(row.raw, era)
+        if flat.isRight then sameBody(era, row.raw, row.name)
+        val read = layouts.map(l =>
+          era match
+            case Era.Allegra => mine(AllegraTxBody.decode(row.raw, l))
+            case _           => mine(MaryTxBody.decode(row.raw, l))
+        )
+        (flat.left.toOption, read)
+      case Part.Witnesses =>
+        val flat = FlatWitnesses.decode(row.raw, era)
+        val read = era match
+          case Era.Allegra => AllegraTxWits.decode(row.raw).map(allegraWits)
+          case _           => MaryTxWits.decode(row.raw).map(maryWits)
+        for f <- flat; w <- read do
+          assertEquals(
+            BabbageTestKit.witsViewDifferences(w, BabbageTestKit.flatWitsView(f)),
+            Vector.empty,
+            row.name
+          )
+        (flat.left.toOption, Vector(mine(read)))
+      case Part.Transaction =>
+        val flat = FlatTx.fromEnvelope(row.raw, era)
+        if flat.isRight then sameTx(era, row.raw, None, row.name)
+        val read = layouts.map(l =>
+          era match
+            case Era.Allegra => mine(AllegraTx.fromEnvelope(row.raw, l))
+            case _           => mine(MaryTx.fromEnvelope(row.raw, l))
+        )
+        (flat.left.toOption, read)
+      case Part.Auxiliary =>
+        val flat = AuxiliaryScripts.read(row.raw, era, version.value)(using ByteStrings.of(version))
+        val read = era match
+          case Era.Allegra => mine(AllegraTxAuxData.decode(row.raw))
+          case _           => mine(MaryTxAuxData.decode(row.raw))
+        (flat.left.toOption, Vector(read))
+
+  test("every Allegra and Mary row of the reference's decoder corpora is read alike both ways") {
+    val rows = Vector(Era.Allegra, Era.Mary).flatMap(e => typedRows(e) ++ untypedRows(e))
+    val results = rows.map(r => r -> refusals(r))
+    results.foreach { case (r, (flat, era)) =>
+      val what = s"${r.era} ${r.corpus}: ${r.name}"
+      assert(era.forall(_ == era.head), s"$what: $era")
+      assertEquals(era.head.isEmpty, flat.isEmpty, s"$what: flat $flat, era ${era.head}")
+      assertEquals(flat.isEmpty, r.accepted, s"$what: flat $flat")
+    }
+    // the refusals that differ from the flat decoder's: as at Shelley, an update proposal's value
+    // is read by the typed update's decoder, which names the site of a refused value as the
+    // update's where the flat decoder names the parameter, and refuses a parameter written twice
+    // with the reference's key where the flat decoder's refusal names none; the reference names
+    // neither site, and the refusal's case is the same. No other refusal differs.
+    val differ = results.collect {
+      case (r, (Some(f), era)) if era.head != Some(f) => (r.era, r.name, f, era.head)
+    }
+    val (keys, sites) = differ.partition((_, name, _, _) => name.contains(" update: repeated key"))
+    assert(sites.forall((_, name, _, _) => name.contains(" update value: ")), sites.toString)
+    sites.foreach((era, name, f, mine) => assertEquals(mine, Some(atUpdate(f)), s"$era $name"))
+    assertEquals(sites.groupMapReduce(_._1)(_ => 1)(_ + _), Map(Era.Allegra -> 37, Era.Mary -> 37))
+    assertEquals[Set[(Era, String, Option[LedgerDecodeError])], Set[
+      (Era, String, Option[LedgerDecodeError])
+    ]](
+      keys.map((era, name, _, mine) => (era, name.dropWhile(_ != ':'), mine)).toSet,
+      Set(Era.Allegra, Era.Mary).flatMap(e =>
+        Set(
+          (e, ": repeated key, same value", 0),
+          (e, ": repeated key, other value, written wide", 16)
+        ).map((e, n, k) =>
+          (
+            e,
+            n,
+            Option[LedgerDecodeError](
+              LedgerDecodeError.PParamsCodec(
+                PParamsDecodeError.DuplicateKey(DecodeField.ParameterUpdate, k)
+              )
+            )
+          )
+        )
+      )
+    )
+    // the rows read, by era, part and verdict
+    assertEquals(
+      rows.groupMapReduce(r => (r.era, r.part, r.accepted))(_ => 1)(_ + _),
+      Map(
+        (Era.Allegra, Part.Body, true) -> 95,
+        (Era.Allegra, Part.Body, false) -> 136,
+        (Era.Allegra, Part.Witnesses, true) -> 28,
+        (Era.Allegra, Part.Witnesses, false) -> 13,
+        (Era.Allegra, Part.Transaction, true) -> 43,
+        (Era.Allegra, Part.Transaction, false) -> 8,
+        (Era.Allegra, Part.Auxiliary, true) -> 2,
+        (Era.Allegra, Part.Auxiliary, false) -> 1,
+        (Era.Mary, Part.Body, true) -> 106,
+        (Era.Mary, Part.Body, false) -> 146,
+        (Era.Mary, Part.Witnesses, true) -> 24,
+        (Era.Mary, Part.Witnesses, false) -> 13,
+        (Era.Mary, Part.Transaction, true) -> 43,
+        (Era.Mary, Part.Transaction, false) -> 8,
+        (Era.Mary, Part.Auxiliary, true) -> 2,
+        (Era.Mary, Part.Auxiliary, false) -> 1
+      )
+    )
+  }
+
+  /** The flat refusal `e` with its site the update's, as the typed update's decoder names it. */
+  private def atUpdate(e: LedgerDecodeError): LedgerDecodeError =
+    val update = DecodeField.ParameterUpdate
+    e match
+      case LedgerDecodeError.Expected(_, shape, v) => LedgerDecodeError.Expected(update, shape, v)
+      case LedgerDecodeError.NumberOutOfRange(_, v, lo, hi) =>
+        LedgerDecodeError.NumberOutOfRange(update, v, lo, hi)
+      case LedgerDecodeError.RationalOutOfBounds(_, b) =>
+        LedgerDecodeError.RationalOutOfBounds(update, b)
+      case LedgerDecodeError.ExpectedTag(_, t, v) => LedgerDecodeError.ExpectedTag(update, t, v)
+      case LedgerDecodeError.ZeroDenominator(_)   => LedgerDecodeError.ZeroDenominator(update)
+      case LedgerDecodeError.ArrayLength(_, x, y) => LedgerDecodeError.ArrayLength(update, x, y)
+      case other                                  => other
