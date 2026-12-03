@@ -295,7 +295,10 @@ object Praos2:
   /** `additionalEnvelopeChecks` of a Shelley-based block (`Shelley/Ledger/Ledger.hs`, ouroboros-
     * consensus 2416493b), the envelope checks a relayed announcement's header meets out of context
     * (`validateAnnouncementHeader`, `LeiosDemoLogic/Announcements/Validate.hs:218-224`): the node's
-    * major version, the header's size and the body's size in `view`.
+    * major version, the header's size and the body's size in `view`. The header's size is
+    * `headerSize`, of the header encoded again ([[LeiosHeader.size]]), not of the bytes it came in
+    * (`envelopeChecks` of `Praos2`, ouroboros-consensus e22007791
+    * `Shelley/Protocol/Praos.hs:232-237`).
     */
   def additionalEnvelope(
       config: Config,
@@ -309,9 +312,9 @@ object Praos2:
         EnvelopeError.ObsoleteNode(view.protocolVersion.major.toBigInt, config.maxMajor.toBigInt)
       )
       _ <- Either.cond(
-        header.raw.size <= view.maxHeaderSize.toInt,
+        header.size <= view.maxHeaderSize.toInt,
         (),
-        EnvelopeError.HeaderSizeTooLarge(header.raw.size, view.maxHeaderSize.toInt)
+        EnvelopeError.HeaderSizeTooLarge(header.size, view.maxHeaderSize.toInt)
       )
       _ <- Either.cond(
         header.bodySize <= view.maxBodySize.toLong,
