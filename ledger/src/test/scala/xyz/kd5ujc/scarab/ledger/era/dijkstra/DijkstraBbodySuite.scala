@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochNo,
   KeyHash,
+  LeiosCommittee,
   Network,
   StakePool,
   UnitInterval
@@ -200,7 +201,7 @@ class DijkstraBbodySuite extends FunSuite:
   ) =
     DijkstraBbodyRun.bbody(
       globals,
-      BbodyEnv[Dijkstra](pp, ChainAccountState(Coin(0), Coin(0))),
+      DijkstraBbodyEnv.of(pp, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
       ok(DijkstraBlock.decode(raw)),
       judged,
       state,
@@ -582,7 +583,7 @@ class DijkstraBbodySuite extends FunSuite:
         (e, o) =>
           DijkstraBlockRun.program(
             on,
-            BbodyEnv[Dijkstra](testnetPParams, ChainAccountState(Coin(0), Coin(0))),
+            DijkstraBbodyEnv.of(testnetPParams, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
             ok(DijkstraBlock.decode(raw)),
             xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
             history,

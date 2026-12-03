@@ -257,7 +257,7 @@ object ConwayEpoch:
           numDormantEpochs = dormant
         )
       )
-      ls2 = LedgerState[E](shapes.cert.flip(cert2), ls1.utxo.copy(gov = gs.flip(gov1)))
+      ls2 = ls1.copy[E](cert = shapes.cert.flip(cert2), utxo = ls1.utxo.copy(gov = gs.flip(gov1)))
       deposited = Coin(totalObligation(ls2))
       ls3 = ls2.copy[E](utxo = ls2.utxo.copy(deposited = deposited, donation = Coin.zero))
       es2 = es1.copy(chainAccount = es1.chainAccount.copy(treasury = treasury), ls = ls3)

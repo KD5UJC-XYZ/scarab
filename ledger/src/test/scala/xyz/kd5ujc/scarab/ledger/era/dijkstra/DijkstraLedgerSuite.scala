@@ -346,7 +346,7 @@ class DijkstraLedgerSuite extends FunSuite:
       utxo: UTxOState[Dijkstra],
       proposals: Proposals[Dijkstra]
   ):
-    def state: LedgerState[Dijkstra] = LedgerState(cert, utxo)
+    def state: LedgerState[Dijkstra] = LedgerState(cert, utxo, None)
 
   /** The least state a chain transaction needs, derived from its body alone: each account a level
     * withdraws from, deposits to (unless the batch registers it), bounds the balance of, or
@@ -471,7 +471,7 @@ class DijkstraLedgerSuite extends FunSuite:
           .flatMap(EraStake.dijkstra.deleteInstantStake(consumed, _))
       )
     )
-    (LedgerState(cert, utxo), proposals)
+    (LedgerState(cert, utxo, None), proposals)
 
   /** What LEDGER's sub-rules give a chain transaction run one by one without LEDGER's transition,
     * each one level down as LEDGER nests it, in its order (`Dijkstra/Rules/Ledger.hs:404-487`,
@@ -642,7 +642,7 @@ class DijkstraLedgerSuite extends FunSuite:
   test("from the empty state LEDGER refuses exactly the transactions whose seed holds something") {
     // each with the failures its sub-rules give it run one by one
     val refused = chain.flatMap { k =>
-      val from = LedgerState(start.cert, storedState(k.utxo))
+      val from = LedgerState(start.cert, storedState(k.utxo), None)
       judge(k, from) match
         case Right(Right(_)) => None
         case Right(Left(fs)) =>
@@ -671,7 +671,7 @@ class DijkstraLedgerSuite extends FunSuite:
           // the whole state, the UTxO tables compared by the set they hold (above), as they also
           // keep the changes that made it
           assertEquals(
-            LedgerState(after.cert, after.utxo.copy[Dijkstra](utxo = state.utxo.utxo)),
+            LedgerState(after.cert, after.utxo.copy[Dijkstra](utxo = state.utxo.utxo), None),
             state,
             k.name
           )
@@ -883,7 +883,7 @@ class DijkstraLedgerSuite extends FunSuite:
           envOf(c, Coin(0)).copy(ledgerPp = params),
           DijkstraStAnnTx.mkDijkstraStAnnTopTx(clock, params, c.utxo, Map.empty, c.tx),
           context(TxEnv.Validation.All),
-          LedgerState(start.cert, storedState(c.utxo)),
+          LedgerState(start.cert, storedState(c.utxo), None),
           noProposals,
           ScarabEvaluator.default,
           Verdicts.Direct,
@@ -915,7 +915,7 @@ class DijkstraLedgerSuite extends FunSuite:
       failuresOf(
         judge(
           c,
-          LedgerState(start.cert, storedState(c.utxo)),
+          LedgerState(start.cert, storedState(c.utxo), None),
           treasury = chainTreasury,
           validation = TxEnv.Validation.NonStatic
         )
@@ -959,7 +959,7 @@ class DijkstraLedgerSuite extends FunSuite:
       failuresOf(
         judge(
           c,
-          LedgerState(without, s.utxo),
+          LedgerState(without, s.utxo, None),
           s.proposals,
           validation = TxEnv.Validation.NonStatic
         )
@@ -1073,7 +1073,7 @@ class DijkstraLedgerSuite extends FunSuite:
         envOf(k, treasury).copy(ledgerPp = params),
         DijkstraStAnnTx.mkDijkstraStAnnTopTx(clock, params, k.utxo, Map.empty, k.tx),
         context(TxEnv.Validation.All),
-        LedgerState(cert, storedState(k.utxo)),
+        LedgerState(cert, storedState(k.utxo), None),
         noProposals,
         ScarabEvaluator.default,
         Verdicts.Direct,
@@ -1162,7 +1162,7 @@ class DijkstraLedgerSuite extends FunSuite:
         k.tx,
         annotate,
         context(TxEnv.Validation.All),
-        LedgerState(start.cert, storedState(k.utxo)),
+        LedgerState(start.cert, storedState(k.utxo), None),
         noProposals,
         ScarabEvaluator.default,
         Verdicts.Direct,
@@ -1704,7 +1704,7 @@ class DijkstraLedgerSuite extends FunSuite:
       leios,
       ledgersEnv(k),
       txs,
-      LedgerState(start.cert, storedState(utxo)),
+      LedgerState(start.cert, storedState(utxo), None),
       noProposals,
       clock
     ) match
@@ -2189,7 +2189,7 @@ class DijkstraLedgerSuite extends FunSuite:
       k.utxo.unUTxO.keySet
     )
     assertEquals(
-      mempool(k, LedgerState(start.cert, storedState(k.utxo)), noProposals)
+      mempool(k, LedgerState(start.cert, storedState(k.utxo), None), noProposals)
         .map(_.leftMap(_.toChain.toVector)),
       Right(Left(Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]())))
     )
@@ -2206,7 +2206,7 @@ class DijkstraLedgerSuite extends FunSuite:
     val unfixed =
       built("MempoolSpec.hs:91", B.topTx(body, B.witnesses(body, Vector.empty)), B.utxo())
     assertEquals(
-      mempool(unfixed, LedgerState(start.cert, storedState(unfixed.utxo)), noProposals)
+      mempool(unfixed, LedgerState(start.cert, storedState(unfixed.utxo), None), noProposals)
         .map(_.leftMap(_.toChain.toVector)),
       Right(Left(Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]())))
     )
@@ -2216,7 +2216,7 @@ class DijkstraLedgerSuite extends FunSuite:
       B.utxo(subIn -> paid(1000000), topIn -> paid(10000000))
     )
     assertEquals(
-      mempool(fixed, LedgerState(start.cert, storedState(fixed.utxo)), noProposals)
+      mempool(fixed, LedgerState(start.cert, storedState(fixed.utxo), None), noProposals)
         .map(_.leftMap(_.toChain.toVector)),
       Right(
         Left(

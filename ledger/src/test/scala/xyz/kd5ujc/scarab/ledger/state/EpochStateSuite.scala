@@ -298,7 +298,8 @@ class EpochStateSuite extends DisciplineSuite:
         shelleyGov,
         shelleyInstant,
         Coin.zero
-      )
+      ),
+      None
     )
     val allegraLedger = LedgerState[Allegra](
       shelleyCert,
@@ -309,7 +310,8 @@ class EpochStateSuite extends DisciplineSuite:
         shelleyGov,
         shelleyInstant,
         Coin.zero
-      )
+      ),
+      None
     )
     val es = EpochState[Shelley](
       ChainAccountState(Coin.zero, Coin.zero),

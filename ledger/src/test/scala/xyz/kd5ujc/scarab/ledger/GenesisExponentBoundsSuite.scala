@@ -253,19 +253,24 @@ class GenesisExponentBoundsSuite extends FunSuite:
   private val dijkstra: Json =
     parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
 
-  test("the Dijkstra genesis Coin is read at -1024 and refused at -1025 under the Leios build") {
+  test("the Dijkstra genesis Coin is read at -1024 and refused at -1025 under the 11.2 build") {
+    // the 11.1 and 11.2 builds read `refInputsCostPerMultiAssetPolicy` as an `Integer`; the Leios
+    // build reads it as a `CoinPerByte` since cardano-ledger 09d00711f (pinned at 2db03976), a
+    // `Word64`, whose reading has no exponent bound
     val path = List("refInputsCostPerMultiAssetPolicy")
     val n = value(dijkstra, path)
-    val plain = DijkstraGenesis.read(dijkstra)(using ReferenceBuild.Leios)
+    val later = ReferenceBuild.Release11_2
+    val plain = DijkstraGenesis.read(dijkstra)(using later)
     assert(plain.isRight)
-    assertEquals(
-      DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1024)))(using ReferenceBuild.Leios),
-      plain
-    )
+    assertEquals(DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1024)))(using later), plain)
     assertEquals(DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1025)))(using earlier), plain)
     assertEquals(
+      DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1025)))(using ReferenceBuild.Leios),
+      DijkstraGenesis.read(dijkstra)(using ReferenceBuild.Leios)
+    )
+    assertEquals(
       DijkstraGenesis
-        .read(edit(dijkstra, path, spelled(n, 1025)))(using ReferenceBuild.Leios)
+        .read(edit(dijkstra, path, spelled(n, 1025)))(using later)
         .left
         .map(_.problem),
       Left(
@@ -277,3 +282,4 @@ class GenesisExponentBoundsSuite extends FunSuite:
       )
     )
   }
+

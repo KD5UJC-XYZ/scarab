@@ -9,11 +9,10 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   Certificate,
   Committee,
   RbHash,
-  Seat,
   VerificationError,
-  VerificationKey,
   Weight
 }
+import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraLeiosCert
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
@@ -153,14 +152,4 @@ object LeiosCertification:
       seated: LeiosCommittee,
       quorum: Rational
   ): Either[LeiosCertificationDefect, TipCommittee] =
-    for
-      seats <- seated.seats.zipWithIndex.traverse { (seat, index) =>
-        seat.verificationKey
-          .traverse(VerificationKey.fromBytes)
-          .bimap(
-            LeiosCertificationDefect.UndecodableSeatKey(index, _),
-            Seat(Weight(seat.weight), _)
-          )
-      }
-      committee <- Committee.honoured(seats).leftMap(LeiosCertificationDefect.Unaddressable(_))
-    yield TipCommittee(committee, Weight(quorum))
+    DijkstraLeiosCert.committee(seated).map(TipCommittee(_, Weight(quorum)))

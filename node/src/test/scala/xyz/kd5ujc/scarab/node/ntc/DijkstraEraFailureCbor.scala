@@ -65,6 +65,9 @@ object DijkstraEraFailureCbor:
     /** BBODY's `PerasCertValidationFailed`. */
     case PerasCertificate(failure: DijkstraBbodyPredFailure[Dijkstra])
 
+    /** BBODY's `LeiosCertFailure`: LEIOSCERT's failures (cardano-ledger 2db03976). */
+    case LeiosCertificate(failure: DijkstraBbodyPredFailure[Dijkstra])
+
     /** LEDGER's `DijkstraSubLedgersFailure`: the SUB rules' failures. */
     case SubLedgers(failure: DijkstraLedgerPredFailure[Dijkstra])
 
@@ -131,8 +134,9 @@ object DijkstraEraFailureCbor:
 
   // ---- BBODY and LEDGERS
 
-  /** `EncCBOR (DijkstraBbodyPredFailure era)` (`Dijkstra/Rules/Bbody.hs:113-128`, cardano-ledger
-    * 9df9f98c): tags 0 to 6, each mismatch `To mm`.
+  /** `EncCBOR (DijkstraBbodyPredFailure era)` (`Dijkstra/Rules/Bbody.hs:152-173`, cardano-ledger
+    * 2db03976): tags 0 to 11, each mismatch `To mm`, the Leios certificate's failures but
+    * LEIOSCERT's a constructor alone.
     */
   def bbody(f: DijkstraBbodyPredFailure[Dijkstra]): Result[Bytes] =
     import DijkstraBbodyPredFailure.*
@@ -151,6 +155,11 @@ object DijkstraEraFailureCbor:
       case PerasCertValidationFailed(_, _) => Left(NotEncoded.PerasCertificate(f))
       case HeaderProtVerTooLow(m) =>
         Right(tagged(6)(mismatch(_, m)((k, v) => { k.uint(v.value); () })))
+      case LeiosCertMissing()               => Right(build(_.array(1).uint(7)))
+      case LeiosCertBlockBodyHasTxs()       => Right(build(_.array(1).uint(8)))
+      case LeiosCertFailure(_)              => Left(NotEncoded.LeiosCertificate(f))
+      case LeiosCertWithoutEbAnnouncement() => Right(build(_.array(1).uint(10)))
+      case LeiosCertEbNotApplied()          => Right(build(_.array(1).uint(11)))
 
   /** `EncCBOR (ShelleyLedgersPredFailure era)` (`eras/shelley/impl/src/Cardano/Ledger/Shelley/`
     * `Rules/Ledgers.hs:158-164`, cardano-ledger 9df9f98c): LEDGER's failure itself.

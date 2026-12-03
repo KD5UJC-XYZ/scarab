@@ -91,7 +91,7 @@ class BabbageLedgerSuite extends FunSuite:
   private def govOf(j: Judged): ShelleyGovState[Babbage] =
     right(s"${j.name} governance state")(ShelleyGovStateRecord.fromStored[Babbage](j.state.gov))
 
-  private def startOf(j: Judged): LedgerState[Babbage] = LedgerState[Babbage](j.cert, j.state)
+  private def startOf(j: Judged): LedgerState[Babbage] = LedgerState[Babbage](j.cert, j.state, None)
 
   // ---- the era rules
 

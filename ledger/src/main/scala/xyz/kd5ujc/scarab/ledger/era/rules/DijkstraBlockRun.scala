@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Horizon,
   LedgerDefect,
+  LeiosCertificationDefect,
   Phase2,
   PlutusStats,
   ScriptLocation,
@@ -65,6 +66,11 @@ enum DijkstraRuleDefect:
   case Ledger(cause: LedgerDefect)
   case Pool(cause: PoolDefect)
   case Gov(cause: GovDefect)
+
+  /** LEIOSCERT's: the committee's decoding, the announcing header's hash, the slot length, or the
+    * native BLS library ([[DijkstraLeiosCert.leiosCertTransition]]).
+    */
+  case Leios(cause: LeiosCertificationDefect)
 
 /** Dijkstra's rules on a block, run as the node applies the block (`applyBlockEither` with
   * `ValidateAll`, cardano-ledger 9df9f98c `Shelley/API/Validation.hs`): BBODY in one judgment,
@@ -181,6 +187,8 @@ object DijkstraBlockRun:
     summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Pool(_))
   private given Raise[F, GovDefect] =
     summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Gov(_))
+  private given Raise[F, LeiosCertificationDefect] =
+    summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Leios(_))
 
   /** The result of the script whose request is `request`: the next of the run's answers if it
     * answers that request, the evaluator's otherwise ([[Mode.Evaluating]]). A result evaluated
@@ -494,7 +502,7 @@ object DijkstraBlockRun:
     */
   def bbody[H](
       globals: Globals,
-      env: BbodyEnv[Dijkstra],
+      env: DijkstraBbodyEnv,
       block: Block[H, Dijkstra],
       systemStart: SystemStart,
       epochInfo: Horizon,
@@ -529,7 +537,7 @@ object DijkstraBlockRun:
     */
   def program[H](
       globals: Globals,
-      env: BbodyEnv[Dijkstra],
+      env: DijkstraBbodyEnv,
       block: Block[H, Dijkstra],
       systemStart: SystemStart,
       epochInfo: Horizon,

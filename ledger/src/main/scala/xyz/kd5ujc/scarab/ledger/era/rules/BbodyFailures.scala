@@ -48,8 +48,9 @@ enum ConwayBbodyPredFailure[E <: EraTag]:
   /** The header's protocol version (supplied) and the highest the node supports (expected). */
   case HeaderProtVerTooHigh(mismatch: Mismatch[RelLTEQ, Version])
 
-/** `data DijkstraBbodyPredFailure era` (`Dijkstra/Rules/Bbody.hs:88-97`, cardano-ledger 9df9f98c),
-  * its constructors in the order of their tags (0 to 6, `:119-128`).
+/** `data DijkstraBbodyPredFailure era` (`Dijkstra/Rules/Bbody.hs:109-123`, cardano-ledger
+  * 2db03976), its constructors in the order of their tags (0 to 11, `:159-173`); the five Leios
+  * certificate failures, 7 to 11, are cardano-ledger 835d2863b's and f332c8262's.
   */
 enum DijkstraBbodyPredFailure[E <: EraTag]:
   case WrongBlockBodySizeBBODY(mismatch: Mismatch[RelEQ, Long])
@@ -64,6 +65,21 @@ enum DijkstraBbodyPredFailure[E <: EraTag]:
   /** The header's highest supported major version (supplied) and the parameters' major (expected).
     */
   case HeaderProtVerTooLow(mismatch: Mismatch[RelGTEQ, Unsigned[W32]])
+
+  /** The header says the body holds a Leios certificate, and it holds none. */
+  case LeiosCertMissing()
+
+  /** The body holds a Leios certificate and transactions. */
+  case LeiosCertBlockBodyHasTxs()
+
+  /** LEIOSCERT's failure. */
+  case LeiosCertFailure(failure: DijkstraLeiosCertPredFailure[E])
+
+  /** The body holds a Leios certificate, and the ledger state holds no announcement. */
+  case LeiosCertWithoutEbAnnouncement()
+
+  /** The body holds a Leios certificate of an endorser block that was not applied. */
+  case LeiosCertEbNotApplied()
 
 /** `EraRuleFailure "BBODY" era`: Alonzo's (`Alonzo/Rules/Bbody.hs:76`, cardano-ledger f649f975),
   * Babbage's Alonzo's (`Babbage/Rules/Bbody.hs:22`), Conway's (`Conway/Rules/Bbody.hs:149`,
@@ -246,6 +262,13 @@ object InjectBbodyFailure:
   given dijkstra: InjectBbodyFailure[DijkstraBbodyPredFailure[Dijkstra], Dijkstra] with
     def injectFailure(failure: DijkstraBbodyPredFailure[Dijkstra]): BbodyPredFailure[Dijkstra] =
       failure
+
+  /** `Dijkstra/Rules/Bbody.hs:203-204`, cardano-ledger 2db03976: LEIOSCERT's failure,
+    * `LeiosCertFailure`.
+    */
+  given dijkstraLeiosCert: InjectBbodyFailure[DijkstraLeiosCertPredFailure[Dijkstra], Dijkstra] with
+    def injectFailure(failure: DijkstraLeiosCertPredFailure[Dijkstra]): BbodyPredFailure[Dijkstra] =
+      DijkstraBbodyPredFailure.LeiosCertFailure(failure)
 
   /** `Dijkstra/Rules/Bbody.hs:152-153`, cardano-ledger 9df9f98c:
     * `conwayToDijkstraBbodyPredFailure`, on the constructors it maps

@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   Hash32,
   LedgerState,
+  LeiosCommittee,
   Network,
   TxIx,
   UtxoTables
@@ -288,7 +289,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
   private def run(raw: Bytes, state: LedgerState[Dijkstra], params: PParams[Dijkstra] = pp) =
     DijkstraBbodyRun.bbody(
       globals,
-      BbodyEnv[Dijkstra](params, ChainAccountState(Coin(0), Coin(0))),
+      DijkstraBbodyEnv.of(params, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
       ok(DijkstraBlock.decode(raw)),
       context,
       ShelleyBbodyState[Dijkstra](state, BlocksMade.empty),
@@ -329,7 +330,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
   ): DijkstraBlockRun.Body =
     DijkstraBlockRun.program(
       globals,
-      BbodyEnv[Dijkstra](params, ChainAccountState(Coin(0), Coin(0))),
+      DijkstraBbodyEnv.of(params, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
       ok(DijkstraBlock.decode(raw)),
       context.systemStart,
       context.epochInfo,
