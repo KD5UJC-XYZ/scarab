@@ -999,7 +999,12 @@ object Targets:
           seen("dijkstra-header", decoded.isRight)
           decoded.foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
-            req(h.hash == Blake2b.hash256.hash(b), "the header hash is not over the input")
+            // the hash of a Leios header is over its body's original bytes and its raw KES
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), not the input
+            req(
+              h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
+              "the header hash is not over its body's bytes and its raw signature"
+            )
             req(
               LeiosHeader.decode(b).map(_.dijkstraView) == decoded,
               "the header by its era is not the Leios header"
@@ -1274,7 +1279,12 @@ object Targets:
           seen("leios-header", LeiosHeader.decode(b).isRight)
           LeiosHeader.decode(b).foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
-            req(h.hash == Blake2b.hash256.hash(b), "the header hash is not over the input")
+            // the hash of a Leios header is over its body's original bytes and its raw KES
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), not the input
+            req(
+              h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
+              "the header hash is not over its body's bytes and its raw signature"
+            )
           }
         }
       ),

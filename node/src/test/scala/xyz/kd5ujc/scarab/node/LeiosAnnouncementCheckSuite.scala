@@ -104,12 +104,13 @@ class LeiosAnnouncementCheckSuite extends FailsOnUncaught:
   }
 
   test("a header larger than the view allows is refused by the envelope, before its signature") {
-    val big = dijkstra.head.copy(raw = Bytes(Vector.fill(70000)(0.toByte)))
+    // its size is its body's bytes and its raw KES signature (`LeiosHeader.size`)
+    val big = dijkstra.head.copy(signable = Bytes(Vector.fill(70000)(0.toByte)))
     check(big) match
       case AnnouncementCheck.Checked(
             Left(AnnouncementInvalidity.EnvelopeInvalid(EnvelopeError.HeaderSizeTooLarge(size, _)))
           ) =>
-        assertEquals(size, BigInt(70000))
+        assertEquals(size, BigInt(70000 + 448))
       case other => fail(s"expected the header's size refused, got $other")
   }
 

@@ -56,22 +56,22 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
     assertEquals(actual, expect(row, field), s"${row.name}: $field")
 
   /** The corpus is the rc-2026w44 build's (cardano-ledger 9df9f98c), which hashed a header's bytes
-    * as they came; the Leios build now hashes the header encoded again (cardano-ledger 2db039761,
-    * [[LeiosHeader.hashed]]), and its size is that encoding's. The two agree on a header whose
-    * outer list and signature have their shortest heads, every recorded header of the testnet among
-    * them (`LeiosHeaderHashSuite`); for one of another form the corpus's hash and size are the old
-    * build's, which the bytes as they came still give, and the header's are the new build's,
-    * pending the corpus regenerated at the new pins (#1573).
+    * as they came and took their length as its size; the Leios build hashes the header body's
+    * original bytes and the raw KES signature, and its size is theirs ([[LeiosHeader.hashedBytes]],
+    * cardano-ledger 16f321e871), so no header hashes as the corpus recorded. The corpus's hash and
+    * size are checked as the old build's, which the bytes as they came still give, and the header's
+    * are the new build's, pending the corpus regenerated at the new pins (#1573).
     */
   private def header(row: Row, h: LeiosHeader): Unit =
-    if h.raw == LeiosHeader.signed(h.signable, h.kesSignature) then
-      same(row, "hash", Json.fromString(h.hash.hex))
-      same(row, "headersize", Json.fromInt(h.size))
-    else
-      same(row, "hash", Json.fromString(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.raw).hex))
-      same(row, "headersize", Json.fromInt(h.raw.size))
-      assertEquals(h.hash, LeiosHeader.hashed(h.signable, h.kesSignature), row.name)
-      assertNotEquals(h.hash, xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.raw), row.name)
+    same(row, "hash", Json.fromString(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.raw).hex))
+    same(row, "headersize", Json.fromInt(h.raw.size))
+    assertEquals(
+      h.hash,
+      xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.signable ++ h.kesSignature),
+      row.name
+    )
+    assertNotEquals(h.hash, xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.raw), row.name)
+    assertEquals(h.size, h.signable.size + h.kesSignature.size, row.name)
     same(row, "signable", Json.fromString(h.signable.hex))
     same(row, "blockno", Json.fromBigInt(h.blockNo))
     same(row, "slot", Json.fromBigInt(h.slot))

@@ -98,22 +98,26 @@ class LeiosEncodingSuite extends munit.FunSuite:
       assertEquals(header.body.encode, header.signable, s"$label: header body")
       val encoded = LeiosHeader.signed(header.signable, header.kesSignature)
       assertEquals(encoded, raw, s"$label: header")
-      assertEquals(Blake2b.hash256.hash(encoded), header.hash, label)
+      assertEquals(Blake2b.hash256.hash(header.signable ++ header.kesSignature), header.hash, label)
     }
   }
 
   test(
-    "every recorded header hashes as the reference recorded it, encoded again as rc-2026w48 hashes"
+    "a recorded header hashed the whole header; the build hashes its body and raw signature"
   ) {
-    // the Leios build hashes the header encoded again (cardano-ledger 2db039761,
-    // `LeiosHeader.hashed`), the rc-2026w47 build the bytes as they came: every header the
-    // testnet and the devnet wrote is its own encoding again, so its hash is the one recorded
+    // the testnet and the devnet hashed the whole header (rc-2026w47 the bytes as they came,
+    // rc-2026w48 the header encoded again, cardano-ledger 2db039761: every recorded header is its
+    // own encoding again, so the two agree); the Leios build hashes the header body's original
+    // bytes and the raw KES signature (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), the
+    // list's head and the signature's byte-string head left out
     assertEquals(recordedHashes.size, headers.size)
     recordedHashes.foreach { (label, raw, recorded) =>
       val header = LeiosHeader.decode(raw).fold(e => fail(s"$label: ${e.message}"), identity)
-      assertEquals(header.hash.hex, recorded, label)
-      assertEquals(header.hash, Blake2b.hash256.hash(raw), label)
-      assertEquals(header.size, raw.size, label)
+      assertEquals(Blake2b.hash256.hash(raw).hex, recorded, label)
+      assertNotEquals(header.hash.hex, recorded, label)
+      assertEquals(header.hash, Blake2b.hash256.hash(header.signable ++ header.kesSignature), label)
+      // `82` and `59 01 c0`
+      assertEquals(header.size, raw.size - 4, label)
     }
     val recordedBlocks =
       rows(testnet.resolve("blocks-after-2168639.tsv")).map(r => (r(0), hex(r(5)), r(4))) ++
@@ -123,21 +127,31 @@ class LeiosEncodingSuite extends munit.FunSuite:
           .map(r => (s"devnet ${r(1)}", hex(r(4)), r(3)))
     assertEquals(recordedBlocks.size, blocks.size)
     recordedBlocks.foreach { (label, raw, recorded) =>
-      assertEquals(decodedBlock(label, raw).header.hash.hex, recorded, label)
+      val header = decodedBlock(label, raw).header
+      assertEquals(Blake2b.hash256.hash(header.raw).hex, recorded, label)
+      assertNotEquals(header.hash.hex, recorded, label)
     }
   }
 
-  test("a header whose outer list has a longer head hashes as its shortest encoding does") {
-    // the first header from Origin, its outer list's head `82` written `9802`: the KES signature
-    // over the body still holds, and the build hashes the header encoded again (2db039761)
+  test("a header whose outer list or signature has a longer head hashes as its shortest does") {
+    // the first header from Origin, its outer list's head `82` written `9802`, or its signature's
+    // `5901c0` written `5a000001c0`: the KES signature over the body still holds, and the build
+    // hashes neither head (cardano-ledger 40ab7c158)
     val (label, raw) = headers.head
     assertEquals(raw.hex.take(2), "82")
-    val longer = hex("9802" + raw.hex.drop(2))
-    val header = LeiosHeader.decode(longer).fold(e => fail(s"$label: ${e.message}"), identity)
-    assertEquals(header.raw, longer)
-    assertEquals(header.hash, Blake2b.hash256.hash(raw))
-    assertNotEquals(header.hash, Blake2b.hash256.hash(longer))
-    assertEquals(header.size, raw.size)
+    val shortest = LeiosHeader.decode(raw).fold(e => fail(s"$label: ${e.message}"), identity)
+    val sigAt = 2 * (raw.size - 448 - 3)
+    assertEquals(raw.hex.slice(sigAt, sigAt + 6), "5901c0")
+    val longerList = hex("9802" + raw.hex.drop(2))
+    val longerSig = hex(raw.hex.take(sigAt) + "5a000001c0" + raw.hex.drop(sigAt + 6))
+    Vector(longerList, longerSig).foreach { longer =>
+      val header = LeiosHeader.decode(longer).fold(e => fail(s"$label: ${e.message}"), identity)
+      assertEquals(header.raw, longer)
+      assertEquals(header.hash, shortest.hash)
+      assertEquals(header.hash, Blake2b.hash256.hash(header.signable ++ header.kesSignature))
+      assertEquals(header.size, shortest.size)
+      assertEquals(header.size, raw.size - 4)
+    }
   }
 
   test(
