@@ -1,0 +1,41 @@
+{
+ "entries": {
+  "enum ledger.era.conway.ConwayTxPart": {
+   "class": "Mirror",
+   "digest": "f739b1c0bdc2fff6",
+   "note": "the labels the translation gives each part's read",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Translation.hs",
+     "lines": [
+      95,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "translateEraThroughCBOR \"TxBody\""
+    }
+   ]
+  },
+  "enum ledger.era.conway.ConwayTxTranslationError": {
+   "class": "Mirror",
+   "digest": "06d145da2821a257",
+   "note": "the DecoderError of the translation, labelled with its part; its cause is the era decoder's typed refusal of the part, where the reference's carries the decoder's message",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Translation.hs",
+     "lines": [
+      89,
+      90
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra ConwayEra (Tx TopTx)"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayTxTranslationError.scala"
+}

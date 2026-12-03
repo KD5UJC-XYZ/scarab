@@ -1,0 +1,41 @@
+{
+ "entries": {
+  "enum ledger.era.babbage.BabbageTxPart": {
+   "class": "Mirror",
+   "digest": "f47ec4fc6a4851d9",
+   "note": "the labels the translation gives each part's read",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Translation.hs",
+     "lines": [
+      68,
+      72
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "translateEraThroughCBOR \"TxBody\""
+    }
+   ]
+  },
+  "enum ledger.era.babbage.BabbageTxTranslationError": {
+   "class": "Mirror",
+   "digest": "bdfd8bf1ade9271d",
+   "note": "the DecoderError of the translation, labelled with its part; its cause is the era decoder's typed refusal of the part, where the reference's carries the decoder's message",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Translation.hs",
+     "lines": [
+      61,
+      62
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra BabbageEra (Tx TopTx)"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/babbage/BabbageTxTranslationError.scala"
+}
