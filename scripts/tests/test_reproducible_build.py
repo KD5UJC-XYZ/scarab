@@ -171,6 +171,8 @@ class ReproducibleBuildTests(unittest.TestCase):
                     ({"supranational/blst/Linux/amd64/": b"data in a folder entry"}, "other than the pinned jblst ones"),
                     ({"supranational/blst/Linux/amd64/extra/libother.so": b"nested"}, "other than the pinned jblst ones"),
                     ({"supranational/blst/libblst.so": b"beside the classes"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/libblst.so.1": b"versioned"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/BLST.DLL": b"upper case"}, "other than the pinned jblst ones"),
                     ({"LICENSE_dependency": b"changed legal terms"}, "legal metadata"),
                     ({"META-INF/STALE.SF": b"old signature"}, "invalid dependency signatures")]:
                 with self.subTest(expected=expected):
