@@ -18,9 +18,9 @@ A required status check is bound to a commit, not to one PR. A valid `dev` PR an
 feature PR can share a commit and its green check. The metadata check therefore provides feedback;
 the main update restriction and the live merge controller enforce the source rule.
 
-After cutover, an owner requests **Promote dev to main** from `main`, supplies the reviewed PR
-number and full head/base commits, then obtains approval in the existing `promotion-main`
-environment. The controller rechecks the live PR and active rulesets, requires same-repository
+After cutover, an agent dispatches **Promote dev to main** from `main` under the repository's bot account
+([review model](design/releases.md#review-model)), supplying the reviewed PR number and full head/base commits; the owner approves
+the run in the existing `promotion-main` environment. The controller rechecks the live PR and active rulesets, requires same-repository
 `dev` -> `main`, and calls GitHub's merge API with the approved head SHA. GitHub still enforces
 required reviews/checks; the controller cannot bypass them. A moved head/base, draft, closed PR,
 wrong source, unapproved workflow ref, changed policy or incomplete checks refuses the merge.
@@ -70,20 +70,22 @@ Path-filtered workflows must not be selected as required checks that can remain 
    CI. The `release proposal controls` required job is supplied by release PR preparation; install
    that workflow before requiring its check. While its pull request triggers are paused, `CHECKS` leaves it
    out ([release design](design/releases.md#release-checks-paused-until-releases-start-from-main)). Review the
-   rendered rulesets, the independent-review requirement and the replacement of main's merge button.
-   An actual independent reviewer is required; automation does not make an owner's self-approval
-   independent.
+   rendered rulesets, the [review model](design/releases.md#review-model) and the replacement of main's merge
+   button. The model has two parties, not a human-independent reviewer: an agent, under the repository's bot
+   account, starts each promotion run and the owner, the environment's only reviewer, approves it after an
+   owner-triggered Codex review ([review a promotion or a release](playbooks/review-a-promotion-or-release.md)). With `prevent self-review` on, a
+   run the owner starts cannot be approved by the owner, so an agent starts it.
 2. Reconcile `dev` with `main` through reviewed PRs. Create the release branches only when needed;
    this is not authorization for another forced alignment or branch-history reset.
 3. Register a dedicated promotion App, installed only on Scarab, with contents write and
    pull requests read. The job requests only those permissions, and its token is revoked on exit.
    It needs no administration, packages, signing or tag-update bypass.
 4. Create `promotion-main` before any job refers to it. Restrict it to branch `main`, configure
-   explicit reviewers, prevent self-review and disable admin bypass. Store
+   the owner as its only reviewer, prevent self-review and disable admin bypass. Store
    `SCARAB_PROMOTION_APP_PRIVATE_KEY` **only as that environment's secret**, never as a repository
    secret accessible to workflows on other branches. Set repository variables
    `SCARAB_PROMOTION_APP_ID` and `SCARAB_RELEASE_APP_ID` to their reviewed IDs.
-5. In a reviewed PR, populate the real reviewer IDs in `release/promotion-policy.json` and set
+5. In a reviewed PR, populate the reviewer list in `release/promotion-policy.json` with exactly the owner's `User` ID and set
    `enabled` to `true`. The GET-only preflight requires the actual environment, exact reviewers
    and main-only ref restriction. A missing field or environment fails before a job names it;
    the approved job rechecks the same snapshot before minting a token.
@@ -104,7 +106,7 @@ Path-filtered workflows must not be selected as required checks that can remain 
    policy through a PR when possible. For initial cutover or recovery after a settings edit,
    supply that complete JSON as the manual workflow's `ruleset_audit` input. The preflight
    validates it against the expected policy, retains its exact canonical bytes and displays its
-   SHA-256 before requesting environment approval. The independent reviewer must inspect that
+   SHA-256 before requesting environment approval. The approver must inspect that
    artifact and digest before approving; the merge job consumes that exact artifact ID. This
    approved input avoids a deadlock where changed settings block the PR refreshing their audit.
    Minimal runtime Apps are not granted administration: GitHub may redact

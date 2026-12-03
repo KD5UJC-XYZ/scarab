@@ -11,7 +11,8 @@ editing `CHANGELOG.md`, so that branches landing in parallel do not conflict.
 - A fragment holds one or more such sections, each with at least one bullet, and nothing else (no front matter,
   no top-level title). It is a level 2 or higher deliverable ([CONTRIBUTING.md](../CONTRIBUTING.md#changelog-fragments));
   a level 1 change adds one only if a user could notice.
-- Stable release preparation folds the selected fragments into a version section of `CHANGELOG.md`
+- Stable release preparation renders the selected fragments into the release's per-area pages under
+  `docs/changelog/<version>/` (each heading's topic maps to one standard area), links them from `CHANGELOG.md`,
   and deletes only those exact, hash-matching inputs in the same reviewed PR. Alpha, beta and RC notes retain
   the fragments. Until stable consolidation, fragments are the unreleased changes.
 

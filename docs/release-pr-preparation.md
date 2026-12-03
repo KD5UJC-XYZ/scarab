@@ -109,12 +109,12 @@ consolidate the user's current checkout during a preview.
    **Pull requests: write**, and mandatory Metadata: read. PR labelling accepts Pull requests: write;
    no separate Issues permission, administration, packages or signing scope is requested.
 2. Create the existing environment `scarab-release-pr` manually. Restrict deployments to branch
-   `main` only, require the independently reviewed User/Team IDs, prevent self-review, and disable
+   `main` only, require the owner's reviewer ID ([review model](design/releases.md#review-model)), prevent self-review, and disable
    administrator bypass. Put `SCARAB_RELEASE_PR_APP_PRIVATE_KEY` **only in that protected environment**;
    do not expose it as a repository-level secret. Set `SCARAB_RELEASE_PR_APP_CLIENT_ID` as its environment
    variable. Store/rotate the key securely; revoke it in the App and replace the environment secret
    if compromised. The installation token is short-lived and the pinned action revokes it afterward.
-3. Review the explicit reviewer IDs and enable
+3. Set the reviewer list to exactly the owner's `User` ID and enable
    [release-please-environment-policy.json](../release-please-environment-policy.json) through a PR.
    It currently has `enabled: false` and no reviewers. The workflow first GET-validates the existing
    environment **without referring to it as a job environment**, then references the returned name,
@@ -122,8 +122,9 @@ consolidate the user's current checkout during a preview.
    unobservable protections fail closed; the workflow does not create/fix settings.
 4. Review the bootstrap authority source/reason or authenticate a later stable receipt. Ensure the
    required CI workflows run on the selected target and install the required check policy separately.
-5. Run a manual preview. For an actual PR write, select `write: true` and approve the protected job.
-   When updating an existing PR, supply its exact reviewed `expected_pr_head`. Ordinary `GITHUB_TOKEN`
+5. An agent runs a manual preview under the repository's bot account. For an actual PR write, it selects
+   `write: true` and the owner approves the protected job ([review model](design/releases.md#review-model)).
+   When updating an existing PR, the agent supplies its exact reviewed `expected_pr_head`. Ordinary `GITHUB_TOKEN`
    is read-only here and is never an App fallback. App-created PR events should trigger normal CI;
    retain that actual run and head as installation evidence before claiming this is configured.
    GitHub documents the [default token's event suppression](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).

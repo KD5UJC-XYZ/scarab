@@ -287,7 +287,8 @@ respectively; environment creation and protection setup remain deferred.
 
 The owner-directed [release and hardening design](docs/design/releases.md) supersedes the research
 phase landing and `main` hotfix-line plans at cutover. #161 tracks enforcement: required checks, branch/tag
-protection and independent review for consensus, cryptography, persistence and key handling.
+protection and the two-party [review model](docs/design/releases.md#review-model): an agent starts a promotion
+or release run and the owner approves it.
 These documents state the intended policy, not proof settings are enabled. Repository settings
 remain the maintainer's responsibility. The owner authorized aligning `dev` to `main` on
 2026-10-21; preserve its prior history before a lease-protected alignment. Any later destructive
@@ -312,8 +313,9 @@ from another revision as checks of the rebased head. The owner's decision of 202
 
 Each change that needs a changelog entry adds a file `changes/<issue-or-branch>.md` with its entry
 (a `### Added|Changed|Fixed|Removed (...)` heading and the bullets). Nobody edits `CHANGELOG.md`
-between releases, so branches do not conflict there; a release folds the fragments into a version
-section and deletes only its selected inputs in the same reviewed PR. Prerelease notes retain pending
+between releases, so branches do not conflict there; a stable release renders the fragments into its
+per-area changelog pages, links them from `CHANGELOG.md`, and deletes only its selected inputs in the same
+reviewed PR. Prerelease notes retain pending
 fragments. See [changes/README.md](changes/README.md) and the
 [consolidation contract](docs/design/releases.md#changelog-fragments-and-consolidation).
 
