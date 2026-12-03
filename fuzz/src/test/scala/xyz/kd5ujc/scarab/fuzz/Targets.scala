@@ -1220,8 +1220,10 @@ object Targets:
         "shelley-tx-aux",
         () => Corpus.txAux(Era.Shelley) ++ Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
       )(b =>
+        // the production flat reader's verdict; once both accept, the flat readers' projection
+        // must read it too and hold the era's fields (`auxDifferences` names its refusal)
         alike("shelley-tx-aux")(
-          ShelleyTestKit.flatAuxView(b),
+          ShelleyTestKit.flatAuxVerdict(b),
           _ => ShelleyTxAuxData.decode(b)
         )((a, _, _) => ShelleyTestKit.auxDifferences(a, b))
       ),
@@ -1255,13 +1257,45 @@ object Targets:
         DecodedBlock.decode(b) match
           case Right(Right(d)) if d.block.era == Era.Shelley =>
             val flat = d.block.transactions.traverse(Tx.fromBlock(_, Era.Shelley))
+            // the three segments after the header, from the input's own bytes: the body's hash is
+            // the Blake2b-256 digest of their digests (`hashShelleySegWits`,
+            // `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:211-229`,
+            // cardano-ledger f649f975), and its size their bytes' length, computed here apart from
+            // both decoders
+            val segments = Cbor
+              .decode(b)
+              .toOption
+              .flatMap(_.value match
+                case Value.Arr(Vector(_, block)) =>
+                  block.value match
+                    case Value.Arr(Vector(_, bodies, wits, aux)) =>
+                      Some(Vector(bodies, wits, aux).map(_.original))
+                    case _ => None
+                case _ => None)
             alike("shelley-block-body")(flat, ShelleyTestKit.blockBody(d, _)) { (body, txs, l) =>
-              val hash =
-                Option.when(body.hash.bytes != d.block.bodyHash)("the body's hash differs").toVector
+              val hash = segments.fold(Vector("the block's segments are not read"))(segs =>
+                Option
+                  .when(
+                    body.hash.bytes != Blake2b.hash256.hash(
+                      segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
+                    )
+                  )("the body's hash is not its segments'")
+                  .toVector
+              )
+              val size = segments.fold(Vector.empty[String])(segs =>
+                Option
+                  .when(body.size != segs.map(_.size.toLong).sum)(
+                    "the body's size is not its segments'"
+                  )
+                  .toVector
+              ) ++ Option
+                .when(body.size != d.block.bodySize)("the body's size is not the flat block's")
+                .toVector
               val count = Option
                 .when(body.txs.size != txs.size)("the transactions' count differs")
                 .toVector
-              hash ++ count ++ body.txs.zip(txs).flatMap(ShelleyTestKit.txDifferences(_, _, l))
+              hash ++ size ++ count ++
+                body.txs.zip(txs).flatMap(ShelleyTestKit.txDifferences(_, _, l))
             }
           case _ => false
       )

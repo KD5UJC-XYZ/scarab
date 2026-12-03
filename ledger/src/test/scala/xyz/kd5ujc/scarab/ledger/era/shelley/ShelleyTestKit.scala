@@ -188,3 +188,11 @@ object ShelleyTestKit extends munit.Assertions:
     xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody[Shelley]
   ] =
     xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody.shelleyOf(decoded, layout)
+
+  /** The production flat reader's verdict on auxiliary data at Shelley's version
+    * ([[AuxiliaryScripts.read]], which only the ledger's package reaches): for the fuzz module's
+    * differential target.
+    */
+  def flatAuxVerdict(raw: Bytes): Either[LedgerDecodeError, Unit] =
+    given ByteStrings = ByteStrings.of(version)
+    AuxiliaryScripts.read(raw, Era.Shelley, version.value).void
