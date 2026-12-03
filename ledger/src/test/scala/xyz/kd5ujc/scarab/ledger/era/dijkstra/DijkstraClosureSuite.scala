@@ -52,9 +52,17 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
   *     block; the control: LEDGER with every check refuses each at the ranking block's slot as
   *     outside its validity interval, and not at the endorser block's;
   *   - the slot's epoch is the one the closure is applied in: a proposal the closure makes expires
-  *     by the epoch of the tip's slot, not the next epoch's.
+  *     by the epoch of the tip's slot, not the next epoch's;
+  *   - the endorser block applied without validation (`applyEndorserBlockNoValidation`,
+  *     cardano-ledger 2db03976 `Dijkstra/Block.hs:149-171`): the sample's transactions change the
+  *     state as the closure above did and the announcement is marked applied; none announced, and
+  *     each failure of the references (size limit, hash, size, applied before) in order, the slot
+  *     unchecked, are the node's defect; the references read as `EbReferences` decodes them.
   *
   * Incomplete (CNF-2):
+  *   - `EbSpec` 's cases under validation (cardano-ledger 2db03976): the EB rule here runs only
+  *     without validation, as consensus applies a certified endorser block; its slot check and
+  *     EBLEDGERS's limits are not judged;
   *   - the recorded endorser blocks' transactions have no sub-transactions, so a sub-transaction's
   *     members are shown unread on none;
   *   - no recording holds a whole closure with the state before its certifying block, so the state

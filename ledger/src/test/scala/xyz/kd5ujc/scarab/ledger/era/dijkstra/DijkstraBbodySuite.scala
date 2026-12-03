@@ -32,7 +32,8 @@ import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusLanguage, ScarabEvaluator}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's BBODY on the era types (`era.rules.DijkstraBbody`; `Dijkstra/Rules/Bbody.hs`,
-  * cardano-ledger 9df9f98c), with the block and header classes it reads:
+  * cardano-ledger 9df9f98c, and its Leios certificate and announcement at 2db03976), with the block
+  * and header classes it reads:
   *   - every Dijkstra block of the captures (the public testnet's, ranking and certifying, and the
   *     devnet's) reads into the era's types with the flat block decoder's transactions, size, hash,
   *     certificates and header fields;
@@ -46,7 +47,12 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the block counted for its issuer, and an overlay slot not counted;
   *   - the injections into BBODY on built values against the reference's compositions, the 24 the
   *     reference lists, and none for the constructor the reference calls impossible or a failure
-  *     LEDGERS has none for: they do not compile.
+  *     LEDGERS has none for: they do not compile;
+  *   - the Leios certificate on crafted blocks (cardano-ledger 2db03976, `BbodySpec`'s cases): the
+  *     announcement recorded, replaced and cleared; `LeiosCertMissing`, `LeiosCertBlockBodyHasTxs`,
+  *     `LeiosCertWithoutEbAnnouncement` and `LeiosCertEbNotApplied`, nothing checked after a
+  *     failure; LEIOSCERT's failures embedded and a certificate accepted
+  *     (`DijkstraLeiosCertSuite` has LEIOSCERT's own cases).
   *
   * The reference's verdicts on whole blocks are `DijkstraRulesOracleSuite` 's (node), on the 15
   * `bbody` cases of `fixtures/reference/dijkstra-rules`, byte for byte through the flat form; the
@@ -1165,5 +1171,25 @@ class DijkstraBbodySuite extends FunSuite:
           )
         )
       )
+    )
+  }
+
+  test("LeiosCertBlockBodyHasTxs, and no announcement checked after it (whenFailureFree)") {
+    val withTxs = devnetBlocks
+      .map(_._2)
+      .find(raw => flatBlock(raw).transactions.nonEmpty)
+      .getOrElse(fail("no devnet block with transactions"))
+    val raw = crafted(withTxs)(
+      parts => parts.updated(1, leiosCertOver(hash(4)).encode),
+      (fields, body) => committing(fields, body).updated(10, encoded(Value.Bool(true)))
+    )
+    val failures = leiosRefused(raw, None)
+    assert(
+      failures.contains(DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()),
+      failures.toString
+    )
+    assert(
+      !failures.contains(DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement[Dijkstra]()),
+      failures.toString
     )
   }

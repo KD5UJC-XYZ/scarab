@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Unsigned
 }
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
-import xyz.kd5ujc.scarab.ledger.era.{EraTxError, Tx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
 
@@ -83,28 +83,3 @@ final case class EndorserBlock(
     references: EbReferences,
     transactions: Vector[Tx[TxLevel.Top, Dijkstra]]
 )
-
-/** Why the bytes of an endorser block are not one ([[EndorserBlock.decode]]): its references
-  * (`UndecodableEndorserBlock` of `decodeFullAnnotator ... "EndorserBlock"`), or the transaction at
-  * an index.
-  */
-enum EndorserBlockError:
-  case References(cause: LedgerDecodeError)
-  case Transaction(index: Int, cause: EraTxError)
-
-object EndorserBlock:
-  /** `decodeEndorserBlock` (ouroboros-consensus e22007791 `ouroboros-consensus-cardano/src/shelley/
-    * Ouroboros/Consensus/Shelley/Leios.hs:86-98`): the references ([[EbReferences.decode]]) and
-    * each transaction, as an endorser block holds it, read whole at Dijkstra's decoder version
-    * (`DecCBOR (Annotator (Tx TopTx DijkstraEra))`, its block-body form, `Dijkstra/Tx.hs:272-275`
-    * and `:512-513`, cardano-ledger 2db03976), the first that fails the failure.
-    */
-  def decode(references: Bytes, txs: Vector[Bytes]): Either[EndorserBlockError, EndorserBlock] =
-    for
-      refs <- EbReferences.decode(references).leftMap(EndorserBlockError.References(_))
-      read <- txs.zipWithIndex.traverse((raw, index) =>
-        xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
-          .deserializeTxForLeios(raw)
-          .leftMap(EndorserBlockError.Transaction(index, _))
-      )
-    yield EndorserBlock(refs, read)
