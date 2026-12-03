@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.state
 
-import scala.annotation.unused
-import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.ledger.state.Diff
 import cats.{Eq, Order, Show}
 import cats.derived.*
@@ -97,15 +95,10 @@ object ShelleyLedgerState:
       case Node11_1(_) => StateLayout.Node11_1
       case Leios       => StateLayout.Leios
 
-    /** The field after `block` is applied: the 11.1 layout has no certificate round, Peras not
-      * being on; the Leios layout has none.
+    /** The field after a block is applied, whatever the block: the 11.1 layout has no certificate
+      * round, Peras not being on; the Leios layout has no such field.
       */
-    def after(@unused block: Block.Shelley): Layout = this match
-      case Node11_1(_) => Node11_1(None)
-      case Leios       => Leios
-
-    /** The field after a Dijkstra block and its certified endorser block's closure: as [[after]]. */
-    def afterBytes(@unused txBytes: Word64): Layout = this match
+    def afterBlock: Layout = this match
       case Node11_1(_) => Node11_1(None)
       case Leios       => Leios
 

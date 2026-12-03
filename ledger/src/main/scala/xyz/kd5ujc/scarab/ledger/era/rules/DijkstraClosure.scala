@@ -10,14 +10,7 @@ import xyz.kd5ujc.scarab.ledger.{CborRead, LedgerDefect, TranslationError, TxEnv
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, EbReferences, EndorserBlock}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge}
-import xyz.kd5ujc.scarab.ledger.state.{
-  ChainAccountState,
-  Dijkstra,
-  LedgerState,
-  SlotNo,
-  TxIx,
-  Word64
-}
+import xyz.kd5ujc.scarab.ledger.state.{ChainAccountState, Dijkstra, LedgerState, SlotNo, TxIx}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
 
@@ -137,19 +130,6 @@ object DijkstraClosure:
     * the slot of the state's tip, zero at the origin.
     */
   def tipSlot(tip: Option[SlotNo]): BigInt = tip.fold(BigInt(0))(_.toBigInt)
-
-  /** The bytes of the closure's transactions (`sum (fromIntegral . (^. sizeTxF) <$> innerTxs)`,
-    * `Leios.hs:223-224`, ouroboros-consensus 2416493b), which the state's cumulative transaction
-    * bytes gain with the closure (`shelleyCumulativeTxBytes`, `:225-230`): each transaction's
-    * `sizeTxF` as a `Word64`, summed modulo 2^64 as `Word64` 's `sum` is.
-    */
-  def closureTxBytes(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): Word64 =
-    txs.foldLeft(Word64.fromUnsigned(0L))((total, tx) =>
-      Word64.wrappingAdd(
-        total,
-        Word64.fromUnsigned(EraTx.dijkstra.sizeTxF[TxLevel.Top](tx)(using BothLevels.Top))
-      )
-    )
 
   /** The events a rule run with `EPDiscard` tells (`ruleApplyTxValidation`, `asoEvents =
     * EPDiscard`, `Shelley/API/Mempool.hs:245-262`, cardano-ledger 9df9f98c): none kept.

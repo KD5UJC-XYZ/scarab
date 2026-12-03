@@ -755,9 +755,9 @@ object DijkstraBlockRun:
 
   /** The endorser block `eb` applied to `state` and `proposals`, the ledger state and proposals the
     * block that announced it left, unticked, without validation
-    * ([[DijkstraEb.applyEndorserBlockNoValidation]]) at `lastTickSlotNo`, the slot of that block
-    * (`nesLastTickSlotNo`), with that state's parameters `pp` and account `account`: a defect, the
-    * refusal's failures, or the ledger state and the proposals after. Its judgment records nothing
+    * ([[DijkstraEb.applyEndorserBlockNoValidation]]) at `lastTickSlotNo`, that state's
+    * `nesLastTickSlotNo`, with its parameters `pp` and account `account`: a defect, the refusal's
+    * failures, or the ledger state and the proposals after. Its judgment records nothing
     * (`ValidateNone`), so a refusal does not come of it; references that are not the announced ones
     * are its defect ([[DijkstraRuleDefect.EndorserBlock]]).
     */

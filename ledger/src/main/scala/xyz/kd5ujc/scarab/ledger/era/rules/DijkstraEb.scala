@@ -202,9 +202,9 @@ object DijkstraEb:
     * ([[referencesValidation]], raised as [[InvalidEndorserBlockReferences]] otherwise):
     *   - the EB rule (`dijkstraEbTransition`, `Eb.hs:200-229`) at the slot of the state's last tick
     *     (`nesLastTickSlotNo`, set by TICK, `Shelley/Rules/Tick.hs:278`, cardano-ledger e8ec24278;
-    *     `lastTickSlotNo` here, which the caller gives: the slot of the block that announced the
-    *     endorser block, the state's tip) and its epoch, with the state's current parameters `pp`
-    *     and chain account `account`: its predicates unchecked, EBLEDGERS on the ledger state;
+    *     `lastTickSlotNo` here, which the caller reads from the state,
+    *     `NewEpochState.Layout.Leios`) and its epoch, with the state's current parameters `pp` and
+    *     chain account `account`: its predicates unchecked, EBLEDGERS on the ledger state;
     *   - EBLEDGERS (`ebLedgersTransition`, `EbLedgers.hs:188-211`): each transaction in order by
     *     Dijkstra's LEDGER with the slot, the epoch and its index (`LedgerEnv slot (Just epochNo)
     *     ix`), annotated against the UTxO set the transactions before it left, the stored outputs

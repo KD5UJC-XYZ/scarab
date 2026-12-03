@@ -19,8 +19,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Network,
   SlotNo,
   TxIx,
-  UtxoTables,
-  Word64
+  UtxoTables
 }
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
@@ -430,11 +429,6 @@ class DijkstraClosureSuite extends FunSuite:
       appliedFrom(block.map(_.tx), holding(utxo), noProposals, tip),
       oneByOne(block.map(_.tx), holding(utxo), tip)
     )
-    assertEquals(
-      DijkstraClosure.closureTxBytes(block.map(_.tx)),
-      Word64.fromUnsigned(block.map(r => tx.sizeTxF[TxLevel.Top](r.tx)).sum)
-    )
-    assertEquals(DijkstraClosure.closureTxBytes(Vector.empty), Word64.fromUnsigned(0L))
   }
 
   private val B = DijkstraImpBatch

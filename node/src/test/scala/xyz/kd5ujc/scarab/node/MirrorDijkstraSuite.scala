@@ -566,7 +566,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           readOf(parent, block, h => Option.when(h == announced.hash)(closure)).certified
         )
         .value match
-        case Right(Right((applied, _))) =>
+        case Right(Right(applied)) =>
           val nes = MirrorDijkstra.inDijkstra(applied).getOrElse(fail("not a Dijkstra state"))
           val keys = EraProposals
             .proposalsActions(nes.es.ls.utxo.gov.cgsProposals)
@@ -974,11 +974,10 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       )
       assert(spent.nonEmpty && spent.forall(utxo(stamped).contains))
       applied.value match
-        case Right(Right((closed, bytes))) =>
+        case Right(Right(closed)) =>
           // unticked: the parent's epoch, not the block's
           assertEquals(closed.epoch, pre.nes.epoch)
           assertEquals(closed.epoch.toBigInt, BigInt(1))
-          assertEquals(bytes, DijkstraClosure.closureTxBytes(Vector(eraTx)))
           // the transaction's inputs spent and its first output created, as block 37 left them
           assert(spent.forall(i => !utxo(closed).contains(i)))
           assert(utxo(closed).contains(created))
@@ -1020,8 +1019,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val mirrored = MirrorDijkstra
         .closedThenTicked(env, tick, announcedParent, block._1, stamped, true, checked)
         .value match
-        case Right(Right((nes, _))) => nes
-        case other                  => fail(s"not applied: $other")
+        case Right(Right(nes)) => nes
+        case other             => fail(s"not applied: $other")
       // the mutant: the parent ticked first, then the closure on the ticked state
       val tickedFirst = xyz.kd5ujc.scarab.ledger.rules.EraBlock
         .tickedTo(tick)(stamped, block._1, Era.Dijkstra, block._1.hash)
@@ -1029,8 +1028,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val mutant = MirrorDijkstra
         .applyEndorserBlockIfCertified(env, announcedParent, tickedFirst, true, checked)
         .value match
-        case Right(Right((i: EraNes.InEra[e], _))) => i
-        case other                                 => fail(s"not applied: $other")
+        case Right(Right(i: EraNes.InEra[e])) => i
+        case other                            => fail(s"not applied: $other")
       assertEquals(mirrored.epoch.toBigInt, BigInt(2))
       assertEquals(mutant.nes.epoch.toBigInt, BigInt(2))
       // the closure's fee is in the fees the boundary's SNAP took when the closure came first, and
