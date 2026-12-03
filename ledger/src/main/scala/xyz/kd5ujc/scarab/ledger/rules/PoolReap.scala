@@ -83,10 +83,11 @@ object PoolReap:
   /** The BLS key hashes a reap leaves (`psBlsKeyHashes`), from the pool state before it and the
     * pools that retire at the epoch, in the state their future parameters give them.
     */
-  type ReleaseBls = (PState, SortedMap[KeyHash[StakePool], StakePoolState]) => SortedSet[BlsVerKeyHash]
+  type ReleaseBls =
+    (PState, SortedMap[KeyHash[StakePool], StakePoolState]) => SortedSet[BlsVerKeyHash]
 
-  /** Shelley's (the rule up to Conway, cardano-ledger 2db03976 `Shelley/Rules/PoolReap.hs`): the set
-    * as it is, which no era before Dijkstra maintains.
+  /** Shelley's (the rule up to Conway, cardano-ledger 2db03976 `Shelley/Rules/PoolReap.hs`): the
+    * set as it is, which no era before Dijkstra maintains.
     */
   val shelleyReleaseBls: ReleaseBls = (ps0, _) => ps0.blsKeyHashes
 

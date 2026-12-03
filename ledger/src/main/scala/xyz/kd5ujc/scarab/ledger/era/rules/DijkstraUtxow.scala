@@ -161,9 +161,9 @@ object DijkstraUtxow:
   private val u = EraUTxO.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
 
-  /** `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger
-    * 2db03976, 7ec62bae0): Shelley's `validateNeededWitnesses`, but the owners of a pool the body
-    * registers are needed only where `poolOwnersWitnessRequired` holds of the pool state `pState`
+  /** `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger 2db03976,
+    * 7ec62bae0): Shelley's `validateNeededWitnesses`, but the owners of a pool the body registers
+    * are needed only where `poolOwnersWitnessRequired` holds of the pool state `pState`
     * ([[DijkstraUTxO.poolOwnersWitnessRequired]]), and never for a phase-2 invalid transaction.
     * UTXOW gives it the transaction's own flag and the pool state after its sub-transactions;
     * SUBUTXOW the top-level transaction's flag and the certificate state it starts from.

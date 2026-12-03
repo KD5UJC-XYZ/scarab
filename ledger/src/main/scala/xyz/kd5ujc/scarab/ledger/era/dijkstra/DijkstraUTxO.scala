@@ -59,14 +59,14 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage as Lang
 object DijkstraUTxO:
   /** `poolOwnersWitnessRequired` (`UTxO.hs:187-210`, cardano-ledger 2db03976, 7ec62bae0): whether
     * the owners a pool registration names must witness the transaction. They need not where the
-    * certificate re-registers a registered pool with the parameters it has, its waiting ones if
-    * any or else its active ones, but for the voting key: an update of the voting key alone, a
+    * certificate re-registers a registered pool with the parameters it has, its waiting ones if any
+    * or else its active ones, but for the voting key: an update of the voting key alone, a
     * re-registration that changes nothing and a pool's un-retirement need no owner. The active
     * parameters are read back from the pool's state on the certificate's network
-    * (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:335-350`), so the account's network
-    * of the active parameters always matches; the waiting parameters keep their own. The fields
-    * are compared as the reference's derived `Eq` compares them: the relays and the metadata by
-    * what they mean ([[StakePoolParams]]).
+    * (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:335-350`), so the account's network of
+    * the active parameters always matches; the waiting parameters keep their own. The fields are
+    * compared as the reference's derived `Eq` compares them: the relays and the metadata by what
+    * they mean ([[StakePoolParams]]).
     */
   def poolOwnersWitnessRequired(pState: PState)(params: StakePoolParams): Boolean =
     pState.stakePools.get(params.id) match

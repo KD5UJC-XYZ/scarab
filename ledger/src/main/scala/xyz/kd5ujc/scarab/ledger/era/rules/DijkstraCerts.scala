@@ -109,9 +109,7 @@ object DijkstraPOOL:
             used: SortedSet[BlsVerKeyHash],
             own: List[Option[BlsVerKeyHash]]
         ): Option[BlsKey] =
-          newBlsKey.filter(_ =>
-            newBlsKeyHash.exists(used.contains) && !own.contains(newBlsKeyHash)
-          )
+          newBlsKey.filter(_ => newBlsKeyHash.exists(used.contains) && !own.contains(newBlsKeyHash))
         // `trackNewBlsKeyHash` (`:261`)
         def trackNewBlsKeyHash(used: SortedSet[BlsVerKeyHash]): SortedSet[BlsVerKeyHash] =
           newBlsKeyHash.fold(used)(used + _)
@@ -203,7 +201,9 @@ object DijkstraPOOL:
               def releaseFutureBlsKeyHash(
                   used: SortedSet[BlsVerKeyHash]
               ): SortedSet[BlsVerKeyHash] =
-                futureBlsKeyHash.filter(_ => futureBlsKeyHash != activeBlsKeyHash).fold(used)(used - _)
+                futureBlsKeyHash
+                  .filter(_ => futureBlsKeyHash != activeBlsKeyHash)
+                  .fold(used)(used - _)
               for
                 _ <- Sts.predicate[F, PoolPredFailure[E]](
                   ps.vrfKeyHashes.get(sppVrf).map(n => Word64.toBigInt(n.value)) ==

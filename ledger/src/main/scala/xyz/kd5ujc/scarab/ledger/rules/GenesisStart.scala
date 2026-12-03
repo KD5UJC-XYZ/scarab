@@ -431,11 +431,11 @@ object GenesisStart:
     * `Dijkstra/Transition.hs:59-62, 80-101`): the VRF key hashes counted again for the pools the
     * genesis registered without POOL (`populateVRFKeyHashes`), and their BLS key hashes collected
     * again (`populateBlsKeyHashes . populateVRFKeyHashes`, `Dijkstra/Transition.hs:58-63` at
-    * cardano-ledger 2db03976), and the Leios committee seated on
-    * the initial snapshots (`seatInitialLeiosCommittee`): the mark taken again at the state's epoch
-    * with the parameters' committee size and the key age the KES constants give, which selects its
-    * committee, and the set and go snapshots seeded from it. The state is of the Leios layout; a
-    * Dijkstra state of the 11.1 layout is not held.
+    * cardano-ledger 2db03976), and the Leios committee seated on the initial snapshots
+    * (`seatInitialLeiosCommittee`): the mark taken again at the state's epoch with the parameters'
+    * committee size and the key age the KES constants give, which selects its committee, and the
+    * set and go snapshots seeded from it. The state is of the Leios layout; a Dijkstra state of the
+    * 11.1 layout is not held.
     */
   private def seatInitialLeiosCommittee(
       globals: Globals,
