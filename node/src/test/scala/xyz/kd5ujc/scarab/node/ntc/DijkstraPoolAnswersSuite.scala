@@ -129,7 +129,7 @@ class DijkstraPoolAnswersSuite extends FunSuite:
 
   private val owner = "0d6a577e9441ad8ed9663931906e4d43ece8f82c712b1d0235affb06"
 
-  private def state(blsKey: PoolBlsKey): StakePoolState =
+  private def state(blsKey: PoolBlsKey, metadata: Option[Bytes]): StakePoolState =
     StakePoolState(
       vrf,
       blsKey,
@@ -139,15 +139,15 @@ class DijkstraPoolAnswersSuite extends FunSuite:
       Credential.KeyHashObj(ok(KeyHash.fromBytes[Staking](hex(owner)))),
       Sorted.set(Vector(ok(KeyHash.fromBytes[Staking](hex(owner))))),
       hex("80"),
-      None,
+      metadata,
       CompactCoin.fromUnsigned(500000000L),
       Sorted.emptySet
     )
 
-  private def params(blsKey: PoolBlsKey): Bytes =
+  private def params(blsKey: PoolBlsKey, metadata: Option[Bytes] = None): Bytes =
     val v12 = Versions.eraLow(ShelleyBasedEra.SDijkstra)
     CertStateAnswers
-      .withKey(0, hex(a), state(blsKey))
+      .withKey(0, hex(a), state(blsKey, metadata))
       .flatMap(p =>
         LeiosStateCodecs.stakePoolParams(using v12).write(p).left.map(_ => Unanswered.Unwritable)
       )
@@ -169,4 +169,29 @@ class DijkstraPoolAnswersSuite extends FunSuite:
 
   test("without a voting key they are the node's nine items") {
     assertEquals(params(PoolBlsKey.Leios(None)).hex, "89581c" + a + "5820" + vrfHex + rest)
+  }
+
+  /** `PoolMetadata` (`State/StakePool.hs:714-725`, cardano-ledger 2db03976): `[url, hash]`. */
+  private val url = "6e" + "636f6e73656e7375732e706f6f6c"
+  private val metadataHash = "427b7d"
+
+  test("a registered pool's metadata is written back as its state holds it, after the relays") {
+    val metadata = "82" + url + metadataHash
+    assertEquals(
+      params(PoolBlsKey.Leios(None), Some(hex(metadata))).hex,
+      "89581c" + a + "5820" + vrfHex + rest.dropRight(2) + metadata
+    )
+  }
+
+  test(
+    "a metadata URL of chunked text, which Dijkstra's decoder reads at version 12, is answered"
+  ) {
+    // `decodeUrl` reads a URL's text in either form from version 12 in the Leios build
+    // (`PoolMetadata.read`), so the pool's parameters are written rather than refused; which bytes
+    // its URL is then written with is the state's, an open difference (the reference writes the
+    // decoded URL as definite text)
+    val chunked = "82" + "7f" + url + "ff" + metadataHash
+    assert(
+      CertStateAnswers.withKey(0, hex(a), state(PoolBlsKey.Leios(None), Some(hex(chunked)))).isRight
+    )
   }
