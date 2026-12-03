@@ -530,7 +530,7 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
       assertEquals(needed, ann.needed[Alonzo].map((p, h) => (p.tag, BigInt(p.index), h)), c.name)
       assertEquals(u.getScriptsHashesNeeded(scriptsNeeded(c)), needed.map(_._3).toSet, c.name)
       // the scripts provided, by hash and kind: the witnesses' alone
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era).unScriptsProvided
+      val provided = u.getScriptsProvided(utxo, c.era).unScriptsProvided
       assertEquals(
         provided.map((h, sc) => h -> s.scriptPrefixTag(sc).toInt),
         ann.scripts.map((h, sc) => h -> (if sc.kind == ScriptKind.Native then 0 else sc.kind.tag)),
@@ -655,7 +655,7 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     cases.foreach { c =>
       val utxo = utxoOf(c)
       val st = AlonzoEraUTxO.mkStAnnTx(c.posix, eraParams(c), utxo, Map.empty, c.era)
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era)
+      val provided = u.getScriptsProvided(utxo, c.era)
       val (cache, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Alonzo](
         protVer(c.major),
         provided,

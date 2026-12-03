@@ -422,12 +422,12 @@ private[era] object DijkstraEraPParamsInstance extends DijkstraEraPParams[Dijkst
   def modifiedPPGroups(ppu: PParamsUpdate[Dijkstra]): SortedSet[PPGroups] =
     DijkstraPParams.modifiedGroups(ppu.hkd)
 
-  /** `ppuWellFormed` (`Dijkstra/PParams.hs:1150-1177`, cardano-ledger 2db03976): whatever the
+  /** `ppuWellFormed` (`Dijkstra/PParams.hs:1153-1180`, cardano-ledger 2db03976): whatever the
     * version, no set field among the sizes, the collateral percentage, the committee's term, the
     * actions' lifetime, the deposits, the price of a byte of UTxO, the desired number of pools and
     * the latest retirement epoch is zero, the update sets a field, and a maximum pledge leverage it
     * sets is no limit or at least one (`all ((>= 1) . unboundRational) . unMaxPledgeLeverage`,
-    * `:1168`, d85f58814).
+    * `:1171`, d85f58814).
     */
   def ppuWellFormed(pv: ProtVer, ppu: PParamsUpdate[Dijkstra]): Boolean =
     val u = ppu.hkd

@@ -128,7 +128,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
   /** The scripts the transaction provides, by `EraUTxO`'s `getScriptsProvided`. */
   private def scriptsProvided(s: Seen): ScriptsProvided[Conway] =
     EraUTxO.conway
-      .getScriptsProvided[TxLevel.Top](s.utxo, s.typed)(using EraUTxO.conway.txOf.bodyOf.top)
+      .getScriptsProvided(s.utxo, s.typed)
 
   /** `missingRequiredDatums`' failures on the era types. */
   private def typedDatums(s: Seen): Vector[ConwayUtxowPredFailure[Conway]] =
@@ -464,7 +464,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
       val outs = (body.inputs ++ body.referenceInputs).flatMap(s.stored.get)
       val flat = TxChecks.providedScripts(s.flat.witnesses, outs.toVector)
       val typed = EraUTxO.conway
-        .getScriptsProvided[TxLevel.Top](s.utxo, s.typed)(using EraUTxO.conway.txOf.bodyOf.top)
+        .getScriptsProvided(s.utxo, s.typed)
         .unScriptsProvided
       assertEquals(typed.keySet, flat.keySet, s.label)
       // each script's kind, and its bytes where the flat path keeps them (a witness script; an

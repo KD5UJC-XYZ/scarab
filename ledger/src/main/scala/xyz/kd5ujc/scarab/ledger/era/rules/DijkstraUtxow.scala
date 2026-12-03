@@ -161,7 +161,7 @@ object DijkstraUtxow:
   private val u = EraUTxO.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
 
-  /** `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger 2db03976,
+  /** `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:510-527`, cardano-ledger 2db03976,
     * 7ec62bae0): Shelley's `validateNeededWitnesses`, but the owners of a pool the body registers
     * are needed only where `poolOwnersWitnessRequired` holds of the pool state `pState`
     * ([[DijkstraUTxO.poolOwnersWitnessRequired]]), and never for a phase-2 invalid transaction.
@@ -218,9 +218,9 @@ object DijkstraUtxow:
     *   - the datums of the top level's inputs, the supplemental datums allowed those of the body
     *     without its sub-transactions in the legacy mode;
     *   - the top level's redeemers;
-    *   - the signatures (on the signal), the keys needed against the certificate state before the
-    *     transaction, the auxiliary data and the well-formed scripts (on the signal), and the
-    *     script integrity hash, of the top level;
+    *   - the signatures (on the signal), the keys needed ([[validateDijkstraNeededWitnesses]], the
+    *     pool state after the sub-transactions, commit 7ec62bae0), the auxiliary data and the
+    *     well-formed scripts (on the signal), and the script integrity hash, of the top level;
     *   - the guards the levels require of the top level (on the signal), and the required guards'
     *     datums;
     * then Dijkstra's UTXO as a sub-rule, its failures and events embedded in UTXOW's
@@ -267,8 +267,11 @@ object DijkstraUtxow:
           b.referenceInputs[TxLevel.Sub](sub.body)(using BothLevels.Sub) ++
             b.inputs[TxLevel.Sub](sub.body)(using BothLevels.Sub)
       }
+    // the reference scripts of the outputs the batch creates count too (CIP-0172, commit
+    // 8ad70261c; `Utxow.hs:270-289`, cardano-ledger 2db03976), the earlier kept by `<>`
     lazy val refScripts =
-      BabbageUTxO.getReferenceScripts(originalUtxo, allRefScriptInputs)(using b.outputsOf).keySet
+      (BabbageUTxO.getReferenceScripts(originalUtxo, allRefScriptInputs)(using b.outputsOf) ++
+        DijkstraUTxO.getRefScriptsFromCreatedTxOuts(txBody)).keySet
     lazy val datums = u.plutusLegacyModeStAnnTx(stAnnTx) match
       case PlutusLegacyMode.Legacy =>
         AlonzoUtxow.missingRequiredDatumsAllowing[Dijkstra, TxLevel.Top](

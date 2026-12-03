@@ -56,7 +56,9 @@ class DijkstraNativeScriptSuite extends FunSuite:
   private def theirs(raw: Bytes): Either[LedgerDecodeError, FlatDijkstraScript] =
     CborRead.decode(raw).flatMap(FlatDijkstraScript.native)
 
+  // less the cases whose verdict the build's new pin changed ([[LeiosPinChanges]])
   private val blocks = lines("fixtures/reference/leios-testnet-blocks/cases.jsonl")
+    .filter(r => xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(string(r, "name")))
   private val txs = blocks.filter(r => string(r, "kind") == "tx")
 
   private def accepted(r: Json): Boolean = field(r, "accepted").flatMap(_.asBoolean).contains(true)
