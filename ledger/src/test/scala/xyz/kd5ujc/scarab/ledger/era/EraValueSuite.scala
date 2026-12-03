@@ -5,7 +5,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, TxBody as FlatTxBody}
+import xyz.kd5ujc.scarab.ledger.{Block, TxBody as FlatTxBody, TxChecks}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, CompactCoin, Mary}
@@ -199,6 +199,28 @@ class EraValueSuite extends ScalaCheckSuite:
     // 12 bytes for each of 3 triples, 28 for each of 2 policies, and "Snark" and "Boojum"
     assertEquals(ma.size(example), BigInt(6 + (3 * 12 + 2 * 28 + 5 + 6 + 7) / 8))
     assertEquals(ma.size(example), BigInt(19))
+  }
+
+  test("size counts a representation past 2^31 bytes as the reference's 64-bit Int does") {
+    // No decoded output holds such a value, and one built in memory takes minutes to count, so the
+    // arithmetic is checked on the counts (`representationSize`, `Mary/Value.hs:714-728`, an `Int`
+    // of 64 bits; `size` at 225-246, cardano-ledger f649f975). 183,500,800 triples take
+    // 2,202,009,600 bytes, past what a 32-bit count holds, which wrapped to a negative size.
+    val words =
+      TxChecks.representationWords(triples = 183500800L, policies = 2800L, nameBytes = 262144L)
+    assertEquals(words, BigInt(6) + (BigInt(2202009600L) + 78400 + 262144 + 7) / 8)
+    assertEquals(words, BigInt(275293774L))
+    // the largest counts a value in memory can have: each below 2^62, and their bytes exact
+    val most = Long.MaxValue / 2
+    assertEquals(
+      TxChecks.representationWords(most, most, most),
+      BigInt(6) + (BigInt(most) * (12 + 28 + 1) + 7) / 8
+    )
+    // the counts of the worked example give its size
+    assertEquals(
+      TxChecks.representationWords(triples = 3, policies = 2, nameBytes = 11),
+      ma.size(example)
+    )
   }
 
   test("the compact form of the worked example is the layout `to` writes") {
