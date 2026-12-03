@@ -114,3 +114,16 @@ Other parts: [part 1](evidence-log-1.md), [part 2](evidence-log-2.md), [part 3](
   - **Commit:** `38fb34c62` on `main` since 2026-12-01 01:41Z (#1581, #1583); before it `4982f0c83` from 2026-11-30 19:33Z and `c9c81e3a9` from 2026-11-30 04:59Z to 18:44Z, both on `main`: the revisions of the blocks above. Before 2026-11-30 the pool also ran builds of pull requests under review.
   - **Environment:** 2026-11-22 to 2026-12-01; the testnet's own build `rc-2026w47` (`--reference-build leios-rc-2026w47`, [the Leios note, section 12](../leios.md#12-the-leios-reference-the-build-the-testnet-runs-2026-11-03-711)) as the relay beside it; JDK 25 with the JIT workaround of #1521. Raw run artifacts are not published.
 
+
+- **Run:** Mainnet sync from genesis to the tip on one build, uninterrupted (D6, #25): `follow --genesis-dir <mainnet, GenesisMode> --topology <backbone relays as local roots, the official peer snapshot> --db <empty>`, side by side with a cardano-node 11.2.1 started at the same moment on the same machine ([performance section 73](../performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25))
+  - **Result:** At the tip 26 h 20 min 54 s after the start (2026-12-01 18:57:07 to 2026-12-02 21:18:02 UTC), with no restart and no ledger defect event: 14,278,170 blocks through every era from Byron to Conway in Genesis mode.
+    - Tip compared with Koios at 21:29 UTC: block 14,278,203, hash `3b58f6bed0300122a862c9ad246c7a81980f38111e6dc16110093a70b03e2f18`, equal.
+    - Resources: 3.65 cores on average of the 16 it had; resident memory up to 57.3 GiB, live heap up to 23.9 GiB; a 225 GB database at the tip.
+    - The comparison with the cardano-node beside it is recorded when that node reaches the tip.
+  - **Commit:** `e85bbb52a` on `main`, a clean build
+  - **Environment:** One machine (Intel Core Ultra 9 285K, 24 cores; WSL2 and Docker Desktop): the node's container 16 cores, a memory limit of 64 GiB raised to 72 GiB during the run without a restart, `-Xms16g -Xmx48g` G1 with the JIT workaround of #1521, database on SSD. Raw run artifacts are not published.
+
+- **Run:** Mainnet sync from genesis to the tip on one build, with restarts (tag `v0.2.0-alpha.2`)
+  - **Result:** At the tip on 2026-12-01 17:58 UTC: block 14,273,263, hash `ab1c7c9cd5990987920a545dd24c87700a14379bfdc7f694358fc5de9cf778d0`, equal to Koios. 62.6 hours of syncing over 64.9 hours from the start (2026-11-29 01:04 UTC). Six faults of the host (single-bit memory errors and JVM crashes), each resumed on the same build with no code change.
+  - **Commit:** `c9d91bbba` on `main`, tagged `v0.2.0-alpha.2`
+  - **Environment:** Another host: 8 cores, a 24 GiB container, `-Xmx16g` G1 with the JIT workaround of #1521, the database on a hard disk and the UTxO store on SSD. Raw run artifacts are not published.
