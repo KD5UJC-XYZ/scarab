@@ -455,60 +455,29 @@ class StampTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
             self.check(1, self.linked("#issuecomment-11"), [comment(11, "Approved.", user=MAINTAINER)])
 
-    def test_a_review_written_in_the_section_carries_its_stamp_on_a_line_of_its_own(self):
-        for section in [stamp("high") + "\n" + INLINE, INLINE + "\n" + stamp("xhigh") + "  \n",
-                        INLINE + "\n   " + stamp("high") + "\n"]:
+    def test_from_the_cutoff_a_review_written_in_the_section_does_not_count_and_prose_beside_the_link_stays(self):
+        # From the cutoff the review is a comment or a pull request review that the section links: prose there, with
+        # or without a stamp line, is no review, even when the stamped comment exists but is not linked.
+        refused = ("a review written in the section does not count: post it as a comment or a pull request review "
+                   "and link it")
+        for section in [INLINE, stamp("high") + "\n" + INLINE, INLINE + "\n" + stamp("xhigh") + "\n",
+                        (stamp("high") + "\n" + INLINE).replace("\n", "\r\n")]:
+            with self.subTest(section=section), self.assertRaisesRegex(policy.PolicyError, refused):
+                self.check(1, section, [comment(11, stamped("high"))])
+        # Prose beside the link, such as the dispositions, stays; a stamp line written there is not read, at any effort.
+        for section in [INLINE + self.linked("#issuecomment-11"),
+                        stamp("medium") + "\n" + INLINE + self.linked("#issuecomment-11")]:
             with self.subTest(section=section):
-                self.assertEqual(self.check(1, section), 1)
+                self.assertEqual(self.check(1, section, [comment(11, stamped("high"))]), 1)
         with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
-            self.check(1, INLINE)
-        with self.assertRaisesRegex(policy.PolicyError, "the stamp in the section: .*below high"):
-            self.check(1, stamp("medium") + "\n" + INLINE)
-        for hidden in [INLINE + "\n```\n" + stamp("high") + "\n```\n", INLINE + "\n\n    " + stamp("high") + "\n",
-                       INLINE + "Stamp: `" + stamp("high") + "`\n", INLINE + "see " + stamp("high") + "\n",
-                       INLINE + "\n## Evidence and docs\n\n" + stamp("high") + "\n"]:
-            with self.subTest(hidden=hidden), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
-                self.check(1, hidden)
-        with self.assertRaisesRegex(policy.PolicyError, 'needs an "## Independent review" section'):
-            self.check(1, stamp("high") + "\nClean, nothing found.\n")
-        with self.assertRaisesRegex(policy.PolicyError, "the stamp in the section: the stamp repeats"):
-            self.check(1, stamp("high", effort2=None).replace("effort2=None", "effort=high") + "\n" + INLINE)
-
-    def test_a_stamp_written_in_the_section_is_read_with_crlf_line_ends_and_only_where_github_shows_none(self):
-        crlf = lambda text: text.replace("\n", "\r\n")
-        self.assertEqual(self.check(1, crlf(stamp("high") + "\n" + INLINE)), 1)
-        with self.assertRaisesRegex(policy.PolicyError, "the stamp in the section: .*below high"):
-            self.check(1, crlf(stamp("medium") + "\n" + INLINE + self.linked("#pullrequestreview-21")),
-                       reviews=[review_of(21)])
-        # The marking character is one the body does not hold: text carrying the first candidate is not read as a
-        # marked stamp, and the candidate neither splices a keyword nor separates two fields.
-        mark = "\ue000"
-        inner = stamp("high")[4:-3]
-        spliced = stamp("high").replace("codex-review", "codex-re" + mark + "view")
-        for forged in [INLINE + mark + inner + mark + "\n", INLINE + spliced + "\n"]:
-            with self.subTest(forged=forged), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
-                self.check(1, forged)
-        for forged, message in [(stamp("high").replace(" effort=", mark + " effort="), "not on an accepted model"),
-                                (stamp("high").replace(" effort=", mark + "effort="), "lacks effort")]:
-            with self.subTest(forged=forged), self.assertRaisesRegex(policy.PolicyError,
-                                                                     "the stamp in the section: .*" + message):
-                self.check(1, INLINE + forged + "\n")
-        self.assertEqual(self.check(1, INLINE + mark + "\n" + stamp("high") + "\n"), 1)
-        every = "".join(map(chr, range(0xE000, 0xF900)))
-        with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
-            self.check(1, INLINE + every + "\n" + stamp("high") + "\n")
-        # A line that starts with `<!--` opens an HTML block in GitHub's Markdown, so neither backticks around it nor an
-        # HTML element make it text a reader sees: it is a hidden stamp line like any other.
-        for section in [INLINE + "`\n" + stamp("high") + "\n`\n", INLINE + "<pre>\n" + stamp("high") + "\n</pre>\n",
-                        INLINE + "a ` b\n\n" + stamp("high") + "\n\nc ` d\n"]:
+            self.check(1, stamp("high") + "\n" + INLINE + self.linked("#issuecomment-12"),
+                       [comment(12, "Dispositions below.")])
+        # Before the cutoff the review written in the section still counts, with or without a stamp line.
+        for section in [INLINE, stamp("high") + "\n" + INLINE]:
             with self.subTest(section=section):
-                self.assertEqual(self.check(1, section), 1)
-        # Indented four spaces or a tab, the line no longer opens an HTML block: after a paragraph line it continues
-        # the paragraph, where a code span can show it as text, so it is no stamp line.
-        for indent in ["    ", "\t"]:
-            with self.subTest(indent=indent), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
-                self.check(1, INLINE + "a `\n" + indent + stamp("high") + "\n`\n")
-        self.assertEqual(self.check(1, INLINE + "   " + stamp("high") + "\n"), 1)
+                self.assertEqual(self.check(1, section, created=BEFORE_CUTOFF, evidence=False), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "or holds that review written in the section"):
+            self.check(1, "Pending.\n", created=BEFORE_CUTOFF, evidence=False)
 
     def test_an_unstamped_comment_may_be_linked_beside_a_review_and_every_stamp_meets_the_floor(self):
         self.assertEqual(self.check(1, self.linked("#issuecomment-11", "#issuecomment-12"),

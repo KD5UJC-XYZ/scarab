@@ -9,18 +9,18 @@ approval link) and "Gaps" (`None`, or bullets that each start with an issue link
 `None` may go on in prose. A pull request that is not a draft (the event's `draft` flag) also carries an
 "Independent review" section that links the review of its final diff posted on it, a comment or a review of that pull
 request (`https://github.com/<repository>/pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`;
-CONTRIBUTING.md, "Independent review"), or holds that review written in the section (`INLINE_REVIEW_WORDS` words of
-visible prose or more); any other link, such as an attribution line after the section, is not one, and a draft passes
-without it. The stated level has floors from the changed files (`--files-nul`, the pull request's
+CONTRIBUTING.md, "Independent review"), or, for a pull request created before `STAMP_CUTOFF`, holds that review
+written in the section (`INLINE_REVIEW_WORDS` words of visible prose or more); any other link, such as an attribution
+line after the section, is not one, and a draft passes without it. The stated level has floors from the changed files (`--files-nul`, the pull request's
 changed paths): a file that is not documentation makes it at least 1, and the persisted-format register at least 3, as the
 levels table of CONTRIBUTING.md defines them.
 
 A pull request created at or after `STAMP_CUTOFF` (the event's `created_at`; one without a readable time is held to it
-too) also shows who reviewed it. Given its comments (`--comments`) and reviews (`--reviews`), one JSON object per line
-with `id`, `body`, `user` (`id`, `type`) and, for a review, `state`, the section counts only when it links a comment or
-a submitted review whose first line is the stamp of `scripts/codex_review.py`, or a submitted review by a person other
-than the author (by account id), or holds the review written in the section with a stamp on a line of its own there.
-Every stamp it links, and every stamp in a review written there, names a model `codex_review.MODELS` accepts at an
+too) links its review, and a review written in the section does not count for it; prose beside the link, such as
+the dispositions, stays. Given its comments (`--comments`) and reviews (`--reviews`), one JSON object per line with
+`id`, `body`, `user` (`id`, `type`) and, for a review, `state`, the section also shows who reviewed it: it links a
+comment or a submitted review whose first line is the stamp of `scripts/codex_review.py`, or a submitted review by a
+person other than the author (by account id). Every stamp it links names a model `codex_review.MODELS` accepts at an
 effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). An
 older pull request keeps the rule of the paragraph above. A bot's pull request (a release
 proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
@@ -258,38 +258,45 @@ def visible_prose(text):
 
 def inline_review(text):
     """Whether the section carries the review itself, written in the body: at least `INLINE_REVIEW_WORDS` words of
-    visible prose (`visible_prose`), so "Pending", a bare footer or hidden text is not a review."""
+    visible prose (`visible_prose`), so "Pending", a bare footer or hidden text is not a review. This form counts only
+    for a pull request created before `STAMP_CUTOFF` (`check_review`)."""
     return len(visible_prose(text)) >= INLINE_REVIEW_WORDS
 
 
 def check_review(pr, level=None, files=(), evidence=None):
     """A pull request that is not a draft records the independent review of its final diff in its "Independent
-    review" section, as `rendered_section` reads it: either a link GitHub renders (`link_targets`: its destination,
-    with reference definitions read from the whole body), outside code spans, to a comment or a review of that pull
-    request (`review_link`), or the review written in the section itself (`inline_review`). Another link, such as
-    the attribution line a body ends with, which falls in its last section, is not a review. A pull request held to
-    the stamp (`stamp_required`) also passes `check_stamps`, given its comments and reviews (`evidence`)."""
+    review" section, as `rendered_section` reads it: a link GitHub renders (`link_targets`: its destination, with
+    reference definitions read from the whole body), outside code spans, to a comment or a review of that pull request
+    (`review_link`), or, for a pull request created before `STAMP_CUTOFF`, the review written in the section itself
+    (`inline_review`); that form ends at the cutoff. Another link, such as the attribution line a body ends with, which
+    falls in its last section, is not a review. A pull request held to the stamp (`stamp_required`) must link its
+    review, beside any prose, and passes `check_stamps`, given its comments and reviews (`evidence`)."""
     if pr.get("draft") is True:
         return
     text, link = rendered_section(pr.get("body"), REVIEW), review_link(pr)
     linked = [] if text is None or link is None else [
         found for found in (link.match(target) for target in
                             link_targets(HTML_CODE.sub(" ", without_code_spans(text)), pr.get("body"))) if found]
-    inline = text is not None and inline_review(text)
-    require(linked or inline,
+    if stamp_required(pr):
+        require(linked,
+                'a pull request that is not a draft needs an "## Independent review" section that links the review of '
+                "its final diff, posted on it as a comment or a pull request review (https://github.com/<repository>/"
+                "pull/<number>#issuecomment-<id> or #pullrequestreview-<id>); for a pull request created at or after "
+                f"{STAMP_CUTOFF}, a review written in the section does not count: post it as a comment or a pull "
+                'request review and link it there (CONTRIBUTING.md, "Independent review"); keep it a draft until then')
+        check_stamps(pr, level, files, evidence, [(m.group(1).lower(), m.group(2)) for m in linked])
+        return
+    require(linked or (text is not None and inline_review(text)),
             'a pull request that is not a draft needs an "## Independent review" section that links the review of its '
             "final diff posted on it, a comment or a review of this pull request (https://github.com/<repository>/pull/"
             "<number>#issuecomment-<id> or #pullrequestreview-<id>), or holds that review written in the section "
             f"(at least {INLINE_REVIEW_WORDS} words besides the attribution line; CONTRIBUTING.md, \"Independent "
             'review"); keep it a draft until then')
-    if stamp_required(pr):
-        check_stamps(pr, level, files, evidence, [(m.group(1).lower(), m.group(2)) for m in linked], inline)
 
 
 STAMP_CUTOFF = "2026-12-04T00:00:00Z"
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 SUBMITTED = ("APPROVED", "CHANGES_REQUESTED", "COMMENTED")
-STAMP_LINE = re.compile(r"^( {0,3})<!--( codex-review [^\n]*? )-->([ \t\r]*)$", re.MULTILINE)
 
 
 def stamp_required(pr):
@@ -306,25 +313,6 @@ def stamp_required(pr):
     return created >= STAMP_CUTOFF
 
 
-def section_stamps(body):
-    """The stamps written in the "Independent review" section, each a line of its own, read where GitHub renders the
-    section (`rendered_section`), so a stamp in a fenced or indented code block, which GitHub shows as text, is none.
-    A line that starts with `<!--`, indented three spaces at most, opens an HTML block in GitHub's Markdown, so no code
-    span holds a stamp line; a line indented further is no stamp line. A
-    stamp is an HTML comment, which the reading drops, so each stamp line is marked first and read back after, with a
-    character of the private use area that the body does not hold, so that no other text carries the mark."""
-    body = body or ""
-    held = set(body)
-    mark = next((c for c in map(chr, range(0xE000, 0xF900)) if c not in held), None)
-    if mark is None:
-        return []
-    marked = STAMP_LINE.sub(lambda m: f"{m.group(1)}{mark}{m.group(2)}{mark}{m.group(3)}", body)
-    lines = [line.strip() for line in (rendered_section(marked, REVIEW) or "").split("\n")]
-    found = [codex_review.stamp_line(f"<!--{line[1:-1]}-->") for line in lines
-             if len(line) > 1 and line[0] == mark and line[-1] == mark]
-    return [fields for fields in found if fields is not None]
-
-
 def person_review(review, author):
     """Whether `review` is a submitted GitHub review by a person other than the pull request's `author` (account
     ids)."""
@@ -333,14 +321,12 @@ def person_review(review, author):
             and user.get("type") == "User" and review.get("state") in SUBMITTED)
 
 
-def check_stamps(pr, level, files, evidence, linked, inline):
+def check_stamps(pr, level, files, evidence, linked):
     """The section shows who reviewed the pull request: among the comments and reviews it links (`linked`, pairs of
     kind and id, looked up in `evidence`), a comment or a submitted review whose first line is the stamp of
-    `codex_review.py`, or a submitted review by a person other than the author (`person_review`); or, when the review is
-    written in the section (`inline`), a stamp on a line of its own there (`section_stamps`). Every stamp linked,
-    whatever the state of the review that carries it, and every stamp of a review written in the section, meets
-    `codex_review.stamp_problem` for the stated level and the changed files; an unstamped comment (a disposition, a
-    reply) may be linked beside them."""
+    `codex_review.py`, or a submitted review by a person other than the author (`person_review`). Every stamp linked,
+    whatever the state of the review that carries it, meets `codex_review.stamp_problem` for the stated level and the
+    changed files; an unstamped comment (a disposition, a reply) may be linked beside them."""
     require(evidence is not None, "the comments and reviews of the pull request were not read (--comments, --reviews), "
             "so the review the section links cannot be checked")
     comments, reviews = ({str(item.get("id")): item for item in group} for group in evidence)
@@ -361,13 +347,6 @@ def check_stamps(pr, level, files, evidence, linked, inline):
             reviewers += [where] if submitted else []
         elif kind == "pullrequestreview" and person_review(item, author):
             reviewers.append(where)
-    if inline:
-        try:
-            found = [("the stamp in the section", fields) for fields in section_stamps(pr.get("body"))]
-        except codex_review.ReviewError as error:
-            raise PolicyError(f"the stamp in the section: {error}") from error
-        stamps += found
-        reviewers += [where for where, _ in found]
     for where, fields in stamps:
         problem = codex_review.stamp_problem(fields, level, files)
         require(problem is None, f"{where}: {problem}; run the review again with scripts/codex_review.py "
@@ -375,8 +354,7 @@ def check_stamps(pr, level, files, evidence, linked, inline):
     need = codex_review.floor(level, files)
     require(reviewers, 'the "Independent review" section shows no reviewer: link a comment or a review that '
             f"starts with the stamp of scripts/codex_review.py at effort {need} or above, or a GitHub review submitted "
-            "by a person other than the author, or write the review in the section with its stamp on a line of its own "
-            "(CONTRIBUTING.md, \"Independent review\")")
+            "by a person other than the author (CONTRIBUTING.md, \"Independent review\")")
 
 
 def level_floor(files):
