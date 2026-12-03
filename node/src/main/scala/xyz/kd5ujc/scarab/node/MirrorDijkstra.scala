@@ -133,8 +133,8 @@ private[node] object MirrorDijkstra:
   /** A certifying block's Leios checks held: the endorser block it certifies, and what the
     * endorser-block store holds for it, its references and its closure, read only once the checks
     * held (`lookupEbClosure` after `verifyLeiosCert`, `Forker.hs:660-682`, ouroboros-consensus
-    * 2416493b) and decoded once ([[DijkstraClosure.resolveEndorserBlock]], as `ResolveEndorserBlock`
-    * and `decodeEndorserBlock` give it, ouroboros-consensus e22007791).
+    * 2416493b) and decoded once ([[DijkstraClosure.resolveEndorserBlock]], as
+    * `ResolveEndorserBlock` and `decodeEndorserBlock` give it, ouroboros-consensus e22007791).
     */
   final case class Verified(
       point: EbPoint,

@@ -51,8 +51,8 @@ final case class DijkstraBbodyEnv(
 )
 
 object DijkstraBbodyEnv:
-  /** The environment of the parameters, the account and a seated committee, decoded where
-    * LEIOSCERT reads it ([[DijkstraLeiosCert.committee]]), once.
+  /** The environment of the parameters, the account and a seated committee, decoded where LEIOSCERT
+    * reads it ([[DijkstraLeiosCert.committee]]), once.
     */
   def of(
       pp: PParams[Dijkstra],
@@ -94,14 +94,14 @@ object DijkstraBbody:
   def leiosDiffusionPeriodLength(pp: PParams[Dijkstra]): Milliseconds32 =
     param(dp.hkdLeiosDiffusionPeriodLengthL[Identity])(pp)
 
-  /** The committee of the set snapshot (`esSnapshotsL . ssStakeSetL . ssLeiosCommitteeL`), the
-    * one the Leios layout's snapshots hold; the 11.1 layout holds none, and its Dijkstra state is
-    * none the Leios build holds ([[LeiosCertificationDefect.CommitteeOfNode11_1]]).
+  /** The committee of the set snapshot (`esSnapshotsL . ssStakeSetL . ssLeiosCommitteeL`), the one
+    * the Leios layout's snapshots hold; the 11.1 layout holds none, and its Dijkstra state is none
+    * the Leios build holds ([[LeiosCertificationDefect.CommitteeOfNode11_1]]).
     */
   def setCommittee(nes: NewEpochState[Dijkstra]): Either[LeiosCertificationDefect, LeiosCommittee] =
     nes.es.snapshots.layout match
       case SnapShots.Layout.Leios(_, _, _, set) => Right(set)
-      case SnapShots.Layout.Node11_1            => Left(LeiosCertificationDefect.CommitteeOfNode11_1)
+      case SnapShots.Layout.Node11_1 => Left(LeiosCertificationDefect.CommitteeOfNode11_1)
 
   /** `mkDijkstraBlockEnv` (`Cardano/Ledger/Dijkstra.hs:131-140`, cardano-ledger 2db03976, 552221cf7
     * and 88b6fb0c6): BBODY's environment of a state, the one the block is ticked to: its current

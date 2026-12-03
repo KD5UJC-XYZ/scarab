@@ -78,9 +78,9 @@ object EbPredFailure:
   given [E <: EraTag]: CanEqual[EbPredFailure[E], EbPredFailure[E]] = CanEqual.derived
 
 /** `InvalidEndorserBlockReferences` (`Dijkstra/Block.hs:173-175`, cardano-ledger 2db03976): what
-  * `applyEndorserBlockNoValidation` throws when the references of the endorser block it applies
-  * are not the ones announced, or it was applied before. Consensus applies an endorser block only
-  * once a block certifies the one announced and it is acquired, so the reference meets it as an
+  * `applyEndorserBlockNoValidation` throws when the references of the endorser block it applies are
+  * not the ones announced, or it was applied before. Consensus applies an endorser block only once
+  * a block certifies the one announced and it is acquired, so the reference meets it as an
   * exception, the node's defect, never a refusal of a block.
   */
 final case class InvalidEndorserBlockReferences(failures: NonEmptyChain[EbPredFailure[Dijkstra]])
@@ -93,7 +93,9 @@ object DijkstraEb:
   def maxEndorserBlockReferencesSize(pp: PParams[Dijkstra]): Unsigned[W32] =
     PParams.lensHKD[Dijkstra].andThen(dp.hkdMaxEndorserBlockReferencesSizeL[Identity]).get(pp)
 
-  /** `validateEbReferencesSize` (`Eb.hs:246-259`): the references' size at most the parameter's. */
+  /** `validateEbReferencesSize` (`Eb.hs:246-259`, cardano-ledger 2db03976): the references' size at
+    * most the parameter's.
+    */
   def validateEbReferencesSize(
       pp: PParams[Dijkstra],
       refs: EbReferences
@@ -106,7 +108,8 @@ object DijkstraEb:
       )
     )
 
-  /** `validateEbAnnouncementSlot` (`Eb.hs:261-269`): the slot of the last tick the announcement's.
+  /** `validateEbAnnouncementSlot` (`Eb.hs:261-269`, cardano-ledger 2db03976): the slot of the last
+    * tick the announcement's.
     */
   def validateEbAnnouncementSlot(
       ebA: EbAnnouncement,
@@ -119,7 +122,9 @@ object DijkstraEb:
       )
     )
 
-  /** `validateEbAnnouncementHash` (`Eb.hs:271-282`): the references' hash the announced one. */
+  /** `validateEbAnnouncementHash` (`Eb.hs:271-282`, cardano-ledger 2db03976): the references' hash
+    * the announced one.
+    */
   def validateEbAnnouncementHash(
       announcement: xyz.kd5ujc.scarab.ledger.EbReferencesAnnouncement,
       refs: EbReferences
@@ -131,7 +136,9 @@ object DijkstraEb:
       )
     )
 
-  /** `validateEbAnnouncementSize` (`Eb.hs:284-295`): the references' size the announced one. */
+  /** `validateEbAnnouncementSize` (`Eb.hs:284-295`, cardano-ledger 2db03976): the references' size
+    * the announced one.
+    */
   def validateEbAnnouncementSize(
       announcement: xyz.kd5ujc.scarab.ledger.EbReferencesAnnouncement,
       refs: EbReferences
@@ -143,15 +150,17 @@ object DijkstraEb:
       )
     )
 
-  /** `validateEbNotApplied` (`Eb.hs:297-301`): the announced endorser block not applied yet. */
+  /** `validateEbNotApplied` (`Eb.hs:297-301`, cardano-ledger 2db03976): the announced endorser
+    * block not applied yet.
+    */
   def validateEbNotApplied(ebA: EbAnnouncement): Test[EbPredFailure[Dijkstra]] =
     Test.failureUnless(
       !ebA.isApplied,
       EbPredFailure.EbAlreadyAppliedInEB(ebA.announcement.hash)
     )
 
-  /** `validateEbReferences` (`Eb.hs:231-244`): the four checks of the references against the
-    * announcement, in that order, every failure kept.
+  /** `validateEbReferences` (`Eb.hs:231-244`, cardano-ledger 2db03976): the four checks of the
+    * references against the announcement, in that order, every failure kept.
     */
   def validateEbReferences(
       pp: PParams[Dijkstra],
@@ -165,9 +174,9 @@ object DijkstraEb:
       validateEbNotApplied(ebA)
     )
 
-  /** The failures `applyEndorserBlockNoValidation` throws on (`Block.hs:161-166`): none announced
-    * (`EbWasNotAnnouncedInEB`), or the references' failures against the announcement
-    * ([[validateEbReferences]]); the slot is not checked.
+  /** The failures `applyEndorserBlockNoValidation` throws on (`Dijkstra/Block.hs:161-166`,
+    * cardano-ledger 2db03976): none announced (`EbWasNotAnnouncedInEB`), or the references'
+    * failures against the announcement ([[validateEbReferences]]); the slot is not checked.
     */
   def referencesValidation(
       pp: PParams[Dijkstra],
@@ -178,7 +187,9 @@ object DijkstraEb:
       case None      => Some(NonEmptyChain.one(EbPredFailure.EbWasNotAnnouncedInEB(refs.hash)))
       case Some(ebA) => Test.failures(validateEbReferences(pp, ebA, refs))
 
-  /** The events a rule run with `EPDiscard` tells (`Block.hs:167-168`): none kept. */
+  /** The events a rule run with `EPDiscard` tells (`Dijkstra/Block.hs:167-168`, cardano-ledger
+    * 2db03976): none kept.
+    */
   private def discarded[F[_], Ev](using F: Applicative[F]): Tell[F, Chain[Ev]] =
     new Tell[F, Chain[Ev]]:
       val functor: Functor[F] = F
@@ -203,15 +214,16 @@ object DijkstraEb:
     *     here;
     *   - then the announcement marked applied (`ebIsAppliedL .~ True`, `Eb.hs:226-229`).
     *
-    * As under `ValidateNone` in the reference, no failure is recorded ([[Judge.validateNone]]),
-    * the static checks and the scripts' evaluation, the labelled parts of the rules, are skipped
+    * As under `ValidateNone` in the reference, no failure is recorded ([[Judge.validateNone]]), the
+    * static checks and the scripts' evaluation, the labelled parts of the rules, are skipped
     * ([[TxEnv.Validation.NonStatic]]), so UTXOS evaluates no script and takes each transaction's
     * validity flag as it is, and no member of a transaction's annotation is read but its
     * sub-transactions. Each transaction is annotated with an empty script cache: the reference
     * passes on the one the annotation before it left (`cacheStAnnTxG`, `EbLedgers.hs:207`), which
     * only saves decoding work and which nothing reads here; reading it would evaluate members of
-    * the annotation the reference leaves unevaluated. The defects are the rules' ([[UtxoStateDefect]],
-    * [[LedgerDefect]], [[PoolDefect]], [[GovDefect]], [[ScriptVerdictUnavailable]]).
+    * the annotation the reference leaves unevaluated. The defects are the rules'
+    * ([[UtxoStateDefect]], [[LedgerDefect]], [[PoolDefect]], [[GovDefect]],
+    * [[ScriptVerdictUnavailable]]).
     */
   def applyEndorserBlockNoValidation[F[_]: Monad](
       lastTickSlotNo: SlotNo,
@@ -242,9 +254,10 @@ object DijkstraEb:
     for
       before <- state.get
       _ <- referencesValidation(pp, before.lastEbAnnouncement, eb.references).fold(Monad[F].unit)(
-        failures => invalid.raise[InvalidEndorserBlockReferences, Unit](
-          InvalidEndorserBlockReferences(failures)
-        )
+        failures =>
+          invalid.raise[InvalidEndorserBlockReferences, Unit](
+            InvalidEndorserBlockReferences(failures)
+          )
       )
       globals <- ask.ask[Globals]
       epochNo = EpochNo.fromUnsigned(globals.epochOf(lastTickSlotNo.toBigInt).toLong)
@@ -267,6 +280,8 @@ object DijkstraEb:
         yield ()
       }
       _ <- state.modify(ls =>
-        ls.copy(lastEbAnnouncement = ls.lastEbAnnouncement.map(EbAnnouncement.isApplied.replace(true)))
+        ls.copy(lastEbAnnouncement =
+          ls.lastEbAnnouncement.map(EbAnnouncement.isApplied.replace(true))
+        )
       )
     yield ()

@@ -40,7 +40,7 @@ object StateAdmission:
       // its HARDFORK adds the pools to the map it has on entering 11, as 11.1's does
       // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`),
       // but its snapshots are of its own layout, which no retired conversion wrote, so none holds
-      // a map below 11
+      // a map below 11; whether to refuse one as 11.1 does is open (#1573)
       case ReferenceBuild.Leios => Right(())
 
   /** [[admit]] of a restored snapshot, as the snapshot format refuses it, named by the file the

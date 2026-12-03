@@ -21,6 +21,11 @@ object RbHash:
     /** The message a vote's or a certificate's signature is over: `getSignableRepresentation` of
       * `RbHash`, the hash's CBOR encoding `toStrictByteString (encodeRbHash h)`, a byte string of
       * 32 bytes behind its two-byte head (ouroboros-consensus 2416493b
-      * `Ouroboros/Consensus/Leios/Types.hs:122-123, 138-141`), not the 32 bytes alone.
+      * `Ouroboros/Consensus/Leios/Types.hs:122-123, 138-141`), not the 32 bytes alone. The ledger's
+      * LEIOSCERT verifies over the same bytes (`Plain.serialize' (hashToBytes ...)`,
+      * `Dijkstra/Rules/LeiosCert.hs:138-139`, cardano-ledger 2db03976): a compatibility choice of
+      * rc-2026w48 (cardano-ledger 17c3bda47, "Verify a Leios certificate over the CBOR of the
+      * announcing block hash", as the prototype signs it), which a later release may change; this
+      * is its one place.
       */
     def signable: Bytes = head ++ h
