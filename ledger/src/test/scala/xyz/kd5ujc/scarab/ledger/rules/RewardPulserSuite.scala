@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 import cats.syntax.all.*
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
+import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.*
 
 class RewardPulserSuite extends ScalaCheckSuite:
@@ -46,6 +47,52 @@ class RewardPulserSuite extends ScalaCheckSuite:
             assert(next.answer.recent.size <= 3)
           case other => fail(s"completed before its prefix: $other")
       case other => fail(s"start did work eagerly: $other")
+  }
+
+  test("CIP-23: the Leios layout's members are paid with the effective cost and margin from 12") {
+    // `clamp = if pvMajor pv >= natVersion @12 then max else const` (cardano-ledger 16f321e871
+    // `Shelley/Rewards.hs:305-308`): a member's reward is the one its pool's cost and margin, each
+    // raised to the minimum, give; before 12, and in the 11.1 layout, the pool's own
+    val (snapshot, p) = pending(rewarding(conway(5, 41, 4))) match
+      case PulsingRewUpdate.Pulsing(s, p) => (s, p)
+      case other                          => fail(s"not pulsing: $other")
+    val highest = p.free.pools.valuesIterator.map(_.snapshot.cost.value).max
+    val minimums = RewardFreeVars.Minimums.Leios(Coin(highest + 1000), Rational(1, 2))
+    def major(n: Int) = result(ProtVer.fromBigInt(n, 0))
+    // each account's rewards in full, amounts included (a reward set's equality is the
+    // reference's `Set Reward`'s, by its order)
+    def rewards(free: RewardFreeVars) =
+      result(Rewards.complete(PulsingRewUpdate.Pulsing(snapshot, p.copy(free = free)))).rs.toVector
+        .map((c, set) =>
+          c -> set.rewards.toVector.map(r => (r.rewardType, r.rewardPool, r.rewardAmount))
+        )
+    val own = rewards(p.free.copy(protocolVersion = major(12)))
+    val raised = p.free.pools.transform { (_, info) =>
+      info.copy(snapshot =
+        info.snapshot.copy(
+          cost = Coin(highest + 1000),
+          margin = info.snapshot.margin.max(Rational(1, 2))
+        )
+      )
+    }
+    val clamped = rewards(p.free.copy(protocolVersion = major(12), minimums = minimums))
+    assertEquals(clamped, rewards(p.free.copy(protocolVersion = major(12), pools = raised)))
+    assertNotEquals(clamped, own)
+    assertEquals(
+      rewards(p.free.copy(protocolVersion = major(11), minimums = minimums)),
+      rewards(p.free.copy(protocolVersion = major(11)))
+    )
+    // the one place, for a leader as for a member
+    assertEquals(minimums.effective(12, 5, Rational(1, 4)), (highest + 1000, Rational(1, 2)))
+    assertEquals(minimums.effective(11, 5, Rational(1, 4)), (BigInt(5), Rational(1, 4)))
+    assertEquals(
+      minimums.effective(12, highest + 2000, Rational(3, 4)),
+      (highest + 2000, Rational(3, 4))
+    )
+    assertEquals(
+      RewardFreeVars.Minimums.Node11_1.effective(12, 5, Rational(1, 4)),
+      (BigInt(5), Rational(1, 4))
+    )
   }
 
   test("the last member pulse remains Pulsing and only the next call completes") {
