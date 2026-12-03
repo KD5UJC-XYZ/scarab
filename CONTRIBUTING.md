@@ -314,7 +314,9 @@ affect them. Recheck factual claims against the new base. Apply the rule for the
   combination of the current PR head and target tip. Compare both commits with the CI run. Reuse each
   passing check for what it actually exercised. Run affected scenarios or local-only checks that CI
   did not cover. When the combination is already green and the remaining gates are covered, report
-  ready without pushing a rebase. A target advance calls for fresh integration evidence. For a PR workflow that checks out the\n  GitHub test merge, verify the parents of the checkout from the passing run against the current\n  head and base. A green check attached only to the source commit does not establish that pair.
+  ready without pushing a rebase. A target advance calls for fresh integration evidence.
+  For a PR workflow that checks out the GitHub test merge, verify its parents from the passing run
+  against the current head and base. A check attached only to the source commit cannot establish that pair.
 - **Promotion.** After cutover, the [controller](docs/promotion-cutover.md) also requires the approved
   head and base for `dev` to `main`. Refresh the promotion if either moves. Until cutover, PRs into
   `main` use the same integration rule above. For other targets use the ordinary change-level gates.

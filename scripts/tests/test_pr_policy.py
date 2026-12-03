@@ -158,7 +158,12 @@ class PrBodyTests(unittest.TestCase):
 
     def test_a_reported_gate_exception_requires_a_record_even_on_a_promotion(self):
         for claim in ["Per the one-time exception for this session, CI runs the checks.",
-                      "Local preflight was waived.", "Skipped local preflight per agreement.", "Gates under the owner's one-time exception.",
+                      "Local preflight was waived.", "Skipped local preflight per agreement.",
+                      "This PR uses the rebase-validation exception.",
+                      "For this session the owner waived the local `scripts/preflight --check`.",
+                      "Session exception: local preflight is skipped and CI gates the change.",
+                      "`scripts/sbtw check` passes: left to CI, by the owner's instruction for this work.",
+                      "Gates under the owner's one-time exception.",
                       "Gate exception: use the previous PR.", "Preflight waiver: #1575"]:
             for head in ["feature", "dev"]:
                 with self.subTest(claim=claim, head=head), self.assertRaisesRegex(policy.PolicyError, "owner record"):

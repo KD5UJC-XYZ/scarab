@@ -558,13 +558,16 @@ def check_one_off(pr, files, head_guard, states):
 # A gate waiver is declared under its own heading. Catch the informal citations used before #1575
 # as well, including in PRs written without the template. Ignore examples in fenced blocks and comments.
 WAIVER_CLAIM = re.compile(
-    r"\bone[- ]time\s+exception\s+for\s+this\s+session\b"
+    r"\b(?:one[- ]time\s+)?exception\s+for\s+this\s+session\b"
+    r"|\b(?:under\s+(?:the\s+)?(?:owner.s\s+)?session\s+exception|session\s+exception\s*:)"
+    r"|\b(?:uses?|used|under|per)\s+(?:the\s+)?rebase[- ]validation\s+exception\b"
     r"|\b(?:preflight|gates?)\s+(?:exception|waiver)\s*:(?!\s*(?:none\b|n/a\b))"
-    r"|\b(?:skipped|omitted)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?preflight(?:\s+--check)?\s+(?:per|under|by)\b"
-    r"|\b(?:scripts/)?preflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?waived\b"
     r"|\b(?:standing|blanket|session(?:[- ]wide)?|one[- ]time)\s+(?:gate|preflight)\s+(?:exception|waiver)\b"
-    r"|\b(?:preflight|gates?)\b[^.!?\n]{0,90}\b(?:under|per|using)\b[^.!?\n]{0,60}\b(?:exception|waiver)\b"
-    r"|\b(?:waiv(?:e|ed|ing)\s+(?:the\s+)?(?:local\s+)?(?:preflight|gate)|(?:preflight|local gate)\s+(?:was\s+)?waived)\b",
+    r"|\b(?:preflight|gates?)\b[^.!?]{0,90}\b(?:under|per|using)\b[^.!?]{0,60}\b(?:exception|waiver)\b"
+    r"|\bwaiv(?:e|ed|ing)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?(?:preflight|gate)\b"
+    r"|\bpreflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?waived\b"
+    r"|\b(?:skipped|omitted)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?preflight(?:\s+--check)?\s+(?:per|under|by)\b"
+    r"|\bleft\s+to\s+CI[, ]+\s*by\s+the\s+owner.s\s+instruction\b",
     re.IGNORECASE,
 )
 
