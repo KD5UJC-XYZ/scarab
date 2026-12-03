@@ -61,9 +61,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_storage_format import (  # noqa: E402
-    CLOCK_SKEW, GUARD, approval_problems, outside_format_change, parse_utc, touches_freeze,
-)
+from check_storage_format import GUARD, approval_problems, outside_format_change, touches_freeze  # noqa: E402
 import codex_review  # noqa: E402
 
 
@@ -404,12 +402,7 @@ def rendered_section(body, title):
     (`rendered_lines`), up to the next heading of level 1 or 2, ATX or Setext; None when there is no such heading.
     The level-2 sections of `sections` are read as before; this reading is for the sections whose content is
     checked."""
-    return section_lines(rendered_lines(body), title)
-
-
-def section_lines(lines, title):
-    """The first ATX level-two section named title in the rendered lines."""
-    found = None
+    found, lines = None, rendered_lines(body)
     for at, line in enumerate(lines):
         heading = ANY_HEADING.match(line)
         if found is None:
@@ -560,87 +553,10 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
-# A gate waiver is declared under its own heading. Catch the informal citations used before #1575
-# as well, including in PRs written without the template. Ignore examples in fenced blocks and comments.
-WAIVER_CLAIM = re.compile(
-    r"\b(?:one[- ]time\s+)?exception\s+for\s+this\s+session\b"
-    r"|\b(?:under|by|per)\s+(?:(?:this|the|owner['’]s)\s+)*session(?:['’]s)?\s+exception\b"
-    r"|\bsession\s+exception\s*:"
-    r"|\b(?:uses?|used|under|per)\s+(?:the\s+)?rebase[- ]validation\s+exception\b"
-    r"|\b(?:preflight|gates?)\s+(?:exception|waiver)\s*:(?!\s*(?:none\b|n/a\b))"
-    r"|\b(?:standing|blanket|session(?:[- ]wide)?|one[- ]time)\s+(?:gate|preflight)\s+(?:exception|waiver)\b"
-    r"|\b(?:preflight|gates?)\b[^.!?]{0,90}\b(?:under|per|using)\b[^.!?]{0,60}\b(?:exception|waiver)\b"
-    r"|\bwaiv(?:e|ed|ing)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?(?:preflight|gate)\b"
-    r"|\bpreflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?waived\b"
-    r"|\b(?:skipped|omitted)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?preflight(?:\s+--check)?"
-    r"\s+(?:per|under|by)\s+(?:agreement|(?:the\s+)?owner['’]s\s+(?:explicit\s+)?(?:request|instruction|approval))\b"
-    r"|\bpreflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?(?:skipped|omitted)\s+for\s+this\s+session\b"
-    r"|\bleft\s+to\s+CI[, ]+\s*by\s+the\s+owner.s\s+instruction\b",
-    re.IGNORECASE,
-)
-
-
-# A negation immediately governing the matched phrase is not a claim of a waiver.
-NEGATED_WAIVER = re.compile(
-    r"\b(?:no|not|never|without|\w+n['’]t)(?:\s+(?:a|an|the|any|local|actually|explicitly|ever))*\s*$",
-    re.IGNORECASE,
-)
-
-
-def check_preflight_waiver(pr):
-    """Check the recorded claim for this PR. The owner's decision remains a human check."""
-    lines = rendered_lines(pr.get("body"))
-    # A waiver heading has two words. Normalize their whitespace and both level-two heading forms
-    # before counting and reading, including a Setext title wrapped between the words.
-    normalized = []
-    count = 0
-    for line in lines:
-        heading = ANY_HEADING.fullmatch(line)
-        if heading and heading.group(1) == "##" and (heading.group(2) or "").lower().split() == ["preflight", "waiver"]:
-            line = "## Preflight waiver"
-            count += 1
-        elif re.fullmatch(r" {0,3}-+\s*", line):
-            if normalized and normalized[-1].lower().split() == ["preflight", "waiver"]:
-                normalized.pop()
-            elif len(normalized) >= 2 and [part.strip().lower() for part in normalized[-2:]] == ["preflight", "waiver"]:
-                del normalized[-2:]
-            else:
-                normalized.append(line)
-                continue
-            line = "## Preflight waiver"
-            count += 1
-        normalized.append(line)
-    require(count <= 1, "Preflight waiver: use a single record for this PR")
-    if not count:
-        # Check one paragraph at a time. A negative answer ending the preceding paragraph has no
-        # bearing on the gate claim. A soft line break within the same sentence is just whitespace.
-        for paragraph in re.split(r"\n[ \t]*\n", "\n".join(lines)):
-            prose = " ".join(paragraph.split()).replace("**", "").replace("`", "")
-            for match in WAIVER_CLAIM.finditer(prose):
-                prefix = prose[max(0, match.start() - 80):match.start()]
-                require(NEGATED_WAIVER.search(prefix),
-                        'a gate exception needs the PR-specific owner record under "## Preflight waiver" (CONTRIBUTING.md)')
-        return
-    # Every formal PR-scope line in a body claiming a waiver belongs to this record. This also
-    # catches a copied scope under a heading decorated differently by a Markdown author.
-    declared = re.findall(r"(?im)^[ \t]*(?:[-*][ \t]+)?Scope:[ \t]+PR[ \t]+#(\d+)\b", "\n".join(lines))
-    require(declared == [str(pr["number"])], "Preflight waiver: record a single scope for this PR")
-    record = section_lines(normalized, "preflight waiver")
-    scopes = re.findall(r"(?im)^\s*(?:[-*]\s+)?Scope:\s*([^\n]+?)\s*$", record)
-    require(scopes == [f"PR #{pr['number']}"], "Preflight waiver: Scope must name this PR only")
-    fields = approval_record(record)
-    require(fields.get("question") and fields.get("decision"),
-            "Preflight waiver: record the requested gate and the owner's decision")
-    asked, decided = parse_utc(fields.get("asked_at")), parse_utc(fields.get("decided_at"))
-    require(asked and decided and asked < decided <= datetime.now(timezone.utc) + CLOCK_SKEW,
-            "Preflight waiver: record Asked at and Decided at in UTC, in order")
-
-
 def check_body(pr, files=(), evidence=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
     passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
     the pull request's comments and reviews, for `check_review`."""
-    check_preflight_waiver(pr)
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
     if promotion(pr):

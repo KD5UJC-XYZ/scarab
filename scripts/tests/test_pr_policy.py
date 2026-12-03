@@ -146,57 +146,6 @@ class PrBodyTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(policy.PolicyError, message):
                 self.check(body)
 
-    def test_a_preflight_waiver_names_this_pr_and_records_the_owner_decision(self):
-        record = ("## Preflight waiver\n\nScope: PR #8\nQuestion: Skip local preflight for this build?\n"
-                  "Asked at: 2026-11-20T10:00:00Z\nDecision: Owner approved for this PR after the CI run.\n"
-                  "Decided at: 2026-11-20T10:05:00Z\n")
-        self.assertEqual(self.check(body_of(1, "None", "None") + "\n" + record), 1)
-        self.assertEqual(self.check(body_of(0) + "\n" + record.replace("## Preflight waiver", "Preflight waiver\n---")), 0)
-        for bad in [record.replace("## Preflight waiver", "Preflight\nwaiver\n---").replace("PR #8", "PR #7"),
-                    record.replace("PR #8", "PR #7"), record.replace("Decision:", "Note:"),
-                    record.replace("10:05:00", "09:59:00"), record.replace("Scope: PR #8", "Scope: this session"),
-                    record + "\n## Preflight waiver\n\nScope: PR #9",
-                    record + "\nPreflight waiver\n---\nScope: PR #9",
-                    record + "\nPreflight\nwaiver\n---\nScope: PR #9",
-                    record + "\n## Preflight  waiver\n\nScope: PR #9",
-                    record + "\n## Preflight *waiver*\n\nScope: PR #9"]:
-            with self.subTest(bad=bad), self.assertRaisesRegex(policy.PolicyError, "Preflight waiver"):
-                self.check(body_of(0) + "\n" + bad)
-
-    def test_a_reported_gate_exception_requires_a_record_even_on_a_promotion(self):
-        for claim in ["Per the one-time exception for this session, CI runs the checks.",
-                      "Local preflight was waived.", "Skipped local preflight per agreement.",
-                      "This PR uses the rebase-validation exception.",
-                      "For this session the owner waived the local `scripts/preflight --check`.",
-                      "Session exception: local preflight is skipped and CI gates the change.",
-                      "`scripts/sbtw check` passes: left to CI, by the owner's instruction for this work.",
-                      "Gates under the owner's one-time exception.",
-                      "Local preflight was skipped for this session at the owner's request, so CI gates.",
-                      "Not run locally, by this session's exception from the owner.",
-                      "Not run locally, under this session’s exception from the owner.",
-                      "We waive the local preflight for this PR and rely on CI.",
-                      "Skipped local preflight per the owner's explicit approval.",
-                      "Schema changed? No\n\nSkipped local preflight per the owner's explicit approval.",
-                      "Local preflight was skipped for this\nsession at the owner's request.",
-                      "Gate exception: use the previous PR.", "Preflight waiver: #1575"]:
-            for head in ["feature", "dev"]:
-                with self.subTest(claim=claim, head=head), self.assertRaisesRegex(policy.PolicyError, "owner record"):
-                    self.check(body_of(0) + "\n" + claim, head=head)
-
-    def test_normal_reuse_and_waiver_examples_are_not_claims(self):
-        for text in ["Skipped local preflight rerun after the unrelated changelog change. See the original pass.",
-                     "Local preflight passed on the feature head. Incoming changes touch only changelog fragments.",
-                     "The CI run covered the current head and target tip. The area scenario passed locally.",
-                     "Skipped local preflight per CONTRIBUTING.md after the unrelated changelog change.",
-                     "We did not waive the local preflight. It passed.",
-                     "No local preflight was skipped for this session. All gates passed.",
-                     "We did not explicitly waive local preflight.",
-                     "Preflight waiver: None.",
-                     "The storage guard has a one-time exception for this storage format change.",
-                     "<!-- Gate exception: example -->", "~~~\nPreflight waiver: example\n~~~"]:
-            with self.subTest(text=text):
-                self.assertEqual(self.check(body_of(0) + "\n" + text), 0)
-
     def test_the_changed_files_set_a_floor_under_the_stated_level(self):
         pr = pull_request(head="feature")
         pr["body"], pr["user"] = body_of(0), {"type": "User"}

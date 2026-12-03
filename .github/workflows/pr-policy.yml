@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 name: PR policy
 
-# Evaluate metadata using trusted default-branch code. No PR checkout, cache, secret or build; the only network use is
-# a read of the pull request's changed paths, for the path checks of scripts/pr_policy.py: the merge base from the
+# Evaluate metadata using trusted default-branch code. No PR checkout, cache, secret or build. The workflow uses
+# the pull request's changed paths, for the path checks of scripts/pr_policy.py: the merge base from the
 # compare API, and the head and merge-base commits and trees (no file content) fetched into a bare repository outside
 # the checkout, whose names `git diff` lists; nothing of the pull request is checked out or run.
 # When the pull request changes the storage format guard, its version of the guard is read as data, with the
 # states of the pull requests its one-off exceptions name (FMT-1). The pull request's comments and reviews are read
-# too, for the stamp of the independent review its body links; their bodies are data, in files, never in the shell.
+# too, for the independent review stamp. The PR body and its GitHub-rendered HTML are read as data to check a
+# claimed local gate waiver against the triggering event. Bodies stay in files and never enter the shell.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited, ready_for_review]
@@ -88,6 +89,15 @@ jobs:
             --jq '.[] | {id, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/comments.jsonl"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
             --jq '.[] | {id, state, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
+      - name: Check the preflight waiver in GitHub's rendered PR body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          gh api -H 'Accept: application/vnd.github.full+json' "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+            --jq '{number, body, body_html}' > "$RUNNER_TEMP/rendered-pr.json"
+          python3 scripts/check_preflight_waiver.py "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/rendered-pr.json"
       - name: Validate event metadata
         env:
           SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}

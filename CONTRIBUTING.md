@@ -325,8 +325,8 @@ Only the owner can waive an outstanding local gate, by explicitly confirming the
 the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,
 review or promotion approval. Record it in the PR under `## Preflight waiver` with `Scope: PR #N`,
 `Question:` (the gate and requested scope), `Asked at:`, `Decision:` (the approved scope and any
-replacement evidence) and `Decided at:` (UTC timestamps). The metadata check validates the record's
-form; the owner's answer supplies the authority. Ordinary reuse above needs only the gate evidence.
+replacement evidence) and `Decided at:` (UTC timestamps). The metadata check reads the record from
+GitHub’s rendering of the event body. The owner's answer supplies the authority. Ordinary reuse above needs only the gate evidence.
 See the [2026-12-03 owner decision for #1575](docs/decisions.md#process).
 
 ### Changelog fragments
