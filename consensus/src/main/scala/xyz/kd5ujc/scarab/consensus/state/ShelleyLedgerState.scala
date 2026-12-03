@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.state
 
+import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.ledger.state.Diff
 import cats.{Eq, Order, Show}
@@ -86,43 +87,33 @@ object ShelleyLedgerState:
       */
     case Node11_1(latestPerasCertRound: Option[PerasRoundNo])
 
-    /** `shelleyCumulativeTxBytes :: Word64` (ouroboros-consensus 2416493b `Ledger.hs:308`, encoding
-      * `:885-922`): the bytes of every transaction applied since the chain entered Shelley.
+    /** The Leios layout has no fourth field: `ShelleyLedgerState` is `[tip, state, transition]`
+      * (ouroboros-consensus e22007791db8 `Shelley/Ledger/Ledger.hs:841-871`), the cumulative
+      * transaction bytes of rc-2026w47 (2416493b `Ledger.hs:308`) being gone.
       */
-    case Leios(cumulativeTxBytes: Word64)
+    case Leios
 
     def stateLayout: StateLayout = this match
       case Node11_1(_) => StateLayout.Node11_1
-      case Leios(_)    => StateLayout.Leios
+      case Leios       => StateLayout.Leios
 
-    /** The field after `block` is applied (`applyHelper`, ouroboros-consensus 2416493b
-      * `Shelley/Ledger/Ledger.hs:708-756`): the Leios layout adds the bytes of the block's
-      * transactions ([[Block.Shelley.addTxBytes]]); the 11.1 layout has no certificate round, Peras
-      * not being on.
+    /** The field after `block` is applied: the 11.1 layout has no certificate round, Peras not
+      * being on; the Leios layout has none.
       */
-    def after(block: Block.Shelley): Layout = this match
+    def after(@unused block: Block.Shelley): Layout = this match
       case Node11_1(_) => Node11_1(None)
-      case Leios(b)    => Leios(block.addTxBytes(b))
+      case Leios       => Leios
 
-    /** The field after a Dijkstra block whose transactions, its own and its certified endorser
-      * block's closure's, take `txBytes` (`applyHelper`, ouroboros-consensus 2416493b
-      * `Shelley/Ledger/Ledger.hs:749-756`, and the closure's `shelleyCumulativeTxBytes`,
-      * `Shelley/Ledger/Leios.hs:223-230`), added modulo 2^64 as `Word64` 's `+` is.
-      */
-    def afterBytes(txBytes: Word64): Layout = this match
+    /** The field after a Dijkstra block and its certified endorser block's closure: as [[after]]. */
+    def afterBytes(@unused txBytes: Word64): Layout = this match
       case Node11_1(_) => Node11_1(None)
-      // the sum of two words' bits as a `Long` is their sum modulo 2^64
-      case Leios(b) => Leios(Word64.fromUnsigned(b.bits + txBytes.bits))
+      case Leios       => Leios
 
   object Layout:
-    /** The field as a chain's first Shelley-based state holds it: no certificate round, or no
-      * transaction bytes yet (`shelleyCumulativeTxBytes = 0`, the Byron to Shelley translation's,
-      * ouroboros-consensus 2416493b `Cardano/CanHardFork.hs:377`, which the later translations
-      * carry, `:669`, `:754`).
-      */
+    /** The field as a chain's first Shelley-based state holds it: no certificate round, or none. */
     def atOrigin(layout: StateLayout): Layout = layout match
       case StateLayout.Node11_1 => Node11_1(None)
-      case StateLayout.Leios    => Leios(Word64.zero)
+      case StateLayout.Leios    => Leios
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Eq[ShelleyLedgerState[E]] = Eq.instance((a, b) =>
     StateEq.withOrigin(a.tip, b.tip) && a.nes === b.nes && a.transition === b.transition &&
