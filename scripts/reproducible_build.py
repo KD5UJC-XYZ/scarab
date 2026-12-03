@@ -137,9 +137,18 @@ def verify_resources(artifact, source, classpath, commit, build_identity=None):
             target = "META-INF/scarab/" + name
             if target not in members or jar.read(target) != (source / name).read_bytes():
                 raise ValueError(f"fat JAR changed project legal metadata: {name}")
-        # the BLS12-381 libraries are jblst's, as Blst pins them (ADR 0025)
-        packaged = {name: hashlib.sha256(jar.read(name)).hexdigest() for name in names
-                    if name.startswith("supranational/blst/") and name.count("/") == 4}
+        # the BLS12-381 libraries are jblst's, as Blst pins them (ADR 0025). Under jblst's prefix only its classes,
+        # in the package itself, and empty directory entries are not libraries; every other entry must be pinned.
+        def blst_payload(info):
+            name = info.filename
+            if not name.startswith("supranational/blst/"):
+                return False
+            if name.endswith("/"):
+                return info.file_size > 0
+            return not (name.count("/") == 2 and name.endswith(".class"))
+
+        packaged = {info.filename: hashlib.sha256(jar.read(info)).hexdigest()
+                    for info in jar.infolist() if blst_payload(info)}
         if packaged != {"supranational/blst/" + name: sha for name, sha in native_pins(source).items()}:
             raise ValueError("fat JAR carries BLS12-381 libraries other than the pinned jblst ones")
         if any(name.endswith("module-info.class") for name in names):
