@@ -155,6 +155,38 @@ object BabbageTx:
         yield BabbageTx(b, w, IsPhase2Valid.of(flag.getOrElse(true)), a)
       }
 
+  /** `TranslateEra BabbageEra (Tx TopTx)` (`eras/babbage/impl/src/Cardano/Ledger/Babbage/
+    * Translation.hs:61-78`, cardano-ledger f649f975): the body, the witness set and the auxiliary
+    * data of an Alonzo transaction, in that order, each written as Alonzo memoized it (`toCBOR` of a
+    * memoized part is the bytes it was read from) and read by Babbage's decoder of the part at
+    * Babbage's lowest version, 7 (`translateEraThroughCBOR`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs:115-123`, through
+    * `translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,
+    * cardano-ledger f649f975), the phase-two flag kept. The first part refused is named, as the
+    * label each read is given names it. Each part keeps its bytes, so the id is Alonzo's; the bytes
+    * of the whole transaction are not kept (`Translation.hs:65-67`), so its list is written anew. A
+    * pool's parameters are read in `layout` ([[BabbageTxBody.decode]]).
+    *
+    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
+    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
+    * `Cardano/CanHardFork.hs:182-224`).
+    */
+  def translate(
+      alonzo: xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx,
+      layout: StateLayout
+  ): Either[BabbageTxTranslationError, BabbageTx] =
+    def throughCbor[A](part: BabbageTxPart)(
+        read: Either[EraTxError, A]
+    ): Either[BabbageTxTranslationError, A] =
+      read.leftMap(BabbageTxTranslationError.Undecodable(part, _))
+    for
+      body <- throughCbor(BabbageTxPart.TxBody)(BabbageTxBody.decode(alonzo.body.raw, layout))
+      wits <- throughCbor(BabbageTxPart.TxWitness)(BabbageTxWits.decode(alonzo.wits.raw))
+      aux <- alonzo.auxData.traverse(a =>
+        throughCbor(BabbageTxPart.AuxData)(BabbageTxAuxData.decode(a.raw))
+      )
+    yield BabbageTx(body, wits, alonzo.isValid, aux)
+
   /** `EraTx BabbageEra` and `AlonzoEraTx BabbageEra` (`Babbage/Tx.hs:36-76`, cardano-ledger
     * f649f975): Alonzo's transaction, of the top level only.
     */
