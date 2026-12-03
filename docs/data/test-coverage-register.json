@@ -351,7 +351,7 @@
       "id": "pre-conway-instant-stake-arithmetic",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "Pre-Conway ShelleyInstantStakeOps credential and pointer caches, separately from the nine corrected Conway cases: 32 native cases (16 per map) run under the Shelley and the Babbage TxOut, and 6 toCompact bounds. Not the full UTXO transition, the Alonzo/Babbage collateral path as a transition, or any other era.",
+      "scope": "Pre-Conway ShelleyInstantStakeOps credential and pointer caches, separately from the nine corrected Conway cases: 32 native cases (16 per map) run under the Shelley and the Babbage TxOut, and 6 toCompact bounds; the same 32 cases through Shelley's, Allegra's and Mary's EraStake instances (PreAlonzoStakeSuite). Not the full UTXO transition, the Alonzo/Babbage collateral path as a transition, or any other era.",
       "assertion": "The production updater matches the results of the actual released addShelleyInstantStake and deleteShelleyInstantStake (cardano-ledger f649f975, Shelley/State/Stake.hs:108-145; the released source file is byte-identical to the pin), run in the order of updateUTxOAndInstantStake, for underflow, overflow to zero, missing-entry insertion for both operations, zero suppression, zero removal and reinsertion, addition before deletion and TxIn map order, in both maps. ShelleyInstantStakeReferenceSuite replays every case through the updater and through ShelleyUtxo.update with inputs in signed order; ShelleyInstantStakeArithmeticSuite keeps the checked output-coin bounds.",
       "rationale": "Correcting the Conway corpus does not establish parity for the analogous earlier-era updater; no cache-coherence precondition justifies ignoring these source differences.",
       "owner": "Scarab ledger maintainers",
@@ -361,6 +361,7 @@
         "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/ShelleyUtxo.scala",
         "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/ShelleyInstantStakeArithmeticSuite.scala",
         "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/ShelleyInstantStakeReferenceSuite.scala",
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoStakeSuite.scala",
         "fixtures/reference/instant-stake/results.json",
         "fixtures/reference/instant-stake/README.md",
         "scripts/oracle/instant-stake/README.md"

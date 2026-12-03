@@ -1,0 +1,33 @@
+{
+ "entries": {
+  "val ledger.era.shelley.ShelleyEraUTxO.instance": {
+   "class": "Mirror",
+   "digest": "22b89bc3ced21d78",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      164,
+      179
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraUTxO ShelleyEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.shelley.ShelleyEraUTxO"
+   ],
+   "reason": "the object that holds Shelley's instance of the UTxO class, mapped by itself; a Scala container with no counterpart (#85)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyEraUTxO.scala"
+}

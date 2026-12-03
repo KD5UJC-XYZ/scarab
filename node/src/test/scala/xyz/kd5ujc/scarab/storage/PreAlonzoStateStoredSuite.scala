@@ -422,6 +422,8 @@ class PreAlonzoStateStoredSuite extends FunSuite:
     )
   }
 
+  // the first Shelley snapshot holds no account and no proposal yet; the first of Allegra and of
+  // Mary, taken after the epoch boundary, no proposal
   test("the native V10 Shelley, Allegra and Mary snapshots read through the classes") {
     assertEquals(
       Vector(
@@ -432,8 +434,6 @@ class PreAlonzoStateStoredSuite extends FunSuite:
         native[Mary]("mary-251", 3),
         native[Mary]("mary-347", 3)
       ),
-      // the first Shelley snapshot holds no account and no proposal yet; the first of Allegra and
-      // of Mary, taken after the epoch boundary, no proposal
       Vector(
         Counts(0, 0, 1, 0, 0, 1),
         Counts(3, 0, 1, 3, 3, 4),
@@ -445,13 +445,13 @@ class PreAlonzoStateStoredSuite extends FunSuite:
     )
   }
 
+  // no state of the capture holds a proposal for the next epoch (`LegacyProposalRecordSuite`
+  // writes those back)
   test(
     "every Shelley, Allegra and Mary state of the era-walking capture reads through the classes"
   ) {
     assertEquals(
       Vector(walk[Shelley](Era.Shelley), walk[Allegra](Era.Allegra), walk[Mary](Era.Mary)),
-      // no state of the capture holds a proposal for the next epoch (`LegacyProposalRecordSuite`
-      // writes those back)
       Vector(
         100 -> Counts(276, 0, 92, 285, 285, 376),
         100 -> Counts(294, 0, 100, 300, 300, 394),

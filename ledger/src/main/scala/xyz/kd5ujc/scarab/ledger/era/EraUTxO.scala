@@ -631,7 +631,7 @@ object MaryUTxO:
   ): MultiAssetValue =
     MultiAssetValue.of(xyz.kd5ujc.scarab.ledger.Value.burned(b.mint(body)))
 
-  /** `getMaryScriptsNeeded` (`Mary/UTxO.hs:99-111`, cardano-ledger f649f975): Shelley's, and the
+  /** `getMaryScriptsNeeded` (`Mary/UTxO.hs:102-111`, cardano-ledger f649f975): Shelley's, and the
     * policies the body mints or burns (`mintedTxBodyF`).
     */
   def getMaryScriptsNeeded[E <: EraTag, L <: TxLevel](utxo: UTxO[E], body: TxBody[L, E])(using
