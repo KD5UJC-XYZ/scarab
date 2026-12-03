@@ -7122,7 +7122,7 @@
        "24.1"
       ],
       [
-       "Conway (to the tip)",
+       "Conway (each to its own tip)",
        "7.68",
        "12.21",
        "1.59x",
@@ -7130,7 +7130,7 @@
        "14.9"
       ],
       [
-       "**Total**",
+       "**Total (each to its own tip)**",
        "**26.35**",
        "**42.63**",
        "**1.62x**",
@@ -7156,7 +7156,7 @@
       [
        "Time, empty database to the tip",
        "26 h 21 min",
-       "42 h 38 min (to 2026-12-03 13:35:08 UTC)"
+       "42 h 38 min (to 2026-12-03 13:35:08 UTC, the first sample with its slot within 10 minutes of the wall clock, at block 14,281,060)"
       ],
       [
        "Tip compared with Koios",
@@ -7166,17 +7166,17 @@
       [
        "CPU time to the tip",
        "346,103 s: 3.65 cores on average",
-       "179,580 s: 1.17 cores on average"
+       "179,580 s (`rts_gc_cpu_ms`): 1.17 cores on average"
       ],
       [
-       "Time in garbage collection",
-       "2,307 s of G1 pauses: 2.4 % of wall time",
-       "63,093 s of GHC GC wall time: 41 % of wall time (GC CPU 34,738 s)"
+       "Collection time",
+       "2,307 s, as the JVM's collectors (G1) report it: 2.4 % of wall time",
+       "63,093 s of GHC GC elapsed time: 41 % of wall time (GC CPU 34,738 s)"
       ],
       [
-       "Live heap, peak",
-       "23.9 GiB (highest of the 5-minute lows)",
-       "11.8 GiB (GHC live bytes)"
+       "Heap",
+       "23.9 GiB, the highest of the 5-minute lows of heap in use (an estimate)",
+       "11.8 GiB, GHC's live bytes after a major collection, at most"
       ],
       [
        "Resident memory, peak",
@@ -7184,9 +7184,9 @@
        "18.0 GiB"
       ],
       [
-       "Bytes written to storage",
+       "Bytes written to storage while syncing",
        "not measured (#1615)",
-       "955 GB (the kernel's `write_bytes`); 0.1 GB read"
+       "955 GB (the process's `write_bytes`); 0.1 GB read"
       ]
      ]
     }
