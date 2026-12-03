@@ -2012,15 +2012,26 @@ class DijkstraLedgerSuite extends FunSuite:
       ),
       inUtxo(DijkstraUtxoPredFailure.UtxosFailure(tag))
     )
-    // `:72-73`, through Dijkstra's POOL's injection of Shelley's (`Dijkstra/Rules/Pool.hs:146`,
-    // cardano-ledger 9df9f98c), and `:75-76`
+    // `:72-73`, through Dijkstra's POOL's injection of Shelley's (`Dijkstra/Rules/Pool.hs:150-158`,
+    // cardano-ledger 2db03976), on a constructor it is total on, and `:75-76`
+    val chainPool = Convert
+      .keyHash[xyz.kd5ujc.scarab.ledger.state.StakePool](
+        xyz.kd5ujc.scarab.codec.Bytes(Vector.fill(28)(9.toByte))
+      )
+      .fold(e => fail(e.toString), identity)
+    val wrongNetwork: DijkstraPoolPredFailure.ShelleyFailure[Dijkstra] =
+      new ShelleyPoolPredFailure.WrongNetworkPOOL[Dijkstra](
+        Mismatch(Network.Mainnet, Network.Testnet),
+        chainPool
+      )
     assertEquals(
-      into(
-        ShelleyPoolPredFailure.StakePoolCostTooLowPOOL[Dijkstra](Mismatch(Coin(1), Coin(2)))
-      ),
+      into(wrongNetwork),
       inCert(
         ConwayCertPredFailure.PoolFailure(
-          DijkstraPoolPredFailure.StakePoolCostTooLowPOOL(Mismatch(Coin(1), Coin(2)))
+          DijkstraPoolPredFailure.WrongNetworkPOOL(
+            Mismatch(Network.Mainnet, Network.Testnet),
+            chainPool
+          )
         )
       )
     )

@@ -886,7 +886,7 @@ class DijkstraBbodySuite extends FunSuite:
       summon[InjectBbodyFailure[ConwayCertsPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[ConwayCertPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[ConwayDelegPredFailure[Dijkstra], Dijkstra]],
-      summon[InjectBbodyFailure[ShelleyPoolPredFailure[Dijkstra], Dijkstra]],
+      summon[InjectBbodyFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[DijkstraGovCertPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[ConwayGovPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[DijkstraGovPredFailure[Dijkstra], Dijkstra]]

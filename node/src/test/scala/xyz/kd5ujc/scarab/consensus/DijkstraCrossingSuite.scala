@@ -276,11 +276,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(view.diffusionPeriodMillis, word32(7000))
   }
 
-  test("the view seats the set's committee in the tip's epoch, and the mark's into the next") {
-    // `plvCommittee` and `plvQuorumStakeThreshold` (ouroboros-consensus 2416493b
-    // `Protocol/Praos2.hs:143-146`) over `dfLeiosCommittee` (cardano-ledger 9df9f98c
-    // `Dijkstra/Forecast.hs:134-136`): the set snapshot's committee; past the epoch boundary the
-    // set is the old mark, with the committee it seats (`mkSetSnapShot`)
+  test("the view across the boundary seats no committee, in the tip's epoch and into the next") {
+    // `translateLedgerView` of `TranslateProto (Praos c) (Praos2 c)` (ouroboros-consensus e2200779
+    // `Protocol/Praos2.hs:241-256`): `llvCommittee = emptyLeiosCommittee`, whatever the Conway
+    // state's snapshots seat; the quorum is the Dijkstra genesis's
     val snapshots = ledger.es.snapshots
     val set = xyz.kd5ujc.scarab.ledger.state.LeiosCommittee(
       Vector(xyz.kd5ujc.scarab.ledger.state.LeiosSeat(xyz.kd5ujc.scarab.codec.Rational(1, 3), None))
@@ -295,20 +294,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
       .fold(e => fail(e.toString), identity)
     val next = forecast(slotOf(dijkstraHeaders.head), state = state)
       .fold(e => fail(e.toString), identity)
-    assertEquals(atTip.committee.committee, Right(set), "in the tip's epoch, the set's committee")
-    assertEquals(
-      next.committee.committee.fold(e => fail(e.toString), identity),
-      xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection
-        .ofMark(snapshots.mark, layout)
-        .fold(e => fail(e.toString), identity),
-      "into the next epoch, the committee the mark seats"
-    )
-    assertEquals(
-      next.committee.committee.map(_.seats.size),
-      Right(2),
-      "two pools seated from the mark"
-    )
-    // the quorum is the forecast parameters', those of the Dijkstra genesis across the crossing
+    val empty = Right(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+    assertEquals(atTip.committee.committee, empty, "in the tip's epoch")
+    assertEquals(next.committee.committee, empty, "into the next epoch")
+    assertEquals(Some(atTip.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
     assertEquals(Some(next.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
   }
 
@@ -320,9 +309,11 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(headerLimit(forecast(SlotNo.fromUnsigned(250), state = state)), 1200)
   }
 
-  test("the views across the boundary are those of the Dijkstra state the translation makes") {
-    // the forecast translates only the parameters and the snapshots; its views are Dijkstra's own
-    // forecast from the whole translated state, header after header from the one Conway anchor
+  test("the views across the boundary are the translated state's own, but for the committee") {
+    // Conway's view translated (ouroboros-consensus e2200779 `Shelley/ShelleyHFC.hs:314-356`,
+    // `Protocol/Praos2.hs:241-256`) has the pools, bounds, version and Leios parameters Dijkstra's
+    // own forecast from the whole translated state has, header after header from the one Conway
+    // anchor, and no committee
     def whole(state: NewEpochState[Conway], slot: SlotNo) =
       DijkstraCrossing.forecastInEra(
         globals,
@@ -342,5 +333,11 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     do
       val view = forecast(slot, state = state)
       assert(view.isRight, s"slot ${slot.toBigInt}: $view")
-      assertEquals(view, whole(state, slot), s"slot ${slot.toBigInt}")
+      val none = Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+      assertEquals(view.map(_.committee), Right(none), s"slot ${slot.toBigInt}")
+      assertEquals(
+        view,
+        whole(state, slot).map(_.copy(committee = none)),
+        s"slot ${slot.toBigInt}"
+      )
   }

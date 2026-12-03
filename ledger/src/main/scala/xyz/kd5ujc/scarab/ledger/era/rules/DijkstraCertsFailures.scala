@@ -27,7 +27,7 @@ import xyz.kd5ujc.scarab.ledger.era.Relation.*
 // GovCert,Entities}.hs`), with their injections and embeddings. Dijkstra's CERTS, CERT and DELEG
 // report Conway's types, whose cases at Dijkstra are in `CertsFailures.scala`.
 
-/** `data DijkstraPoolPredFailure era` (`Dijkstra/Rules/Pool.hs:59-87`, cardano-ledger 2db03976),
+/** `data DijkstraPoolPredFailure era` (`Dijkstra/Rules/Pool.hs:57-88`, cardano-ledger 2db03976),
   * its constructors in the order of their tags (0, 1, then 4 to 8, `:90-108`: tags 2 and 3 are
   * unused, 3 since Dijkstra no longer checks the minimum pool cost, 992167eac): Shelley's, a voting
   * key whose proof of possession does not verify, and a voting key another pool uses (0d3d706b8).

@@ -172,12 +172,13 @@ class DijkstraTranslationSuite extends FunSuite:
       )
     )
     assertEquals(counted.copy(vrfKeyHashes = stale.vrfKeyHashes), stale)
-    // the HARDFORK of 11.2 and the Leios build is the same; 11.1's (f649f975) counts pool 0's
-    // re-registration too and adds to what the map held
+    // the HARDFORK of 11.2 is the same; 11.1's (f649f975) and the Leios build's
+    // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976, e752e5588) count pool 0's
+    // re-registration too and add to what the map held
     def hardFork(build: ReferenceBuild) =
       HardFork.populateVRFKeyHashes(build, stale).vrfKeyHashes
     assertEquals(hardFork(ReferenceBuild.Release11_2), counted.vrfKeyHashes)
-    assertEquals(hardFork(ReferenceBuild.Leios), counted.vrfKeyHashes)
+    assertEquals(hardFork(ReferenceBuild.Leios), hardFork(ReferenceBuild.Release11_1))
     assertEquals(
       hardFork(ReferenceBuild.Release11_1),
       Sorted.map(
@@ -190,6 +191,34 @@ class DijkstraTranslationSuite extends FunSuite:
         )
       )
     )
+  }
+
+  test("the translation collects the voting keys of the pools and of their waiting parameters") {
+    // `populateBlsKeyHashes . populateVRFKeyHashes` (`Dijkstra/Translation.hs:114-118`,
+    // `State/CertState.hs:557-570`, cardano-ledger 2db03976)
+    def key(n: Int) = BlsKey(bytes(n, 96), bytes(n, 48))
+    val c = before
+    val ps = c.es.ls.cert.pState
+    val keyed = ps.copy(
+      stakePools = ps.stakePools.transform((id, s) =>
+        s.copy(blsKey =
+          PoolBlsKey.Leios(
+            Option.when(id == pool(0))(BlsKeyState(key(1), ok(EpochNo.fromBigInt(5))))
+          )
+        )
+      ),
+      future = ps.future.transform((_, p) => p.copy(blsKey = PoolParamsBlsKey.Leios(Some(key(2)))))
+    )
+    assert(ps.future.contains(pool(0)))
+    val nes =
+      c.copy(es = c.es.copy(ls = c.es.ls.copy[Conway](cert = c.es.ls.cert.copy(pState = keyed))))
+    val after = Translate.conwayToDijkstra(withGenesis, nes).fold(e => fail(e.toString), identity)
+    assertEquals(
+      after.es.ls.cert.pState.blsKeyHashes.toSet,
+      Set(BlsKey.hash(key(1)), BlsKey.hash(key(2)))
+    )
+    // a Conway state holds none
+    assertEquals(keyed.blsKeyHashes.toSet, Set.empty[BlsVerKeyHash])
   }
 
   // ---- the state
