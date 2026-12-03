@@ -344,12 +344,13 @@ object QueryAnswers:
       else ledgerAnswer(env, view, utxo, inner, version).map(r => CborOut.build(_.array(1).raw(r)))
 
   /** Whether a query of the era the chain is in is answered there: each in Conway; in Dijkstra
-    * those of every era ([[inEveryEra]]) and the two that read its parameters or its ratify state
-    * besides its governance state ([[ofDijkstraGovernance]]); in the other eras those of every era.
+    * those of every era ([[inEveryEra]]), the two that read its parameters or its ratify state
+    * besides its governance state ([[ofDijkstraGovernance]]) and the one of its accounts' vote
+    * delegations ([[ofDijkstraAccounts]]); in the other eras those of every era.
     */
   private def answeredIn(era: Era, q: LedgerQuery): Boolean = era match
     case Era.Conway   => true
-    case Era.Dijkstra => inEveryEra(q) || ofDijkstraGovernance(q)
+    case Era.Dijkstra => inEveryEra(q) || ofDijkstraGovernance(q) || ofDijkstraAccounts(q)
     case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage =>
       inEveryEra(q)
 
@@ -362,6 +363,15 @@ object QueryAnswers:
   private def ofDijkstraGovernance(q: LedgerQuery): Boolean = LedgerQuery.cborLayers(q)._2 match
     case LedgerQuery.GetRatifyState | LedgerQuery.GetFuturePParams => true
     case _                                                         => false
+
+  /** The query of Conway's that reads only a Dijkstra state's accounts, which the reference answers
+    * there as in Conway (`GetFilteredVoteDelegatees`: `answerPureBlockQuery` and
+    * `encodeShelleyResult`, `Shelley/Ledger/Query.hs:409-410, 941`, ouroboros-consensus
+    * e22007791db8), in the Leios build's layout ([[dijkstraAccounts]]).
+    */
+  private def ofDijkstraAccounts(q: LedgerQuery): Boolean = LedgerQuery.cborLayers(q)._2 match
+    case LedgerQuery.GetFilteredVoteDelegatees(_) => true
+    case _                                        => false
 
   /** The queries answered in every Shelley-based era (the others are Conway's): the ledger state as
     * the Haskell node writes it, the chain-dependent state, the UTxO, the reward provenance, the
@@ -598,7 +608,7 @@ object QueryAnswers:
   private[ntc] val leiosPoolDistr: Codec[mirror.PoolDistr] =
     LeiosStateCodecs.poolDistr(using dijkstraVersion)
 
-  /** `QueryResultPoolDistr` at version 12 (`Api/State/Query.hs:882-945`, cardano-ledger 2db03976),
+  /** `QueryResultPoolDistr` at version 12 (`Api/State/Query.hs:873-943`, cardano-ledger 2db03976),
     * what `GetPoolDistr2` answers in Dijkstra of the Leios build: each pool's ratio, stake, VRF key
     * hash and voting key, the key a `StrictMaybe` in every entry (four items, `[]` for none), and
     * the total active stake. Its source is the set snapshot's pool distribution
@@ -803,7 +813,7 @@ object QueryAnswers:
         }
       // `queryDRepDelegatees`, each account asked for with the DRep it delegates its vote to; in
       // Dijkstra of the Leios build from the era's accounts, written at version 12 (`answerPureBlockQuery`
-      // and `encodeShelleyResult`, `Shelley/Ledger/Query.hs:409-410, 940`, ouroboros-consensus
+      // and `encodeShelleyResult`, `Shelley/Ledger/Query.hs:409-410, 941`, ouroboros-consensus
       // e22007791db8), as `cardano-cli query stake-address-info` asks it.
       case GetFilteredVoteDelegatees(credentials) =>
         def delegatees(all: Map[Credential, Option[mirror.DRep]]): Map[Credential, DRep] =

@@ -191,7 +191,7 @@ object CertStateAnswers:
     case UpToConway(eraLow: ProtVer)
 
     /** Dijkstra of the Leios build, at version 12: a pool's parameters with its voting key, ten
-      * items where it has one (`withStakePoolParamsFlatEncoding`, `State/StakePool.hs:738-775`,
+      * items where it has one (`withStakePoolParamsFlatEncoding`, `State/StakePool.hs:738-777`,
       * cardano-ledger 2db03976).
       */
     case LeiosDijkstra

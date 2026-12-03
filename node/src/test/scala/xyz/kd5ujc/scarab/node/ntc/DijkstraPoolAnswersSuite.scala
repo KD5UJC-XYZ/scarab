@@ -31,14 +31,14 @@ import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
   *
   * `GetPoolDistr2` is `QueryResultPoolDistr`, whose entries are four items from version 12 with the
   * voting key a `StrictMaybe` (`EncCBOR QueryResultIndividualPoolStake`,
-  * `Api/State/Query.hs:919-945`, cardano-ledger 2db03976): checked against the ledger's own
+  * `Api/State/Query.hs:919-943`, cardano-ledger 2db03976): checked against the ledger's own
   * Dijkstra golden of it, `libs/cardano-ledger-api/golden/dijkstra/cbor/
   * querySetSnapshotStakePoolDistr.cbor` (cardano-ledger 2db03976), built here from the fields its
   * JSON twin lists. `GetStakeDistribution2` is `PoolDistr`, whose entries have the key as a fourth
   * item only where there is one (`EncCBOR IndividualPoolStake`, `State/PoolDistr.hs:86-98`): the
   * same distributions, each keyless entry without the golden's `80`. A registered pool's parameters
   * read back from its state carry its voting key, ten items with the key third
-  * (`withStakePoolParamsFlatEncoding`, `State/StakePool.hs:753-775`), and are the node's nine items
+  * (`withStakePoolParamsFlatEncoding`, `State/StakePool.hs:753-777`), and are the node's nine items
   * without one.
   */
 class DijkstraPoolAnswersSuite extends FunSuite:
