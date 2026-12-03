@@ -404,7 +404,12 @@ def rendered_section(body, title):
     (`rendered_lines`), up to the next heading of level 1 or 2, ATX or Setext; None when there is no such heading.
     The level-2 sections of `sections` are read as before; this reading is for the sections whose content is
     checked."""
-    found, lines = None, rendered_lines(body)
+    return section_lines(rendered_lines(body), title)
+
+
+def section_lines(lines, title):
+    """The first ATX level-two section named title in the rendered lines."""
+    found = None
     for at, line in enumerate(lines):
         heading = ANY_HEADING.match(line)
         if found is None:
@@ -565,29 +570,44 @@ WAIVER_CLAIM = re.compile(
     r"|\b(?:preflight|gates?)\s+(?:exception|waiver)\s*:(?!\s*(?:none\b|n/a\b))"
     r"|\b(?:standing|blanket|session(?:[- ]wide)?|one[- ]time)\s+(?:gate|preflight)\s+(?:exception|waiver)\b"
     r"|\b(?:preflight|gates?)\b[^.!?]{0,90}\b(?:under|per|using)\b[^.!?]{0,60}\b(?:exception|waiver)\b"
-    r"|\b(?:waived|waiving|agreed\s+to\s+waive)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?(?:preflight|gate)\b"
+    r"|\bwaiv(?:e|ed|ing)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?(?:preflight|gate)\b"
     r"|\bpreflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?waived\b"
     r"|\b(?:skipped|omitted)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?preflight(?:\s+--check)?"
-    r"\s+(?:per|under|by)\s+(?:agreement|(?:the\s+)?owner['’]s\s+(?:request|instruction|approval))\b"
+    r"\s+(?:per|under|by)\s+(?:agreement|(?:the\s+)?owner['’]s\s+(?:explicit\s+)?(?:request|instruction|approval))\b"
     r"|\bpreflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?(?:skipped|omitted)\s+for\s+this\s+session\b"
     r"|\bleft\s+to\s+CI[, ]+\s*by\s+the\s+owner.s\s+instruction\b",
     re.IGNORECASE,
 )
 
 
+# A negation immediately governing the matched phrase is not a claim of a waiver.
+NEGATED_WAIVER = re.compile(
+    r"\b(?:no|not|never|without|\w+n['’]t)(?:\s+(?:a|an|the|any|local|actually|explicitly|ever))*\s*$",
+    re.IGNORECASE,
+)
+
+
 def check_preflight_waiver(pr):
-    """A PR may record a waiver only for itself. The owner's decision remains a human check."""
-    body = pr.get("body") or ""
-    record = rendered_section(body, "preflight waiver")
-    if record is None:
-        prose = " ".join(line.strip() for line in rendered_lines(body)).replace("**", "").replace("`", "")
-        require(not WAIVER_CLAIM.search(prose),
-                'a gate exception needs the PR-specific owner record under "## Preflight waiver" (CONTRIBUTING.md)')
+    """Check the recorded claim for this PR. The owner's decision remains a human check."""
+    lines = rendered_lines(pr.get("body"))
+    # Normalize a level-two Setext heading to its ATX form so the same reader handles either spelling.
+    normalized = []
+    for line in lines:
+        if normalized and normalized[-1].strip().lower() == "preflight waiver" and re.fullmatch(r" {0,3}-+\s*", line):
+            normalized[-1] = "## Preflight waiver"
+        else:
+            normalized.append(line)
+    headings = (ANY_HEADING.fullmatch(line) for line in normalized)
+    count = sum(1 for h in headings if h and h.group(1) == "##"
+                and (h.group(2) or "").strip().lower() == "preflight waiver")
+    require(count <= 1, "Preflight waiver: use a single record for this PR")
+    if not count:
+        prose = " ".join(line.strip() for line in normalized).replace("**", "").replace("`", "")
+        for match in WAIVER_CLAIM.finditer(prose):
+            require(NEGATED_WAIVER.search(prose[max(0, match.start() - 80):match.start()]),
+                    'a gate exception needs the PR-specific owner record under "## Preflight waiver" (CONTRIBUTING.md)')
         return
-    headings = (ANY_HEADING.fullmatch(line) for line in rendered_lines(body))
-    require(sum(1 for h in headings if h and h.group(1) == "##"
-                and (h.group(2) or "").strip().lower() == "preflight waiver") == 1,
-            "Preflight waiver: use a single record for this PR")
+    record = section_lines(normalized, "preflight waiver")
     scopes = re.findall(r"(?im)^\s*(?:[-*]\s+)?Scope:\s*([^\n]+?)\s*$", record)
     require(scopes == [f"PR #{pr['number']}"], "Preflight waiver: Scope must name this PR only")
     fields = approval_record(record)
