@@ -10,6 +10,11 @@ patch and records a pending preparation. It never commits, stages Git files, cre
 checks a network release, or declares the v0.2 acceptance gates complete. Target `main` during the
 current transition; the future promotion policy does not take effect through this tool.
 
+The release design now renders a stable release's changelog as standard per-area pages and keeps release notes
+a curated summary ([full changelog pages and release notes](design/releases.md#full-changelog-pages-and-release-notes),
+2026-12-03). This tool still renders one version section; its change to pages, with the topic-to-area register,
+is tracked under [#161](https://github.com/KD5UJC-XYZ/scarab/issues/161).
+
 ## Install and input authority
 
 Use Linux/amd64 and Python 3.12 or 3.14. The complete version/hash lock includes Scriv 1.8.0 and its

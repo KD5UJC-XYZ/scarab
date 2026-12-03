@@ -109,7 +109,7 @@ consolidate the user's current checkout during a preview.
    **Pull requests: write**, and mandatory Metadata: read. PR labelling accepts Pull requests: write;
    no separate Issues permission, administration, packages or signing scope is requested.
 2. Create the existing environment `scarab-release-pr` manually. Restrict deployments to branch
-   `main` only, require the independently reviewed User/Team IDs, prevent self-review, and disable
+   `main` only, require the owner's reviewer ID ([review model](design/releases.md#review-model)), prevent self-review, and disable
    administrator bypass. Put `SCARAB_RELEASE_PR_APP_PRIVATE_KEY` **only in that protected environment**;
    do not expose it as a repository-level secret. Set `SCARAB_RELEASE_PR_APP_CLIENT_ID` as its environment
    variable. Store/rotate the key securely; revoke it in the App and replace the environment secret

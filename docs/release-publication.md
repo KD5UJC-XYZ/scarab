@@ -23,7 +23,7 @@ Declare all four planned channel policies: `release-alpha`, `release-beta`,
 `release-preprod`, and `release-prod`. Provision and protect only the channels being
 activated; others may remain uncreated. The selected environment must exist before
 its workflow can proceed. Each activated environment must have
-independent required reviewers, prevent self-review, observably disable administrator
+the owner as required reviewer ([review model](design/releases.md#review-model)), prevent self-review, observably disable administrator
 bypass, and use the exact reviewed custom branch/tag restrictions. Permit trusted
 `main` for reservation and the appropriate release tags for each channel. The policy
 records reviewer IDs and typed branch/tag patterns. GET preflight must succeed

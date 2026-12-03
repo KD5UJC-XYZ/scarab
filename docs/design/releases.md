@@ -86,8 +86,8 @@ authorize deployment.
 | `release/prod` | Any branch; normally `main` | Reviewed production preparation |
 | Other branches | Any branch | No additional source-branch restriction |
 
-Require checks and PRs for protected integration/release branches; independent review for
-consensus, cryptography, persistence and key handling follows #161. A trusted metadata-only
+Require checks and PRs for protected integration/release branches; review follows the
+[review model](#review-model) below (#161). A trusted metadata-only
 check reports the `dev` head name and source repository for PRs to `main`. Because required
 checks are commit-bound and two PRs can share a commit, the source restriction is enforced by
 the [live promotion controller and separate main update rule](../promotion-cutover.md), not a
@@ -100,6 +100,23 @@ For later divergence, reconcile histories through reviewed PRs into `dev`; do no
 without separate owner authorization. A branch rename does not perform integration.
 The old `main` hotfix-line and `release/mainnet`/`release/dev` proposals are superseded. Urgent fixes
 also reach `main` through `dev`; the other targets retain the source freedom stated above.
+
+### Review model
+
+Scarab has one maintainer, so no review here is independent of the owner (owner decision, 2026-12-03). The
+controls are an automated review and a second party for every protected run:
+
+- Every pull request gets the read-only Codex review of [CONTRIBUTING](../../CONTRIBUTING.md#independent-review)
+  before it leaves draft.
+- An agent, under the repository's bot account, starts every promotion of `dev` to `main` and every release
+  run. The owner is the only listed reviewer of `promotion-main`, `scarab-release-pr` and the `release-*`
+  environments and approves the run; `prevent self-review` stays on, so the account that started a run cannot
+  approve it, and a run the owner starts is not approved by the owner. The bot account never approves.
+- Before approving a promotion or a release, the owner has Codex review it in a session of the owner's own,
+  following [review a promotion or a release](../playbooks/review-a-promotion-or-release.md), and the review is
+  posted on the pull request.
+
+Reopen when a second maintainer has write access.
 
 ## Version authority and proposal
 
@@ -172,9 +189,9 @@ The release PR is the consolidation review, with a reproducible algorithm:
    Order numeric issue filenames numerically, then remaining paths lexically; retain section
    order within each file. Multiple fragments for one issue are legitimate. Never deduplicate
    distinct entries merely because they share an issue or similar wording.
-3. Render one version section and the same human-readable release notes. Require one copy of
-   every selected entry, preserve historical release sections and include the first-release legacy
-   Unreleased text. Record selected paths/hashes, baseline and output hash in release metadata.
+3. Render the release's [full changelog pages](#full-changelog-pages-and-release-notes) and its index entry in
+   `CHANGELOG.md`. Require one copy of every selected entry, preserve historical release sections and include
+   the first-release legacy Unreleased text. Record selected paths/hashes, baseline and output hash in release metadata.
    A reviewer may improve wording in the source fragments and regenerate; do not silently shorten
    entries or let release-please/another workflow generate a competing changelog.
 4. In that same preparation PR, delete only selected, hash-matching fragments after their text is
@@ -183,6 +200,37 @@ The release PR is the consolidation review, with a reproducible algorithm:
 5. Regeneration with identical inputs must produce identical bytes. CI verifies the proposed diff
    and receipt; a repeated application is a no-op or an explicit already-consumed result, never a
    duplicate version section. Parallel arrivals require an updated selection and renewed review.
+
+### Full changelog pages and release notes
+
+Owner decision, 2026-12-03: the full changelog of a release is a directory of standard per-area pages, and the
+release notes are a curated summary that links to them. This is the standing rule, for every release.
+
+`docs/changelog/<version>/` holds one page per area, in this order; an area with no entry has no page:
+
+| Page | Area |
+|---|---|
+| `ledger.md` | the ledger rules of every era; transaction, block and certificate formats |
+| `plutus.md` | script evaluation and the `uplc` evaluator |
+| `consensus.md` | chain selection, Praos and Genesis, the hard fork combinator |
+| `network.md` | the mini-protocols, peers and connections, node-to-client |
+| `storage.md` | the block stores, the UTxO store, ledger snapshots and their migrations |
+| `node.md` | the running node: sync, configuration, flags, logging and metrics |
+| `forging.md` | block production, KES and the pool's tooling |
+| `leios.md` | the Leios build and the Dijkstra era |
+| `tooling.md` | scripts, CI, the build, the devnet and the documentation |
+
+Each fragment heading's topic maps to exactly one area through a register the preparation tool reads, so a
+fragment names its topic as before and the register, not the fragment, changes when an area does. A topic
+without an area fails the preview. Each page groups its entries under Added, Changed, Fixed and Removed, keeps
+every entry once and unshortened, and orders them as step 2. The directory's `README.md` lists the pages with
+their entry counts. `CHANGELOG.md` becomes an index: a section per released version that links its pages;
+earlier sections stay as they are, and the legacy Unreleased text goes into the first stable release's pages
+under its areas.
+
+Release notes are written for the release, not rendered: highlights, the security advisories it fixes, the
+operator-visible changes and upgrade steps, known gaps, and the artifacts and their verification (below), and
+they end with a link to the version's changelog pages. Prerelease notes follow the same rule.
 
 Alpha, beta and preprod/RC notes are versioned snapshots, initially cumulative since the last
 stable release; all prerelease preparation retains the fragments. Stable consolidation consumes

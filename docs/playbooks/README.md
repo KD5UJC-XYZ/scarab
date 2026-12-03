@@ -16,6 +16,7 @@ JDK image, as [CONTRIBUTING](../../CONTRIBUTING.md#build-docker-only) shows; the
 | Add a reference build, or promote a Leios build to stable | [add-a-reference-build.md](add-a-reference-build.md) | storage, ledger, consensus, node |
 | Run the gates and preflight, then mark a pull request ready | [run-the-gates-to-ready.md](run-the-gates-to-ready.md) | any |
 | Get an independent review of a pull request | [review-a-change.md](review-a-change.md) | any |
+| Have Codex review a promotion or a release before the owner approves it (owner-run) | [review-a-promotion-or-release.md](review-a-promotion-or-release.md) | any |
 | Raise a deviation question or an audit finding | [raise-a-deviation-or-audit-finding.md](raise-a-deviation-or-audit-finding.md) | any |
 | Rebase after a squash merge | [rebase-after-a-squash-merge.md](rebase-after-a-squash-merge.md) | any |
 | Audit the open issues, close what is done and pick up work | [audit-the-open-issues.md](audit-the-open-issues.md) | any |
