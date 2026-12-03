@@ -58,7 +58,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
     assertEquals(one.txBounds.map(_.hex), Some("00000000" + "0000012c"))
   }
 
-  test("a body's encoding is the map MsgLeiosBlock carries, at every head width") {
+  test("a body's encoding is the map MsgLeiosBlock carries inside tag 24, at every head width") {
     // 300 entries: a two-byte map head; sizes of every integer width
     val sizes = Vector(1L, 30L, 300L, 70000L)
     val wide = eb(
@@ -69,9 +69,11 @@ class LeiosStoreSuite extends CatsEffectSuite:
     val small = eb(NonEmptyVector.fromVectorUnsafe(Vector.tabulate(30)(i => entry(tx(i)))))
     Vector(wide, small, body(1)).foreach { b =>
       assertEquals(b.encoded, LeiosEb.encode(b.transactions.toVector))
+      val n = b.encoded.size
+      val head = if n < 256 then Vector(0x58, n) else Vector(0x59, n >> 8, n & 0xff)
       assertEquals(
         LeiosFetch.encode(LeiosFetch.Message.Block(b.encoded)),
-        Right(Bytes(Vector(0x82.toByte, 0x02.toByte)) ++ b.encoded)
+        Right(Bytes((Vector(0x82, 0x02, 0xd8, 0x18) ++ head).map(_.toByte)) ++ b.encoded)
       )
       assertEquals(LeiosEb.decode(b.encoded), Right(b))
     }

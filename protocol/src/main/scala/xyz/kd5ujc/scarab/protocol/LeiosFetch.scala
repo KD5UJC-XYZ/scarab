@@ -16,10 +16,18 @@ import LeiosWire.*
   * A message is a definite list (`decodeListLen`) whose length and key are checked together before
   * any field is read (`:279-282, 350-388`). The current wire form:
   *
-  *   - `MsgLeiosBlock` is `[2, endorser_block]`, the endorser block's bytes, any one CBOR item, as
-  *     ouroboros-consensus e22007791 sends and reads them (`encodeSerialisedEndorserBlock`,
-  *     `decodeSerialisedEndorserBlock`, `Leios/Types.hs:462-479`; `leiosFetch.cddl` 's
-  *     `endorser_block = dijkstra.eb_references`): the client hashes them, then decodes them;
+  *   - `MsgLeiosBlock` is `[2, #6.24(bytes .cbor eb_references)]`, the endorser block's bytes
+  *     inside tag 24, sent as they are and read as they came, at most [[MaxEbBytes]] of them
+  *     (`encodeSerialisedEndorserBlock`, `decodeSerialisedEndorserBlock`: `encodeNestedCborBytes`,
+  *     `decodeNestedCborBytes`, `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/
+  *     Leios/Types.hs:466-480`, and `endorser_block`, `ouroboros-consensus-cardano/cddl/
+  *     node-to-node/leiosfetch/leiosFetch.cddl:22-27`, ouroboros-consensus 3d046fb64e): the client
+  *     hashes them, then decodes them. The one place of this format (the encoder below and
+  *     [[LeiosFetchDecoder]] 's `embeddedBlock` and `endorserBlock`). The build of rc-2026w48 sent
+  *     the endorser block's encoding itself and read any one CBOR item, written again from its
+  *     term, only to stay compatible with the Leios prototype (ouroboros-consensus 89de932c7, "send
+  *     endorser blocks as plain CBOR, as the prototype does", `Leios/Types.hs:466-485` at
+  *     e22007791);
   *   - `MsgLeiosBlockTxs` is `[4, [* tx]]`, only the transactions: the client checks them against
   *     its own request ([[answers]]), the message echoes neither the point nor the bitmaps. The
   *     encoder writes a definite list (`:319-323`); the decoder reads a definite or an indefinite
@@ -86,10 +94,10 @@ object LeiosFetch:
     case Done
     case BlockRequest(point: EbPoint)
 
-    /** `[2, endorser_block]`: the endorser block's bytes (`Serialised EndorserBlock`,
-      * ouroboros-consensus e22007791 `Leios/Types.hs:423-479`), one CBOR item, sent as they are and
-      * read as `decodeSerialisedEndorserBlock` reads them, written again from the term they are
-      * ([[LeiosFetchDecoder]]). Neither the codec nor a server decodes them as an endorser block.
+    /** `[2, #6.24(bytes)]`: the endorser block's bytes (`Serialised EndorserBlock`,
+      * ouroboros-consensus 3d046fb64e `Leios/Types.hs:423-480`), inside tag 24, sent as they are
+      * and read as they came ([[LeiosFetchDecoder]]). Neither the codec nor a server decodes them
+      * as an endorser block.
       */
     case Block(endorserBlock: Bytes)
     case BlockTxsRequest(point: EbPoint, bitmaps: TxBitmaps)
@@ -108,9 +116,13 @@ object LeiosFetch:
   def encode(message: Message): Either[LeiosWireError, Bytes] = message match
     case Message.Done            => LeiosWire.encode(tagged(0), EncodingLimits)
     case Message.BlockRequest(p) => LeiosWire.encode(tagged(1, pointValue(p)), EncodingLimits)
-    // `encodeSerialisedEndorserBlock` (`Types.hs:462-464` at e22007791): `encodePreEncoded`, the
-    // bytes written as they are, not checked
-    case Message.Block(eb) => Right(Bytes.wrap(Array(0x82.toByte, 0x02.toByte)) ++ eb)
+    // `encodeSerialisedEndorserBlock` (`Types.hs:466-467` at 3d046fb64e): `encodeNestedCborBytes`,
+    // the bytes inside tag 24 as they are, not checked
+    case Message.Block(eb) =>
+      LeiosWire.encode(
+        tagged(2, Value.Tag(EmbeddedCbor, nodeOf(Value.ByteString(eb)))),
+        EncodingLimits
+      )
     case Message.BlockTxsRequest(p, b) =>
       bitmapsBytes(b, EncodingLimits).flatMap(bytes =>
         arrayWithVerbatim(

@@ -15,7 +15,17 @@ class LeiosFetchClientSuite extends FailsOnUncaught:
           limits <- Ref.of[IO, Vector[Int]](Vector.empty)
           sent <- Ref.of[IO, Vector[Bytes]](Vector.empty)
           raw = Bytes.wrap(
-            Array[Byte](0x82.toByte, 2, 0xa1.toByte, 0x58, 0x20) ++ Array
+            Array[Byte](
+              0x82.toByte,
+              2,
+              0xd8.toByte,
+              0x18,
+              0x58,
+              0x24,
+              0xa1.toByte,
+              0x58,
+              0x20
+            ) ++ Array
               .fill[Byte](32)(1) :+ 0.toByte
           )
           channel = new MuxChannel[IO]:

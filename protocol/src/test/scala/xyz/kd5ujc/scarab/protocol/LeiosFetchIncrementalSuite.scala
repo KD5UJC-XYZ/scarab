@@ -145,20 +145,18 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
     }
   }
 
-  property("an indefinite body with wide heads, cut anywhere, decodes as its term written again") {
-    // `decodeSerialisedEndorserBlock` (ouroboros-consensus e22007791 `Leios/Types.hs:466-479`):
-    // each size sent in a four-byte head comes back in its shortest, the map stays indefinite
+  property("an indefinite body with wide heads, cut anywhere, decodes as the bytes it came as") {
+    // `decodeSerialisedEndorserBlock` (ouroboros-consensus 3d046fb64e `Leios/Types.hs:472-480`):
+    // the bytes inside tag 24, kept as they came, each size in its four-byte head
     Prop.forAll(Gen.choose(1, 60), Gen.listOf(Gen.choose(1, 4000))) { (n, cuts) =>
       def entry(i: Int, size: Bytes) = bytes(0x58, 0x20) ++ hash(i % 256).bytes ++ size
-      val sent = bytes(0x82, 0x02, 0xbf) ++ Bytes.wrap(
+      val eb = bytes(0xbf) ++ Bytes.wrap(
         Array.tabulate(n)(i => entry(i, bytes(0x1a, 0, 0, 0, 7)).toArray).flatten
       ) ++ bytes(0xff)
-      val written = bytes(0xbf) ++ Bytes.wrap(
-        Array.tabulate(n)(i => entry(i, bytes(0x07)).toArray).flatten
-      ) ++ bytes(0xff)
+      val sent = bytes(0x82, 0x02, 0xd8, 0x18, 0x59, eb.size >> 8, eb.size & 0xff) ++ eb
       val ends = cuts.filter(_ < sent.size).sorted.distinct.toVector
       fed(LeiosFetch.State.Block, sent, ends) ==
-        DecodeResult.Decoded(LeiosFetch.Message.Block(written), sent.size)
+        DecodeResult.Decoded(LeiosFetch.Message.Block(eb), sent.size)
     }
   }
 

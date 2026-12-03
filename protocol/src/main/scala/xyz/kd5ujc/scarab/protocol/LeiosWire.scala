@@ -41,9 +41,9 @@ enum LeiosWireError:
   /** The CBOR encoder refused the value of the message; `cause` retains its typed reason. */
   case Unencodable(cause: Cbor.Error)
 
-  /** An endorser block of `size` bytes, as `MsgLeiosBlock` 's decoder writes it again, beyond
+  /** An endorser block of `size` bytes, as `MsgLeiosBlock` carries it, beyond
     * `maxEndorserBlockBytesSize`, `limit` (`decodeSerialisedEndorserBlock`, ouroboros-consensus
-    * e22007791 `Leios/Types.hs:472-479`).
+    * 3d046fb64e `Leios/Types.hs:472-480`).
     */
   case EndorserBlockTooLarge(size: Long, limit: Int)
 

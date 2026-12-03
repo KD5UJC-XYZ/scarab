@@ -19,6 +19,18 @@ class LeiosFetchDecoderSuite extends FunSuite:
   private val point = bs(0x82, 0x00, 0x58, 0x20) ++ ebHash
   private val transaction = bs(0xd8, 0x18, 0x41, 0xa0)
 
+  /** `#6.24(bytes)` of `inner`: an endorser block as `MsgLeiosBlock` carries it, its byte string's
+    * head in its shortest form.
+    */
+  private def embedded(inner: Bytes): Bytes =
+    val n = inner.size
+    val head =
+      if n < 24 then bs(0x40 | n)
+      else if n < 256 then bs(0x58, n)
+      else if n < 65536 then bs(0x59, n >> 8, n & 0xff)
+      else bs(0x5a, n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff)
+    bs(0xd8, 0x18) ++ head ++ inner
+
   test("native decodeBytes refuses chunked payloads and hashes, including empty chunks") {
     Vector(bs(0x5f, 0xff), bs(0x5f, 0x41, 0xa0, 0xff)).foreach { chunked =>
       assertEquals(
@@ -29,11 +41,16 @@ class LeiosFetchDecoderSuite extends FunSuite:
         decodePrefix(State.Idle, bs(0x82, 1, 0x82, 0) ++ chunked),
         Left(LeiosWireError.BadField(1, LeiosField.Hash))
       )
-      // an endorser block is a term the codec does not judge (`decodeSerialisedEndorserBlock`,
-      // ouroboros-consensus e22007791 `Leios/Types.hs:466-479`), its chunks kept
+      // an endorser block's bytes are not judged by the codec (`decodeSerialisedEndorserBlock`,
+      // ouroboros-consensus 3d046fb64e `Leios/Types.hs:472-480`), kept as they came; the byte
+      // string around them is cborg's definite `decodeBytes`
       assertEquals(
-        decodePrefix(State.Block, bs(0x82, 2, 0xa1) ++ chunked ++ bs(0)).map(_._1),
+        decodePrefix(State.Block, bs(0x82, 2) ++ embedded(bs(0xa1) ++ chunked ++ bs(0))).map(_._1),
         Right(Message.Block(bs(0xa1) ++ chunked ++ bs(0)))
+      )
+      assertEquals(
+        decodePrefix(State.Block, bs(0x82, 2, 0xd8, 0x18) ++ chunked),
+        Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
       )
     }
   }
@@ -50,7 +67,8 @@ class LeiosFetchDecoderSuite extends FunSuite:
     val messages = Vector(
       State.Idle -> (bs(0x82, 1) ++ point),
       State.Idle -> (bs(0x83, 3) ++ point ++ bs(0xbf, 0, 1, 0xff)),
-      State.Block -> (bs(0x82, 2, 0xa1, 0x58, 0x20) ++ ebHash ++ bs(0x1a, 0xff, 0xff, 0xff, 0xff)),
+      State.Block -> (bs(0x82, 2) ++
+        embedded(bs(0xa1, 0x58, 0x20) ++ ebHash ++ bs(0x1a, 0xff, 0xff, 0xff, 0xff))),
       State.BlockTxs -> (bs(0x82, 4, 0x9f) ++ transaction ++ bs(0xff))
     )
     messages.foreach { (state, raw) =>
@@ -68,16 +86,17 @@ class LeiosFetchDecoderSuite extends FunSuite:
   }
 
   test("declared collection bounds fail before any entry or declared body arrives") {
-    // an endorser block's term has no bound on its count, only its bytes do, so it waits; a count
-    // beyond cborg's `Int` is refused (`decodeSerialisedEndorserBlock`, ouroboros-consensus
-    // e22007791 `Leios/Types.hs:466-479`)
+    // an endorser block's bytes are read whole before their bound is checked, as
+    // `decodeNestedCborBytes` reads them (`decodeSerialisedEndorserBlock`, ouroboros-consensus
+    // 3d046fb64e `Leios/Types.hs:472-480`): one declared past the bound waits, as one within it
+    // does, for the receiving driver's byte limit
     assertEquals(
-      decodePrefix(State.Block, bs(0x82, 2, 0xb9, 0x42, 0xf7)),
+      decodePrefix(State.Block, bs(0x82, 2, 0xd8, 0x18, 0x5a, 0, 0x09, 0x27, 0xc1)),
       Left(LeiosWireError.Incomplete)
     )
     assertEquals(
-      decodePrefix(State.Block, bs(0x82, 2, 0xbb, 0x80, 0, 0, 0, 0, 0, 0, 0)),
-      Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
+      decodePrefix(State.Block, bs(0x82, 2, 0xd8, 0x18, 0x5b, 0x80, 0, 0, 0, 0, 0, 0, 0)),
+      Left(LeiosWireError.Incomplete)
     )
     assertEquals(
       decodePrefix(State.BlockTxs, bs(0x82, 4, 0x99, 0x42, 0xf7)),
@@ -88,8 +107,8 @@ class LeiosFetchDecoderSuite extends FunSuite:
       Left(LeiosWireError.TooMany(3, LeiosField.Bitmaps, 268, 269))
     )
     assertEquals(
-      decodePrefix(State.Block, bs(0x82, 2, 0xbb, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)),
-      Left(LeiosWireError.Incomplete)
+      decodePrefix(State.Block, bs(0x82, 2) ++ embedded(bs(0xbb, 0x7f, 0xff, 0xff, 0xff))),
+      Right(Message.Block(bs(0xbb, 0x7f, 0xff, 0xff, 0xff)) -> 10)
     )
   }
 
@@ -262,15 +281,16 @@ class LeiosFetchDecoderSuite extends FunSuite:
       })
       assertEquals(ok(LeiosFetch.encode(Message.BlockTxsRequest(p, bitmaps))).drop(5), native)
     }
-    // an endorser block is written as it is given, whatever it holds (`encodePreEncoded`)
+    // an endorser block is written inside tag 24 as it is given, whatever it holds
+    // (`encodeNestedCborBytes`)
     val repeated = LeiosEbBytes.of(
       Vector.fill(LeiosFetch.MaxTxsPerEb + 1)(
         LeiosTxHash.fromBytes(Bytes.empty) -> ok(LeiosWord.Word32.from(0))
       )
     )
     val encoded = ok(LeiosFetch.encode(Message.Block(repeated)))
-    assertEquals(encoded, bs(0x82, 2) ++ repeated)
-    assertEquals(encoded.take(5), bs(0x82, 2, 0xb9, 0x42, 0xf7))
+    assertEquals(encoded, bs(0x82, 2) ++ embedded(repeated))
+    assertEquals(encoded.take(10), bs(0x82, 2, 0xd8, 0x18, 0x59, 0x85, 0xf1, 0xb9, 0x42, 0xf7))
     assertEquals(decodePrefix(State.Block, encoded), Right(Message.Block(repeated) -> encoded.size))
   }
 
