@@ -340,7 +340,7 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     assertEquals(decodePrefix(State.Idle, block), Left(LeiosWireError.NotAdmitted(2)))
     assertEquals(
       decodePrefix(State.Block, bs(0x82, 0x02, 0xff)),
-      Left(LeiosWireError.Syntax(ProtocolError.UnexpectedBreak))
+      Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
     )
     assertEquals(
       decodePrefix(State.Idle, bs(0x81, 0x05)),
@@ -440,60 +440,64 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     )
   }
 
-  test("LeiosFetch: an endorser block is one CBOR item, written again from its term (#1573)") {
+  test("LeiosFetch: an endorser block is the bytes inside tag 24, kept as they came (#1573)") {
     import LeiosFetch.*
-    // `decodeSerialisedEndorserBlock` (ouroboros-consensus e22007791 `Leios/Types.hs:466-479`):
-    // `encodeTerm <$> decodeTerm`, then the bytes refused beyond `maxEndorserBlockBytesSize`
-    def read(eb: Bytes) = decodePrefix(State.Block, bs(0x82, 0x02) ++ eb)
-    def block(eb: Bytes) = Right((Message.Block(eb), eb.size + 2))
+    // `decodeSerialisedEndorserBlock` (ouroboros-consensus 3d046fb64e `Leios/Types.hs:472-480`):
+    // `decodeNestedCborBytes`, then the bytes refused beyond `maxEndorserBlockBytesSize`
+    def embedded(inner: Bytes): Bytes =
+      val n = inner.size
+      val head =
+        if n < 24 then bs(0x40 | n)
+        else if n < 256 then bs(0x58, n)
+        else if n < 65536 then bs(0x59, n >> 8, n & 0xff)
+        else bs(0x5a, n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff)
+      bs(0xd8, 0x18) ++ head ++ inner
+    def read(sent: Bytes) = decodePrefix(State.Block, bs(0x82, 0x02) ++ sent)
     val key = Bytes.wrap(Array.fill[Byte](32)(1))
     val entry = bs(0x58, 0x20) ++ key ++ bs(0x01)
-    // as written: a definite map, an indefinite one, an empty one and keys that repeat, which the
-    // codec does not judge
+    // `[2, #6.24(bytes .cbor eb_references)]` (`leiosFetch.cddl:22-27` at 3d046fb64e)
+    assertEquals(
+      encode(Message.Block(bs(0xa1) ++ entry)),
+      Right(bs(0x82, 0x02, 0xd8, 0x18, 0x58, 0x24, 0xa1) ++ entry)
+    )
+    // kept as they came, whatever they hold, wide heads and indefinite items not written again as
+    // rc-2026w48 wrote them (ouroboros-consensus 89de932c7); the tag read at any width
     Vector(
       bs(0xa1) ++ entry,
       bs(0xbf) ++ entry ++ bs(0xff),
-      bs(0xbf, 0xff),
+      bs(0xb8, 0x01) ++ entry,
+      bs(0xa1) ++ bs(0x58, 0x20) ++ key ++ bs(0x18, 0x01),
       bs(0xa0),
-      bs(0xa2) ++ entry ++ entry
-    ).foreach(eb => assertEquals(read(eb), block(eb), eb.hex))
-    // written again: each integer, length and tag in its shortest head, empty chunks dropped, a
-    // bignum the integer it is, a simple value in the head of its value
-    val half = Bytes.wrap(Array.fill[Byte](16)(2))
-    Vector(
-      bs(0xa1) ++ bs(0x58, 0x20) ++ key ++ bs(0x18, 0x01) -> (bs(0xa1) ++ entry),
-      bs(0xb8, 0x01) ++ entry -> (bs(0xa1) ++ entry),
-      bs(0xbf, 0x5f, 0x58, 0x10) ++ half ++ bs(0x40, 0x50) ++ half ++ bs(0xff, 0x01, 0xff) ->
-        (bs(0xbf, 0x5f, 0x50) ++ half ++ bs(0x50) ++ half ++ bs(0xff, 0x01, 0xff)),
-      bs(0xc2, 0x42, 0x00, 0x05) -> bs(0x05),
-      bs(0xc3, 0x41, 0x05) -> bs(0x25),
-      bs(0xd8, 0x02, 0x41, 0x05) -> bs(0xc2, 0x41, 0x05),
-      bs(0xc2, 0x49, 0x01, 0, 0, 0, 0, 0, 0, 0, 0) -> bs(0xc2, 0x49, 0x01, 0, 0, 0, 0, 0, 0, 0, 0),
-      bs(0xf8, 0x14) -> bs(0xf4),
-      bs(0xf8, 0x05) -> bs(0xe5),
-      bs(0x7f, 0x60, 0x61, 0x61, 0xff) -> bs(0x7f, 0x61, 0x61, 0xff),
-      bs(0xfa, 0x3f, 0x80, 0, 0) -> bs(0xfa, 0x3f, 0x80, 0, 0)
-    ).foreach((sent, written) => assertEquals(read(sent).map(_._1), Right(Message.Block(written))))
-    // refused as cborg refuses the term
-    Vector(
-      bs(0xbf, 0x01, 0xff) -> LeiosWireError.Syntax(ProtocolError.UnexpectedBreak),
-      bs(0x62, 0xc3, 0x28) -> LeiosWireError.Syntax(ProtocolError.InvalidUTF8),
-      bs(0x5f, 0x60, 0xff) -> LeiosWireError.Syntax(ProtocolError.InvalidIndefiniteStringChunk),
-      bs(0x5f, 0x5f, 0xff, 0xff) -> LeiosWireError.Syntax(
-        ProtocolError.InvalidIndefiniteStringChunk
-      ),
-      bs(0x1c) -> LeiosWireError.Syntax(ProtocolError.ReservedCBORArgument),
-      bs(0xc2, 0x5f, 0xff) -> LeiosWireError.BadField(2, LeiosField.EndorserBlock)
-    ).foreach((sent, refusal) => assertEquals(read(sent), Left(refusal), sent.hex))
-    // at most `maxEndorserBlockBytesSize` bytes as written again: a byte string of 599995 bytes
-    // under its five-byte head is the largest
-    def string(n: Int) =
-      bs(0x5a, n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff) ++
-        Bytes.wrap(Array.fill[Byte](n)(7))
-    assertEquals(read(string(MaxEbBytes - 5)), block(string(MaxEbBytes - 5)))
+      bs(0x62, 0xc3, 0x28),
+      Bytes.empty
+    ).foreach { eb =>
+      assertEquals(read(embedded(eb)), Right((Message.Block(eb), embedded(eb).size + 2)), eb.hex)
+    }
     assertEquals(
-      read(string(MaxEbBytes - 4)),
+      read(bs(0xd9, 0x00, 0x18, 0x41, 0xa0)).map(_._1),
+      Right(Message.Block(bs(0xa0)))
+    )
+    // the endorser block itself, as rc-2026w48 sent it, another tag, and a byte string that is
+    // not cborg's definite `decodeBytes`
+    Vector(
+      bs(0xa1) ++ entry,
+      bs(0xd8, 0x19, 0x41, 0xa0),
+      bs(0xd8, 0x18, 0x5f, 0x41, 0xa0, 0xff),
+      bs(0xd8, 0x18, 0x61, 0x61)
+    ).foreach { sent =>
+      assertEquals(read(sent), Left(LeiosWireError.BadField(2, LeiosField.EndorserBlock)), sent.hex)
+    }
+    // at most `maxEndorserBlockBytesSize` bytes inside the tag, refused once they have arrived
+    val largest = Bytes.wrap(Array.fill[Byte](MaxEbBytes)(7))
+    assertEquals(read(embedded(largest)).map(_._1), Right(Message.Block(largest)))
+    val over = Bytes.wrap(Array.fill[Byte](MaxEbBytes + 1)(7))
+    assertEquals(
+      read(embedded(over)),
       Left(LeiosWireError.EndorserBlockTooLarge(MaxEbBytes.toLong + 1, MaxEbBytes))
+    )
+    assertEquals(
+      read(embedded(over).take(embedded(over).size - 1)),
+      Left(LeiosWireError.Incomplete)
     )
   }
 

@@ -30,6 +30,13 @@ import xyz.kd5ujc.scarab.codec.Cbor
   * ouroboros-consensus e22007791 `Leios/Types.hs:466-479`): an indefinite map, which both take, and
   * an empty one or more than `maxTxsPerEb` entries, which the codec takes too. The older form of
   * `MsgLeiosBlockTxs` (`fe4cceb9`) is read by neither (#744).
+  *
+  * The Blueprint draws `MsgLeiosBlock` as `[2, endorser_block]`, the endorser block itself, as the
+  * Leios prototype and rc-2026w48 sent it; the codec sends it inside tag 24, `[2, #6.24(bytes .cbor
+  * eb_references)]` (`ouroboros-consensus-cardano/cddl/node-to-node/leiosfetch/leiosFetch.cddl:
+  * 22-27`, ouroboros-consensus 3d046fb64e). The generated reader is given the endorser block as the
+  * Blueprint draws it, and the codec the same bytes inside the tag ([[embedded]]): what is compared
+  * is the endorser block, not its wrapping.
   */
 class LeiosFetchCddlSuite extends munit.FunSuite:
   private def big(x: Any): BigInt = BigInt(x.toString)
@@ -62,6 +69,20 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
 
   private def generated(bytes: Bytes) = LeiosBlockFetchMessage.decodeBytes(bytes)
 
+  /** The codec's `MsgLeiosBlock` of a Blueprint one, `[2, endorser_block]`: the endorser block's
+    * bytes inside tag 24.
+    */
+  private def embedded(blueprint: Bytes): Bytes =
+    assertEquals(blueprint.take(2), hex("8202"))
+    val inner = blueprint.drop(2)
+    val n = inner.size
+    val head =
+      if n < 24 then f"${0x40 | n}%02x"
+      else if n < 256 then f"58$n%02x"
+      else if n < 65536 then f"59$n%04x"
+      else f"5a$n%08x"
+    hex("8202" + "d818" + head) ++ inner
+
   private val messages: Vector[LeiosFetch.Message] = Vector(
     LeiosFetch.Message.Done,
     LeiosFetch.Message.BlockRequest(point),
@@ -75,7 +96,11 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
   test("each message the codec writes, the generated reader reads as the same case") {
     import LeiosBlockFetchMessage.*
     messages.foreach { m =>
-      val bytes = written(m)
+      val bytes = m match
+        case LeiosFetch.Message.Block(eb) =>
+          assertEquals(embedded(hex("8202") ++ eb), written(m))
+          hex("8202") ++ eb
+        case _ => written(m)
       (m, generated(bytes).fold(e => fail(e.toString), identity)) match
         case (LeiosFetch.Message.Done, MsgDone) => ()
         case (LeiosFetch.Message.BlockRequest(p), MsgLeiosBlockRequest(q)) =>
@@ -147,7 +172,7 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
     val eb = hex("82" + "02" + "bf" + "5820" + "01" * 32 + "01" + "ff")
     assert(generated(eb).isRight)
     assertEquals(
-      LeiosFetch.decodePrefix(LeiosFetch.State.Block, eb).map(_._1),
+      LeiosFetch.decodePrefix(LeiosFetch.State.Block, embedded(eb)).map(_._1),
       Right(LeiosFetch.Message.Block(eb.drop(2)))
     )
   }
@@ -176,7 +201,7 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
         case _                                                             => false
       })
       assertEquals(
-        LeiosFetch.decodePrefix(LeiosFetch.State.Block, hex(message)).map(_._1),
+        LeiosFetch.decodePrefix(LeiosFetch.State.Block, embedded(hex(message))).map(_._1),
         Right(LeiosFetch.Message.Block(hex(message).drop(2)))
       )
     }
@@ -225,11 +250,11 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
       )
     val ok = eb(LeiosFetch.MaxTxsPerEb)
     val over = eb(LeiosFetch.MaxTxsPerEb + 1)
-    assert(LeiosFetch.decodePrefix(LeiosFetch.State.Block, ok).isRight)
+    assert(LeiosFetch.decodePrefix(LeiosFetch.State.Block, embedded(ok)).isRight)
     assert(generated(ok).isRight)
     // `maxTxsPerEb` is the most references `maxEndorserBlockBytesSize` holds: one more is over it
     assertEquals(
-      LeiosFetch.decodePrefix(LeiosFetch.State.Block, over),
+      LeiosFetch.decodePrefix(LeiosFetch.State.Block, embedded(over)),
       Left(LeiosWireError.EndorserBlockTooLarge(over.size.toLong - 2, LeiosFetch.MaxEbBytes))
     )
     assert(generated(over).isRight)
@@ -260,7 +285,7 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
     // `Endorser.hs:66-72`)
     assert(generated(wideSize).isLeft)
     assertEquals(
-      LeiosFetch.decodePrefix(LeiosFetch.State.Block, wideSize).map(_._1),
+      LeiosFetch.decodePrefix(LeiosFetch.State.Block, embedded(wideSize)).map(_._1),
       Right(LeiosFetch.Message.Block(wideSize.drop(2)))
     )
     Vector(
