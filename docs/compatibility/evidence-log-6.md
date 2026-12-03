@@ -115,11 +115,11 @@ Other parts: [part 1](evidence-log-1.md), [part 2](evidence-log-2.md), [part 3](
   - **Environment:** 2026-11-22 to 2026-12-01; the testnet's own build `rc-2026w47` (`--reference-build leios-rc-2026w47`, [the Leios note, section 12](../leios.md#12-the-leios-reference-the-build-the-testnet-runs-2026-11-03-711)) as the relay beside it; JDK 25 with the JIT workaround of #1521. Raw run artifacts are not published.
 
 
-- **Run:** Mainnet sync from genesis to the tip on one build, uninterrupted (D6, #25): `follow` with the mainnet configuration in `GenesisMode`, the backbone relays as local roots and the official peer snapshot, from an empty database; setup, throughput, CPU, memory and disk in [performance section 73](../performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25)
+- **Run:** Mainnet sync from genesis to the tip on one build, uninterrupted (D6, #25): `follow` with the mainnet configuration in `GenesisMode`, the backbone relays as local roots and the official peer snapshot, from an empty database; setup, throughput, CPU, memory and disk in [performance section 73](../performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25), with the comparison against a cardano-node 11.2.1 synced alongside (both tips equal to Koios's; Scarab 26 h 21 min, cardano-node 42 h 38 min)
   - **Result:** At the tip 26 h 21 min after the container's start (2026-12-01 18:57:07 to 2026-12-02 21:18:02 UTC), with no restart and no ledger defect event: 14,278,170 blocks through every era from Byron to Conway.
     - Tip compared with Koios at 21:29 UTC: block 14,278,203, hash `3b58f6bed0300122a862c9ad246c7a81980f38111e6dc16110093a70b03e2f18`, equal.
-    - A cardano-node 11.2.1 started at the same moment on the same machine had not reached the tip on 2026-12-02; the comparison follows in [#25](https://github.com/KD5UJC-XYZ/scarab/issues/25).
-  - **Commit:** `e85bbb52a` on `main`, a clean build
+    - A cardano-node 11.2.1 started at the same moment on the same machine reached the tip 42 h 38 min after its start, its tip block 14,281,075 equal to Koios's at 2026-12-03 13:40 UTC; the comparison is in [performance section 73](../performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25).
+  - **Commit:** `e85bbb52a` on `main` (tagged `v0.2.0-alpha.3` on 2026-12-03, so this is also a genesis-to-tip sync of a tagged build, K5), a clean build
   - **Environment:** as in section 73. Raw run artifacts are not published.
 
 - **Run:** Mainnet sync from genesis to the tip on one build, with restarts (tag `v0.2.0-alpha.2`)
