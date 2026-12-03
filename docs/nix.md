@@ -31,6 +31,11 @@ Docker or convert the Docker-based preflight and reference scenarios to Nix:
 `scripts/preflight --check` and the reference scenarios still need Docker
 ([CONTRIBUTING.md](../CONTRIBUTING.md#build-docker-or-the-nix-shell)).
 
+The shell sets `LANG` and `LC_ALL` to `C.UTF-8` when the environment names no UTF-8 locale, since the JDK
+cannot otherwise encode the non-ASCII file names some storage tests create. Run `check` as an ordinary user:
+the storage tests that simulate a refused cleanup rely on file permissions, which root bypasses, so they fail
+when the shell runs as root (in the `nixos/nix` container, for example).
+
 With direnv and nix-direnv configured, `direnv allow` enables the included `.envrc`.
 
 ## Run public networks
