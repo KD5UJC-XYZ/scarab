@@ -6,6 +6,7 @@
   script refuses a run whose session file shows another model, effort or sandbox, or that changed the worktree,
   and stamps the review it writes.
 - **The pull request policy check reads the stamp** for a pull request created at or after its cutoff: the
-  "Independent review" section links a comment or a pull request review that starts with a stamp, or a GitHub review
-  submitted by a person other than the author, or holds the review written there with its stamp; a stamp on a model
-  the script does not accept, or below the floor, is refused. Older pull requests keep the earlier rule.
+  "Independent review" section links the review, a comment or a pull request review that starts with a stamp, or a
+  GitHub review submitted by a person other than the author; a review written in the section no longer counts, and a
+  stamp on a model the script does not accept, or below the floor, is refused. Older pull requests keep the earlier
+  rule.

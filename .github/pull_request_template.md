@@ -43,11 +43,11 @@ owner's exact answer, with UTC times such as 2026-11-14T09:30:00Z. -->
 
 ## Independent review
 
-<!-- CONTRIBUTING.md, "Independent review": the link to the review on this pull request
-(`.../pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`), or the review written here, the verdict, and each
-finding's disposition. An agent's review starts with the stamp of scripts/codex_review.py (written here, the stamp goes
-on a line of its own). From the cutoff in scripts/pr_policy.py, a person's review counts as a GitHub review submitted
-by someone other than the author. The PR policy check reads this section and the review it links. -->
+<!-- CONTRIBUTING.md, "Independent review": the link to the review posted on this pull request, a comment or a pull
+request review (`.../pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`), the verdict, and each finding's
+disposition. An agent's review starts with the stamp of scripts/codex_review.py. From the cutoff in
+scripts/pr_policy.py, a review written only here does not count, and a person's review counts as a GitHub review
+submitted by someone other than the author. The PR policy check reads this section and the review it links. -->
 
 ## Evidence and docs
 

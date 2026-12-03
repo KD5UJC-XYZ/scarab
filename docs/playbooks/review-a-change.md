@@ -35,15 +35,15 @@ this is the order of work.
    failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
 5. Check each finding against the code before acting on it: the reviewer can be wrong. Fix the real findings and
    write down why each of the others is rejected.
-6. Record the review, starting with the file the script wrote, stamp included, and each finding quoted with its
-   disposition (fixed in which commit, or rejected and why), in one of three ways: post it on the pull request as a
-   comment (`gh pr comment <number> --body-file <file>`); post it as the body of a pull request review
+6. Post the review on the pull request, starting with the file the script wrote, stamp included on its first line,
+   and each finding quoted with its disposition (fixed in which commit, or rejected and why): as a comment
+   (`gh pr comment <number> --body-file <file>`), or as the body of a pull request review
    (`gh pr review <number> --comment --body-file <file>`), which is the way on a workspace fork of a security
-   advisory, where comments are not taken; or write it in the body's "Independent review" section itself, with the
-   stamp line on a line of its own there.
-7. Fill in the body's "Independent review" section: for a posted review, the link to it
+   advisory, where comments are not taken.
+7. Fill in the body's "Independent review" section: the link to the posted review
    (`.../pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`), the verdict and the disposition of each
-   finding in a line; for one written there, the review itself and its stamp (step 6).
+   finding in a line. For a pull request created at or after the cutoff (CONTRIBUTING.md, "Independent review"), a
+   review written only in the section does not count; the summary there goes beside the link.
 8. If the fixes changed more than wording, run a second, shorter review scoped to the fix commits, through the
    script at the same level with `--base <the head the last review covered>` (the floor still comes from the whole
    pull request), and record it the same way, linked beside the first. After a rebase that changes the diff, the
