@@ -70,8 +70,8 @@ object ShelleyEraUTxO:
         scriptsNeeded.scriptHashes
 
       // `getWitsVKeyNeeded = getShelleyWitsVKeyNeeded`, `:177`: the genesis delegations read from
-      // the certificate state's delegation state (`Shelley/UTxO.hs:263`), a body of the top level
-      // only
+      // the certificate state's delegation state (`Shelley/UTxO.hs:263`, cardano-ledger f649f975),
+      // a body of the top level only
       override def getWitsVKeyNeeded[L <: TxLevel](
           certState: ShelleyCertState,
           utxo: UTxO[Shelley],
