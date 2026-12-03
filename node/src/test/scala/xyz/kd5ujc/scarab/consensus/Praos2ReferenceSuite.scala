@@ -242,7 +242,7 @@ class Praos2ReferenceSuite extends munit.FunSuite:
         tagged("BlockSizeTooLarge", n(size), n(bound))
       case Praos2Error.LeiosEbTooBig(size, bound) =>
         tagged("LeiosEbTooBig", n(BigInt(size)), n(BigInt(bound.toLong)))
-      case Praos2Error.LeiosCertWithoutAnnouncement => tagged("LeiosCertWithoutAnnouncement")
+      case Praos2Error.LeiosCertWithoutAnnouncement(_, _, _) => tagged("LeiosCertWithoutAnnouncement")
       case Praos2Error.LeiosCertTooYoung(a, s, first) =>
         tagged("LeiosCertTooYoung", n(a.toBigInt), n(s.toBigInt), n(first.toBigInt))
       case Praos2Error.KesBeforeStart(start, current) =>

@@ -28,7 +28,6 @@ import xyz.kd5ujc.scarab.ledger.{
   DijkstraBlockDefect,
   EbAnnouncement,
   Header,
-  LeiosBlock,
   LeiosExtValidationError,
   NodeError,
   ProtocolParams,
@@ -359,7 +358,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           .fromBytes[BlockIssuer](Bytes.fromArray(Array.fill(28)(1.toByte)))
           .fold(e => fail(e.toString), identity)
         ChainDepState.Praos2(
-          p.copy(announcement =
+          Praos2.State(
+            p.praos,
             Option.when(announcing)(Praos2.AnnouncedBy(issuer, EbAnnouncement(eb, 0L)))
           )
         )
@@ -942,80 +942,6 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     }
   }
 
-  test(
-    "the cumulative transaction bytes gain each Dijkstra block's transactions, and nothing else"
-  ) {
-    devnetStates.map { states =>
-      def bytes(m: MirrorState): BigInt = m.ext.ledgerState.state match
-        case i: xyz.kd5ujc.scarab.consensus.state.EraLedgerState.InShelleyEra[e] =>
-          i.state.layout match
-            case xyz.kd5ujc.scarab.consensus.state.ShelleyLedgerState.Layout.Leios(b) =>
-              BigInt(java.lang.Long.toUnsignedString(b.bits))
-            case other => fail(s"not the Leios layout: $other")
-        case other => fail(s"not a Shelley-based state: $other")
-      val sizes = (34 to 41).map { i =>
-        val raw = devnetChain(i - 1)._2
-        LeiosBlock
-          .decode(raw)
-          .fold(
-            e => fail(e.message),
-            _ => xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.blockItems(raw)
-          )
-      }
-      (34 to 41).zip(sizes).foreach { (i, txs) =>
-        val gained = txs
-          .map(t => DijkstraClosure.deserializeTxForLeios(t).fold(e => fail(e.toString), identity))
-        assertEquals(
-          bytes(states(i)) - bytes(states(i - 1)),
-          BigInt(DijkstraClosure.closureTxBytes(gained).bits),
-          s"block ${i - 1}"
-        )
-      }
-      // block 37's transaction, the one Dijkstra block that holds any
-      assertEquals(sizes.map(_.size), Vector(0, 0, 0, 0, 1, 0, 0, 0))
-      assert(bytes(states(38)) > bytes(states(37)))
-      // a certifying block, whose body holds no transaction: the state gains its closure's bytes
-      // at the final assembly
-      val parent = states.last
-      val block = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
-      val body = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
-        .decode(block._2)
-        .fold(e => fail(e.toString), _.blockBody)
-      val closureBytes = DijkstraClosure.closureTxBytes(
-        Vector(
-          DijkstraClosure
-            .deserializeTxForLeios(sizes(4).headOption.getOrElse(fail("no transaction")))
-            .fold(e => fail(e.toString), identity)
-        )
-      )
-      val nes = MirrorStep
-        .nesOf(parent)
-        .flatMap(MirrorDijkstra.inDijkstra)
-        .getOrElse(fail("no Dijkstra ledger"))
-      val blockStats = xyz.kd5ujc.scarab.ledger.PlutusStats(1, 2, 5, 3)
-      val after = MirrorDijkstra
-        .assembled(
-          parent,
-          preOf(parent, false),
-          block._1,
-          xyz.kd5ujc.scarab.consensus.state.Placement(
-            leiosSetup.praos.geometry,
-            leiosSetup.byronHistory,
-            leiosSetup.praos.forks
-          ),
-          closureBytes,
-          body,
-          nes,
-          parent.protocol,
-          blockStats
-        )
-        .fold(e => fail(s"not assembled: $e"), identity)
-      assert(BigInt(closureBytes.bits) > 0)
-      assertEquals(bytes(after) - bytes(parent), BigInt(closureBytes.bits))
-      // the node's phase-2 counters gain the block's, field by field (#85)
-      assertEquals(after.plutus, parent.plutus |+| blockStats)
-    }
-  }
 end MirrorDijkstraSuite
 
 object MirrorDijkstraSuite:

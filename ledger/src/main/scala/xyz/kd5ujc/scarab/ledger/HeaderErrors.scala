@@ -154,6 +154,30 @@ enum TPraosError:
       s"VRF key hash ${g.hex} is not the genesis delegate's ${e.hex}"
     case OCert(e) => e.message
 
+/** `WhyNotCertifiable` (`Leios/Protocol.hs:80-111`, ouroboros-consensus e22007791db8): why the next
+  * header may certify no announcement. Combining two reasons keeps the more specific one: nothing
+  * announced, then announced in the previous era, then announced in the previous epoch, since an
+  * era boundary is also an epoch boundary and either may be crossed first.
+  */
+enum WhyNotCertifiable derives CanEqual:
+  /** The most recently applied header carried none. */
+  case NothingAnnounced
+
+  /** It was announced in the previous era; an endorser block is not certified across eras. */
+  case AnnouncedInPreviousEra
+
+  /** It was announced in the previous epoch; an endorser block is not certified across epochs. */
+  case AnnouncedInPreviousEpoch
+
+  /** `(<>)`, `minBy specificityRank` (`Leios/Protocol.hs:102-111`, e22007791db8). */
+  def combine(other: WhyNotCertifiable): WhyNotCertifiable =
+    if specificity > other.specificity then other else this
+
+  private def specificity: Int = this match
+    case NothingAnnounced         => 0
+    case AnnouncedInPreviousEra   => 1
+    case AnnouncedInPreviousEpoch => 2
+
 /** `PolyPraosValidationErr (Praos2 c) c` with the envelope errors of `validateEnvelope`, as one
   * Praos2 header validation reports them (ouroboros-consensus 2416493b
   * `Protocol/PolyPraos.hs:427-483`, `HeaderValidation.hs:374-386`); the VRF, leader and certificate
@@ -165,7 +189,11 @@ enum Praos2Error:
   case UnexpectedPrevHash(expected: Option[Bytes], actual: Option[Bytes])
   case Envelope(cause: EnvelopeError)
   case LeiosEbTooBig(size: Long, maximum: Word32)
-  case LeiosCertWithoutAnnouncement
+  case LeiosCertWithoutAnnouncement(
+      why: WhyNotCertifiable,
+      predecessor: WithOrigin[SlotNo],
+      slot: SlotNo
+  )
   case LeiosCertTooYoung(announcingSlot: SlotNo, slot: SlotNo, earliest: SlotNo)
   case KesBeforeStart(start: BigInt, current: BigInt)
   case KesAfterEnd(current: BigInt, start: BigInt, maxEvolutions: BigInt)
@@ -181,8 +209,11 @@ enum Praos2Error:
       s"previous hash ${a.fold("genesis")(_.hex)}, expected ${e.fold("genesis")(_.hex)}"
     case Envelope(e)           => e.message
     case LeiosEbTooBig(s, max) => s"announced endorser block of $s bytes exceeds ${max.toLong}"
-    case LeiosCertWithoutAnnouncement =>
-      "the body holds a Leios certificate, and the previous header announced no endorser block"
+    case LeiosCertWithoutAnnouncement(why, predecessor, slot) =>
+      val at = predecessor match
+        case WithOrigin.Origin => "origin"
+        case WithOrigin.At(p)  => s"slot ${p.toBigInt}"
+      s"the body of the header at slot ${slot.toBigInt} holds a Leios certificate, and its predecessor at $at leaves no certifiable announcement ($why)"
     case LeiosCertTooYoung(a, s, e) =>
       s"Leios certificate at slot ${s.toBigInt} of an announcement at slot ${a.toBigInt}, earliest ${e.toBigInt}"
     case KesBeforeStart(start, current) =>
