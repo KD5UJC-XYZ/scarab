@@ -380,10 +380,10 @@ object DijkstraEraFailureCbor:
       .certs(ConwayCertsPredFailure.CertFailure(ConwayCertPredFailure.DelegFailure(conway)))
       .map(b => field(field(b)))
 
-  /** `EncCBOR (DijkstraPoolPredFailure era)` (`Dijkstra/Rules/Pool.hs:87-105`, cardano-ledger
-    * 9df9f98c): tags 0 to 7, 2 unused; each mismatch `To mm` (`encCBOR m`), the BLS key `[key,
-    * proof]` (`EncCBOR BlsKey`, `libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:`
-    * `532-536`).
+  /** `EncCBOR (DijkstraPoolPredFailure era)` (`Dijkstra/Rules/Pool.hs:90-108`, cardano-ledger
+    * 2db03976): tags 0 to 8, 2 and 3 unused (3 the minimum cost's, gone at 992167eac); each
+    * mismatch `To mm` (`encCBOR m`), the BLS key `[key, proof]` (`EncCBOR BlsKey`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:532-536` at 9df9f98c).
     */
   private def pool(f: DijkstraPoolPredFailure[Dijkstra]): Bytes = build { w =>
     import DijkstraPoolPredFailure.*
@@ -391,13 +391,14 @@ object DijkstraEraFailureCbor:
       case StakePoolNotRegisteredOnKeyPOOL(p) => w.array(2).uint(0).bytes(p.bytes)
       case StakePoolRetirementWrongEpochPOOL(current, latest) =>
         w.array(3).uint(1); mismatch(w, current)(epoch); mismatch(w, latest)(epoch)
-      case StakePoolCostTooLowPOOL(m) => w.array(2).uint(3); mismatch(w, m)(coin)
       case WrongNetworkPOOL(m, p) =>
         w.array(3).uint(4); mismatch(w, m)((k, n) => { k.uint(n.wire); () }); w.bytes(p.bytes)
       case PoolMedataHashTooBig(p, size)     => w.array(3).uint(5).bytes(p.bytes).int(size)
       case VRFKeyHashAlreadyRegistered(p, v) => w.array(3).uint(6).bytes(p.bytes).bytes(v.bytes)
       case BlsKeyInvalidProofOfPossession(p, key) =>
         w.array(3).uint(7).bytes(p.bytes).array(2).bytes(key.key).bytes(key.proofOfPossession)
+      case BlsKeyAlreadyRegistered(p, key) =>
+        w.array(3).uint(8).bytes(p.bytes).array(2).bytes(key.key).bytes(key.proofOfPossession)
     ()
   }
 
