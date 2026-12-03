@@ -29,7 +29,8 @@ the linked source comparisons, fixtures and recorded runs.
 ## Quick start
 
 Follow the Preview testnet from genesis with the published image: fetch the network's configuration, then start
-the node, with `<version>` the [latest release](https://github.com/KD5UJC-XYZ/scarab/releases):
+the node, with `<version>` the [latest release](https://github.com/KD5UJC-XYZ/scarab/releases)'s tag without its
+leading `v`:
 
 ```sh
 mkdir -p "$HOME/scarab-preview/config" && cd "$HOME/scarab-preview/config"
@@ -41,11 +42,14 @@ docker run --rm -it --name scarab-preview --user "$(id -u):$(id -g)" -e SCARAB_H
   follow --config /data/config/config.json --topology /data/config/topology.json --db /data/db
 ```
 
-Stop it with Ctrl-C or `docker stop scarab-preview`: it writes a snapshot and resumes from it on the next start.
-Preprod and mainnet work the same way with their own configuration; [running the node](docs/running.md) gives the
-disk, memory and heap each needs.
+Stop it with Ctrl-C or `docker stop -t 120 scarab-preview`, which gives it time to write a snapshot; it resumes
+from it on the next start. The disk and memory Preview needs are in
+[the configuration guide](docs/running/configuration.md#preview). Preprod works the same way with
+[its own configuration](docs/running/configuration.md#preprod); mainnet also needs `checkpoints.json`, as
+[the tester's runbook](docs/running/tester-runbook.md#3-mainnet-from-a-mithril-snapshot-to-the-tip) shows.
 
-With Nix on x86-64 Linux, one command fetches the configuration and runs the node: `nix run .#preview`
+From a writable Scarab checkout, with Nix on x86-64 Linux, one command fetches the configuration and runs the
+node: `nix run .#preview`
 (also `.#preprod`, `.#mainnet`; [docs/nix.md](docs/nix.md)). To build from source, see
 [CONTRIBUTING.md](CONTRIBUTING.md#build-docker-or-the-nix-shell).
 
@@ -58,7 +62,8 @@ With Nix on x86-64 Linux, one command fetches the configuration and runs the nod
   fetching; [scope and limits](docs/compatibility/ouroboros-genesis.md)).
 - **Ledger:** every Shelley-based rule set, all certificates and Conway governance (proposals, votes, DReps,
   ratification, enactment); native scripts and Plutus V1 to V3 on Scarab's own evaluator (the `uplc` module). The
-  state is held in the Haskell node's own types, indexed by era, so a rule cannot touch another era's data.
+  state is held in types that mirror the Haskell node's own, indexed by era, so a rule cannot touch another era's
+  data.
 - **Networking:** node-to-node ChainSync, BlockFetch, TxSubmission2, KeepAlive and PeerSharing, client and server;
   inbound and duplex connections; the target-driven peer governor ([as built](docs/design/peer-selection.md)) and
   connection manager; it serves a Haskell relay.
@@ -80,7 +85,8 @@ With Nix on x86-64 Linux, one command fetches the configuration and runs the nod
 - **Block production:** blocks forged by Scarab adopted by the network.
 - **Devnets:** scenarios against Haskell nodes on a local cluster, every night: following, relaying, forging,
   governance and Plutus load, node-to-client answers.
-- **Fuzzing:** structured fuzzing of the decoders of everything peers, clients and blocks send.
+- **Fuzzing:** structured fuzzing of the decoders of what peers, node-to-client clients and blocks send; the paths
+  without a target are listed in [the fuzzing page](docs/running/fuzzing.md).
 
 The [compatibility matrix](docs/compatibility.md) holds every check with its evidence, its scope and what remains
 open; bugs real chain data revealed are in [docs/findings.md](docs/findings.md).
@@ -101,7 +107,8 @@ type GovState[E <: EraTag] = E match
 def apply[F[_]: Monad](using Ask[F, MirrorEnv], Raise[F, MirrorError]): LedgerMirror[F]
 ```
 
-- **Tagless final** at every effect boundary; `IO` appears only in `Main` and the tools.
+- **Tagless final** at every effect boundary; `IO` appears only in `Main`, the node's shipped commands, the tools
+  and tests.
 - **Closed error types** raised with `Raise` and handled with `Handle`; no exceptions for domain errors, no
   stringly-typed control flow.
 - **Original bytes kept**: what is hashed or signed is the bytes the reference hashes and signs.
