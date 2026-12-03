@@ -21,6 +21,46 @@
     }
    ]
   },
+  "def ledger.era.ShelleyBlockBody.allegraOf": {
+   "class": "Mirror",
+   "digest": "ab28471857a5832f",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      246,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyBlockBody.maryOf": {
+   "class": "Mirror",
+   "digest": "8c206e3a412cb5cd",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      246,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
   "def ledger.era.ShelleyBlockBody.shelleyOf": {
    "class": "Mirror",
    "digest": "9646d576d7aa64e5",
@@ -100,6 +140,46 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "sbbTxs"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyBlockBody.allegra": {
+   "class": "Mirror",
+   "digest": "ca3b6f866859c532",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/BlockBody.hs",
+     "lines": [
+      25,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockBody AllegraEra"
+    }
+   ]
+  },
+  "val ledger.era.ShelleyBlockBody.mary": {
+   "class": "Mirror",
+   "digest": "659e2b2b7d0eb616",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/BlockBody.hs",
+     "lines": [
+      25,
+      30
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockBody MaryEra"
     }
    ]
   },

@@ -220,6 +220,26 @@
     }
    ]
   },
+  "given ledger.era.IsShelleyTxCert.allegra": {
+   "class": "Mirror",
+   "digest": "ac77e027ca1177b9",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxCert.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type TxCert AllegraEra = ShelleyTxCert AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.IsShelleyTxCert.alonzo": {
    "class": "Mirror",
    "digest": "0ac11f9d8733eb38",
@@ -260,6 +280,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "type TxCert BabbageEra = ShelleyTxCert BabbageEra"
+    }
+   ]
+  },
+  "given ledger.era.IsShelleyTxCert.mary": {
+   "class": "Mirror",
+   "digest": "15d0c229c143b0bc",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/TxCert.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type TxCert MaryEra = ShelleyTxCert MaryEra"
     }
    ]
   },
