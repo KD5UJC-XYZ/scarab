@@ -569,6 +569,26 @@ class LegacyProposalRecordSuite extends FunSuite:
       }
     }
 
+  /** Each key past the era's (17 to 24, the later eras' parameters, in its canonical form) and a
+    * key no era has (99): read, kept apart by its key, written back as stored, and its vote at the
+    * quorum the flat rule's.
+    */
+  private def preAlonzoLaterKeys[E <: EraTag](era: String)(using
+      r: ShelleyGovStateRecord[E],
+      sbe: ShelleyBasedEra[E]
+  ): Unit =
+    test(
+      s"$era: each later era's key, and a key no era has, is kept apart and voted as the flat rule"
+    ) {
+      ((17 to 24).map(k => k -> canonical(k)) :+ (99 -> "01")).foreach { (key, value) =>
+        val u = ParamUpdate(Map(0 -> hex("01"), key -> hex(value)))
+        val read = right(s"key $key")(KeptPParamsUpdate.fromRecord[E](u, current))
+        assertEquals(read.outside.keySet, Set(key), s"key $key")
+        assertEquals(read.stored, u, s"key $key")
+        judged[E](s"$era key $key", Vector.fill(3)(u))
+      }
+    }
+
   preAlonzoCases[Shelley]("Shelley")
   preAlonzoCases[Allegra]("Allegra")
   preAlonzoCases[Mary]("Mary")
@@ -581,3 +601,6 @@ class LegacyProposalRecordSuite extends FunSuite:
   preAlonzoOutsideCase[Shelley]("Shelley")
   preAlonzoOutsideCase[Allegra]("Allegra")
   preAlonzoOutsideCase[Mary]("Mary")
+  preAlonzoLaterKeys[Shelley]("Shelley")
+  preAlonzoLaterKeys[Allegra]("Allegra")
+  preAlonzoLaterKeys[Mary]("Mary")
