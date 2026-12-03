@@ -2021,18 +2021,19 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
     // LEDGERS refuses tx2 alone: its reference input is not in the UTxO set tx1 leaves
     // (`SpendInputsOf txTop ∪ RefInputsOf txTop ∪ CollInputsOf txTop ⊆ dom(utxo₀)`,
     // `Dijkstra/Rules/Utxo.hs:350-351`, cardano-ledger 9df9f98c); the whole refusal in the order
-    // the reference returns it, the last recorded first
+    // the Leios build emits it (cardano-ledger 2db03976, dd6e99648), LEDGERS's before the reference
+    // scripts' (`Dijkstra/Rules/Bbody.hs:446-457`)
     assertEquals(
       refused(blockOf(Vector(tx1, tx2)), holding(utxo), params),
       Vector(
         into(
-          new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
-            Mismatch(2 * scriptSize, limit)
+          new ShelleyUtxoPredFailure.BadInputsUTxO[Dijkstra](
+            NonEmptySet.one(heldIn)(using cats.Order.fromOrdering)
           )
         ),
         into(
-          new ShelleyUtxoPredFailure.BadInputsUTxO[Dijkstra](
-            NonEmptySet.one(heldIn)(using cats.Order.fromOrdering)
+          new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
+            Mismatch(2 * scriptSize, limit)
           )
         )
       )

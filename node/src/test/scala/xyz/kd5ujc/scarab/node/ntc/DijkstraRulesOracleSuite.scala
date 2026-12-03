@@ -579,9 +579,23 @@ class DijkstraRulesOracleSuite extends FunSuite:
     "gov/pool-vote-key-38" -> hex("82018400f6a11826d81e820102f6")
   )
 
-  /** Whether `ours` is a gov case's verdict: the recorded one, or with what w48 adds. */
+  /** The gov cases whose two failures, both GOV's own, cardano-ledger 2db03976 reports in the
+    * order they are emitted where the recorded w47 verdict reports the last first (4aa786fdf,
+    * dd6e99648): `ConflictingCommitteeUpdate` before `ExpirationEpochTooSmall`
+    * (`Conway/Rules/Gov.hs:553-556`) and `VotersDoNotExist` before `GovActionsDoNotExist`
+    * (`:604-605`), pending the oracle's regeneration at the w48 pins (#1573). Their verdict is the
+    * recorded one reversed.
+    */
+  private val govReorderedAtW48: Set[String] =
+    Set("gov/committee-conflicting", "gov/votes-several-unknown")
+
+  /** Whether `ours` is a gov case's verdict: the recorded one, with what w48 adds, or in w48's
+    * order.
+    */
   private def isGovVerdict(name: String, ours: Verdict, recorded: Verdict): Boolean =
     (govAddedAtW48.get(name), ours, recorded) match
+      case (None, Verdict.Refused(fs), Verdict.Refused(rs)) if govReorderedAtW48(name) =>
+        fs.sizeIs == 2 && fs == rs.reverse
       case (None, _, _) => ours == recorded
       case (Some(added), Verdict.Refused(fs), Verdict.Refused(rs)) =>
         fs.sortBy(_.hex) == (rs :+ added).sortBy(_.hex)

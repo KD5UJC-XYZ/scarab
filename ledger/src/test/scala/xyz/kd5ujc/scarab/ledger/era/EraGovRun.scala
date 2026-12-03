@@ -49,7 +49,15 @@ object EraGovRun:
   type S = (Proposals[Conway], Events)
 
   /** A GOV judgment of era `E`: the proposals with the events told so far. */
-  private final class Run[E <: EraTag]:
+  /** The globals of the Leios build, the one build Dijkstra exists in: its judgments report their
+    * failures in the order they are emitted (cardano-ledger 2db03976, dd6e99648).
+    */
+  private val leios: xyz.kd5ujc.scarab.ledger.rules.Globals =
+    TestLedger.globals.copy(ledger =
+      TestLedger.globals.ledger.copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+    )
+
+  private final class Run[E <: EraTag](globals: xyz.kd5ujc.scarab.ledger.rules.Globals):
     type Events = Chain[GovEvent[E]]
     type F[A] = RuleT[GovPredFailure[E], GovDefect, (Proposals[E], Events), A]
     import RuleT.given
@@ -82,11 +90,11 @@ object EraGovRun:
           summon[Judge[F, GovPredFailure[E]]].nest(fa)
         )
       Judgment
-        .judge(nested, RuleT.Policy.Accumulate)(TestLedger.globals, (state, Chain.empty))
+        .judge(nested, RuleT.Policy.Accumulate)(globals, (state, Chain.empty))
         .map(_.map(_._1))
 
-  private val conwayRun = Run[Conway]
-  private val dijkstraRun = Run[Dijkstra]
+  private val conwayRun = Run[Conway](TestLedger.globals)
+  private val dijkstraRun = Run[Dijkstra](leios)
 
   /** The signal of a Conway transaction: its votes, proposals and certificates. */
   def signalOf(tx: ConwayTx): GovSignal[Conway] =
@@ -182,7 +190,7 @@ object EraGovRun:
         summon[Stateful[F, (Proposals[Dijkstra], Events)]].modify((p, e) => (p, e ++ events))
     Judgment
       .judge(DijkstraSUBGOV.subGovTransition[F](env, signal, netId), RuleT.Policy.Accumulate)(
-        TestLedger.globals,
+        leios,
         (state, Chain.empty)
       )
       .map(_.map(_._1))

@@ -249,6 +249,28 @@ class DijkstraUTxOSuite extends FunSuite:
     }
   }
 
+  test("the minimum fee of a top-level transaction counts the reference scripts of its whole batch") {
+    // `getDijkstraMinFeeTxUtxo` (`Dijkstra/UTxO.hs:350-368`, cardano-ledger 2db03976, commit
+    // 0e6935f37): `getMinFeeTx` of the batch's reference scripts' size, where 9df9f98c counted the
+    // top level's alone (`getConwayMinFeeTxUtxo`)
+    val pp = DijkstraCorpus.testnetPParams
+    val t = EraTx.dijkstra
+    val batchWide = cases.count { c =>
+      val u = utxosOf(c)
+      val batch = DijkstraUTxO.batchNonDistinctRefScriptsSize(u.era, c.era)
+      val top = xyz.kd5ujc.scarab.ledger.era.conway.ConwayUTxO
+        .txNonDistinctRefScriptsSize[Dijkstra, TxLevel.Top](u.era, c.era)(using t, bodies)
+      assertEquals(
+        utxos.getMinFeeTxUtxo[TxLevel.Top](pp, c.era, u.era),
+        t.getMinFeeTx[TxLevel.Top](pp, c.era, batch),
+        c.name
+      )
+      batch != top
+    }
+    // the corpus holds a batch whose sub-transactions read reference scripts
+    assert(batchWide > 0, "no batch whose sub-transactions read a reference script")
+  }
+
   // ---- what the reference's acceptance of the testnet's transactions requires
 
   /** The testnet's parameters, as its genesis files give them (no parameter change touched them).
