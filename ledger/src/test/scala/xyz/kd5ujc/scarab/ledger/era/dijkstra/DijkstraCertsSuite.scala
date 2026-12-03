@@ -576,9 +576,11 @@ class DijkstraCertsSuite extends FunSuite:
     val depositFailures = failuresOf(
       ENTITIES.validateMissingAccountsInDirectDeposits(deposits, network, accountsOf(afterCerts))
     )
+    // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648): ENTITIES's
+    // checks in their order, then CERTS's block, then the deposits'
     val failures =
-      depositFailures.reverse ++ certsBlock.map(EntitiesPredFailure.CertsFailure[Dijkstra](_)) ++
-        current.reverse ++ checks.reverse ++ wrongNetwork.reverse
+      wrongNetwork ++ checks ++ current ++
+        certsBlock.map(EntitiesPredFailure.CertsFailure[Dijkstra](_)) ++ depositFailures
     val deposited = deposits.foldLeft(accountsOf(afterCerts)) { case (accounts, (address, coin)) =>
       EraAccounts.adjustAccountState[Dijkstra](
         summon[ConwayEraAccounts[Dijkstra]].balanceAccountStateL
@@ -720,8 +722,8 @@ class DijkstraCertsSuite extends FunSuite:
         assertEquals(accountsOf(after), accountsOf(empty))
       case other => fail(s"not admitted: $other")
     // a withdrawal past the original balance: the current accounts are not checked, the balance
-    // wraps, and DELEG reports the wrapped balance; the failures are in the order the reference
-    // reports those of the rule it applies, the last first
+    // wraps, and DELEG reports the wrapped balance; the failures are in the order the Leios build
+    // emits them (cardano-ledger 2db03976, dd6e99648), the withdrawal's first
     val short = state(amount.value - 1000000)
     val wrapped = Coin(BigInt(2).pow(64) - 1000000)
     assertEquals(
@@ -729,15 +731,15 @@ class DijkstraCertsSuite extends FunSuite:
       Right(
         Left(
           Vector(
+            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
+              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
+            ),
             EntitiesPredFailure.CertsFailure[Dijkstra](
               ConwayCertsPredFailure.CertFailure(
                 ConwayCertPredFailure.DelegFailure(
                   ConwayDelegPredFailure.StakeKeyHasNonZeroAccountBalanceDELEG(wrapped)
                 )
               )
-            ),
-            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
-              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
             )
           )
         )
@@ -751,14 +753,14 @@ class DijkstraCertsSuite extends FunSuite:
       Right(
         Left(
           Vector(
+            EntitiesPredFailure.WithdrawalAccountsMissing[Dijkstra](Map(withdrawn -> amount)),
             EntitiesPredFailure.CertsFailure[Dijkstra](
               ConwayCertsPredFailure.CertFailure(
                 ConwayCertPredFailure.DelegFailure(
                   ConwayDelegPredFailure.StakeKeyNotRegisteredDELEG(cred1)
                 )
               )
-            ),
-            EntitiesPredFailure.WithdrawalAccountsMissing[Dijkstra](Map(withdrawn -> amount))
+            )
           )
         )
       )
@@ -772,15 +774,15 @@ class DijkstraCertsSuite extends FunSuite:
       Right(
         Left(
           Vector(
+            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
+              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
+            ),
             EntitiesPredFailure.CertsFailure[Dijkstra](
               ConwayCertsPredFailure.CertFailure(
                 ConwayCertPredFailure.DelegFailure(
                   ConwayDelegPredFailure.StakeKeyNotRegisteredDELEG(cred1)
                 )
               )
-            ),
-            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
-              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
             )
           )
         )
@@ -1374,9 +1376,10 @@ class DijkstraCertsSuite extends FunSuite:
 
   test("SUBENTITIES on every chain sub-transaction from the empty state, a component check") {
     // from the empty state, as the reference did not judge them: a sub-transaction that withdraws
-    // is refused for the accounts the current and the original accounts lack, the root's list in
-    // the reverse of their order; one that registers an account leaves SUBCERTS's state alone; the
-    // rest leave the state as it was
+    // is refused for the accounts the original and the current accounts lack, in the order the
+    // Leios build emits them (`Dijkstra/Rules/SubEntities.hs:265-266`, cardano-ledger 2db03976,
+    // dd6e99648); one that registers an account leaves SUBCERTS's state alone; the rest leave the
+    // state as it was
     assertEquals(chainSubTxs.size, 38)
     val kinds = chainSubTxs.map { (j, tx) =>
       val name = str(j, "name")
@@ -1387,8 +1390,8 @@ class DijkstraCertsSuite extends FunSuite:
           assertEquals(
             fs.toChain.toVector,
             Vector[SubEntitiesPredFailure[Dijkstra]](
-              SubEntitiesPredFailure.SubWithdrawalAccountsMissing(withdrawals),
-              SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals)
+              SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals),
+              SubEntitiesPredFailure.SubWithdrawalAccountsMissing(withdrawals)
             ),
             name
           )
@@ -1596,7 +1599,9 @@ class DijkstraCertsSuite extends FunSuite:
         .map(_.left.map(_.toChain.toVector)),
       Right(
         Left(
+          // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648)
           Vector[SubEntitiesPredFailure[Dijkstra]](
+            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals),
             SubEntitiesPredFailure.SubCertsFailure(
               DijkstraSubCertsPredFailure(
                 DijkstraSubCertPredFailure.SubDelegFailure(
@@ -1605,8 +1610,7 @@ class DijkstraCertsSuite extends FunSuite:
                   )
                 )
               )
-            ),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals)
+            )
           )
         )
       )
@@ -1726,7 +1730,7 @@ class DijkstraCertsSuite extends FunSuite:
   }
 
   test(
-    "SUBENTITIES on withdrawals, deposits and intervals of both networks, in the reference's order"
+    "SUBENTITIES on withdrawals, deposits and intervals of both networks, in the emitted order"
   ) {
     // the script-context fixture's sub-transaction with withdrawals and direct deposits of key and
     // script accounts of both networks, and balance intervals of a script account of the other
@@ -1768,25 +1772,27 @@ class DijkstraCertsSuite extends FunSuite:
       subEntities(tx, state, accountsOf(state)).map(_.left.map(_.toChain.toVector)),
       Right(
         Left(
+          // in the order the Leios build emits them (`Dijkstra/Rules/SubEntities.hs:262-279`,
+          // cardano-ledger 2db03976, dd6e99648), where 9df9f98c reported the last first
           Vector[SubEntitiesPredFailure[Dijkstra]](
-            SubEntitiesPredFailure.SubDirectDepositAccountsMissing(missing),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissing(missing),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(missing),
-            SubEntitiesPredFailure.SubMissingAccountsInAccountBalanceIntervals(
-              NonEmptyMap.fromMap(unregistered).getOrElse(fail("no interval"))
-            ),
-            SubEntitiesPredFailure.SubWrongNetworkInAccountBalanceIntervals(
+            SubEntitiesPredFailure.SubWithdrawalAddressesWithWrongNetwork(
               Network.Testnet,
-              other(wrongInterval)
+              other(withdrawals)
             ),
             SubEntitiesPredFailure.SubDirectDepositAddressesWithWrongNetwork(
               Network.Testnet,
               other(deposits)
             ),
-            SubEntitiesPredFailure.SubWithdrawalAddressesWithWrongNetwork(
+            SubEntitiesPredFailure.SubWrongNetworkInAccountBalanceIntervals(
               Network.Testnet,
-              other(withdrawals)
-            )
+              other(wrongInterval)
+            ),
+            SubEntitiesPredFailure.SubMissingAccountsInAccountBalanceIntervals(
+              NonEmptyMap.fromMap(unregistered).getOrElse(fail("no interval"))
+            ),
+            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(missing),
+            SubEntitiesPredFailure.SubWithdrawalAccountsMissing(missing),
+            SubEntitiesPredFailure.SubDirectDepositAccountsMissing(missing)
           )
         )
       )

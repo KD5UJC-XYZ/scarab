@@ -66,7 +66,9 @@ object DijkstraCorpus extends Assertions:
     * ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]).
     */
   lazy val leiosCorpus: Vector[Json] =
-    leiosCorpusRecorded.filter(j => xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(str(j, "name")))
+    leiosCorpusRecorded.filter(j =>
+      xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(str(j, "name"))
+    )
 
   /** The public Leios testnet's blocks: each row's name and bytes. */
   lazy val testnetBlocks: Vector[(String, Bytes)] =

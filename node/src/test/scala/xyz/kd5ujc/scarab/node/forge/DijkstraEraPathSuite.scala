@@ -304,9 +304,10 @@ class DijkstraEraPathSuite extends munit.FunSuite:
     // the Dijkstra blocks' 104 (the Leios corpus's 63, the testnet's 40, the devnet's one), the
     // closure's 323, the Leios corpus's 273 alone, the script-context fixtures' 233 (11 written by
     // hand, the chain's 200, the context refusals' 22), the reference's 12 distinct UTXOW and 13
-    // ENTITIES transactions, and the 150 submitted
-    assertEquals(corpus.size, 104 + 323 + 273 + 233 + 12 + 13 + 150)
-    assertEquals(forms.size, 150)
+    // ENTITIES transactions, and the 150 submitted; less the Leios corpus's three and the submitted
+    // one the build's new pin refuses (`xyz.kd5ujc.scarab.ledger.LeiosPinChanges`)
+    assertEquals(corpus.size, 104 + 323 + (273 - 3) + 233 + 12 + 13 + (150 - 1))
+    assertEquals(forms.size, 150 - 1)
     assert(corpus.exists(_.parts.aux.isDefined))
     assert(corpus.exists(_.parts.aux.isEmpty))
     assert(
@@ -388,8 +389,9 @@ class DijkstraEraPathSuite extends munit.FunSuite:
         case other => fail(s"$name: the flag false not refused as the reference refuses it: $other")
       parts.aux.isDefined
     }
-    // every submitted form the repository holds, four of them with auxiliary data
-    assertEquals((checked.size, checked.count(identity)), (150, 4))
+    // every submitted form the repository holds but the one the build's new pin refuses, four of
+    // them with auxiliary data
+    assertEquals((checked.size, checked.count(identity)), (150 - 1, 4))
   }
 
   /** The snapshot of `items` as the era's forger holds it, each measured with `refScriptBytes`. */

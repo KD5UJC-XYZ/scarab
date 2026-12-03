@@ -25,9 +25,9 @@ import DijkstraRecordedTxs.{Level, Recorded}
   * name, and the witness set's scripts.
   *
   * On every Dijkstra transaction the repository records that the reference reads
-  * ([[DijkstraRecordedTxs]]), the Plutus scripts provided, by hash with their language, are
-  * exactly those the recorded bytes hold, read by plain CBOR and hashed with their language's tag:
-  * the witness sets', the recorded outputs' reference scripts and those of the outputs the batch
+  * ([[DijkstraRecordedTxs]]), the Plutus scripts provided, by hash with their language, are exactly
+  * those the recorded bytes hold, read by plain CBOR and hashed with their language's tag: the
+  * witness sets', the recorded outputs' reference scripts and those of the outputs the batch
   * creates; and each level's Babbage scripts provided are its own. A transaction whose fixture
   * records no outputs is given none.
   */
