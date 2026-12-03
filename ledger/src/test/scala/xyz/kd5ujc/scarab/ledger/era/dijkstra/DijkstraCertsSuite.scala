@@ -32,6 +32,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   PState,
   PoolBlsKey,
   PoolParamsBlsKey,
+  Sorted,
   StakePool,
   StakePoolParams,
   Staking,
@@ -389,6 +390,55 @@ class DijkstraCertsSuite extends FunSuite:
     assert(againstWaiting(params(9, 1, Some(votingKey(1)))))
     assert(!againstWaiting(params(9, 3, Some(votingKey(5)))))
     assert(againstWaiting(params(9, 3).copy(accountAddress = elsewhere.accountAddress)))
+  }
+
+  test("UTXOW needs a new pool's owners, not those of a key-only update or of a phase-2 invalid tx") {
+    // `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger 2db03976,
+    // 7ec62bae0) on a recorded transaction that registers a pool with owners
+    val (tx, p) = jsonLines("fixtures/reference/leios-testnet-blocks/cases.jsonl").iterator
+      .flatMap { j =>
+        val h = j.hcursor
+        val accepted =
+          h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true)
+        Option.when(accepted)(j).iterator.flatMap { _ =>
+          val tx = ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail("bytes"))))))
+          b.certs[TxLevel.Top](tx.body).collect {
+            case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(p)) if p.owners.nonEmpty =>
+              tx -> p
+          }
+        }
+      }
+      .nextOption()
+      .getOrElse(fail("no recorded registration with owners"))
+    val owners = p.owners.iterator.map(_.bytes).toSet
+    def missing(valid: IsPhase2Valid, ps: PState): Set[Bytes] =
+      DijkstraUtxow
+        .validateDijkstraNeededWitnesses[TxLevel.Top](
+          valid,
+          Set.empty,
+          ps,
+          UTxO[Dijkstra](Map.empty),
+          tx.body
+        )
+        .fold(_.toChain.toVector.flatMap(_.hashes.toSortedSet).toSet, _ => Set.empty[Bytes])
+    // the pool registered with these parameters and another voting key
+    val keyOnly = Empty.pState.copy(stakePools =
+      Sorted.map(
+        List(
+          p.id -> ok(
+            Convert.poolState(
+              p,
+              PoolBlsKey.Leios(Some(BlsKeyState(votingKey(7), epoch5))),
+              CompactCoin.fromUnsigned(5L),
+              Sorted.emptySet[Credential[Staking]]
+            )
+          )
+        )
+      )
+    )
+    val withoutOwners = missing(IsPhase2Valid.Phase2Invalid, Empty.pState)
+    assertEquals(missing(IsPhase2Valid.Phase2Valid, Empty.pState), withoutOwners ++ owners)
+    assertEquals(missing(IsPhase2Valid.Phase2Valid, keyOnly), withoutOwners)
   }
 
   test("Dijkstra's CERTS tells RegisterPool and ReregisterPool, embedded in CERT's and CERTS's") {
