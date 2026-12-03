@@ -32,6 +32,16 @@ enum LeiosCertificationDefect:
   /** The native library failed during the aggregate verification. */
   case Native(cause: BlsError.Backend)
 
+  /** The announcing header's hash the ledger state recorded is not the 32 bytes of a header hash;
+    * BBODY records only a header's own hash.
+    */
+  case HeaderHashWidth(size: Int)
+
+  /** The length of a slot in milliseconds is not positive, which no genesis gives: LEIOSCERT
+    * divides by it (`LeiosCert.hs:116-117`, cardano-ledger 2db03976).
+    */
+  case NonPositiveSlotLength(millis: BigInt)
+
   /** The next epoch's committee, which the old mark seats as the set, does not seat: a parameter of
     * the mark's is out of its range
     * ([[xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection.ofMark]]).
@@ -46,6 +56,9 @@ enum LeiosCertificationDefect:
     case PreviousHashWidth(size) =>
       s"the previous-block hash is $size bytes, not a header hash's 32"
     case Native(cause)  => s"the BLS library failed verifying the certificate: $cause"
+    case HeaderHashWidth(size) =>
+      s"the announcing header's recorded hash is $size bytes, not a header hash's 32"
+    case NonPositiveSlotLength(millis) => s"a slot is $millis milliseconds long, not positive"
     case Seating(cause) => s"the next epoch's committee does not seat from the mark: $cause"
 
 /** `LeiosExtValidationError` (ouroboros-consensus 2416493b `LeiosDemoTypes.hs:1436-1447`): why a

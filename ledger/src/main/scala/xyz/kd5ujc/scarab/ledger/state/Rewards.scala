@@ -7,6 +7,7 @@ import cats.syntax.show.*
 import monocle.{Focus, Lens, Prism}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.protocol.{LayoutPart, StateLayout}
 
 // The reward side of the epoch state: the non-myopic pool ranking, the reward update of the epoch
 // boundary and the state it is held in while it is computed. Sources: `Shelley/PoolRank.hs`,
@@ -247,16 +248,34 @@ final case class PoolRewardInfo(
       Diff
 
 /** `FreeVars` (`Shelley/RewardUpdate.hs:210-216`, cardano-ledger f649f975): immutable inputs of the
-  * member calculation.
+  * member calculation. The Leios build's has the parameters' minimum pool cost and margin after the
+  * protocol version ([[RewardFreeVars.Minimums]]).
   */
 final case class RewardFreeVars(
     registered: SortedSet[Credential[Staking]],
     totalStake: Coin,
     protocolVersion: ProtVer,
+    minimums: RewardFreeVars.Minimums,
     pools: SortedMap[KeyHash[StakePool], PoolRewardInfo]
 ) derives Eq,
       Show,
       Diff
+
+object RewardFreeVars:
+  /** `fvMinPoolCost` and `fvMinPoolMargin` (`Shelley/RewardUpdate.hs:215-216`, cardano-ledger
+    * 2db03976), by layout: the 11.1 layout has no such fields; the Leios layout has the previous
+    * parameters' `ppMinPoolCostL` and `ppMinPoolMarginG` (`PulsingReward.hs:204-205`), the margin
+    * `minBound` before Dijkstra (`Core/PParams.hs:519-523`). The member calculation does not read
+    * them: its CIP-23 clamp is `const` (`Shelley/Rewards.hs:304-308`, c9c54a51e), so a member's
+    * reward is the pool's own cost and margin's.
+    */
+  enum Minimums extends LayoutPart derives Eq, Show, Diff:
+    case Node11_1
+    case Leios(minPoolCost: Coin, minPoolMargin: Rational)
+
+    def stateLayout: StateLayout = this match
+      case Node11_1    => StateLayout.Node11_1
+      case Leios(_, _) => StateLayout.Leios
 
 /** Exactly one reward, represented by its singleton set. The private representation lets completion
   * reuse the accumulated covariant map without allocating a set and tree per account. On the wire

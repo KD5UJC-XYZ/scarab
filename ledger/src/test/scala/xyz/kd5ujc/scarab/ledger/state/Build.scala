@@ -55,7 +55,8 @@ object Build:
         c.es.chainAccount,
         LedgerState[Dijkstra](
           c.es.ls.cert,
-          UTxOState[Dijkstra](u.utxo, u.deposited, u.fees, gov, u.instantStake, u.donation)
+          UTxOState[Dijkstra](u.utxo, u.deposited, u.fees, gov, u.instantStake, u.donation),
+          None
         ),
         c.es.snapshots,
         c.es.nonMyopic

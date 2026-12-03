@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{ChainError, LeiosBlock, LeiosHeader}
+import xyz.kd5ujc.scarab.ledger.{ChainError, EbReferencesAnnouncement, LeiosBlock, LeiosHeader}
 import xyz.kd5ujc.scarab.ledger.era.{
   Block,
   BlockBody,
@@ -87,7 +87,8 @@ final class DijkstraBlockHeader private (
     val slot: SlotNo,
     val bodySize: Long,
     val bodyHash: Hash32,
-    val versionInfo: BlockHeaderVersionInfo
+    val versionInfo: BlockHeaderVersionInfo,
+    val hash: Hash32
 ):
   // Not a case class: its derived `Mirror` would make one whose fields are not its header's.
   override def toString: String =
@@ -98,8 +99,9 @@ object DijkstraBlockHeader:
 
   /** The fields of a decoded header in the classes' types: the issuer the Blake2b-224 hash of its
     * cold key (`hashKey`), the declared body size a `Word32` (the decoder reads it as one, as it
-    * does the version info's two words), and the declared body hash 32 bytes. A field outside its
-    * type, which the header decoder does not give, is a vocabulary error.
+    * does the version info's two words), the declared body hash 32 bytes, and the header's own
+    * hash, 32 bytes ([[LeiosHeader.hashed]]). A field outside its type, which the header decoder
+    * does not give, is a vocabulary error.
     */
   def fromHeader(header: LeiosHeader): Either[EraTxError, DijkstraBlockHeader] =
     val info = header.leios.versionInfo
@@ -119,8 +121,9 @@ object DijkstraBlockHeader:
             VocabError.Kind.Word32,
             info.highestSupportedMajor.max(info.softwareTag)
           )
-        )
-    ).mapN(new DijkstraBlockHeader(header, _, _, _, _, _)).leftMap(EraTxError.Vocab(_))
+        ),
+      Hash32.fromBytes(header.hash)
+    ).mapN(new DijkstraBlockHeader(header, _, _, _, _, _, _)).leftMap(EraTxError.Vocab(_))
 
   /** The build's Praos2 header's instances of the two classes (`EraBlockHeader (Header c) era` and
     * `LeiosEraBlockHeader (Header c) era`, `libs/cardano-protocol/src/Cardano/Protocol/Leios/
@@ -145,6 +148,15 @@ object DijkstraBlockHeader:
       def versionInfoBlockHeader(
           block: Block[DijkstraBlockHeader, Dijkstra]
       ): BlockHeaderVersionInfo = block.blockHeader.versionInfo
+      def ebReferencesAnnouncementBlockHeader(
+          block: Block[DijkstraBlockHeader, Dijkstra]
+      ): Option[EbReferencesAnnouncement] = block.blockHeader.header.leios.announcement
+      def blockBodyContainsLeiosCertBlockHeader(
+          block: Block[DijkstraBlockHeader, Dijkstra]
+      ): Boolean = block.blockHeader.header.leios.blockBodyContainsLeiosCert
+      // `blockHeaderL . to hashAnnotated` (`BlockHeader.hs:337-338`, cardano-ledger 2db03976)
+      def blockHeaderHashBlockHeader(block: Block[DijkstraBlockHeader, Dijkstra]): Hash32 =
+        block.blockHeader.hash
 
 /** Why a Dijkstra block's bytes are not a block in the era's types, by whose the failure is: the
   * block decoder refused them ([[Decode]]); the era's types refuse what it read, a field the era

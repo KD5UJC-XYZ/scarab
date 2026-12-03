@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 
 import cats.syntax.either.*
 import cats.syntax.traverse.*
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.{DecoderVersion, LedgerDecodeError, PoolParams, PoolRelays}
@@ -342,18 +342,61 @@ trait CertStateCodecs extends NodeTypeCodecs:
           case PoolParamsBlsKey.Node11_1   => None)
         .orElse(flat.check(Convert.poolParamsBack(a)))
 
-  /** `PState` (`CertState.hs:253-255`): the VRF key hashes with their number of registrations, the
-    * pools, their future parameters and their retirements.
+  /** `BlsVerKeyHash` (`Hashes.hs:237-251`, cardano-ledger 2db03976): 32 bytes. */
+  given blsVerKeyHash: Codec[BlsVerKeyHash] =
+    hash(32).validated(BlsVerKeyHash.fromBytes)(h => BlsVerKeyHash.bytes(h))
+
+  /** `PState`: the VRF key hashes with their number of registrations, the pools, their future
+    * parameters and their retirements (`CertState.hs:253-255`, cardano-ledger f649f975), and in
+    * the Leios layout the hashes of the pools' BLS keys as a fifth field (`CertState.hs:247-284`,
+    * cardano-ledger 2db03976). The 11.1 layout holds no BLS key hash.
     */
   given pState(using ProtVer): Codec[PState] =
-    Record.of[PState](
-      (
-        mapOf(vrfVerKeyHash, nonZero[Word64]),
-        mapOf(keyHash[StakePool], stakePoolState),
-        mapOf(keyHash[StakePool], stakePoolParams),
-        mapOf(keyHash[StakePool], epochNo)
-      )
-    )
+    val vrf = mapOf(vrfVerKeyHash, nonZero[Word64])
+    val pools = mapOf(keyHash[StakePool], stakePoolState)
+    val future = mapOf(keyHash[StakePool], stakePoolParams)
+    val retiring = mapOf(keyHash[StakePool], epochNo)
+    stateLayout match
+      case StateLayout.Node11_1 =>
+        val record = Record
+          .of[
+            (
+                SortedMap[VRFVerKeyHash, NonZero[Word64]],
+                SortedMap[KeyHash[StakePool], StakePoolState],
+                SortedMap[KeyHash[StakePool], StakePoolParams],
+                SortedMap[KeyHash[StakePool], EpochNo]
+            )
+          ]((vrf, pools, future, retiring))
+          .imap((v, p, f, r) => PState(v, p, f, r, Sorted.emptySet[BlsVerKeyHash]))(s =>
+            (s.vrfKeyHashes, s.stakePools, s.future, s.retiring)
+          )
+        new Codec[PState]:
+          def decode(n: Node): Decoded[PState] = record.decode(n)
+          def encode(a: PState, out: Writer): Unit = record.encode(a, out)
+          override def check(a: PState): Option[ConstraintViolation] =
+            Option
+              .when(a.blsKeyHashes.nonEmpty)(
+                ConstraintViolation(
+                  "PState",
+                  "no BLS key hash in the 11.1 layout",
+                  s"${a.blsKeyHashes.size} BLS key hashes"
+                )
+              )
+              .orElse(record.check(a))
+      case StateLayout.Leios =>
+        Record
+          .of[
+            (
+                SortedMap[VRFVerKeyHash, NonZero[Word64]],
+                SortedMap[KeyHash[StakePool], StakePoolState],
+                SortedMap[KeyHash[StakePool], StakePoolParams],
+                SortedMap[KeyHash[StakePool], EpochNo],
+                SortedSet[BlsVerKeyHash]
+            )
+          ]((vrf, pools, future, retiring, setOf(blsVerKeyHash)))
+          .imap((v, p, f, r, b) => PState(v, p, f, r, b))(s =>
+            (s.vrfKeyHashes, s.stakePools, s.future, s.retiring, s.blsKeyHashes)
+          )
 
   /** `DRepState` (`DRep.hs:165-198`): `[expiry, anchor, deposit, delegators]`. */
   given drepState(using ProtVer): Codec[DRepState] =

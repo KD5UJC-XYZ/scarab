@@ -445,18 +445,16 @@ object ShelleyUTxO:
       b: EraTxBody[E],
       l: b.Level[L]
   ): Set[Bytes] =
-    getShelleyWitsVKeyNeededNoGovWith[E, L](_ => true, utxo, body)
+    getShelleyWitsVKeyNeededNoGovWith[E, L](_ => true)(utxo, body)
 
   /** `getShelleyWitsVKeyNeededNoGovWith` (`Shelley/UTxO.hs:215-265`, cardano-ledger 2db03976,
-    * commit 7ec62bae0): [[getShelleyWitsVKeyNeededNoGov]], the owners of a pool the body registers
-    * counted only when `ownersWitnessRequired` holds of its parameters. Every era before Dijkstra
-    * requires them always (`const True`, `:213`).
+    * 7ec62bae0): [[getShelleyWitsVKeyNeededNoGov]], the owners of a pool the body registers needed
+    * only where `ownersWitnessRequired` holds of its parameters; the reference's
+    * `getShelleyWitsVKeyNeededNoGov` is this with `const True`.
     */
   def getShelleyWitsVKeyNeededNoGovWith[E <: EraTag, L <: TxLevel](
-      ownersWitnessRequired: StakePoolParams => Boolean,
-      utxo: UTxO[E],
-      body: TxBody[L, E]
-  )(using
+      ownersWitnessRequired: StakePoolParams => Boolean
+  )(utxo: UTxO[E], body: TxBody[L, E])(using
       b: EraTxBody[E],
       l: b.Level[L]
   ): Set[Bytes] =

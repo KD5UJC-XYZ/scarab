@@ -170,11 +170,14 @@ object InjectSubPoolFailure:
       DijkstraSubPoolPredFailure(failure)
 
   /** `Dijkstra/Rules/SubPool.hs:58-59`, cardano-ledger 9df9f98c: the newtype after POOL's injection
-    * ([[InjectPool.dijkstra]]).
+    * (`shelleyToDijkstraPoolPredFailure`), on the constructors it is total on.
     */
-  given dijkstraShelley: InjectSubPoolFailure[ShelleyPoolPredFailure[Dijkstra], Dijkstra] with
-    def injectFailure(failure: ShelleyPoolPredFailure[Dijkstra]): SubPoolPredFailure[Dijkstra] =
-      DijkstraSubPoolPredFailure(InjectPool.dijkstra.injectFailure(failure))
+  given dijkstraShelley
+      : InjectSubPoolFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra] with
+    def injectFailure(
+        failure: DijkstraPoolPredFailure.ShelleyFailure[Dijkstra]
+    ): SubPoolPredFailure[Dijkstra] =
+      DijkstraSubPoolPredFailure(DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure(failure))
 
 /** `InjectRuleFailure "SUBGOVCERT" f era` (`Core/Era.hs:119-124`, cardano-ledger 9df9f98c). */
 trait InjectSubGovCertFailure[F, E <: EraTag]:

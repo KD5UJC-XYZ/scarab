@@ -91,7 +91,7 @@ class AlonzoLedgerSuite extends FunSuite:
   private def govOf(j: Judged): ShelleyGovState[Alonzo] =
     right(s"${j.name} governance state")(ShelleyGovStateRecord.fromStored[Alonzo](j.state.gov))
 
-  private def startOf(j: Judged): LedgerState[Alonzo] = LedgerState[Alonzo](j.cert, j.state)
+  private def startOf(j: Judged): LedgerState[Alonzo] = LedgerState[Alonzo](j.cert, j.state, None)
 
   // ---- the era rules
 

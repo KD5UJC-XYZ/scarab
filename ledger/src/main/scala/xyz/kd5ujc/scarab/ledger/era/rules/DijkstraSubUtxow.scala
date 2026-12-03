@@ -452,6 +452,8 @@ object DijkstraSubUtxow:
           scriptHashesNeeded
         )
       )
+      // `validateDijkstraNeededWitnesses topIsPhase2Valid witsKeyHashes pState originalUtxo txBody`
+      // (`Dijkstra/Rules/SubUtxow.hs:252-254`, cardano-ledger 2db03976)
       _ <- test(
         DijkstraUtxow.validateDijkstraNeededWitnesses[TxLevel.Sub](
           env.topTxIsPhase2Valid,

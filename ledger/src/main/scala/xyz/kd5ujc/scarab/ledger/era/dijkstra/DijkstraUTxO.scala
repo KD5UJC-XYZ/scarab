@@ -2,7 +2,9 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.data.NonEmptyList
-import xyz.kd5ujc.scarab.codec.Bytes
+import scala.collection.immutable.SortedSet
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.ledger.Semantic
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoScriptsNeeded,
   AlonzoUTxO,
@@ -32,8 +34,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayUTxO
 import xyz.kd5ujc.scarab.ledger.state.{
-  AccountAddress,
-  AccountId,
   Coin,
   ConwayCertState,
   Credential,
@@ -58,6 +58,69 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage as Lang
   * is for Conway, and call the shared functions of the earlier eras.
   */
 object DijkstraUTxO:
+  /** `poolOwnersWitnessRequired` (`UTxO.hs:181-203`, cardano-ledger 2db03976, 7ec62bae0): whether
+    * the owners a pool registration names must witness the transaction. They need not where the
+    * certificate re-registers a registered pool with the parameters it has, its waiting ones if any
+    * or else its active ones, but for the voting key: an update of the voting key alone, a
+    * re-registration that changes nothing and a pool's un-retirement need no owner. The active
+    * parameters are read back from the pool's state on the certificate's network
+    * (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:335-350`), so the account's network of
+    * the active parameters always matches; the waiting parameters keep their own. The fields are
+    * compared as the reference's derived `Eq` compares them: the relays and the metadata by what
+    * they mean ([[StakePoolParams]]).
+    */
+  def poolOwnersWitnessRequired(pState: PState)(params: StakePoolParams): Boolean =
+    pState.stakePools.get(params.id) match
+      // a new pool
+      case None => true
+      case Some(state) =>
+        val latest = pState.future.get(params.id) match
+          case Some(future) => OwnersView.of(future)
+          case None         => OwnersView.of(params.accountAddress.networkId, state)
+        OwnersView.of(params) != latest
+
+  /** The fields of `StakePoolParams` but its voting key (`withoutBlsKey`), as the reference's
+    * derived `Eq` compares them; the pool id is the certificate's on both sides.
+    */
+  private final case class OwnersView(
+      vrf: VRFVerKeyHash,
+      pledge: Coin,
+      cost: Coin,
+      margin: Rational,
+      network: Network,
+      account: Credential[Staking],
+      owners: SortedSet[KeyHash[Staking]],
+      relays: Semantic,
+      metadata: Option[Semantic]
+  )
+
+  private object OwnersView:
+    def of(p: StakePoolParams): OwnersView =
+      OwnersView(
+        p.vrf,
+        p.pledge,
+        p.cost,
+        p.margin.rational,
+        p.accountAddress.networkId,
+        p.accountAddress.id.credential,
+        p.owners,
+        Semantic.ofBytes(p.relays),
+        p.metadata.map(m => Semantic.ofBytes(m.bytes))
+      )
+
+    def of(network: Network, s: StakePoolState): OwnersView =
+      OwnersView(
+        s.vrf,
+        s.pledge,
+        s.cost,
+        s.margin,
+        network,
+        s.accountId,
+        s.owners,
+        Semantic.ofBytes(s.relays),
+        s.metadata.map(Semantic.ofBytes)
+      )
+
   private val t = EraTx.dijkstra
   private val b = EraTxBody.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
@@ -218,77 +281,6 @@ object DijkstraUTxO:
         )
     groups.foldLeft(Map.empty[Bytes, Script[Dijkstra]])((all, one) => one ++ all)
 
-  /** `poolOwnersWitnessRequired` (`UTxO.hs:181-203`, cardano-ledger 2db03976, commit 7ec62bae0):
-    * whether the owners of a pool that a certificate registers must witness the transaction. A new
-    * pool's must; a registered pool's must unless the certificate's parameters, the voting key
-    * aside, are its latest: the future parameters waiting for it, or its current ones read back on
-    * the certificate's network (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:335-353`).
-    * So a re-registration that changes only the voting key, repeats the latest parameters or
-    * withdraws a retirement needs no owner's witness.
-    */
-  def poolOwnersWitnessRequired(pState: PState)(params: StakePoolParams): Boolean =
-    pState.stakePools.get(params.id) match
-      case None => true
-      case Some(current) =>
-        val latest = pState.future
-          .get(params.id)
-          .fold(PoolParamsWithoutBlsKey.ofState(params.id, params.accountAddress.networkId, current))(
-            PoolParamsWithoutBlsKey.of
-          )
-        PoolParamsWithoutBlsKey.of(params) != latest
-
-  /** A pool's parameters with the voting key left out (`withoutBlsKey`, `params {sppBlsKey =
-    * SNothing}`, `UTxO.hs:203`, cardano-ledger 2db03976), in the terms the reference's derived `Eq
-    * StakePoolParams` compares: the relays and the metadata by what they mean, as
-    * [[StakePoolParams]]' equality reads them.
-    */
-  private final case class PoolParamsWithoutBlsKey(
-      id: KeyHash[StakePool],
-      vrf: VRFVerKeyHash,
-      pledge: Coin,
-      cost: Coin,
-      margin: xyz.kd5ujc.scarab.codec.Rational,
-      accountAddress: AccountAddress,
-      owners: scala.collection.immutable.SortedSet[KeyHash[Staking]],
-      relays: xyz.kd5ujc.scarab.ledger.Semantic,
-      metadata: Option[xyz.kd5ujc.scarab.ledger.Semantic]
-  ) derives CanEqual
-
-  private object PoolParamsWithoutBlsKey:
-    def of(p: StakePoolParams): PoolParamsWithoutBlsKey =
-      PoolParamsWithoutBlsKey(
-        p.id,
-        p.vrf,
-        p.pledge,
-        p.cost,
-        p.margin.rational,
-        p.accountAddress,
-        p.owners,
-        xyz.kd5ujc.scarab.ledger.Semantic.ofBytes(p.relays),
-        p.metadata.map(m => xyz.kd5ujc.scarab.ledger.Semantic.ofBytes(m.bytes))
-      )
-
-    /** `stakePoolStateToStakePoolParams networkId poolId` (`State/StakePool.hs:335-353`,
-      * cardano-ledger 2db03976): the registered state read back as parameters, the account on
-      * `networkId`.
-      */
-    def ofState(
-        poolId: KeyHash[StakePool],
-        networkId: Network,
-        sps: StakePoolState
-    ): PoolParamsWithoutBlsKey =
-      PoolParamsWithoutBlsKey(
-        poolId,
-        sps.vrf,
-        sps.pledge,
-        sps.cost,
-        sps.margin,
-        AccountAddress(networkId, AccountId(sps.accountId)),
-        sps.owners,
-        xyz.kd5ujc.scarab.ledger.Semantic.ofBytes(sps.relays),
-        sps.metadata.map(xyz.kd5ujc.scarab.ledger.Semantic.ofBytes)
-      )
-
   /** `getDijkstraMinFeeTxUtxo` (`UTxO.hs:350-368`, cardano-ledger 2db03976, commit 0e6935f37): the
     * minimum fee of a transaction, the reference scripts of a top-level transaction counted across
     * its batch ([[batchNonDistinctRefScriptsSize]]), a sub-transaction's its own.
@@ -409,17 +401,15 @@ object DijkstraUTxO:
       ): Set[Bytes] =
         AlonzoUTxO.getAlonzoScriptsHashesNeeded(scriptsNeeded)
       // `getWitsVKeyNeeded certState = getConwayWitsVKeyNeededWith (poolOwnersWitnessRequired
-      // (certState ^. certPStateL))`, `UTxO.hs:170-171`, cardano-ledger 2db03976
+      // (certState ^. certPStateL))`, `UTxO.hs:170-171`, cardano-ledger 2db03976 (7ec62bae0)
       override def getWitsVKeyNeeded[L <: TxLevel](
           certState: ConwayCertState,
           utxo: UTxO[Dijkstra],
           body: TxBody[L, Dijkstra]
       )(using l: BothLevels[L]): Set[Bytes] =
         ConwayUTxO.getConwayWitsVKeyNeededWith[Dijkstra, L](
-          poolOwnersWitnessRequired(certState.pState),
-          utxo,
-          body
-        )(using b, l)
+          poolOwnersWitnessRequired(certState.pState)
+        )(utxo, body)(using b, l)
       // `getMinFeeTxUtxo = getDijkstraMinFeeTxUtxo`, `UTxO.hs:173`, cardano-ledger 2db03976; the
       // memoized `calcMinFeeStAnnTx` (`:175-179`) asserts it agrees with this and is not kept
       override def getMinFeeTxUtxo[L <: TxLevel](

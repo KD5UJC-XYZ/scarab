@@ -43,6 +43,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   KeyHash,
   StakePool,
+  StakePoolParams,
   Staking
 }
 
@@ -172,22 +173,20 @@ object ConwayUTxO:
       b: ConwayEraTxBody[E],
       l: b.Level[L]
   ): Set[Bytes] =
-    getConwayWitsVKeyNeededWith[E, L](_ => true, utxo, body)
+    getConwayWitsVKeyNeededWith[E, L](_ => true)(utxo, body)
 
-  /** `getConwayWitsVKeyNeededWith` (`Conway/UTxO.hs:196-207`, cardano-ledger 2db03976, commit
-    * 7ec62bae0): [[getConwayWitsVKeyNeeded]], the owners of a pool the body registers required
-    * only when `ownersWitnessRequired` holds of its parameters
-    * ([[ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith]]). Conway's is `const True` (`:194`).
+  /** `getConwayWitsVKeyNeededWith` (`Conway/UTxO.hs:196-207`, cardano-ledger 2db03976, 7ec62bae0):
+    * [[getConwayWitsVKeyNeeded]], the owners of a pool the body registers needed only where
+    * `ownersWitnessRequired` holds of its parameters
+    * ([[ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith]]).
     */
   def getConwayWitsVKeyNeededWith[E <: EraTag, L <: TxLevel](
-      ownersWitnessRequired: xyz.kd5ujc.scarab.ledger.state.StakePoolParams => Boolean,
-      utxo: UTxO[E],
-      body: TxBody[L, E]
-  )(using
+      ownersWitnessRequired: StakePoolParams => Boolean
+  )(utxo: UTxO[E], body: TxBody[L, E])(using
       b: ConwayEraTxBody[E],
       l: b.Level[L]
   ): Set[Bytes] =
-    ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith[E, L](ownersWitnessRequired, utxo, body)(using
+    ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith[E, L](ownersWitnessRequired)(utxo, body)(using
       b,
       l
     ) ++ b.reqSignerHashes[L](body) ++ voterWitnesses[E, L](body)

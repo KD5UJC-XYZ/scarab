@@ -18,7 +18,7 @@ import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{EraGovRun, Mismatch}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraBbodyRun, DijkstraBlock}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
-  BbodyEnv,
+  DijkstraBbodyEnv,
   DijkstraBbodyPredFailure,
   DijkstraUtxoContext,
   ShelleyBbodyState
@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
   Coin,
   Dijkstra,
+  LeiosCommittee,
   NewEpochState,
   ShelleyBasedEra
 }
@@ -180,9 +181,10 @@ class ForgedProtocolVersionSuite extends FunSuite:
     DijkstraBbodyRun
       .bbody(
         Globals(testnetSetup.globals, testnetSetup.praos.geometry),
-        BbodyEnv[Dijkstra](
+        DijkstraBbodyEnv.of(
           testnetState.es.ls.utxo.gov.cgsCurPParams,
-          ChainAccountState(Coin(0), Coin(0))
+          ChainAccountState(Coin(0), Coin(0)),
+          Right(LeiosCommittee.empty)
         ),
         DijkstraBlock.decode(withVersion(version)).fold(e => fail(e.toString), identity),
         DijkstraUtxoContext(

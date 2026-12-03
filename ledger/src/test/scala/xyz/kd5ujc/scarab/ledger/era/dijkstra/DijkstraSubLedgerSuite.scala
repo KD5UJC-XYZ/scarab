@@ -287,7 +287,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       envOf(b, cert),
       subs,
       context(validation),
-      LedgerState(cert, storedState(b.utxo)),
+      LedgerState(cert, storedState(b.utxo), None),
       noProposals,
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder
@@ -634,7 +634,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       bodies.currentTreasuryValue[TxLevel.Sub](subBody(sub))(using BothLevels.Sub),
       Some(Coin(100))
     )
-    val state = LedgerState(start.cert, storedState(b.utxo))
+    val state = LedgerState(start.cert, storedState(b.utxo), None)
     def judged(treasury: BigInt, flag: IsPhase2Valid, from: LedgerState[Dijkstra] = state) =
       subLedger(envOf(b, start.cert, flag, Coin(treasury)), sub, from, TxEnv.Validation.NonStatic)
         .map(_.left.map(_.toChain.toVector))
@@ -652,7 +652,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
     )
     // its inputs already spent: SUBUTXOW's block, the last recorded, is reported first at the root
     val spent =
-      LedgerState[Dijkstra](start.cert, storedState(UTxO[Dijkstra](b.utxo.unUTxO -- inputsOf(sub))))
+      LedgerState[Dijkstra](start.cert, storedState(UTxO[Dijkstra](b.utxo.unUTxO -- inputsOf(sub))), None)
     assertEquals(
       judged(101, IsPhase2Valid.Phase2Valid, spent).map(_.map(_ => ())),
       Right(Left(Vector(inputsFailure(sub), mismatch)))
@@ -670,7 +670,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       .flatMap((_, b) => b.subs.find(withdrawalsOf(_).nonEmpty).map(b -> _))
       .nextOption()
       .getOrElse(fail("no sub-transaction withdraws"))
-    val state = LedgerState(start.cert, storedState(b.utxo))
+    val state = LedgerState(start.cert, storedState(b.utxo), None)
     val w = withdrawalsOf(sub)
     // flagged valid: SUBENTITIES refuses the accounts it lacks; its block, one level below the
     // root, is in the order it was recorded
@@ -775,7 +775,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       subLedger(
         adjust(envOf(b, start.cert, flag)),
         sub,
-        LedgerState(start.cert, storedState(b.utxo)),
+        LedgerState(start.cert, storedState(b.utxo), None),
         TxEnv.Validation.NonStatic
       )
     )
@@ -966,7 +966,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
         envOf(b, cert),
         subs,
         context(TxEnv.Validation.NonStatic),
-        LedgerState(cert, storedState(b.utxo)),
+        LedgerState(cert, storedState(b.utxo), None),
         noProposals,
         Verdicts.Direct,
         ScarabEvaluator.defaultDecoder
