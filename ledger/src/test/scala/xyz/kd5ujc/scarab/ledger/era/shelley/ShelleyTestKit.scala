@@ -175,3 +175,16 @@ object ShelleyTestKit extends munit.Assertions:
 
   def sameTx(era: ShelleyTx, flat: Tx, what: String, layout: StateLayout): Unit =
     assertEquals(txDifferences(era, flat, layout), Vector.empty, what)
+
+  /** Shelley's block body of a decoded block, as the era's reader reads it
+    * ([[xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody.shelleyOf]], which only the era's package
+    * reaches): for the fuzz module's differential target.
+    */
+  def blockBody(
+      decoded: xyz.kd5ujc.scarab.ledger.era.DecodedBlock,
+      layout: StateLayout
+  ): Either[
+    xyz.kd5ujc.scarab.ledger.era.EraTxError,
+    xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody[Shelley]
+  ] =
+    xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody.shelleyOf(decoded, layout)
