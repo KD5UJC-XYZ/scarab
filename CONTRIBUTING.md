@@ -327,7 +327,7 @@ review or promotion approval. Record it in the PR under `## Preflight waiver` wi
 `Question:` (the gate and requested scope), `Asked at:`, `Decision:` (the approved scope and any
 replacement evidence) and `Decided at:` (UTC timestamps). The metadata check validates the record's
 form; the owner's answer supplies the authority. Ordinary reuse above needs only the gate evidence.
-See the [owner decision for #1575](docs/decisions.md#process).
+See the [2026-12-03 owner decision for #1575](docs/decisions.md#process).
 
 ### Changelog fragments
 

@@ -152,7 +152,8 @@ class PrBodyTests(unittest.TestCase):
                   "Decided at: 2026-11-20T10:05:00Z\n")
         self.assertEqual(self.check(body_of(1, "None", "None") + "\n" + record), 1)
         for bad in [record.replace("PR #8", "PR #7"), record.replace("Decision:", "Note:"),
-                    record.replace("10:05:00", "09:59:00"), record.replace("Scope: PR #8", "Scope: this session")]:
+                    record.replace("10:05:00", "09:59:00"), record.replace("Scope: PR #8", "Scope: this session"),
+                    record + "\n## Preflight waiver\n\nScope: PR #9"]:
             with self.subTest(bad=bad), self.assertRaisesRegex(policy.PolicyError, "Preflight waiver"):
                 self.check(body_of(0) + "\n" + bad)
 
@@ -164,6 +165,9 @@ class PrBodyTests(unittest.TestCase):
                       "Session exception: local preflight is skipped and CI gates the change.",
                       "`scripts/sbtw check` passes: left to CI, by the owner's instruction for this work.",
                       "Gates under the owner's one-time exception.",
+                      "Local preflight was skipped for this session at the owner's request, so CI gates.",
+                      "Not run locally, by this session's exception from the owner.",
+                      "Not run locally, under this session’s exception from the owner.",
                       "Gate exception: use the previous PR.", "Preflight waiver: #1575"]:
             for head in ["feature", "dev"]:
                 with self.subTest(claim=claim, head=head), self.assertRaisesRegex(policy.PolicyError, "owner record"):
@@ -173,6 +177,8 @@ class PrBodyTests(unittest.TestCase):
         for text in ["Skipped local preflight rerun after the unrelated changelog change. See the original pass.",
                      "Local preflight passed on the feature head. Incoming changes touch only changelog fragments.",
                      "The CI run covered the current head and target tip. The area scenario passed locally.",
+                     "Skipped local preflight per CONTRIBUTING.md after the unrelated changelog change.",
+                     "We did not waive the local preflight. It passed.",
                      "Preflight waiver: None.",
                      "The storage guard has a one-time exception for this storage format change.",
                      "<!-- Gate exception: example -->", "~~~\nPreflight waiver: example\n~~~"]:
