@@ -582,7 +582,10 @@ def immutable_chain(name, node):
 
 def leios_closures(name, node, into):
     """The EB hashes whose closure node `node`'s LeiosDB holds, in its volatile or immutable partition. The files
-    are copied into `into` with their write-ahead logs and read with Python's sqlite3."""
+    are copied into `into` with their write-ahead logs and read with Python's sqlite3. Each partition has one `ebs`
+    table, a row per announced point with a marker byte per transaction, set when that transaction is written
+    (ouroboros-consensus e22007791db8 `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`): the closure is held when every
+    marker is set."""
     db = f"{ENV}/node-data/node{node}/db"
     hashes = set()
     for part in ("leios.vol.db", "leios.imm.db"):
@@ -594,7 +597,8 @@ def leios_closures(name, node, into):
                 (target / f"{part}{suffix}").write_bytes(r.stdout)
         if (target / part).exists():
             with sqlite3.connect(target / part) as connection:
-                hashes |= {bytes(h).hex() for (h,) in connection.execute("SELECT ebHashBytes FROM ebClosures")}
+                rows = connection.execute("SELECT ebHashBytes, txWritten FROM ebs")
+                hashes |= {bytes(h).hex() for (h, written) in rows if all(bytes(written))}
     return hashes
 
 
