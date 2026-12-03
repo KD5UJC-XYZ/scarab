@@ -358,9 +358,10 @@ object EraGov:
         Coin(proposalsGovStateL.get(st).pProps.toVector.foldMap(_.gasDeposit.value))
       )
 
-  /** `instance EraGov ShelleyEra` (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs:52-61`,
-    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82, 185-192`), and no
-    * deposits (`obligationGovState = const mempty`).
+  /** `instance EraGov ShelleyEra`
+    * (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs:52-61`, cardano-ledger f649f975):
+    * Shelley's record and lenses (`Shelley/Governance.hs:74-82, 185-192`), and no deposits
+    * (`obligationGovState = const mempty`).
     */
   given shelley: EraGov[Shelley] with
     val pparamsOf: EraPParams[Shelley] = EraPParams.shelley
@@ -375,8 +376,8 @@ object EraGov:
     def obligationGovState(st: GovState[Shelley]): Obligations = cats.Monoid[Obligations].empty
 
   /** `instance EraGov AllegraEra` (`eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs:45-55`,
-    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82, 185-192`), and no
-    * deposits (`obligationGovState = const mempty`).
+    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82,
+    * 185-192`), and no deposits (`obligationGovState = const mempty`).
     */
   given allegra: EraGov[Allegra] with
     val pparamsOf: EraPParams[Allegra] = EraPParams.allegra
@@ -391,8 +392,8 @@ object EraGov:
     def obligationGovState(st: GovState[Allegra]): Obligations = cats.Monoid[Obligations].empty
 
   /** `instance EraGov MaryEra` (`eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs:52-62`,
-    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82, 185-192`), and no
-    * deposits (`obligationGovState = const mempty`).
+    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82,
+    * 185-192`), and no deposits (`obligationGovState = const mempty`).
     */
   given mary: EraGov[Mary] with
     val pparamsOf: EraPParams[Mary] = EraPParams.mary

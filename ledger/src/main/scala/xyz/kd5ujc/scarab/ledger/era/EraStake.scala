@@ -47,8 +47,8 @@ trait EraStake[E <: EraTag]:
 
 /** The instances of each era and the functions of each era's `State/Stake.hs` over the class. */
 object EraStake:
-  /** Shelley's (`eras/shelley/impl/src/Cardano/Ledger/Shelley/State/Stake.hs:97-102`, cardano-ledger
-    * f649f975): Shelley's instant stake and functions, the pointer stake among them.
+  /** Shelley's (`eras/shelley/impl/src/Cardano/Ledger/Shelley/State/Stake.hs:97-102`,
+    * cardano-ledger f649f975): Shelley's instant stake and functions, the pointer stake among them.
     */
   given shelley: EraStake[Shelley] with
     val instantStakeCredentialsL

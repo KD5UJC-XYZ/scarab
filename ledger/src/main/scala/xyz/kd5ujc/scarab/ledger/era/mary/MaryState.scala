@@ -16,14 +16,14 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Staking
 }
 
-/** Mary's instances of the state classes, over the records the node keeps ([[ShelleyAccounts]]),
-  * as Shelley's and Allegra's are. Its certificate state (`Mary/State/CertState.hs:11-24`,
+/** Mary's instances of the state classes, over the records the node keeps ([[ShelleyAccounts]]), as
+  * Shelley's and Allegra's are. Its certificate state (`Mary/State/CertState.hs:11-24`,
   * cardano-ledger f649f975) waits for Mary's transaction body (#85, stage 5 slice 3b).
   */
 object MaryState:
   /** `instance EraAccounts MaryEra` and `instance ShelleyEraAccounts MaryEra`
-    * (`eras/mary/impl/src/Cardano/Ledger/Mary/State/Account.hs:11-29`, cardano-ledger
-    * f649f975), the class's defaults over Shelley's records (`Shelley/State/Account.hs:158-193`).
+    * (`eras/mary/impl/src/Cardano/Ledger/Mary/State/Account.hs:11-29`, cardano-ledger f649f975),
+    * the class's defaults over Shelley's records (`Shelley/State/Account.hs:158-193`).
     */
   val accounts: ShelleyEraAccounts[Mary] = new ShelleyEraAccounts[Mary]:
     /** `addAccountState = shelleyAddAccountState`. */

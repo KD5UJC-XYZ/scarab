@@ -7,12 +7,15 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{ParamUpdate, ProtocolParams, UpdateChecks}
 import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyPpup
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   EraTag,
   FuturePParams as StoredFuturePParams,
   Genesis,
   KeyHash,
+  Mary,
+  Shelley,
   ShelleyBasedEra,
   ShelleyGovState as StoredShelleyGovState,
   Sorted,
@@ -256,6 +259,7 @@ class LegacyProposalRecordSuite extends FunSuite:
       12 -> ratio,
       13 -> "8100",
       14 -> "820600",
+      15 -> "1a000f4240",
       16 -> "1a1443fd00",
       17 -> "1910d6",
       18 -> ("a100" + "98a6" + "01" * 166),
@@ -267,13 +271,15 @@ class LegacyProposalRecordSuite extends FunSuite:
       24 -> "03"
     )
 
-  private def fallbackCases[E <: EraTag](era: String)(using r: ShelleyGovStateRecord[E]): Unit =
+  private def fallbackCases[E <: EraTag](era: String, least: Int, own: Map[Int, String])(using
+      r: ShelleyGovStateRecord[E]
+  ): Unit =
     test(s"$era: the flat rule's application of each key lands on the era decoder's field") {
       val keys =
         canonical.keys.toVector.sorted.filter(KeptPParamsUpdate.parameterOf[E](_).isDefined)
-      assert(keys.sizeIs >= 20, keys.toString)
+      assert(keys.sizeIs >= least, keys.toString)
       keys.foreach { key =>
-        val bytes = hex(canonical(key))
+        val bytes = hex(own.getOrElse(key, canonical(key)))
         val d = KeptPParamsUpdate.parameterOf[E](key).getOrElse(fail(s"key $key"))
         val era = right(s"key $key, era")(KeptPParamsUpdate.eraRead[E](key, bytes))
         assertEquals(
@@ -290,13 +296,14 @@ class LegacyProposalRecordSuite extends FunSuite:
     * the current parameters, as the flat rule's vote is made on them; a late update leaves the
     * prediction as it is (`Shelley/Rules/Ppup.hs:193-200`, cardano-ledger f649f975).
     */
-  private def everyUpdateCase[E <: EraTag](era: String)(using
+  private def everyUpdateCase[E <: EraTag](era: String, outsideKey: Int)(using
       r: ShelleyGovStateRecord[E],
       sbe: ShelleyBasedEra[E]
   ): Unit =
-    // a quorum proposes the fee and a key outside the era's update keys (15), and one delegate the
-    // fee alone; the record holds no prediction of them, as one written before the vote would
-    val outside = ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1863")))
+    // a quorum proposes the fee and a key outside the era's update keys (`outsideKey`: 15 from
+    // Alonzo, 17 before), and one delegate the fee alone; the record holds no prediction of them,
+    // as one written before the vote would
+    val outside = ParamUpdate(Map(0 -> hex("01"), outsideKey -> hex("1863")))
     val fee = ParamUpdate(Map(0 -> hex("01")))
     val quorate = record(Vector.fill(3)(outside) :+ fee)
       .copy(futurePParams = StoredFuturePParams.PotentialPParamsUpdate(None))
@@ -304,7 +311,14 @@ class LegacyProposalRecordSuite extends FunSuite:
     val again = Sorted.map(Vector(delegate(4) -> fee))
 
     test(s"$era: a timely update that changes no proposal votes, a winner outside the era's too") {
-      val adopted = Some(current.copy(minFeeA = 1, minUTxOValue = 99))
+      val adopted = flatVoted[E](quorate.curProposals)
+      assertEquals(
+        adopted.map(p => (p.minFeeA, p.minUTxOValue, p.coinsPerUTxOWord)),
+        Some(
+          if outsideKey == 15 then (BigInt(1), BigInt(99), current.coinsPerUTxOWord)
+          else (BigInt(1), current.minUTxOValue, BigInt(99))
+        )
+      )
       assertEquals(timelyWrittenAsFlat[E]("again, outside", quorate, again), adopted)
       assertEquals(timelyWrittenAsFlat[E]("empty, outside", quorate, Sorted.empty), adopted)
     }
@@ -358,9 +372,187 @@ class LegacyProposalRecordSuite extends FunSuite:
 
   cases[Alonzo]("Alonzo")
   cases[Babbage]("Babbage")
-  everyUpdateCase[Alonzo]("Alonzo")
-  everyUpdateCase[Babbage]("Babbage")
-  fallbackCases[Alonzo]("Alonzo")
-  fallbackCases[Babbage]("Babbage")
+  everyUpdateCase[Alonzo]("Alonzo", 15)
+  everyUpdateCase[Babbage]("Babbage", 15)
+  fallbackCases[Alonzo]("Alonzo", 20, Map.empty)
+  fallbackCases[Babbage]("Babbage", 20, Map.empty)
   outsideCase[Alonzo]("Alonzo")
   outsideCase[Babbage]("Babbage")
+
+  // ---- Shelley, Allegra and Mary: one parameter record (`ShelleyPParams`), keys 0 to 16 their
+  // own, key 17 and later outside the era (#85,
+  // https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7319509289)
+
+  /** A field kept unread (key 17 holding text), and a field in a stored form the era's decoder
+    * refuses that the flat rule applies (key 14, the protocol version, as an indefinite list): read
+    * as the flat rule reads them, written back as stored and voted as the flat rule votes.
+    */
+  private def preAlonzoCases[E <: EraTag](era: String)(using
+      r: ShelleyGovStateRecord[E],
+      sbe: ShelleyBasedEra[E]
+  ): Unit =
+    def run(what: String, proposals: Vector[ParamUpdate]): Option[ProtocolParams] =
+      judged[E](s"$era $what", proposals)
+    // a major past the era's (`decodeProtVer`, `BaseTypes.hs:253-262`, cardano-ledger f649f975),
+    // which the flat rule applies
+    val pastVersion = ParamUpdate(Map(14 -> hex("820700")))
+
+    test(s"$era: a field kept unread is read, kept apart and never adopted, as the flat rule") {
+      val read = right("read")(KeptPParamsUpdate.fromRecord[E](unread, current))
+      assertEquals(read.outside, SortedMap(17 -> ParamUpdate.Typed.Unread(hex("6161"))))
+      assertEquals(read.stored, unread)
+      assertEquals(run("unread at the quorum", Vector.fill(3)(unread)), None)
+      assert(
+        run(
+          "unread beside its readable part",
+          Vector.fill(2)(unread) ++ Vector.fill(3)(ParamUpdate(Map(0 -> hex("01"))))
+        ).exists(_.minFeeA == 1)
+      )
+    }
+
+    /** Each of keys 0 to 16 in its canonical form and in others an earlier build may have stored:
+      * wider integer encodings, values past the parameter's type, indefinite lists, untagged and
+      * wide ratios, text and negative numbers. Each proposal reads, writes back as stored, and its
+      * vote at the quorum is the flat rule's, whether the era's decoder reads the form or not.
+      */
+    test(s"$era: every stored form of each key reads, writes back and votes as the flat rule") {
+      val ratio = Vector("d81e82010a", "820110", "d81e9f010aff", "d81e821a000000011a0000000a")
+      val forms: Map[Int, Vector[String]] = Map(
+        0 -> Vector("182c", "1a0000002c", "1b000000000000002c", "1b0000000100000000"),
+        1 -> Vector("1a00025ef5", "1b0000000000025ef5"),
+        2 -> Vector("1a00010000", "1b0000000100000000"),
+        3 -> Vector("194000", "1a00004000", "1b0000000100000000"),
+        4 -> Vector("19044c", "1a0000044c", "1a00010000", "1a00011170"),
+        5 -> Vector("1a001e8480", "1b00000000001e8480"),
+        6 -> Vector("1a1dcd6500", "1b000000001dcd6500"),
+        7 -> Vector("12", "1a00000012", "1b0000000100000000"),
+        8 -> Vector("1901f4", "1a000001f4", "1a00010000"),
+        9 -> ratio,
+        10 -> (ratio :+ "d81e820302"),
+        11 -> (ratio :+ "d81e820302"),
+        12 -> (ratio :+ "d81e820302"),
+        13 -> Vector("8100", "820158200000000000000000000000000000000000000000000000000000000000"),
+        14 -> Vector("820300", "9f0300ff", "82031a00000001", "82030100"),
+        15 -> Vector("1a000f4240", "1b00000000000f4240", "1b0000000100000000"),
+        16 -> Vector("1a1443fd00", "1b000000001443fd00")
+      )
+      val all = (0 to 16).toVector.flatMap(k =>
+        (forms.getOrElse(k, Vector.empty) ++ Vector("6161", "20")).distinct.map(f => k -> f)
+      )
+      val refused = all.count((k, f) =>
+        KeptPParamsUpdate
+          .fromStored[E](ParamUpdate(Map(k -> hex(f))))(using r.pparamsOf, r.eraOf)
+          .isLeft
+      )
+      assert(refused > 0, s"$era: no form the era's decoder refuses")
+      all.foreach { (k, f) =>
+        val u = ParamUpdate(Map(k -> hex(f)))
+        val read = right(s"$era key $k $f")(KeptPParamsUpdate.fromRecord[E](u, current))
+        assertEquals(read.stored, u, s"key $k $f")
+        run(s"key $k form $f at the quorum", Vector.fill(3)(u))
+      }
+    }
+
+    test(
+      s"$era: a version past the era's, which the era's decoder refuses, is read as the flat rule"
+    ) {
+      assert(KeptPParamsUpdate.fromStored[E](pastVersion)(using r.pparamsOf, r.eraOf).isLeft)
+      val read = right("read")(KeptPParamsUpdate.fromRecord[E](pastVersion, current))
+      assertEquals(read.outside, SortedMap.empty[Int, ParamUpdate.Typed])
+      assertEquals(read.stored, pastVersion)
+      val voted = run("past at the quorum", Vector.fill(3)(pastVersion))
+      assertEquals(voted.map(p => (p.protocolMajor, p.protocolMinor)), Some((BigInt(7), BigInt(0))))
+    }
+
+  /** A key outside the era (17, which the flat rule applies to a field the era does not read) and a
+    * value outside the type of the era's parameter (Mary's `{4: 65536}`, a maximum header size past
+    * a `Word16`): each read, kept apart, counted with its value, and voted as the flat rule votes
+    * it, the record written back as the flat rule writes it.
+    */
+  private def preAlonzoOutsideCase[E <: EraTag](era: String)(using
+      r: ShelleyGovStateRecord[E],
+      sbe: ShelleyBasedEra[E]
+  ): Unit =
+    val inert = ParamUpdate(Map(0 -> hex("01"), 17 -> hex("1863")))
+    val wide = ParamUpdate(Map(4 -> hex("1a00010000")))
+
+    test(
+      s"$era: fields outside the era's parameters are read, counted and voted as the flat rule"
+    ) {
+      assert(KeptPParamsUpdate.fromStored[E](wide)(using r.pparamsOf, r.eraOf).isLeft)
+      val read = right("read")(ShelleyGovStateRecord.fromStored[E](record(Vector(inert, wide))))
+      assertEquals(
+        read.sgsCurProposals.updates.values.map(_.outside.keySet).toSet,
+        Set(Set(17), Set(4))
+      )
+      assertEquals(
+        read.sgsCurProposals.updates.values.flatMap(_.outside.get(4)).toVector,
+        ParamUpdate.typed(wide).get(4).toVector
+      )
+      val adopted = voteWrittenAsFlat[E]("inert at the quorum", Vector.fill(3)(inert))
+      assertEquals(
+        adopted.map(p => (p.minFeeA, p.coinsPerUTxOWord)),
+        Some((BigInt(1), BigInt(99)))
+      )
+      assertEquals(
+        voteWrittenAsFlat[E](
+          "inert split",
+          Vector.fill(2)(inert) :+ ParamUpdate(Map(0 -> hex("01"), 17 -> hex("1864")))
+        ),
+        None
+      )
+      assertEquals(
+        voteWrittenAsFlat[E](
+          "wide below the quorum",
+          wide +: Vector.fill(3)(ParamUpdate(Map(0 -> hex("01"))))
+        ).map(_.minFeeA),
+        Some(BigInt(1))
+      )
+      // 16,384 + 65,536 is not below 65,536: the flat rule's size check refuses it, as here
+      assertEquals(voteWrittenAsFlat[E]("wide at the quorum", Vector.fill(3)(wide)), None)
+    }
+
+    /** Where the flat rule's size check admits the wide winner, the vote is written as the flat
+      * rule writes it, a parameter record the era's type cannot hold; reading that record back is
+      * refused (`GovStateParams.Future`), as Alonzo's and Babbage's is, the open item of #85
+      * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7298091925, which the reference
+      * never meets (its decoder refuses the value).
+      */
+    test(s"$era: a wide winner the flat size check admits is written as the flat rule writes it") {
+      val roomy = current.copy(maxBlockBodySize = 100000)
+      val base = record(Vector.empty).copy(curPParams = roomy, prevPParams = roomy)
+      val read = right("read")(ShelleyGovStateRecord.fromStored[E](base))
+      val pup = KeptProposedPPUpdates[E](
+        proposed(Vector.fill(3)(wide)).transform((_, u) =>
+          right("wide")(KeptPParamsUpdate.fromRecord[E](u, roomy))
+        )
+      )
+      given EraPParams[E] = r.pparamsOf
+      val voted = ShelleyPpup.votedThisEpoch[E](read, pup, read.sgsCurPParams, quorum)
+      val written = ShelleyGovStateRecord.toStored[E](voted, base, quorum)
+      val flat = UpdateChecks.voted[E](
+        roomy,
+        proposed(Vector.fill(3)(wide)).iterator.map((k, u) => k.bytes -> u).toMap,
+        quorum
+      )
+      assertEquals(flat.map(_.maxBlockHeaderSize), Some(BigInt(65536)))
+      assertEquals(written.futurePParams, StoredFuturePParams.PotentialPParamsUpdate(flat))
+      assert(
+        ShelleyGovStateRecord.fromStored[E](written) match
+          case Left(ShelleyGovStateReadError.Parameters(GovStateParams.Future, _)) => true
+          case _                                                                   => false
+      )
+    }
+
+  preAlonzoCases[Shelley]("Shelley")
+  preAlonzoCases[Allegra]("Allegra")
+  preAlonzoCases[Mary]("Mary")
+  everyUpdateCase[Shelley]("Shelley", 17)
+  everyUpdateCase[Allegra]("Allegra", 17)
+  everyUpdateCase[Mary]("Mary", 17)
+  fallbackCases[Shelley]("Shelley", 17, Map(14 -> "820300"))
+  fallbackCases[Allegra]("Allegra", 17, Map(14 -> "820300"))
+  fallbackCases[Mary]("Mary", 17, Map(14 -> "820300"))
+  preAlonzoOutsideCase[Shelley]("Shelley")
+  preAlonzoOutsideCase[Allegra]("Allegra")
+  preAlonzoOutsideCase[Mary]("Mary")
