@@ -154,11 +154,11 @@ object LeiosGen:
 
   private def shelleyIn[E <: EraTag](using ShelleyBasedEra[E]): Gen[LedgerFileEra] =
     Gen
-      .zip(arb[WithOrigin[ShelleyTip]], newEpochState[E], arb[ShelleyTransition], arb[Word64])
-      .map((t, nes, tr, bytes) =>
+      .zip(arb[WithOrigin[ShelleyTip]], newEpochState[E], arb[ShelleyTransition])
+      .map((t, nes, tr) =>
         LedgerFileEra.Mirrored(
           EraLedgerState.inEra(
-            ShelleyLedgerState[E](t, nes, tr, ShelleyLedgerState.Layout.Leios(bytes))
+            ShelleyLedgerState[E](t, nes, tr, ShelleyLedgerState.Layout.Leios)
           )
         )
       )

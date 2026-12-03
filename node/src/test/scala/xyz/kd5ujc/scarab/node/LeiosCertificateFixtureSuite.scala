@@ -224,7 +224,7 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
   test("without the parent's announcement, without a parent, or without a committee: refused so") {
     assertEquals(
       LeiosCertification.check(
-        ChainDepState.Praos2(parent.copy(announcement = None)),
+        ChainDepState.Praos2(Praos2.State(parent.praos, None)),
         certifying.header.prevHash,
         Some(tip),
         cert

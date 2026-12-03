@@ -454,7 +454,9 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
     )
   }
 
-  test("an announcement in a Praos2 state is [issuer, hash, size], and its size a Word32") {
+  test(
+    "what a Praos2 state leaves certifiable is [0], [1], [2, [issuer, hash, size]] or [3], its size a Word32"
+  ) {
     val issuer = Bytes.wrap(Array.fill[Byte](28)(7))
     val hash = Bytes.wrap(Array.fill[Byte](32)(9))
     val announced = Praos2.AnnouncedBy(
@@ -463,36 +465,35 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
         .EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash), 0xffffffffL)
     )
     val base = readOk(LeiosStateCodecs.praos2State, dijkstraChainDep.original)
-    val withAnnouncement = base.copy(announcement = Some(announced))
-    val written =
-      LeiosStateCodecs.praos2State.write(withAnnouncement).fold(e => fail(e.render), identity)
-    // the ninth field: `[[issuer, hash, size]]` (encodeStrictMaybe encodeAnnouncedBy)
-    val ninth = items(items(tree(written))(1))(8)
-    assertEquals(
-      ninth.original,
-      hex(s"81 83 581c${issuer.hex} 5820${hash.hex} 1affffffff")
-    )
-    assertEquals(readOk(LeiosStateCodecs.praos2State, written), withAnnouncement)
+    def ninth(state: Praos2.State): Bytes =
+      val written = LeiosStateCodecs.praos2State.write(state).fold(e => fail(e.render), identity)
+      assertEquals(readOk(LeiosStateCodecs.praos2State, written), state)
+      // `[last slot, counters, six nonces, certifiable]`, unversioned (PolyPraos.hs:385-427,
+      // ouroboros-consensus e22007791db8)
+      items(tree(written))(8).original
+    val withAnnouncement = base.copy(certifiable = Praos2.Certifiable.Announced(announced))
+    // encodeCertifiable (PolyPraos.hs:436-441, e22007791db8)
+    assertEquals(ninth(withAnnouncement), hex(s"82 02 83 581c${issuer.hex} 5820${hash.hex} 1affffffff"))
+    import xyz.kd5ujc.scarab.ledger.WhyNotCertifiable.*
+    List(NothingAnnounced -> "81 00", AnnouncedInPreviousEra -> "81 01", AnnouncedInPreviousEpoch -> "81 03")
+      .foreach { (why, bytes) =>
+        assertEquals(ninth(base.copy(certifiable = Praos2.Certifiable.NotCertifiable(why))), hex(bytes))
+      }
     // a size past a Word32, or a hash of another size, is not written
-    val tooBig = withAnnouncement.copy(announcement =
-      Some(announced.copy(announcement = announced.announcement.copy(size = 0x100000000L)))
-    )
+    def announcing(a: xyz.kd5ujc.scarab.ledger.EbAnnouncement) =
+      base.copy(certifiable = Praos2.Certifiable.Announced(announced.copy(announcement = a)))
     assertEquals(
-      LeiosStateCodecs.praos2State.check(tooBig).map(_.path),
-      Some(List("announcement", "size"))
+      LeiosStateCodecs.praos2State
+        .check(announcing(announced.announcement.copy(size = 0x100000000L)))
+        .map(_.path),
+      Some(List("certifiable", "announcement", "size"))
     )
-    val shortHash = withAnnouncement.copy(announcement =
-      Some(
-        announced.copy(announcement =
-          announced.announcement.copy(hash =
-            xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(Bytes.wrap(Array.fill[Byte](31)(9)))
-          )
-        )
-      )
-    )
+    val shortHash = xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(Bytes.wrap(Array.fill[Byte](31)(9)))
     assertEquals(
-      LeiosStateCodecs.praos2State.check(shortHash).map(_.path),
-      Some(List("announcement", "hash"))
+      LeiosStateCodecs.praos2State
+        .check(announcing(announced.announcement.copy(hash = shortHash)))
+        .map(_.path),
+      Some(List("certifiable", "announcement", "hash"))
     )
   }
 

@@ -7,7 +7,7 @@ import cats.syntax.show.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.state.*
-import xyz.kd5ujc.scarab.ledger.EbAnnouncement
+import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, WhyNotCertifiable}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{
   Arr,
@@ -46,44 +46,63 @@ trait ConsensusCodecs extends EpochStateCodecs:
   /** `PerasRoundNo` (`SupportsPeras.hs:85`, ouroboros-consensus 82ecba32, a `Word64`). */
   given perasRound: Codec[PerasRoundNo] = word64.imap(PerasRoundNo(_))(_.word)
 
-  /** The fourth field of the Shelley ledger state in this codec's layout
-    * ([[ShelleyLedgerState.Layout]]): the latest Peras certificate round, a `StrictMaybe`
-    * (`encodeStrictMaybe`, 82ecba32 `Ledger.hs:866-912`), in the 11.1 layout; the cumulative
-    * transaction bytes, a `Word64` (`toCBOR`/`fromCBOR`, 2416493b `Ledger.hs:885-922`), in the
-    * Leios layout.
+  /** `encodeVersion v` in the 11.1 layout only: the Leios layout (ouroboros-consensus
+    * e22007791db8) writes the Shelley ledger state and the PBFT, TPraos and Praos states without a
+    * version (`Shelley/Ledger/Ledger.hs:841-871`, `Protocol/PBFT/State.hs`, `Protocol/TPraos.hs`,
+    * `Protocol/PolyPraos.hs:385-427`).
     */
-  private val shelleyLedgerLayout: Codec[ShelleyLedgerState.Layout] =
-    new Codec[ShelleyLedgerState.Layout]:
-      private val round = strictMaybe(perasRound)
-      def decode(n: Node): Decoded[ShelleyLedgerState.Layout] = stateLayout match
-        case StateLayout.Node11_1 => round.decode(n).map(ShelleyLedgerState.Layout.Node11_1(_))
-        case StateLayout.Leios    => word64.decode(n).map(ShelleyLedgerState.Layout.Leios(_))
-      def encode(a: ShelleyLedgerState.Layout, out: Writer): Unit = a match
-        case ShelleyLedgerState.Layout.Node11_1(r) => round.encode(r, out)
-        case ShelleyLedgerState.Layout.Leios(b)    => word64.encode(b, out)
-      override def check(a: ShelleyLedgerState.Layout): Option[ConstraintViolation] =
-        ofThisLayout("ShelleyLedgerState", a)
+  private def versionedIn11_1[A](version: Int, inner: Codec[A]): Codec[A] = stateLayout match
+    case StateLayout.Node11_1 => versionedIn(stateLayout)(version, inner)
+    case StateLayout.Leios    => inner
 
-  /** `LedgerState (ShelleyBlock proto era)` (`Ledger.hs:866-912`, ouroboros-consensus 82ecba32):
-    * `[2, [tip, new-epoch state, transition, fourth field]]`, the fourth by layout
-    * ([[shelleyLedgerLayout]]). Only version 2 is read (the decoders of both pins read no other).
-    * The state is written at the era's own version (`toCBOR`, [[Versions]]).
+  /** The fields of the Shelley ledger state in this codec's layout: `[tip, new-epoch state,
+    * transition, latest Peras certificate round]` in the 11.1 layout (`encodeStrictMaybe`,
+    * 82ecba32 `Ledger.hs:866-912`), `[tip, new-epoch state, transition]` in the Leios layout
+    * (e22007791db8 `Ledger.hs:841-871`).
+    */
+  private def shelleyLedgerFields[E <: EraTag](using
+      ShelleyBasedEra[E]
+  ): Codec[ShelleyLedgerState[E]] =
+    val tip = withOriginMaybe(shelleyTip, stateLayout)
+    stateLayout match
+      case StateLayout.Node11_1 =>
+        val round = new Codec[ShelleyLedgerState.Layout]:
+          private val inner = strictMaybe(perasRound)
+          def decode(n: Node): Decoded[ShelleyLedgerState.Layout] =
+            inner.decode(n).map(ShelleyLedgerState.Layout.Node11_1(_))
+          def encode(a: ShelleyLedgerState.Layout, out: Writer): Unit = a match
+            case ShelleyLedgerState.Layout.Node11_1(r) => inner.encode(r, out)
+            case ShelleyLedgerState.Layout.Leios       => () // refused by `check`
+          override def check(a: ShelleyLedgerState.Layout): Option[ConstraintViolation] =
+            ofThisLayout("ShelleyLedgerState", a)
+        Record.of[ShelleyLedgerState[E]]((tip, newEpochState[E], shelleyTransition, round))
+      case StateLayout.Leios =>
+        new Codec[ShelleyLedgerState[E]]:
+          def decode(n: Node): Decoded[ShelleyLedgerState[E]] =
+            Arr.exact(n, 3).flatMap { xs =>
+              for
+                t <- tip.decode(xs(0)).at("tip")
+                nes <- newEpochState[E].decode(xs(1)).at("state")
+                tr <- shelleyTransition.decode(xs(2)).at("transition")
+              yield ShelleyLedgerState[E](t, nes, tr, ShelleyLedgerState.Layout.Leios)
+            }
+          def encode(a: ShelleyLedgerState[E], out: Writer): Unit =
+            out.arrayHead(3)
+            tip.encode(a.tip, out)
+            newEpochState[E].encode(a.nes, out)
+            shelleyTransition.encode(a.transition, out)
+          override def check(a: ShelleyLedgerState[E]): Option[ConstraintViolation] =
+            ofThisLayout("ShelleyLedgerState", a.layout)
+              .orElse(tip.check(a.tip).map(_.at("tip")))
+              .orElse(newEpochState[E].check(a.nes).map(_.at("state")))
+
+  /** `LedgerState (ShelleyBlock proto era)`: `[2, [tip, new-epoch state, transition, round]]` in
+    * the 11.1 layout (82ecba32 `Ledger.hs:866-912`; only version 2 is read), `[tip, new-epoch
+    * state, transition]` in the Leios layout (e22007791db8 `Ledger.hs:841-871`). The state is
+    * written at the era's own version (`toCBOR`, [[Versions]]).
     */
   def shelleyLedgerState[E <: EraTag](using ShelleyBasedEra[E]): Codec[ShelleyLedgerState[E]] =
-    versionedIn(stateLayout)(
-      2,
-      arrayIn(
-        stateLayout,
-        Record.of[ShelleyLedgerState[E]](
-          (
-            withOriginMaybe(shelleyTip, stateLayout),
-            newEpochState[E],
-            shelleyTransition,
-            shelleyLedgerLayout
-          )
-        )
-      )
-    )
+    versionedIn11_1(2, arrayIn(stateLayout, shelleyLedgerFields[E]))
 
   // ---- the era-wrapped ledger state of the telescope
 
@@ -184,7 +203,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     */
   given pbftState: Codec[PBftState] =
     val keyed = plainMapOf(keyHash[Genesis], signerSlots)
-    versionedIn(stateLayout)(
+    versionedIn11_1(
       1,
       new Codec[PBftState]:
         def decode(n: Node): Decoded[PBftState] =
@@ -232,7 +251,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     * unlike Praos's (`toCBOR`).
     */
   given tpraosState: Codec[TPraosState] =
-    versionedIn(stateLayout)(
+    versionedIn11_1(
       1,
       arrayIn(
         stateLayout,
@@ -258,7 +277,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     * counters, six nonces]]`, the counters in the plain (definite-length) form.
     */
   given praosState: Codec[PraosState] =
-    versionedIn(stateLayout)(0, arrayIn(stateLayout, praosFields))
+    versionedIn11_1(0, arrayIn(stateLayout, praosFields))
 
   /** The endorser block hash of an announcement: a `SafeHash` of 32 bytes (`extractHash`,
     * `unsafeMakeSafeHash`, PolyPraos.hs:341-348, ouroboros-consensus 2416493b).
@@ -297,16 +316,47 @@ trait ConsensusCodecs extends EpochStateCodecs:
           .orElse(ebSize.check(a.announcement.size).map(_.at("size")))
   )
 
-  /** The announcement of a Praos2 state: `encodeStrictMaybe encodeAnnouncedBy`, `[]` or `[x]`
-    * (PolyPraos.hs:392,418, ouroboros-consensus 2416493b; `Util/CBOR.hs:358-362`).
+  /** `encodeCertifiable` and `decodeCertifiable` (PolyPraos.hs:436-452, ouroboros-consensus
+    * e22007791db8): `[0]` nothing announced, `[1]` announced in the previous era, `[2,
+    * announcement]`, `[3]` announced in the previous epoch; any other tag and length is refused.
     */
-  private val praos2Announcement: Codec[Option[Praos2.AnnouncedBy]] =
-    arrayIn(stateLayout, strictMaybe(announcedBy))
+  private val certifiable: Codec[Praos2.Certifiable] = new Codec[Praos2.Certifiable]:
+    import Praos2.Certifiable.{Announced, NotCertifiable}
+    import WhyNotCertifiable.*
+    def decode(n: Node): Decoded[Praos2.Certifiable] =
+      arrayNode(stateLayout, n).flatMap(Arr.between(_, 1, 2)).flatMap { xs =>
+        word64.decode(xs(0)).at("tag").flatMap { t =>
+          (xs.size, t.toBigInt.toInt) match
+            case (1, 0) => Right(NotCertifiable(NothingAnnounced))
+            case (1, 1) => Right(NotCertifiable(AnnouncedInPreviousEra))
+            case (2, 2) => announcedBy.decode(xs(1)).at("announcement").map(Announced(_))
+            case (1, 3) => Right(NotCertifiable(AnnouncedInPreviousEpoch))
+            case _ =>
+              Left(
+                DecodeError.at(
+                  xs(0),
+                  DecodeError.Kind.OutOfRange(
+                    s"a certifiable tag of its length: [0], [1], [2, x] or [3] (length ${xs.size})",
+                    t.toBigInt
+                  )
+                )
+              )
+        }
+      }
+    def encode(a: Praos2.Certifiable, out: Writer): Unit = a match
+      case NotCertifiable(NothingAnnounced) => out.arrayHead(1); out.uint(0)
+      case NotCertifiable(AnnouncedInPreviousEra) => out.arrayHead(1); out.uint(1)
+      case Announced(by) =>
+        out.arrayHead(2); out.uint(2); announcedBy.encode(by, out)
+      case NotCertifiable(AnnouncedInPreviousEpoch) => out.arrayHead(1); out.uint(3)
+    override def check(a: Praos2.Certifiable): Option[ConstraintViolation] = a match
+      case Announced(by)     => announcedBy.check(by).map(_.at("announcement"))
+      case NotCertifiable(_) => None
 
-  /** `PolyPraosState (Praos2 c)` (`Serialise`, PolyPraos.hs:368-419, ouroboros-consensus 2416493b),
-    * the chain-dependent state of Praos2 (`Praos2.hs:117`): `[1, [last slot, counters, six nonces,
-    * announcement]]`, the eight fields of Praos's and the announcement, at version 1. Only the
-    * Leios build has it; this codec does not write it in another layout.
+  /** `PolyPraosState (Praos2 c)` (`Serialise`, PolyPraos.hs:385-427, ouroboros-consensus
+    * e22007791db8), the chain-dependent state of Praos2 (`Praos2.hs:117`): `[last slot, counters,
+    * six nonces, certifiable]`, the eight fields of Praos's and what the next header may certify,
+    * with no version. Only the Leios build has it; this codec does not write it in another layout.
     */
   given praos2State: Codec[Praos2.State] =
     val fields = new Codec[Praos2.State]:
@@ -321,7 +371,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
             previous <- nonce.decode(xs(5)).at("previousEpochNonce")
             lab <- nonce.decode(xs(6)).at("labNonce")
             lastEpochBlock <- nonce.decode(xs(7)).at("lastEpochBlockNonce")
-            announcement <- praos2Announcement.decode(xs(8)).at("announcement")
+            c <- certifiable.decode(xs(8)).at("certifiable")
           yield Praos2.State(
             PraosState(
               lastSlot,
@@ -333,7 +383,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
               lab,
               lastEpochBlock
             ),
-            announcement
+            c
           )
         }
       def encode(a: Praos2.State, out: Writer): Unit =
@@ -347,17 +397,17 @@ trait ConsensusCodecs extends EpochStateCodecs:
         nonce.encode(p.previousEpochNonce, out)
         nonce.encode(p.labNonce, out)
         nonce.encode(p.lastEpochBlockNonce, out)
-        praos2Announcement.encode(a.announcement, out)
+        certifiable.encode(a.certifiable, out)
       override def check(a: Praos2.State): Option[ConstraintViolation] =
         praosFields
           .check(a.praos)
-          .orElse(praos2Announcement.check(a.announcement).map(_.at("announcement")))
-    val versioned = versionedIn(stateLayout)(1, arrayIn(stateLayout, fields))
+          .orElse(certifiable.check(a.certifiable).map(_.at("certifiable")))
+    val unversioned = arrayIn(stateLayout, fields)
     new Codec[Praos2.State]:
-      def decode(n: Node): Decoded[Praos2.State] = versioned.decode(n)
-      def encode(a: Praos2.State, out: Writer): Unit = versioned.encode(a, out)
+      def decode(n: Node): Decoded[Praos2.State] = unversioned.decode(n)
+      def encode(a: Praos2.State, out: Writer): Unit = unversioned.encode(a, out)
       override def check(a: Praos2.State): Option[ConstraintViolation] = stateLayout match
-        case StateLayout.Leios => versioned.check(a)
+        case StateLayout.Leios => unversioned.check(a)
         case StateLayout.Node11_1 =>
           Some(
             ConstraintViolation(
