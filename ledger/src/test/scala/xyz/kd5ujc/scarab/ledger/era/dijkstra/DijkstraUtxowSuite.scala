@@ -796,7 +796,8 @@ class DijkstraUtxowSuite extends FunSuite:
     CreatedBy.values.foreach { where =>
       val (tx, spent) = witnessAlsoCreatedAsReference(where)
       assertEquals(
-        builtUtxow(tx, spent, TxEnv.Validation.All).map(_.map(_ => ()).left.map(_.toChain.toVector)),
+        builtUtxow(tx, spent, TxEnv.Validation.All)
+          .map(_.map(_ => ()).left.map(_.toChain.toVector)),
         Right(
           Left(
             Vector[UtxowPredFailure[Dijkstra]](

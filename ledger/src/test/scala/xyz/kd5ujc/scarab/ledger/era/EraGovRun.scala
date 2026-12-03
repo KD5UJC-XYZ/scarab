@@ -54,7 +54,8 @@ object EraGovRun:
     */
   private val leios: xyz.kd5ujc.scarab.ledger.rules.Globals =
     TestLedger.globals.copy(ledger =
-      TestLedger.globals.ledger.copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+      TestLedger.globals.ledger
+        .copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
     )
 
   private final class Run[E <: EraTag](globals: xyz.kd5ujc.scarab.ledger.rules.Globals):

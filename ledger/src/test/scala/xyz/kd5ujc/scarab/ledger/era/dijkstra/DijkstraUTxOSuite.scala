@@ -249,7 +249,9 @@ class DijkstraUTxOSuite extends FunSuite:
     }
   }
 
-  test("the minimum fee of a top-level transaction counts the reference scripts of its whole batch") {
+  test(
+    "the minimum fee of a top-level transaction counts the reference scripts of its whole batch"
+  ) {
     // `getDijkstraMinFeeTxUtxo` (`Dijkstra/UTxO.hs:350-368`, cardano-ledger 2db03976, commit
     // 0e6935f37): `getMinFeeTx` of the batch's reference scripts' size, where 9df9f98c counted the
     // top level's alone (`getConwayMinFeeTxUtxo`)

@@ -167,9 +167,9 @@ object DijkstraGenesis:
       perDatumByte
     )
 
-  /** The fee per byte of the multi-assets of the reference inputs, as the build reads it. The
-    * Leios build reads it as a `CoinPerByte` under its name `refInputsCostPerMultiAssetByte`, or,
-    * when that key is absent or its value is not one, under the old name
+  /** The fee per byte of the multi-assets of the reference inputs, as the build reads it. The Leios
+    * build reads it as a `CoinPerByte` under its name `refInputsCostPerMultiAssetByte`, or, when
+    * that key is absent or its value is not one, under the old name
     * `refInputsCostPerMultiAssetPolicy`, a refusal being the old key's (`o .:
     * "refInputsCostPerMultiAssetByte" <|> o .: "refInputsCostPerMultiAssetPolicy"`, aeson's `<|>`
     * of `Parser` running the right side on any failure of the left and reporting the right side's;
@@ -188,7 +188,8 @@ object DijkstraGenesis:
         req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
 
   // `FromJSON CoinPerByte`, the `Word64` of its compact coin.
-  private def perByte(json: Json): Either[NumberError, BigInt] = FromJson.word64(json).map(_.toBigInt)
+  private def perByte(json: Json): Either[NumberError, BigInt] =
+    FromJson.word64(json).map(_.toBigInt)
 
   private def fieldError(path: Vector[String], cause: GenesisFieldError): ConfigError =
     ConfigError(ConfigProblem.GenesisField(GenesisFile.Dijkstra, path, cause))

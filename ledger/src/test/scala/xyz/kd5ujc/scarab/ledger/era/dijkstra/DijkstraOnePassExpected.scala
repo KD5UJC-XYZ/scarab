@@ -473,7 +473,9 @@ private[dijkstra] object DijkstraOnePassExpected:
       .collect {
         case (j, i) if DijkstraCorpus.str(j, "name") == "tx guards empty" => i -> emptyGuards
         case (j, i)
-            if DijkstraCorpus.str(j, "name").startsWith("tx witnesses redeemers with a purpose twice") =>
+            if DijkstraCorpus
+              .str(j, "name")
+              .startsWith("tx witnesses redeemers with a purpose twice") =>
           i -> redeemerTwice
       }
       .toMap

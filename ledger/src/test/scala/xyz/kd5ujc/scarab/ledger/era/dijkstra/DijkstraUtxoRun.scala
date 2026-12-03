@@ -45,7 +45,8 @@ object DijkstraUtxoRun extends munit.Assertions:
     */
   private val leios: xyz.kd5ujc.scarab.ledger.rules.Globals =
     TestLedger.globals.copy(ledger =
-      TestLedger.globals.ledger.copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+      TestLedger.globals.ledger
+        .copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
     )
 
   type Rec = UtxowPredFailure[Dijkstra]

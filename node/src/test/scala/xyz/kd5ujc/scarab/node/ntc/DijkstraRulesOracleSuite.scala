@@ -607,12 +607,11 @@ class DijkstraRulesOracleSuite extends FunSuite:
     "gov/pool-vote-key-38" -> hex("82018400f6a11826d81e820102f6")
   )
 
-  /** The gov cases whose two failures, both GOV's own, cardano-ledger 2db03976 reports in the
-    * order they are emitted where the recorded w47 verdict reports the last first (4aa786fdf,
-    * dd6e99648): `ConflictingCommitteeUpdate` before `ExpirationEpochTooSmall`
-    * (`Conway/Rules/Gov.hs:553-556`) and `VotersDoNotExist` before `GovActionsDoNotExist`
-    * (`:604-605`), pending the oracle's regeneration at the w48 pins (#1573). Their verdict is the
-    * recorded one reversed.
+  /** The gov cases whose two failures, both GOV's own, cardano-ledger 2db03976 reports in the order
+    * they are emitted where the recorded w47 verdict reports the last first (4aa786fdf, dd6e99648):
+    * `ConflictingCommitteeUpdate` before `ExpirationEpochTooSmall` (`Conway/Rules/Gov.hs:553-556`)
+    * and `VotersDoNotExist` before `GovActionsDoNotExist` (`:604-605`), pending the oracle's
+    * regeneration at the w48 pins (#1573). Their verdict is the recorded one reversed.
     */
   private val govReorderedAtW48: Set[String] =
     Set("gov/committee-conflicting", "gov/votes-several-unknown")

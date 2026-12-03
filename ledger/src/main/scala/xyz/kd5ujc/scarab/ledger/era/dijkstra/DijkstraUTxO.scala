@@ -264,8 +264,8 @@ object DijkstraUTxO:
     * 8ad70261c): the reference scripts of the outputs the batch creates, which any transaction of
     * the batch can use (CIP-0172): the top level's outputs, its collateral return (its script is
     * part of the transaction whether the output is created or not) and each sub-transaction's
-    * outputs, a later one of a hash kept within each and the earlier group kept across them
-    * (`<>` of maps).
+    * outputs, a later one of a hash kept within each and the earlier group kept across them (`<>`
+    * of maps).
     */
   def getRefScriptsFromCreatedTxOuts(
       txBody: TxBody[TxLevel.Top, Dijkstra]
