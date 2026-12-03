@@ -74,8 +74,9 @@ object UTxOState:
   *
   * The Leios build adds the last endorser block announcement a block header made,
   * `lsLastEbAnnouncement` (`Shelley/LedgerState/Types.hs:447-453`, cardano-ledger 2db03976,
-  * e1ec3ce2a), a field of every era's state written third (`:509-513`). Only Dijkstra's BBODY and EB
-  * rules set it; every other era's state holds none, and so does every state of a build without it.
+  * e1ec3ce2a), a field of every era's state written third (`:509-513`). Only Dijkstra's BBODY and
+  * EB rules set it; every other era's state holds none, and so does every state of a build without
+  * it.
   */
 final case class LedgerState[E <: EraTag](
     cert: CertState[E],

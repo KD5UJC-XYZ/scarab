@@ -6,10 +6,10 @@ import monocle.{Focus, Lens}
 import xyz.kd5ujc.scarab.ledger.EbReferencesAnnouncement
 
 /** `EbAnnouncement` (`libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs:136-150`,
-  * cardano-ledger 2db03976): the last announcement of an endorser block a block header made, kept in
-  * the ledger state (`lsLastEbAnnouncement`, [[LedgerState.lastEbAnnouncement]]) by BBODY, which
-  * records it unapplied, and marked applied by the EB rule, which BBODY requires before it accepts a
-  * certificate of the endorser block.
+  * cardano-ledger 2db03976): the last announcement of an endorser block a block header made, kept
+  * in the ledger state (`lsLastEbAnnouncement`, [[LedgerState.lastEbAnnouncement]]) by BBODY, which
+  * records it unapplied, and marked applied by the EB rule, which BBODY requires before it accepts
+  * a certificate of the endorser block.
   *
   * @param announcement
   *   the header's `EbReferencesAnnouncement`: the hash and the size of the endorser block's

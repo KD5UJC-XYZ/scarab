@@ -32,7 +32,8 @@ import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusLanguage, ScarabEvaluator}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's BBODY on the era types (`era.rules.DijkstraBbody`; `Dijkstra/Rules/Bbody.hs`,
-  * cardano-ledger 9df9f98c), with the block and header classes it reads:
+  * cardano-ledger 9df9f98c, and its Leios certificate and announcement at 2db03976), with the block
+  * and header classes it reads:
   *   - every Dijkstra block of the captures (the public testnet's, ranking and certifying, and the
   *     devnet's) reads into the era's types with the flat block decoder's transactions, size, hash,
   *     certificates and header fields;
@@ -46,7 +47,12 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the block counted for its issuer, and an overlay slot not counted;
   *   - the injections into BBODY on built values against the reference's compositions, the 24 the
   *     reference lists, and none for the constructor the reference calls impossible or a failure
-  *     LEDGERS has none for: they do not compile.
+  *     LEDGERS has none for: they do not compile;
+  *   - the Leios certificate on crafted blocks (cardano-ledger 2db03976, `BbodySpec` 's cases): the
+  *     announcement recorded, replaced and cleared; `LeiosCertMissing`, `LeiosCertBlockBodyHasTxs`,
+  *     `LeiosCertWithoutEbAnnouncement` and `LeiosCertEbNotApplied`, nothing checked after a
+  *     failure; LEIOSCERT's failures embedded and a certificate accepted (`DijkstraLeiosCertSuite`
+  *     has LEIOSCERT's own cases).
   *
   * The reference's verdicts on whole blocks are `DijkstraRulesOracleSuite` 's (node), on the 15
   * `bbody` cases of `fixtures/reference/dijkstra-rules`, byte for byte through the flat form; the
@@ -272,16 +278,17 @@ class DijkstraBbodySuite extends FunSuite:
           .updated(7, encoded(Value.ByteString(hash(9).bytes)))
     )
     // the size is checked before the hash; the judgment reports what each predicate recorded in
-    // the order the reference's `applySTS` returns it (`DijkstraRulesOracleSuite`,
-    // `bbody/other-body-size-and-hash`)
+    // the order the reference's `applySTS` returns it, at rc-2026w48 the order they are emitted
+    // (cardano-ledger 4aa786fdf, dd6e99648; `DijkstraRulesOracleSuite` 's
+    // `bbody/other-body-size-and-hash` is rc-2026w47's, the reverse, until it is recorded again)
     assertEquals(
       refused(other, testnetPParams),
       Vector[DijkstraBbodyPredFailure[Dijkstra]](
-        DijkstraBbodyPredFailure.InvalidBodyHashBBODY[Dijkstra](
-          Mismatch(ok(xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(original.bodyHash)), hash(9))
-        ),
         DijkstraBbodyPredFailure.WrongBlockBodySizeBBODY[Dijkstra](
           Mismatch(original.bodySize, declaredSize.toLong)
+        ),
+        DijkstraBbodyPredFailure.InvalidBodyHashBBODY[Dijkstra](
+          Mismatch(ok(xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(original.bodyHash)), hash(9))
         )
       )
     )
@@ -529,18 +536,19 @@ class DijkstraBbodySuite extends FunSuite:
     val fs = run(withTxs, limited, seeded, nonStatic) match
       case Right(Left(fs)) => fs.toChain.toVector
       case other           => fail(s"not refused: $other")
-    // the whole refusal, in the order the reference returns it (the last recorded first): the
-    // reference scripts, the units, then LEDGERS's failures of the block's transactions, which
-    // the devnet block's slot and the empty certificate state refuse
+    // the whole refusal, in the order the reference returns it, at rc-2026w48 the order they are
+    // emitted (cardano-ledger 4aa786fdf, dd6e99648): LEDGERS's failures of the block's
+    // transactions, which the devnet block's slot and the empty certificate state refuse, then the
+    // units, then the reference scripts
     assertEquals(
-      fs.take(2),
+      fs.takeRight(2),
       Vector[DijkstraBbodyPredFailure[Dijkstra]](
-        DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](Mismatch(total, total - 1)),
-        DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer))
+        DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer)),
+        DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](Mismatch(total, total - 1))
       )
     )
     assert(fs.size > 2, s"$fs")
-    fs.drop(2).foreach {
+    fs.dropRight(2).foreach {
       case DijkstraBbodyPredFailure.LedgersFailure(_) => ()
       case other                                      => fail(s"not LEDGERS's: $other")
     }
@@ -584,7 +592,8 @@ class DijkstraBbodySuite extends FunSuite:
         (e, o) =>
           DijkstraBlockRun.program(
             on,
-            DijkstraBbodyEnv.of(testnetPParams, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
+            DijkstraBbodyEnv
+              .of(testnetPParams, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
             ok(DijkstraBlock.decode(raw)),
             xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
             history,
@@ -943,7 +952,10 @@ class DijkstraBbodySuite extends FunSuite:
       .andThen(dp.hkdLeiosAnnouncementPeriodLengthL[Identity])
       .replace(period(0L))
       .andThen(
-        PParams.lensHKD[Dijkstra].andThen(dp.hkdLeiosVotePeriodLengthL[Identity]).replace(period(0L))
+        PParams
+          .lensHKD[Dijkstra]
+          .andThen(dp.hkdLeiosVotePeriodLengthL[Identity])
+          .replace(period(0L))
       )
       .andThen(
         PParams
@@ -958,7 +970,9 @@ class DijkstraBbodySuite extends FunSuite:
           .replace(UnitInterval.boundRational(Rational(3, 4)).getOrElse(fail("3/4")))
       )(testnetPParams)
 
-  private val leiosKeys: Vector[(xyz.kd5ujc.scarab.crypto.bls.SecretKey, xyz.kd5ujc.scarab.crypto.bls.VerificationKey)] =
+  private val leiosKeys: Vector[
+    (xyz.kd5ujc.scarab.crypto.bls.SecretKey, xyz.kd5ujc.scarab.crypto.bls.VerificationKey)
+  ] =
     Vector.tabulate(4) { n =>
       val seed = ok(
         xyz.kd5ujc.scarab.crypto.bls.Seed
@@ -971,10 +985,13 @@ class DijkstraBbodySuite extends FunSuite:
   private lazy val leiosCommittee: LeiosCommittee =
     LeiosCommittee(leiosKeys.map(k => LeiosSeat(Rational(1, 4), Some(k._2.bytes))))
 
-  /** A certificate of three of the four seats over the CBOR of `over` (cardano-ledger 17c3bda47). */
+  /** A certificate of three of the four seats over the CBOR of `over` (cardano-ledger 17c3bda47).
+    */
   private def leiosCertOver(over: xyz.kd5ujc.scarab.ledger.state.Hash32) =
     val committee = ok(DijkstraLeiosCert.committee(leiosCommittee))
-    val message = ok(xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(over.bytes).toRight("width")).signable
+    val message = ok(
+      xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(over.bytes).toRight("width")
+    ).signable
     ok(
       xyz.kd5ujc.scarab.crypto.bls.Certificate.aggregateLeiosCert(
         committee,
@@ -1016,7 +1033,8 @@ class DijkstraBbodySuite extends FunSuite:
   ) =
     DijkstraBbodyRun.bbody(
       globals,
-      DijkstraBbodyEnv.of(oneSlotPParams, ChainAccountState(Coin(0), Coin(0)), Right(leiosCommittee)),
+      DijkstraBbodyEnv
+        .of(oneSlotPParams, ChainAccountState(Coin(0), Coin(0)), Right(leiosCommittee)),
       ok(DijkstraBlock.decode(raw)),
       context,
       empty.copy(ls = empty.ls.copy(lastEbAnnouncement = lastEbAnnouncement)),
@@ -1043,7 +1061,8 @@ class DijkstraBbodySuite extends FunSuite:
       case Right(Right(after)) => after._1
       case other               => fail(s"not admitted: $other")
 
-  private val announcedEb = flat.EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash(3).bytes), 223L)
+  private val announcedEb =
+    flat.EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash(3).bytes), 223L)
 
   /** The announcement of [[announcedEb]] made by a header of hash `over` in slot 201. */
   private def announcement(over: xyz.kd5ujc.scarab.ledger.state.Hash32, applied: Boolean) =
@@ -1057,7 +1076,9 @@ class DijkstraBbodySuite extends FunSuite:
   private def headerHashOf(raw: Bytes) =
     ok(DijkstraBlock.decode(raw)).blockHeader.hash
 
-  test("BBODY records the announcement made in the block header, unapplied, with its slot and hash") {
+  test(
+    "BBODY records the announcement made in the block header, unapplied, with its slot and hash"
+  ) {
     val raw = leiosBlock(flag = false, Some(announcedEb), None)
     val after = leiosAdmitted(raw, None)
     assertEquals(
@@ -1075,7 +1096,9 @@ class DijkstraBbodySuite extends FunSuite:
     assertEquals(headerHashOf(raw).bytes, ok(LeiosBlock.decode(raw)).header.hash)
   }
 
-  test("BBODY replaces an announcement with a newer one, and clears it when a block announces none") {
+  test(
+    "BBODY replaces an announcement with a newer one, and clears it when a block announces none"
+  ) {
     val earlier = Some(announcement(hash(4), applied = true))
     assertEquals(leiosAdmitted(leiosBlock(false, None, None), earlier).ls.lastEbAnnouncement, None)
     val raw = leiosBlock(false, Some(announcedEb), None)
@@ -1150,5 +1173,25 @@ class DijkstraBbodySuite extends FunSuite:
           )
         )
       )
+    )
+  }
+
+  test("LeiosCertBlockBodyHasTxs, and no announcement checked after it (whenFailureFree)") {
+    val withTxs = devnetBlocks
+      .map(_._2)
+      .find(raw => flatBlock(raw).transactions.nonEmpty)
+      .getOrElse(fail("no devnet block with transactions"))
+    val raw = crafted(withTxs)(
+      parts => parts.updated(1, leiosCertOver(hash(4)).encode),
+      (fields, body) => committing(fields, body).updated(10, encoded(Value.Bool(true)))
+    )
+    val failures = leiosRefused(raw, None)
+    assert(
+      failures.contains(DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()),
+      failures.toString
+    )
+    assert(
+      !failures.contains(DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement[Dijkstra]()),
+      failures.toString
     )
   }

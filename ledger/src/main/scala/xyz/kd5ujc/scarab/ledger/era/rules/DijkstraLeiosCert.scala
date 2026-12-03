@@ -96,10 +96,9 @@ object DijkstraLeiosCertPredFailure:
 object DijkstraLeiosCert:
   /** The certificate's message: the CBOR of the announcing header's hash, a byte string of its 32
     * bytes (`Plain.serialize' (hashToBytes (extractHash lseAnnouncedInBlockHeader))`,
-    * `LeiosCert.hs:138-139`, cardano-ledger 2db03976), [[RbHash.signable]]. The one place of a
-    * compatibility choice of the build (cardano-ledger 17c3bda47, "Verify a Leios certificate over
-    * the CBOR of the announcing block hash", as the prototype signs it), which a later release may
-    * change; the hash as a 32-byte header hash always reads as an [[RbHash]].
+    * `LeiosCert.hs:138-139`, cardano-ledger 2db03976), which [[Certificate.verify]] signs over as
+    * `RbHash.signable`, the one place of that compatibility choice (cardano-ledger 17c3bda47); the
+    * hash as a 32-byte header hash always reads as an [[RbHash]].
     */
   def message(announcedInBlockHeader: Hash32): Either[LeiosCertificationDefect, RbHash] =
     RbHash
@@ -126,7 +125,8 @@ object DijkstraLeiosCert:
       .flatMap(Committee.honoured(_).leftMap(LeiosCertificationDefect.Unaddressable(_)))
 
   /** The length of `slot` in milliseconds (`slotLengthToMillisec (epochInfoSlotLength ei slot)`,
-    * `LeiosCert.hs:111`): the Shelley genesis's, or the Byron era's for a slot of that era.
+    * `LeiosCert.hs:111`, cardano-ledger 2db03976): the Shelley genesis's, or the Byron era's for a
+    * slot of that era.
     */
   private def slotLengthMillis(globals: Globals, slot: SlotNo): BigInt =
     val geometry = globals.geometry
@@ -134,10 +134,11 @@ object DijkstraLeiosCert:
     else BigInt(geometry.slotLengthMillis)
 
   /** The earliest slot a certificate of an endorser block announced in `announcementSlotNo` may be
-    * in (`LeiosCert.hs:111-117`): three announcement periods, a vote period and a diffusion period,
-    * in milliseconds, rounded up to whole slots of the current slot's length, after the
-    * announcement, the sum a `SlotNo` (`Word64`) that wraps. A slot length that is not positive,
-    * which no genesis gives, is a defect, where the reference would divide by zero.
+    * in (`LeiosCert.hs:111-117`, cardano-ledger 2db03976): three announcement periods, a vote
+    * period and a diffusion period, in milliseconds, rounded up to whole slots of the current
+    * slot's length, after the announcement, the sum a `SlotNo` (`Word64`) that wraps. A slot length
+    * that is not positive, which no genesis gives, is a defect, where the reference would divide by
+    * zero.
     */
   def earliestSlot(globals: Globals, env: LeiosCertEnv): Either[LeiosCertificationDefect, SlotNo] =
     val slotLengthMs = slotLengthMillis(globals, env.currentSlotNo)
@@ -154,8 +155,9 @@ object DijkstraLeiosCert:
       LeiosCertificationDefect.NonPositiveSlotLength(slotLengthMs)
     )
 
-  /** `verifyLeiosCert`'s `VerificationError` as LEIOSCERT records it (`fromVerificationError`,
-    * `LeiosCert.hs:127-132`): the signers' weight against the threshold, each seat id a `Word16`.
+  /** `verifyLeiosCert` 's `VerificationError` as LEIOSCERT records it (`fromVerificationError`,
+    * `LeiosCert.hs:127-132`, cardano-ledger 2db03976): the signers' weight against the threshold,
+    * each seat id a `Word16`.
     */
   def fromVerificationError(
       threshold: Rational
@@ -223,9 +225,11 @@ object DijkstraLeiosCert:
               message(env.announcedInBlockHeader)
             )
             _ <- Certificate.verify(committee, Weight(threshold), rbHash, cert) match
-              case Right(_)                       => Monad[F].unit
+              case Right(_) => Monad[F].unit
               case Left(native: BlsError.Backend) =>
-                defect.raise[LeiosCertificationDefect, Unit](LeiosCertificationDefect.Native(native))
+                defect.raise[LeiosCertificationDefect, Unit](
+                  LeiosCertificationDefect.Native(native)
+                )
               case Left(error: VerificationError) =>
                 judge.fail(fromVerificationError(threshold)(error))
           yield ()

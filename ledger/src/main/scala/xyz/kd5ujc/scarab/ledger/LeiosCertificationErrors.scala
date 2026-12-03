@@ -55,7 +55,7 @@ enum LeiosCertificationDefect:
     case Unaddressable(cause) => s"the committee has more seats than a Word16 names: $cause"
     case PreviousHashWidth(size) =>
       s"the previous-block hash is $size bytes, not a header hash's 32"
-    case Native(cause)  => s"the BLS library failed verifying the certificate: $cause"
+    case Native(cause) => s"the BLS library failed verifying the certificate: $cause"
     case HeaderHashWidth(size) =>
       s"the announcing header's recorded hash is $size bytes, not a header hash's 32"
     case NonPositiveSlotLength(millis) => s"a slot is $millis milliseconds long, not positive"

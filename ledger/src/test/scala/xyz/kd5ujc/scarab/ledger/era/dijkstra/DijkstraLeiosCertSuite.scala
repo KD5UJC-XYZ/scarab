@@ -26,6 +26,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LeiosCertEnv
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochNo,
@@ -44,19 +45,24 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * epochs of 100 slots.
   */
 class DijkstraLeiosCertSuite extends FunSuite:
-  private type F[A] = RuleT[DijkstraLeiosCertPredFailure[Dijkstra], LeiosCertificationDefect, Unit, A]
+  private type F[A] =
+    RuleT[DijkstraLeiosCertPredFailure[Dijkstra], LeiosCertificationDefect, Unit, A]
   import RuleT.given
 
   private def right[E, A](e: Either[E, A]): A = e.fold(err => fail(err.toString), identity)
 
   private val globals: Globals =
-    TestLedger.globals.copy(geometry =
-      TestLedger.globals.geometry.copy(slotLengthMillis = 1000L, epochLength = Word64.fromUnsigned(100L))
+    TestLedger.globals.copy(
+      ledger = TestLedger.globals.ledger.copy(referenceBuild = ReferenceBuild.Leios),
+      geometry = TestLedger.globals.geometry
+        .copy(slotLengthMillis = 1000L, epochLength = Word64.fromUnsigned(100L))
     )
 
   private def keyOf(n: Int): (SecretKey, VerificationKey) =
     val sk = right(
-      SecretKey.generate(right(Seed.fromBytes(Bytes.wrap(Array.tabulate[Byte](32)(i => (n + i * 7).toByte)))))
+      SecretKey.generate(
+        right(Seed.fromBytes(Bytes.wrap(Array.tabulate[Byte](32)(i => (n + i * 7).toByte))))
+      )
     )
     (sk, right(VerificationKey.derive(sk)))
 
@@ -163,11 +169,9 @@ class DijkstraLeiosCertSuite extends FunSuite:
     )
   }
 
-  // Pending: rc-2026w48's small-steps reports failures in the order they are emitted (cardano-ledger
-  // 4aa786fdf, dd6e99648, `Extended.hs:730`), rc-2026w47's in the prepend-and-reverse order
-  // `Judgment.flatten` keeps for every build, which reports the epoch's first: the Leios build's
-  // order is the lead's to select (#1573).
-  test("too early and in another epoch: both recorded, in the reference's order".ignore) {
+  // the Leios build reports failures in the order they are emitted (cardano-ledger 4aa786fdf,
+  // dd6e99648)
+  test("too early and in another epoch: both recorded, in the reference's order") {
     assertEquals(
       refused(env(current = 101, announced = 99), good),
       NonEmptyChain(
@@ -248,10 +252,11 @@ class DijkstraLeiosCertSuite extends FunSuite:
   }
 
   test("an undecodable seat key is the node's defect") {
-    val broken = LeiosCommittee(Vector(LeiosSeat(Rational(1), Some(Bytes.wrap(Array.fill(96)(1.toByte))))))
+    val broken =
+      LeiosCommittee(Vector(LeiosSeat(Rational(1), Some(Bytes.wrap(Array.fill(96)(1.toByte))))))
     run(env(current = 114, announced = 100, committee = Right(broken)), good) match
       case Left(LeiosCertificationDefect.UndecodableSeatKey(0, _)) => ()
-      case other                                                  => fail(s"not the seat's defect: $other")
+      case other => fail(s"not the seat's defect: $other")
   }
 
   test("committee: every seat's weight and key, keyless where it has none") {
