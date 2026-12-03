@@ -259,9 +259,13 @@ trait ConsensusCodecs extends EpochStateCodecs:
       )
     )
 
-  /** The last slot of a Praos state, written by `toCBOR` (`[0]` or `[1, slot]`). */
-  private val praosLastSlot: Codec[WithOrigin[SlotNo]] =
-    arrayIn(stateLayout, withOriginTagged(slotNo))
+  /** The last slot of a Praos state: written by `toCBOR` (`[0]` or `[1, slot]`) in the 11.1 layout,
+    * by `encodeWithOrigin` (`[]` or `[slot]`) in the Leios layout (PolyPraos.hs:400, 416,
+    * ouroboros-consensus e22007791db8).
+    */
+  private val praosLastSlot: Codec[WithOrigin[SlotNo]] = stateLayout match
+    case StateLayout.Node11_1 => arrayIn(stateLayout, withOriginTagged(slotNo))
+    case StateLayout.Leios    => withOriginMaybe(slotNo, stateLayout)
 
   /** The operational certificate counters of a Praos state, in the plain (definite-length) form. */
   private val praosCounters: Codec[SortedMap[KeyHash[BlockIssuer], Word64]] =
