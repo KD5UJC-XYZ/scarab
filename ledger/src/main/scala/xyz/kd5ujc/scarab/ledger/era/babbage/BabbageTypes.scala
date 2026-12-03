@@ -32,6 +32,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   NativeScriptRep,
   Plutus,
   PlutusLanguage,
+  ShelleyTxOutRep,
   Sized,
   Timelock,
   TimelockScripts,
@@ -184,12 +185,16 @@ object BabbageTxOut:
   /** A stored output read as a Babbage output (`ejectHardForkTxOut` of the current era,
     * ouroboros-consensus 82ecba329 `Cardano/Ledger.hs:137-162`): its inline datum taken unread, as
     * the reference's `MemPack` of `BinaryData` takes it, and its reference script read as a Babbage
-    * script.
+    * script. Refused if its coin is outside `Word64` ([[ShelleyTxOutRep.compactCoin]]).
     */
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, BabbageTxOut] =
-    inverse(out)(BabbageTxOutRep.fromStored(out)(n => BabbageScript.read(n)))
+    ShelleyTxOutRep
+      .compactCoin(out)
+      .flatMap(coin =>
+        inverse(out)(BabbageTxOutRep.fromStored(out, coin)(n => BabbageScript.read(n)))
+      )
 
   /** An output of a Babbage body read from its item: `decodeBabbageTxOut` below decoder version 12
     * (`eras/babbage/impl/src/Cardano/Ledger/Babbage/TxOut.hs:549-662`, cardano-ledger f649f975), at

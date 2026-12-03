@@ -34,8 +34,20 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTimelock, AllegraTxOut}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxOut
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, Mary, Shelley, VocabError}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  Mary,
+  Shelley,
+  VocabError
+}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** Shelley's era types (cardano-ledger f649f975): its output (`Shelley/TxOut.hs:79-94`), its native
@@ -495,6 +507,32 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       MaryTxOut.fromStored(out.copy(datum = Datum.Hash(Bytes(Vector.fill(32)(3.toByte))))),
       Left(EraTxError.NotInEra(EraField.Datum))
     )
+  }
+
+  test("the store's reads into Alonzo to Dijkstra refuse a coin outside Word64, as Mary's does") {
+    // Their outputs hold the value compact too (`Alonzo/TxOut.hs:144-160`, `Babbage/TxOut.hs:133-158`,
+    // `Coin.hs:147-154`, cardano-ledger f649f975); of lovelace alone and with assets
+    val word64 = BigInt(1) << 64
+    val negative = Left(EraTxError.Vocab(VocabError.Negative(VocabError.Kind.CompactCoin, -1)))
+    val tooLarge =
+      Left(EraTxError.Vocab(VocabError.OutOfRange(VocabError.Kind.CompactCoin, word64)))
+    val outs = Vector(shelleyOuts.head) ++ maryOuts.find(_.value.assets.nonEmpty)
+    assertEquals(outs.size, 2)
+    outs.foreach { out =>
+      def withCoin(c: BigInt) = out.copy(value = out.value.copy(coin = c))
+      assertEquals(AlonzoTxOut.fromStored(withCoin(-1)), negative)
+      assertEquals(BabbageTxOut.fromStored(withCoin(-1)), negative)
+      assertEquals(ConwayTxOut.fromStored(withCoin(-1)), negative)
+      assertEquals(DijkstraTxOut.fromStored(withCoin(-1)), negative)
+      assertEquals(AlonzoTxOut.fromStored(withCoin(word64)), tooLarge)
+      assertEquals(BabbageTxOut.fromStored(withCoin(word64)), tooLarge)
+      assertEquals(ConwayTxOut.fromStored(withCoin(word64)), tooLarge)
+      assertEquals(DijkstraTxOut.fromStored(withCoin(word64)), tooLarge)
+      assertEquals(roundTrip[Alonzo](withCoin(word64 - 1)), withCoin(word64 - 1))
+      assertEquals(roundTrip[Babbage](withCoin(word64 - 1)), withCoin(word64 - 1))
+      assertEquals(roundTrip[Conway](withCoin(word64 - 1)), withCoin(word64 - 1))
+      assertEquals(roundTrip[Dijkstra](withCoin(word64 - 1)), withCoin(word64 - 1))
+    }
   }
 
   /** Stored outputs of lovelace only, on the recorded addresses (bootstrap addresses among them).

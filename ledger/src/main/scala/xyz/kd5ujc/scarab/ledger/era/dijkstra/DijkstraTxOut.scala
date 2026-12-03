@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Datum,
   EraTxError,
   MultiAssetValue,
+  ShelleyTxOutRep,
   Val
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut
@@ -136,14 +137,19 @@ object DijkstraTxOut:
     * `MemPack` of `BinaryData` takes it, and its reference script read again from the output's
     * bytes as a Dijkstra script ([[DijkstraScript.read]]), as Conway's and Babbage's are read
     * (`BabbageTxOutRep.fromStored`), so a native script with a guard, which the flat output keeps
-    * without a tree, is read whole.
+    * without a tree, is read whole. Refused if its coin is outside `Word64`
+    * ([[ShelleyTxOutRep.compactCoin]]).
     */
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, DijkstraTxOut] =
-    BabbageTxOutRep
-      .fromStored(out)(n => DijkstraScript.read(n))
-      .leftMap(EraTxError.Decode(_))
+    ShelleyTxOutRep
+      .compactCoin(out)
+      .flatMap(coin =>
+        BabbageTxOutRep
+          .fromStored(out, coin)(n => DijkstraScript.read(n))
+          .leftMap(EraTxError.Decode(_))
+      )
       // the output written back is the one read, so `toStored` is its inverse
       .flatMap(o => Either.cond(toStored(o) == out, o, EraTxError.StoredOutputDiffers))
 
