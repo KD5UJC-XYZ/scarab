@@ -48,11 +48,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the injections into BBODY on built values against the reference's compositions, the 24 the
   *     reference lists, and none for the constructor the reference calls impossible or a failure
   *     LEDGERS has none for: they do not compile;
-  *   - the Leios certificate on crafted blocks (cardano-ledger 2db03976, `BbodySpec`'s cases): the
+  *   - the Leios certificate on crafted blocks (cardano-ledger 2db03976, `BbodySpec` 's cases): the
   *     announcement recorded, replaced and cleared; `LeiosCertMissing`, `LeiosCertBlockBodyHasTxs`,
   *     `LeiosCertWithoutEbAnnouncement` and `LeiosCertEbNotApplied`, nothing checked after a
-  *     failure; LEIOSCERT's failures embedded and a certificate accepted
-  *     (`DijkstraLeiosCertSuite` has LEIOSCERT's own cases).
+  *     failure; LEIOSCERT's failures embedded and a certificate accepted (`DijkstraLeiosCertSuite`
+  *     has LEIOSCERT's own cases).
   *
   * The reference's verdicts on whole blocks are `DijkstraRulesOracleSuite` 's (node), on the 15
   * `bbody` cases of `fixtures/reference/dijkstra-rules`, byte for byte through the flat form; the
