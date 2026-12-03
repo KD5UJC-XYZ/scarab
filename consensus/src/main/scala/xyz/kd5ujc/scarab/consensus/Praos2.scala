@@ -18,7 +18,8 @@ import xyz.kd5ujc.scarab.ledger.{
   Praos2Defect,
   Praos2Error,
   PraosError,
-  ProviderDefect
+  ProviderDefect,
+  WhyNotCertifiable
 }
 import xyz.kd5ujc.scarab.ledger.OCertRules.refusedAs
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -126,21 +127,55 @@ object Praos2:
     given Eq[AnnouncedBy] = Eq.fromUniversalEquals
     given Show[AnnouncedBy] = Show.fromToString
 
-  /** `PolyPraosState (Praos2 c)` (PolyPraos.hs:290-313, ouroboros-consensus 2416493b), the
-    * chain-dependent state of Praos2 (`Praos2.hs:117`): the eight fields of Praos and the
-    * announcement of the last applied header.
+  /** What the next header may certify: the announcement of the last applied header, or why there
+    * is none (`Strict.Either WhyNotCertifiable LeiosAnnouncement`, `praosStateLeiosAnnouncement`,
+    * PolyPraos.hs:346-347, ouroboros-consensus e22007791db8).
     */
-  final case class State(praos: PraosState, announcement: Option[AnnouncedBy])
-      derives Eq,
-        Show,
-        Diff
+  enum Certifiable derives CanEqual:
+    case Announced(by: AnnouncedBy)
+    case NotCertifiable(why: WhyNotCertifiable)
+
+    def announcement: Option[AnnouncedBy] = this match
+      case Announced(by)     => Some(by)
+      case NotCertifiable(_) => None
+
+  object Certifiable:
+    given Eq[Certifiable] = Eq.fromUniversalEquals
+    given Show[Certifiable] = Show.fromToString
+
+    /** `markUncertifiable` (PolyPraos.hs:430-434, e22007791db8): after crossing a boundary that
+      * rules out certifying the pending announcement, keep the more specific reason.
+      */
+    def markUncertifiable(why: WhyNotCertifiable)(c: Certifiable): Certifiable = c match
+      case Announced(_)       => NotCertifiable(why)
+      case NotCertifiable(w0) => NotCertifiable(w0.combine(why))
+
+    /** What a header leaves certifiable: its announcement, or nothing announced
+      * (`reupdateChainDepStatePolyPraos`, PolyPraos.hs:712-719, e22007791db8).
+      */
+    def afterHeader(announcement: Option[AnnouncedBy]): Certifiable =
+      announcement.fold(NotCertifiable(WhyNotCertifiable.NothingAnnounced))(Announced(_))
+
+  /** `PolyPraosState (Praos2 c)` (PolyPraos.hs:330-347, ouroboros-consensus e22007791db8), the
+    * chain-dependent state of Praos2 (`Praos2.hs:117`): the eight fields of Praos and what the next
+    * header may certify.
+    */
+  final case class State(praos: PraosState, certifiable: Certifiable) derives Eq, Show, Diff:
+    /** The announcement the next header may certify, if any. */
+    def announcement: Option[AnnouncedBy] = certifiable.announcement
 
   object State:
-    /** The new-epoch branch of `tickChainDepStatePolyPraos` (PolyPraos.hs:551-587,
-      * ouroboros-consensus 2416493b): the epoch nonce is the candidate combined with the last epoch
-      * block nonce, the previous epoch nonce the old epoch nonce, the last epoch block nonce the
-      * lab nonce, and the announcement is cleared, since an endorser block may not be certified
-      * across an epoch boundary.
+    /** The state after a header that announced `announcement`, or nothing
+      * ([[Certifiable.afterHeader]]).
+      */
+    def apply(praos: PraosState, announcement: Option[AnnouncedBy]): State =
+      State(praos, Certifiable.afterHeader(announcement))
+
+    /** The new-epoch branch of `tickChainDepStatePolyPraos` (PolyPraos.hs:597-635,
+      * ouroboros-consensus e22007791db8): the epoch nonce is the candidate combined with the last
+      * epoch block nonce, the previous epoch nonce the old epoch nonce, the last epoch block nonce
+      * the lab nonce, and the pending announcement is marked `AnnouncedInPreviousEpoch`, since an
+      * endorser block may not be certified across an epoch boundary.
       */
     def newEpoch(s: State): State =
       val p = s.praos
@@ -150,7 +185,7 @@ object Praos2:
           previousEpochNonce = p.epochNonce,
           lastEpochBlockNonce = p.labNonce
         ),
-        None
+        Certifiable.markUncertifiable(WhyNotCertifiable.AnnouncedInPreviousEpoch)(s.certifiable)
       )
 
   /** `OCINStaleness` (`Storage/LedgerDB/Forker.hs`, ouroboros-consensus 2416493b): whether a
@@ -424,8 +459,10 @@ object Praos2:
       _ <-
         if !header.leios.blockBodyContainsLeiosCert then Right(())
         else
-          (state.announcement, state.praos.lastSlot) match
-            case (Some(_), WithOrigin.At(announcingSlot)) =>
+          // `certifiablePolyPraos` (PolyPraos.hs:901-935, e22007791db8); a state at origin has
+          // applied no header, the same situation as announcing nothing
+          (state.certifiable, state.praos.lastSlot) match
+            case (Certifiable.Announced(_), WithOrigin.At(announcingSlot)) =>
               for
                 millis <- info.slotLengthMillis(slot)
                 earliest <- minCertificationSlot(millis, ledger, announcingSlot)
@@ -435,7 +472,16 @@ object Praos2:
                   Praos2Error.LeiosCertTooYoung(announcingSlot, slot, earliest)
                 )
               yield ()
-            case _ => Left(Praos2Error.LeiosCertWithoutAnnouncement)
+            case (Certifiable.NotCertifiable(why), lastSlot) =>
+              Left(Praos2Error.LeiosCertWithoutAnnouncement(why, lastSlot, slot))
+            case (Certifiable.Announced(_), WithOrigin.Origin) =>
+              Left(
+                Praos2Error.LeiosCertWithoutAnnouncement(
+                  WhyNotCertifiable.NothingAnnounced,
+                  WithOrigin.Origin,
+                  slot
+                )
+              )
     yield ()
 
   /** `leiosContextFreeHeaderChecks` (`PolyPraos.hs:692-711`, ouroboros-consensus 2416493b): the
