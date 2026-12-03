@@ -54,7 +54,7 @@ final case class DijkstraGenesis(
     perasTargetCommitteeSize: BigInt,
     perasBootstrapRound: Option[BigInt],
     perasQuorumThresholdSafetyMargin: Rational,
-    refInputsCostPerMultiAssetPolicy: BigInt,
+    refInputsCostPerMultiAssetByte: BigInt,
     refInputsCostPerDatumByte: BigInt
 ):
 
@@ -88,7 +88,8 @@ final case class DijkstraGenesis(
       perasTargetCommitteeSize = perasTargetCommitteeSize,
       perasBootstrapRound = perasBootstrapRound,
       perasQuorumThresholdSafetyMargin = perasQuorumThresholdSafetyMargin,
-      refInputsCostPerMultiAssetPolicy = refInputsCostPerMultiAssetPolicy,
+      // the flat parameters keep the old name, which the state codecs name it by
+      refInputsCostPerMultiAssetPolicy = refInputsCostPerMultiAssetByte,
       refInputsCostPerDatumByte = refInputsCostPerDatumByte
     )
 
@@ -135,10 +136,10 @@ object DijkstraGenesis:
         Option.unless(j.isNull)(j).traverse(number("perasBootstrapRound", _)(FromJson.word(32)))
       )
       margin2 <- req(o, "perasQuorumThresholdSafetyMargin")(BoundedRatio.Unit.fromJson)
-      // `Coin` is an `Integer` (`Coin.hs:93-103`, cardano-ledger 9df9f98c), `CoinPerByte` a compact
-      // coin, a `Word64` (`Coin.hs:147-150, 220-222`)
-      perPolicy <- req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
-      perDatumByte <- req(o, "refInputsCostPerDatumByte")(j => FromJson.word64(j).map(_.toBigInt))
+      perMultiAssetByte <- refInputsCostPerMultiAsset(o)
+      // `CoinPerByte` is a compact coin, a `Word64` (`Coin.hs:147-150, 220-222`, cardano-ledger
+      // 9df9f98c)
+      perDatumByte <- req(o, "refInputsCostPerDatumByte")(perByte)
     yield DijkstraGenesis(
       blockScripts,
       txScripts,
@@ -162,9 +163,32 @@ object DijkstraGenesis:
       perasCommittee,
       bootstrap,
       margin2,
-      perPolicy,
+      perMultiAssetByte,
       perDatumByte
     )
+
+  /** The fee per byte of the multi-assets of the reference inputs, as the build reads it. The
+    * Leios build reads it as a `CoinPerByte` under its name `refInputsCostPerMultiAssetByte`, or,
+    * when that key is absent or its value is not one, under the old name
+    * `refInputsCostPerMultiAssetPolicy`, a refusal being the old key's (`o .:
+    * "refInputsCostPerMultiAssetByte" <|> o .: "refInputsCostPerMultiAssetPolicy"`, aeson's `<|>`
+    * of `Parser` running the right side on any failure of the left and reporting the right side's;
+    * `Dijkstra/PParams.hs:468-470`, cardano-ledger 2db03976, commits 09d00711f, 19483ab82 and
+    * 384105bdc). The 11.1 and 11.2 builds read the old name as a `Coin`, an `Integer`
+    * (`Coin.hs:93-103`, cardano-ledger 9df9f98c), as Scarab read it before.
+    */
+  private def refInputsCostPerMultiAsset(o: JsonObject)(using
+      build: ReferenceBuild
+  ): Either[ConfigError, BigInt] =
+    build match
+      case ReferenceBuild.Leios =>
+        req(o, "refInputsCostPerMultiAssetByte")(perByte)
+          .orElse(req(o, "refInputsCostPerMultiAssetPolicy")(perByte))
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+        req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
+
+  // `FromJSON CoinPerByte`, the `Word64` of its compact coin.
+  private def perByte(json: Json): Either[NumberError, BigInt] = FromJson.word64(json).map(_.toBigInt)
 
   private def fieldError(path: Vector[String], cause: GenesisFieldError): ConfigError =
     ConfigError(ConfigProblem.GenesisField(GenesisFile.Dijkstra, path, cause))
