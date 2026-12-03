@@ -28,31 +28,21 @@ the linked source comparisons, fixtures and recorded runs.
 
 ## Quick start
 
-Follow the Preview testnet from genesis with the published image: fetch the network's configuration, then start
-the node, with `<version>` the [latest release](https://github.com/KD5UJC-XYZ/scarab/releases)'s tag without its
-leading `v`:
+Follow the Cardano Preview testnet from genesis with Docker. In a new directory, fetch the network's configuration
+and start the node:
 
 ```sh
-mkdir -p "$HOME/scarab-preview/config" && cd "$HOME/scarab-preview/config"
-for f in config.json topology.json peer-snapshot.json checkpoints.json byron-genesis.json shelley-genesis.json alonzo-genesis.json conway-genesis.json; do
-  curl -fsSL -O "https://book.play.dev.cardano.org/environments/preview/$f"
-done
-docker run --rm -it --name scarab-preview --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g \
-  -v "$HOME/scarab-preview:/data" ghcr.io/kd5ujc-xyz/scarab:<version> \
-  follow --config /data/config/config.json --topology /data/config/topology.json --db /data/db
+mkdir scarab-preview && cd scarab-preview
+curl -fsSL --remote-name-all https://book.play.dev.cardano.org/environments/preview/{config,topology,peer-snapshot,checkpoints,byron-genesis,shelley-genesis,alonzo-genesis,conway-genesis}.json
+docker run -it --rm -v "$PWD:/data" --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g ghcr.io/kd5ujc-xyz/scarab:alpha \
+  follow --config /data/config.json --topology /data/topology.json --db /data/db
 ```
 
-Stop it with Ctrl-C or `docker stop -t 120 scarab-preview`, which gives it time to write a snapshot; it resumes
-from it on the next start. The disk and memory Preview needs are in
-[the configuration guide](docs/running/configuration.md#preview). Preprod works the same way with
-[its own configuration](docs/running/configuration.md#preprod); mainnet also needs `checkpoints.json`, as
-[the tester's runbook](docs/running/tester-runbook.md#3-mainnet-from-a-mithril-snapshot-to-the-tip) shows, and a much
-larger `SCARAB_HEAP_SIZE` than Preview's ([the measured mainnet sync](docs/performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25)).
-
-From a writable Scarab checkout, with Nix on x86-64 Linux, one command fetches the configuration and runs the
-node: `nix run .#preview`
-(also `.#preprod`, `.#mainnet`; [docs/nix.md](docs/nix.md)). To build from source, see
-[CONTRIBUTING.md](CONTRIBUTING.md#build-docker-or-the-nix-shell).
+`alpha` is the latest alpha [release](https://github.com/KD5UJC-XYZ/scarab/releases). Ctrl-C stops the node, which
+writes a snapshot first and resumes from it on the next start. Preprod, mainnet, disk and memory:
+[running the node](docs/running.md) and [the tester's runbook](docs/running/tester-runbook.md).
+With Nix on x86-64 Linux, `nix run .#preview` in a Scarab checkout does all of this in one command
+([docs/nix.md](docs/nix.md)); to build from source, see [CONTRIBUTING.md](CONTRIBUTING.md#build-docker-or-the-nix-shell).
 
 ## Features
 
