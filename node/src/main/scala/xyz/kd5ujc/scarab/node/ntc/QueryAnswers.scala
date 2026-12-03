@@ -471,6 +471,27 @@ object QueryAnswers:
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         None
 
+  /** Dijkstra's accounts in the Leios build's layout by credential, as every era's accounts are
+    * seen ([[EraViews.accounts]]); none in another era, nor in the 11.1 line's layout, whose
+    * Dijkstra state is not read.
+    */
+  private def dijkstraAccounts[E <: EraTag](
+      l: EraRead[E],
+      layout: StateLayout
+  ): Option[Read[Map[Credential, EraViews.Account]]] =
+    def accounts: Read[Map[Credential, EraViews.Account]] =
+      l.cert.map(c =>
+        EraViews.accounts(c)(using l.era).map((k, a) => EraRead.credential(k) -> a).toMap
+      )
+    l.era match
+      case ShelleyBasedEra.SDijkstra =>
+        layout match
+          case StateLayout.Node11_1 => None
+          case StateLayout.Leios    => Some(accounts)
+      case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+          ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
+        None
+
   /** The bytes of an answer, or why there are none: its value is outside what the Haskell type
     * holds.
     */
@@ -780,15 +801,30 @@ object QueryAnswers:
             committeeMembersState(f.epoch, g, state, cold, hot, statuses)
           })
         }
+      // `queryDRepDelegatees`, each account asked for with the DRep it delegates its vote to; in
+      // Dijkstra of the Leios build from the era's accounts, written at version 12 (`answerPureBlockQuery`
+      // and `encodeShelleyResult`, `Shelley/Ledger/Query.hs:409-410, 940`, ouroboros-consensus
+      // e22007791db8), as `cardano-cli query stake-address-info` asks it.
       case GetFilteredVoteDelegatees(credentials) =>
-        conway { f =>
-          Wire
-            .sortedMapOf(nodeCredential, nodeDRep)
-            .answerRead(
-              f.accounts.map(all =>
-                restrict(all, credentials).flatMap((c, a) => a.drep.map(d => c -> EraViews.drep(d)))
-              )
-            )
+        def delegatees(all: Map[Credential, Option[mirror.DRep]]): Map[Credential, DRep] =
+          restrict(all, credentials).flatMap((c, d) => d.map(x => c -> EraViews.drep(x)))
+        shelleyBased { facts =>
+          facts.conway match
+            case Some(f) =>
+              Wire
+                .sortedMapOf(nodeCredential, nodeDRep)
+                .answerRead(f.accounts.map(all => delegatees(all.map((c, a) => c -> a.drep))))
+            case None =>
+              given ProtVer = dijkstraVersion
+              dijkstraAccounts(facts.l, env.layout)
+                .map(accounts =>
+                  Wire
+                    .sortedMapOf(nodeCredential, nodeDRep)
+                    .answerRead(
+                      accounts.map(all => delegatees(all.map((c, a) => c -> a.drep)))
+                    )
+                )
+                .getOrElse(Left(Unanswered.Unsupported))
         }
       // `queryChainAccountState`, the treasury and the reserves (Query.hs:466-467, 1037,
       // ouroboros-consensus 82ecba32; `State/ChainAccount.hs:46-48`, cardano-ledger f649f975).
