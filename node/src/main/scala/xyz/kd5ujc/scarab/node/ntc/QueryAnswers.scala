@@ -487,11 +487,17 @@ object QueryAnswers:
     */
   private def dijkstraAccounts[E <: EraTag](
       l: EraRead[E],
-      table: QueryTable
+      table: QueryTable,
+      credentials: Set[Credential]
   ): Option[Read[Map[Credential, EraViews.Account]]] =
+    // the accounts asked for only, every one for none
     def accounts: Read[Map[Credential, EraViews.Account]] =
       l.cert.map(c =>
-        EraViews.accounts(c)(using l.era).map((k, a) => EraRead.credential(k) -> a).toMap
+        EraViews
+          .accounts(c)(using l.era)
+          .map((k, a) => EraRead.credential(k) -> a)
+          .filter((k, _) => credentials.isEmpty || credentials(k))
+          .toMap
       )
     l.era match
       case ShelleyBasedEra.SDijkstra =>
@@ -829,7 +835,7 @@ object QueryAnswers:
                 .answerRead(f.accounts.map(delegatees(_)(_.drep)))
             case None =>
               given ProtVer = dijkstraVersion
-              dijkstraAccounts(facts.l, table)
+              dijkstraAccounts(facts.l, table, credentials)
                 .map(accounts =>
                   Wire
                     .sortedMapOf(nodeCredential, nodeDRep)
@@ -917,12 +923,10 @@ object QueryAnswers:
         throughConway((f, _) =>
           PeerSnapshotQueries.answer(env, f, view.point, None, version.number >= 22)
         )
-      // In Dijkstra of the Leios build alike (`Query.hs:421-441, 947`, ouroboros-consensus
-      // e22007791db8).
+      // Not in Dijkstra yet: there a pool's relays may hold DNS names as chunked text, which the
+      // reader of the peers (`PoolRelays.decode`) refuses.
       case GetLedgerPeerSnapshot(kind) =>
-        byEra((f, _) => PeerSnapshotQueries.answer(env, f, view.point, Some(kind), true))(
-          PeerSnapshotQueries.answer(env, _, view.point, Some(kind), true)
-        )
+        throughConway((f, _) => PeerSnapshotQueries.answer(env, f, view.point, Some(kind), true))
       // `protoMaxMajorPV` of the era's protocol (Query.hs:515-519, 1046), the one maximum TPraos
       // and Praos are configured with in every era (`Cardano/Node.hs:644-645, 677, 690`,
       // ouroboros-consensus 82ecba32).

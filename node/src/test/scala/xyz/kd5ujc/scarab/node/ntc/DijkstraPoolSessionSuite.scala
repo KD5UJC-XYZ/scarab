@@ -46,7 +46,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
   * reference's own there (the `ntc` and `e2e` comparisons), and the pools and their snapshots are
   * those of that state. The two wallet queries stay unanswered in Dijkstra: there rc-2026w48 ranks
   * pools with their cost and margin raised to the parameters' minima
-  * (`Shelley/PoolRank.hs:436-444`, cardano-ledger 2db03976), which the answers do not mirror yet.
+  * (`Shelley/PoolRank.hs:436-444`, cardano-ledger 2db03976), which the answers do not mirror yet;
+  * so do the ledger peer snapshots, as a Dijkstra pool's relays may hold DNS names as chunked text,
+  * which the reader of the peers refuses.
   */
 class DijkstraPoolSessionSuite extends FunSuite:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
@@ -207,10 +209,12 @@ class DijkstraPoolSessionSuite extends FunSuite:
     }
   }
 
-  test("the wallet queries stay unanswered in Dijkstra, as rc-2026w48's ranking is not mirrored") {
+  test("the wallet queries and the ledger peer snapshots stay unanswered in Dijkstra") {
     Vector(
       LedgerQuery.GetRewardInfoPools,
-      LedgerQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(100))))
+      LedgerQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(100)))),
+      LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All),
+      LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big)
     ).foreach { q =>
       assertEquals(
         asked(leios, inDijkstra, QueryEra.Dijkstra, q, NtcVersion.V23),

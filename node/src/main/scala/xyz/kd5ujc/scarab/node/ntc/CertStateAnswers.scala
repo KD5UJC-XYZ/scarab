@@ -4,12 +4,19 @@ package xyz.kd5ujc.scarab.node.ntc
 import cats.syntax.all.*
 import scala.collection.immutable.TreeMap
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Credential, PoolParams, ProtocolParams, RewardAccount}
+import xyz.kd5ujc.scarab.ledger.{
+  Credential,
+  DecoderVersion,
+  PoolParams,
+  ProtocolParams,
+  RewardAccount
+}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state as mirror
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ProtVer, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.models.runtime.Codec
 import xyz.kd5ujc.scarab.node.read.{EraRead, EraViews, Read}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellStateCodecs,
   LeiosStateCodecs,
@@ -273,7 +280,8 @@ object CertStateAnswers:
   /** `stakePoolStateToStakePoolParams` (`State/StakePool.hs:335-353`, cardano-ledger 2db03976): a
     * registered pool's parameters read back from its state ([[registered]]) with the voting key of
     * its state (`bksKey <$> spsBlsKey`), as Dijkstra's answers write them. Its metadata is read as
-    * a stored term is ([[mirror.PoolMetadata.held]]).
+    * Dijkstra's decoder of the Leios build reads it, its URL text definite or chunked
+    * ([[mirror.PoolMetadata.read]] at version 12).
     */
   private[ntc] def withKey(
       network: Int,
@@ -284,7 +292,7 @@ object CertStateAnswers:
       case mirror.PoolBlsKey.Leios(k) => mirror.PoolParamsBlsKey.Leios(k.map(_.key))
       case mirror.PoolBlsKey.Node11_1 => mirror.PoolParamsBlsKey.Node11_1
     p.metadata
-      .traverse(mirror.PoolMetadata.held)
+      .traverse(mirror.PoolMetadata.read(_, DecoderVersion.of(Era.Dijkstra), StateLayout.Leios))
       .leftMap(Unanswered.UnreadablePoolMetadata(_))
       .flatMap(metadata =>
         Convert
