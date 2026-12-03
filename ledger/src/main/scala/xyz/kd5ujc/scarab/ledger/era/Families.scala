@@ -215,6 +215,9 @@ type StAnnTxCache[E <: EraTag] = E match
   * Babbage's and Conway's as the node's flat records.
   */
 type GovState[E <: EraTag] = E match
+  case Shelley  => ShelleyGovState[Shelley]
+  case Allegra  => ShelleyGovState[Allegra]
+  case Mary     => ShelleyGovState[Mary]
   case Alonzo   => ShelleyGovState[Alonzo]
   case Babbage  => ShelleyGovState[Babbage]
   case Conway   => ConwayGovState[Conway]

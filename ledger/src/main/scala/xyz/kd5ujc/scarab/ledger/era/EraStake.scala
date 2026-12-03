@@ -7,6 +7,7 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.{Address, Ptr}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   CompactCoin,
@@ -16,6 +17,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Credential,
   EraTag,
   InstantStake,
+  Mary,
+  Shelley,
   ShelleyInstantStake,
   Staking,
   VocabError
@@ -44,6 +47,60 @@ trait EraStake[E <: EraTag]:
 
 /** The instances of each era and the functions of each era's `State/Stake.hs` over the class. */
 object EraStake:
+  /** Shelley's (`eras/shelley/impl/src/Cardano/Ledger/Shelley/State/Stake.hs:97-102`, cardano-ledger
+    * f649f975): Shelley's instant stake and functions, the pointer stake among them.
+    */
+  given shelley: EraStake[Shelley] with
+    val instantStakeCredentialsL
+        : Lens[InstantStake[Shelley], SortedMap[Credential[Staking], CompactCoin]] =
+      shelleyInstantStakeCredentialsL
+    def addInstantStake(
+        utxo: UTxO[Shelley],
+        stake: InstantStake[Shelley]
+    ): Either[VocabError, InstantStake[Shelley]] =
+      addShelleyInstantStake[Shelley](utxo, stake)
+    def deleteInstantStake(
+        utxo: UTxO[Shelley],
+        stake: InstantStake[Shelley]
+    ): Either[VocabError, InstantStake[Shelley]] =
+      deleteShelleyInstantStake[Shelley](utxo, stake)
+
+  /** Allegra's (`eras/allegra/impl/src/Cardano/Ledger/Allegra/State/Stake.hs:18-23`, cardano-ledger
+    * f649f975): Shelley's instant stake and functions, the pointer stake among them.
+    */
+  given allegra: EraStake[Allegra] with
+    val instantStakeCredentialsL
+        : Lens[InstantStake[Allegra], SortedMap[Credential[Staking], CompactCoin]] =
+      shelleyInstantStakeCredentialsL
+    def addInstantStake(
+        utxo: UTxO[Allegra],
+        stake: InstantStake[Allegra]
+    ): Either[VocabError, InstantStake[Allegra]] =
+      addShelleyInstantStake[Allegra](utxo, stake)
+    def deleteInstantStake(
+        utxo: UTxO[Allegra],
+        stake: InstantStake[Allegra]
+    ): Either[VocabError, InstantStake[Allegra]] =
+      deleteShelleyInstantStake[Allegra](utxo, stake)
+
+  /** Mary's (`eras/mary/impl/src/Cardano/Ledger/Mary/State/Stake.hs:18-23`, cardano-ledger
+    * f649f975): Shelley's instant stake and functions, the pointer stake among them.
+    */
+  given mary: EraStake[Mary] with
+    val instantStakeCredentialsL
+        : Lens[InstantStake[Mary], SortedMap[Credential[Staking], CompactCoin]] =
+      shelleyInstantStakeCredentialsL
+    def addInstantStake(
+        utxo: UTxO[Mary],
+        stake: InstantStake[Mary]
+    ): Either[VocabError, InstantStake[Mary]] =
+      addShelleyInstantStake[Mary](utxo, stake)
+    def deleteInstantStake(
+        utxo: UTxO[Mary],
+        stake: InstantStake[Mary]
+    ): Either[VocabError, InstantStake[Mary]] =
+      deleteShelleyInstantStake[Mary](utxo, stake)
+
   /** Alonzo's (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/State/Stake.hs:18-23`, cardano-ledger
     * f649f975): Shelley's instant stake and functions, the pointer stake among them.
     */

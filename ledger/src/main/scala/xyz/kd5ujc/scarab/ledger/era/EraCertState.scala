@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   KeyHash,
   PState,
+  Shelley,
   StakePool,
   StakePoolState,
   Staking,
@@ -96,6 +97,8 @@ trait ConwayEraCertState[E <: EraTag] extends EraCertState[E]:
   * class.
   */
 object EraCertState:
+  given shelley: EraCertState[Shelley] =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyState.certState
   given alonzo: EraCertState[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoState.certState
   given babbage: EraCertState[Babbage] =
