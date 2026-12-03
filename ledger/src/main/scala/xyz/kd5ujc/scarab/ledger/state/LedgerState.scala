@@ -71,24 +71,45 @@ object UTxOState:
 /** `LedgerState era` (`LedgerState/Types.hs:447-452`, cardano-ledger f649f975). Haskell encodes the
   * certificate state before the UTxO state (`Types.hs:504-509`); the fields here follow the
   * encoding.
+  *
+  * The Leios build adds the last endorser block announcement a block header made,
+  * `lsLastEbAnnouncement` (`Shelley/LedgerState/Types.hs:447-453`, cardano-ledger 2db03976,
+  * e1ec3ce2a), a field of every era's state written third (`:509-513`). Only Dijkstra's BBODY and EB
+  * rules set it; every other era's state holds none, and so does every state of a build without it.
   */
-final case class LedgerState[E <: EraTag](cert: CertState[E], utxo: UTxOState[E])
+final case class LedgerState[E <: EraTag](
+    cert: CertState[E],
+    utxo: UTxOState[E],
+    lastEbAnnouncement: Option[EbAnnouncement]
+)
 
 object LedgerState:
   import EraInstances.given
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Eq[LedgerState[E]] = Eq.instance((a, b) =>
-    Eq[CertState[E]].eqv(a.cert, b.cert) && Eq[UTxOState[E]].eqv(a.utxo, b.utxo)
+    Eq[CertState[E]].eqv(a.cert, b.cert) && Eq[UTxOState[E]].eqv(a.utxo, b.utxo) &&
+      a.lastEbAnnouncement == b.lastEbAnnouncement
   )
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Diff[LedgerState[E]] =
-    Diff.record(Diff.at("cert")(_.cert), Diff.at("utxo")(_.utxo))
+    Diff.record(
+      Diff.at("cert")(_.cert),
+      Diff.at("utxo")(_.utxo),
+      Diff.at("lastEbAnnouncement")(_.lastEbAnnouncement)
+    )
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Show[LedgerState[E]] =
-    Show.show(l => s"LedgerState(cert = ${Show[CertState[E]].show(l.cert)}, utxo = ${l.utxo.show})")
+    Show.show(l =>
+      s"LedgerState(cert = ${Show[CertState[E]].show(l.cert)}, utxo = ${l.utxo.show}, " +
+        s"lastEbAnnouncement = ${l.lastEbAnnouncement})"
+    )
 
   def cert[E <: EraTag]: Lens[LedgerState[E], CertState[E]] = Focus[LedgerState[E]](_.cert)
   def utxo[E <: EraTag]: Lens[LedgerState[E], UTxOState[E]] = Focus[LedgerState[E]](_.utxo)
+
+  /** `lsLastEbAnnouncementL` (`Shelley/LedgerState/Types.hs:670-671`, cardano-ledger 2db03976). */
+  def lastEbAnnouncement[E <: EraTag]: Lens[LedgerState[E], Option[EbAnnouncement]] =
+    Focus[LedgerState[E]](_.lastEbAnnouncement)
 
   /** The pools of the ledger state of any era (both certificate states hold a `PState`), by the
     * witness: the one path that does not depend on the era being known.

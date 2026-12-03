@@ -294,7 +294,7 @@ object LedgerStateGen:
   given conwayLedger: Arbitrary[LedgerState[Conway]] = Arbitrary(
     Gen
       .zip(arb[ConwayCertState], utxoState[Conway](arb[ConwayGovState], arb[ConwayInstantStake]))
-      .map(LedgerState[Conway](_, _))
+      .map(LedgerState[Conway](_, _, None))
   )
 
   given babbageLedger: Arbitrary[LedgerState[Babbage]] = Arbitrary(
@@ -303,5 +303,5 @@ object LedgerStateGen:
         arb[ShelleyCertState],
         utxoState[Babbage](arb[ShelleyGovState], arb[ShelleyInstantStake])
       )
-      .map(LedgerState[Babbage](_, _))
+      .map(LedgerState[Babbage](_, _, None))
   )

@@ -1741,7 +1741,7 @@ class AlonzoBbodySuite
       val nes = NewEpochState
         .es[Alonzo]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[Alonzo])
-        .replace(LedgerState[Alonzo](j.cert, j.state))(Build.nes[Alonzo](5, j.pp))
+        .replace(LedgerState[Alonzo](j.cert, j.state, None))(Build.nes[Alonzo](5, j.pp))
       (j.name, nes, j.globals, j.slot, flatTransactionOf(j.name, j.flat), j.clock, j.epochInfo)
     }
 
@@ -1976,7 +1976,7 @@ class BabbageBbodySuite
       val nes = NewEpochState
         .es[Babbage]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[Babbage])
-        .replace(LedgerState[Babbage](j.cert, j.state))(Build.nes[Babbage](5, j.pp))
+        .replace(LedgerState[Babbage](j.cert, j.state, None))(Build.nes[Babbage](5, j.pp))
       (j.name, nes, j.globals, j.slot, flatTransactionOf(j.name, j.flat), j.clock, j.epochInfo)
     }
 

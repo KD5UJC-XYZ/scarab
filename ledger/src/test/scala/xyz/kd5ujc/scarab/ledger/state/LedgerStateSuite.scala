@@ -107,7 +107,8 @@ class LedgerStateSuite extends DisciplineSuite:
         conwayGov,
         conwayInstant,
         Coin.zero
-      )
+      ),
+      None
     )
     val fees = Coin(BigInt(1))
     assert(a === a)

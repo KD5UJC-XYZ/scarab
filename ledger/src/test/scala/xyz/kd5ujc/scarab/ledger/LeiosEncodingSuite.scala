@@ -55,6 +55,21 @@ class LeiosEncodingSuite extends munit.FunSuite:
         .filter(_(0) == HfcHeader.DijkstraBlockTag.toString)
         .map(r => s"devnet ${r(1)}" -> hex(r(4)))
 
+  /** Every recorded Dijkstra header with the hash the reference recorded for it. */
+  private lazy val recordedHashes: Vector[(String, Bytes, String)] =
+    rows(testnet.resolve("headers-from-origin.tsv")).map(r =>
+      (s"origin ${r(1)}", unwrapped(r(4)), r(3))
+    ) ++
+      rows(testnet.resolve("headers-after-2168639.tsv")).map(r =>
+        (s"after-2168639 ${r(1)}", unwrapped(r(4)), r(3))
+      ) ++
+      rows(testnet.resolve("headers-notable.tsv")).map(r =>
+        (s"notable ${r(0)}", unwrapped(r(5)), r(4))
+      ) ++
+      rows(devnet.resolve("headers.tsv"))
+        .filter(_(0) == HfcHeader.DijkstraBlockTag.toString)
+        .map(r => (s"devnet ${r(1)}", hex(r(4)), r(3)))
+
   /** Every recorded Dijkstra block `[8, block]`. */
   private lazy val blocks: Vector[(String, Bytes)] =
     rows(testnet.resolve("blocks-after-2168639.tsv")).map(r =>
@@ -85,6 +100,44 @@ class LeiosEncodingSuite extends munit.FunSuite:
       assertEquals(encoded, raw, s"$label: header")
       assertEquals(Blake2b.hash256.hash(encoded), header.hash, label)
     }
+  }
+
+  test(
+    "every recorded header hashes as the reference recorded it, encoded again as rc-2026w48 hashes"
+  ) {
+    // the Leios build hashes the header encoded again (cardano-ledger 2db039761,
+    // `LeiosHeader.hashed`), the rc-2026w47 build the bytes as they came: every header the
+    // testnet and the devnet wrote is its own encoding again, so its hash is the one recorded
+    assertEquals(recordedHashes.size, headers.size)
+    recordedHashes.foreach { (label, raw, recorded) =>
+      val header = LeiosHeader.decode(raw).fold(e => fail(s"$label: ${e.message}"), identity)
+      assertEquals(header.hash.hex, recorded, label)
+      assertEquals(header.hash, Blake2b.hash256.hash(raw), label)
+      assertEquals(header.size, raw.size, label)
+    }
+    val recordedBlocks =
+      rows(testnet.resolve("blocks-after-2168639.tsv")).map(r => (r(0), hex(r(5)), r(4))) ++
+        rows(testnet.resolve("blocks-rc-2026w44.tsv")).map(r => (r(0), hex(r(5)), r(4))) ++
+        rows(devnet.resolve("blocks.tsv"))
+          .filter(_(0) == HfcHeader.DijkstraBlockTag.toString)
+          .map(r => (s"devnet ${r(1)}", hex(r(4)), r(3)))
+    assertEquals(recordedBlocks.size, blocks.size)
+    recordedBlocks.foreach { (label, raw, recorded) =>
+      assertEquals(decodedBlock(label, raw).header.hash.hex, recorded, label)
+    }
+  }
+
+  test("a header whose outer list has a longer head hashes as its shortest encoding does") {
+    // the first header from Origin, its outer list's head `82` written `9802`: the KES signature
+    // over the body still holds, and the build hashes the header encoded again (2db039761)
+    val (label, raw) = headers.head
+    assertEquals(raw.hex.take(2), "82")
+    val longer = hex("9802" + raw.hex.drop(2))
+    val header = LeiosHeader.decode(longer).fold(e => fail(s"$label: ${e.message}"), identity)
+    assertEquals(header.raw, longer)
+    assertEquals(header.hash, Blake2b.hash256.hash(raw))
+    assertNotEquals(header.hash, Blake2b.hash256.hash(longer))
+    assertEquals(header.size, raw.size)
   }
 
   test(

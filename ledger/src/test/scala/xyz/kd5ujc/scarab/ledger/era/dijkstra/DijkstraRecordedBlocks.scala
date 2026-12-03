@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.ledger.era.{CostModels, EraPParams, PParams, StoredTxOu
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraGovRun, EraStake, EraTx, EraTxBody, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.*
 import xyz.kd5ujc.scarab.ledger.era.rules.{
-  BbodyEnv,
+  DijkstraBbodyEnv,
   DijkstraBlockRun,
   DijkstraPhase2,
   ShelleyBbodyState
@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Coin,
   Dijkstra,
   EpochNo,
+  LeiosCommittee,
   UtxoTables
 }
 import xyz.kd5ujc.scarab.plutus.{PlutusLanguage, ScarabEvaluator, ScriptEvaluator}
@@ -189,7 +190,7 @@ object DijkstraRecordedBlocks extends Assertions:
   ): DijkstraBlockRun.Body =
     DijkstraBlockRun.program(
       globals,
-      BbodyEnv[Dijkstra](params, ChainAccountState(Coin(0), Coin(0))),
+      DijkstraBbodyEnv.of(params, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
       ok(DijkstraBlock.decode(sample.raw)),
       flat.SystemStart(java.time.Instant.EPOCH),
       history,

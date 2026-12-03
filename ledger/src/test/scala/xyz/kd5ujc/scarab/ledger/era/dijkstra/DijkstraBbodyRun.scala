@@ -6,7 +6,7 @@ import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
-import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TranslationError, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{LedgerDefect, LeiosCertificationDefect, TranslationError, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{
   Block,
   EraBlockHeader,
@@ -18,10 +18,10 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TxLevel
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.{
-  BbodyEnv,
   BbodyEvent,
   BbodyPredFailure,
   DijkstraBbody,
+  DijkstraBbodyEnv,
   DijkstraClosure,
   DijkstraUtxoContext,
   GovDefect,
@@ -41,8 +41,8 @@ import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
   * record no failure, for `DijkstraClosureSuite`.
   */
 object DijkstraBbodyRun:
-  /** What a judgment ends with short of a verdict, as [[DijkstraLedgerRun.Defect]]. */
-  type Defect = DijkstraLedgerRun.Defect
+  /** What a judgment ends with short of a verdict: [[DijkstraLedgerRun.Defect]], or LEIOSCERT's. */
+  type Defect = Either[DijkstraLedgerRun.Defect, LeiosCertificationDefect]
 
   /** The state after, the proposals after and the events told. */
   type After = (ShelleyBbodyState[Dijkstra], Proposals[Dijkstra], Chain[BbodyEvent[Dijkstra]])
@@ -68,18 +68,21 @@ object DijkstraBbodyRun:
       summon[Stateful[F, After]].modify((b, p, e) => (b, p, e ++ events))
 
   private given Raise[F, ScriptVerdictUnavailable] =
-    summon[Raise[F, Defect]].contramap(e => Left(Left(e)))
+    summon[Raise[F, Defect]].contramap(e => Left(Left(Left(e))))
   private given Raise[F, UtxoStateDefect] =
-    summon[Raise[F, Defect]].contramap(e => Left(Right(Left(e))))
+    summon[Raise[F, Defect]].contramap(e => Left(Left(Right(Left(e)))))
   private given Raise[F, LedgerDefect] =
-    summon[Raise[F, Defect]].contramap(e => Left(Right(Right(e))))
-  private given Raise[F, PoolDefect] = summon[Raise[F, Defect]].contramap(e => Right(Left(e)))
-  private given Raise[F, GovDefect] = summon[Raise[F, Defect]].contramap(e => Right(Right(e)))
+    summon[Raise[F, Defect]].contramap(e => Left(Left(Right(Right(e)))))
+  private given Raise[F, PoolDefect] =
+    summon[Raise[F, Defect]].contramap(e => Left(Right(Left(e))))
+  private given Raise[F, GovDefect] = summon[Raise[F, Defect]].contramap(e => Left(Right(Right(e))))
+  private given Raise[F, LeiosCertificationDefect] =
+    summon[Raise[F, Defect]].contramap(e => Right(e))
 
   /** BBODY on `block` from `state` and `proposals`, at the root. */
   def bbody[H](
       globals: Globals,
-      env: BbodyEnv[Dijkstra],
+      env: DijkstraBbodyEnv,
       block: Block[H, Dijkstra],
       context: DijkstraUtxoContext,
       state: ShelleyBbodyState[Dijkstra],

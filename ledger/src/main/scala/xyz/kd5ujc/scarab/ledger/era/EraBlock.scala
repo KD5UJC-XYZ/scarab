@@ -159,6 +159,25 @@ trait LeiosEraBlockHeader[H, E <: EraTag]:
   /** `versionInfoBlockHeaderL`. */
   def versionInfoBlockHeader(block: Block[H, E]): BlockHeaderVersionInfo
 
+  /** `ebReferencesAnnouncementBlockHeaderL` (`Block.hs:155`, cardano-ledger 2db03976): the endorser
+    * block the header announces, if any.
+    */
+  def ebReferencesAnnouncementBlockHeader(
+      block: Block[H, E]
+  ): Option[xyz.kd5ujc.scarab.ledger.EbReferencesAnnouncement]
+
+  /** `blockBodyContainsLeiosCertBlockHeaderL` (`Block.hs:157`, cardano-ledger 2db03976, 835d2863b):
+    * whether the header says the body holds a Leios certificate.
+    */
+  def blockBodyContainsLeiosCertBlockHeader(block: Block[H, E]): Boolean
+
+  /** `blockHeaderHashBlockHeaderG` (`Block.hs:132`, cardano-ledger 2db03976, 1c6c729f3): the
+    * header's hash. The reference's member is `EraBlockHeader` 's, which every era's header has;
+    * only Dijkstra's BBODY reads it, so here it is the Leios header's, as the other members of
+    * `EraBlockHeader` no rule reads (`blockHeaderSizeBlockHeaderG`) are not held at all.
+    */
+  def blockHeaderHashBlockHeader(block: Block[H, E]): Hash32
+
 object EraBlockHeader:
   given alonzo: EraBlockHeader[TPraosBlockHeader, Alonzo] = TPraosBlockHeader.alonzo
 

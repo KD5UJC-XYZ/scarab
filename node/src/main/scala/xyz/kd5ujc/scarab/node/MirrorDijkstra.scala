@@ -58,8 +58,8 @@ import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
   DijkstraBlockHeader
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.{
-  BbodyEnv,
   BbodyPredFailure,
+  DijkstraBbody,
   DijkstraBlockRun,
   DijkstraClosure,
   DijkstraPhase2,
@@ -240,6 +240,10 @@ private[node] object MirrorDijkstra:
         Left(ChainError.StateOutOfRange(slot, error))
       case DijkstraRuleDefect.Gov(cause: GovDefect.ProposalIndexOverflow) =>
         Left(stop(slot, DijkstraBlockDefect.Gov(cause)))
+      case DijkstraRuleDefect.Leios(LeiosCertificationDefect.Native(cause)) =>
+        Right(BlockFailure.Unverifiable(BlockRule.Ledger, ProviderDefect.Bls(cause)))
+      case DijkstraRuleDefect.Leios(defect) =>
+        Left(stop(slot, DijkstraBlockDefect.Certification(defect)))
 
   /** A run of the era rules: a defect ([[ruleDefect]]), the refusal's failures, or its value. */
   private def judged[A](
@@ -537,7 +541,7 @@ private[node] object MirrorDijkstra:
   ): DijkstraBlockRun.Body =
     DijkstraBlockRun.program(
       env.globals,
-      BbodyEnv[Dijkstra](pparamsOf(ticked), ticked.es.chainAccount),
+      DijkstraBbody.mkDijkstraBlockEnv(ticked),
       block,
       env.context.systemStart,
       env.context.epochInfo,
