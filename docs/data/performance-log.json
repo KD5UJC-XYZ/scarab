@@ -6933,7 +6933,8 @@
    "date": "2026-12-02",
    "dateSource": "text",
    "issues": [
-    "#25"
+    "#25",
+    "#1615"
    ],
    "commits": [
     "e85bbb52a"
@@ -7057,6 +7058,135 @@
       [
        "Database at the tip",
        "225 GB (blocks, UTxO store, ledger snapshots)"
+      ]
+     ]
+    },
+    {
+     "id": "perf-79.t3",
+     "header": [
+      "Era",
+      "Scarab, hours",
+      "cardano-node, hours",
+      "Scarab's speed relative to cardano-node",
+      "CPU-seconds per 1,000 blocks, Scarab",
+      "CPU-seconds per 1,000 blocks, cardano-node"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "Byron",
+       "2.20",
+       "1.89",
+       "0.86x",
+       "6.7",
+       "2.1"
+      ],
+      [
+       "Shelley",
+       "0.47",
+       "0.45",
+       "0.95x",
+       "10.3",
+       "3.9"
+      ],
+      [
+       "Allegra",
+       "0.32",
+       "0.34",
+       "1.06x",
+       "14.1",
+       "5.0"
+      ],
+      [
+       "Mary",
+       "1.17",
+       "1.37",
+       "1.17x",
+       "20.0",
+       "7.5"
+      ],
+      [
+       "Alonzo",
+       "5.48",
+       "9.03",
+       "1.65x",
+       "42.6",
+       "23.0"
+      ],
+      [
+       "Babbage",
+       "9.03",
+       "17.35",
+       "1.92x",
+       "40.4",
+       "24.1"
+      ],
+      [
+       "Conway (to the tip)",
+       "7.68",
+       "12.21",
+       "1.59x",
+       "29.0",
+       "14.9"
+      ],
+      [
+       "**Total**",
+       "**26.35**",
+       "**42.63**",
+       "**1.62x**",
+       "**24.2**",
+       "**12.6**"
+      ]
+     ]
+    },
+    {
+     "id": "perf-79.t4",
+     "header": [
+      "Measure",
+      "Scarab",
+      "cardano-node 11.2.1"
+     ],
+     "separator": "|---|---|---|",
+     "rows": [
+      [
+       "Cores available (cpuset)",
+       "16",
+       "8"
+      ],
+      [
+       "Time, empty database to the tip",
+       "26 h 21 min",
+       "42 h 38 min (to 2026-12-03 13:35:08 UTC)"
+      ],
+      [
+       "Tip compared with Koios",
+       "block 14,278,203, equal (table above)",
+       "at 13:40 UTC: block 14,281,075, hash `3e2cf1c69d40e5fc…`, equal"
+      ],
+      [
+       "CPU time to the tip",
+       "346,103 s: 3.65 cores on average",
+       "179,580 s: 1.17 cores on average"
+      ],
+      [
+       "Time in garbage collection",
+       "2,307 s of G1 pauses: 2.4 % of wall time",
+       "63,093 s of GHC GC wall time: 41 % of wall time (GC CPU 34,738 s)"
+      ],
+      [
+       "Live heap, peak",
+       "23.9 GiB (highest of the 5-minute lows)",
+       "11.8 GiB (GHC live bytes)"
+      ],
+      [
+       "Resident memory, peak",
+       "57.3 GiB",
+       "18.0 GiB"
+      ],
+      [
+       "Bytes written to storage",
+       "not measured (#1615)",
+       "955 GB (the kernel's `write_bytes`); 0.1 GB read"
       ]
      ]
     }

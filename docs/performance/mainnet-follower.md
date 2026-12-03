@@ -658,8 +658,8 @@ database and with no restart. The node reached the tip 26 h 21 min after its con
 The JVM ran with `-Xms16g -Xmx48g`, G1 and the C2 workaround of #1521. The database and UTxO store were bind mounts
 on the Linux filesystem (SSD). The node used the mainnet configuration in `GenesisMode`, the backbone relays as local
 roots and the official peer snapshot. A cardano-node 11.2.1 synced alongside on 8 other cores from the same moment,
-with the same topology, peer snapshot and consensus mode. On 2026-12-02 that node had not reached the tip; the
-comparison follows in #25.
+with the same topology, peer snapshot and consensus mode; it reached the tip on 2026-12-03, and the comparison is
+below.
 
 **Per era.** Times come from the node's block height, sampled every 30 s. CPU is the process's CPU time read at the
 era boundaries; the first 6 minutes, before metrics were collected, are interpolated.
@@ -703,3 +703,49 @@ era boundaries; the first 6 minutes, before metrics were collected, are interpol
   The lowest heap use in each 5 minutes, an estimate of what survives collection, peaked at 23.9 GiB.
 - The earlier single-build pass of main `c9d91bbba` (tag `v0.2.0-alpha.2`) on another host, with 8 cores and a 16 GiB
   heap, took 62.6 hours of syncing and was resumed on the same build after faults of that host's memory.
+
+**Comparison with cardano-node 11.2.1 (added 2026-12-03).** The cardano-node that synced alongside reached the tip
+42 h 38 min after its container started, and its tip block equalled Koios's. It ran with the runtime options built into
+its executable (`-T -I0 -A16m -qg1 -qb1 -N2`), as an operator gets them. Both nodes were stopped together on
+2026-12-03 at block 14,281,692, on the same hash. Each era's hours are for the same blocks on both nodes; the speed is
+cardano-node's hours over Scarab's. CPU is each process's CPU time as the kernel counts it: cardano-node's
+`rts_gc_cpu_ms` equals its kernel CPU ticks (`cardano_node_metrics_Stat_cputicks_int`) times 10 ms, the same measure as Scarab's `process_cpu_seconds_total`.
+
+<!-- register:table perf-79.t3 -->
+| Era | Scarab, hours | cardano-node, hours | Scarab's speed relative to cardano-node | CPU-seconds per 1,000 blocks, Scarab | CPU-seconds per 1,000 blocks, cardano-node |
+|---|---:|---:|---:|---:|---:|
+| Byron | 2.20 | 1.89 | 0.86x | 6.7 | 2.1 |
+| Shelley | 0.47 | 0.45 | 0.95x | 10.3 | 3.9 |
+| Allegra | 0.32 | 0.34 | 1.06x | 14.1 | 5.0 |
+| Mary | 1.17 | 1.37 | 1.17x | 20.0 | 7.5 |
+| Alonzo | 5.48 | 9.03 | 1.65x | 42.6 | 23.0 |
+| Babbage | 9.03 | 17.35 | 1.92x | 40.4 | 24.1 |
+| Conway (to the tip) | 7.68 | 12.21 | 1.59x | 29.0 | 14.9 |
+| **Total** | **26.35** | **42.63** | **1.62x** | **24.2** | **12.6** |
+<!-- /register -->
+
+<!-- register:table perf-79.t4 -->
+| Measure | Scarab | cardano-node 11.2.1 |
+|---|---|---|
+| Cores available (cpuset) | 16 | 8 |
+| Time, empty database to the tip | 26 h 21 min | 42 h 38 min (to 2026-12-03 13:35:08 UTC) |
+| Tip compared with Koios | block 14,278,203, equal (table above) | at 13:40 UTC: block 14,281,075, hash `3e2cf1c69d40e5fc…`, equal |
+| CPU time to the tip | 346,103 s: 3.65 cores on average | 179,580 s: 1.17 cores on average |
+| Time in garbage collection | 2,307 s of G1 pauses: 2.4 % of wall time | 63,093 s of GHC GC wall time: 41 % of wall time (GC CPU 34,738 s) |
+| Live heap, peak | 23.9 GiB (highest of the 5-minute lows) | 11.8 GiB (GHC live bytes) |
+| Resident memory, peak | 57.3 GiB | 18.0 GiB |
+| Bytes written to storage | not measured (#1615) | 955 GB (the kernel's `write_bytes`); 0.1 GB read |
+<!-- /register -->
+
+**Reading the comparison.**
+- Scarab reached the tip 1.62 times as fast. It was slower in Byron (0.86) and Shelley (0.95), level in Allegra and
+  Mary, and 1.6 to 1.9 times as fast from Alonzo on. #1615 tracks the slower eras.
+- It used about twice the CPU: 3.65 cores on average against 1.17. With its built-in `-N2`, cardano-node used about
+  1.2 of its 8 cores throughout, and Scarab at most 5.0 of its 16, so neither was held back by its core count and the
+  unequal core sets did not decide the result.
+- cardano-node spent 41 % of its wall time in garbage collection with those options; Scarab's G1 pauses were 2.4 %.
+- Nothing else competed for the CPU: the machine's CPU pressure (the share of time a task waited for a CPU) stayed
+  under 3 % over every 10 minutes. It was under 0.3 % in the hour from 02:42 UTC on 2026-12-03, when cardano-node's
+  rate fell from about 66 to 40 blocks a second, so that fall came from the blocks themselves.
+- cardano-node wrote 955 GB to storage to build its 225 GB database. Scarab exports no per-process I/O counter; its
+  figure is part of #1615.
