@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import scala.collection.immutable.SortedSet
-
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -12,7 +11,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   TxIn
 }
-
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraEraTxBody,
   AllegraTxBodyRep,
