@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
   Accounts,
   BlsKey,
+  BlsVerKeyHash,
   CertState,
   Coin,
   CompactCoin,
@@ -40,6 +41,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Network,
   NonZero,
   PState,
+  PoolBlsKey,
   PoolParamsBlsKey,
   Sorted,
   StakePoolParams,
@@ -58,17 +60,20 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 // CERTS, DELEG and GOVCERT are Conway's transitions at Dijkstra (`Certs.scala`), with Dijkstra's
 // failure types and injections (`CertsFailures.scala`, `DijkstraCertsFailures.scala`).
 
-/** Dijkstra's POOL (`Dijkstra/Rules/Pool.hs`, cardano-ledger 9df9f98c). */
+/** Dijkstra's POOL (`Dijkstra/Rules/Pool.hs`, cardano-ledger 2db03976). */
 object DijkstraPOOL:
-  /** `poolTransition` (`Dijkstra/Rules/Pool.hs:187-318`, cardano-ledger 9df9f98c): a registration
-    * checks the network of the reward account, the size of the metadata hash, the cost and, under a
-    * policy that runs the static checks, the proof of possession of its voting key; a new pool's
-    * VRF key must be unused, and a re-registration's must be held by the pool alone, through its
-    * active or its future parameters. The rule keeps the count of each VRF key hash's holders as
-    * the invariant of `psVRFKeyHashes` says (`:176-186`). It has no protocol version's gate: the
-    * Dijkstra era begins at 12. A new pool's voting key takes effect at the current epoch
-    * (`mkStakePoolState cEpoch SNothing`), and the rule tells that a pool registered or registered
-    * again. Generic in its era; the reference is generic in its rule too, which SUBPOOL reuses.
+  /** `poolTransition` (`Dijkstra/Rules/Pool.hs:198-345`, cardano-ledger 2db03976): a registration
+    * checks the network of the reward account, the size of the metadata hash and, under a policy
+    * that runs the static checks, the proof of possession of its voting key; the minimum pool cost
+    * is not checked (992167eac). A new pool's VRF key must be unused, and a re-registration's must
+    * be held by the pool alone, through its active or its future parameters; a voting key's public
+    * key must be used by no other pool, through its active or its future parameters, under every
+    * policy (`checkFailOnJust`, 0d3d706b8). The rule keeps the count of each VRF key hash's holders
+    * and the set of the voting keys' hashes as the invariants of `psVRFKeyHashes` and
+    * `psBlsKeyHashes` say (`:180-197`). It has no protocol version's gate: the Dijkstra era begins
+    * at 12. A new pool's voting key takes effect at the current epoch (`mkStakePoolState cEpoch
+    * SNothing`), and the rule tells that a pool registered or registered again. Generic in its era;
+    * the reference is generic in its rule too, which SUBPOOL reuses.
     */
   def poolTransition[E <: EraTag, F[_]: Monad](
       env: PoolEnv[E],
@@ -93,7 +98,23 @@ object DijkstraPOOL:
         val sppId = stakePoolParams.id
         val sppVrf = stakePoolParams.vrf
         val suppliedNetID = stakePoolParams.accountAddress.networkId
-        val sppCost = stakePoolParams.cost
+        val newBlsKey = stakePoolParams.blsKey match
+          case PoolParamsBlsKey.Leios(key) => key
+          case PoolParamsBlsKey.Node11_1   => None
+        // `newBlsKeyHash` (`:251`)
+        val newBlsKeyHash = newBlsKey.map(BlsKey.hash)
+        // `blsKeyUsedByAnotherPool` (`:252-260`): the key, if its hash is in use but is none of
+        // the pool's own key hashes given; a registration without a key never clashes
+        def blsKeyUsedByAnotherPool(
+            used: SortedSet[BlsVerKeyHash],
+            own: List[Option[BlsVerKeyHash]]
+        ): Option[BlsKey] =
+          newBlsKey.filter(_ =>
+            newBlsKeyHash.exists(used.contains) && !own.contains(newBlsKeyHash)
+          )
+        // `trackNewBlsKeyHash` (`:261`)
+        def trackNewBlsKeyHash(used: SortedSet[BlsVerKeyHash]): SortedSet[BlsVerKeyHash] =
+          newBlsKeyHash.fold(used)(used + _)
         for
           globals <- ask.ask[Globals]
           actualNetID = globals.networkId
@@ -109,11 +130,6 @@ object DijkstraPOOL:
               pmd.hash.size <= 32,
               fail(DijkstraPoolPredFailure.PoolMedataHashTooBig(sppId, pmd.hash.size))
             )
-          )
-          minPoolCost = field[E, CompactCoin](pp)(p.hkdMinPoolCostCompactL[Identity]).toCoin
-          _ <- Sts.predicate[F, PoolPredFailure[E]](
-            Order[Coin].gteqv(sppCost, minPoolCost),
-            fail(DijkstraPoolPredFailure.StakePoolCostTooLowPOOL(Mismatch(sppCost, minPoolCost)))
           )
           // `checkFailOnJustStatic`: skipped unless the policy runs the static checks
           invalidBlsKey <- validation match
@@ -131,6 +147,10 @@ object DijkstraPOOL:
                   !ps.vrfKeyHashes.contains(sppVrf),
                   fail(DijkstraPoolPredFailure.VRFKeyHashAlreadyRegistered(sppId, sppVrf))
                 )
+                // `checkFailOnJust (blsKeyUsedByAnotherPool [])` (`:268`)
+                _ <- Sts.failOnJust[F, BlsKey, PoolPredFailure[E]](
+                  blsKeyUsedByAnotherPool(ps.blsKeyHashes, Nil)
+                )(blsKey => fail(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered(sppId, blsKey)))
                 _ <- tell(PoolEvent.RegisterPool(sppId))
                 layout <- Sts.lift[F, LedgerDefect, StateLayout](
                   StateLayout
@@ -148,11 +168,13 @@ object DijkstraPOOL:
                 )
               yield ps.copy(
                 stakePools = ps.stakePools.updated(sppId, pool),
-                vrfKeyHashes = addVRFKeyHashOccurrence(sppVrf, ps.vrfKeyHashes)
+                vrfKeyHashes = addVRFKeyHashOccurrence(sppVrf, ps.vrfKeyHashes),
+                blsKeyHashes = trackNewBlsKeyHash(ps.blsKeyHashes)
               )
             case Some(stakePoolState) =>
               val activeVrf = stakePoolState.vrf
-              val mbFutureVrf = ps.future.get(sppId).map(_.vrf)
+              val mbFutureParams = ps.future.get(sppId)
+              val mbFutureVrf = mbFutureParams.map(_.vrf)
               // the only reference to this VRF key hash, if any, must be the pool's own, held
               // through its active or its future parameters
               val expectedOccurrences =
@@ -168,19 +190,38 @@ object DijkstraPOOL:
                     .filter(_ != activeVrf)
                     .fold(counts)(removeVRFKeyHashOccurrence(_, counts))
                   if sppVrf != activeVrf then addVRFKeyHashOccurrence(sppVrf, removed) else removed
+              // `activeBlsKeyHash` and `newFutureBlsKeyHash` (`:306-308`): the hashes of the pool's
+              // active key and of its waiting parameters' key, if any
+              val activeBlsKeyHash = stakePoolState.blsKey match
+                case PoolBlsKey.Leios(state) => state.map(s => BlsKey.hash(s.key))
+                case PoolBlsKey.Node11_1     => None
+              val futureBlsKeyHash = mbFutureParams.flatMap(_.blsKey match
+                case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
+                case PoolParamsBlsKey.Node11_1   => None)
+              // `releaseFutureBlsKeyHash` (`:309-315`): the re-registration replaces the waiting
+              // parameters, which release their key unless the active parameters use it too
+              def releaseFutureBlsKeyHash(
+                  used: SortedSet[BlsVerKeyHash]
+              ): SortedSet[BlsVerKeyHash] =
+                futureBlsKeyHash.filter(_ => futureBlsKeyHash != activeBlsKeyHash).fold(used)(used - _)
               for
                 _ <- Sts.predicate[F, PoolPredFailure[E]](
                   ps.vrfKeyHashes.get(sppVrf).map(n => Word64.toBigInt(n.value)) ==
                     expectedOccurrences,
                   fail(DijkstraPoolPredFailure.VRFKeyHashAlreadyRegistered(sppId, sppVrf))
                 )
+                // `:316-317`
+                _ <- Sts.failOnJust[F, BlsKey, PoolPredFailure[E]](
+                  blsKeyUsedByAnotherPool(ps.blsKeyHashes, List(activeBlsKeyHash, futureBlsKeyHash))
+                )(blsKey => fail(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered(sppId, blsKey)))
                 _ <- tell(PoolEvent.ReregisterPool(sppId))
                 // the parameters wait in the layout of the pool's state
                 _ <- sameLayout[F](stakePoolParams, stakePoolState.blsKey.stateLayout)
               yield ps.copy(
                 future = ps.future.updated(sppId, stakePoolParams),
                 retiring = ps.retiring.removed(sppId),
-                vrfKeyHashes = updateFutureVRFKeyHash(ps.vrfKeyHashes)
+                vrfKeyHashes = updateFutureVRFKeyHash(ps.vrfKeyHashes),
+                blsKeyHashes = trackNewBlsKeyHash(releaseFutureBlsKeyHash(ps.blsKeyHashes))
               )
           _ <- st.set(next)
         yield ()

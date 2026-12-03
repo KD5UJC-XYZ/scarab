@@ -372,7 +372,10 @@ object Translate:
     *   - the parameters, current, previous and future, and those of the enact state the pulser
     *     reached, by the Dijkstra genesis
     *     ([[xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis.upgrade]], 86-94, 172-183, 200-211);
-    *   - the pools' VRF key hashes, counted again ([[populateVRFKeyHashes]], 113-116);
+    *   - the pools' VRF key hashes, counted again ([[populateVRFKeyHashes]], 113-116), and their
+    *     BLS key hashes, collected again ([[PState.populateBlsKeyHashes]], `Translation.hs:114-118`
+    *     at cardano-ledger 2db03976: Conway does not track them, but its genesis pools can carry
+    *     BLS keys);
     *   - the UTxO, each output by `upgradeTxOut` ([[upgradeUtxo]], 213-227).
     *
     * The proposals, in the governance state (`translateProposals`, 159-160), the pulser's snapshot
@@ -397,7 +400,7 @@ object Translate:
       nes: NewEpochState[Conway]
   ): Either[TickFailure, NewEpochState[Dijkstra]] =
     globals.ledger.dijkstra.toRight(TickFailure.NoDijkstraGenesis).flatMap { genesis =>
-      val pools = populateVRFKeyHashes(nes.es.ls.cert.pState)
+      val pools = PState.populateBlsKeyHashes(populateVRFKeyHashes(nes.es.ls.cert.pState))
       val ls = nes.es.ls
       val gov = ls.utxo.gov
       val upgrade = genesis.upgrade

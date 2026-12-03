@@ -6,14 +6,15 @@ import cats.mtl.{Ask, Raise, Stateful}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
 
-/** Dijkstra's POOLREAP (cardano-ledger 9df9f98c `Dijkstra/Rules/PoolReap.hs:104-212`,
-  * `poolReapTransition`): Shelley's rule ([[PoolReap.step]]), but for how the VRF key hashes are
-  * released and for the voting key a pool holds when its future parameters take effect.
+/** Dijkstra's POOLREAP (cardano-ledger 2db03976 `Dijkstra/Rules/PoolReap.hs:104-222`,
+  * `poolReapTransition`): Shelley's rule ([[PoolReap.step]]), but for how the VRF and BLS key
+  * hashes are released and for the voting key a pool holds when its future parameters take effect.
   *
   * Every pool releases one reference to each hash it stops using, the active hash of a pool whose
-  * future parameters switch to another as well as a retiring pool's (`supersededVRFKeyHashes <>
-  * retiredVRFKeyHashes`, each `removeVRFKeyHashOccurrence`, `:154-160`), so a hash two pools share
-  * keeps the other's reference; Shelley's removes a superseded hash whatever its count.
+  * future parameters switch to another as well as a retiring pool's (`releasedKeys spsVrf sppVrf`,
+  * each `removeVRFKeyHashOccurrence`, `:108-126, 159-165`), so a hash two pools share keeps the
+  * other's reference; Shelley's removes a superseded hash whatever its count. The BLS key hashes
+  * pools stop using in the same way are removed from the set (`:166-172`, 0d3d706b8, 75ec904d6).
   *
   * A pool whose future parameters take effect holds the voting key they carry, keeping its
   * registration epoch when it is the key it already holds, and none when they carry none
@@ -26,6 +27,24 @@ object DijkstraPoolReap:
   /** One occurrence of each superseded and each retired pool's hash. */
   val release: PoolReap.Release = (counts, superseded, retired) =>
     PoolReap.removeOccurrences(counts, superseded ++ retired)
+
+  /** `blsKeyHashes` (`Dijkstra/Rules/PoolReap.hs:166-172`, cardano-ledger 2db03976): the set before
+    * the reap without `releasedKeys` of the BLS key hashes (`:108-126`): the active key's of each
+    * pool whose future parameters carry another or none, and of each retiring pool its key once its
+    * future parameters took effect, those of the pools that hold one.
+    */
+  val releaseBls: PoolReap.ReleaseBls = (ps0, retiring) =>
+    def active(s: StakePoolState): Option[BlsVerKeyHash] = s.blsKey match
+      case PoolBlsKey.Leios(key) => key.map(k => BlsKey.hash(k.key))
+      case PoolBlsKey.Node11_1   => None
+    def future(p: StakePoolParams): Option[BlsVerKeyHash] = p.blsKey match
+      case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
+      case PoolParamsBlsKey.Node11_1   => None
+    val superseded = ps0.stakePools.iterator.flatMap((id, sps) =>
+      ps0.future.get(id).map(future).filter(_ != active(sps)).map(_ => active(sps))
+    )
+    val released = (superseded ++ retiring.valuesIterator.map(active)).flatten
+    ps0.blsKeyHashes -- released
 
   /** `registerBlsKey <$> sppBlsKey futureParams` of `mkStakePoolState e (currentState ^.
     * spsBlsKeyL)` ([[BlsKeyState.register]]).
@@ -46,5 +65,5 @@ object DijkstraPoolReap:
       ): F[Unit] =
         given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
         Sts.modifyE[F, PoolreapState[Dijkstra], TickFailure](
-          PoolReap.step(epoch, _, release, adopt)
+          PoolReap.step(epoch, _, release, adopt, releaseBls)
         )
