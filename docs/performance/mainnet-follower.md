@@ -658,8 +658,8 @@ database and with no restart. The node reached the tip 26 h 21 min after its con
 The JVM ran with `-Xms16g -Xmx48g`, G1 and the C2 workaround of #1521. The database and UTxO store were bind mounts
 on the Linux filesystem (SSD). The node used the mainnet configuration in `GenesisMode`, the backbone relays as local
 roots and the official peer snapshot. A cardano-node 11.2.1 synced alongside on 8 other cores from the same moment,
-with the same topology, peer snapshot and consensus mode. On 2026-12-02 that node had not reached the tip; the
-comparison follows in #25.
+with the same topology, peer snapshot and consensus mode; it reached the tip on 2026-12-03, and the comparison is
+below.
 
 **Per era.** Times come from the node's block height, sampled every 30 s. CPU is the process's CPU time read at the
 era boundaries; the first 6 minutes, before metrics were collected, are interpolated.
@@ -703,3 +703,59 @@ era boundaries; the first 6 minutes, before metrics were collected, are interpol
   The lowest heap use in each 5 minutes, an estimate of what survives collection, peaked at 23.9 GiB.
 - The earlier single-build pass of main `c9d91bbba` (tag `v0.2.0-alpha.2`) on another host, with 8 cores and a 16 GiB
   heap, took 62.6 hours of syncing and was resumed on the same build after faults of that host's memory.
+
+**Comparison with cardano-node 11.2.1 (added 2026-12-03).** The cardano-node that synced alongside reached the tip
+42 h 38 min after its container started, and its tip block equalled Koios's. It ran with the runtime options built into
+its executable (`-T -I0 -A16m -qg1 -qb1 -N2 --disable-delayed-os-memory-return`, as `+RTS --info` reports them), as an
+operator gets them. Both nodes were stopped together on 2026-12-03 at block 14,281,692, on the same hash. From Byron to
+Babbage each era's hours are for the same blocks on both nodes. Conway and the total run to each node's own tip:
+cardano-node's tip came about 16 hours later, about 2,900 blocks further on; Scarab's Conway speed (1.59) is taken
+over the same blocks, up to Scarab's tip. CPU is each process's CPU time: Scarab's `process_cpu_seconds_total` and cardano-node's
+`rts_gc_cpu_ms`, the runtime's total CPU time; on this machine the latter matched cardano-node's kernel CPU ticks
+(`cardano_node_metrics_Stat_cputicks_int`) times 10 ms at the times sampled.
+
+![The run's dashboard at its end: sync time to the tip 26:20:54 for Scarab and 42:38:01 for cardano-node 11.2.1, both synced in Conway at protocol 11.0; block height and blocks per second over time for each node with era bands; Scarab's lead in blocks, peaking near 4.3 million; hours, CPU-seconds per 1,000 blocks and Scarab's speed relative to cardano-node per era; CPU cores in use, resident memory, Scarab's JVM heap over time, and each node's peak memory during the sync](../assets/mainnet-side-by-side-2026-12-03.png)
+
+*The run's dashboard from the start to 2026-12-03 17:05 UTC, after both nodes had reached the tip (times in UTC).
+"Peak memory during sync" covers each node up to its own tip.*
+
+<!-- register:table perf-79.t3 -->
+| Era | Scarab, hours | cardano-node, hours | Scarab's speed relative to cardano-node | CPU-seconds per 1,000 blocks, Scarab | CPU-seconds per 1,000 blocks, cardano-node |
+|---|---:|---:|---:|---:|---:|
+| Byron | 2.20 | 1.89 | 0.86x | 6.7 | 2.1 |
+| Shelley | 0.47 | 0.45 | 0.95x | 10.3 | 3.9 |
+| Allegra | 0.32 | 0.34 | 1.06x | 14.1 | 5.0 |
+| Mary | 1.17 | 1.37 | 1.17x | 20.0 | 7.5 |
+| Alonzo | 5.48 | 9.03 | 1.65x | 42.6 | 23.0 |
+| Babbage | 9.03 | 17.35 | 1.92x | 40.4 | 24.1 |
+| Conway (each to its own tip) | 7.68 | 12.21 | 1.59x (to Scarab's tip) | 29.0 | 14.9 |
+| **Total (each to its own tip)** | **26.35** | **42.63** | **1.62x** | **24.2** | **12.6** |
+<!-- /register -->
+
+<!-- register:table perf-79.t4 -->
+| Measure | Scarab | cardano-node 11.2.1 |
+|---|---|---|
+| Cores available (cpuset) | 16 | 8 |
+| Time, empty database to the tip | 26 h 21 min | 42 h 38 min (to 2026-12-03 13:35:08 UTC, the first sample with its slot within 10 minutes of the wall clock, at block 14,281,060) |
+| Tip compared with Koios | block 14,278,203, equal (table above) | at 13:40 UTC: block 14,281,075, hash `3e2cf1c69d40e5fc…`, equal |
+| CPU time to the tip | 346,103 s: 3.65 cores on average | 179,580 s (`rts_gc_cpu_ms`): 1.17 cores on average |
+| Collection time | 2,307 s, as the JVM's collectors (G1) report it: 2.4 % of wall time | 63,093 s of GHC GC elapsed time: 41 % of wall time (GC CPU 34,738 s) |
+| Heap | 23.9 GiB, the highest of the 5-minute lows of heap in use (an estimate) | 11.8 GiB, GHC's live bytes after a major collection, at most |
+| Resident memory, peak | 57.3 GiB | 18.0 GiB |
+| Bytes written to storage while syncing | not measured (#1615) | 955 GB (the process's `write_bytes`); 0.1 GB read |
+<!-- /register -->
+
+**Reading the comparison.**
+- Scarab reached the tip 1.62 times as fast. It was slower in Byron (0.86) and Shelley (0.95), 1.06 and 1.17 times as
+  fast in Allegra and Mary, and 1.6 to 1.9 times as fast from Alonzo on. #1615 tracks the slower eras.
+- It used 1.93 times the CPU time (346,103 s against 179,580 s), over a shorter time: 3.65 cores on average against
+  1.17. The core sets were unequal (16 and 8); cardano-node, with its built-in `-N2`, averaged between about 1.1 and
+  1.4 cores per era, and Scarab at most 5.0 over any 5 minutes. What equal core sets would give was not measured.
+- cardano-node's GC elapsed time was 41 % of its wall time with those options; the JVM reported 2.4 % for Scarab's
+  collections. The two counters are not the same measure, so the figures say where each node's time went, not how
+  their pauses compare.
+- The machine's CPU pressure (the share of time a task waited for a CPU) stayed under 3 % over every 10 minutes, and
+  under 0.3 % in the hour from 02:42 UTC on 2026-12-03, when cardano-node's rate fell from about 66 to 40 blocks a
+  second. What slowed that hour was not measured.
+- cardano-node's process wrote 955 GB to storage during the sync. Scarab exports no per-process I/O counter; its
+  figure is part of #1615.
