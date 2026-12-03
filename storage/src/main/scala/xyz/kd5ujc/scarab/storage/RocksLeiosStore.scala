@@ -592,24 +592,61 @@ final class RocksLeiosStore[F[_]] private (
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
     viewing(lookupEbClosureIn(_, hash))
 
-  /** Nothing while the volatile partition holds the body and its closure is incomplete there, even
-    * if the immutable partition holds it complete, as the reference reads its `Missing` first; then
-    * the closure of the partition that holds the body, if every transaction is written in it.
+  def lookupDownloadedEbClosure(hash: EbHash)(using
+      Raise[F, LeiosStoreError]
+  ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
+    reading(hashKey(hash).flatMap(key => closureIn(downloaded(key), hash, key)))
+
+  /** The closure of the partition a closure read takes ([[closing]]), if every transaction the body
+    * lists is written in it.
     */
   private[storage] def lookupEbClosureIn(view: View, hash: EbHash)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
-    in(view)(hashKey(hash).flatMap { key =>
-      holding(key) match
-        case None                                                      => Right(None)
-        case Some(Partition.Volatile) if !has(Family.VolComplete, key) => Right(None)
-        case Some(within) =>
-          (body(within, hash, key), transactions(within, key)).mapN { (eb, held) =>
-            eb.flatMap(_.transactions.toVector.zipWithIndex.traverse { case ((txHash, _), o) =>
-              held.get(o).map(txHash -> _)
-            })
-          }
-    })
+    in(view)(hashKey(hash).flatMap(key => closureIn(closing(key), hash, key)))
+
+  /** The closure the partition `within` holds, if it holds the body and every transaction the body
+    * lists; none if no partition is read.
+    */
+  private def closureIn(within: Option[Partition], hash: EbHash, key: Array[Byte])(using
+      ReadOptions
+  ): Either[LeiosStoreError, Option[Vector[(LeiosTxHash, Bytes)]]] =
+    within.fold(Right(None)) { in =>
+      (body(in, hash, key), transactions(in, key)).mapN { (eb, held) =>
+        eb.flatMap(_.transactions.toVector.zipWithIndex.traverse { case ((txHash, _), o) =>
+          held.get(o).map(txHash -> _)
+        })
+      }
+    }
+
+  /** The partition whose closure the reference's reader takes: none while the volatile partition
+    * holds the body and not its whole closure (`Missing`, `Impl/SQLite.hs:227-239` at 2416493b),
+    * and otherwise the one that holds the body, the volatile one first (`sqlLookupEbClosure`,
+    * `Impl/SQLite/Read.hs:136-139`).
+    */
+  private def downloaded(key: Array[Byte])(using ReadOptions): Option[Partition] =
+    holding(key).filter {
+      case Partition.Volatile  => has(Family.VolComplete, key)
+      case Partition.Immutable => true
+    }
+
+  /** The partition whose closure a read takes: the volatile one if it holds the body and its whole
+    * closure, and otherwise the immutable one if it holds the body. The reference reads the
+    * volatile partition whenever it holds the body, and the immutable one only when it does not
+    * (`sqlLookupEbClosure`, `Impl/SQLite/Read.hs:136-139` at 2416493b, whose TODO at
+    * `Read.hs:96-100` names this case), and answers nothing while a transaction of the hash is
+    * unwritten (`lookupEbClosure`, `Impl/SQLite.hs:227-239`). So an endorser block copied whole,
+    * evicted and fetched again in part, whose volatile partition holds the body and not its whole
+    * closure, reads the closure the immutable partition holds, where the reference reads none (as
+    * [[downloaded]] does): an Improvement (GHSA-cx3p-jjjx-9j9q). The choice reads the store and
+    * changes nothing in it.
+    */
+  private def closing(key: Array[Byte])(using ReadOptions): Option[Partition] =
+    Partition.values.find(in =>
+      has(in.bodies, key) && (in match
+        case Partition.Volatile  => has(Family.VolComplete, key)
+        case Partition.Immutable => true)
+    )
 
   def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using
       Raise[F, LeiosStoreError]

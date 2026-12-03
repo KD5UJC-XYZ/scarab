@@ -57,6 +57,14 @@ contains. A certifying block's snapshot is always revalidated, on the parent wit
 revalidation makes at those slots, and that another tip, an earlier slot, another epoch or a slot past a
 transaction's interval is revalidated. The Conway forger still revalidates at every slot (#1380).
 
+Under the Leios build, a block certifies the endorser block its parent announced only once the node has downloaded
+its closure, as the reference's forge reads it (`decideLeiosCertify`, ouroboros-consensus `2416493b`
+`NodeKernel/Forge.hs:344-360`, and its store's reader, `Storage/LeiosDB/Impl/SQLite.hs:227-239`): an endorser block
+copied whole to the endorser-block store's immutable partition, swept from its volatile partition and fetched again in
+part is not downloaded while its volatile partition holds that body without every transaction, although block
+application reads its closure from the immutable partition ([Dijkstra](dijkstra.md)). `DijkstraCertifySuite` checks that such a block certifies nothing with a
+certificate for its parent present, and that it certifies while the volatile partition holds none of it.
+
 The schedule (#1101, stage S2): `LeaderScheduleSuite`'s property that over generated epochs, nonces, stakes,
 totals, coefficients and VRF keys every slot's decision and every led slot's certificate are `Leadership.check`'s;
 `ScheduledForgerSuite`, the differential test of the wired forger, which runs each scenario through the scheduled

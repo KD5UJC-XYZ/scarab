@@ -1821,7 +1821,8 @@
           "KesConfirmedWriteBackSuite",
           "ConwaySnapshotSuite",
           "ConwayForgeTickSuite",
-          "DijkstraEraPathSuite"
+          "DijkstraEraPathSuite",
+          "DijkstraCertifySuite"
         ],
         "issues": [
           82,
@@ -2004,7 +2005,9 @@
           "DijkstraTxCertSuite",
           "DijkstraHeaderRulesSuite",
           "MirrorDijkstraSuite",
-          "DijkstraHeaderGateSuite"
+          "DijkstraHeaderGateSuite",
+          "LeiosStoreSuite",
+          "LeiosBackgroundSuite"
         ],
         "paths": [
           "fixtures/reference/dijkstra-genesis",

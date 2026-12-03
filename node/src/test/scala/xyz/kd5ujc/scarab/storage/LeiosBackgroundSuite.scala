@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import cats.data.NonEmptyVector
 import cats.effect.{IO, Outcome, Ref}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
@@ -11,9 +12,10 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, BlockRules, LeiosBlockInfo, LeiosCert}
-import xyz.kd5ujc.scarab.ledger.{Block, NodeError, StorageError}
+import xyz.kd5ujc.scarab.ledger.{Block, ChainError, DijkstraBlockDefect, NodeError, StorageError}
+import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.node.ReceivedBlockRecovery
+import xyz.kd5ujc.scarab.node.{ReceivedBlockRecovery, RecordedLeiosClosure}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import fs2.io.file.Path
@@ -275,6 +277,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     def lookupEbBody(hash: EbHash)(using Raise[IO, LeiosStoreError]) = store.lookupEbBody(hash)
     def lookupEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
       store.lookupEbClosure(hash)
+    def lookupDownloadedEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
+      store.lookupDownloadedEbClosure(hash)
     def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
       store.batchRetrieveTxs(hash, offsets)
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = store.scanEbPoints
@@ -378,6 +382,118 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           // the certified endorser block's body and closure are in the immutable partition
           assertEquals(reopened._2, expected)
       }
+    }
+  }
+
+  /** Two transactions of the public Leios testnet's endorser block of slot 1,455,869, which decode
+    * as an endorser block's transactions ([[RecordedLeiosClosure]]), and a body that lists them.
+    */
+  private val closureTxs: Vector[Bytes] = RecordedLeiosClosure.stored.take(2).map(_._2)
+
+  private val closureBody: LeiosEb =
+    LeiosStoreSuite.eb(NonEmptyVector.fromVectorUnsafe(closureTxs.map(LeiosStoreSuite.entry)))
+
+  /** Rules that accept every block but the certifying one, for which they read the closure of the
+    * endorser block it certifies as a Dijkstra block's rules read it (`lookupEbClosure`, resolved
+    * by [[DijkstraClosure.resolveLeiosClosure]]; `MirrorRules.dijkstraRead`,
+    * `MirrorDijkstra.certify`) and stop the node with the defect those rules raise for a closure
+    * that does not resolve (`MirrorDijkstra.closure`). The state counts the closure's transactions.
+    */
+  private def closureReading(leios: LeiosStore[IO]): BlockRules[IO, Int] =
+    BlockRules.from { (state, header, _) =>
+      if header.hash != certifierRef.hash then IO.pure(state)
+      else
+        given Raise[IO, LeiosStoreError] = LeiosBackground.lifted[IO]
+        leios
+          .lookupEbClosure(certified.hash)
+          .flatMap(held =>
+            DijkstraClosure
+              .resolveLeiosClosure(certified.hash, held)
+              .fold(
+                defect =>
+                  Raise[IO, ChainError].raise[ChainError, Int](
+                    ChainError.DijkstraBlock(header.slot, DijkstraBlockDefect.Closure(defect))
+                  ),
+                txs => IO.pure(state + txs.size)
+              )
+          )
+    }
+
+  test(
+    "a certifying block replayed at a start resolves the closure the immutable partition holds, " +
+      "after its endorser block was evicted and its body alone fetched again"
+  ) {
+    StorageTestKit.tempDir.use { dir =>
+      val leiosStore = LeiosStoreLocks
+        .resource[IO]
+        .flatMap(locks =>
+          LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+        )
+      def opened(leios: LeiosStore[IO], judged: BlockRules[IO, Int])(using Handle[IO, NodeError]) =
+        ChainStorage.open[IO, Int](
+          dir,
+          config,
+          judged,
+          0,
+          _ => IO.unit,
+          StateBacking.none[IO, Int],
+          _ => IO.unit,
+          leios = Some(leios)
+        )(ReceivedBlockRecovery.startUp(epochSlots))
+      for
+        // the first run: the endorser block held whole; both blocks copied, which promotes it and
+        // copies it to the immutable partition; then the collection past the certifier sweeps it
+        // from the volatile partition, and a later announcement of it has its body fetched again
+        // with none of its transactions
+        _ <- leiosStore.use { leios =>
+          stored(
+            leios.writeEbPoint(certified, word32(1)) *>
+              leios.writeEbBody(certified, closureBody, Vector.empty) *>
+              leios.writeTxs(certified, closureTxs.zipWithIndex.map(_.swap))
+          ) *> typed(
+            opened(leios, rules).use(recovered =>
+              recovered.persistence.extended(
+                announcerRef,
+                announcing,
+                Vector(announcerRef),
+                Anchor(Some(announcerRef), 0)
+              ) *> recovered.persistence.published *> recovered.persistence.extended(
+                certifierRef,
+                certifying,
+                Vector(certifierRef),
+                Anchor(Some(certifierRef), 1)
+              ) *> recovered.persistence.published *> recovered.copied
+            )
+          ) *> stored(
+            leios.garbageCollect(word64(certifierRef.slot + 1)) *>
+              leios.writeEbPoint(reannounced, word32(1)) *>
+              leios.writeEbBody(reannounced, closureBody, Vector.empty)
+          )
+        }
+        // the node stops with no snapshot at or after the certifier, so the next start replays it
+        _ <- snapshotsDropped(dir)
+        (before, replayed) <- leiosStore.use(leios =>
+          stored(leios.stored(certified.hash)).flatMap(before =>
+            Handle
+              .allow[NodeError](
+                opened(leios, closureReading(leios))
+                  .use(recovered => IO.pure((recovered.anchor, recovered.state)))
+                  .map(_.asRight[NodeError])
+              )
+              .rescue(error => IO.pure(error.asLeft[(Option[BlockRef], Int)]))
+              .map(before -> _)
+          )
+        )
+      yield
+        // as the start opens: the volatile partition holds the body alone, the immutable one the
+        // whole closure
+        assertEquals(before.volatile.body, Some(closureBody.encoded))
+        assertEquals(before.volatile.closure, None)
+        assertEquals(
+          before.immutable.closure.map(_.toVector),
+          Some(closureTxs.zipWithIndex.map(_.swap))
+        )
+        assertEquals(replayed, Right((Some(certifierRef), closureTxs.size)))
     }
   }
 

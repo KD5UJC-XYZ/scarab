@@ -26,7 +26,10 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
   *   the node's chain state, which the closure's rules read their clock and horizon from
   */
 trait LeiosCertifying[F[_], S]:
-  /** `isJust <$> lookupEbClosure` : whether the store holds the whole closure of `eb`. */
+  /** `isJust <$> lookupEbClosure` (`:354`): whether the node has downloaded the whole closure of
+    * `eb`, which it has not while its store's volatile partition holds the body and not the whole
+    * closure (the store's `lookupDownloadedEbClosure`).
+    */
   def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean]
 
   /** `queryCert` (`LeiosVoteState.hs:241-243` at 2416493b): the certificate assembled for the

@@ -2946,15 +2946,12 @@ object Main extends IOApp:
             // the endorser blocks it forges go to the fetch's handlers and store; the node does not
             // adapt their capacity (`LeiosAdaptiveEndorsements`, #54)
             // a block of the Leios build certifies what its parent announced once the store
-            // holds the closure and the vote state a certificate for the parent
+            // has downloaded the closure and the vote state holds a certificate for the parent
             // (`decideLeiosCertify`, `partitionMempool`, `NodeKernel/Forge.hs:324-396, 760-869`
             // at ouroboros-consensus 2416493b)
             val certifying = (leiosStore, leiosVotes).tupled.map { (leios, votes) =>
               LeiosCertifier[IO](
-                hash =>
-                  leios.lookupEbClosure(hash)(using
-                    summon[Raise[IO, StorageError]].contramap(StorageError.LeiosStore(_))
-                  ),
+                leios,
                 votes.certificate,
                 Some(store),
                 (state, slot) =>

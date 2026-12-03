@@ -124,6 +124,10 @@ private[node] final class LeiosAcquired[F[_]] private (
         Raise[F, LeiosStoreError]
     ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = store.lookupEbClosure(hash)
 
+    def lookupDownloadedEbClosure(hash: EbHash)(using
+        Raise[F, LeiosStoreError]
+    ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = store.lookupDownloadedEbClosure(hash)
+
     def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using
         Raise[F, LeiosStoreError]
     ): F[Vector[(Int, Bytes)]] = store.batchRetrieveTxs(hash, offsets)

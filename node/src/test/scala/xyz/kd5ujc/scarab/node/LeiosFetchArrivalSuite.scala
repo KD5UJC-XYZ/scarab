@@ -1043,6 +1043,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private final class Failing(underlying: LeiosStore[IO], error: LeiosStoreError)
       extends LeiosStore[IO]:
     export underlying.{writeEbPoint, writeTxs, lookupEbBody, lookupEbClosure, batchRetrieveTxs}
+    export underlying.lookupDownloadedEbClosure
     export underlying.{scanEbPoints, scanCompleteEbClosuresNotOlderThanSlot, garbageCollect}
     export underlying.promoteToImmutable
     def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
@@ -1053,6 +1054,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private final class Gated(underlying: LeiosStore[IO], gate: Deferred[IO, Unit])
       extends LeiosStore[IO]:
     export underlying.{writeEbPoint, writeTxs, lookupEbBody, lookupEbClosure, batchRetrieveTxs}
+    export underlying.lookupDownloadedEbClosure
     export underlying.{scanEbPoints, scanCompleteEbClosuresNotOlderThanSlot, garbageCollect}
     export underlying.promoteToImmutable
     def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
@@ -1068,6 +1070,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private final class GatedTxs(underlying: LeiosStore[IO], first: Ref[IO, Option[TxsGate]])
       extends LeiosStore[IO]:
     export underlying.{writeEbPoint, writeEbBody, lookupEbBody, lookupEbClosure, batchRetrieveTxs}
+    export underlying.lookupDownloadedEbClosure
     export underlying.{scanEbPoints, scanCompleteEbClosuresNotOlderThanSlot, garbageCollect}
     export underlying.promoteToImmutable
     def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using
@@ -1086,6 +1089,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private final class Recording(underlying: LeiosStore[IO], log: Ref[IO, Vector[Written]])
       extends LeiosStore[IO]:
     export underlying.{lookupEbBody, lookupEbClosure, batchRetrieveTxs}
+    export underlying.lookupDownloadedEbClosure
     export underlying.{scanEbPoints, scanCompleteEbClosuresNotOlderThanSlot, garbageCollect}
     export underlying.promoteToImmutable
     def writeEbPoint(point: EbPoint, announced: Word32)(using

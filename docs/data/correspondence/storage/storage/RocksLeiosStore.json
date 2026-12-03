@@ -100,6 +100,37 @@
     }
    ]
   },
+  "def storage.RocksLeiosStore#lookupDownloadedEbClosure": {
+   "class": "Mirror",
+   "digest": "bfcd1ec714a343d1",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "the reference reader's read, which the forger takes to decide whether it certifies: none while the volatile partition holds the body and not its whole closure (the reference's Missing), and otherwise the closure of the partition that holds the body, the volatile one first",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      136,
+      166
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "sqlLookupEbClosure"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      217,
+      244
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "lookupEbClosure"
+    }
+   ]
+  },
   "def storage.RocksLeiosStore#lookupEbBody": {
    "class": "Mirror",
    "digest": "a2e87b8b6953a80b",
@@ -121,11 +152,14 @@
    ]
   },
   "def storage.RocksLeiosStore#lookupEbClosure": {
-   "class": "Mirror",
+   "class": "Improvement",
    "digest": "e93525bf8047fa05",
    "evidence": [
+    "LeiosBackgroundSuite",
     "LeiosStoreSuite"
    ],
+   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "differs",
    "upstream": [
     {
@@ -151,11 +185,14 @@
    ]
   },
   "def storage.RocksLeiosStore#lookupEbClosureIn": {
-   "class": "Mirror",
-   "digest": "ca56f715392d777a",
+   "class": "Improvement",
+   "digest": "0a5a47305ba4dfb5",
    "evidence": [
+    "LeiosBackgroundSuite",
     "LeiosStoreSuite"
    ],
+   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "differs",
    "upstream": [
     {

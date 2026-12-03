@@ -53,6 +53,7 @@ import xyz.kd5ujc.scarab.node.{
   LeiosVotes,
   LeiosVotesDefect,
   MirrorDijkstra,
+  MirrorDijkstraSuite,
   MirrorRules,
   NodeHeaderRules,
   NodeHeaderState,
@@ -75,6 +76,13 @@ import xyz.kd5ujc.scarab.node.mempool.{
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, HfcHeader, NtNHeader, ReferenceBuild}
+import xyz.kd5ujc.scarab.storage.{
+  LeiosStore,
+  LeiosStoreLocks,
+  LeiosStoreSuite,
+  RocksLeiosStore,
+  StorageTestKit
+}
 
 /** A Dijkstra ranking block that certifies, forged as the forger forges it (`decideLeiosCertify`
   * and `partitionMempool`, ouroboros-consensus 2416493b `NodeKernel/Forge.hs:324-396, 760-869`;
@@ -370,7 +378,28 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       vs: LeiosVotes[IO]
   ): LeiosCertifying[IO, MirrorState] =
     LeiosCertifier[IO](
-      hash => IO.pure(closures.get(hash)),
+      MirrorDijkstraSuite.Holding(closures),
+      vs.certificate,
+      None,
+      (state, slot) =>
+        MirrorDijkstra.envAt(
+          state,
+          slot,
+          Era.Dijkstra,
+          setup.praos,
+          setup.globals,
+          setup.byronHistory,
+          PlutusBackend.default
+        )
+    )
+
+  /** The certifier the node makes of its endorser-block store, as `Main` makes it. */
+  private def storeCertifier(
+      store: LeiosStore[IO],
+      vs: LeiosVotes[IO]
+  ): LeiosCertifying[IO, MirrorState] =
+    LeiosCertifier[IO](
+      store,
       vs.certificate,
       None,
       (state, slot) =>
@@ -526,6 +555,67 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           assertEquals(body.transactions.map(_.id), Vector(tx.id))
           assertEquals(endorsing, None)
         case other => fail(s"not a Dijkstra body: $other")
+  }
+
+  // the reference's forge certifies only an endorser block whose closure its store's reader gives
+  // (`decideLeiosCertify`, `NodeKernel/Forge.hs:344-360` at ouroboros-consensus 2416493b), which
+  // gives none while the volatile partition holds the body and not its whole closure (`Missing`,
+  // `Impl/SQLite.hs:226-239`), even though the immutable partition holds it whole
+  test(
+    "an endorser block held whole only in the immutable partition, its body fetched again alone: " +
+      "the block certifies nothing, as the closure is not downloaded"
+  ) {
+    StorageTestKit.tempDir.use { dir =>
+      LeiosStoreLocks
+        .resource[IO]
+        .flatMap(locks =>
+          LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+        )
+        .use { store =>
+          for
+            a <- announcing
+            (forged, endorsing, after) = a
+            all <- votes(after, forged.header.hash, Vector(0, 1, 2, 3))
+            cert <- all.certificate(RbHash.fromBytes(forged.header.hash).get)
+            eb = endorsing.forged
+            point = eb.point
+            slot = forged.slot + gap
+            parent = parentOf(after, refOf(forged.header), slot)
+            certifying = storeCertifier(store, all)
+            // downloaded whole, copied to the immutable partition, and swept from the volatile one
+            _ <- LeiosStoreSuite.ok(
+              store.writeEbPoint(point, LeiosStoreSuite.word32(1)) *>
+                store.writeEbBody(point, eb.body, Vector.empty) *>
+                store
+                  .writeTxs(point, eb.closure.toVector.zipWithIndex.map((tx, o) => o -> tx._2)) *>
+                store.promoteToImmutable(Vector(point)) *>
+                store.garbageCollect(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 1))
+            )
+            evicted <- decide(parent, slot, certifying)
+            // announced again, and its body fetched again with none of its transactions
+            again = EbPoint(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 2), point.hash)
+            _ <- LeiosStoreSuite.ok(
+              store.writeEbPoint(again, LeiosStoreSuite.word32(1)) *>
+                store.writeEbBody(again, eb.body, Vector.empty)
+            )
+            refetched <- decide(parent, slot, certifying)
+            // the closure the certifier applies is the one block application reads, the immutable
+            // partition's: as a certifier that holds the closure applies it
+            applied <- certifying.closed(parent.chain, parent.tip, parent.unticked, point, slot)
+            held <- certifier(closureOf(endorsing), all)
+              .closed(parent.chain, parent.tip, parent.unticked, point, slot)
+          yield
+            val certificate = cert.getOrElse(fail("no certificate of four votes"))
+            assertEquals(
+              evicted,
+              CertifyDecision.Certify(certificate, point),
+              "held only immutably"
+            )
+            assertEquals(refetched, CertifyDecision.ClosureNotDownloaded(point))
+            assert(held.isRight, held.toString)
+            assertEquals(applied, held)
+        }
+    }
   }
 
   // `tickedProtocolStateLeiosAnnouncement` is `Nothing` once the tick crosses an epoch boundary

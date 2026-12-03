@@ -173,10 +173,30 @@ trait LeiosStore[F[_]]:
   def lookupEbBody(hash: EbHash)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
 
   /** The transactions' hashes and bytes in body order, if the closure is complete
-    * (`lookupEbClosure`): nothing while the volatile partition holds the body and not its whole
-    * closure; otherwise the closure of the partition that holds the body.
+    * (`lookupEbClosure`): the volatile partition's if it holds the body and its whole closure, and
+    * otherwise the immutable partition's, if it holds the body and every transaction, as it does
+    * for an endorser block copied whole, evicted and fetched again in part. The closure block
+    * application applies.
     */
   def lookupEbClosure(hash: EbHash)(using
+      Raise[F, LeiosStoreError]
+  ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
+
+  /** The closure if the node has downloaded it, as the reference's reader gives it
+    * (`lookupEbClosure`, `Impl/SQLite.hs:227-239` at ouroboros-consensus 2416493b): none while the
+    * volatile partition holds the body and not its whole closure (the reference's `Missing`, which
+    * an endorser block enters with its body, `Impl/SQLite/Insert.hs:143-150`, and leaves when its
+    * closure is complete, `:312-320`, or it is swept, `Impl/SQLite.hs:453-457`), and otherwise the
+    * closure of the partition that holds the body, the volatile one first (`sqlLookupEbClosure`,
+    * `Impl/SQLite/Read.hs:136-139`), if every transaction is written in it. That is the reference's
+    * answer for what the store holds once each write has landed; around a write, the reference's
+    * reader, which reads `Missing` apart from the partitions, can answer nothing a moment longer.
+    * It differs from [[lookupEbClosure]] only for an endorser block copied whole, evicted and
+    * fetched again in part, which it reads as not downloaded while the volatile partition holds
+    * that body. The forger reads it to decide whether it certifies (`decideLeiosCertify`,
+    * `NodeKernel/Forge.hs:344-360`).
+    */
+  def lookupDownloadedEbClosure(hash: EbHash)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
 

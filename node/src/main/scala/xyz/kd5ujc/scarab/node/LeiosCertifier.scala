@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.Sync
 import cats.mtl.Raise
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, RbHash}
@@ -12,24 +11,26 @@ import xyz.kd5ujc.scarab.ledger.{ChainError, NodeError, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, SlotNo, UtxoTables}
 import xyz.kd5ujc.scarab.node.forge.LeiosCertifying
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
-import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.storage.{LeiosStore, UtxoReadView, UtxoStore}
 
-/** The node's [[LeiosCertifying]]: its endorser-block store (`lookupEbClosure`), its vote state
-  * (`queryCert`), and the certified closure applied as block application applies it
-  * ([[MirrorDijkstra.closedForForging]]), the stored outputs it reads fetched from `utxoStore`
-  * first (`readTables` of the forker at the parent, ouroboros-consensus 2416493b
-  * `NodeKernel/Forge.hs:761, 833`).
+/** The node's [[LeiosCertifying]]: its endorser-block store, its vote state (`queryCert`), and the
+  * certified closure applied as block application applies it ([[MirrorDijkstra.closedForForging]]),
+  * the stored outputs it reads fetched from `utxoStore` first (`readTables` of the forker at the
+  * parent, ouroboros-consensus 2416493b `NodeKernel/Forge.hs:761, 833`). Whether a closure is held
+  * is the store's read of a downloaded closure ([[LeiosStore.lookupDownloadedEbClosure]]), the read
+  * the reference's forge takes (`lookupEbClosure`, `NodeKernel/Forge.hs:344-360`); the closure
+  * applied is the one block application reads ([[LeiosStore.lookupEbClosure]]).
   */
 object LeiosCertifier:
   def apply[F[_]: Sync](
-      lookup: EbHash => Raise[F, StorageError] ?=> F[Option[Vector[(LeiosTxHash, Bytes)]]],
+      store: LeiosStore[F],
       certificates: RbHash => F[Option[Certificate]],
       utxoStore: Option[UtxoReadView[F]],
       env: (MirrorState, BigInt) => MirrorDijkstra.Env
   ): LeiosCertifying[F, MirrorState] = new LeiosCertifying[F, MirrorState]:
     def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean] =
-      lookup(eb).map(_.isDefined)
+      store.lookupDownloadedEbClosure(eb)(using LeiosStorage.lifted[F]).map(_.isDefined)
 
     def certificate(rbHash: RbHash): F[Option[Certificate]] = certificates(rbHash)
 
@@ -40,7 +41,7 @@ object LeiosCertifier:
         point: EbPoint,
         slot: BigInt
     )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
-      lookup(point.hash).flatMap { stored =>
+      store.lookupEbClosure(point.hash)(using LeiosStorage.lifted[F]).flatMap { stored =>
         val resolved = DijkstraClosure.resolveLeiosClosure(point.hash, stored)
         val reads = resolved.fold(_ => Set.empty, c => MirrorDijkstra.inputs(c.map(_._2)))
         val ls = parent.es.ls

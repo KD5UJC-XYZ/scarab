@@ -256,9 +256,11 @@ pinned row and a volatile closure, and sweeps each hash all of whose rows are ma
 from a reference stopped between a pin and its copy, or a mark and its sweep, holds them. The import
 from and the export to the reference's database open the store without this, so that they exchange
 that state as it is; the next open resumes it. The reads take the volatile
-partition first and the immutable one for what it does not hold: a body, a closure (none while the
-volatile partition holds the body and not its whole closure), the transactions by offset; the point
-scans read the volatile partition alone.
+partition first and the immutable one for what it does not hold: a body, a closure (the immutable
+partition's, if it holds it whole, while the volatile partition holds the body and not its whole
+closure, as it does for an endorser block copied whole, evicted and fetched again in part), the transactions
+by offset; the point scans read the volatile partition alone. The forger's read of whether a closure is downloaded
+is the reference's: none while the volatile partition holds the body and not its whole closure.
 
 The node's start opens the store under `--reference-build leios-rc-2026w47` with a database directory
 and `LeiosDbConfig.Backend: SQLite` (the default): after the database's ownership and network identity

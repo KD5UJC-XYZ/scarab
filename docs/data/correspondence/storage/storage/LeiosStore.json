@@ -173,6 +173,24 @@
     }
    ]
   },
+  "def storage.LeiosStore#lookupDownloadedEbClosure": {
+   "class": "Mirror",
+   "digest": "a6f207a955894c9d",
+   "note": "the reference reader's read, which the forger takes to decide whether it certifies",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      83,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "lookupEbClosure"
+    }
+   ]
+  },
   "def storage.LeiosStore#lookupEbBody": {
    "class": "Mirror",
    "digest": "891cef3bb3d6bb55",
@@ -194,11 +212,13 @@
    ]
   },
   "def storage.LeiosStore#lookupEbClosure": {
-   "class": "Mirror",
+   "class": "Improvement",
    "digest": "7ed300c2f346564d",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "same",
    "upstream": [
     {

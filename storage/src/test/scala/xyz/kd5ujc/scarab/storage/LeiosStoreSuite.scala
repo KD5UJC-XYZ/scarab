@@ -475,7 +475,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
       assertEquals(early, Vector.empty)
       assertEquals(written, BodyWritten(Vector(point(10, h)), Vector.empty, Vector.empty))
       assertEquals(emptied, Vector(0 -> zeroes(tx(0).size), 1 -> zeroes(tx(1).size)))
-      assertEquals(refetching, None)
+      // the closure the immutable partition holds whole, while the volatile one has none of it
+      assertEquals(refetching.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
       // the evicted point stays in the immutable partition only, so the point at 10 alone is
       // completed and listed, as the reference's volatile partition holds it alone
       assertEquals(completed, Vector(point(10, h)))
@@ -803,8 +804,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
         closure <- s.lookupEbClosure(hash(h))
         collected <- s.stored(hash(h))
       yield
-        // the reference reads its volatile partition while it holds the body: incomplete there
-        assertEquals(partial, None)
+        // incomplete in the volatile partition, which holds the body: the immutable closure
+        assertEquals(partial.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
         assertEquals(retrieved, Vector(0 -> tx(0), 1 -> zeroes(tx(1).size)))
         assertEquals(refetching.volatile.closure, Some(SortedMap(0 -> tx(0))))
         assertEquals(refetching.immutable.closure, Some(SortedMap(0 -> tx(0), 1 -> tx(1))))
@@ -813,6 +814,44 @@ class LeiosStoreSuite extends CatsEffectSuite:
         assertEquals(closure.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
         assertEquals(collected.volatile, Held(Vector.empty, None, None))
         assertEquals(collected.immutable, refetching.immutable))
+    }
+  }
+
+  dirs.test(
+    "an endorser block copied, evicted and its body fetched again alone reads its immutable closure"
+  ) { dir =>
+    val h = 4
+    val whole = Vector(0, 1).map(i => LeiosEb.hashTx(tx(i)) -> tx(i))
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- s.writeEbPoint(point(5, h), word32(1))
+        _ <- s.writeEbBody(point(5, h), body(2), Vector.empty)
+        _ <- s.writeTxs(point(5, h), Vector(0 -> tx(0), 1 -> tx(1)))
+        // copied to the immutable partition, then swept from the volatile one
+        _ <- s.promoteToImmutable(Vector(point(5, h)))
+        _ <- s.garbageCollect(slot(8))
+        evicted <- s.lookupEbClosure(hash(h))
+        evictedDownloaded <- s.lookupDownloadedEbClosure(hash(h))
+        // announced again, and its body fetched again with none of its transactions
+        _ <- s.writeEbPoint(point(10, h), word32(1))
+        _ <- s.writeEbBody(point(10, h), body(2), Vector.empty)
+        refetched <- s.lookupEbClosure(hash(h))
+        refetchedDownloaded <- s.lookupDownloadedEbClosure(hash(h))
+        stored <- s.stored(hash(h))
+        complete <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
+      yield
+        assertEquals(evicted, Some(whole))
+        assertEquals(evictedDownloaded, Some(whole), "downloaded: the immutable partition's")
+        assertEquals(refetched, Some(whole), "the immutable partition holds the closure whole")
+        // the reference's reader: none while the volatile partition is still missing a transaction
+        assertEquals(refetchedDownloaded, None)
+        // what is written is unchanged: the volatile point is not complete
+        assertEquals(
+          stored.volatile,
+          Held(Vector((slot(10), 1L, EbStatus.Volatile)), Some(body(2).encoded), None)
+        )
+        assertEquals(stored.immutable.closure, Some(SortedMap(0 -> tx(0), 1 -> tx(1))))
+        assertEquals(complete, Vector.empty))
     }
   }
 
@@ -961,13 +1000,23 @@ class LeiosStoreSuite extends CatsEffectSuite:
           // promoted with half its closure: the copy is of that half, and stays so
           _ <- written(s, 3, 5, Vector.empty)(Vector(0 -> tx(0)))
           _ <- s.promoteToImmutable(Vector(point(5, 3)))
+          halfway <- s.lookupEbClosure(hash(3))
+          halfwayDownloaded <- s.lookupDownloadedEbClosure(hash(3))
           _ <- s.writeTxs(point(5, 3), Vector(1 -> tx(1)))
           _ <- s.writeEbPoint(point(6, 3), word32(1))
           _ <- s.promoteToImmutable(Vector(point(6, 3)))
           once <- s.stored(hash(1))
           twice <- s.stored(hash(2))
           snapshot <- s.stored(hash(3))
+          completed <- s.lookupEbClosure(hash(3))
+          completedDownloaded <- s.lookupDownloadedEbClosure(hash(3))
         yield
+          // whole in neither partition: no closure
+          assertEquals(halfway, None)
+          assertEquals(halfwayDownloaded, None)
+          // whole in the volatile partition, in part in the immutable one: the volatile closure
+          assertEquals(completed.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
+          assertEquals(completedDownloaded, completed)
           assertEquals(once.immutable.points, Vector(slot(30) -> 1L))
           assertEquals(once.volatile.points.map(_._3), Vector.fill(3)(EbStatus.Copied))
           assertEquals(twice.immutable.points, Vector(slot(21) -> 1L, slot(30) -> 1L))
