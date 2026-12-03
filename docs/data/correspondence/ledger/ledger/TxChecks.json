@@ -100,6 +100,47 @@
     }
    ]
   },
+  "def ledger.TxChecks.representationWords": {
+   "class": "Mirror",
+   "digest": "7c0c883566ed1039",
+   "evidence": [
+    "EraValueSuite"
+   ],
+   "note": "the arithmetic of MaryValue's `size`: `representationSize`'s bytes (714-728) rounded up to words with `roundupBytesToWords` and `repOverhead` added (264-282); counted exactly where the reference's 64-bit `Int` wraps only past 2^63 bytes, which no value reaches",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      226,
+      244
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "size"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      264,
+      282
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "roundupBytesToWords"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      714,
+      728
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "representationSize"
+    }
+   ]
+  },
   "def ledger.TxChecks.scriptsNeeded": {
    "class": "Mirror",
    "digest": "25081dee4fa1d5cc",
@@ -134,11 +175,11 @@
   },
   "def ledger.TxChecks.valueWords": {
    "class": "Mirror",
-   "digest": "2ee54b799eb63e73",
+   "digest": "7ae2a39087ffd15b",
    "evidence": [
     "EraValueSuite"
    ],
-   "note": "MaryValue's `size`, with `repOverhead` and `roundupBytesToWords` (264-282); the distinct policies counted as the map's keys, which a canonical value's are",
+   "note": "MaryValue's `size`: the counts of `representationSize` (714-728), each a `Long` that cannot overflow; the distinct policies counted as the map's keys, which a canonical value's are; the arithmetic is `representationWords`",
    "structure": "same",
    "upstream": [
     {
