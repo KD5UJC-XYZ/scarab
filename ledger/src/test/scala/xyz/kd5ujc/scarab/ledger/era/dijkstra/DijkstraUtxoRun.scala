@@ -40,6 +40,14 @@ import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
   * SUBUTXO ([[Sub]], `DijkstraSubUtxowSuite`).
   */
 object DijkstraUtxoRun extends munit.Assertions:
+  /** The globals of the Leios build, the one build Dijkstra exists in: its judgments report their
+    * failures in the order they are emitted (cardano-ledger 2db03976, dd6e99648).
+    */
+  private val leios: xyz.kd5ujc.scarab.ledger.rules.Globals =
+    TestLedger.globals.copy(ledger =
+      TestLedger.globals.ledger.copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+    )
+
   type Rec = UtxowPredFailure[Dijkstra]
   type Events = Chain[AlonzoUtxowEvent[Dijkstra]]
   type Defect = Either[Either[ScriptVerdictUnavailable, UtxoStateDefect], LedgerDefect]
@@ -108,7 +116,7 @@ object DijkstraUtxoRun extends munit.Assertions:
       .judge(
         (0 until depth).foldLeft(transition)((fa, _) => judge.nest(fa)),
         RuleT.Policy.Accumulate
-      )(TestLedger.globals, (state, Chain.empty))
+      )(leios, (state, Chain.empty))
       .map(_.map(_._1))
 
   /** Conway's UTXOS at Dijkstra (`ConwayUtxos.utxosTransition`) alone, as [[run]] runs UTXOW: a
@@ -134,7 +142,7 @@ object DijkstraUtxoRun extends munit.Assertions:
         .judge(
           ConwayUtxos.utxosTransition[U, Dijkstra](stAnnTx, validation),
           RuleT.Policy.Accumulate
-        )(TestLedger.globals, Chain.empty)
+        )(leios, Chain.empty)
         .map(_.map(_._1))
 
   /** Dijkstra's SUBUTXOW on the era types (`DijkstraSubUtxow.dijkstraSubUtxowTransition`, with its
@@ -172,5 +180,5 @@ object DijkstraUtxoRun extends munit.Assertions:
         .judge(
           DijkstraSubUtxow.dijkstraSubUtxowTransition[V](env, stAnnTx, context, verdicts, decoder),
           RuleT.Policy.Accumulate
-        )(TestLedger.globals, (state, Chain.empty))
+        )(leios, (state, Chain.empty))
         .map(_.map(_._1))

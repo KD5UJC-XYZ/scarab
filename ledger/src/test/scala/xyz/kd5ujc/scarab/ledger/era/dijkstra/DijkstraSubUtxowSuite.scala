@@ -562,17 +562,19 @@ class DijkstraSubUtxowSuite extends FunSuite:
       case DijkstraSubUtxowPredFailure.SubScriptIntegrityHashMismatch(m, _) =>
         assert(m.supplied != m.expected)
       case other => fail(s"$other")
+    // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648): SUBUTXOW's own
+    // failure, then SUBUTXO's block in its order
     judged(TxEnv.Validation.All) match
       case Right(
             Left(
               Vector(
+                integrityFailure,
                 DijkstraSubUtxowPredFailure.SubUtxoFailure(
                   DijkstraSubUtxoPredFailure.SubBadInputsUTxO(_)
                 ),
                 DijkstraSubUtxowPredFailure.SubUtxoFailure(
                   DijkstraSubUtxoPredFailure.SubWrongNetwork(Network.Mainnet, _)
-                ),
-                integrityFailure
+                )
               )
             )
           ) =>
@@ -582,10 +584,10 @@ class DijkstraSubUtxowSuite extends FunSuite:
       case Right(
             Left(
               Vector(
+                integrityFailure,
                 DijkstraSubUtxowPredFailure.SubUtxoFailure(
                   DijkstraSubUtxoPredFailure.SubBadInputsUTxO(_)
-                ),
-                integrityFailure
+                )
               )
             )
           ) =>

@@ -872,13 +872,13 @@ class DijkstraUtxowSuite extends FunSuite:
     val malformed = DijkstraUtxowPredFailure.MalformedGuardDatums[Dijkstra](guard)
     val missing =
       DijkstraUtxowPredFailure.MissingVKeyWitnessesUTXOW[Dijkstra](NonEmptySet.one(owner.hash))
-    // at the root the failures are in the reverse of the order the rule records them
-    // (`DijkstraUtxoRun.run`): the guards' datums last checked, the signatures first
+    // the failures in the order the rule records them, as the Leios build reports them
+    // (cardano-ledger 2db03976, dd6e99648): the signatures first, the guards' datums last checked
     assertEquals(
       judged(TxEnv.Validation.All),
-      Right(Left(Vector(malformed, signal(0), signal(1), signal(2), missing, signal(3))))
+      Right(Left(Vector(signal(3), missing, signal(2), signal(1), signal(0), malformed)))
     )
-    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(Vector(malformed, missing))))
+    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(Vector(missing, malformed))))
   }
 
   test("top-level UTXOW under NonStatic still runs every check the reference runs with runTest") {
@@ -938,8 +938,9 @@ class DijkstraUtxowSuite extends FunSuite:
         DijkstraUtxoPredFailure.NoCollateralInputs[Dijkstra]()
       )
     )
-    // at the root in the reverse of the order the rule records them: UTXO's block first, then the
-    // guards' datums, last checked, to the failing native script, first
+    // listed in the reverse of the order the rule records them: the guards' datums, last checked,
+    // to the failing native script, first; the Leios build reports them in the order recorded
+    // (cardano-ledger 2db03976, dd6e99648), then UTXO's block
     val runTests = Vector[UtxowPredFailure[Dijkstra]](
       DijkstraUtxowPredFailure.MalformedGuardDatums[Dijkstra](guard),
       DijkstraUtxowPredFailure.ScriptIntegrityHashMismatch[Dijkstra](
@@ -961,14 +962,14 @@ class DijkstraUtxowSuite extends FunSuite:
         NonEmptySet.one(failingHash)
       )
     )
-    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(utxo ++ runTests)))
+    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(runTests.reverse ++ utxo)))
     assertEquals(
       judged(TxEnv.Validation.All),
       Right(
         Left(
-          utxo ++ runTests.take(1) ++
+          runTests.drop(1).reverse ++
             Vector(DijkstraUtxowPredFailure.MissingRequiredGuards[Dijkstra](guard)) ++
-            runTests.drop(1)
+            runTests.take(1) ++ utxo
         )
       )
     )

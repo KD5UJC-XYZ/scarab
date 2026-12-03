@@ -312,6 +312,33 @@ class DijkstraRulesOracleSuite extends FunSuite:
   private lazy val certsCases: Vector[Json] =
     cases.filter(c => str(c.hcursor.downField("kind")) == "certs")
 
+  /** The cases whose recorded refusal, the w47 build's, the Leios build's pin 2db03976 reports in
+    * another order: its small-steps reports failures in the order they are emitted (4aa786fdf,
+    * dd6e99648), where 9df9f98c's inverted them by the parity of their depth. Held to the recorded
+    * failures in another order, pending the oracle's regeneration at the w48 pins (#1573).
+    */
+  private val reorderedAtW48: Set[String] = Set(
+    "certs/mixed-failures",
+    "entities/withdraw-mainnet",
+    "entities/direct-deposit-mainnet",
+    "bbody/devnet-37",
+    "bbody/other-body-size-and-hash",
+    "utxow/no-utxo"
+  )
+
+  /** Whether `ours` are a case's failures: the recorded ones, or, for a case of [[reorderedAtW48]],
+    * the recorded ones in any order.
+    */
+  private def sameFailures(name: String, ours: Vector[Bytes], recorded: Vector[Bytes]): Boolean =
+    ours == recorded ||
+      (reorderedAtW48(name) && ours.sortBy(_.hex) == recorded.sortBy(_.hex))
+
+  /** [[sameFailures]] of two verdicts. */
+  private def sameVerdict(name: String, ours: Verdict, recorded: Verdict): Boolean =
+    (ours, recorded) match
+      case (Verdict.Refused(fs), Verdict.Refused(rs)) => sameFailures(name, fs, rs)
+      case _                                          => ours == recorded
+
   /** The certs cases whose recorded verdict is the w47 build's and differs at cardano-ledger
     * 2db03976, with the w48 verdict, pending the oracle's regeneration at the w48 pins (#1573).
     */
@@ -329,7 +356,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
     val differing = certsCases.flatMap { c =>
       val name = str(c.hcursor.downField("name"))
       val (ours, expected) = (eraCerts(c), certsVerdict(c))
-      Option.when(ours != expected)(s"$name: $ours, the reference $expected")
+      Option.when(!sameVerdict(name, ours, expected))(s"$name: $ours, the reference $expected")
     }
     assertEquals(differing, Vector.empty[String])
   }
@@ -513,7 +540,8 @@ class DijkstraRulesOracleSuite extends FunSuite:
     }
     assertEquals(
       judged.collect {
-        case (name, ours, expected) if ours != expected => s"$name: $ours, the reference $expected"
+        case (name, ours, expected) if !sameVerdict(name, ours, expected) =>
+          s"$name: $ours, the reference $expected"
       },
       Vector.empty[String]
     )
@@ -799,8 +827,9 @@ class DijkstraRulesOracleSuite extends FunSuite:
     // each case registers the account with 2 ada (`setup`) and declares a refund of 3 ada
     // (`scripts/oracle/dijkstra-rules/run.py`): DELEG refuses the refund once, through CERT, CERTS
     // and ENTITIES (`Conway/Rules/Deleg.hs:245-261`, cardano-ledger 9df9f98c);
-    // ENTITIES runs before UTXOW, and LEDGER at the root reports its blocks last first, so UTXOW's
-    // block comes before ENTITIES' one failure
+    // ENTITIES runs before UTXOW, and the Leios build reports the blocks in the order they are
+    // emitted (cardano-ledger 2db03976, dd6e99648), so ENTITIES' one failure comes before UTXOW's
+    // block
     val refund = {
       import xyz.kd5ujc.scarab.ledger.era.rules.*
       L.DijkstraEntitiesFailure[Dijkstra](
@@ -820,7 +849,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
         case L.DijkstraUtxowFailure(_) => true
         case _                         => false
       }
-      assertEquals(fs, utxowPart :+ refund, name)
+      assertEquals(fs, refund +: utxowPart, name)
       val expected = reference(caseNamed(name))
       assertEquals(
         if utxowPart.isEmpty then Verdict.Accepted
@@ -847,7 +876,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
               Verdict.Refused(bs.map(b => payload(inLedgers(b).getOrElse(fail(s"$b")))))
             case other => fail(s"$other")
         else reference(caseNamed(name))
-      Option.when(ours != expected)(s"$name: $ours, the reference $expected")
+      Option.when(!sameVerdict(name, ours, expected))(s"$name: $ours, the reference $expected")
     }
     assertEquals(whole.size, 16)
     assertEquals(differing, Vector.empty[String])
@@ -907,7 +936,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
       val recorded = reference(c) match
         case Verdict.Accepted    => Vector.empty
         case Verdict.Refused(bs) => bs.flatMap(inLedgers)
-      assertEquals(ours, recorded, name)
+      assert(sameFailures(name, ours, recorded), s"$name: $ours, the reference $recorded")
       name -> ours.nonEmpty
     }
     assertEquals(
@@ -982,7 +1011,10 @@ class DijkstraRulesOracleSuite extends FunSuite:
           name -> false
         case Right(Left(fs)) =>
           val ours = fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.bbody(f)))
-          assertEquals(Verdict.Refused(ours), reference(c), name)
+          assert(
+            sameVerdict(name, Verdict.Refused(ours), reference(c)),
+            s"$name: $ours, the reference ${reference(c)}"
+          )
           name -> true
     }
     assertEquals(
