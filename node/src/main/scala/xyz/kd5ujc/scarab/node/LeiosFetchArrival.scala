@@ -102,9 +102,10 @@ final class LeiosFetchArrival[F[_], P](
     val wrongLength = sent != request.offeredSize
     // `hashSerialisedEndorserBlock`: the bytes' own digest, before they are decoded
     val received = EbHash.fromBytes(Blake2b.hash256.hash(bytes))
-    // `checkedEb`: the body, or why it is refused
-    val verdict: Either[LeiosFetchFault, LeiosEb] =
-      LeiosEb
+    for
+      _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received)).unlessA(received == h)
+      // `checkedEb`, once the hash holds: the body, or why it is refused
+      verdict = LeiosEb
         .decode(bytes)
         .leftMap(LeiosFetchFault.BlockUndecodable(point, _))
         .flatMap { eb =>
@@ -116,8 +117,6 @@ final class LeiosFetchArrival[F[_], P](
             LeiosFetchFault.ClosureTooBig(point, closure, word32(request.maxEbTxsSize))
           )
         }
-    for
-      _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received)).unlessA(received == h)
       // the novelty check, under the state: a body too old or already held is not written, and
       // one the verdict refuses is held with nothing to fetch. A novel body's transactions are
       // looked up in the mempool there, as the reference pulls them under its lock

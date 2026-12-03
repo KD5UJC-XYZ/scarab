@@ -519,6 +519,46 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
+    "decideLeiosCertify in the forger: from the next epoch, past the gap, nothing is announced (#1573)"
+  ) {
+    // LEIOSCERT refuses a certificate of an announcement of another epoch
+    // (`LeiosCertAnnouncedInPreviousEpoch`, cardano-ledger 2db03976 `LeiosCert.hs:120-124`), and
+    // header validation finds nothing to certify there (`AnnouncedInPreviousEpoch`): the forger's
+    // chain-dependent state, ticked into the slot's epoch as the forge ticks it
+    // ([[Forger.leaderView]]), holds no announcement
+    for
+      a <- announcing
+      (forged, endorsing, after) = a
+      vs <- votes(after, forged.header.hash, Vector(0, 1, 2, 3))
+      c = certifier(closureOf(endorsing), vs)
+      tip = refOf(forged.header)
+      next = geometry.epochOf(forged.slot) + 1
+      slot = geometry.firstSlot(next).max(forged.slot + gap)
+      ledger = Forger
+        .ledgerAt(after, Some(tip), next, slot, build)
+        .fold(e => fail(e.message), identity)
+      crossed = Forger.leaderView(ledger, after.protocol, next).protocol.dep
+      unticked = Forger.leaderView(ledger, after.protocol, geometry.epochOf(forged.slot))
+      parent = DijkstraParent(
+        after,
+        Some(tip),
+        nesOf(after),
+        ticked(nesOf(after), slot),
+        LeiosCertification.announcement(crossed)
+      )
+      decision <- decide(parent, slot, c)
+    yield
+      assertEquals(geometry.epochOf(slot), next)
+      // the state before the tick still holds the announcement the tick clears
+      assertEquals(
+        LeiosCertification.announcement(unticked.protocol.dep),
+        Some(endorsing.forged.point)
+      )
+      assertEquals(LeiosCertification.announcement(crossed), None)
+      assertEquals(decision, CertifyDecision.NothingAnnounced)
+  }
+
+  test(
     "no certificate, or no closure, or no announcement: the block certifies nothing and takes the pool's transaction"
   ) {
     for
