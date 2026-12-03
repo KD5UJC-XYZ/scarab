@@ -138,7 +138,8 @@
    "class": "Mirror",
    "digest": "4a2cfbf2073e330d",
    "evidence": [
-    "AllegraMaryTxDifferentialSuite"
+    "AllegraMaryTxDifferentialSuite",
+    "ShelleyTxDifferentialSuite"
    ],
    "note": "the keys in wire order, each value by the flat decoder's reader at the era's version",
    "structure": "differs",

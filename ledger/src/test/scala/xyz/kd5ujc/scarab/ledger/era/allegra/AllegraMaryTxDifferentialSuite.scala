@@ -591,12 +591,13 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         )
     )
 
+  // the corpora the typed loader does not read, each a `cases.jsonl` of rows with a verdict
   private val untyped: Vector[String] = Vector(
-    "recd-detached",
-    "tx-envelope",
-    "bootstrap-duplicates",
-    "bootstrap-chain-codes",
-    "era-decoders"
+    "fixtures/reference/recd-detached/cases.jsonl",
+    "fixtures/reference/tx-envelope/cases.jsonl",
+    "fixtures/reference/bootstrap-duplicates/cases.jsonl",
+    "fixtures/reference/bootstrap-chain-codes/cases.jsonl",
+    "fixtures/reference/era-decoders/cases.jsonl"
   )
 
   private def untypedRows(era: Era): Vector[Row] =
@@ -604,7 +605,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       case Era.Allegra => ("allegra", 3)
       case _           => ("mary", 4)
     untyped.flatMap(c =>
-      lines(s"fixtures/reference/$c/cases.jsonl")
+      lines(c)
         .filter(j => j.hcursor.get[String]("era").toOption.contains(name))
         // a row recorded at another decoder version is not the era's to read
         .filter(j => j.hcursor.get[Int]("version").toOption.forall(_ == version))

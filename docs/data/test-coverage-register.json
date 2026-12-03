@@ -1895,6 +1895,9 @@
       "resolution": "AllegraMaryTxDifferentialSuite compares every recorded case and corpus row.",
       "evidence": [
         "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraMaryTxDifferentialSuite.scala",
+        "fixtures/reference/era-decoders/README.md",
+        "fixtures/reference/recd-detached/README.md",
+        "fixtures/reference/tx-envelope/README.md",
         "fixtures/reference/refusals/README.md"
       ],
       "candidateRequired": false
