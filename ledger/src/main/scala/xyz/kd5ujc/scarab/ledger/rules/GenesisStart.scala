@@ -762,6 +762,12 @@ object GenesisStart:
                 go = seed,
                 layout = leios.copy(setCommittee = committee)
               ),
-              NewEpochState.Layout.Leios
+              // a record update of the state (9df9f98c `Shelley/Transition.hs:598-618`): the slot
+              // of the last tick is kept, `minBound` at genesis (cardano-ledger 2db03976
+              // `Shelley/Transition.hs:452`)
+              nes.layout match
+                case l: NewEpochState.Layout.Leios => l
+                case NewEpochState.Layout.Node11_1(_) =>
+                  NewEpochState.Layout.empty(StateLayout.Leios)
             )
           )

@@ -339,7 +339,7 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
     file.ext.map(_.ledgerState.state) match
       case Some(EraLedgerState.InShelleyEra(_, s)) =>
         assert(s.layout.stateLayout == StateLayout.Leios)
-        assertEquals(s.nes.layout, NewEpochState.Layout.Leios)
+        assertEquals(s.nes.layout, NewEpochState.Layout.empty(StateLayout.Leios))
         // the mark snapshot of a Conway state: epoch, committee size and key age zero, and the
         // set snapshot's committee empty (`State/SnapShots.hs:386-432`, cardano-ledger 9df9f98c)
         assertEquals(

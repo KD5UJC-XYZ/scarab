@@ -198,10 +198,10 @@ trait EpochStateCodecs extends RewardCodecs:
         pd.decode(n).map(NewEpochState.Layout.Node11_1(_)).at("pd")
       def encode(a: NewEpochState.Layout, out: Writer): Unit = a match
         case NewEpochState.Layout.Node11_1(stored) => pd.encode(stored, out)
-        case NewEpochState.Layout.Leios            => () // refused by `check`
+        case NewEpochState.Layout.Leios(_)         => () // refused by `check`
       override def check(a: NewEpochState.Layout): Option[ConstraintViolation] = a match
         case NewEpochState.Layout.Node11_1(stored) => pd.check(stored).map(_.at("pd"))
-        case NewEpochState.Layout.Leios            => ofThisLayout("NewEpochState", a)
+        case NewEpochState.Layout.Leios(_)         => ofThisLayout("NewEpochState", a)
 
   /** `NewEpochState` (`Types.hs:397-405`): `[epoch, blocks of the previous epoch, blocks of this
     * one, epoch state, reward update, pool distribution, stashed AVVM addresses]`, at the version
@@ -236,8 +236,18 @@ trait EpochStateCodecs extends RewardCodecs:
         )
       )
       new Codec[NewEpochState[E]]:
+        // w49 layout: encoded by the lead (#1573). `nesLastTickSlotNo` (first at cardano-ledger
+        // 2db03976) is not written, and reads as `minBound`.
         def decode(n: Node): Decoded[NewEpochState[E]] = record.decode(n).map { s =>
-          NewEpochState(s.epoch, s.bprev, s.bcur, s.es, s.ru, NewEpochState.Layout.Leios, s.avvm)
+          NewEpochState(
+            s.epoch,
+            s.bprev,
+            s.bcur,
+            s.es,
+            s.ru,
+            NewEpochState.Layout.empty(StateLayout.Leios),
+            s.avvm
+          )
         }
         private def view(s: NewEpochState[E]): NewEpochStateLeios[E] =
           NewEpochStateLeios(s.epoch, s.bprev, s.bcur, s.es, s.ru, s.avvm)

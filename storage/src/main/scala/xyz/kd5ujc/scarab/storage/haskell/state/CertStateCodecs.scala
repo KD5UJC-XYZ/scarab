@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 
 import cats.syntax.either.*
 import cats.syntax.traverse.*
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.{DecoderVersion, LedgerDecodeError, PoolParams, PoolRelays}
@@ -346,14 +346,28 @@ trait CertStateCodecs extends NodeTypeCodecs:
     * pools, their future parameters and their retirements.
     */
   given pState(using ProtVer): Codec[PState] =
-    Record.of[PState](
-      (
-        mapOf(vrfVerKeyHash, nonZero[Word64]),
-        mapOf(keyHash[StakePool], stakePoolState),
-        mapOf(keyHash[StakePool], stakePoolParams),
-        mapOf(keyHash[StakePool], epochNo)
+    // w49 layout: encoded by the lead (#1573). The four fields of the existing layouts; the BLS
+    // key hashes (`psBlsKeyHashes`, fifth at cardano-ledger 2db03976) are not written and read
+    // empty.
+    Record
+      .of[
+        (
+            SortedMap[VRFVerKeyHash, NonZero[Word64]],
+            SortedMap[KeyHash[StakePool], StakePoolState],
+            SortedMap[KeyHash[StakePool], StakePoolParams],
+            SortedMap[KeyHash[StakePool], EpochNo]
+        )
+      ](
+        (
+          mapOf(vrfVerKeyHash, nonZero[Word64]),
+          mapOf(keyHash[StakePool], stakePoolState),
+          mapOf(keyHash[StakePool], stakePoolParams),
+          mapOf(keyHash[StakePool], epochNo)
+        )
       )
-    )
+      .imap((v, p, f, r) => PState(v, p, f, r, Sorted.emptySet[BlsVerKeyHash]))(s =>
+        (s.vrfKeyHashes, s.stakePools, s.future, s.retiring)
+      )
 
   /** `DRepState` (`DRep.hs:165-198`): `[expiry, anchor, deposit, delegators]`. */
   given drepState(using ProtVer): Codec[DRepState] =

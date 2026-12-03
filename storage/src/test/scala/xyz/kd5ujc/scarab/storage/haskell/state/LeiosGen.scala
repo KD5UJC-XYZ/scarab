@@ -10,7 +10,7 @@ import xyz.kd5ujc.scarab.consensus.state.StateGen.given
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Values in the layout of the Leios build (#826): the generators of the 11.1 layout's values with
   * their layout parts replaced by Leios ones. The voting keys are valid BLS12-381 MinSig points,
@@ -118,7 +118,7 @@ object LeiosGen:
           )(nes.es.ls)
       ),
       ru = ru,
-      layout = NewEpochState.Layout.Leios
+      layout = NewEpochState.Layout.empty(StateLayout.Leios)
     )
 
   val perasRound: Gen[PerasRoundNo] = arb[PerasRoundNo]
