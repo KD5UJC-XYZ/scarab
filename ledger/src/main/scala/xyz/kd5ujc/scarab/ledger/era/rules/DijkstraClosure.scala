@@ -52,7 +52,7 @@ enum LeiosClosureDefect:
   case ReferencesMissing(eb: EbHash)
 
   /** The stored references do not decode (`UndecodableEndorserBlock`, thrown as
-    * `ExnCannotApplyEndorserBlock`, `Forker.hs:646-650`).
+    * `ExnCannotApplyEndorserBlock`, `Forker.hs:646-650`, ouroboros-consensus e22007791).
     */
   case ReferencesUndecodable(eb: EbHash, cause: xyz.kd5ujc.scarab.ledger.LedgerDecodeError)
 

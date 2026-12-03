@@ -50,13 +50,7 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   contramap,
   focus
 }
-import xyz.kd5ujc.scarab.ledger.state.{
-  BlocksMade,
-  ChainAccountState,
-  Dijkstra,
-  LedgerState,
-  SlotNo
-}
+import xyz.kd5ujc.scarab.ledger.state.{BlocksMade, ChainAccountState, Dijkstra, LedgerState, SlotNo}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.EndorserBlock
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, EvalResult, ExUnits, ScriptDecoder, ScriptEvaluator}
 
@@ -79,8 +73,8 @@ enum DijkstraRuleDefect:
     */
   case Leios(cause: LeiosCertificationDefect)
 
-  /** The references of an endorser block applied without validation are not the announced ones,
-    * or it was applied before ([[DijkstraEb.applyEndorserBlockNoValidation]]).
+  /** The references of an endorser block applied without validation are not the announced ones, or
+    * it was applied before ([[DijkstraEb.applyEndorserBlockNoValidation]]).
     */
   case EndorserBlock(cause: InvalidEndorserBlockReferences)
 
@@ -88,13 +82,13 @@ enum DijkstraRuleDefect:
   * `ValidateAll`, cardano-ledger 9df9f98c `Shelley/API/Validation.hs`): BBODY in one judgment,
   * every failure accumulated (`RuleT.Policy.Accumulate`), every check of its transactions validated
   * (`TxEnv.Validation.All`, the `ValidateAll` of `applyBlockEither`), and the application of an
-  * endorser block certified, which records none ([[DijkstraEb.applyEndorserBlockNoValidation]]). The
-  * proposals are their own state beside the ledger's, as LEDGER keeps them ([[ProposalsRecord]]).
-  * Of the events, only what the node's phase-2 counters read is kept ([[ScriptsTold]],
-  * [[DijkstraPhase2.counted]]), and a script the evaluator gives no verdict for is named by its
-  * batch, its level and its redeemer ([[DijkstraPhase2.named]]), as Conway's run names one
-  * ([[ConwayBlockRun]]); given the node's phase-2 observer (`--plutus-cases`), each batch whose
-  * scripts it runs, or could not collect, is observed ([[DijkstraPhase2.Observation]]): all
+  * endorser block certified, which records none ([[DijkstraEb.applyEndorserBlockNoValidation]]).
+  * The proposals are their own state beside the ledger's, as LEDGER keeps them
+  * ([[ProposalsRecord]]). Of the events, only what the node's phase-2 counters read is kept
+  * ([[ScriptsTold]], [[DijkstraPhase2.counted]]), and a script the evaluator gives no verdict for
+  * is named by its batch, its level and its redeemer ([[DijkstraPhase2.named]]), as Conway's run
+  * names one ([[ConwayBlockRun]]); given the node's phase-2 observer (`--plutus-cases`), each batch
+  * whose scripts it runs, or could not collect, is observed ([[DijkstraPhase2.Observation]]): all
   * Scarab's own, which change no rule's result.
   *
   * The run is serial ([[bbody]]), the executable reference, or a body program ([[program]]) whose
@@ -764,8 +758,8 @@ object DijkstraBlockRun:
     * ([[DijkstraEb.applyEndorserBlockNoValidation]]) at `lastTickSlotNo`, the slot of that block
     * (`nesLastTickSlotNo`), with that state's parameters `pp` and account `account`: a defect, the
     * refusal's failures, or the ledger state and the proposals after. Its judgment records nothing
-    * (`ValidateNone`), so a refusal does not come of it; references that are not the announced
-    * ones are its defect ([[DijkstraRuleDefect.EndorserBlock]]).
+    * (`ValidateNone`), so a refusal does not come of it; references that are not the announced ones
+    * are its defect ([[DijkstraRuleDefect.EndorserBlock]]).
     */
   def endorserBlock(
       globals: Globals,

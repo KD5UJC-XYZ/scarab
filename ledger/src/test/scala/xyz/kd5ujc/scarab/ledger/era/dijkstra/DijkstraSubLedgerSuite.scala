@@ -652,7 +652,11 @@ class DijkstraSubLedgerSuite extends FunSuite:
     )
     // its inputs already spent: SUBUTXOW's block, the last recorded, is reported first at the root
     val spent =
-      LedgerState[Dijkstra](start.cert, storedState(UTxO[Dijkstra](b.utxo.unUTxO -- inputsOf(sub))), None)
+      LedgerState[Dijkstra](
+        start.cert,
+        storedState(UTxO[Dijkstra](b.utxo.unUTxO -- inputsOf(sub))),
+        None
+      )
     assertEquals(
       judged(101, IsPhase2Valid.Phase2Valid, spent).map(_.map(_ => ())),
       Right(Left(Vector(inputsFailure(sub), mismatch)))

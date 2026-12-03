@@ -889,7 +889,9 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
   // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
   // wiring of that is the lead's.
-  test("the closure is applied to the parent unticked: a block of the next epoch ticks after it".ignore) {
+  test(
+    "the closure is applied to the parent unticked: a block of the next epoch ticks after it".ignore
+  ) {
     devnetStates.map { states =>
       // block 36's state; the closure is block 37's transaction; the certifying block is at slot
       // 400, the first of epoch 2, while the parent is in epoch 1
@@ -944,7 +946,9 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   // `applyEndorserBlockIfCertified`, ouroboros-consensus e22007791 `Forker.hs:515-545`), which this
   // case's parent, announcing through rc-2026w47's Praos2 state only, does not hold; the node's
   // wiring of that is the lead's.
-  test("the closure before the tick, not after: a ticked-parent mutant leaves another state".ignore) {
+  test(
+    "the closure before the tick, not after: a ticked-parent mutant leaves another state".ignore
+  ) {
     devnetStates.map { states =>
       // the parent is block 36's state, in epoch 1; the certifying block is at slot 400, the first of
       // epoch 2, so its tick crosses Dijkstra's epoch boundary
@@ -1049,7 +1053,9 @@ object MirrorDijkstraSuite:
       unread
     // the body as the store writes one of the closure's transactions (`LeiosEb.encode`)
     def lookupEbBody(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(closures.get(hash).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size)))))
+      IO.pure(
+        closures.get(hash).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
+      )
     def lookupEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
       IO.pure(closures.get(hash))
     def lookupDownloadedEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =

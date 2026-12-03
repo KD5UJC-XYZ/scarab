@@ -21,8 +21,8 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
 /** `DijkstraEbReferences era` (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs:
   * 60-94`, cardano-ledger 2db03976): the references of an endorser block, each transaction's hash
   * (`SafeHash EraIndependentTx`, e4abcf063) and size in bytes (a `Word32`), in their order, at
-  * least one and no hash twice (`OMap`, 9d20aed5e), with the bytes they were read from, which
-  * they are memoized as (`MemoBytes`): its hash is their Blake2b-256 digest (`hashAnnotated =
+  * least one and no hash twice (`OMap`, 9d20aed5e), with the bytes they were read from, which they
+  * are memoized as (`MemoBytes`): its hash is their Blake2b-256 digest (`hashAnnotated =
   * getMemoSafeHash`) and its size their length (`originalBytesSize`). Made only by
   * [[EbReferences.decode]], so no references have a hash or a size their contents do not have.
   */
@@ -36,7 +36,7 @@ final class EbReferences private (
   /** `originalBytesSize`: the length of the bytes the references were read from. */
   def originalBytesSize: Long = original.size.toLong
 
-  // `Eq` of `MemoBytes` compares the bytes (`EqRaw`, `Endorser.hs:94`)
+  // `Eq` of `MemoBytes` compares the bytes (`EqRaw`, `Endorser.hs:94`, cardano-ledger 2db03976)
   override def equals(that: Any): Boolean = that match
     case other: EbReferences => original == other.original
     case _                   => false
@@ -50,9 +50,9 @@ object EbReferences:
 
   /** `DecCBOR (Annotator (DijkstraEbReferences era))` (`Endorser.hs:66-72` and `:90-93`,
     * cardano-ledger 2db03976, a158a6e5f) read whole (`decodeFullAnnotator`), at Dijkstra's decoder
-    * version 12: a map, definite or indefinite, of each transaction's hash, a byte string of 32 bytes
-    * (`DecCBOR (PackedBytes 32)`, chunked from version 12, [[ByteStrings.Chunked]]), to its size, a
-    * `Word32` (`decodeWord32`), in the order of the map (`decodeOMap`,
+    * version 12: a map, definite or indefinite, of each transaction's hash, a byte string of 32
+    * bytes (`DecCBOR (PackedBytes 32)`, chunked from version 12, [[ByteStrings.Chunked]]), to its
+    * size, a `Word32` (`decodeWord32`), in the order of the map (`decodeOMap`,
     * `libs/cardano-data/src/Data/SimpleOMap/Strict.hs:375-386`, cardano-ledger 2db03976); a hash
     * twice is refused (`decodeListLikeEnforceNoDuplicates`), and so is an empty map ("Empty
     * EbReferences are not allowed", `Endorser.hs:66-69`).
@@ -96,9 +96,8 @@ object EndorserBlock:
   /** `decodeEndorserBlock` (ouroboros-consensus e22007791 `ouroboros-consensus-cardano/src/shelley/
     * Ouroboros/Consensus/Shelley/Leios.hs:86-98`): the references ([[EbReferences.decode]]) and
     * each transaction, as an endorser block holds it, read whole at Dijkstra's decoder version
-    * (`DecCBOR (Annotator (Tx TopTx DijkstraEra))`, its block-body form,
-    * `Dijkstra/Tx.hs:272-275` and `:512-513`, cardano-ledger 2db03976), the first that fails the
-    * failure.
+    * (`DecCBOR (Annotator (Tx TopTx DijkstraEra))`, its block-body form, `Dijkstra/Tx.hs:272-275`
+    * and `:512-513`, cardano-ledger 2db03976), the first that fails the failure.
     */
   def decode(references: Bytes, txs: Vector[Bytes]): Either[EndorserBlockError, EndorserBlock] =
     for

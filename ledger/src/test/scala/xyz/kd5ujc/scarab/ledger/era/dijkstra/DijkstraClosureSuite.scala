@@ -593,7 +593,8 @@ class DijkstraClosureSuite extends FunSuite:
 
   // ---- the endorser block applied without validation (cardano-ledger 2db03976, `Dijkstra/Block.hs`)
 
-  private def cborNode(v: xyz.kd5ujc.scarab.codec.Value) = xyz.kd5ujc.scarab.codec.Node(v, Bytes.empty)
+  private def cborNode(v: xyz.kd5ujc.scarab.codec.Value) =
+    xyz.kd5ujc.scarab.codec.Node(v, Bytes.empty)
 
   /** The references of `txs` as a canonical map of each one's hash to its size. */
   private def referencesBytes(txs: Vector[(Bytes, Long)]): Bytes =
@@ -614,14 +615,18 @@ class DijkstraClosureSuite extends FunSuite:
       ok(
         EbReferences.decode(
           referencesBytes(
-            records.map(r => xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(r.raw) -> r.raw.size.toLong)
+            records.map(r =>
+              xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(r.raw) -> r.raw.size.toLong
+            )
           )
         )
       ),
       records.map(_.tx)
     )
 
-  private val headerHash = ok(xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(Bytes.fromArray(Array.fill(32)(4))))
+  private val headerHash = ok(
+    xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(Bytes.fromArray(Array.fill(32)(4)))
+  )
 
   private def announcementOf(eb: EndorserBlock, slot: BigInt, applied: Boolean = false) =
     xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
@@ -667,11 +672,13 @@ class DijkstraClosureSuite extends FunSuite:
       (ls.copy[Dijkstra](lastEbAnnouncement = None), proposals),
       (closure.ls, closureProposals)
     )
-    // the announcement marked applied (`ebIsAppliedL .~ True`, `Eb.hs:226-229`)
+    // the announcement marked applied (`ebIsAppliedL .~ True`, `Eb.hs:226-229`, cardano-ledger 2db03976)
     assertEquals(ls.lastEbAnnouncement, Some(announcementOf(eb, tip, applied = true)))
   }
 
-  test("an endorser block applied without validation where none was announced is the node's defect") {
+  test(
+    "an endorser block applied without validation where none was announced is the node's defect"
+  ) {
     val eb = endorserBlockOf(sampleBlock.take(1))
     assertEquals(
       appliedEb(eb, start, sampleBlock.head.ebSlot),
@@ -685,7 +692,9 @@ class DijkstraClosureSuite extends FunSuite:
     )
   }
 
-  test("every failure of the references is the defect, in the reference's order, the slot unchecked") {
+  test(
+    "every failure of the references is the defect, in the reference's order, the slot unchecked"
+  ) {
     val eb = endorserBlockOf(sampleBlock.take(2))
     val size = eb.references.originalBytesSize
     val otherHash = EbHash.fromBytes(Bytes.fromArray(Array.fill(32)(9)))
@@ -744,11 +753,13 @@ class DijkstraClosureSuite extends FunSuite:
     assertEquals(read.hash.bytes, xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(definite))
     // the order is the map's, not the hashes'
     assertEquals(
-      ok(EbReferences.decode(referencesBytes(Vector(h2 -> 20L, h1 -> 10L)))).txRefs.toVector.map(_._1.bytes),
+      ok(EbReferences.decode(referencesBytes(Vector(h2 -> 20L, h1 -> 10L)))).txRefs.toVector
+        .map(_._1.bytes),
       Vector(h2, h1)
     )
     // an indefinite map: the same references, its own bytes' hash
-    val indefinite = Bytes.fromArray(Array(0xbf.toByte)) ++ definite.drop(1) ++ Bytes.fromArray(Array(0xff.toByte))
+    val indefinite =
+      Bytes.fromArray(Array(0xbf.toByte)) ++ definite.drop(1) ++ Bytes.fromArray(Array(0xff.toByte))
     val readIndefinite = ok(EbReferences.decode(indefinite))
     assertEquals(readIndefinite.txRefs, read.txRefs)
     assertNotEquals(readIndefinite.hash, read.hash)

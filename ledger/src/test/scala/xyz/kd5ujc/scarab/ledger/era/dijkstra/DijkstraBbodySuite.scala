@@ -584,7 +584,8 @@ class DijkstraBbodySuite extends FunSuite:
         (e, o) =>
           DijkstraBlockRun.program(
             on,
-            DijkstraBbodyEnv.of(testnetPParams, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
+            DijkstraBbodyEnv
+              .of(testnetPParams, ChainAccountState(Coin(0), Coin(0)), Right(LeiosCommittee.empty)),
             ok(DijkstraBlock.decode(raw)),
             xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
             history,
@@ -943,7 +944,10 @@ class DijkstraBbodySuite extends FunSuite:
       .andThen(dp.hkdLeiosAnnouncementPeriodLengthL[Identity])
       .replace(period(0L))
       .andThen(
-        PParams.lensHKD[Dijkstra].andThen(dp.hkdLeiosVotePeriodLengthL[Identity]).replace(period(0L))
+        PParams
+          .lensHKD[Dijkstra]
+          .andThen(dp.hkdLeiosVotePeriodLengthL[Identity])
+          .replace(period(0L))
       )
       .andThen(
         PParams
@@ -958,7 +962,9 @@ class DijkstraBbodySuite extends FunSuite:
           .replace(UnitInterval.boundRational(Rational(3, 4)).getOrElse(fail("3/4")))
       )(testnetPParams)
 
-  private val leiosKeys: Vector[(xyz.kd5ujc.scarab.crypto.bls.SecretKey, xyz.kd5ujc.scarab.crypto.bls.VerificationKey)] =
+  private val leiosKeys: Vector[
+    (xyz.kd5ujc.scarab.crypto.bls.SecretKey, xyz.kd5ujc.scarab.crypto.bls.VerificationKey)
+  ] =
     Vector.tabulate(4) { n =>
       val seed = ok(
         xyz.kd5ujc.scarab.crypto.bls.Seed
@@ -971,10 +977,13 @@ class DijkstraBbodySuite extends FunSuite:
   private lazy val leiosCommittee: LeiosCommittee =
     LeiosCommittee(leiosKeys.map(k => LeiosSeat(Rational(1, 4), Some(k._2.bytes))))
 
-  /** A certificate of three of the four seats over the CBOR of `over` (cardano-ledger 17c3bda47). */
+  /** A certificate of three of the four seats over the CBOR of `over` (cardano-ledger 17c3bda47).
+    */
   private def leiosCertOver(over: xyz.kd5ujc.scarab.ledger.state.Hash32) =
     val committee = ok(DijkstraLeiosCert.committee(leiosCommittee))
-    val message = ok(xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(over.bytes).toRight("width")).signable
+    val message = ok(
+      xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(over.bytes).toRight("width")
+    ).signable
     ok(
       xyz.kd5ujc.scarab.crypto.bls.Certificate.aggregateLeiosCert(
         committee,
@@ -1016,7 +1025,8 @@ class DijkstraBbodySuite extends FunSuite:
   ) =
     DijkstraBbodyRun.bbody(
       globals,
-      DijkstraBbodyEnv.of(oneSlotPParams, ChainAccountState(Coin(0), Coin(0)), Right(leiosCommittee)),
+      DijkstraBbodyEnv
+        .of(oneSlotPParams, ChainAccountState(Coin(0), Coin(0)), Right(leiosCommittee)),
       ok(DijkstraBlock.decode(raw)),
       context,
       empty.copy(ls = empty.ls.copy(lastEbAnnouncement = lastEbAnnouncement)),
@@ -1043,7 +1053,8 @@ class DijkstraBbodySuite extends FunSuite:
       case Right(Right(after)) => after._1
       case other               => fail(s"not admitted: $other")
 
-  private val announcedEb = flat.EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash(3).bytes), 223L)
+  private val announcedEb =
+    flat.EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash(3).bytes), 223L)
 
   /** The announcement of [[announcedEb]] made by a header of hash `over` in slot 201. */
   private def announcement(over: xyz.kd5ujc.scarab.ledger.state.Hash32, applied: Boolean) =
@@ -1057,7 +1068,9 @@ class DijkstraBbodySuite extends FunSuite:
   private def headerHashOf(raw: Bytes) =
     ok(DijkstraBlock.decode(raw)).blockHeader.hash
 
-  test("BBODY records the announcement made in the block header, unapplied, with its slot and hash") {
+  test(
+    "BBODY records the announcement made in the block header, unapplied, with its slot and hash"
+  ) {
     val raw = leiosBlock(flag = false, Some(announcedEb), None)
     val after = leiosAdmitted(raw, None)
     assertEquals(
@@ -1075,7 +1088,9 @@ class DijkstraBbodySuite extends FunSuite:
     assertEquals(headerHashOf(raw).bytes, ok(LeiosBlock.decode(raw)).header.hash)
   }
 
-  test("BBODY replaces an announcement with a newer one, and clears it when a block announces none") {
+  test(
+    "BBODY replaces an announcement with a newer one, and clears it when a block announces none"
+  ) {
     val earlier = Some(announcement(hash(4), applied = true))
     assertEquals(leiosAdmitted(leiosBlock(false, None, None), earlier).ls.lastEbAnnouncement, None)
     val raw = leiosBlock(false, Some(announcedEb), None)
