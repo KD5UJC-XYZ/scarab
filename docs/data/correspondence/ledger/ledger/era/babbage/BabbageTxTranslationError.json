@@ -1,10 +1,11 @@
 {
  "entries": {
   "enum ledger.era.babbage.BabbageTxPart": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "f47ec4fc6a4851d9",
-   "note": "the labels the translation gives each part's read",
-   "structure": "same",
+   "note": "a closed enum of the three parts where the reference passes each read a Text label (TxBody, TxWitness, AuxData); no reference recording of the translation's refusals exists to compare the label with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Translation.hs",
@@ -19,10 +20,11 @@
    ]
   },
   "enum ledger.era.babbage.BabbageTxTranslationError": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "bdfd8bf1ade9271d",
-   "note": "the DecoderError of the translation, labelled with its part; its cause is the era decoder's typed refusal of the part, where the reference's carries the decoder's message",
-   "structure": "same",
+   "note": "Undecodable(part, cause), the part and the Babbage decoder's typed refusal, where the reference returns a DecoderError: a labelled deserialisation failure or a labelled leftover-input failure (decodeFullAnnotator); no reference recording of the translation's refusals exists to compare with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Translation.hs",

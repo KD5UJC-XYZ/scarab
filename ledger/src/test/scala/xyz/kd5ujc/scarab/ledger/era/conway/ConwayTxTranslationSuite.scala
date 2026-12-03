@@ -87,10 +87,10 @@ class ConwayTxTranslationSuite extends munit.FunSuite:
       envelopes("babbage").map((what, raw) => what -> babbageWhole(what, raw))
 
   test("every recorded Babbage transaction translates as Conway's decoders read its parts") {
-    val carried = recorded.map((what, tx) => layouts.map(same(what, tx, _)).forall(identity))
-    val refused = recorded.zip(carried).collect { case ((what, tx), false) =>
-      what -> ConwayTx.translate(tx, StateLayout.Node11_1).swap.toOption
-    }
+    // at each layout, the transactions refused there and why
+    def refused(l: StateLayout) = recorded.flatMap((what, tx) =>
+      Option.when(!same(what, tx, l))(what -> ConwayTx.translate(tx, l).swap.toOption)
+    )
     assertEquals(recorded.size, 45)
     // the four recorded transactions that propose a parameter update (key 6 of Babbage's body),
     // which Conway's body does not have, and the one whose redeemers are empty, which Conway's
@@ -101,8 +101,7 @@ class ConwayTxTranslationSuite extends munit.FunSuite:
         EraTxError.Decode(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(6)))
       )
     )
-    assertEquals(
-      refused,
+    val expected =
       Vector(
         update("fixtures/eras/blocks.hex transaction 0"),
         update("fixtures/eras/blocks.hex transaction 1"),
@@ -115,7 +114,7 @@ class ConwayTxTranslationSuite extends munit.FunSuite:
           )
         )
       )
-    )
+    layouts.foreach(l => assertEquals(refused(l), expected, s"at $l"))
   }
 
   test("a transaction marked invalid is carried with its flag") {
@@ -166,4 +165,48 @@ class ConwayTxTranslationSuite extends munit.FunSuite:
           assertEquals(ConwayTx.decode(t, l), Left(cause))
         case other => fail(s"at $l: $other")
     }
+  }
+
+  /** The part a refusal names, fixed by the reference's order of reads and not by the decoders
+    * here: the translation reads the body, then the witness set, then the auxiliary data
+    * (`Conway/Translation.hs:95-97`, cardano-ledger f649f975), so of several refused parts the
+    * first read is named. Auxiliary data whose metadata holds label 0 twice (`a2 00 01 00 02`) is
+    * read in Babbage, at version 7, as a map that keeps one value per key, and refused in Conway,
+    * at version 9, which refuses a repeated key (`decodeMapByKey`,
+    * `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs:815-823`,
+    * cardano-ledger f649f975).
+    */
+  test("of several refused parts, the first the reference reads is named: body, witnesses, aux") {
+    val raw = envelopes("babbage")
+      .collectFirst { case ("babbage transaction with its flag", r) => r }
+      .getOrElse(fail("no row"))
+    val xs = items(raw)
+    val body = xs(0).original
+    val wits = xs(1).original
+    val duplicateLabel = hex("a200010002")
+    val updated =
+      withEntry(body, 6, hex("82a1581c" + "00" * 28 + "a1000100"))
+    val emptyRedeemers = blockTxs(Era.Babbage, Vector("fixtures/preview/empty-redeemers.hex"))
+      .collectFirst { case ("fixtures/preview/empty-redeemers.hex transaction 3", t) =>
+        t.witnesses
+      }
+      .getOrElse(fail("no empty-redeemers transaction 3"))
+    def part(b: Bytes, w: Bytes): Vector[Option[ConwayTxPart]] =
+      val tx = babbage("parts", Block.Transaction(b, w, Some(duplicateLabel), true))
+      layouts.map(l =>
+        ConwayTx.translate(tx, l).swap.toOption.map {
+          case ConwayTxTranslationError.Undecodable(p, _) => p
+        }
+      )
+    def at(p: ConwayTxPart) = layouts.map(_ => Some(p))
+    // the body and the witness set read in Conway alone: the auxiliary data is named
+    assertEquals(
+      layouts.map(l => ConwayTx.translate(babbageWhole("row", raw), l).isRight),
+      layouts.map(_ => true)
+    )
+    assertEquals(part(body, wits), at(ConwayTxPart.AuxData))
+    // and the empty redeemers: the witness set
+    assertEquals(part(body, emptyRedeemers), at(ConwayTxPart.TxWitness))
+    // and the update: the body
+    assertEquals(part(updated, emptyRedeemers), at(ConwayTxPart.TxBody))
   }

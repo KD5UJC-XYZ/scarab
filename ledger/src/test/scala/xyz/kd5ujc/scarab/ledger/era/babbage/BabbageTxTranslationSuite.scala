@@ -88,15 +88,14 @@ class BabbageTxTranslationSuite extends munit.FunSuite:
       envelopes("alonzo").map((what, raw) => what -> alonzoWhole(what, raw))
 
   test("every recorded Alonzo transaction translates as Babbage's decoders read its parts") {
-    val carried = recorded.map((what, tx) => layouts.map(same(what, tx, _)).forall(identity))
-    val refused = recorded.zip(carried).collect { case ((what, tx), false) =>
-      what -> BabbageTx.translate(tx, StateLayout.Node11_1).swap.toOption
-    }
+    // at each layout, the transactions refused there and why
+    def refused(l: StateLayout) = recorded.flatMap((what, tx) =>
+      Option.when(!same(what, tx, l))(what -> BabbageTx.translate(tx, l).swap.toOption)
+    )
     assertEquals(recorded.size, 30)
     // one: the Preview transaction proposing `d` (key 12 of Alonzo's parameter update), which
     // Babbage's parameter update does not have
-    assertEquals(
-      refused,
+    val expected =
       Vector(
         "fixtures/preview/alonzo-txs.hex transaction 0" -> Some(
           BabbageTxTranslationError.Undecodable(
@@ -105,7 +104,7 @@ class BabbageTxTranslationSuite extends munit.FunSuite:
           )
         )
       )
-    )
+    layouts.foreach(l => assertEquals(refused(l), expected, s"at $l"))
   }
 
   test("a transaction marked invalid is carried with its flag") {
