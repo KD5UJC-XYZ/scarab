@@ -4,7 +4,7 @@
    "class": "Gap",
    "digest": "f47ec4fc6a4851d9",
    "note": "a closed enum of the three parts where the reference passes each read a Text label (TxBody, TxWitness, AuxData); no reference recording of the translation's refusals exists to compare the label with",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
    "structure": "differs",
    "upstream": [
     {
@@ -23,7 +23,7 @@
    "class": "Gap",
    "digest": "bdfd8bf1ade9271d",
    "note": "Undecodable(part, cause), the part and the Babbage decoder's typed refusal, where the reference returns a DecoderError: a labelled deserialisation failure or a labelled leftover-input failure (decodeFullAnnotator); no reference recording of the translation's refusals exists to compare with",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
    "structure": "differs",
    "upstream": [
     {
