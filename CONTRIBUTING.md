@@ -276,7 +276,8 @@ error.
 
 Each piece of work lives in its own git worktree (`git worktree add`) with its own build container,
 devnet name and sbt server socket. Work branches from and targets `main` for now; run the
-change-level gates and rebase onto the intended target before reporting. The owner will activate
+change-level gates on the substantive change before first reporting it ready. If the target advances,
+follow [rebase validation](#rebase-validation). The owner will activate
 `feat/*` -> `dev` -> `main` promotion separately. After that cutover, only the same repository's
 `dev` branch may be promoted into `main`; all other PR targets accept any source branch.
 The [promotion workflow](docs/promotion-cutover.md) replaces main's merge button at cutover,
@@ -300,14 +301,31 @@ Dedicated public genesis-sync and observation campaigns remain v0.3 work; per-ch
 gates remain required.
 
 <a id="rebase-validation"></a>
-**Rebase validation** follows the change-level gates, with one exception. When every conflict the rebase
-met is confined to the correspondence map (`docs/data/correspondence/`), the performance register
-(`docs/data/performance-log.json` and the pages rendered from it), or both, and the code applies without
-conflict resolution, run `scripts/preflight` without `--check` plus every test suite of each module that
-the pull request's whole diff touches. Run these checks on the rebased head, say plainly in the pull
-request that this exception was used, and let `main`'s CI check the merged code. Never present receipts
-from another revision as checks of the rebased head. The owner's decision of 2026-11-18 is in the
-[decisions register](docs/decisions.md#process).
+**Rebase validation.** Run local preflight and the [level's gates](#levels) on each substantive change.
+If only the target moves, compare the incoming changes with the inputs to the gates already run.
+In the PR, identify the tested head and base, the results being reused, and how the incoming changes
+affect them. Recheck factual claims against the new base. Apply the rule for the **target** branch:
+
+- **`feat/*`.** A clean merge can proceed on the earlier pass if the incoming changes are demonstrably
+  unrelated. An independent changelog fragment is one example. Check dependencies, shared codecs,
+  fixtures and build inputs as well as files edited directly. If impact is uncertain or code conflicts
+  need resolution, validate the combined tree using the change-level gates.
+- **`dev`, `main` and the release branches.** Before merging, verify that required checks passed on the
+  combination of the current PR head and target tip. Compare both commits with the CI run. Reuse each
+  passing check for what it actually exercised. Run affected scenarios or local-only checks that CI
+  did not cover. When the combination is already green and the remaining gates are covered, report
+  ready without pushing a rebase. A target advance calls for fresh integration evidence. For a PR workflow that checks out the\n  GitHub test merge, verify the parents of the checkout from the passing run against the current\n  head and base. A green check attached only to the source commit does not establish that pair.
+- **Promotion.** After cutover, the [controller](docs/promotion-cutover.md) also requires the approved
+  head and base for `dev` to `main`. Refresh the promotion if either moves. Until cutover, PRs into
+  `main` use the same integration rule above. For other targets use the ordinary change-level gates.
+
+Only the owner can waive an outstanding local gate, by explicitly confirming the particular case in
+the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,
+review or promotion approval. Record it in the PR under `## Preflight waiver` with `Scope: PR #N`,
+`Question:` (the gate and requested scope), `Asked at:`, `Decision:` (the approved scope and any
+replacement evidence) and `Decided at:` (UTC timestamps). The metadata check validates the record's
+form; the owner's answer supplies the authority. Ordinary reuse above needs only the gate evidence.
+See the [owner decision for #1575](docs/decisions.md#process).
 
 ### Changelog fragments
 

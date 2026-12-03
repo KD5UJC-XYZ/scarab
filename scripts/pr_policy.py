@@ -61,7 +61,9 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_storage_format import GUARD, approval_problems, outside_format_change, touches_freeze  # noqa: E402
+from check_storage_format import (  # noqa: E402
+    CLOCK_SKEW, GUARD, approval_problems, outside_format_change, parse_utc, touches_freeze,
+)
 import codex_review  # noqa: E402
 
 
@@ -553,10 +555,44 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
+# A gate waiver is declared under its own heading. Catch the informal citations used before #1575
+# as well, including in PRs written without the template. Ignore examples in fenced blocks and comments.
+WAIVER_CLAIM = re.compile(
+    r"\bone[- ]time\s+exception\s+for\s+this\s+session\b"
+    r"|\b(?:preflight|gates?)\s+(?:exception|waiver)\s*:(?!\s*(?:none\b|n/a\b))"
+    r"|\b(?:skipped|omitted)\s+(?:the\s+)?(?:local\s+)?(?:scripts/)?preflight(?:\s+--check)?\s+(?:per|under|by)\b"
+    r"|\b(?:scripts/)?preflight(?:\s+--check)?\s+(?:(?:was|is)\s+)?waived\b"
+    r"|\b(?:standing|blanket|session(?:[- ]wide)?|one[- ]time)\s+(?:gate|preflight)\s+(?:exception|waiver)\b"
+    r"|\b(?:preflight|gates?)\b[^.!?\n]{0,90}\b(?:under|per|using)\b[^.!?\n]{0,60}\b(?:exception|waiver)\b"
+    r"|\b(?:waiv(?:e|ed|ing)\s+(?:the\s+)?(?:local\s+)?(?:preflight|gate)|(?:preflight|local gate)\s+(?:was\s+)?waived)\b",
+    re.IGNORECASE,
+)
+
+
+def check_preflight_waiver(pr):
+    """A PR may record a waiver only for itself. The owner's decision remains a human check."""
+    body = pr.get("body") or ""
+    record = rendered_section(body, "preflight waiver")
+    if record is None:
+        prose = " ".join(line.strip() for line in rendered_lines(body)).replace("**", "").replace("`", "")
+        require(not WAIVER_CLAIM.search(prose),
+                'a gate exception needs the PR-specific owner record under "## Preflight waiver" (CONTRIBUTING.md)')
+        return
+    scopes = re.findall(r"(?im)^\s*(?:[-*]\s+)?Scope:\s*([^\n]+?)\s*$", record)
+    require(scopes == [f"PR #{pr['number']}"], "Preflight waiver: Scope must name this PR only")
+    fields = approval_record(record)
+    require(fields.get("question") and fields.get("decision"),
+            "Preflight waiver: record the requested gate and the owner's decision")
+    asked, decided = parse_utc(fields.get("asked_at")), parse_utc(fields.get("decided_at"))
+    require(asked and decided and asked < decided <= datetime.now(timezone.utc) + CLOCK_SKEW,
+            "Preflight waiver: record Asked at and Decided at in UTC, in order")
+
+
 def check_body(pr, files=(), evidence=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
     passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
     the pull request's comments and reviews, for `check_review`."""
+    check_preflight_waiver(pr)
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
     if promotion(pr):
