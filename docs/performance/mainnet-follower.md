@@ -714,11 +714,10 @@ over the same blocks, up to Scarab's tip. CPU is each process's CPU time: Scarab
 `rts_gc_cpu_ms`, the runtime's total CPU time; on this machine the latter matched cardano-node's kernel CPU ticks
 (`cardano_node_metrics_Stat_cputicks_int`) times 10 ms at the times sampled.
 
-![The run's dashboard at its end: sync time to the tip 26:20:54 for Scarab and 42:38:01 for cardano-node 11.2.1, both synced in Conway at protocol 11.0; block height and blocks per second over time for each node with era bands; Scarab's lead in blocks, peaking near 4.3 million; hours, CPU-seconds per 1,000 blocks and Scarab's speed relative to cardano-node per era; CPU cores in use, resident memory and Scarab's JVM heap over time](../assets/mainnet-side-by-side-2026-12-03.png)
+![The run's dashboard at its end: sync time to the tip 26:20:54 for Scarab and 42:38:01 for cardano-node 11.2.1, both synced in Conway at protocol 11.0; block height and blocks per second over time for each node with era bands; Scarab's lead in blocks, peaking near 4.3 million; hours, CPU-seconds per 1,000 blocks and Scarab's speed relative to cardano-node per era; CPU cores in use, resident memory, Scarab's JVM heap over time, and each node's peak memory during the sync](../assets/mainnet-side-by-side-2026-12-03.png)
 
-*The run's dashboard on 2026-12-03, after both nodes had reached the tip (times in UTC). Its "Peak memory kept"
-figure for Scarab, 36.5 GiB, includes the hours Scarab then spent at the tip, where it collects rarely and the
-5-minute low stays high; up to its tip the figure was 23.9 GiB, as the table below gives.*
+*The run's dashboard from the start to 2026-12-03 17:05 UTC, after both nodes had reached the tip (times in UTC).
+"Peak memory during sync" covers each node up to its own tip.*
 
 <!-- register:table perf-79.t3 -->
 | Era | Scarab, hours | cardano-node, hours | Scarab's speed relative to cardano-node | CPU-seconds per 1,000 blocks, Scarab | CPU-seconds per 1,000 blocks, cardano-node |
