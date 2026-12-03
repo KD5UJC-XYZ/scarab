@@ -290,7 +290,7 @@ ADACOIN, ADAPAY, CARDANO and CARDANO FOUNDATION, plus the logos.
   that it distributes the Cardano Foundation or IOG software.
 - Section 3.1 grants automatic permission for a software package title "exclusively intended to
   support the Cardano Code and Project" (or to "extend or improve" it) when no official sponsorship
-  is implied. This repository is a free, open-source, unofficial compatible implementation, so the
+  is implied. This repository is a free, open-source, independent compatible implementation, so the
   name `Scarab` falls under it. The policy's own permitted example is a free theme called
   "Gold Plated Cardano".
 - Section 3.3 requires written permission for domain names, company or organisation names,
