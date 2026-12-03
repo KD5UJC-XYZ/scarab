@@ -34,7 +34,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   DState,
   Dijkstra,
   Hash32,
+  KeyHash,
   ScriptHash,
+  StakePool,
   Staking,
   EpochNo,
   LedgerState,
@@ -2012,15 +2014,16 @@ class DijkstraLedgerSuite extends FunSuite:
       ),
       inUtxo(DijkstraUtxoPredFailure.UtxosFailure(tag))
     )
-    // `:72-73`, through Dijkstra's POOL's injection of Shelley's (`Dijkstra/Rules/Pool.hs:146`,
-    // cardano-ledger 9df9f98c), and `:75-76`
+    // `:72-73`, through Dijkstra's POOL's injection of Shelley's (`Dijkstra/Rules/Pool.hs:150-158`,
+    // cardano-ledger 2db03976, which no longer takes the minimum cost's, 992167eac), and `:75-76`
+    val unregistered = KeyHash
+      .fromBytes[StakePool](xyz.kd5ujc.scarab.codec.Bytes.fromArray(Array.fill(28)(1.toByte)))
+      .fold(e => fail(e.toString), identity)
     assertEquals(
-      into(
-        ShelleyPoolPredFailure.StakePoolCostTooLowPOOL[Dijkstra](Mismatch(Coin(1), Coin(2)))
-      ),
+      into(new ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](unregistered)),
       inCert(
         ConwayCertPredFailure.PoolFailure(
-          DijkstraPoolPredFailure.StakePoolCostTooLowPOOL(Mismatch(Coin(1), Coin(2)))
+          DijkstraPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL(unregistered)
         )
       )
     )
