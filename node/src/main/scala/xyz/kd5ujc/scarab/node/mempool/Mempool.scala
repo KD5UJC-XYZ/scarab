@@ -5,7 +5,7 @@ import cats.effect.{Async, Ref}
 import cats.effect.std.{Mutex, Semaphore}
 import cats.mtl.{Ask, Raise}
 import cats.mtl.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{LedgerFailure, StorageError}
+import xyz.kd5ujc.scarab.ledger.{LedgerFailure, LeiosCertificationDefect, StorageError}
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import io.circe.{Encoder, JsonObject}
@@ -251,13 +251,15 @@ object Mempool:
       // the peer's connection as it is, the transaction not held
       case Rejection.DijkstraUnjudged(_, cause) =>
         cause match
+          // LEIOSCERT's defects come of a block's certificate, which no transaction holds
           case DijkstraUnjudged.Rules(
-                DijkstraRuleDefect.Unavailable(_) | DijkstraRuleDefect.Pool(_)
+                DijkstraRuleDefect.Unavailable(_) | DijkstraRuleDefect.Pool(_) |
+                DijkstraRuleDefect.Leios(LeiosCertificationDefect.Native(_))
               ) | DijkstraUnjudged.Projection(_) =>
             Some(NetworkError.Unjudged(Protocols.TxSubmission2, cause))
           case DijkstraUnjudged.Rules(
                 DijkstraRuleDefect.UtxoState(_) | DijkstraRuleDefect.Ledger(_) |
-                DijkstraRuleDefect.Gov(_)
+                DijkstraRuleDefect.Gov(_) | DijkstraRuleDefect.Leios(_)
               ) | DijkstraUnjudged.UtxoState(_) =>
             None
       // no verdict on a Conway transaction, as on a Dijkstra one: a script the evaluator cannot

@@ -885,8 +885,11 @@ class DijkstraRulesOracleSuite extends FunSuite:
     val pp = params(c)
     DijkstraBbodyRun.bbody(
       bbodyGlobals,
-      xyz.kd5ujc.scarab.ledger.era.rules
-        .BbodyEnv[Dijkstra](DijkstraCorpus.era(pp), ChainAccountState(Coin(0), Coin(0))),
+      xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyEnv.of(
+        DijkstraCorpus.era(pp),
+        ChainAccountState(Coin(0), Coin(0)),
+        Right(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+      ),
       ok(DijkstraBlock.decode(hex(str(h.downField("block"))))),
       xyz.kd5ujc.scarab.ledger.era.rules
         .DijkstraUtxoContext(
