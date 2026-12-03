@@ -179,7 +179,7 @@ class DijkstraPoolReapSuite extends FunSuite:
         reaped
       )
     )
-    val ps = EraLedger.pState(LedgerState[Dijkstra](after.cert, after.utxo))
+    val ps = EraLedger.pState(LedgerState[Dijkstra](after.cert, after.utxo, None))
     assertEquals(ps.blsKeyHashes.toSet, Set(2, 3, 8).map(n => BlsKey.hash(key(n))))
     assertEquals(ps.blsKeyHashes, PState.populateBlsKeyHashes(ps).blsKeyHashes)
   }

@@ -312,11 +312,23 @@ class DijkstraRulesOracleSuite extends FunSuite:
   private lazy val certsCases: Vector[Json] =
     cases.filter(c => str(c.hcursor.downField("kind")) == "certs")
 
+  /** The certs cases whose recorded verdict is the w47 build's and differs at cardano-ledger
+    * 2db03976, with the w48 verdict, pending the oracle's regeneration at the w48 pins (#1573).
+    */
+  private val certsChangedAtW48: Map[String, Verdict] = Map(
+    // a cost below the minimum: Dijkstra's POOL no longer checks it (992167eac)
+    "certs/pool-register-cost-low" -> Verdict.Accepted
+  )
+
+  /** The verdict a certs case is held to: the recorded one, or the w48 one where it changed. */
+  private def certsVerdict(c: Json): Verdict =
+    certsChangedAtW48.getOrElse(str(c.hcursor.downField("name")), reference(c))
+
   test("the era-typed CERTS gives the reference's verdict on every certs case, byte for byte") {
     assertEquals(certsCases.size, 27)
     val differing = certsCases.flatMap { c =>
       val name = str(c.hcursor.downField("name"))
-      val (ours, expected) = (eraCerts(c), reference(c))
+      val (ours, expected) = (eraCerts(c), certsVerdict(c))
       Option.when(ours != expected)(s"$name: $ours, the reference $expected")
     }
     assertEquals(differing, Vector.empty[String])
@@ -403,7 +415,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
         case other => fail(s"$name: $other")
     }
     assertEquals(agreed.size, 27)
-    assertEquals(agreed.count(identity), certsCases.count(c => reference(c) == Verdict.Accepted))
+    assertEquals(agreed.count(identity), certsCases.count(c => certsVerdict(c) == Verdict.Accepted))
   }
 
   test("ENTITIES admits the transaction of the devnet block the reference accepted") {
@@ -556,12 +568,31 @@ class DijkstraRulesOracleSuite extends FunSuite:
     case Right(Left(fs)) =>
       Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.gov(f))))
 
+  /** The gov cases whose recorded verdict is the w47 build's and to which the rules of
+    * cardano-ledger 2db03976 add a failure, with the failure's bytes, pending the oracle's
+    * regeneration at the w48 pins (#1573). Their failures are compared without their order, which
+    * small-steps also changed there (dd6e99648, 4aa786fdf).
+    */
+  private val govAddedAtW48: Map[String, Bytes] = Map(
+    // the case's update sets key 38, the maximum pledge leverage, to 1/2: `MalformedProposal` of
+    // its `ParameterChange` (`ppuWellFormed`, `Dijkstra/PParams.hs:1168`, d85f58814)
+    "gov/pool-vote-key-38" -> hex("82018400f6a11826d81e820102f6")
+  )
+
+  /** Whether `ours` is a gov case's verdict: the recorded one, or with what w48 adds. */
+  private def isGovVerdict(name: String, ours: Verdict, recorded: Verdict): Boolean =
+    (govAddedAtW48.get(name), ours, recorded) match
+      case (None, _, _) => ours == recorded
+      case (Some(added), Verdict.Refused(fs), Verdict.Refused(rs)) =>
+        fs.sortBy(_.hex) == (rs :+ added).sortBy(_.hex)
+      case (Some(_), _, _) => false
+
   test("the era-typed GOV gives the reference's verdict on every gov case, byte for byte") {
     assertEquals(govCases.size, 44)
     val differing = govCases.flatMap { c =>
       val name = str(c.hcursor.downField("name"))
       val (ours, expected) = (eraGov(c), reference(c))
-      Option.when(ours != expected)(s"$name: $ours, the reference $expected")
+      Option.when(!isGovVerdict(name, ours, expected))(s"$name: $ours, the reference $expected")
     }
     assertEquals(differing, Vector.empty[String])
   }
@@ -631,7 +662,12 @@ class DijkstraRulesOracleSuite extends FunSuite:
     // 9df9f98c): key 38 is of no stake pool group (`Dijkstra/PParams.hs:236`)
     eraGovRun(byName("gov/pool-vote-key-38")) match
       case Right(Left(fs)) =>
-        val failures = fs.toChain.toVector
+        // with the w48 rules, the update's leverage of 1/2 is a malformed proposal too
+        // ([[govAddedAtW48]])
+        val failures = fs.toChain.toVector.filter {
+          case DijkstraGovPredFailure.MalformedProposal(_) => false
+          case _                                           => true
+        }
         assertEquals(failures.size, 1)
         failures.head match
           case DijkstraGovPredFailure.DisallowedVoters(votes) =>
@@ -654,7 +690,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
         assertEquals(gas.size, 1)
         assertEquals(gas.head.gasStakePoolVotes.size, 1)
       case other => fail(s"not admitted: $other")
-    poolVoteCases.foreach(n => assertEquals(eraGov(byName(n)), reference(byName(n)), n))
+    poolVoteCases.foreach(n => assert(isGovVerdict(n, eraGov(byName(n)), reference(byName(n))), n))
   }
 
   // ---- the era-typed LEDGER and LEDGERS -----------------------------------------------------------
