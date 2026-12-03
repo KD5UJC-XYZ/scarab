@@ -423,6 +423,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
             what
           )
           assertEquals(tx.sizeTxForFeeCalculation, flat.size, what)
+          assertEquals(tx.auxData.map(_.rep.raw), flat.auxiliary, what)
           parts.foreach(t => assertEquals(AllegraTx.decode(t, l), Right(tx), what))
         case _ =>
           val tx = MaryTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
@@ -436,6 +437,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
             what
           )
           assertEquals(tx.sizeTxForFeeCalculation, flat.size, what)
+          assertEquals(tx.auxData.map(_.rep.raw), flat.auxiliary, what)
           parts.foreach(t => assertEquals(MaryTx.decode(t, l), Right(tx), what))
     }
 
@@ -758,3 +760,168 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       case LedgerDecodeError.ZeroDenominator(_)   => LedgerDecodeError.ZeroDenominator(update)
       case LedgerDecodeError.ArrayLength(_, x, y) => LedgerDecodeError.ArrayLength(update, x, y)
       case other                                  => other
+
+  // ---- whole transactions with auxiliary data
+
+  test("a crafted transaction with auxiliary data of either form is read alike both ways") {
+    val sig = "8200581c" + "22" * 28
+    Vector(Era.Allegra, Era.Mary).foreach { era =>
+      val (_, raw) = wholeTxs(era).headOption.getOrElse(fail(s"no recorded $era transaction"))
+      val xs = items(raw)
+      Vector("a10102", s"82a1010282${sig}820401", "82a080").foreach { aux =>
+        val whole = Bytes(Vector(0x83.toByte)) ++ xs(0).original ++ xs(1).original ++ hex(aux)
+        sameTx(era, whole, None, s"$era with $aux")
+      }
+    }
+  }
+
+  // ---- the reference's recorded block bodies
+
+  /** The reference's recorded Allegra and Mary block bodies (the `blockbody` rows of
+    * `recd-detached` and `bootstrap-chain-codes`, each its three segments), put after a recorded
+    * header of the era as a block the block decoder reads: the era's body reads them, with the flat
+    * decoder's hash and transaction ids, and, where the row records them, the reference's.
+    */
+  test(
+    "the reference's recorded Allegra and Mary block bodies are read with the reference's hashes"
+  ) {
+    val counts = Vector(Era.Allegra, Era.Mary).map { era =>
+      val (name, tag) = era match
+        case Era.Allegra => ("allegra", 0x03)
+        case _           => ("mary", 0x04)
+      val (_, raw, _) = blocks.find(_._3.era == era).getOrElse(fail(s"no recorded $era block"))
+      val header = items(items(raw)(1).original)(0).original
+      val rows = Vector(
+        "fixtures/reference/recd-detached/cases.jsonl",
+        "fixtures/reference/bootstrap-chain-codes/cases.jsonl"
+      ).flatMap(f =>
+        lines(f)
+          .filter(j => j.hcursor.get[String]("era").toOption.contains(name))
+          .filter(j => j.hcursor.get[String]("kind").toOption.contains("blockbody"))
+      )
+      rows.foreach { j =>
+        val what = s"$era ${str(j, "name")}"
+        val block = Bytes(Vector(0x82, tag, 0x84).map(_.toByte)) ++ header ++ hex(str(j, "bytes"))
+        val flat = Block.decodeShelley(block) match
+          case Right(b: Block.Shelley) => b
+          case other                   => fail(s"$what: $other")
+        val decoded = DecodedBlock.decode(block) match
+          case Right(Right(d)) => d
+          case other           => fail(s"$what: $other")
+        layouts.foreach { l =>
+          val (hash, ids) = era match
+            case Era.Allegra =>
+              val t = EraTx.allegra
+              given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
+              val body =
+                ShelleyBlockBody.allegraOf(decoded, l).fold(e => fail(s"$what: $e"), identity)
+              (
+                body.hash.bytes,
+                body.txs.map(tx => t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx)))
+              )
+            case _ =>
+              val t = EraTx.mary
+              given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
+              val body = ShelleyBlockBody.maryOf(decoded, l).fold(e => fail(s"$what: $e"), identity)
+              (
+                body.hash.bytes,
+                body.txs.map(tx => t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx)))
+              )
+          assertEquals(hash, flat.bodyHash, what)
+          assertEquals(ids, flat.transactions.map(_.id), what)
+          j.hcursor.get[String]("bodyHash").toOption.foreach(h => assertEquals(hash, hex(h), what))
+          j.hcursor
+            .get[Vector[String]]("txids")
+            .toOption
+            .foreach(xs => assertEquals(ids, xs.map(hex), what))
+        }
+      }
+      era -> rows.size
+    }
+    assertEquals(counts, Vector(Era.Allegra -> 10, Era.Mary -> 10))
+  }
+
+  // ---- mutants
+
+  /** The bytes cut short, with a byte flipped, a byte deleted and a byte doubled at each of up to
+    * 64 places spread over them.
+    */
+  private def mutants(raw: Bytes): Vector[Bytes] =
+    val bytes = raw.value
+    val step = math.max(1, bytes.size / 64)
+    (0 until bytes.size by step).toVector.flatMap { i =>
+      Vector(
+        bytes.take(i),
+        bytes.updated(i, (bytes(i) ^ 0x01).toByte),
+        bytes.patch(i, Nil, 1),
+        bytes.patch(i, Vector(bytes(i)), 0)
+      ).map(Bytes(_))
+    }
+
+  /** A witness set read both ways: alike, and an accepted one compared whole. Whether accepted. */
+  private def sameWitsVerdict(era: Era, raw: Bytes): Boolean =
+    val flat = FlatWitnesses.decode(raw, era)
+    val read = era match
+      case Era.Allegra => AllegraTxWits.decode(raw).map(allegraWits)
+      case _           => MaryTxWits.decode(raw).map(maryWits)
+    (read, flat) match
+      case (Right(w), Right(f)) =>
+        assertEquals(
+          BabbageTestKit.witsViewDifferences(w, BabbageTestKit.flatWitsView(f)),
+          Vector.empty,
+          raw.hex
+        )
+        true
+      case (Left(e), Left(_)) =>
+        assert(cause(e).isDefined, s"${raw.hex}: $e")
+        false
+      case other => fail(s"${raw.hex}: $other")
+
+  /** A whole transaction read both ways at every layout: alike, and an accepted one compared whole.
+    * Whether accepted.
+    */
+  private def sameTxVerdict(era: Era, raw: Bytes): Boolean =
+    if FlatTx.fromEnvelope(raw, era).isRight then
+      sameTx(era, raw, None, raw.hex)
+      true
+    else
+      layouts.foreach { l =>
+        val read = era match
+          case Era.Allegra => AllegraTx.fromEnvelope(raw, l).map(_ => ())
+          case _           => MaryTx.fromEnvelope(raw, l).map(_ => ())
+        read match
+          case Left(e)  => assert(cause(e).isDefined, s"${raw.hex}: $e")
+          case Right(_) => fail(s"${raw.hex} at $l: the flat decoder refuses it")
+      }
+      false
+
+  test(
+    "mutants of every distinct Allegra and Mary body, witness set and transaction are judged alike"
+  ) {
+    val outcomes = Vector(Era.Allegra, Era.Mary).map { era =>
+      val txs = wholeTxs(era).map(_._2).distinct
+      val parts = txs.map(items)
+      val bodies = parts.map(_(0).original).distinct
+      val wits = parts.map(_(1).original).distinct
+      val b = bodies.flatMap(mutants).map(sameBody(era, _, s"$era body mutant"))
+      val w = wits.flatMap(mutants).map(sameWitsVerdict(era, _))
+      val t = txs.flatMap(mutants).map(sameTxVerdict(era, _))
+      (
+        era,
+        (bodies.size, wits.size, txs.size),
+        Vector(b, w, t).map(o => (o.size, o.count(identity)))
+      )
+    }
+    // the distinct parts, the mutants of each, and those both ways accept
+    assertEquals(
+      outcomes,
+      Vector(
+        (
+          Era.Allegra,
+          (10, 10, 10),
+          Vector((3464, 709), (3484, 810), (2776, 595))
+        ),
+        (Era.Mary, (17, 17, 17), Vector((5532, 1175), (6148, 1427), (4800, 1043)))
+      )
+    )
+  }
