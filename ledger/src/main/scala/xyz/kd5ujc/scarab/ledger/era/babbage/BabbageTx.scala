@@ -157,8 +157,8 @@ object BabbageTx:
 
   /** `TranslateEra BabbageEra (Tx TopTx)` (`eras/babbage/impl/src/Cardano/Ledger/Babbage/
     * Translation.hs:61-78`, cardano-ledger f649f975): the body, the witness set and the auxiliary
-    * data of an Alonzo transaction, in that order, each written as Alonzo memoized it (`toCBOR` of a
-    * memoized part is the bytes it was read from) and read by Babbage's decoder of the part at
+    * data of an Alonzo transaction, in that order, each written as Alonzo memoized it (`toCBOR` of
+    * a memoized part is the bytes it was read from) and read by Babbage's decoder of the part at
     * Babbage's lowest version, 7 (`translateEraThroughCBOR`,
     * `libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs:115-123`, through
     * `translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,

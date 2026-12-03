@@ -14,7 +14,7 @@ enum BabbageTxPart derives CanEqual:
 
 /** Why an Alonzo transaction does not carry into Babbage ([[BabbageTx.translate]]). */
 enum BabbageTxTranslationError derives CanEqual:
-  /** A part does not read at Babbage's version: the `DecoderError` of `TranslateEra BabbageEra
-    * (Tx TopTx)`, labelled with the part (`Translation.hs:61-72`, cardano-ledger f649f975).
+  /** A part does not read at Babbage's version: the `DecoderError` of `TranslateEra BabbageEra (Tx
+    * TopTx)`, labelled with the part (`Translation.hs:61-72`, cardano-ledger f649f975).
     */
   case Undecodable(part: BabbageTxPart, cause: EraTxError)
