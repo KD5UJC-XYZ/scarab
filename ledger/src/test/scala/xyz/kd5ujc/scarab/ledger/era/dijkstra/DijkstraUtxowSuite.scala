@@ -781,31 +781,33 @@ class DijkstraUtxowSuite extends FunSuite:
     (B.topTx(topBody, B.witnesses(topBody, Vector(signer))), spent)
 
   test(
-    "UTXOW admits a batch whose witness script an output of the same batch also holds as its reference script"
+    "UTXOW refuses a batch whose witness script an output of the same batch also holds as its reference script"
   ) {
-    // `dijkstraUtxowTransition` (`Dijkstra/Rules/Utxow.hs:262-277`, cardano-ledger 9df9f98c, the
-    // Leios testnet build rc-2026w47) takes the reference scripts from the UTxO alone
-    // (`getReferenceScripts originalUtxo allRefScriptInputs`), so a script the batch needs and
-    // gives as a witness stays needed, wherever the batch also creates an output holding it.
-    // rc-2026w48 (cardano-ledger 2db03976, `8ad70261c`, CIP-0172) adds the reference scripts of the
-    // outputs the batch creates (`getRefScriptsFromCreatedTxOuts`) and so refuses such a batch with
-    // `ExtraneousScriptWitnessesUTXOW`: it refused the Leios testnet's block 169151 (slot
-    // 3,783,186), whose sub-transaction gives a PlutusV4 script as a witness and creates an
-    // output holding it. The testnet runs rc-2026w47, which applies that block, as must Scarab.
-    // UTXOW alone spends the top level's inputs and creates its outputs; the sub-transactions' are
-    // SUBLEDGERS', which LEDGER runs before it (`Dijkstra/Rules/Ledger.hs:406,476`, cardano-ledger
-    // 9df9f98c), so their inputs are still here
+    // `dijkstraUtxowTransition` (`Dijkstra/Rules/Utxow.hs:270-289`, cardano-ledger 2db03976, CIP-0172,
+    // commit 8ad70261c) adds to the reference scripts from the UTxO those of the outputs the batch
+    // creates (`getRefScriptsFromCreatedTxOuts`), so a script the batch needs, holds on an output it
+    // creates and also gives as a witness is an extraneous witness
+    // (`ExtraneousScriptWitnessesUTXOW`), wherever in the batch the output is: the refusal of the
+    // Leios testnet's block 169151 (slot 3,783,186) by rc-2026w48, which rc-2026w47 applied. UTXOW
+    // alone spends the top level's inputs and creates its outputs; the sub-transactions' are
+    // SUBLEDGERS', which LEDGER runs before it, so their inputs are still here
+    val native = B.arr(B.uint(0), B.bytes(signer.hash))
+    val nativeHash = B.scriptHash(0, B.encode(native))
     CreatedBy.values.foreach { where =>
       val (tx, spent) = witnessAlsoCreatedAsReference(where)
-      builtUtxow(tx, spent, TxEnv.Validation.All) match
-        case Right(Right((after, _))) =>
-          assertEquals(
-            after.utxo.utxo.keys.toSet,
-            spent.unUTxO.keySet -- held(signer).unUTxO.keySet + TxIn(bodies.id(tx.body), 0),
-            s"$where"
+      assertEquals(
+        builtUtxow(tx, spent, TxEnv.Validation.All).map(_.map(_ => ()).left.map(_.toChain.toVector)),
+        Right(
+          Left(
+            Vector[UtxowPredFailure[Dijkstra]](
+              DijkstraUtxowPredFailure.ExtraneousScriptWitnessesUTXOW[Dijkstra](
+                NonEmptySet.one(nativeHash)(using cats.Order.fromOrdering)
+              )
+            )
           )
-          assertEquals(after.fees, Coin(builtFee), s"$where")
-        case other => fail(s"$where not admitted: $other")
+        ),
+        s"$where"
+      )
     }
   }
 

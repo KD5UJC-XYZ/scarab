@@ -32,7 +32,12 @@ class DijkstraRematchSuite extends munit.FunSuite:
           same(c.name, expected, read.tx, read.isValid == IsPhase2Valid.Phase2Valid, read.raw)
         case Right(other) => fail(s"${c.name}: carried into ${other.era}")
         case Left(era) =>
-          assert(!bool(expected, "accepted"), s"${c.name}: refused")
+          // a case the build's new pin refuses where cardano-ledger 9df9f98c carried it
+          // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]): recorded as carried
+          assert(
+            !bool(expected, "accepted") || !xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(c.name),
+            s"${c.name}: refused"
+          )
           assertEquals(era, Era.Conway, s"${c.name}: the mismatch names the transaction's era")
     }
   }

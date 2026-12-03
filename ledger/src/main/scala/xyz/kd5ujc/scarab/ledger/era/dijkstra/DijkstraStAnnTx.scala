@@ -117,7 +117,7 @@ object DijkstraStAnnTx:
     val txBody = t.body[TxLevel.Top](tx)
     val protVer = p.ppProtocolVersionL.get(pp)
     val scriptsNeeded = Eval.later(u.getScriptsNeeded[TxLevel.Top](utxo, txBody))
-    val scriptsProvided = Eval.later(u.getScriptsProvided[TxLevel.Top](utxo, tx))
+    val scriptsProvided = Eval.later(u.getScriptsProvided(utxo, tx))
     val resolved = Eval.later(
       AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose(
         protVer,

@@ -175,7 +175,7 @@ object ConwayUTxO:
   ): Set[Bytes] =
     getConwayWitsVKeyNeededWith[E, L](_ => true)(utxo, body)
 
-  /** `getConwayWitsVKeyNeededWith` (`Conway/UTxO.hs:180-191`, cardano-ledger 2db03976, 7ec62bae0):
+  /** `getConwayWitsVKeyNeededWith` (`Conway/UTxO.hs:196-207`, cardano-ledger 2db03976, 7ec62bae0):
     * [[getConwayWitsVKeyNeeded]], the owners of a pool the body registers needed only where
     * `ownersWitnessRequired` holds of its parameters
     * ([[ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith]]).
@@ -230,10 +230,16 @@ object ConwayUTxO:
     ): MultiAssetValue = conwayProducedValue(pp, isPoolRegistered, body)
     // `getScriptsProvided = getBabbageScriptsProvided`, `Conway/UTxO.hs:126`, cardano-ledger
     // f649f975
-    override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Conway], tx: Tx[L, Conway])(using
-        l: txOf.bodyOf.Level[L]
+    override def getScriptsProvided(
+        utxo: UTxO[Conway],
+        tx: Tx[TxLevel.Top, Conway]
     ): ScriptsProvided[Conway] =
-      BabbageUTxO.getBabbageScriptsProvided[Conway, L](utxo, tx)(using txOf, txOf.bodyOf, l, l)
+      BabbageUTxO.getBabbageScriptsProvided[Conway, TxLevel.Top](utxo, tx)(using
+        txOf,
+        txOf.bodyOf,
+        txOf.bodyOf.top,
+        txOf.bodyOf.top
+      )
 
     // `getScriptsNeeded = getConwayScriptsNeeded`, `Conway/UTxO.hs:128`, cardano-ledger f649f975
     override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Conway], body: TxBody[L, Conway])(using

@@ -94,10 +94,11 @@ object AlonzoEraUTxO:
       // `getScriptsProvided _ tx = ScriptsProvided (tx ^. witsTxL . scriptTxWitsL)`,
       // `Alonzo/UTxO.hs:119`, cardano-ledger f649f975: the witnesses' scripts alone, Alonzo having
       // no reference script
-      override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Alonzo], tx: Tx[L, Alonzo])(using
-          l: txOf.bodyOf.Level[L]
+      override def getScriptsProvided(
+          utxo: UTxO[Alonzo],
+          tx: Tx[TxLevel.Top, Alonzo]
       ): ScriptsProvided[Alonzo] =
-        ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[L](tx)))
+        ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[TxLevel.Top](tx)(using txOf.bodyOf.top)))
 
       // `getScriptsNeeded = getAlonzoScriptsNeeded`, `Alonzo/UTxO.hs:121`, cardano-ledger f649f975
       override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Alonzo], body: TxBody[L, Alonzo])(using

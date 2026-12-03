@@ -124,3 +124,62 @@ class DijkstraPoolReapSuite extends FunSuite:
     assertEquals(reap(held(1), PoolParamsBlsKey.Node11_1), notYet)
     assertEquals(reap(PoolBlsKey.Node11_1, PoolParamsBlsKey.Node11_1), notYet)
   }
+
+  test("the BLS key hashes pools stop using are released, as the reference recomputes them") {
+    // `Dijkstra/Rules/PoolReap.hs:108-126, 166-172` and its post-condition (`:75-80`),
+    // cardano-ledger 2db03976
+    def pool(n: Int) = params.copy(
+      operator = Bytes(Vector.fill(28)(n.toByte)),
+      vrfKeyHash = Bytes(Vector.fill(32)(n.toByte))
+    )
+    def poolId(n: Int) = right(Convert.keyHash[StakePool](pool(n).operator))
+    def state(n: Int, k: Option[Int]) = right(
+      Convert.poolState(
+        pool(n),
+        PoolBlsKey.Leios(k.map(i => BlsKeyState(key(i), registeredIn))),
+        CompactCoin.fromUnsigned(5L),
+        Sorted.emptySet[Credential[Staking]]
+      )
+    )
+    def waiting(n: Int, k: Option[Int]) =
+      poolId(n) -> Build.stakePoolParams(pool(n), PoolParamsBlsKey.Leios(k.map(key)))
+    // 1 switches from key 1 to 2; 2 keeps 3; 3 drops 4; 4 retires with 5; 5 switches from 6 to 7
+    // and retires; 6 takes 8
+    val active =
+      Vector(1 -> Some(1), 2 -> Some(3), 3 -> Some(4), 4 -> Some(5), 5 -> Some(6), 6 -> None)
+    val ps0 = PState.populateBlsKeyHashes(
+      Translate.populateVRFKeyHashes(
+        Empty.pState.copy(
+          stakePools = Sorted.map(active.map((n, k) => poolId(n) -> state(n, k))),
+          future = Sorted.map(
+            Vector(
+              waiting(1, Some(2)),
+              waiting(2, Some(3)),
+              waiting(3, None),
+              waiting(5, Some(7)),
+              waiting(6, Some(8))
+            )
+          ),
+          retiring = Sorted.map(Vector(poolId(4) -> reaped, poolId(5) -> reaped))
+        )
+      )
+    )
+    assertEquals(ps0.blsKeyHashes.toSet, (1 to 8).map(n => BlsKey.hash(key(n))).toSet)
+    val ls = xyz.kd5ujc.scarab.ledger.state.Build
+      .ledgerState[Dijkstra](xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.testnetStored)
+    val after = right(
+      Sts(DijkstraPoolReap.sts)(
+        TestLedger.globals,
+        (),
+        PoolreapState(
+          ls.utxo,
+          ChainAccountState(Coin(0), Coin(0)),
+          EraLedger.withPState(ls, ps0).cert
+        ),
+        reaped
+      )
+    )
+    val ps = EraLedger.pState(LedgerState[Dijkstra](after.cert, after.utxo, None))
+    assertEquals(ps.blsKeyHashes.toSet, Set(2, 3, 8).map(n => BlsKey.hash(key(n))))
+    assertEquals(ps.blsKeyHashes, PState.populateBlsKeyHashes(ps).blsKeyHashes)
+  }

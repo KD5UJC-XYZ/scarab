@@ -51,7 +51,8 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
 
   /** The transactions in their block form, by source. */
   private lazy val sources: Vector[(String, Vector[Bytes])] =
-    val corpus = DijkstraCorpus.leiosCorpus
+    // as recorded, its indices those of the recorded verdicts ([[DijkstraOnePassExpected]])
+    val corpus = DijkstraCorpus.leiosCorpusRecorded
     Vector(
       "testnet blocks" -> DijkstraCorpus.testnetBlocks.flatMap((_, raw) => blockTxs(raw)),
       "devnet blocks" -> DijkstraCorpus.devnetBlocks.flatMap((_, raw) => blockTxs(raw)),
@@ -86,7 +87,7 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
 
   /** The mempool forms, by source: the crossing corpus's and the devnet's submitted transaction. */
   private lazy val submitted: Vector[(String, Vector[Bytes])] = Vector(
-    "crossing corpus" -> DijkstraCorpus.crossingForms,
+    "crossing corpus" -> DijkstraCorpus.crossingFormsRecorded,
     "devnet submission" -> Vector(DijkstraCorpus.devnetSubmitted)
   )
 
@@ -189,11 +190,12 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     assertEquals(counts("testnet blocks")._1, Map(Accepted -> 40))
     assertEquals(counts("devnet blocks")._1, Map(Accepted -> 1))
     assertEquals(counts("endorser block closure"), (Map(Accepted -> 323), Map(Accepted -> 323)))
-    // the Leios build's verdicts: the 273 transactions it accepts and the 263 it refuses, five of
-    // them not one item of CBOR
+    // the Leios build's verdicts: the 273 transactions it accepted at cardano-ledger 9df9f98c and
+    // the 263 it refused, five of them not one item of CBOR, less the three its new pin refuses
+    assertEquals(DijkstraOnePassExpected.corpusAtPin.size, 3)
     assertEquals(
       counts("Leios corpus transactions")._1,
-      Map(Accepted -> 273, Refused -> 258, NotCbor -> 5)
+      Map(Accepted -> (273 - 3), Refused -> (258 + 3), NotCbor -> 5)
     )
     assertEquals(counts("Leios corpus blocks")._1, Map(Accepted -> 63))
     assertEquals(counts("script contexts")._1, Map(Accepted -> 11))
@@ -204,9 +206,14 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     assertEquals(counts("UTXOW cases")._1, Map(Accepted -> (11 + 1)))
     assertEquals(counts("ENTITIES cases")._1, Map(Accepted -> 13))
     assert(counts("BBODY cases")._1.getOrElse(Accepted, 0) > 0, counts("BBODY cases").toString)
+    // the crossing corpus's 149, one of which the new pin refuses: its redeemers name a purpose
+    // twice (cardano-ledger 262016784)
     assertEquals(
       forms,
-      Map("crossing corpus" -> Map(Accepted -> 149), "devnet submission" -> Map(Accepted -> 1))
+      Map(
+        "crossing corpus" -> Map(Accepted -> 148, Refused -> 1),
+        "devnet submission" -> Map(Accepted -> 1)
+      )
     )
   }
 
@@ -236,14 +243,21 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
             )
       }
     }
-    submitted.foreach((name, txs) =>
-      txs.zipWithIndex.foreach((raw, i) =>
-        assert(DijkstraTx.fromSubmission(raw).isRight, s"$name $i")
+    // every submitted form is accepted but the one the new pin refuses with one of its new
+    // refusals ([[DijkstraOnePassExpected.refusalsAtPin]])
+    val refusedAtPin = submitted.flatMap((name, txs) =>
+      txs.zipWithIndex.flatMap((raw, i) =>
+        DijkstraTx.fromSubmission(raw).left.toOption.map { e =>
+          assert(DijkstraOnePassExpected.refusalsAtPin(e), s"$name $i: $e")
+          e
+        }
       )
     )
-    // the 258 refusals of the corpus, its five items that are not CBOR, and its seven without a
-    // mempool form: the five, a block form of three items and a list of four that is indefinite
-    assertEquals((corpus.size, corpusNotCbor.size, corpusNoMempoolForm.size), (258, 5, 7))
+    assertEquals(refusedAtPin, Vector(DijkstraOnePassExpected.redeemerTwice))
+    // the 258 refusals of the corpus and the three of the new pin, its five items that are not
+    // CBOR, and its seven without a mempool form: the five, a block form of three items and a list
+    // of four that is indefinite
+    assertEquals((corpus.size, corpusNotCbor.size, corpusNoMempoolForm.size), (258 + 3, 5, 7))
   }
 
   // ---- mutants
@@ -437,18 +451,25 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     }
     val outcomes = tally(read.map(_._2).toVector)
     val parts = read.map(_._1).toSet
-    // as recorded: each mutant's outcome and refusal, their tally, and the distinct refusals
+    // as recorded: each mutant's outcome and refusal, their tally, and the distinct refusals; an
+    // acceptance recorded at cardano-ledger 9df9f98c that the new pin refuses with one of its new
+    // refusals is that refusal ([[DijkstraOnePassExpected.atPin]])
     val recorded = DijkstraOnePassExpected.fixedMutants
     assertEquals(recorded.length, read.size)
-    read.zipWithIndex.foreach { case ((part, o), i) =>
+    val flipped = read.zipWithIndex.map { case ((part, o), i) =>
       val (raw, _) = mutant(seeds(i % seeds.size), i.toLong * 7919L)
       val got = DijkstraOnePassExpected.code(node(raw).map(DijkstraTx.inBlock))
       assertEquals(got.take(1) == "A", o == Outcome.Accepted, s"mutant $i ($part)")
-      assertEquals(got, recorded(i), s"mutant $i ($part)")
-    }
+      assertEquals(got, DijkstraOnePassExpected.atPin(recorded(i), got), s"mutant $i ($part)")
+      Option.when(got != recorded(i))(got)
+    }.flatten
     assertEquals(
       outcomes,
-      Map(Outcome.Accepted -> 1589, Outcome.Refused -> 3185, Outcome.NotCbor -> 1226)
+      Map(
+        Outcome.Accepted -> (1589 - flipped.size),
+        Outcome.Refused -> (3185 + flipped.size),
+        Outcome.NotCbor -> 1226
+      )
     )
     assertEquals(
       read.indices
@@ -458,7 +479,7 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
         )
         .distinct
         .size,
-      597
+      597 + flipped.distinct.count(c => !recorded.contains(c))
     )
     assert(outcomes.getOrElse(Outcome.Accepted, 0) > 100, outcomes.toString)
     assert(outcomes.getOrElse(Outcome.Refused, 0) > 1000, outcomes.toString)
@@ -503,21 +524,42 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
       kind -> node(raw).fold(Outcome.NotCbor)(n => readInBlock(n, s"$kind mutant $i"))
     }
     val byKind = read.groupBy(_._1).view.mapValues(rs => tally(rs.map(_._2))).toMap
-    // as recorded: each mutant's outcome, in order, its refusal, and their tally
-    assertEquals(read.map((_, o) => letter(o)).mkString, DijkstraOnePassExpected.textMutants)
+    // as recorded: each mutant's outcome, in order, its refusal, and their tally; an acceptance
+    // recorded at cardano-ledger 9df9f98c that the new pin refuses with one of its new refusals is
+    // that refusal ([[DijkstraOnePassExpected.atPin]])
     val codes =
       mutants.map((_, raw) => DijkstraOnePassExpected.code(node(raw).map(DijkstraTx.inBlock)))
     assertEquals(codes.size, DijkstraOnePassExpected.textMutantCodes.size)
     codes.zip(DijkstraOnePassExpected.textMutantCodes).zipWithIndex.foreach {
       case ((got, want), i) =>
-        assertEquals(got, want, s"${mutants(i)._1} mutant $i")
+        assertEquals(got, DijkstraOnePassExpected.atPin(want, got), s"${mutants(i)._1} mutant $i")
     }
+    val letters = DijkstraOnePassExpected.textMutants.zip(codes.zip(DijkstraOnePassExpected.textMutantCodes)).map {
+      case (l, (got, want)) => if got != want then 'R' else l
+    }.mkString
+    assertEquals(read.map((_, o) => letter(o)).mkString, letters)
+    // the flips by kind
+    val flips = mutants
+      .map(_._1)
+      .zip(codes.zip(DijkstraOnePassExpected.textMutantCodes))
+      .collect { case (kind, (got, want)) if got != want => kind }
+      .groupBy(identity)
+      .view
+      .mapValues(_.size)
+      .toMap
+      .withDefaultValue(0)
     assertEquals(
       byKind,
       Map(
-        "redeemers" -> Map(Outcome.Accepted -> 233, Outcome.Refused -> 20),
-        "text" -> Map(Outcome.Accepted -> 66, Outcome.Refused -> 176)
-      )
+        "redeemers" -> Map(
+          Outcome.Accepted -> (233 - flips("redeemers")),
+          Outcome.Refused -> (20 + flips("redeemers"))
+        ),
+        "text" -> Map(
+          Outcome.Accepted -> (66 - flips("text")),
+          Outcome.Refused -> (176 + flips("text"))
+        )
+      ).map((k, m) => k -> m.filter(_._2 != 0))
     )
     assert(byKind.get("text").exists(_.getOrElse(Outcome.Accepted, 0) > 0), byKind.toString)
     assert(byKind.get("redeemers").exists(_.values.sum > 0), byKind.toString)
@@ -738,7 +780,12 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
       yield
         val (b, w, aux) = make(k, v)
         val read = bothForms(b, w, aux, s"$what key $k = ${v.hex}")
-        assertEquals(read.left.toOption, expected(what)((k, v.hex)), s"$what key $k = ${v.hex}")
+        // an acceptance recorded at cardano-ledger 9df9f98c that the new pin refuses with one of its
+        // new refusals ([[DijkstraOnePassExpected.refusalsAtPin]]) is that refusal
+        val atPin = expected(what)((k, v.hex)).orElse(
+          read.left.toOption.filter(DijkstraOnePassExpected.refusalsAtPin)
+        )
+        assertEquals(read.left.toOption, atPin, s"$what key $k = ${v.hex}")
         (k, v, read)
     val tables = Vector(
       "body" -> table("body", 0 to 28, (k, v) => (body(k -> v), mp(), nul)),
@@ -769,13 +816,24 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
     val counts = tables.map((what, rows) =>
       what -> tally(rows.map(r => if r._3.isRight then Outcome.Accepted else Outcome.Refused))
     )
+    // the cases recorded as accepted that the new pin refuses: an empty set of guards, plain and
+    // tagged, in a body of either level (cardano-ledger 3c1f6bbd0)
+    val flips = tables
+      .map((what, rows) =>
+        what -> rows.count((k, v, read) => expected(what)((k, v.hex)).isEmpty && read.isLeft)
+      )
+      .toMap
+    assertEquals(
+      flips,
+      Map("body" -> 2, "sub-transaction's body" -> 2, "witness set" -> 0, "auxiliary data" -> 0)
+    )
     // both outcomes in every part, and every case recorded
     counts.foreach((what, c) => assert(c.size == 2, s"$what: $c"))
     assertEquals(
       counts.toMap,
       Map(
-        "body" -> Map(Outcome.Accepted -> 17, Outcome.Refused -> 273),
-        "sub-transaction's body" -> Map(Outcome.Accepted -> 13, Outcome.Refused -> 277),
+        "body" -> Map(Outcome.Accepted -> (17 - 2), Outcome.Refused -> (273 + 2)),
+        "sub-transaction's body" -> Map(Outcome.Accepted -> (13 - 2), Outcome.Refused -> (277 + 2)),
         "witness set" -> Map(Outcome.Accepted -> 6, Outcome.Refused -> 94),
         "auxiliary data" -> Map(Outcome.Accepted -> 10, Outcome.Refused -> 60)
       )

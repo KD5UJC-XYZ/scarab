@@ -308,8 +308,9 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       case Left(LedgerDecodeError.Empty(DecodeField.SubTransactions)) => true
       case _                                                          => false
     })
-    // the guards may be empty
-    assert(top(body(14 -> Some(empty))).isRight)
+    // an empty set of guards is refused (cardano-ledger 3c1f6bbd0, `Dijkstra/TxBody.hs:399-405` at
+    // 2db03976), where 9df9f98c took it
+    assertEquals(top(body(14 -> Some(empty))), Left(LedgerDecodeError.Empty(DecodeField.Guards)))
     assertEquals(
       top(body(22 -> Some(Value.UInt(0)))),
       Left(LedgerDecodeError.Zero(DecodeField.Donation))

@@ -359,17 +359,10 @@ trait CertStateCodecs extends NodeTypeCodecs:
     stateLayout match
       case StateLayout.Node11_1 =>
         val record = Record
-          .of[
-            (
-                SortedMap[VRFVerKeyHash, NonZero[Word64]],
-                SortedMap[KeyHash[StakePool], StakePoolState],
-                SortedMap[KeyHash[StakePool], StakePoolParams],
-                SortedMap[KeyHash[StakePool], EpochNo]
-            )
-          ]((vrf, pools, future, retiring))
-          .imap((v, p, f, r) => PState(v, p, f, r, Sorted.emptySet[BlsVerKeyHash]))(s =>
-            (s.vrfKeyHashes, s.stakePools, s.future, s.retiring)
-          )
+          .of[PStateFields]((vrf, pools, future, retiring))
+          .imap(f =>
+            PState(f.vrfKeyHashes, f.stakePools, f.future, f.retiring, Sorted.emptySet[BlsVerKeyHash])
+          )(s => PStateFields(s.vrfKeyHashes, s.stakePools, s.future, s.retiring))
         new Codec[PState]:
           def decode(n: Node): Decoded[PState] = record.decode(n)
           def encode(a: PState, out: Writer): Unit = record.encode(a, out)
@@ -385,17 +378,9 @@ trait CertStateCodecs extends NodeTypeCodecs:
               .orElse(record.check(a))
       case StateLayout.Leios =>
         Record
-          .of[
-            (
-                SortedMap[VRFVerKeyHash, NonZero[Word64]],
-                SortedMap[KeyHash[StakePool], StakePoolState],
-                SortedMap[KeyHash[StakePool], StakePoolParams],
-                SortedMap[KeyHash[StakePool], EpochNo],
-                SortedSet[BlsVerKeyHash]
-            )
-          ]((vrf, pools, future, retiring, setOf(blsVerKeyHash)))
-          .imap((v, p, f, r, b) => PState(v, p, f, r, b))(s =>
-            (s.vrfKeyHashes, s.stakePools, s.future, s.retiring, s.blsKeyHashes)
+          .of[PStateFieldsLeios]((vrf, pools, future, retiring, setOf(blsVerKeyHash)))
+          .imap(f => PState(f.vrfKeyHashes, f.stakePools, f.future, f.retiring, f.blsKeyHashes))(s =>
+            PStateFieldsLeios(s.vrfKeyHashes, s.stakePools, s.future, s.retiring, s.blsKeyHashes)
           )
 
   /** `DRepState` (`DRep.hs:165-198`): `[expiry, anchor, deposit, delegators]`. */
@@ -444,3 +429,20 @@ trait CertStateCodecs extends NodeTypeCodecs:
   /** `ConwayCertState` (`Conway/State/CertState.hs:142-147`): `[VState, PState, DState]`. */
   given conwayCertState(using ProtVer): Codec[ConwayCertState] =
     Record.of[ConwayCertState]((vState, pState, dState[ConwayAccounts]))
+
+/** `PState` as the 11.1 layout writes it, its fields named as the reference's for error paths. */
+private[state] final case class PStateFields(
+    vrfKeyHashes: SortedMap[VRFVerKeyHash, NonZero[Word64]],
+    stakePools: SortedMap[KeyHash[StakePool], StakePoolState],
+    future: SortedMap[KeyHash[StakePool], StakePoolParams],
+    retiring: SortedMap[KeyHash[StakePool], EpochNo]
+)
+
+/** `PState` as the Leios layout writes it, the BLS key hashes fifth (cardano-ledger 2db03976). */
+private[state] final case class PStateFieldsLeios(
+    vrfKeyHashes: SortedMap[VRFVerKeyHash, NonZero[Word64]],
+    stakePools: SortedMap[KeyHash[StakePool], StakePoolState],
+    future: SortedMap[KeyHash[StakePool], StakePoolParams],
+    retiring: SortedMap[KeyHash[StakePool], EpochNo],
+    blsKeyHashes: SortedSet[BlsVerKeyHash]
+)

@@ -1015,7 +1015,7 @@ class DijkstraPlutusContextSuite extends FunSuite:
     val (_, used) = xyz.kd5ujc.scarab.ledger.era.AlonzoPlutusEvaluate
       .resolveNeededPlutusScriptsWithPurpose(
         env.protVer,
-        utxos.getScriptsProvided[TxLevel.Top](utxo, tx),
+        utxos.getScriptsProvided(utxo, tx),
         utxos.getScriptsNeeded[TxLevel.Top](utxo, txs.body[TxLevel.Top](tx)),
         Map.empty
       )
@@ -1091,7 +1091,7 @@ class DijkstraPlutusContextSuite extends FunSuite:
     val (_, used) = xyz.kd5ujc.scarab.ledger.era.AlonzoPlutusEvaluate
       .resolveNeededPlutusScriptsWithPurpose(
         env.protVer,
-        utxos.getScriptsProvided[TxLevel.Top](utxo, tx),
+        utxos.getScriptsProvided(utxo, tx),
         utxos.getScriptsNeeded[TxLevel.Top](utxo, txs.body[TxLevel.Top](tx)),
         Map.empty
       )
