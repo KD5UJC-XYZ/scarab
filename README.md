@@ -103,8 +103,10 @@ type GovState[E <: EraTag] = E match
   // ... Allegra, Mary, Alonzo, Babbage likewise
   case Conway  => ConwayGovState
 
-// Capabilities, not concrete effects: configuration through Ask, typed failure through Raise.
-def apply[F[_]: Monad](using Ask[F, MirrorEnv], Raise[F, MirrorError]): LedgerMirror[F]
+// Capabilities, not concrete effects: configuration through Ask, state through Stateful, typed failure through
+// Raise. A sub-rule of the epoch tick runs on the part of the state a lens names (ledger.rules.Epoch).
+def within[F[_]: Monad, Env, S, S0, Sig](sub: Sts[Env, S, Sig, TickFailure], env: Env, signal: Sig, lens: Lens[S0, S])(
+    using Ask[F, Globals], Stateful[F, S0], Raise[F, TickFailure]): F[Unit]
 ```
 
 - **Tagless final** at every effect boundary; `IO` appears only in `Main`, the node's shipped commands, the tools
@@ -139,6 +141,7 @@ defines them.
 | `node` | Peers, follower, relay, mempool, forging, node-to-client, query server, `Main` |
 | `models-gen`, `models` | A CDDL parser and code generator; the models generated from the pinned upstream CDDL (used by tests, and its runtime by the ledger-state codec) |
 | `fuzz` | Structured fuzzing of the decoders ([coverage and gaps](docs/running/fuzzing.md)) |
+| `tools` | Programs run by hand (benchmarks, probes, importers), outside the node ([TOOL-1](docs/design-rules.md#tool-1)) |
 | `warts` | The design rules' own WartRemover warts, which the compiler runs on the main sources of every module but `tools` and `warts`, generated code excluded |
 
 Alongside: `fixtures/` (test vectors and captured chain data, each with its provenance), `scripts/` (`devnet.py`
