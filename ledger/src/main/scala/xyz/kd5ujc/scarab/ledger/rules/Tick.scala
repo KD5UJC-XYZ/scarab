@@ -17,7 +17,9 @@ import xyz.kd5ujc.scarab.ledger.state.*
   *      ([[NewEpoch]]);
   *   3. `adoptGenesisDelegs`: the genesis delegations due by the slot take effect;
   *   4. RUPD for the slot ([[Rupd]]), with the blocks made and the epoch state as they were when
-  *      the tick began.
+  *      the tick began;
+  *   5. in the Leios layout, the slot recorded as the last one ticked to (`nesLastTickSlotNo`,
+  *      `Tick.hs:278`, cardano-ledger 2db03976; [[NewEpochState.Layout.ticked]]).
   *
   * The environment is `()` and the signal the slot, as in Haskell (`type Environment (TICK era) =
   * ()`, `Signal = SlotNo`). Era changes are not this rule's: the hard-fork combinator translates
@@ -76,6 +78,9 @@ object Tick:
             slot,
             NewEpochState.ru[E]
           )
+          // `nesLastTickSlotNo = slot` (`Shelley/Rules/Tick.hs:278`, cardano-ledger 2db03976), a
+          // field of the Leios layout only
+          _ <- nes.modify(n => n.copy(layout = n.layout.ticked(slot)))
         yield ()
 
   /** `adoptGenesisDelegs` (`Tick.hs:111`, cardano-ledger f649f975): the genesis delegations

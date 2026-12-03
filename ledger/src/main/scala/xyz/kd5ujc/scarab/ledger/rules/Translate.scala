@@ -374,7 +374,10 @@ object Translate:
     *   - the parameters, current, previous and future, and those of the enact state the pulser
     *     reached, by the Dijkstra genesis
     *     ([[xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis.upgrade]], 86-94, 172-183, 200-211);
-    *   - the pools' VRF key hashes, counted again ([[populateVRFKeyHashes]], 113-116);
+    *   - the pools' VRF key hashes, counted again ([[populateVRFKeyHashes]], 113-116), and their
+    *     BLS key hashes, collected again ([[PState.populateBlsKeyHashes]], `Translation.hs:114-118`
+    *     at cardano-ledger 2db03976: Conway does not track them, but its genesis pools can carry
+    *     BLS keys);
     *   - the UTxO, each output by `upgradeTxOut` ([[upgradeUtxo]], 213-227).
     *
     * The proposals, in the governance state (`translateProposals`, 159-160), the pulser's snapshot
@@ -399,7 +402,7 @@ object Translate:
       nes: NewEpochState[Conway]
   ): Either[TickFailure, NewEpochState[Dijkstra]] =
     globals.ledger.dijkstra.toRight(TickFailure.NoDijkstraGenesis).flatMap { genesis =>
-      val pools = populateVRFKeyHashes(nes.es.ls.cert.pState)
+      val pools = PState.populateBlsKeyHashes(populateVRFKeyHashes(nes.es.ls.cert.pState))
       val ls = nes.es.ls
       val gov = ls.utxo.gov
       val upgrade = genesis.upgrade
@@ -450,13 +453,13 @@ object Translate:
   /** `populateVRFKeyHashes` of cardano-ledger 9df9f98c
     * (`libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs:528-538`), which the
     * translation applies to the pools (`Dijkstra/Translation.hs:113-116`), and of cardano-ledger
-    * 29a7d656 (the same file, 525-535), which the HARDFORK of the 11.2 and Leios builds applies
+    * 29a7d656 (the same file, 525-535), which the HARDFORK of the 11.2 build applies
     * ([[HardFork.populateVRFKeyHashes]]): the count of each VRF key hash recomputed from nothing,
     * one for each registered pool that uses it and one more for each re-registration waiting for
     * the boundary whose key hash differs from its pool's (or whose pool is not registered),
     * saturating at the largest word (`addVRFKeyHashOccurrence`, 504-511 at both). Not the HARDFORK
-    * of the 11.1 build (f649f975), which adds to the map it has and counts every waiting
-    * re-registration.
+    * of the 11.1 build (f649f975) nor of the Leios build (cardano-ledger 2db03976, e752e5588),
+    * which add to the map they have and count every waiting re-registration.
     */
   def populateVRFKeyHashes(pools: PState): PState =
     def add(

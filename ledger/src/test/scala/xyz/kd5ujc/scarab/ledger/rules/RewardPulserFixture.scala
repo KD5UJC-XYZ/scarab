@@ -87,7 +87,7 @@ object RewardPulserFixture extends Assertions:
     }))
     val cert = ConwayCertState(
       VState(Sorted.empty, CommitteeState(Sorted.empty), EpochNo.fromUnsigned(0L)),
-      PState(Sorted.empty, stakePools, Sorted.empty, Sorted.empty),
+      PState(Sorted.empty, stakePools, Sorted.empty, Sorted.empty, Sorted.emptySet[BlsVerKeyHash]),
       DState(
         ConwayAccounts(states),
         Sorted.empty,

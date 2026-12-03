@@ -91,7 +91,8 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
             vrfs,
             current,
             flat.transform((_, p) => Build.stakePoolParams(p, PoolParamsBlsKey.certified(layout))),
-            retiring
+            retiring,
+            Sorted.emptySet[BlsVerKeyHash]
           ),
           FlatPState(vrfs, current, flat, retiring)
         )

@@ -92,7 +92,14 @@ class DijkstraGenesisSuite extends FunSuite:
       optional(r, "perasBootstrapRound")(_.as[BigInt].fold(e => fail(e.message), identity))
     )
     assertEquals(p.perasQuorumThresholdSafetyMargin, rat("perasQuorumThresholdSafetyMargin"))
-    assertEquals(p.refInputsCostPerMultiAssetPolicy, int("refInputsCostPerMultiAssetPolicy"))
+    // the reference writes the field under the name of its pin: `refInputsCostPerMultiAssetByte`
+    // from cardano-ledger 09d00711f, `refInputsCostPerMultiAssetPolicy` before
+    assertEquals(
+      p.refInputsCostPerMultiAssetByte,
+      r.hcursor
+        .get[BigInt]("refInputsCostPerMultiAssetByte")
+        .getOrElse(int("refInputsCostPerMultiAssetPolicy"))
+    )
     assertEquals(p.refInputsCostPerDatumByte, int("refInputsCostPerDatumByte"))
 
   test("the fixture holds both files whole, refusals and acceptances") {
@@ -102,8 +109,19 @@ class DijkstraGenesisSuite extends FunSuite:
     assert(rows.exists(r => field[String](r, "op") == "replace" && accepted(r)))
   }
 
+  /** Cases whose verdict recorded at cardano-ledger 9df9f98c the Leios build's pin 2db03976 changed,
+    * skipped until the fixture is recorded again at that pin: the reason names the commit.
+    */
+  private val changedSinceRecorded: Map[String, String] = Map(
+    "leios-testnet/negative:refInputsCostPerMultiAssetPolicy" ->
+      "cardano-ledger 09d00711f reads the field as a CoinPerByte, a Word64: a negative fee is refused",
+    "leios-testnet/pastWord64:refInputsCostPerMultiAssetPolicy" ->
+      "cardano-ledger 09d00711f reads the field as a CoinPerByte, a Word64: a fee past 2^64 - 1 is refused"
+  )
+
   for row <- rows do
     test(s"${field[String](row, "name")}: as the reference") {
+      changedSinceRecorded.get(field[String](row, "name")).foreach(reason => assume(false, reason))
       val scarab = DijkstraGenesis.read(input(row))
       val failure = reference(row).hcursor.get[String]("failure").getOrElse("accepted")
       assertEquals(
@@ -169,4 +187,50 @@ class DijkstraGenesisSuite extends FunSuite:
       upgraded.productIterator.drop(conwayFields).toVector,
       g.productIterator.zipWithIndex.collect { case (v, i) if i != 6 => v }.toVector
     )
+  }
+
+  private val testnet: Json =
+    parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
+
+  private def renamed(json: Json, value: Json): Json =
+    json.mapObject(o =>
+      o.remove("refInputsCostPerMultiAssetPolicy").add("refInputsCostPerMultiAssetByte", value)
+    )
+
+  test(
+    "the Leios build reads refInputsCostPerMultiAssetByte, else the old name, each as a CoinPerByte (cardano-ledger 2db03976)"
+  ) {
+    def read(json: Json) = DijkstraGenesis.read(json).map(_.refInputsCostPerMultiAssetByte)
+    assertEquals(read(renamed(testnet, Json.fromInt(7))), Right(BigInt(7)))
+    // both names: the new one is read
+    assertEquals(
+      read(testnet.mapObject(_.add("refInputsCostPerMultiAssetByte", Json.fromInt(9)))),
+      Right(BigInt(9))
+    )
+    // the new name's value not a CoinPerByte: the old name is read (`<|>`)
+    assertEquals(
+      read(testnet.mapObject(_.add("refInputsCostPerMultiAssetByte", Json.fromString("x")))),
+      read(testnet)
+    )
+    // a negative fee or one past the Word64 maximum is refused under either name, at the old name
+    // when the new one is refused too
+    for value <- Vector(Json.fromInt(-1), Json.fromBigInt(BigInt(2).pow(64))) do
+      for json <- Vector(renamed(testnet, value), testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", value)))
+      do
+        assertEquals(
+          DijkstraGenesis.read(json).left.map(_.problem match
+            case ConfigProblem.GenesisField(f, at, _) => (f, at.toList)
+            case other                                => fail(other.toString)),
+          Left((GenesisFile.Dijkstra, List("refInputsCostPerMultiAssetPolicy")))
+        )
+  }
+
+  test("the 11.1 and 11.2 builds read only the old name, as an Integer") {
+    for build <- Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      val negative = testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", Json.fromInt(-1)))
+      assertEquals(
+        DijkstraGenesis.read(negative)(using build).map(_.refInputsCostPerMultiAssetByte),
+        Right(BigInt(-1))
+      )
+      assert(DijkstraGenesis.read(renamed(testnet, Json.fromInt(7)))(using build).isLeft)
   }

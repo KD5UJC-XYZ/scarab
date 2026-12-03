@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The reward calculation (`createRUpd`: `startStep` and `completeRupd` of `Shelley/LedgerState/
   * PulsingReward.hs:89,242,284` (cardano-ledger f649f975), `mkPoolRewardInfo` `Rewards.hs:331`,
@@ -256,6 +257,12 @@ object Rewards:
           (4 * BigInt(security.value))).max(1)
       )
       stake = Coin(totalStake)
+      // `pr ^. ppMinPoolCostL` and `pr ^. ppMinPoolMarginG` (`PulsingReward.hs:204-205`,
+      // cardano-ledger 2db03976), fields of the Leios layout only, which the state's snapshots name
+      minimums = es.snapshots.layout.stateLayout match
+        case StateLayout.Node11_1 => RewardFreeVars.Minimums.Node11_1
+        case StateLayout.Leios =>
+          RewardFreeVars.Minimums.Leios(Coin(pr.minPoolCost), pr.minPoolMargin)
       deltaR = Coin(deltaR1)
       r = Coin(pot)
       deltaT = Coin(deltaT1)
@@ -272,7 +279,7 @@ object Rewards:
       ),
       RewardPulser(
         size,
-        RewardFreeVars(registered, stake, version, pools),
+        RewardFreeVars(registered, stake, version, minimums, pools),
         go.activeStake.entries,
         RewardAns.empty
       )

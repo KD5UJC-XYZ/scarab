@@ -27,9 +27,10 @@ import xyz.kd5ujc.scarab.ledger.era.Relation.*
 // GovCert,Entities}.hs`), with their injections and embeddings. Dijkstra's CERTS, CERT and DELEG
 // report Conway's types, whose cases at Dijkstra are in `CertsFailures.scala`.
 
-/** `data DijkstraPoolPredFailure era` (`Dijkstra/Rules/Pool.hs:57-85`, cardano-ledger 9df9f98c),
-  * its constructors in the order of their tags (0, 1, then 3 to 7, `:87-105`: tag 2 is unused):
-  * Shelley's, and a voting key whose proof of possession does not verify.
+/** `data DijkstraPoolPredFailure era` (`Dijkstra/Rules/Pool.hs:59-87`, cardano-ledger 2db03976),
+  * its constructors in the order of their tags (0, 1, then 4 to 8, `:90-108`: tags 2 and 3 are
+  * unused, 3 since Dijkstra no longer checks the minimum pool cost, 992167eac): Shelley's, a voting
+  * key whose proof of possession does not verify, and a voting key another pool uses (0d3d706b8).
   */
 enum DijkstraPoolPredFailure[E <: EraTag]:
   case StakePoolNotRegisteredOnKeyPOOL(pool: KeyHash[StakePool])
@@ -42,9 +43,6 @@ enum DijkstraPoolPredFailure[E <: EraTag]:
       latest: Mismatch[RelLTEQ, EpochNo]
   )
 
-  /** The cost (supplied) and the parameters' minimum (expected). */
-  case StakePoolCostTooLowPOOL(mismatch: Mismatch[RelGTEQ, Coin])
-
   /** The reward account's network (supplied) and the node's (expected). */
   case WrongNetworkPOOL(mismatch: Mismatch[RelEQ, Network], pool: KeyHash[StakePool])
   case PoolMedataHashTooBig(pool: KeyHash[StakePool], size: Int)
@@ -52,6 +50,12 @@ enum DijkstraPoolPredFailure[E <: EraTag]:
 
   /** The pool and the voting key it registers, whose proof of possession does not verify. */
   case BlsKeyInvalidProofOfPossession(pool: KeyHash[StakePool], key: BlsKey)
+
+  /** The pool and the voting key it registers, whose public key another pool uses through its
+    * active or its future parameters (`BlsKeyAlreadyRegistered`, `Dijkstra/Rules/Pool.hs:83-87`,
+    * cardano-ledger 2db03976).
+    */
+  case BlsKeyAlreadyRegistered(pool: KeyHash[StakePool], key: BlsKey)
 
 /** Why Dijkstra's POOL reached no verdict on a registration: what the reference's verifier has no
   * outcome for. Not a verdict of the rule.
@@ -73,18 +77,27 @@ object DijkstraPoolPredFailure:
   given [E <: EraTag]: CanEqual[DijkstraPoolPredFailure[E], DijkstraPoolPredFailure[E]] =
     CanEqual.derived
 
+  /** The constructors of Shelley's POOL failure that Dijkstra's injection takes: all but
+    * `StakePoolCostTooLowPOOL`, which Dijkstra's POOL never reports and on which the reference's
+    * injection is partial (`error "Impossible: ..."`, `Dijkstra/Rules/Pool.hs:154`, cardano-ledger
+    * 2db03976), so that the injection here is total on what it is given.
+    */
+  type ShelleyFailure[E <: EraTag] = ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[E] |
+    ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL[E] |
+    ShelleyPoolPredFailure.WrongNetworkPOOL[E] | ShelleyPoolPredFailure.PoolMedataHashTooBig[E] |
+    ShelleyPoolPredFailure.VRFKeyHashAlreadyRegistered[E]
+
   /** `injectFailure` of `InjectRuleFailure "POOL" ShelleyPoolPredFailure DijkstraEra`
-    * (`Dijkstra/Rules/Pool.hs:146-153`, cardano-ledger 9df9f98c): each constructor as Dijkstra's of
-    * the same name and fields.
+    * (`Dijkstra/Rules/Pool.hs:150-158`, cardano-ledger 2db03976): each constructor as Dijkstra's of
+    * the same name and fields, on the constructors it is total on ([[ShelleyFailure]]).
     */
   def shelleyToDijkstraPoolPredFailure[E <: EraTag](
-      failure: ShelleyPoolPredFailure[E]
+      failure: ShelleyFailure[E]
   ): DijkstraPoolPredFailure[E] = failure match
     case ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL(p) =>
       StakePoolNotRegisteredOnKeyPOOL(p)
     case ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL(current, latest) =>
       StakePoolRetirementWrongEpochPOOL(current, latest)
-    case ShelleyPoolPredFailure.StakePoolCostTooLowPOOL(m) => StakePoolCostTooLowPOOL(m)
     case ShelleyPoolPredFailure.WrongNetworkPOOL(m, p)     => WrongNetworkPOOL(m, p)
     case ShelleyPoolPredFailure.PoolMedataHashTooBig(p, s) => PoolMedataHashTooBig(p, s)
     case ShelleyPoolPredFailure.VRFKeyHashAlreadyRegistered(p, v) =>
