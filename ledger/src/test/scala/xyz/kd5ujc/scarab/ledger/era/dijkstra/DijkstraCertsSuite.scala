@@ -276,6 +276,120 @@ class DijkstraCertsSuite extends FunSuite:
     assertEquals(pool(withB, params(10, 1)).left.map(_.toChain.toVector), taken(params(10, 1)))
   }
 
+  // ---- POOL at cardano-ledger 2db03976 ----------------------------------------------------------
+
+  /** A voting key of `n`, not a point: POOL reads only its hash under `NonStatic`. */
+  private def votingKey(n: Int) =
+    BlsKey(Bytes(Vector.fill(96)(n.toByte)), Bytes(Vector.fill(48)(n.toByte)))
+
+  private def registered(ps: PState, p: StakePoolParams): PState =
+    pool(ps, p, TxEnv.Validation.NonStatic) match
+      case Right((next, _)) =>
+        // the reference's post-condition of POOLREAP holds after POOL too
+        // (`Dijkstra/Rules/PoolReap.hs:75-80`, cardano-ledger 2db03976)
+        assertEquals(next.blsKeyHashes, PState.populateBlsKeyHashes(next).blsKeyHashes, s"$p")
+        next
+      case Left(failures) => fail(s"$p refused: $failures")
+
+  private def alreadyRegistered(p: StakePoolParams, k: BlsKey) =
+    Left(Vector(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered[Dijkstra](p.id, k)))
+
+  test("a cost below the parameters' minimum is not refused: Dijkstra's POOL has no such check") {
+    // 992167eac (`Dijkstra/Rules/Pool.hs:218-249`, cardano-ledger 2db03976)
+    val dear = PParams
+      .lensHKD[Dijkstra]
+      .andThen(DijkstraEraPParams.dijkstra.hkdMinPoolCostCompactL[Identity])
+      .replace(CompactCoin.fromUnsigned(340000001L))(pp)
+    val cheap = params(9, 1)
+    assert(Coin.value(cheap.cost) < BigInt(340000001L))
+    assert(
+      ok(
+        EraCertsRun.dijkstraPool(
+          leios,
+          PoolEnv[Dijkstra](epoch5, dear),
+          Empty.pState,
+          PoolCert.RegPool(cheap)
+        )
+      ).isRight
+    )
+  }
+
+  test("a voting key another pool uses is refused, its proof aside, and the hashes kept") {
+    val a = registered(Empty.pState, params(9, 1, Some(votingKey(1))))
+    assertEquals(a.blsKeyHashes.toSet, Set(BlsKey.hash(votingKey(1))))
+    // the same public key with another proof is the same key (`hashBlsKey`)
+    val sameKey = votingKey(1).copy(proofOfPossession = votingKey(2).proofOfPossession)
+    val clash = params(10, 2, Some(sameKey))
+    assertEquals(
+      pool(a, clash, TxEnv.Validation.NonStatic).left.map(_.toChain.toVector),
+      alreadyRegistered(clash, sameKey)
+    )
+    val ab = registered(a, params(10, 2, Some(votingKey(2))))
+    // a re-registration with another pool's key is refused; with its own it is not
+    val stolen = params(10, 2, Some(votingKey(1)))
+    assertEquals(
+      pool(ab, stolen, TxEnv.Validation.NonStatic).left.map(_.toChain.toVector),
+      alreadyRegistered(stolen, votingKey(1))
+    )
+    assertEquals(registered(ab, params(9, 1, Some(votingKey(1)))).blsKeyHashes, ab.blsKeyHashes)
+    // pool 9 waits on key 3, then on key 4: the waiting key 3 is released, its active key 1 kept
+    val waiting = registered(ab, params(9, 1, Some(votingKey(3))))
+    assertEquals(waiting.blsKeyHashes.toSet, Set(1, 2, 3).map(n => BlsKey.hash(votingKey(n))))
+    val replaced = registered(waiting, params(9, 1, Some(votingKey(4))))
+    assertEquals(replaced.blsKeyHashes.toSet, Set(1, 2, 4).map(n => BlsKey.hash(votingKey(n))))
+    // its waiting key and its active key are its own: either may come back
+    assert(pool(replaced, params(9, 1, Some(votingKey(1))), TxEnv.Validation.NonStatic).isRight)
+    assert(pool(replaced, params(9, 1, Some(votingKey(4))), TxEnv.Validation.NonStatic).isRight)
+    // a pool without a key never clashes, and releases its waiting key
+    assertEquals(
+      registered(replaced, params(9, 1)).blsKeyHashes.toSet,
+      Set(1, 2).map(n => BlsKey.hash(votingKey(n)))
+    )
+  }
+
+  test("a voting key another pool uses is refused under every policy, after the proof's check") {
+    // `checkFailOnJust` (`Dijkstra/Rules/Pool.hs:268`, cardano-ledger 2db03976), not the static
+    // check of the proof
+    val first = pool(Empty.pState, params(9, 1, Some(devnetKey))).map(_._1).getOrElse(fail("9"))
+    val second = params(10, 2, Some(devnetKey))
+    assertEquals(
+      pool(first, second).left.map(_.toChain.toVector),
+      alreadyRegistered(second, devnetKey)
+    )
+    assertEquals(
+      pool(first, second, TxEnv.Validation.NonStatic).left.map(_.toChain.toVector),
+      alreadyRegistered(second, devnetKey)
+    )
+  }
+
+  test("owners need not witness a re-registration that changes nothing but the voting key") {
+    // `poolOwnersWitnessRequired` (`Dijkstra/UTxO.hs:187-210`, cardano-ledger 2db03976, 7ec62bae0)
+    val a = registered(Empty.pState, params(9, 1, Some(votingKey(1))))
+    val required = DijkstraUTxO.poolOwnersWitnessRequired(a)
+    // a new pool
+    assert(required(params(10, 2)))
+    // the voting key alone, none, or the same: the active parameters but for the key
+    assert(!required(params(9, 1, Some(votingKey(2)))))
+    assert(!required(params(9, 1)))
+    assert(!required(params(9, 1, Some(votingKey(1)))))
+    // relays that mean the same as the pool's (none, read as `80`)
+    assert(!required(params(9, 1).copy(relays = Bytes(Vector(0x80.toByte)))))
+    // the active parameters are read back on the certificate's network
+    val elsewhere = params(9, 1).copy(accountAddress =
+      params(9, 1).accountAddress.copy(networkId = Network.Mainnet)
+    )
+    assert(!required(elsewhere))
+    // another VRF key, pledge or cost
+    assert(required(params(9, 3, Some(votingKey(1)))))
+    assert(required(params(9, 1).copy(cost = Coin(1))))
+    // with waiting parameters, the certificate is compared with them, their network included
+    val waiting = registered(a, params(9, 3))
+    val againstWaiting = DijkstraUTxO.poolOwnersWitnessRequired(waiting)
+    assert(againstWaiting(params(9, 1, Some(votingKey(1)))))
+    assert(!againstWaiting(params(9, 3, Some(votingKey(5)))))
+    assert(againstWaiting(params(9, 3).copy(accountAddress = elsewhere.accountAddress)))
+  }
+
   test("Dijkstra's CERTS tells RegisterPool and ReregisterPool, embedded in CERT's and CERTS's") {
     val p = params(9, 1)
     val reg = DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(p))
@@ -623,7 +737,8 @@ class DijkstraCertsSuite extends FunSuite:
   // ---- the injections ----------------------------------------------------------------------------
 
   private val poolId = ok(KeyHash.fromBytes[StakePool](Bytes(Vector.fill(28)(9.toByte))))
-  private val shelleyPool = ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](poolId)
+  private val shelleyPool: DijkstraPoolPredFailure.ShelleyFailure[Dijkstra] =
+    new ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](poolId)
   private val dijkstraPool =
     DijkstraPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](poolId)
   private val drep = Credential.KeyHashObj(
@@ -640,7 +755,16 @@ class DijkstraCertsSuite extends FunSuite:
 
   test("each injection into CERT, CERTS and ENTITIES equals the reference's composition") {
     def ent[F](f: F)(using i: InjectEntitiesFailure[F, Dijkstra]) = i.injectFailure(f)
-    assertEquals(ent(shelleyPool), inEntities(ConwayCertPredFailure.PoolFailure(dijkstraPool)))
+    // the instances over the constructors POOL's injection is total on, named in full
+    type ShelleyPool = DijkstraPoolPredFailure.ShelleyFailure[Dijkstra]
+    assertEquals(
+      InjectEntitiesFailure
+        .dijkstraCerts[ShelleyPool](using
+          InjectCertsFailure.dijkstraCert[ShelleyPool](using InjectCertFailure.dijkstraShelleyPool)
+        )
+        .injectFailure(shelleyPool),
+      inEntities(ConwayCertPredFailure.PoolFailure(dijkstraPool))
+    )
     assertEquals(ent(dijkstraPool), inEntities(ConwayCertPredFailure.PoolFailure(dijkstraPool)))
     assertEquals(
       ent(conwayGovCert),
@@ -1029,9 +1153,11 @@ class DijkstraCertsSuite extends FunSuite:
       DijkstraSubDelegPredFailure[Dijkstra](InjectDeleg.dijkstra.injectFailure(deleg))
     )
     assertEquals(
-      summon[InjectSubPoolFailure[ShelleyPoolPredFailure[Dijkstra], Dijkstra]]
+      summon[InjectSubPoolFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra]]
         .injectFailure(shelleyPool),
-      DijkstraSubPoolPredFailure[Dijkstra](InjectPool.dijkstra.injectFailure(shelleyPool))
+      DijkstraSubPoolPredFailure[Dijkstra](
+        DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure(shelleyPool)
+      )
     )
     assertEquals(
       summon[InjectSubPoolFailure[DijkstraPoolPredFailure[Dijkstra], Dijkstra]]
