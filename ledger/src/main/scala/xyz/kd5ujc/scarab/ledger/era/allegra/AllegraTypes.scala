@@ -4,7 +4,15 @@ package xyz.kd5ujc.scarab.ledger.era.allegra
 import cats.syntax.all.*
 import scala.annotation.unused
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, CborRead, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  ByteStrings,
+  CborRead,
+  LedgerDecodeError,
+  ScriptKind,
+  TxOut as FlatTxOut,
+  Value as FlatValue
+}
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
   AllegraEraScript,
@@ -39,6 +47,21 @@ object AllegraTxOut:
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, AllegraTxOut] =
     ShelleyTxOutRep.adaOnlyFromStored(out)
+
+  /** An output of an Allegra body: `DecCBOR (ShelleyTxOut era)` (`decodeRecordNamed "ShelleyTxOut"`
+    * of the compact address and the compact coin,
+    * `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs:156-160`, cardano-ledger f649f975),
+    * read by the flat decoder's reader of an output at Allegra, in the address mode `mode` of the
+    * decoder version, of the two-item form alone and its value lovelace alone, and then held as the
+    * store's output is ([[fromStored]]): its bytes, address and value as they arrived.
+    */
+  private[era] def read(n: Node, mode: Address.Mode)(using
+      ByteStrings
+  ): Either[EraTxError, AllegraTxOut] =
+    FlatTxOut
+      .decode(n, mode, FlatTxOut.Forms.Pair, ScriptKind.Native, FlatValue.Decoding.CoinOnly)
+      .leftMap(e => EraTxError.Decode(e))
+      .flatMap(fromStored)
 
   /** The output in the form the store keeps, the inverse of [[fromStored]]. */
   private[ledger] def toStored(out: AllegraTxOut): xyz.kd5ujc.scarab.ledger.TxOut =

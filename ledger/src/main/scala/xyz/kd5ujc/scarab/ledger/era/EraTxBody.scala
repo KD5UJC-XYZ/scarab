@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, RewardAccount, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.AccountBalanceInterval
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   Coin,
@@ -15,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Guard,
   KeyHash,
+  Mary,
   Shelley,
   SlotNo,
   StakePool,
@@ -363,6 +365,16 @@ enum EraField:
 object EraTxBody:
   given shelley: (ShelleyEraTxBodyExactShelley[Shelley] { type Level[L <: TxLevel] = TopOnly[L] }) =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody.instance
+
+  given allegra: ((ShelleyEraTxBody[Allegra] & AllegraEraTxBody[Allegra]) {
+    type Level[L <: TxLevel] = TopOnly[L]
+  }) =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody.instance
+
+  given mary: ((ShelleyEraTxBody[Mary] & MaryEraTxBody[Mary]) {
+    type Level[L <: TxLevel] = TopOnly[L]
+  }) =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody.instance
 
   given alonzo: ((ShelleyEraTxBody[Alonzo] & AlonzoEraTxBodyToConway[Alonzo]) {
     type Level[L <: TxLevel] = TopOnly[L]

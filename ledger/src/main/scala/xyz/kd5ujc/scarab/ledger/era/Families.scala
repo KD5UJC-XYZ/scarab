@@ -47,6 +47,8 @@ type TxOut[E <: EraTag] = E match
   */
 type TxBody[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTxBody]
+  case Allegra  => AtTop[L, allegra.AllegraTxBody]
+  case Mary     => AtTop[L, mary.MaryTxBody]
   case Alonzo   => AtTop[L, alonzo.AlonzoTxBody]
   case Babbage  => AtTop[L, babbage.BabbageTxBody]
   case Conway   => AtTop[L, conway.ConwayTxBody]
@@ -57,6 +59,8 @@ type TxBody[L <: TxLevel, E <: EraTag] = E match
   */
 type TxCert[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxCert
+  case Allegra  => allegra.AllegraTxCert
+  case Mary     => mary.MaryTxCert
   case Alonzo   => alonzo.AlonzoTxCert
   case Babbage  => babbage.BabbageTxCert
   case Conway   => conway.ConwayTxCert

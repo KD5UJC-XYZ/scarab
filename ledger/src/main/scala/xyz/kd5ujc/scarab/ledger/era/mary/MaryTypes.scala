@@ -3,7 +3,15 @@ package xyz.kd5ujc.scarab.ledger.era.mary
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.ledger.{Address, ByteStrings, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  ByteStrings,
+  DecoderVersion,
+  LedgerDecodeError,
+  ScriptKind,
+  TxOut as FlatTxOut,
+  Value as FlatValue
+}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraEraScript,
   EraPParamsToMary,
@@ -45,6 +53,29 @@ object MaryTxOut:
         out.valueSize
       )
     )
+
+  /** An output of a Mary body: `DecCBOR (ShelleyTxOut era)` (`decodeRecordNamed "ShelleyTxOut"` of
+    * the compact address and the compact value,
+    * `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs:156-160`, cardano-ledger f649f975),
+    * read by the flat decoder's reader of an output at Mary, in the address mode `mode` of the
+    * decoder version, of the two-item form alone and its value read as Mary's at that version
+    * (`decodeMultiAsset`, `eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs:319-340`, which below
+    * version 9 drops a zero quantity and an empty policy), and then held as the store's output is
+    * ([[fromStored]]): its bytes, address and value as they arrived.
+    */
+  private[era] def read(n: Node, mode: Address.Mode, version: DecoderVersion)(using
+      ByteStrings
+  ): Either[EraTxError, MaryTxOut] =
+    FlatTxOut
+      .decode(
+        n,
+        mode,
+        FlatTxOut.Forms.Pair,
+        ScriptKind.Native,
+        FlatValue.Decoding.of(xyz.kd5ujc.scarab.protocol.Era.Mary, version)
+      )
+      .leftMap(e => EraTxError.Decode(e))
+      .flatMap(fromStored)
 
   /** The output in the form the store keeps: the stored output [[fromStored]] read, but for a value
     * with a zero quantity or an empty policy, which the read dropped.
