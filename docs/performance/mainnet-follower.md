@@ -709,8 +709,8 @@ era boundaries; the first 6 minutes, before metrics were collected, are interpol
 its executable (`-T -I0 -A16m -qg1 -qb1 -N2 --disable-delayed-os-memory-return`, as `+RTS --info` reports them), as an
 operator gets them. Both nodes were stopped together on 2026-12-03 at block 14,281,692, on the same hash. From Byron to
 Babbage each era's hours are for the same blocks on both nodes. Conway and the total run to each node's own tip:
-cardano-node's tip came about 16 hours later, about 2,900 blocks further on; its Conway speed (1.59) is taken over the
-same blocks, up to Scarab's tip. CPU is each process's CPU time: Scarab's `process_cpu_seconds_total` and cardano-node's
+cardano-node's tip came about 16 hours later, about 2,900 blocks further on; Scarab's Conway speed (1.59) is taken
+over the same blocks, up to Scarab's tip. CPU is each process's CPU time: Scarab's `process_cpu_seconds_total` and cardano-node's
 `rts_gc_cpu_ms`, the runtime's total CPU time; on this machine the latter matched cardano-node's kernel CPU ticks
 (`cardano_node_metrics_Stat_cputicks_int`) times 10 ms at the times sampled.
 
@@ -723,7 +723,7 @@ same blocks, up to Scarab's tip. CPU is each process's CPU time: Scarab's `proce
 | Mary | 1.17 | 1.37 | 1.17x | 20.0 | 7.5 |
 | Alonzo | 5.48 | 9.03 | 1.65x | 42.6 | 23.0 |
 | Babbage | 9.03 | 17.35 | 1.92x | 40.4 | 24.1 |
-| Conway (each to its own tip) | 7.68 | 12.21 | 1.59x | 29.0 | 14.9 |
+| Conway (each to its own tip) | 7.68 | 12.21 | 1.59x (to Scarab's tip) | 29.0 | 14.9 |
 | **Total (each to its own tip)** | **26.35** | **42.63** | **1.62x** | **24.2** | **12.6** |
 <!-- /register -->
 
