@@ -3,7 +3,8 @@
 
 **Status: Current.** The rule is the release design's [review model](../design/releases.md#review-model): an agent
 starts every promotion of `dev` to `main` and every release run under the repository's bot account, and the owner
-approves the run after a Codex review the owner triggers. This page is what the owner points that Codex session at.
+approves the run after a Codex review the owner triggers. The one other starter is the release App, which
+dispatches the publication run at a tag it has reserved. This page is what the owner points that Codex session at.
 Reviews of ordinary pull requests are [review-a-change.md](review-a-change.md), started by agents.
 
 ## For the owner
@@ -13,8 +14,9 @@ Reviews of ordinary pull requests are [review-a-change.md](review-a-change.md), 
 2. Open a Codex session in a checkout of `main` at its current head, with the network on and the GitHub CLI signed
    in, using the reviewer model that `scripts/codex_review.py` pins (`MODEL`) at effort `high`.
 3. Say: *"Follow docs/playbooks/review-a-promotion-or-release.md and review the run <run URL>."*
-4. Read the review it posts. Approve the run only when the review names that same run and attempt, its verdict is
-   **no findings**, or you have resolved each finding. The review informs your approval; it never replaces it.
+4. Read the review it posts. Approve the run only when the review names that same run and attempt and either finds
+   nothing or every P1 is resolved and you accept its P2 and P3 findings. A **not verified** verdict needs a new
+   review once the missing evidence exists. The review informs your approval; it never replaces it.
 
 ## For the reviewer (Codex)
 
@@ -34,16 +36,18 @@ You review one protected run for the owner, who approves or rejects it.
 
 - the workflow (`Promote dev to main`, release PR preparation, or release publication), the attempt, and the
   environment it is waiting on;
-- who started it (`triggering_actor`): it must be the repository's bot account, or the release App for a run at a
-  reserved tag ([review model](../design/releases.md#review-model)); anyone else is a P1 finding;
-- its inputs (`gh run view <run id> --log` up to the waiting job, or the run's summary): the pull request number and
-  the full base and head commits of a promotion; the cut, tag, channel and control-plane commit of a release run;
-  the audit digest the preflight displayed, where the run shows one.
+- who started it: `actor` and `triggering_actor` (they differ on a rerun) must both be the repository's bot account,
+  or the release App for a publication run at a reserved tag ([review model](../design/releases.md#review-model));
+  anyone else is a P1 finding;
+- its inputs. A waiting run does not show them yet, so the agent that dispatches it posts them as a comment where
+  the review goes, naming the run: for a promotion the pull request number and the full base and head commits; for
+  a release run the cut, tag, channel and control-plane commit, and for a preparation the preview run it repeats.
+  Check them against what the run does show (its `head_sha`, its job names, the audit digest its preflight
+  displays) and, for a promotion, against the pull request
+  (`gh pr view <N> --json baseRefName,headRefName,headRepository,baseRefOid,headRefOid`): base `main`, head `dev` in
+  this repository (a fork can name its branch `dev`), and both commits equal.
 
-Check that the inputs name this repository and that the pull request's base and head
-(`gh pr view <N> --json baseRefName,headRefName,headRepository,baseRefOid,headRefOid`) are the run's commits, the
-head in this repository (a fork can name its branch `dev`). If you cannot establish the run's identity, the verdict is
-**not verified** and you stop there.
+If you cannot establish the run's identity, the verdict is **not verified** and you stop there.
 
 ### 2. Checks for a promotion
 
@@ -51,10 +55,11 @@ Review the range the run names: `git log --first-parent <base>..<head>` and `git
 
 1. **Every change came through a reviewed pull request.** For each commit in the range, find the pull request that
    merged it into `dev` (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`). List any commit without one.
-2. **Each of those pull requests passed its policy:** its `PR policy` check succeeded at its merged head (the
-   policy holds the level, the independent review in either of the forms CONTRIBUTING allowed when it was opened,
-   Deviations and Gaps, and [FMT-1](../design-rules.md#fmt-1) approval records), and it was not a draft when
-   merged.
+2. **Each of those pull requests met its gates.** Its `PR policy` check succeeded at its merged head and it was not a
+   draft when merged; that check is necessary, not enough: it skips bot-authored pull requests and does not read
+   dispositions. So also read its body: a `- Level: N` line, the independent review CONTRIBUTING required (linked,
+   or written in the body before the cutoff) with each finding's disposition, Deviations and Gaps, and an
+   [FMT-1](../design-rules.md#fmt-1) record for a persisted-format change.
 3. **The head is green:** every check that `CHECKS` in `scripts/promotion_rules.py` requires passed at the head; a
    check CI runs only by hand is not expected. Note the latest nightly E2E and Fuzz runs and whether they ran on
    this head.
@@ -69,24 +74,27 @@ Review the range the run names: `git log --first-parent <base>..<head>` and `git
 
 Name the stage, and check what that stage has:
 
-- **Preparation** (`scarab-release-pr`): the proposal's version, channel and tag agree as the
+- **Preparation** (`scarab-release-pr`): the write run repeats a preview run (`write: false`) the agent ran first and
+  named; review that preview's artifact and check that the write run's inputs are the preview's. The proposal's version, channel and tag agree as the
   [version authority](../design/releases.md#version-authority-and-proposal) requires, from the conventional commits
   since the previous release of that line or from a reviewed maintenance or recovery choice
   ([release PR preparation](../release-pr-preparation.md)); the changelog pages place every selected fragment
   section exactly once, unshortened, on the standard area pages
   ([full changelog pages and release notes](../design/releases.md#full-changelog-pages-and-release-notes)), and
-  `CHANGELOG.md` links them; for a stable release, only the selected fragments are deleted. On the first run of a
-  release there is no pull request yet: review the run's preview artifact instead.
+  `CHANGELOG.md` links them; for a stable release, only the selected fragments are deleted.
 - **Release notes** (any stage that carries them): a true summary. Every advisory they name exists and is fixed at the
   cut; the operator-visible changes match the sections that change flags, configuration, persisted formats or
   requirements; known gaps link open issues; they end with a link to the changelog pages; they name no host, user
   or private path.
-- **Reservation and publication** (`release-*`): the exact-cut checks that
+- **Reservation** (`release-*`, `operation=reserve`): the cut is the merged preparation's, and the tag and channel
+  agree with it. Nothing has been built yet.
+- **Publication** (`release-*`, the run at the reserved tag): the exact-cut checks that
   [release publication](../release-publication.md) names succeeded for this cut, and the candidate's artifact ID,
   digest, source and run are the ones the run uses.
-- **A stable release:** its acceptance exercised the rebuilt production artifact and its own digest, as the
-  [version authority](../design/releases.md#version-authority-and-proposal) requires, not a release candidate's
-  artifact; name that artifact and digest.
+- **A stable release, before production use:** its acceptance exercised the rebuilt production artifact and its own
+  digest, as the [version authority](../design/releases.md#version-authority-and-proposal) requires, not a release
+  candidate's artifact. That artifact exists only after publication builds it, so this is checked at the step that
+  makes the release the production one, not before.
 
 ### 4. Post the review
 
@@ -112,6 +120,6 @@ EOF
 P1: approving would let a wrong change, a wrong artifact or a false claim through. P2: should be fixed, need not
 block. P3: a nit.
 
-Post it on the pull request the run names. A release run with no pull request yet (the first preparation of a
-release) is reviewed on the release's tracking issue (`gh issue comment <issue> --body-file -`), which the agent
-names when it starts the run. Give the owner the comment's URL, then stop: the decision to approve is the owner's.
+Post it where the dispatching agent posted the run's inputs: the promotion's pull request, the preparation pull
+request, or, for a run with no pull request (the first preparation of a release, reservation and publication), the
+release's tracking issue (`gh issue comment <issue> --body-file -`). Give the owner the comment's URL, then stop: the decision to approve is the owner's.

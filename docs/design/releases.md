@@ -109,7 +109,7 @@ every protected step. Each actor has one role:
 
 | Step | Who does it | Who approves it |
 |---|---|---|
-| A pull request to `dev`, `main` or a `release/*` branch | an agent writes and pushes it under the repository's bot account; an owner's own change is handed to an agent to open | the [independent review](../../CONTRIBUTING.md#independent-review) before it leaves draft; the owner gives the required approving review |
+| A pull request to `dev`, `main` or a `release/*` branch | an agent writes and pushes it under the repository's bot account (an owner's own change is handed to an agent to open); a release preparation pull request is written by the release App | the review [CONTRIBUTING](../../CONTRIBUTING.md#independent-review) requires before it leaves draft (an App-written preparation pull request is reviewed as agent work); the owner gives the required approving review |
 | A promotion of `dev` to `main` (**Promote dev to main**) | an agent dispatches it under the bot account | the owner, in `promotion-main` |
 | A release preparation or publication run | an agent dispatches it under the bot account; the release App dispatches the run at a reserved tag | the owner, in `scarab-release-pr` or the `release-*` environment |
 
@@ -228,7 +228,9 @@ summary that links to them (the decisions register's [process rows of 2026-12-03
 The unit placed is a fragment's section: one `### Added|Changed|Fixed|Removed (...)` heading and its whole body, so
 a fragment with sections on two topics lands on two pages. A register the preparation tool reads maps each
 heading topic to one area, and each existing section without a topic (a bare category heading, or an issue
-number alone) by its file and heading; cross-cutting topics such as `crypto` get an area there too. The fragment
+number alone) by its file and heading; cross-cutting topics such as `crypto` get an area there too. The legacy Unreleased text of `CHANGELOG.md` is
+placed the same way: each of its sections gets a stable identity, a category and an area in the register,
+including sections whose heading names no category (`### Memory (K6)`, `### Verification`). The fragment
 format does not change, and the register, not a fragment, changes when an area does. The register is checked
 against the whole corpus before an unmapped section fails the preview. Each page groups its sections under
 Added, Changed, Fixed and Removed, keeps every section once and unshortened, orders them as step 2, and keeps
@@ -242,8 +244,9 @@ Release notes are written for the release, not rendered: highlights, the securit
 operator-visible changes and upgrade steps, known gaps, and the artifacts and their verification (below), and
 they end with a link to the version's changelog pages. Prerelease notes follow the same rule.
 
-This changes the tools as well as the collector: the proposal's notes are curated, so the proposal verifier
-checks them by their recorded hash and the pages by regeneration instead of regenerating the notes, and the
+This changes the tools as well as the collector: the proposal's notes are curated, so they enter the reviewed
+proposal as a reviewed input and the proposal verifier checks them by their recorded hash and the pages by
+regeneration; the pull request writer accepts the generated pages under `docs/changelog/<version>/`; and the
 publisher places its artifact links before the closing link to the pages. The tooling still renders one
 version section and notes equal to it; its change, prerelease pages included, is tracked under
 [#161](https://github.com/KD5UJC-XYZ/scarab/issues/161).
