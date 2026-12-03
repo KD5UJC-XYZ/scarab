@@ -1345,11 +1345,12 @@ class DijkstraLedgerSuite extends FunSuite:
     )
   }
 
-  test("the reference scripts' size is reported before the treasury (LedgerSpec.hs:195)") {
-    // `Dijkstra/Imp/LedgerSpec.hs:195-218`, cardano-ledger 9df9f98c: a top level declaring a
-    // treasury one lovelace above the chain's and referencing the script, under a limit one byte
-    // below it: the two failures, the size first, though LEDGER checks the treasury first
-    // (`Dijkstra/Rules/Ledger.hs:424-425`): the root reports its failures last first
+  test("the treasury is reported before the reference scripts' size (LedgerSpec.hs:195)") {
+    // `Dijkstra/Imp/LedgerSpec.hs:195-218` (testlib), cardano-ledger 2db03976: a top level
+    // declaring a treasury one lovelace above the chain's and referencing the script, under a limit
+    // one byte below it: the two failures in the order LEDGER checks them, the treasury first
+    // (`Dijkstra/Rules/Ledger.hs:429-430`), as the Leios build reports them in the order emitted
+    // (dd6e99648); 9df9f98c reported the size first
     val topIn = B.fresh(0x56)
     val k = built(
       "LedgerSpec.hs:195",
@@ -1364,11 +1365,11 @@ class DijkstraLedgerSuite extends FunSuite:
     assertEquals(
       ledgerOf(k, params = maxRefScriptSize(refSize - 1), treasury = Coin(5000000)),
       Vector(
-        DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
-          Mismatch(refSize, refSize - 1)
-        ),
         DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch[Dijkstra](
           Mismatch(Coin(5000001), Coin(5000000))
+        ),
+        DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
+          Mismatch(refSize, refSize - 1)
         )
       )
     )

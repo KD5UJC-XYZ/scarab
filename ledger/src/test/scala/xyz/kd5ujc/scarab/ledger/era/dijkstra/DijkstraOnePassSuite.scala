@@ -534,9 +534,12 @@ class DijkstraOnePassSuite extends ScalaCheckSuite:
       case ((got, want), i) =>
         assertEquals(got, DijkstraOnePassExpected.atPin(want, got), s"${mutants(i)._1} mutant $i")
     }
-    val letters = DijkstraOnePassExpected.textMutants.zip(codes.zip(DijkstraOnePassExpected.textMutantCodes)).map {
-      case (l, (got, want)) => if got != want then 'R' else l
-    }.mkString
+    val letters = DijkstraOnePassExpected.textMutants
+      .zip(codes.zip(DijkstraOnePassExpected.textMutantCodes))
+      .map { case (l, (got, want)) =>
+        if got != want then 'R' else l
+      }
+      .mkString
     assertEquals(read.map((_, o) => letter(o)).mkString, letters)
     // the flips by kind
     val flips = mutants

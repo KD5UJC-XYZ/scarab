@@ -39,12 +39,12 @@ object Judgment:
     *   - [[Inverted]]: the 11.1 and 11.2 builds'. The reference keeps each rule's failures in a
     *     list it prepends to: a predicate failure is put in front (`Extended.hs:708`,
     *     cardano-ledger f649f975), and a sub-rule's list, built the same way, is put in front one
-    *     element at a time (`traverse_ (\a -> modify (first (a :)))`, `Extended.hs:720-722`),
-    *     which reverses it. The root's list is returned as it is (`Extended.hs:610-622`). So the
-    *     root's failures and blocks are reversed, a block one level down is in the order it was
-    *     recorded, the next level reversed again, and so on: the parity of the depth decides. For
-    *     CERTS and DELEGS, which recurse on the prefix of the certificates (`gamma :|> c`), this is
-    *     the zigzag the reference reports, not plain reversal.
+    *     element at a time (`traverse_ (\a -> modify (first (a :)))`, `Extended.hs:720-722`), which
+    *     reverses it. The root's list is returned as it is (`Extended.hs:610-622`). So the root's
+    *     failures and blocks are reversed, a block one level down is in the order it was recorded,
+    *     the next level reversed again, and so on: the parity of the depth decides. For CERTS and
+    *     DELEGS, which recurse on the prefix of the certificates (`gamma :|> c`), this is the
+    *     zigzag the reference reports, not plain reversal.
     *   - [[Emitted]]: the Leios build's. Each rule appends its failures to a sequence in the order
     *     they are emitted, a predicate's in its order and a sub-rule's block after those recorded
     *     before it (`modify $ first (<> fmap orElse errsSeq)` and `modify $ first (<> fmap
@@ -56,8 +56,8 @@ object Judgment:
     case Inverted, Emitted
 
   object FailureOrder:
-    /** The order of `build`'s `small-steps`: cardano-ledger f649f975 and 29a7d656 invert, the Leios
-      * pin 2db03976 does not.
+    /** The order of `build` 's `small-steps`: cardano-ledger f649f975 and 29a7d656 invert, the
+      * Leios pin 2db03976 does not.
       */
     def of(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild): FailureOrder = build match
       case xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1 |

@@ -369,8 +369,9 @@ class DijkstraGovSuite extends FunSuite:
       failures(envOf(tx1, slot1, cert, guardrails = None), signalOf(tx1), EraGovRun.dijkstraEmpty),
       Vector(DijkstraGovPredFailure.InvalidGuardrailsScriptHash(constitution, None))
     )
-    // another deposit, and the return account not registered, reported in the rule's order and
-    // reversed at the root
+    // another deposit, and the return account not registered, reported in the rule's order, the
+    // order the Leios build emits them (`Conway/Rules/Gov.hs:506-529`, cardano-ledger 2db03976,
+    // dd6e99648)
     val deposit = era(testnetStored.copy(govActionDeposit = BigInt(1)))
     assertEquals(
       failures(
@@ -379,8 +380,8 @@ class DijkstraGovSuite extends FunSuite:
         EraGovRun.dijkstraEmpty
       ),
       Vector(
-        DijkstraGovPredFailure.ProposalDepositIncorrect(Mismatch(p1.pProcDeposit, Coin(1))),
-        DijkstraGovPredFailure.ProposalReturnAccountDoesNotExist(returnAccount(p1))
+        DijkstraGovPredFailure.ProposalReturnAccountDoesNotExist(returnAccount(p1)),
+        DijkstraGovPredFailure.ProposalDepositIncorrect(Mismatch(p1.pProcDeposit, Coin(1)))
       )
     )
   }
@@ -526,11 +527,12 @@ class DijkstraGovSuite extends FunSuite:
     val signal = signalOf(tx)
     val fs = failures(env, signal, EraGovRun.dijkstraEmpty)
     // the update is malformed (`actionWellFormed`), then the corpus's return account is of the
-    // main network (`ProposalProcedureNetworkIdMismatch`): the rule's order, reversed at the root
+    // main network (`ProposalProcedureNetworkIdMismatch`): the rule's order, the order the Leios
+    // build emits them (`Conway/Rules/Gov.hs:502-535`, cardano-ledger 2db03976, dd6e99648)
     val network = DijkstraGovPredFailure.ProposalProcedureNetworkIdMismatch[Dijkstra](
       returnAccount(p),
       Network.Testnet
     )
     assertEquals(returnAccount(p).networkId, Network.Mainnet)
-    assertEquals(fs, Vector(network, DijkstraGovPredFailure.MalformedProposal(p.pProcGovAction)))
+    assertEquals(fs, Vector(DijkstraGovPredFailure.MalformedProposal(p.pProcGovAction), network))
   }

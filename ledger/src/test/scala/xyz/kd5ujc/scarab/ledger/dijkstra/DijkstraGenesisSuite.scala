@@ -109,8 +109,8 @@ class DijkstraGenesisSuite extends FunSuite:
     assert(rows.exists(r => field[String](r, "op") == "replace" && accepted(r)))
   }
 
-  /** Cases whose verdict recorded at cardano-ledger 9df9f98c the Leios build's pin 2db03976 changed,
-    * skipped until the fixture is recorded again at that pin: the reason names the commit.
+  /** Cases whose verdict recorded at cardano-ledger 9df9f98c the Leios build's pin 2db03976
+    * changed, skipped until the fixture is recorded again at that pin: the reason names the commit.
     */
   private val changedSinceRecorded: Map[String, String] = Map(
     "leios-testnet/negative:refInputsCostPerMultiAssetPolicy" ->
@@ -215,12 +215,18 @@ class DijkstraGenesisSuite extends FunSuite:
     // a negative fee or one past the Word64 maximum is refused under either name, at the old name
     // when the new one is refused too
     for value <- Vector(Json.fromInt(-1), Json.fromBigInt(BigInt(2).pow(64))) do
-      for json <- Vector(renamed(testnet, value), testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", value)))
+      for json <- Vector(
+          renamed(testnet, value),
+          testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", value))
+        )
       do
         assertEquals(
-          DijkstraGenesis.read(json).left.map(_.problem match
-            case ConfigProblem.GenesisField(f, at, _) => (f, at.toList)
-            case other                                => fail(other.toString)),
+          DijkstraGenesis
+            .read(json)
+            .left
+            .map(_.problem match
+              case ConfigProblem.GenesisField(f, at, _) => (f, at.toList)
+              case other                                => fail(other.toString)),
           Left((GenesisFile.Dijkstra, List("refInputsCostPerMultiAssetPolicy")))
         )
   }
