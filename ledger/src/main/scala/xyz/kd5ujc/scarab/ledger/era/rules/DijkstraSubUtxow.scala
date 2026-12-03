@@ -461,7 +461,7 @@ object DijkstraSubUtxow:
           env.certState.pState,
           env.originalUtxo,
           txBody
-        )
+        )(using BothLevels.Sub)
       )
       _ <- test(
         AlonzoUtxow.missingRequiredDatums[Dijkstra, TxLevel.Sub](

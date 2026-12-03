@@ -201,6 +201,15 @@ object DijkstraRecordedTxs extends Assertions:
           case other          => fail(s"not an input: $other")
       }
 
+    /** The Plutus reference scripts of the outputs the level creates (key 1) and of the top
+      * level's collateral return (key 16, which a sub-transaction does not have), by hash, with
+      * their language's tag.
+      */
+    def createdReferenceScripts: Map[Bytes, Int] =
+      (field(body, 1).toVector.flatMap(elems) ++ field(body, 16).toVector)
+        .flatMap(o => referenceScript(o.original))
+        .toMap
+
     /** The Plutus scripts of the witness set, by hash, with their language's tag: keys 3, 6, 7 and
       * 8 hold V1 to V4 (`transaction_witness_set`, `dijkstra.cddl:865-875`), each hashed with its
       * tag before its bytes (`hashScript`).

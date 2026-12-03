@@ -219,7 +219,8 @@ class DijkstraCertsSuite extends FunSuite:
       val h = j.hcursor
       val name = h.get[String]("name").getOrElse(fail("name"))
       val acceptedTx =
-        h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true)
+        h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true) &&
+          xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(name)
       Option.when(acceptedTx)(name).toVector.flatMap { n =>
         val tx = ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail(n))))))
         b.certs[TxLevel.Top](tx.body).collect {

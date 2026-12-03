@@ -49,12 +49,12 @@ trait EraUTxO[E <: EraTag]:
       body: TxBody[TxLevel.Top, E]
   ): Value[E]
 
-  /** `getScriptsProvided`: the scripts the transaction provides, from its witnesses and, from
-    * Babbage, the outputs of its inputs the UTxO set holds.
+  /** `getScriptsProvided`: the scripts a top-level transaction provides, from its witnesses and,
+    * from Babbage, the outputs of its inputs the UTxO set holds; a sub-transaction uses the scripts
+    * of its batch (`Tx TopTx era`, `State/UTxO.hs:265-271`, cardano-ledger 2db03976, commit
+    * 50b641b55).
     */
-  def getScriptsProvided[L <: TxLevel](utxo: UTxO[E], tx: Tx[L, E])(using
-      txOf.bodyOf.Level[L]
-  ): ScriptsProvided[E]
+  def getScriptsProvided(utxo: UTxO[E], tx: Tx[TxLevel.Top, E]): ScriptsProvided[E]
 
   /** `getScriptsNeeded`: what finds the scripts the body needs, by purpose. */
   def getScriptsNeeded[L <: TxLevel](utxo: UTxO[E], body: TxBody[L, E])(using
@@ -447,7 +447,7 @@ object ShelleyUTxO:
   ): Set[Bytes] =
     getShelleyWitsVKeyNeededNoGovWith[E, L](_ => true)(utxo, body)
 
-  /** `getShelleyWitsVKeyNeededNoGovWith` (`Shelley/UTxO.hs:213-262`, cardano-ledger 2db03976,
+  /** `getShelleyWitsVKeyNeededNoGovWith` (`Shelley/UTxO.hs:215-265`, cardano-ledger 2db03976,
     * 7ec62bae0): [[getShelleyWitsVKeyNeededNoGov]], the owners of a pool the body registers needed
     * only where `ownersWitnessRequired` holds of its parameters; the reference's
     * `getShelleyWitsVKeyNeededNoGov` is this with `const True`.
@@ -607,6 +607,18 @@ object BabbageUTxO:
       .toVector
       .sortBy(_._1)
       .flatMap((_, out) => o.referenceScript(out))
+
+  /** `getTxOutsReferenceScripts` (`Babbage/TxOut.hs:137-147`, cardano-ledger 2db03976, commit
+    * 0f3200628): the reference scripts of `txOuts` by hash (`Map.fromList`, a later one of a hash
+    * kept).
+    */
+  def getTxOutsReferenceScripts[E <: EraTag](txOuts: Iterable[TxOut[E]])(using
+      o: BabbageEraTxOut[E]
+  ): Map[Bytes, Script[E]] =
+    txOuts.iterator
+      .flatMap(o.referenceScript)
+      .map(script => o.scripts.hashScript(script) -> script)
+      .toMap
 
   /** `getReferenceScripts` (`Babbage/UTxO.hs:150-155`, cardano-ledger f649f975): the reference
     * scripts of `inputs` ' outputs by hash (`Map.fromList`, a later one of a hash kept).

@@ -117,43 +117,39 @@ trait RewardCodecs extends SnapshotCodecs:
     stateLayout match
       case StateLayout.Node11_1 =>
         val record = Record
-          .of[
-            (
-                SortedSet[Credential[Staking]],
-                Coin,
-                ProtVer,
-                SortedMap[KeyHash[StakePool], PoolRewardInfo]
+          .of[FreeVarsFields]((registered, coin, protVer, pools))
+          .imap(f =>
+            RewardFreeVars(
+              f.registered,
+              f.totalStake,
+              f.protocolVersion,
+              RewardFreeVars.Minimums.Node11_1,
+              f.pools
             )
-          ]((registered, coin, protVer, pools))
-          .imap((r, t, v, p) => RewardFreeVars(r, t, v, RewardFreeVars.Minimums.Node11_1, p))(f =>
-            (f.registered, f.totalStake, f.protocolVersion, f.pools)
-          )
+          )(f => FreeVarsFields(f.registered, f.totalStake, f.protocolVersion, f.pools))
         new Codec[RewardFreeVars]:
           def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n)
           def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(a, out)
           override def check(a: RewardFreeVars): Option[ConstraintViolation] =
             ofThisLayout("FreeVars", a.minimums).orElse(record.check(a))
       case StateLayout.Leios =>
-        val record = Record.of[
-          (
-              SortedSet[Credential[Staking]],
-              Coin,
-              ProtVer,
-              Coin,
-              Rational,
-              SortedMap[KeyHash[StakePool], PoolRewardInfo]
-          )
-        ]((registered, coin, protVer, coin, unitIntervalAt, pools))
+        val record =
+          Record.of[FreeVarsFieldsLeios]((registered, coin, protVer, coin, unitIntervalAt, pools))
         new Codec[RewardFreeVars]:
-          def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n).map {
-            (r, t, v, cost, margin, p) =>
-              RewardFreeVars(r, t, v, RewardFreeVars.Minimums.Leios(cost, margin), p)
+          def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n).map { f =>
+            RewardFreeVars(
+              f.registered,
+              f.totalStake,
+              f.protocolVersion,
+              RewardFreeVars.Minimums.Leios(f.minPoolCost, f.minPoolMargin),
+              f.pools
+            )
           }
-          private def view(f: RewardFreeVars) =
+          private def view(f: RewardFreeVars): FreeVarsFieldsLeios =
             val (cost, margin) = f.minimums match
               case RewardFreeVars.Minimums.Leios(c, m) => (c, m)
               case RewardFreeVars.Minimums.Node11_1    => (Coin(0), Rational.zero) // refused by `check`
-            (f.registered, f.totalStake, f.protocolVersion, cost, margin, f.pools)
+            FreeVarsFieldsLeios(f.registered, f.totalStake, f.protocolVersion, cost, margin, f.pools)
           def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(view(a), out)
           override def check(a: RewardFreeVars): Option[ConstraintViolation] =
             ofThisLayout("FreeVars", a.minimums).orElse(record.check(view(a)))
@@ -197,3 +193,21 @@ trait RewardCodecs extends SnapshotCodecs:
       override def check(a: PulsingRewUpdate): Option[ConstraintViolation] = a match
         case PulsingRewUpdate.Complete(u)   => rewardUpdate.check(u)
         case PulsingRewUpdate.Pulsing(s, p) => rewardSnapShot.check(s).orElse(rewardPulser.check(p))
+
+/** `FreeVars` as the 11.1 layout writes it, its fields named for error paths. */
+private[state] final case class FreeVarsFields(
+    registered: SortedSet[Credential[Staking]],
+    totalStake: Coin,
+    protocolVersion: ProtVer,
+    pools: SortedMap[KeyHash[StakePool], PoolRewardInfo]
+)
+
+/** `FreeVars` as the Leios layout writes it (cardano-ledger 2db03976 `RewardUpdate.hs:211-245`). */
+private[state] final case class FreeVarsFieldsLeios(
+    registered: SortedSet[Credential[Staking]],
+    totalStake: Coin,
+    protocolVersion: ProtVer,
+    minPoolCost: Coin,
+    minPoolMargin: Rational,
+    pools: SortedMap[KeyHash[StakePool], PoolRewardInfo]
+)

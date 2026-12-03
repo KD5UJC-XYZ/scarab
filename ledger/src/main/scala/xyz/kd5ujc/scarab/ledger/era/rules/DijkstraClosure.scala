@@ -8,7 +8,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.{CborRead, LedgerDefect, TranslationError, TxEnv, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, EbReferences, EndorserBlock}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge}
 import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
@@ -46,6 +46,22 @@ enum LeiosClosureDefect:
     */
   case TxUndecodable(eb: EbHash, tx: LeiosTxHash, cause: EraTxError)
 
+  /** The store holds no references of the endorser block (`ResolveEndorserBlock`, which "must
+    * exist", ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:639-644`).
+    */
+  case ReferencesMissing(eb: EbHash)
+
+  /** The stored references do not decode (`UndecodableEndorserBlock`, thrown as
+    * `ExnCannotApplyEndorserBlock`, `Forker.hs:646-650`).
+    */
+  case ReferencesUndecodable(eb: EbHash, cause: xyz.kd5ujc.scarab.ledger.LedgerDecodeError)
+
+  /** The references are not the ones announced, or the endorser block was applied before: what
+    * `applyEndorserBlockNoValidation` throws (`InvalidEndorserBlockReferences`,
+    * `Dijkstra/Block.hs:139-175`, cardano-ledger 2db03976).
+    */
+  case InvalidReferences(cause: InvalidEndorserBlockReferences)
+
 object LeiosClosureDefect:
   given CanEqual[LeiosClosureDefect, LeiosClosureDefect] = CanEqual.derived
 
@@ -82,6 +98,23 @@ object DijkstraClosure:
             .bimap(LeiosClosureDefect.TxUndecodable(eb, txh, _), txh -> _)
         )
       )
+
+  /** The endorser block `eb` as the store holds it, its references' bytes `references` and its
+    * closure `stored` ([[resolveLeiosClosure]]), decoded as `decodeEndorserBlock` decodes the
+    * serialised endorser block `ResolveEndorserBlock` gives (ouroboros-consensus e22007791
+    * `Shelley/Leios.hs:86-98`; [[EbReferences.decode]]): references the store does not hold, or
+    * that do not decode, are the node's defect, as the reference's exception is.
+    */
+  def resolveEndorserBlock(
+      eb: EbHash,
+      references: Option[Bytes],
+      stored: Option[Vector[(LeiosTxHash, Bytes)]]
+  ): Either[LeiosClosureDefect, EndorserBlock] =
+    for
+      bytes <- references.toRight(LeiosClosureDefect.ReferencesMissing(eb))
+      refs <- EbReferences.decode(bytes).leftMap(LeiosClosureDefect.ReferencesUndecodable(eb, _))
+      txs <- resolveLeiosClosure(eb, stored)
+    yield EndorserBlock(refs, txs.map(_._2))
 
   /** `mkMempoolEnv nes slot` (`Shelley/API/Mempool.hs:363-377`, cardano-ledger 9df9f98c): the slot,
     * no epoch (LEDGER takes the slot's), the least index, the parameters in force and the chain's

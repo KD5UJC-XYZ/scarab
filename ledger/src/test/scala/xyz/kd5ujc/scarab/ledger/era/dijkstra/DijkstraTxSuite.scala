@@ -197,9 +197,11 @@ class DijkstraTxSuite extends FunSuite:
   ) {
     val txs = corpus.filter(j => str(j, "kind") == "tx")
     val tally = txs.map(j => inBlock(hex(str(j, "bytes")), str(j, "name"))).foldLeft(none)(_ + _)
-    // the corpus's 536 transactions alone: the 273 the build accepts, 16 of which register a pool,
-    // each read with its parameters, with 20 sub-transactions among them, and the 263 it refuses
-    assertEquals(tally, Tally(txs = 273, subs = 20, pools = 16, refused = 263))
+    // the corpus's 536 transactions alone: the 273 the build accepted at cardano-ledger 9df9f98c,
+    // less the three its new pin refuses (`DijkstraCorpus.leiosCorpus`), 16 of which register a
+    // pool, each read with its parameters, with 20 sub-transactions among them, and the 263 it
+    // refuses
+    assertEquals(tally, Tally(txs = 273 - 3, subs = 20, pools = 16, refused = 263))
     // among them a parameter change, whose proposal keeps the flat Dijkstra proposal it was read as
     val changes = txs
       .flatMap(j => CborRead.decode(hex(str(j, "bytes")), V12.nestedLimits).toOption)
@@ -346,9 +348,10 @@ class DijkstraTxSuite extends FunSuite:
         tallied(era, s"crossing $i")
       }
       .foldLeft(none)(_ + _)
-    // all 149 accepted, 9 of them registering a pool
-    assertEquals(forms.size, 149)
-    assertEquals(tally, Tally(149, 0, 9, 0))
+    // all 149 accepted, 9 of them registering a pool, less the one the build's new pin refuses
+    // (`DijkstraCorpus.crossingForms`)
+    assertEquals(forms.size, 149 - 1)
+    assertEquals(tally, Tally(149 - 1, 0, 9, 0))
   }
 
   test("a body and a transaction are made only by the decoders, from what they read from bytes") {
