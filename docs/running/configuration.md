@@ -280,14 +280,14 @@ JVM settings as [launcher.md](launcher.md) describes.
 (`--genesis-dir <preview config dir> --peer preview-node.play.dev.cardano.org:3001` still works, with a
 flat `config.json`; an envelope is refused, see [Configuration and topology files](#configuration-and-topology-files).)
 The Preview genesis files (Byron, Shelley, Alonzo, Conway), `config.json`, `topology.json` and the
-`peer-snapshot.json` the topology names come from the official Cardano network configuration (`fixtures/preview/genesis/` holds a copy of all but the snapshot for the tests). Fetch them
+`peer-snapshot.json` the topology names and the `checkpoints.json` the configuration names come from the official Cardano network configuration (`fixtures/preview/genesis/` holds a copy of all but the snapshot for the tests). Fetch them
 into the config directory, in a container like everything else:
 
 ```sh
 mkdir -p "${SCARAB_DATA_DIR:-/tmp/scarab}/preview/config"
 docker run --rm --user "$(id -u):$(id -g)" -w /out \
   -v "${SCARAB_DATA_DIR:-/tmp/scarab}/preview/config":/out --entrypoint bash scarab-jdk:local -c \
-  'for f in config.json topology.json peer-snapshot.json byron-genesis.json shelley-genesis.json alonzo-genesis.json conway-genesis.json; do
+  'for f in config.json topology.json peer-snapshot.json checkpoints.json byron-genesis.json shelley-genesis.json alonzo-genesis.json conway-genesis.json; do
      curl -fsSL -o "$f" "https://book.play.dev.cardano.org/environments/preview/$f"; done'
 ```
 

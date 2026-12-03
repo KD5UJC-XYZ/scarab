@@ -34,7 +34,7 @@ leading `v`:
 
 ```sh
 mkdir -p "$HOME/scarab-preview/config" && cd "$HOME/scarab-preview/config"
-for f in config.json topology.json peer-snapshot.json byron-genesis.json shelley-genesis.json alonzo-genesis.json conway-genesis.json; do
+for f in config.json topology.json peer-snapshot.json checkpoints.json byron-genesis.json shelley-genesis.json alonzo-genesis.json conway-genesis.json; do
   curl -fsSL -O "https://book.play.dev.cardano.org/environments/preview/$f"
 done
 docker run --rm -it --name scarab-preview --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g \
