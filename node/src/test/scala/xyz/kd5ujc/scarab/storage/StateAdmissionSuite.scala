@@ -35,8 +35,9 @@ import StorageTestKit.*
   * `Conway/Rules/HardFork.hs:77-78`), and one the retired flat conversion wrote, deriving the map
   * from 10. The 11.1 HARDFORK adds to the map it has (`HardFork.hs:107-125`), so such a state would
   * count a pool twice on entering 11: the 11.1 build refuses it where it is restored, a clean one
-  * restores and enters 11 with the reference's count. The 11.2 and Leios builds recompute the map
-  * on entering 11 and admit it.
+  * restores and enters 11 with the reference's count. The Leios build's HARDFORK adds to the map
+  * as 11.1's does (cardano-ledger 2db03976, e752e5588), and it refuses such a state too; the 11.2
+  * build recomputes the map on entering 11 and admits it.
   */
 class StateAdmissionSuite extends CatsEffectSuite:
   private val env: ConsensusMirrorEnv = NodeSetup
@@ -209,26 +210,30 @@ class StateAdmissionSuite extends CatsEffectSuite:
     }
   }
 
-  test("11.2 and the Leios build admit a state at 10 with VRF key hashes, which they recompute") {
+  test("11.2 admits a state at 10 with VRF key hashes, which it recomputes; 11.1 and Leios refuse it") {
     fixture.map { snapshot =>
       val contaminated = at(snapshot.state, 10, derived(snapshot.state))
       val clean = at(snapshot.state, 10, empty)
       val state = contaminated.ext.ledgerState.state
-      assertEquals(
-        StateAdmission.admit(ReferenceBuild.Release11_1, state),
-        Left(
-          UnreachableStateProblem.VRFKeyHashesBeforeVersion11(
-            BigInt(10),
-            derived(snapshot.state).size
-          )
+      // the Leios build's HARDFORK adds to the map as 11.1's does (cardano-ledger 2db03976,
+      // e752e5588), so it refuses such a state as 11.1 does
+      Vector(ReferenceBuild.Release11_1, ReferenceBuild.Leios).foreach(build =>
+        assertEquals(
+          StateAdmission.admit(build, state),
+          Left(
+            UnreachableStateProblem.VRFKeyHashesBeforeVersion11(
+              BigInt(10),
+              derived(snapshot.state).size
+            )
+          ),
+          build.name
         )
       )
-      Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
-        assertEquals(StateAdmission.admit(build, state), Right(()), build.name)
-        // their HARDFORK counts from nothing, so it reaches the reference's counts either way
-        assertEquals(entered(build, contaminated), entered(build, clean), build.name)
-        assertEquals(entered(build, clean), entered(ReferenceBuild.Release11_1, clean), build.name)
-      }
+      val build = ReferenceBuild.Release11_2
+      assertEquals(StateAdmission.admit(build, state), Right(()), build.name)
+      // its HARDFORK counts from nothing, so it reaches the reference's counts either way
+      assertEquals(entered(build, contaminated), entered(build, clean), build.name)
+      assertEquals(entered(build, clean), entered(ReferenceBuild.Release11_1, clean), build.name)
       // a clean state is admitted by every build
       ReferenceBuild.values.foreach(build =>
         assertEquals(
