@@ -5,20 +5,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_storage_format as fmt
 import pr_policy as policy
 
 
-def pull_request(base="main", head="dev", source_id=42):
+BEFORE_CUTOFF, AFTER_CUTOFF = "2026-12-03T23:59:59Z", "2026-12-04T00:00:00Z"
+
+
+def pull_request(base="main", head="dev", source_id=42, created=BEFORE_CUTOFF):
     repo = {"id": 42, "full_name": "example/scarab"}
     return {"number": 8, "title": "feat(node)!: validate original bytes", "state": "open", "draft": False,
-            "mergeable": True, "mergeable_state": "clean",
+            "mergeable": True, "mergeable_state": "clean", "created_at": created,
             "base": {"ref": base, "sha": "b" * 40, "repo": repo},
             "head": {"ref": head, "sha": "a" * 40,
                      "repo": {"id": source_id, "full_name": "example/scarab" if source_id == 42 else "fork/scarab"}}}
@@ -332,6 +337,281 @@ class PrBodyTests(unittest.TestCase):
         pr = pull_request()
         pr["body"] = ""
         self.assertEqual(policy.evaluate(pr, "example/scarab", 42, "dev-only-main")["head"], "dev")
+
+
+AUTHOR, MAINTAINER = 1, 2
+URL = "https://github.com/example/scarab/pull/8"
+INLINE = ("Codex (read-only), two rounds. Round 1 found a missing bound on the queue and a stale comment; both are "
+          "fixed in the second commit. Round 2 at the final head found no findings and confirmed the bound holds.\n")
+
+
+def comment(number, body, user=AUTHOR, user_type="User"):
+    return {"id": number, "body": body, "user": {"id": user, "type": user_type}}
+
+
+def review_of(number, body="", user=MAINTAINER, state="APPROVED", user_type="User"):
+    return {"id": number, "state": state, "body": body, "user": {"id": user, "type": user_type}}
+
+
+def stamp(effort, model=None):
+    return policy.codex_review.stamp({"model": model or policy.codex_review.MODEL, "effort": effort, "level": 1,
+                                      "head": "a" * 40})
+
+
+def stamped(effort, model=None, text="No findings; checked the diff."):
+    return stamp(effort, model) + "\n" + text
+
+
+class StampTests(unittest.TestCase):
+    """From the cutoff, the review the section records shows its reviewer: a Codex stamp at the floor, or a person."""
+
+    def pr(self, level, section, created=AFTER_CUTOFF, draft=False):
+        pr = pull_request(head="feature", created=created)
+        pr["user"], pr["draft"] = {"login": "author", "id": AUTHOR, "type": "User"}, draft
+        pr["body"] = body_of(level, "None", "None", "## Independent review\n\n" + section)
+        return pr
+
+    def check(self, level, section, comments=(), reviews=(), files=None, created=AFTER_CUTOFF, evidence=True):
+        files = files if files is not None else (["docs/running.md"] if level == 0 else ["scripts/x.py"])
+        return policy.check_body(self.pr(level, section, created), list(files),
+                                 (list(comments), list(reviews)) if evidence else None)
+
+    def linked(self, *links):
+        return "Clean: " + ", ".join(URL + link for link in links) + "\n"
+
+    def test_a_pull_request_created_before_the_cutoff_keeps_the_rule_of_a_link_or_a_review_written_there(self):
+        self.assertEqual(self.check(1, self.linked("#issuecomment-11"), [comment(11, "Looks fine.")],
+                                    created=BEFORE_CUTOFF), 1)
+        self.assertEqual(self.check(1, INLINE, created=BEFORE_CUTOFF), 1)
+        self.assertEqual(self.check(1, self.linked("#issuecomment-11"), created=BEFORE_CUTOFF, evidence=False), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+            self.check(1, self.linked("#issuecomment-11"), [comment(11, "Looks fine.")])
+
+    def test_the_cutoff_is_the_creation_time_and_an_unreadable_time_is_held_to_the_stamp(self):
+        for created, required in [(BEFORE_CUTOFF, False), (AFTER_CUTOFF, True), ("2027-01-01T00:00:00Z", True),
+                                  (None, True), ("", True), ("2026-12-01", True), ("2026-12-01T00:00:00+00:00", True),
+                                  (1764806400, True), ("2026-02-31T00:00:00Z", True), ("2026-11-30T24:00:00Z", True),
+                                  ("199\uff19-01-01T00:00:00Z", True)]:
+            with self.subTest(created=created):
+                self.assertEqual(policy.stamp_required({"created_at": created}), required)
+        self.assertEqual(policy.STAMP_CUTOFF, "2026-12-04T00:00:00Z")
+
+    def test_a_stamped_comment_at_or_above_the_floor_passes(self):
+        for level, effort in [(0, "medium"), (1, "high"), (2, "xhigh"), (3, "xhigh"), (4, "max")]:
+            with self.subTest(level=level, effort=effort):
+                self.assertEqual(self.check(level, self.linked("#issuecomment-11"), [comment(11, stamped(effort))]),
+                                 level)
+
+    def test_a_stamp_below_the_floor_or_on_a_model_not_accepted_fails(self):
+        for level, effort, model, message in [(1, "medium", None, "below high"), (3, "high", None, "below xhigh"),
+                                              (0, "low", None, "below medium"),
+                                              (1, "high", "gpt-daybreak-blue-latest", "not on an accepted model"),
+                                              (1, "bogus", None, "unknown")]:
+            with self.subTest(level=level, effort=effort, model=model), \
+                    self.assertRaisesRegex(policy.PolicyError, "the linked comment 11: .*" + message):
+                self.check(level, self.linked("#issuecomment-11"), [comment(11, stamped(effort, model))])
+
+    def test_every_model_on_the_list_is_accepted(self):
+        with mock.patch.object(policy.codex_review, "MODELS", ("gpt-next", policy.codex_review.MODEL)):
+            for model in ["gpt-next", policy.codex_review.MODEL]:
+                with self.subTest(model=model):
+                    self.assertEqual(self.check(1, self.linked("#issuecomment-11"),
+                                                [comment(11, stamped("high", model))]), 1)
+
+    def test_a_design_document_or_adr_raises_a_level_zero_floor_to_high(self):
+        for files in [["docs/design/leios.md"], ["docs/notes.md", "docs/adr/0002-old.md"]]:
+            with self.subTest(files=files):
+                with self.assertRaisesRegex(policy.PolicyError, "below high"):
+                    self.check(0, self.linked("#issuecomment-11"), [comment(11, stamped("medium"))], files=files)
+                self.assertEqual(self.check(0, self.linked("#issuecomment-11"), [comment(11, stamped("high"))],
+                                            files=files), 0)
+
+    def test_the_stamp_may_start_a_submitted_review_even_by_the_author(self):
+        # A workspace fork of a security advisory takes no issue comments: a review by the author is the vehicle.
+        for state in ["COMMENTED", "APPROVED", "CHANGES_REQUESTED"]:
+            with self.subTest(state=state):
+                self.assertEqual(self.check(1, self.linked("#pullrequestreview-21"),
+                                            reviews=[review_of(21, stamped("high"), AUTHOR, state)]), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "the linked review 21: .*below high"):
+            self.check(1, self.linked("#pullrequestreview-21"), reviews=[review_of(21, stamped("medium"), AUTHOR)])
+        for state in ["PENDING", "DISMISSED", None]:
+            with self.subTest(state=state), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, self.linked("#pullrequestreview-21"),
+                           reviews=[review_of(21, stamped("high"), AUTHOR, state)])
+
+    def test_a_submitted_review_by_a_person_other_than_the_author_passes_without_a_stamp(self):
+        for state in ["APPROVED", "CHANGES_REQUESTED", "COMMENTED"]:
+            with self.subTest(state=state):
+                self.assertEqual(self.check(1, self.linked("#pullrequestreview-21"),
+                                            reviews=[review_of(21, "Fine.", state=state)]), 1)
+        for review in [review_of(21, user=AUTHOR), review_of(21, user_type="Bot"), review_of(21, state="PENDING"),
+                       review_of(21, state="DISMISSED"), review_of(21, user="2"), {"id": 21, "state": "APPROVED"}]:
+            with self.subTest(review=review), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, self.linked("#pullrequestreview-21"), reviews=[review])
+        pr = self.pr(1, self.linked("#pullrequestreview-21"))
+        pr["user"] = {"type": "User"}
+        with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+            policy.check_body(pr, ["scripts/x.py"], ([], [review_of(21)]))
+        with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+            self.check(1, self.linked("#issuecomment-11"), [comment(11, "Approved.", user=MAINTAINER)])
+
+    def test_from_the_cutoff_a_review_written_in_the_section_does_not_count_and_prose_beside_the_link_stays(self):
+        # From the cutoff the review is a comment or a pull request review that the section links: prose there, with
+        # or without a stamp line, is no review, even when the stamped comment exists but is not linked.
+        refused = ("a review written in the section does not count: post it as a comment or a pull request review "
+                   "and link it")
+        for section in [INLINE, stamp("high") + "\n" + INLINE, INLINE + "\n" + stamp("xhigh") + "\n",
+                        (stamp("high") + "\n" + INLINE).replace("\n", "\r\n")]:
+            with self.subTest(section=section), self.assertRaisesRegex(policy.PolicyError, refused):
+                self.check(1, section, [comment(11, stamped("high"))])
+        # Prose beside the link, such as the dispositions, stays; a stamp line written there is not read, at any effort.
+        for section in [INLINE + self.linked("#issuecomment-11"),
+                        stamp("medium") + "\n" + INLINE + self.linked("#issuecomment-11")]:
+            with self.subTest(section=section):
+                self.assertEqual(self.check(1, section, [comment(11, stamped("high"))]), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+            self.check(1, stamp("high") + "\n" + INLINE + self.linked("#issuecomment-12"),
+                       [comment(12, "Dispositions below.")])
+        # Before the cutoff the review written in the section still counts, with or without a stamp line.
+        for section in [INLINE, stamp("high") + "\n" + INLINE]:
+            with self.subTest(section=section):
+                self.assertEqual(self.check(1, section, created=BEFORE_CUTOFF, evidence=False), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "or holds that review written in the section"):
+            self.check(1, "Pending.\n", created=BEFORE_CUTOFF, evidence=False)
+
+    def test_an_unstamped_comment_may_be_linked_beside_a_review_and_every_stamp_meets_the_floor(self):
+        self.assertEqual(self.check(1, self.linked("#issuecomment-11", "#issuecomment-12"),
+                                    [comment(11, stamped("high")), comment(12, "Dispositions below.")]), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "the linked comment 12: .*below high"):
+            self.check(1, self.linked("#issuecomment-11", "#issuecomment-12"),
+                       [comment(11, stamped("high")), comment(12, stamped("medium"))])
+        with self.assertRaisesRegex(policy.PolicyError, "the linked review 21: .*below high"):
+            self.check(1, self.linked("#pullrequestreview-21", "#issuecomment-11"), [comment(11, stamped("high"))],
+                       [review_of(21, stamped("medium"))])
+        for state in ["DISMISSED", "PENDING"]:
+            with self.subTest(state=state), self.assertRaisesRegex(policy.PolicyError, "the linked review 21: .*below"):
+                self.check(1, self.linked("#pullrequestreview-21", "#issuecomment-11"), [comment(11, stamped("high"))],
+                           [review_of(21, stamped("medium"), AUTHOR, state)])
+
+    def test_the_stamp_is_the_first_line_with_a_review_after_it(self):
+        for body in ["Dispositions.\n\n> " + stamped("high"), "\n" + stamped("high"), "    " + stamped("high")]:
+            with self.subTest(body=body), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, self.linked("#issuecomment-11"), [comment(11, body)])
+        for body, message in [(stamp("high"), "has no review after"),
+                              (stamp("high") + "\n<!-- only hidden text -->\n", "has no review after"),
+                              (stamp("high") + "\n<!-- left open\nto the end\n", "has no review after"),
+                              (stamp("high") + "\n" + policy.codex_review.ATTRIBUTION + "`x`.\n", "has no review after"),
+                              (stamp("high").replace(" effort=high", "") + "\nx", "lacks effort")]:
+            with self.subTest(body=body), self.assertRaisesRegex(policy.PolicyError, "the linked comment 11: the stamp " + message):
+                self.check(1, self.linked("#issuecomment-11"), [comment(11, body)])
+
+    def test_a_link_to_a_comment_or_review_that_was_not_read_shows_no_reviewer(self):
+        for link in ["#issuecomment-99", "#pullrequestreview-11"]:
+            with self.subTest(link=link), self.assertRaisesRegex(policy.PolicyError, "shows no reviewer"):
+                self.check(1, self.linked(link), [comment(11, stamped("high"))], [review_of(21, stamped("high"))])
+
+    def test_without_the_comments_and_reviews_the_check_fails_and_a_draft_needs_none(self):
+        with self.assertRaisesRegex(policy.PolicyError, "were not read"):
+            self.check(1, self.linked("#issuecomment-11"), evidence=False)
+        pr = self.pr(1, "Pending.", draft=True)
+        self.assertEqual(policy.check_body(pr, ["scripts/x.py"]), 1)
+
+    def test_the_command_line_reads_the_comments_and_reviews(self):
+        script = Path(__file__).resolve().parents[1] / "pr_policy.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            def write(name, text):
+                (Path(tmp) / name).write_text(text, encoding="utf-8")
+                return str(Path(tmp) / name)
+            pr = self.pr(1, self.linked("#issuecomment-11"))
+            pr["title"], pr["changed_files"] = "fix(node): repair", 1
+            argv = [sys.executable, str(script), "--event", write("event.json", json.dumps(
+                {"repository": {"id": 42}, "pull_request": pr})), "--repository", "example/scarab",
+                    "--repository-id", "42", "--files-nul", write("files.nul", "scripts/x.py\0")]
+            def run(comments, reviews="", *extra):
+                return subprocess.run(argv + ["--comments", write("comments.jsonl", comments),
+                                              "--reviews", write("reviews.jsonl", reviews), *extra],
+                                      capture_output=True, text=True, env={})
+            good = run(json.dumps(comment(11, stamped("high"))) + "\n")
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(json.loads(good.stdout)["level"], 1)
+            low = run(json.dumps(comment(11, stamped("medium"))) + "\n")
+            self.assertNotEqual(low.returncode, 0)
+            self.assertIn("below high", low.stderr)
+            broken = run("not json\n")
+            self.assertNotEqual(broken.returncode, 0)
+            self.assertIn("the review evidence in comments.jsonl: line 1", broken.stderr)
+            missing = subprocess.run(argv, capture_output=True, text=True, env={})
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("were not read", missing.stderr)
+
+    # Pages of the API's answers, as GitHub sends them: more fields than the policy reads, a body over several lines.
+    COMMENT_PAGES = [[{"id": 11, "body": "Thanks.\r\nMore below.", "html_url": "u", "user": {"login": "a", "id": 1,
+                                                                                         "type": "User"}},
+                      {"id": 12, "body": stamped("high"), "user": {"login": "a", "id": 1, "type": "User"}}],
+                     [{"id": 13, "body": "late", "user": {"login": "bot", "id": 3, "type": "Bot"}}]]
+    REVIEW_PAGES = [[{"id": 21, "state": "APPROVED", "body": "", "commit_id": "a" * 40, "submitted_at": "t",
+                      "user": {"login": "m", "id": 2, "type": "User"}}],
+                    [{"id": 22, "state": "COMMENTED", "body": stamped("high"), "commit_id": "a" * 40,
+                      "user": {"login": "a", "id": 1, "type": "User"}}]]
+
+    def evidence_step(self, tmp, number="8", fail=""):
+        import check_ci_parity
+        steps = check_ci_parity.read_yaml(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["metadata"]["steps"]
+        step = next(s for s in steps if s.get("name") == "Read the comments and reviews")
+        bin_dir, pages = Path(tmp) / "bin", Path(tmp) / "pages"
+        bin_dir.mkdir(exist_ok=True)
+        pages.mkdir(exist_ok=True)
+        for kind, answers in [("comments", self.COMMENT_PAGES), ("reviews", self.REVIEW_PAGES)]:
+            for i, page in enumerate(answers):
+                (pages / f"{kind}.{i}.json").write_text(json.dumps(page), encoding="utf-8")
+        log = Path(tmp) / "calls.log"
+        # A stand-in for `gh api --paginate --jq`: the step's own filter, applied to each page with jq.
+        (bin_dir / "gh").write_text(
+            "#!/bin/bash\n" f'echo "gh $*" >> "{log}"\n'
+            'args=("$@"); filter=""\n'
+            'for i in "${!args[@]}"; do [ "${args[$i]}" = --jq ] && filter="${args[$((i+1))]}"; done\n'
+            'case "$*" in\n'
+            f'  *issues/*/comments*) [ "{fail}" = comments ] && exit 1; kind=comments;;\n'
+            f'  *pulls/*/reviews*) [ "{fail}" = reviews ] && exit 1; kind=reviews;;\n'
+            "  *) exit 1;;\nesac\n"
+            f'for page in "{pages}/$kind".*.json; do "{shutil.which("jq")}" -c "$filter" "$page" || exit 1; done\n',
+            encoding="utf-8")
+        (bin_dir / "gh").chmod(0o755)
+        env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "RUNNER_TEMP": tmp, "GITHUB_REPOSITORY": "example/scarab",
+               "GH_TOKEN": "token", "PR_NUMBER": number}
+        run = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, env=env)
+        return step, run, (log.read_text(encoding="utf-8") if log.exists() else "")
+
+    @unittest.skipUnless(shutil.which("jq"), "jq applies the step's filter")
+    def test_the_workflow_reads_the_comments_and_reviews_with_their_bodies_and_passes_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            step, run, calls = self.evidence_step(tmp)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(step["env"]["PR_NUMBER"], "${{ github.event.pull_request.number }}")
+            self.assertNotIn("${{", step["run"])
+            self.assertIn("gh api --paginate repos/example/scarab/issues/8/comments", calls)
+            self.assertIn("gh api --paginate repos/example/scarab/pulls/8/reviews", calls)
+            comments = policy.review_evidence(Path(tmp) / "comments.jsonl")
+            reviews = policy.review_evidence(Path(tmp) / "reviews.jsonl")
+            self.assertEqual(comments, [{"id": 11, "body": "Thanks.\r\nMore below.", "user": {"id": 1, "type": "User"}},
+                                        {"id": 12, "body": stamped("high"), "user": {"id": 1, "type": "User"}},
+                                        {"id": 13, "body": "late", "user": {"id": 3, "type": "Bot"}}])
+            self.assertEqual(reviews, [{"id": 21, "state": "APPROVED", "body": "", "user": {"id": 2, "type": "User"}},
+                                       {"id": 22, "state": "COMMENTED", "body": stamped("high"),
+                                        "user": {"id": 1, "type": "User"}}])
+            for links in [("#issuecomment-12",), ("#pullrequestreview-21",), ("#pullrequestreview-22",)]:
+                with self.subTest(links=links):
+                    self.assertEqual(policy.check_body(self.pr(1, self.linked(*links)), ["scripts/x.py"],
+                                                       (comments, reviews)), 1)
+        for number, fail in [("8", "comments"), ("8", "reviews"), ("8; true", ""), ("", "")]:
+            with self.subTest(number=number, fail=fail), tempfile.TemporaryDirectory() as tmp:
+                _, run, _ = self.evidence_step(tmp, number, fail)
+                self.assertNotEqual(run.returncode, 0)
+        import check_ci_parity
+        steps = check_ci_parity.read_yaml(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["metadata"]["steps"]
+        validate = next(s for s in steps if s.get("name") == "Validate event metadata")
+        self.assertIn('--comments "$RUNNER_TEMP/comments.jsonl"', validate["run"])
+        self.assertIn('--reviews "$RUNNER_TEMP/reviews.jsonl"', validate["run"])
 
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)

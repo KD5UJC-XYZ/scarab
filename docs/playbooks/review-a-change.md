@@ -18,20 +18,39 @@ this is the order of work.
      facts that are true at the head; and any question the change raises of its own;
    - the output: findings ranked P1, P2 and P3, each with file and line, evidence and a suggested fix, or that
      there are none and what was checked.
-3. Run the review read-only on the worktree with the brief as its prompt: Codex in its read-only sandbox
-   (`codex exec --sandbox read-only`), or an agent tool's Codex integration given the same brief. A review takes
-   minutes; run it in the background rather than block on it.
-4. Accept the result only if the run completed, exited successfully and produced findings or an explicit "none".
-   A failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
+3. Run the review with `python3 scripts/codex_review.py --level <the body's level> --brief <brief> --out <review
+   file outside the worktree>` from the worktree, with everything committed. It runs Codex with the pinned model, at
+   the lowest effort the change allows (CONTRIBUTING.md, "Independent review") or at a higher one given with
+   `--effort`. The reviewer has the network, to read the reference at its pin, and a read-only file system, with
+   approvals and the user's and project's exec-policy rules off, and live web search is requested. Your own Codex
+   configuration is not loaded, and a worktree with a `.codex` entry at its top level is refused, so the change cannot
+   configure the reviewer; the machine's system or managed Codex configuration still applies. To review someone
+   else's change, run the base branch's copy (`git show origin/main:scripts/codex_review.py` into a scratch file)
+   with `python3 -I` and `--cd` naming the worktree, so no code of the change runs before the sandbox does. A review takes minutes at `high` and longer at `xhigh`; run it in the background rather than block on it.
+   Do not run the review through an agent tool's Codex integration: it cannot set the effort, and the model's default
+   effort is below every floor.
+4. The script accepts the run only if Codex completed its turn with a final message, its session file records the
+   pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and the
+   worktree's HEAD and status are unchanged; it then writes the review with its stamp on the first line. A refused,
+   failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
 5. Check each finding against the code before acting on it: the reviewer can be wrong. Fix the real findings and
    write down why each of the others is rejected.
-6. Record the review, each finding quoted with its disposition (fixed in which commit, or rejected and why), in one
-   of two ways: post it on the pull request (`gh pr comment <number> --body-file <file>`), or write it in the body's
-   "Independent review" section itself.
-7. Fill in the body's "Independent review" section: for a posted review, the link to that comment, the verdict and
-   the disposition of each finding in a line; for one written there, the review itself (step 6).
-8. If the fixes changed more than wording, run a second, shorter review scoped to the fix commits, and record it
-   the same way (posted and linked, or written in the section). After a rebase that changes the diff, the review covers the new head.
+6. Post the review on the pull request, starting with the file the script wrote, stamp included on its first line,
+   and each finding quoted with its disposition (fixed in which commit, or rejected and why): as a comment
+   (`gh pr comment <number> --body-file <file>`), or as the body of a pull request review
+   (`gh pr review <number> --comment --body-file <file>`), which is the way on a workspace fork of a security
+   advisory, where comments are not taken.
+7. Fill in the body's "Independent review" section: the link to the posted review
+   (`.../pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`), the verdict and the disposition of each
+   finding in a line. For a pull request created at or after the cutoff (CONTRIBUTING.md, "Independent review"), a
+   review written only in the section does not count; the summary there goes beside the link.
+8. If the fixes changed more than wording, run a second, shorter review scoped to the fix commits, through the
+   script at the same level with `--base <the head the last review covered>` (the floor still comes from the whole
+   pull request), and record it the same way, linked beside the first. After a rebase that changes the diff, the
+   review covers the new head.
 
-A contributor who is not an agent asks a maintainer or another contributor for the review, who posts it on the
-pull request; steps 5 to 8 are the same.
+A contributor who is not an agent asks a maintainer or another contributor for the review, who submits it as a
+GitHub review of the pull request (`gh pr review`, or the review form on the pull request's page); its link
+(`#pullrequestreview-<id>`) goes in the section, and steps 5 to 8 are the same. For a pull request created at or
+after the cutoff (CONTRIBUTING.md, "Independent review"), the check counts a person's review only in that form,
+submitted by someone other than the author.

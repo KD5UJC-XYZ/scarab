@@ -184,15 +184,47 @@ from a capture says so.
 Every pull request gets an independent review of its final diff before it is marked ready, whatever its level: by
 someone other than its author, and for agent work by a read-only Codex review. The reviewer makes no edits; the
 review is recorded with the disposition of each finding (fixed in which commit, or rejected and why), in one of two
-ways: posted on the pull request as a comment that the body's "Independent review" section links and summarises
-(the verdict and each finding's disposition), or written in that section itself. A review by the agent that wrote
+ways: posted on the pull request, as a comment or a pull request review, that the body's "Independent review" section
+links and summarises (the verdict and each finding's disposition), or, for a pull request created before the cutoff
+below, written in that section itself. A review by the agent that wrote
 the change does not replace it, and a failed, cancelled or empty run is no review. Fixes that change more than wording get a second review, scoped to the fix
 commits. The recipe is [Get an independent review](docs/playbooks/review-a-change.md). `scripts/pr_policy.py`
 refuses a pull request that is not a draft unless the section links a comment or a review of that pull request
-(`https://github.com/<repository>/pull/<number>#issuecomment-<id>`, or `#pullrequestreview-<id>`), or holds the
-review itself, written in the section (at least 25 words of visible prose, not counting code, link destinations, hidden reference definitions or the attribution line); another link, such as the
+(`https://github.com/<repository>/pull/<number>#issuecomment-<id>`, or `#pullrequestreview-<id>`), or, before the
+cutoff, holds the review itself, written in the section (at least 25 words of visible prose, not counting code, link destinations, hidden reference definitions or the attribution line); another link, such as the
 attribution line a body ends with, does not count. A draft passes, so a pull request stays a draft until its review
 is posted.
+
+An agent's review runs through `scripts/codex_review.py`, which pins the reviewer's model and runs it with a read-only
+file system and the network, with live web search requested. The review's reasoning effort follows the risk of the
+change; the script holds the model and these floors, and refuses an effort below them:
+
+| Change | Lowest effort |
+|---|---|
+| Level 0: wording, notes, comments | `medium` |
+| Level 0 that touches a design document or an ADR (`docs/design/`, `docs/adr/`) | `high` |
+| Levels 1 and 2 | `high` |
+| Levels 3 and 4: consensus-critical, a persisted format, a stage boundary | `xhigh` |
+
+A higher effort is always allowed; use it where a change could split the chain from the reference. The script writes
+the review with a stamp on its first line: the model and the effort its session file records. Post it as it is
+written, stamp first, as a comment or as the body of a pull request review (a workspace fork of a security advisory
+takes no comments, so there the author's own pull request review carries it), and link it in the section, beside the
+verdict and the dispositions.
+
+For a pull request created at or after the cutoff that `scripts/pr_policy.py` sets (`STAMP_CUTOFF`), a review written
+in the section no longer counts: the section links the review, posted as a comment or a pull request review, and
+prose there, such as the summary and the dispositions, goes beside the link. The check also refuses a section that
+does not show who reviewed: it must link a comment or a submitted pull request review that starts with the stamp, or
+a GitHub review submitted by a person other than the author. Every stamp the section links names a model the script accepts (`MODELS`, the pinned
+one first, so that a change of the pin does not refuse the stamps already posted) at an effort no lower than the floor
+for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
+default model; it is not a signature. An older pull request keeps the rule of the paragraph before the table. The
+check runs on a push or a body edit, so after posting or correcting a review, edit the body or run the check again.
+The model, the floors and the stamp are the owner's decision of 2026-11-18; the check as it stands (the stamp on a
+linked comment or pull request review, no review written in the section from the cutoff, the list of accepted models,
+the cutoff, and no requirement that a linked review reach the head) is the owner's decision of 2026-12-02
+([decisions register](docs/decisions.md#process)).
 
 ### The one scenario per area
 
