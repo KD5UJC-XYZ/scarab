@@ -6924,6 +6924,144 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-79",
+   "section": "73",
+   "heading": "73. Mainnet from genesis to the tip on one build, uninterrupted (#25)",
+   "subject": "Mainnet from genesis to the tip on one build, uninterrupted (#25)",
+   "date": "2026-12-02",
+   "dateSource": "text",
+   "issues": [
+    "#25"
+   ],
+   "commits": [
+    "e85bbb52a"
+   ],
+   "links": [],
+   "page": "mainnet-follower",
+   "results": [
+    {
+     "id": "perf-79.t1",
+     "header": [
+      "Era",
+      "Blocks",
+      "Hours",
+      "Blocks/s",
+      "CPU-seconds per 1,000 blocks"
+     ],
+     "separator": "|---|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "Byron",
+       "4,490,511",
+       "2.20",
+       "567.6",
+       "6.7"
+      ],
+      [
+       "Shelley",
+       "596,013",
+       "0.47",
+       "352.1",
+       "10.3"
+      ],
+      [
+       "Allegra",
+       "320,223",
+       "0.32",
+       "277.5",
+       "14.1"
+      ],
+      [
+       "Mary",
+       "829,313",
+       "1.17",
+       "197.5",
+       "20.0"
+      ],
+      [
+       "Alonzo",
+       "1,555,639",
+       "5.48",
+       "78.8",
+       "42.6"
+      ],
+      [
+       "Babbage",
+       "2,989,632",
+       "9.03",
+       "91.9",
+       "40.4"
+      ],
+      [
+       "Conway (to the tip)",
+       "3,496,839",
+       "7.68",
+       "126.5",
+       "29.0"
+      ],
+      [
+       "**Total**",
+       "**14,278,170**",
+       "**26.35**",
+       "**150.5**",
+       "**24.2**"
+      ]
+     ]
+    },
+    {
+     "id": "perf-79.t2",
+     "header": [
+      "Measure",
+      "Value"
+     ],
+     "separator": "|---|---|",
+     "rows": [
+      [
+       "Time, empty database to the tip",
+       "26 h 21 min: from the container's start (2026-12-01 18:57:07 UTC) to 2026-12-02 21:18:02 UTC, the first sample with the node's slot within 10 minutes of the wall clock"
+      ],
+      [
+       "Restarts",
+       "none"
+      ],
+      [
+       "Ledger defect events",
+       "0"
+      ],
+      [
+       "Tip compared with Koios",
+       "at 21:29 UTC: block 14,278,203, hash `3b58f6bed0300122…`, equal"
+      ],
+      [
+       "CPU time",
+       "346,103 s: 3.65 cores on average, at most 5.0 over any 5 minutes"
+      ],
+      [
+       "Collection time (G1)",
+       "2,307 s"
+      ],
+      [
+       "Resident memory, peak",
+       "57.3 GiB"
+      ],
+      [
+       "Heap in use, highest of the 5-minute lows (an estimate of what survives collection)",
+       "23.9 GiB"
+      ],
+      [
+       "Heap reserved",
+       "reached the 48 GiB maximum"
+      ],
+      [
+       "Database at the tip",
+       "225 GB (blocks, UTxO store, ledger snapshots)"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

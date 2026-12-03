@@ -646,3 +646,60 @@ fails, and runs nightly on a GitHub-hosted runner, three times a night, a leak f
 random/random control now draws both classes from one pool: with an early exit put into the multiplication on
 purpose, two pools of random scalars, which differ by their draw, made the control read near 10 and could have
 turned that leak into an inconclusive run. The table above predates the KES targets and that change.
+
+## 73. Mainnet from genesis to the tip on one build, uninterrupted (#25)
+
+**What.** Mainnet synced from genesis to the tip in Genesis mode on one build, main `e85bbb52a`, from an empty
+database and with no restart. The node reached the tip 26 h 21 min after its container started (2026-12-01 18:57:07 to 2026-12-02
+21:18:02 UTC), and its tip block equalled Koios's at 21:29 UTC. No ledger defect events. This is the run #25 (D6) asked for.
+
+**Setup.** One machine with an Intel Core Ultra 9 285K (24 cores), WSL2 and Docker Desktop. The node's container had
+16 cores (a cpuset) and a 64 GiB memory limit, raised to 72 GiB with `docker update` during the run (no restart).
+The JVM ran with `-Xms16g -Xmx48g`, G1 and the C2 workaround of #1521. The database and UTxO store were bind mounts
+on the Linux filesystem (SSD). The node used the mainnet configuration in `GenesisMode`, the backbone relays as local
+roots and the official peer snapshot. A cardano-node 11.2.1 synced alongside on 8 other cores from the same moment,
+with the same topology, peer snapshot and consensus mode. On 2026-12-02 that node had not reached the tip; the
+comparison follows in #25.
+
+**Per era.** Times come from the node's block height, sampled every 30 s. CPU is the process's CPU time read at the
+era boundaries; the first 6 minutes, before metrics were collected, are interpolated.
+
+<!-- register:table perf-79.t1 -->
+| Era | Blocks | Hours | Blocks/s | CPU-seconds per 1,000 blocks |
+|---|---:|---:|---:|---:|
+| Byron | 4,490,511 | 2.20 | 567.6 | 6.7 |
+| Shelley | 596,013 | 0.47 | 352.1 | 10.3 |
+| Allegra | 320,223 | 0.32 | 277.5 | 14.1 |
+| Mary | 829,313 | 1.17 | 197.5 | 20.0 |
+| Alonzo | 1,555,639 | 5.48 | 78.8 | 42.6 |
+| Babbage | 2,989,632 | 9.03 | 91.9 | 40.4 |
+| Conway (to the tip) | 3,496,839 | 7.68 | 126.5 | 29.0 |
+| **Total** | **14,278,170** | **26.35** | **150.5** | **24.2** |
+<!-- /register -->
+
+**Totals and resources.**
+
+<!-- register:table perf-79.t2 -->
+| Measure | Value |
+|---|---|
+| Time, empty database to the tip | 26 h 21 min: from the container's start (2026-12-01 18:57:07 UTC) to 2026-12-02 21:18:02 UTC, the first sample with the node's slot within 10 minutes of the wall clock |
+| Restarts | none |
+| Ledger defect events | 0 |
+| Tip compared with Koios | at 21:29 UTC: block 14,278,203, hash `3b58f6bed0300122…`, equal |
+| CPU time | 346,103 s: 3.65 cores on average, at most 5.0 over any 5 minutes |
+| Collection time (G1) | 2,307 s |
+| Resident memory, peak | 57.3 GiB |
+| Heap in use, highest of the 5-minute lows (an estimate of what survives collection) | 23.9 GiB |
+| Heap reserved | reached the 48 GiB maximum |
+| Database at the tip | 225 GB (blocks, UTxO store, ledger snapshots) |
+<!-- /register -->
+
+**Reading it.**
+- Byron's near-empty blocks run at about 570 a second and the script eras at 80 to 130; the CPU per block peaks in
+  Alonzo and Babbage.
+- The node averaged 3.65 of its 16 cores, and at most 5.0 over any 5 minutes; the work it spreads is the look-ahead of #1499 (signatures checked and UTxO
+  read when a block is queued, scripts evaluated ahead) and parallel script evaluation.
+- The reserved heap reached its 48 GiB maximum, and resident memory peaked at 57.3 GiB.
+  The lowest heap use in each 5 minutes, an estimate of what survives collection, peaked at 23.9 GiB.
+- The earlier single-build pass of main `c9d91bbba` (tag `v0.2.0-alpha.2`) on another host, with 8 cores and a 16 GiB
+  heap, took 62.6 hours of syncing and was resumed on the same build after faults of that host's memory.
