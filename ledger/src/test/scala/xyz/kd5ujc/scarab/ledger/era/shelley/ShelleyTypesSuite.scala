@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   testByteStrings
 }
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript
+import xyz.kd5ujc.scarab.ledger.rules.Translate
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
   AllegraScripts,
@@ -34,6 +35,9 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTimelock, AllegraTxOut}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxOut
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Mary, Shelley, VocabError}
 import xyz.kd5ujc.scarab.protocol.Era
@@ -44,8 +48,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * of Shelley, Allegra and Mary read and written back unchanged; Allegra's output and script
   * upgraded from Shelley's (`Allegra/TxOut.hs:23`, `upgradeMultiSig`,
   * `Allegra/Scripts.hs:319-334`), the script through a fresh encoding (`EncCBOR (TimelockRaw era)`,
-  * `:223-231`); and an output read in an era and carried into Alonzo equal to the output read in
-  * Alonzo (design §3.6).
+  * `:223-231`); and an output read in its era and carried to the tip, through Babbage, Conway and
+  * Dijkstra, equal at each era to the output read there (design §3.6).
   */
 class ShelleyTypesSuite extends ScalaCheckSuite:
   private def right[E, A](what: String)(e: Either[E, A]): A =
@@ -394,7 +398,12 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       Vector(
         "fixtures/eras/blocks.hex",
         "fixtures/mainnet/shelley-pool-network-block.hex",
-        "fixtures/mainnet/mary-garbage-address-block.hex"
+        "fixtures/mainnet/mary-garbage-address-block.hex",
+        // the outputs of the eras after Mary, for the carrying to the tip below
+        "fixtures/preview/alonzo-first-20.hex",
+        "fixtures/preview/alonzo-txs.hex",
+        "fixtures/preview/babbage-mint.hex",
+        "fixtures/preview/conway.hex"
       )
     )
 
@@ -421,6 +430,9 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
   private lazy val shelleyOuts = outputsOf(Era.Shelley)
   private lazy val allegraOuts = outputsOf(Era.Allegra)
   private lazy val maryOuts = outputsOf(Era.Mary)
+  private lazy val alonzoOuts = outputsOf(Era.Alonzo)
+  private lazy val babbageOuts = outputsOf(Era.Babbage)
+  private lazy val conwayOuts = outputsOf(Era.Conway)
 
   private def roundTrip[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](out: FlatTxOut)(using
       s: StoredTxOut[E]
@@ -507,53 +519,136 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       size <- Gen.choose(1, 9)
     yield FlatTxOut(raw, o.address, FlatValue(coin, Map.empty), Datum.NoDatum, None, size)
 
+  private def genBytes(n: Int): Gen[Bytes] =
+    Gen.listOfN(n, Gen.choose(0, 255).map(_.toByte)).map(xs => Bytes(xs.toVector))
+
   /** Stored outputs of Mary, assets among them, each quantity positive as an output's is. */
   private def genMaryOut: Gen[FlatTxOut] =
-    val bytes = (n: Int) =>
-      Gen.listOfN(n, Gen.choose(0, 255).map(_.toByte)).map(xs => Bytes(xs.toVector))
     val names =
       Gen.nonEmptyMap(
-        Gen.zip(Gen.choose(0, 8).flatMap(bytes), Gen.choose(BigInt(1), BigInt(1) << 63))
+        Gen.zip(Gen.choose(0, 8).flatMap(genBytes), Gen.choose(BigInt(1), BigInt(1) << 63))
       )
     for
       ada <- genAdaOut
-      assets <- Gen.mapOf(Gen.zip(bytes(28), names))
+      assets <- Gen.mapOf(Gen.zip(genBytes(28), names))
     yield ada.copy(value = ada.value.copy(assets = assets))
 
-  /** An output of `era` read in its era and carried up to Alonzo, in the form the store keeps. */
-  private def carried(era: Era, out: FlatTxOut): FlatTxOut =
-    val mary = era match
-      case Era.Shelley =>
+  /** Stored outputs of Alonzo: Mary's, some with a datum hash. */
+  private def genAlonzoOut: Gen[FlatTxOut] =
+    for
+      mary <- genMaryOut
+      hash <- Gen.option(genBytes(32))
+    yield mary.copy(datum = hash.fold(Datum.NoDatum)(Datum.Hash(_)))
+
+  /** An output of `era`, from Shelley to Alonzo, read in its era and carried up to Alonzo. */
+  private def toAlonzo(era: Era, out: FlatTxOut): AlonzoTxOut = era match
+    case Era.Shelley =>
+      AlonzoTxOut.translate(
         MaryTxOut.translate(AllegraTxOut.translate(right("Shelley")(ShelleyTxOut.fromStored(out))))
-      case Era.Allegra => MaryTxOut.translate(right("Allegra")(AllegraTxOut.fromStored(out)))
-      case _           => right("Mary")(MaryTxOut.fromStored(out))
-    AlonzoTxOut.toStored(AlonzoTxOut.translate(mary))
+      )
+    case Era.Allegra =>
+      AlonzoTxOut.translate(MaryTxOut.translate(right("Allegra")(AllegraTxOut.fromStored(out))))
+    case Era.Mary   => AlonzoTxOut.translate(right("Mary")(MaryTxOut.fromStored(out)))
+    case Era.Alonzo => right("Alonzo")(AlonzoTxOut.fromStored(out))
+    case other      => fail(s"not an era from Shelley to Alonzo: $other")
 
-  private def atAlonzo(out: FlatTxOut): FlatTxOut =
-    AlonzoTxOut.toStored(right("Alonzo")(AlonzoTxOut.fromStored(out)))
+  /** An output at Alonzo and at each era after it to the tip, in the form the store keeps. */
+  private final case class AtEach(
+      alonzo: FlatTxOut,
+      babbage: FlatTxOut,
+      conway: FlatTxOut,
+      dijkstra: FlatTxOut
+  ):
+    def all: Vector[FlatTxOut] = Vector(alonzo, babbage, conway, dijkstra)
 
-  test("a recorded output read in its era and carried into Alonzo is the output read in Alonzo") {
-    // design §3.6. No output translation from Alonzo into Babbage exists on the era types yet, so
-    // the furthest era the outputs are carried to is Alonzo
+  /** An output of `era` read in its era and carried to the tip: into Babbage
+    * ([[BabbageTxOut.translate]]), Conway and Dijkstra.
+    */
+  private def carried(era: Era, out: FlatTxOut): AtEach =
+    val alonzo = toAlonzo(era, out)
+    val babbage = BabbageTxOut.translate(alonzo)
+    val conway = ConwayTxOut.translate(babbage)
+    val dijkstra = right("Dijkstra")(DijkstraTxOut.translate(conway))
+    AtEach(
+      AlonzoTxOut.toStored(alonzo),
+      BabbageTxOut.toStored(babbage),
+      ConwayTxOut.toStored(conway),
+      DijkstraTxOut.toStored(dijkstra)
+    )
+
+  /** The output read at Alonzo and at each era after it. None of these outputs holds a reference
+    * script, which alone the crossing into Dijkstra writes anew (`Translate.upgradeTxOut`).
+    */
+  private def readAtEach(out: FlatTxOut): AtEach =
+    AtEach(
+      AlonzoTxOut.toStored(right("Alonzo")(AlonzoTxOut.fromStored(out))),
+      BabbageTxOut.toStored(right("Babbage")(BabbageTxOut.fromStored(out))),
+      ConwayTxOut.toStored(right("Conway")(ConwayTxOut.fromStored(out))),
+      DijkstraTxOut.toStored(right("Dijkstra")(DijkstraTxOut.fromStored(out)))
+    )
+
+  test("a recorded output read in its era and carried to the tip is the output read at each era") {
+    // design §3.6, from each era before Babbage through Babbage, Conway and Dijkstra
+    assert(alonzoOuts.nonEmpty, "no recorded Alonzo output")
+    // no recorded Alonzo output names a datum by its hash: the property below generates such outputs
     for
       (era, outs) <- Vector(
         Era.Shelley -> shelleyOuts,
         Era.Allegra -> allegraOuts,
-        Era.Mary -> maryOuts
+        Era.Mary -> maryOuts,
+        Era.Alonzo -> alonzoOuts
       )
       o <- outs
     do
-      assertEquals(carried(era, o), atAlonzo(o), s"$era ${hex(o.raw)}")
-      assertEquals(carried(era, o), o)
+      assertEquals(carried(era, o), readAtEach(o), s"$era ${hex(o.raw)}")
+      carried(era, o).all.foreach(c => assertEquals(c, o, s"$era ${hex(o.raw)}"))
+  }
+
+  /** A Conway output carried into Dijkstra is the stored output read there once the crossing has
+    * rewritten it (`Translate.upgradeTxOut`, which writes a native reference script anew and keeps
+    * every other output), in the form the store keeps.
+    */
+  private def carriedToDijkstra(conway: ConwayTxOut, out: FlatTxOut, what: String): Unit =
+    assertEquals(
+      DijkstraTxOut.toStored(right("Dijkstra")(DijkstraTxOut.translate(conway))),
+      DijkstraTxOut.toStored(
+        right("read at Dijkstra")(DijkstraTxOut.fromStored(Translate.upgradeTxOut(out)))
+      ),
+      what
+    )
+
+  test("a recorded Babbage or Conway output carried to the tip is the output read at each era") {
+    // design §3.6, from Babbage and Conway: the crossing into Dijkstra rewrites an output whose
+    // encoding changes there, so the output read at Dijkstra is the rewritten one
+    assert(babbageOuts.nonEmpty && conwayOuts.nonEmpty, (babbageOuts.size, conwayOuts.size))
+    babbageOuts.foreach { o =>
+      val babbage = right("Babbage")(BabbageTxOut.fromStored(o))
+      val conway = ConwayTxOut.translate(babbage)
+      assertEquals(BabbageTxOut.toStored(babbage), o)
+      assertEquals(ConwayTxOut.toStored(conway), o)
+      assertEquals(conway, right("Conway")(ConwayTxOut.fromStored(o)), s"Babbage ${hex(o.raw)}")
+      carriedToDijkstra(conway, o, s"Babbage ${hex(o.raw)}")
+    }
+    conwayOuts.foreach(o =>
+      carriedToDijkstra(right("Conway")(ConwayTxOut.fromStored(o)), o, s"Conway ${hex(o.raw)}")
+    )
   }
 
   property(
-    "an output read in Shelley, Allegra or Mary and carried into Alonzo is the one read there"
+    "an output read in Shelley, Allegra, Mary or Alonzo and carried to the tip is the one read there"
   ) {
-    forAll(Gen.oneOf(Era.Shelley, Era.Allegra, Era.Mary), genAdaOut, genMaryOut) {
-      (era, ada, multi) =>
-        val out = if era == Era.Mary then multi else ada
-        Prop(carried(era, out) == atAlonzo(out)) && Prop(roundTrip[Mary](out) == out)
+    forAll(
+      Gen.oneOf(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo),
+      genAdaOut,
+      genMaryOut,
+      genAlonzoOut
+    ) { (era, ada, multi, alonzo) =>
+      val out = era match
+        case Era.Mary   => multi
+        case Era.Alonzo => alonzo
+        case _          => ada
+      val each = carried(era, out)
+      Prop(each == readAtEach(out)) && Prop(each.all.forall(_ == out))
     }
   }
 
