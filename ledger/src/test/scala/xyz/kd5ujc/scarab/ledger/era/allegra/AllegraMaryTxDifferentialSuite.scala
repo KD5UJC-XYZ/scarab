@@ -71,6 +71,9 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       .filter(_.trim.nonEmpty)
       .map(l => parser.parse(l).fold(e => fail(e.message), identity))
 
+  private def json(path: String): Json =
+    parser.parse(Files.readString(Path.of(path))).fold(e => fail(e.message), identity)
+
   private def str(j: Json, name: String): String =
     j.hcursor.get[String](name).fold(e => fail(s"$name: ${e.message}"), identity)
 
@@ -328,6 +331,15 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       case _ => MaryTxAuxData.decode(raw).map(a => (a.rep.raw, a.rep.nativeScripts.map(_.rep.raw)))
     assertEquals(read.isRight, flat.isRight, s"$what: era $read, flat $flat")
     read.foreach((r, _) => assertEquals(r, raw, what))
+    // the scripts in the order written, each with its bytes, where the plain parse exposes them
+    val written = Cbor.decode(raw).toOption.map(_.value).map {
+      case Value.Arr(xs) =>
+        xs.lift(1).map(_.value) match
+          case Some(Value.Arr(ss)) => ss.map(_.original)
+          case _                   => Vector.empty
+      case _ => Vector.empty
+    }
+    for (_, scripts) <- read; w <- written do assertEquals(scripts, w, s"$what: scripts")
     read.isRight
 
   test("no recorded Allegra or Mary transaction holds auxiliary data") {
@@ -344,7 +356,9 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
   test("crafted auxiliary data, in the map and the array forms, are read alike both ways") {
     val sig = "8200581c" + "22" * 28
     val before = "820401"
-    val long = "7840" + "61" * 64 + "61"
+    // a text of 64 bytes, at the bound, and one of 65, past it (`Metadata.hs:156`, from version 3)
+    val atBound = "7840" + "61" * 64
+    val long = "7841" + "61" * 65
     Vector(Era.Allegra, Era.Mary).foreach { era =>
       def ok(h: String) = assert(sameAux(era, hex(h), s"$era $h"))
       def no(h: String) = assert(!sameAux(era, hex(h), s"$era $h"))
@@ -356,6 +370,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       no("83a08080")
       no("9fa080ff")
       no("80")
+      ok(s"a101$atBound")
       no(s"a101$long")
       no("8280a0")
       no("01")
@@ -411,6 +426,10 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       era match
         case Era.Allegra =>
           val tx = AllegraTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
+          // the whole transaction's body against the flat one, its id among its fields, whether or
+          // not the plain parse exposes the parts
+          assertEquals(allegraDifferences(tx.body, flat.body), Vector.empty, what)
+          assertEquals(tx.body.rep.id, flat.body.id, what)
           xs.foreach(x =>
             assertEquals(AllegraTxBody.decode(x(0).original, l), Right(tx.body), what)
           )
@@ -427,6 +446,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
           parts.foreach(t => assertEquals(AllegraTx.decode(t, l), Right(tx), what))
         case _ =>
           val tx = MaryTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
+          assertEquals(maryDifferences(tx.body, flat.body), Vector.empty, what)
+          assertEquals(tx.body.rep.id, flat.body.id, what)
           xs.foreach(x => assertEquals(MaryTxBody.decode(x(0).original, l), Right(tx.body), what))
           assertEquals(
             BabbageTestKit.witsViewDifferences(
@@ -459,25 +480,27 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
     val scripts = Vector(
       sig,
       "820401",
-      "820564",
+      "82051864",
       s"8201 81$sig".replace(" ", ""),
       s"830301 81$sig".replace(" ", "")
     )
     Vector(Era.Allegra, Era.Mary).foreach { era =>
+      // each witness set with whether the reference's reader accepts it
       Vector(
-        "a0",
-        s"a101 85${scripts.mkString}".replace(" ", ""),
-        s"a101 82${sig}${sig}".replace(" ", ""),
-        "a10180",
-        "a10380",
-        "a101a0",
-        s"a10181 8206 00".replace(" ", "")
-      ).foreach { h =>
+        "a0" -> true,
+        s"a101 85${scripts.mkString}".replace(" ", "") -> true,
+        s"a101 82${sig}${sig}".replace(" ", "") -> true,
+        "a10180" -> true,
+        "a10380" -> false,
+        "a101a0" -> false,
+        s"a10181 8206 00".replace(" ", "") -> false
+      ).foreach { (h, valid) =>
         val raw = hex(h)
         val flat = FlatWitnesses.decode(raw, era)
         val read = era match
           case Era.Allegra => AllegraTxWits.decode(raw).map(allegraWits)
           case _           => MaryTxWits.decode(raw).map(maryWits)
+        assertEquals(read.isRight, valid, s"$era $h: $read")
         (read, flat) match
           case (Right(w), Right(f)) =>
             assertEquals(
@@ -485,6 +508,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
               Vector.empty,
               s"$era $h"
             )
+            if h.startsWith("a10185") then assertEquals(w.scripts.size, 5, s"$era $h")
           case (Left(_), Left(_)) => ()
           case other              => fail(s"$era $h: $other")
       }
@@ -573,7 +597,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       name: String,
       part: Part,
       raw: Bytes,
-      accepted: Boolean
+      accepted: Boolean,
+      txid: Option[Bytes]
   )
 
   private def typedRows(era: Era): Vector[Row] =
@@ -587,7 +612,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
             case Kind.Body        => Part.Body
             case Kind.Witnesses   => Part.Witnesses
             case Kind.Transaction => Part.Transaction
-          Row(era, c.directory, r.name, part, r.raw, r.accepted)
+          Row(era, c.directory, r.name, part, r.raw, r.accepted, None)
         )
     )
 
@@ -597,7 +622,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
     "fixtures/reference/tx-envelope/cases.jsonl",
     "fixtures/reference/bootstrap-duplicates/cases.jsonl",
     "fixtures/reference/bootstrap-chain-codes/cases.jsonl",
-    "fixtures/reference/era-decoders/cases.jsonl"
+    "fixtures/reference/era-decoders/cases.jsonl",
+    "fixtures/reference/address-headers/cases.jsonl"
   )
 
   private def untypedRows(era: Era): Vector[Row] =
@@ -626,7 +652,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
                 str(j, "name"),
                 part,
                 hex(str(j, "bytes")),
-                j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity)
+                j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity),
+                j.hcursor.get[String]("txid").toOption.map(hex)
               )
             )
         )
@@ -650,8 +677,14 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         if flat.isRight then sameBody(era, row.raw, row.name)
         val read = layouts.map(l =>
           era match
-            case Era.Allegra => mine(AllegraTxBody.decode(row.raw, l))
-            case _           => mine(MaryTxBody.decode(row.raw, l))
+            case Era.Allegra =>
+              val b = AllegraTxBody.decode(row.raw, l)
+              row.txid.foreach(id => b.foreach(x => assertEquals(x.rep.id, id, row.name)))
+              mine(b)
+            case _ =>
+              val b = MaryTxBody.decode(row.raw, l)
+              row.txid.foreach(id => b.foreach(x => assertEquals(x.rep.id, id, row.name)))
+              mine(b)
         )
         (flat.left.toOption, read)
       case Part.Witnesses =>
@@ -671,8 +704,14 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         if flat.isRight then sameTx(era, row.raw, None, row.name)
         val read = layouts.map(l =>
           era match
-            case Era.Allegra => mine(AllegraTx.fromEnvelope(row.raw, l))
-            case _           => mine(MaryTx.fromEnvelope(row.raw, l))
+            case Era.Allegra =>
+              val t = AllegraTx.fromEnvelope(row.raw, l)
+              row.txid.foreach(id => t.foreach(x => assertEquals(x.body.rep.id, id, row.name)))
+              mine(t)
+            case _ =>
+              val t = MaryTx.fromEnvelope(row.raw, l)
+              row.txid.foreach(id => t.foreach(x => assertEquals(x.body.rep.id, id, row.name)))
+              mine(t)
         )
         (flat.left.toOption, read)
       case Part.Auxiliary =>
@@ -724,20 +763,23 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         )
       )
     )
+    // the rows whose reference transaction id was compared, all accepted
+    assert(rows.filter(_.txid.isDefined).forall(_.accepted), "a refused row with a txid")
+    assertEquals(rows.count(_.txid.isDefined), 20)
     // the rows read, by era, part and verdict
     assertEquals(
       rows.groupMapReduce(r => (r.era, r.part, r.accepted))(_ => 1)(_ + _),
       Map(
-        (Era.Allegra, Part.Body, true) -> 95,
-        (Era.Allegra, Part.Body, false) -> 136,
+        (Era.Allegra, Part.Body, true) -> 100,
+        (Era.Allegra, Part.Body, false) -> 141,
         (Era.Allegra, Part.Witnesses, true) -> 28,
         (Era.Allegra, Part.Witnesses, false) -> 13,
         (Era.Allegra, Part.Transaction, true) -> 43,
         (Era.Allegra, Part.Transaction, false) -> 8,
         (Era.Allegra, Part.Auxiliary, true) -> 2,
         (Era.Allegra, Part.Auxiliary, false) -> 1,
-        (Era.Mary, Part.Body, true) -> 106,
-        (Era.Mary, Part.Body, false) -> 146,
+        (Era.Mary, Part.Body, true) -> 111,
+        (Era.Mary, Part.Body, false) -> 151,
         (Era.Mary, Part.Witnesses, true) -> 24,
         (Era.Mary, Part.Witnesses, false) -> 13,
         (Era.Mary, Part.Transaction, true) -> 43,
@@ -794,7 +836,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       val header = items(items(raw)(1).original)(0).original
       val rows = Vector(
         "fixtures/reference/recd-detached/cases.jsonl",
-        "fixtures/reference/bootstrap-chain-codes/cases.jsonl"
+        "fixtures/reference/bootstrap-chain-codes/cases.jsonl",
+        "fixtures/reference/era-decoders/cases.jsonl"
       ).flatMap(f =>
         lines(f)
           .filter(j => j.hcursor.get[String]("era").toOption.contains(name))
@@ -802,6 +845,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       )
       rows.foreach { j =>
         val what = s"$era ${str(j, "name")}"
+        assert(j.hcursor.get[Boolean]("accepted").toOption.forall(identity), what)
         val block = Bytes(Vector(0x82, tag, 0x84).map(_.toByte)) ++ header ++ hex(str(j, "bytes"))
         val flat = Block.decodeShelley(block) match
           case Right(b: Block.Shelley) => b
@@ -810,7 +854,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
           case Right(Right(d)) => d
           case other           => fail(s"$what: $other")
         layouts.foreach { l =>
-          val (hash, ids) = era match
+          val (hash, ids, aux) = era match
             case Era.Allegra =>
               val t = EraTx.allegra
               given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -818,7 +862,8 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
                 ShelleyBlockBody.allegraOf(decoded, l).fold(e => fail(s"$what: $e"), identity)
               (
                 body.hash.bytes,
-                body.txs.map(tx => t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx)))
+                body.txs.map(tx => t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx))),
+                body.txs.map(_.auxData.map(_.rep.raw))
               )
             case _ =>
               val t = EraTx.mary
@@ -826,10 +871,13 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
               val body = ShelleyBlockBody.maryOf(decoded, l).fold(e => fail(s"$what: $e"), identity)
               (
                 body.hash.bytes,
-                body.txs.map(tx => t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx)))
+                body.txs.map(tx => t.bodyOf.id[TxLevel.Top](t.body[TxLevel.Top](tx))),
+                body.txs.map(_.auxData.map(_.rep.raw))
               )
           assertEquals(hash, flat.bodyHash, what)
           assertEquals(ids, flat.transactions.map(_.id), what)
+          // each transaction's auxiliary data, by its index, the flat block's
+          assertEquals(aux, flat.transactions.map(_.auxiliaryData), what)
           j.hcursor.get[String]("bodyHash").toOption.foreach(h => assertEquals(hash, hex(h), what))
           j.hcursor
             .get[Vector[String]]("txids")
@@ -839,7 +887,7 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       }
       era -> rows.size
     }
-    assertEquals(counts, Vector(Era.Allegra -> 10, Era.Mary -> 10))
+    assertEquals(counts, Vector(Era.Allegra -> 10, Era.Mary -> 13))
   }
 
   // ---- mutants
@@ -923,6 +971,91 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
           Vector((3464, 709), (3484, 810), (2776, 595))
         ),
         (Era.Mary, (17, 17, 17), Vector((5532, 1175), (6148, 1427), (4800, 1043)))
+      )
+    )
+  }
+
+  // ---- the historical auxiliary corpus
+
+  /** The reference's verdicts on Allegra's and Mary's auxiliary data at their protocol versions, 3
+    * and 4 (`fixtures/reference/auxiliary-historical`): each auxiliary value read by the era's
+    * reader is accepted exactly when the reference decoded it, with the reference's hash of its
+    * original bytes; each whole transaction is read exactly when the reference decoded it, and its
+    * body's hash and auxiliary data give the failures the reference's `validateMetadata`
+    * (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs:427-443`, cardano-ledger
+    * f649f975) gave: a missing hash, missing data, or a hash that is not the data's.
+    */
+  test("the historical auxiliary corpus is read by the era readers as the reference read it") {
+    val rows = json("fixtures/reference/auxiliary-historical/auxiliary.json").asArray
+      .getOrElse(fail("auxiliary: not an array"))
+      .filter(j => j.hcursor.get[String]("era").toOption.exists(e => e == "Allegra" || e == "Mary"))
+    def oracle(j: Json) = j.hcursor.downField("oracle")
+    val outcomes = rows.map { j =>
+      val name = str(j, "name")
+      val era = if str(j, "era") == "Allegra" then Era.Allegra else Era.Mary
+      val bytes = hex(str(j, "cbor"))
+      val decoded =
+        oracle(j).get[Boolean]("decoded").fold(e => fail(s"$name: ${e.message}"), identity)
+      val mode = str(j, "mode")
+      if mode == "aux" then
+        val raw = era match
+          case Era.Allegra => AllegraTxAuxData.decode(bytes).map(_.rep.raw)
+          case _           => MaryTxAuxData.decode(bytes).map(_.rep.raw)
+        assertEquals(raw.isRight, decoded, s"$name: $raw")
+        raw.foreach { r =>
+          assertEquals(r, bytes, name)
+          assertEquals(
+            Blake2b.hash256.hash(r),
+            hex(oracle(j).get[String]("auxHash").fold(e => fail(s"$name: ${e.message}"), identity)),
+            name
+          )
+        }
+      else
+        layouts.foreach { l =>
+          // the body's hash and the auxiliary data's own, where the transaction is read
+          val read: Either[EraTxError, (Option[Bytes], Option[Bytes])] = era match
+            case Era.Allegra =>
+              AllegraTx
+                .fromEnvelope(bytes, l)
+                .map(t =>
+                  (t.body.rep.auxDataHash, t.auxData.map(a => Blake2b.hash256.hash(a.rep.raw)))
+                )
+            case _ =>
+              MaryTx
+                .fromEnvelope(bytes, l)
+                .map(t =>
+                  (t.body.rep.auxDataHash, t.auxData.map(a => Blake2b.hash256.hash(a.rep.raw)))
+                )
+          assertEquals(read.isRight, decoded, s"$name at $l: $read")
+          read.foreach { (hash, aux) =>
+            val failures = (hash, aux) match
+              case (None, None)                 => Vector.empty
+              case (Some(_), None)              => Vector("MissingTxMetadata")
+              case (None, Some(_))              => Vector("MissingTxBodyMetadataHash")
+              case (Some(h), Some(a)) if h == a => Vector.empty
+              case (Some(_), Some(_))           => Vector("ConflictingMetadataHash")
+            assertEquals(
+              failures,
+              oracle(j)
+                .get[Vector[String]]("failures")
+                .fold(e => fail(s"$name: ${e.message}"), identity),
+              name
+            )
+          }
+        }
+      (era, mode, decoded)
+    }
+    assertEquals(
+      outcomes.groupMapReduce(identity)(_ => 1)(_ + _),
+      Map(
+        (Era.Allegra, "aux", true) -> 56,
+        (Era.Allegra, "aux", false) -> 89,
+        (Era.Allegra, "tx", true) -> 13,
+        (Era.Allegra, "tx", false) -> 10,
+        (Era.Mary, "aux", true) -> 56,
+        (Era.Mary, "aux", false) -> 89,
+        (Era.Mary, "tx", true) -> 13,
+        (Era.Mary, "tx", false) -> 10
       )
     )
   }
