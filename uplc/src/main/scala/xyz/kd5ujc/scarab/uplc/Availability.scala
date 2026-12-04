@@ -284,8 +284,8 @@ object Availability:
   final case class MaxBounds(typeTags: Option[Int], constrFields: Option[Int])
 
   /** The bounds a release applies at `protocol`. Up to 1.71.0.0 they hold from protocol 11 only
-    * (`maxBoundsByPV`, `Versions.hs:389-399` at `507cab8c` and `261766ad`); 1.72.0.0 makes them
-    * constants that hold at every protocol (`maxHeaderSize`, `maxConstrFields`,
+    * (`maxBoundsByPV`, `Versions.hs:389-399` at `507cab8c`, `:392-402` at `261766ad`); 1.72.0.0
+    * makes them constants that hold at every protocol (`maxHeaderSize`, `maxConstrFields`,
     * `Versions.hs:391-395`, `SerialisedScript.hs:204-231`, plutus `152220ae`, #7973).
     */
   def maxBounds(protocol: ProtocolMajor)(using release: PlutusRelease): MaxBounds =

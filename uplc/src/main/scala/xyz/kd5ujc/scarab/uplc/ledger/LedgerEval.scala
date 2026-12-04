@@ -79,7 +79,7 @@ object LedgerEval:
     yield applied
 
   /** The mode of the scope check `mkTermToEvaluate` makes at `protocol`: up to plutus 1.71.0.0 the
-    * one check there is, which does not enter a `constr` or a `case` (`Eval.hs:129-130` at
+    * one check there is, which does not enter a `constr` or a `case` (`Eval.hs:130-131` at
     * `261766ad`); from 1.72.0.0 that check below protocol 12 and the full one from 12 (`let mode |
     * pv < dijkstraPV = UPLC.NoCaseConstr | otherwise = UPLC.Full`, `Eval.hs:131-134`, plutus
     * `152220ae`, #7968).
