@@ -50,7 +50,8 @@ docker cp scarab-devnet-cli-1:/devnet/faucet ./faucet     # the faucet's keys, f
 Scarab's socket, `/devnet/node.socket`, appears a few seconds after the banner, once the node has started. In the
 cluster the pools' sockets are `/devnet/pool2/node.socket` and `/devnet/pool3/node.socket`. To ask a cardano-node
 pool instead of Scarab, add `--socket-path /devnet/pool2/node.socket`. A tool that speaks node-to-client (Ogmios, an
-indexer) runs in a container that mounts the volume to reach a socket. Another node connects to port 3001, which
+indexer) runs in a container that mounts the volume and runs as root, as the `cli` container does, to reach a
+socket; the pools' directories are root's, mode 0700. Another node connects to port 3001, which
 speaks node-to-node. The keys are for this local network only, and new ones are made with every devnet.
 
 ## Stopping, keeping and removing
@@ -141,8 +142,9 @@ port (its docstring gives every step; `--file single` or `--file cluster` runs o
 - The faucet holds a UTxO, and a transfer from its key, made with `cardano-cli` through Scarab's socket, pays its
   payee, as every node's socket shows.
 - A second `up` leaves the running devnet alone.
-- Scarab stops as a SIGTERM ends it.
-- `SCARAB_DEVNET_KEEP=1` resumes the devnet, and a plain `up` makes a new one.
+- Scarab stops as a SIGTERM ends it, and in the cluster the pools end with status 0.
+- `SCARAB_DEVNET_KEEP=1` resumes the devnet: every node's tip grows and still holds the transfer's output. A plain
+  `up` makes a new one.
 - `down -v` leaves no container or volume.
 
 `.github/workflows/devnet-compose.yml` runs it on both files with an image of the commit, built once by the release

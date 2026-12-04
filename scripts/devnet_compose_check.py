@@ -21,15 +21,16 @@ every mount of its services must be its volume. The phases of a file, each judge
 1. `up -d` makes a devnet: the `genesis` service ends with status 0 and says it made one; a second `up -d` at
    once, while the nodes start, leaves it as it is (the same start time); `query tip` through Scarab's socket, in
    the `cli` container, reaches block `--blocks` within `--first-block-timeout` seconds; Scarab's log has `forged`
-   events. In the cluster, within the same time, the chain of each cardano-node pool holds a block of pool 1
+   events. In the cluster, by the same deadline, the chain of each cardano-node pool holds a block of pool 1
    (Scarab), and Scarab's chain one of each of pools 2 and 3: the pool is in the operational certificate counters of
    the node's `query protocol-state`, which only a block of the pool on the node's chain puts there. Then the
    faucet's address holds a UTxO, and a 5 ADA transfer from the faucet's key to a new key, built, signed and
    submitted with `cardano-cli` through Scarab's socket, pays its payee, through every node's socket.
 2. Another `up -d`, with the nodes forging, leaves the devnet as it is: the same start time, and a tip no lower.
 3. `docker compose stop`, as Ctrl-C stops the devnet, ends Scarab with status 143 (the end of a SIGTERM) within its
-   grace; `up -d` with `SCARAB_DEVNET_KEEP=1` resumes the same devnet: the same start time, the tip grows past the
-   one read before the stop, and the transfer's output is still there.
+   grace, and the cardano-node pools with status 0; `up -d` with `SCARAB_DEVNET_KEEP=1` resumes the same devnet:
+   the same start time, and every node's tip grows past the one read before the stop and still holds the
+   transfer's output.
 4. Stopped again, a plain `up -d` makes a new devnet: another start time, and Scarab's tip grows on it.
 
 Then `down -v`, also after a failure, Ctrl-C or SIGTERM, after which neither a container nor a volume of the project
@@ -259,8 +260,8 @@ class Devnet:
     def log(self, service: str) -> str:
         return self.compose("logs", "--no-color", "--no-log-prefix", service).stdout
 
-    def tip(self) -> int | None:
-        answer = self.cli("cardano-cli conway query tip", timeout=30, check=False)
+    def tip(self, socket_path: str = "/devnet/node.socket") -> int | None:
+        answer = self.cli(f"cardano-cli conway query tip --socket-path {socket_path}", timeout=30, check=False)
         return block(answer.stdout) if answer.returncode == 0 else None
 
     def start_time(self) -> str:
@@ -291,10 +292,16 @@ def up(devnet: Devnet, expected: str, keep: bool = False) -> None:
         raise Failed(f"the genesis service ended with {status} saying {lines[-3:]}, not '{expected}...'")
 
 
-def forges(devnet: Devnet, past: int, timeout: float) -> int:
-    """Scarab's tip's block number once it is above `past`."""
-    return wait_for(f"query tip above block {past}", lambda: (lambda b: b if b is not None and b > past else None)(
-        devnet.tip()), timeout=timeout)
+def forges(devnet: Devnet, past: int, timeout: float, node: str = "scarab") -> int:
+    """The tip's block number of `node` (by default Scarab), read through its socket, once it is above `past`."""
+    socket_path = devnet.sockets()[node]
+    return wait_for(f"{node}'s tip above block {past}", lambda: (lambda b: b if b is not None and b > past else None)(
+        devnet.tip(socket_path)), timeout=timeout)
+
+
+def left(deadline: float) -> float:
+    """The seconds until `deadline` (`time.monotonic()`), none when it is past."""
+    return max(0.0, deadline - time.monotonic())
 
 
 def stop(devnet: Devnet, summary: dict, phase: str) -> None:
@@ -304,25 +311,30 @@ def stop(devnet: Devnet, summary: dict, phase: str) -> None:
     seconds = time.monotonic() - began
     services = devnet.services()
     status = ended(services.get("scarab"))
+    pools = {p: ended(services.get(p)) for p in devnet.file.pools}
     snapshots = events(devnet.log("scarab"), "shutdownSnapshot")
     summary[phase] = {"stopSeconds": round(seconds, 1), "exitCode": status,
                       "shutdownSnapshot": snapshots[-1] if snapshots else None,
-                      **{f"{p}ExitCode": ended(services.get(p)) for p in devnet.file.pools}}
+                      **{f"{p}ExitCode": code for p, code in pools.items()}}
     if status != STOP_STATUS:
         raise Failed(f"Scarab ended with {status} when stopped, not {STOP_STATUS}")
+    # cardano-node 11.1.3 ends on SIGTERM with ExitSuccess (Cardano/Node/Handlers/TopLevel.hs)
+    killed = {p: code for p, code in pools.items() if code != 0}
+    if killed:
+        raise Failed(f"cardano-node pools ended with {killed} when stopped, not 0")
     if seconds >= GRACE:
         raise Failed(f"the devnet took {seconds:.1f} s to stop, not less than Scarab's grace of {GRACE} s")
 
 
-def exchanged(devnet: Devnet, timeout: float) -> dict:
+def exchanged(devnet: Devnet, deadline: float) -> dict:
     """In the cluster: each cardano-node pool's chain holds a block of Scarab (pool 1), and Scarab's chain a block of
-    each pool, within `timeout` seconds; the pools' ids."""
+    each pool, by `deadline` (`time.monotonic()`); the pools' ids."""
     ids = {n: devnet.pool_id(n) for n in (1, 2, 3)}
     sockets = devnet.sockets()
     holds = {**{p: {ids[1]} for p in devnet.file.pools}, "scarab": {ids[2], ids[3]}}
     for node, wanted in holds.items():
         wait_for(f"{node}'s chain holding a block of each of {sorted(wanted)}",
-                 lambda node=node, wanted=wanted: wanted <= devnet.issuers(sockets[node]), timeout=timeout)
+                 lambda node=node, wanted=wanted: wanted <= devnet.issuers(sockets[node]), timeout=left(deadline))
     return {f"pool{n}": i for n, i in ids.items()}
 
 
@@ -342,11 +354,14 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     up(devnet, devnet.file.left)
     if devnet.start_time() != start:
         raise Failed(f"a second up while the nodes started made a new devnet ({devnet.start_time()}, was {start})")
-    tip = forges(devnet, args.blocks - 1, args.first_block_timeout)
+    # one deadline for the first blocks and, in the cluster, their exchange
+    deadline = time.monotonic() + args.first_block_timeout
+    tip = forges(devnet, args.blocks - 1, left(deadline))
+    # in the cluster the pools may make the first blocks: Scarab's are on their chains once they were exchanged
+    pools = exchanged(devnet, deadline) if devnet.file.pools else None
     forged = events(devnet.log("scarab"), "forged")
     if not forged:
         raise Failed("Scarab's log has no forged event")
-    pools = exchanged(devnet, args.first_block_timeout) if devnet.file.pools else None
     funds = lovelace(devnet.cli('cardano-cli conway query utxo --address "$(cat /devnet/faucet/payment.addr)" '
                                 '--output-json').stdout)
     if funds <= 0:
@@ -375,10 +390,14 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     up(devnet, devnet.file.resumed, keep=True)
     if devnet.start_time() != start:
         raise Failed(f"SCARAB_DEVNET_KEEP=1 made a new devnet ({devnet.start_time()}, was {start})")
-    summary["keep"] = {"tipBeforeStop": last, "tip": forges(devnet, last or 0, args.first_block_timeout)}
-    # the chain itself was kept, not only the genesis and the keys
-    if not paid():
-        raise Failed(f"the resumed devnet does not hold the transfer's output {txid}#0")
+    # every node resumes the chain: its tip grows past the one before the stop, and it still holds the transfer's
+    # output, so the chain itself was kept, not only the genesis and the keys
+    deadline = time.monotonic() + args.first_block_timeout
+    summary["keep"] = {"tipBeforeStop": last,
+                       **{f"{node}Tip": forges(devnet, last or 0, left(deadline), node) for node in devnet.sockets()}}
+    for node, socket_path in devnet.sockets().items():
+        if not paid(socket_path):
+            raise Failed(f"the resumed devnet does not hold the transfer's output {txid}#0, through {node}'s socket")
 
     stop(devnet, summary, "stopAgain")
     up(devnet, MADE)
@@ -550,6 +569,7 @@ def owned(args: argparse.Namespace, files: list[File]) -> int:
                 failures.append(f"the image {tag} was not removed: {e}")
     if args.logs is not None:
         try:
+            args.logs.mkdir(parents=True, exist_ok=True)
             (args.logs / "summary.json").write_text(
                 json.dumps({**summary, "failures": failures, "passed": not failures}, indent=2) + "\n")
         except OSError as e:
