@@ -81,10 +81,10 @@ def register_topics(text: str) -> list[str]:
     for line in lines[lines.index(start) + 1:lines.index(end)]:
         if not line.strip():
             continue
-        heading = re.fullmatch(r"##[ \t]+\[[^\]\n]+\]\( *(decisions/[\w-]+\.md) *\)", line.strip())
-        if not heading:
+        heading = re.fullmatch(r" {0,3}##[ \t]+\[([^\]\n]+)\]\([ \t]*(decisions/[\w-]+\.md)[ \t]*\)[ \t]*", line)
+        if not heading or not heading[1].strip():
             raise ValueError(f"invalid topic heading in docs/decisions.md: {line}")
-        topics.append(heading[1])
+        topics.append(heading[2])
     if not topics or len(topics) != len(set(topics)):
         raise ValueError("empty topic list or repeated page in docs/decisions.md")
     return topics

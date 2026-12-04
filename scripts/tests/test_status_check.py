@@ -227,7 +227,7 @@ class VocabularyCase(unittest.TestCase):
                              "See also [example](decisions/example.md).\n"
                              "A code span with `<!--`.\n"
                              "```html\n<!--\n```\n"
-                             "<!-- register:topics -->\n##   [Process](decisions/process.md)\n"
+                             "<!-- register:topics -->\n##   [Process](\tdecisions/process.md\t)\n"
                              "<!-- /register -->\n", encoding="utf-8")
             topic = topics / "process.md"
             topic.write_text(ROW.format(number=1575), encoding="utf-8")
@@ -249,6 +249,7 @@ class VocabularyCase(unittest.TestCase):
 
     def test_invalid_topic_list_is_reported(self):
         for content in ("", "a broken heading", "## [Outside](../outside.md)",
+                        "    ## [Code](decisions/code.md)", "## [ ](decisions/blank.md)",
                         "## [One](decisions/one.md)\n## [Again](decisions/one.md)"):
             with self.subTest(content=content), self.assertRaises(ValueError):
                 status.register_topics("<!-- register:topics -->\n" + content + "\n<!-- /register -->")
