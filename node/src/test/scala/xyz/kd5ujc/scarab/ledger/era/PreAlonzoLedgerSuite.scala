@@ -98,9 +98,11 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     submitted transaction is judged, every failure recorded: the same verdict, failures whole
   *     and in order, and state as the flat LEDGER, each refusal under 11.1 with every check the
   *     reference's byte for byte; and LEDGERS on each as a sequence of one, to the first failure;
-  *   - crafted cases: DELEGS refusing before UTXOW; the withdrawals of an account that is not
-  *     registered and of one they do not drain, before DELEGS's failures, and their accounts
-  *     drained when accepted.
+  *   - crafted cases: DELEGS's and the withdrawals' failures (an account that is not registered, a
+  *     withdrawal that does not drain its account) with UTXOW's, in the reference's order; an
+  *     account drained, and one drained and deregistered in one transaction, its refund computed
+  *     from the certificate state before the transaction; and a registration in the second
+  *     transaction of a sequence, at its pointer.
   *
   * The failures are compared as the flat failure each projects to: UTXOW's and UTXO's as
   * `PreAlonzoUtxowSuite` projects them, DELEGS's as `EraDelegsRun` does, LEDGER's own as
@@ -680,6 +682,88 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       case ((_, TxEnv.Validation.NonStatic), refused) => fail(s"refused: $refused")
       case ((_, TxEnv.Validation.All), o) =>
         assertEquals(kinds(o), List(Kind.Utxow), o.toString)
+    }
+    // drained and deregistered in one transaction (`[1, [1, hash]]`), its deposit paid into the pot
+    // and refunded, the fee raised by the refund too: UTXOW's refund is computed from the
+    // certificate state before the transaction (`UtxoEnv slot pp certState`,
+    // `Shelley/Rules/Ledger.hs:335`, cardano-ledger f649f975), where the account is still
+    // registered, not from the one DELEGS leaves
+    val deposit = govOf(signed.state.utxo.gov).curPParams.keyDeposit
+    val registeredBase = withCert(base) { cs =>
+      val accounts = cs.dState.accounts
+      cs.copy(dState =
+        cs.dState.copy(accounts =
+          accounts.copy(states =
+            accounts.states.updatedWith(credential)(
+              _.map(_.copy(deposit = CompactCoin.fromUnsigned(deposit.toLong)))
+            )
+          )
+        )
+      )
+    }
+    val paid = registeredBase.copy(state =
+      registeredBase.state.copy[E](utxo =
+        registeredBase.state.utxo.copy[E](deposited =
+          xyz.kd5ujc.scarab.ledger.state.Coin(registeredBase.state.utxo.deposited.value + deposit)
+        )
+      )
+    )
+    val deregistration = arr(uint(1), arr(uint(1), bytesOf(alwaysHash)))
+    val unregistered = withTx(paid)(
+      body = put(5, mapOf(bytesOf(Bytes(Vector((0xf0 | network).toByte)) ++ alwaysHash) -> uint(7)))
+        .andThen(put(4, arr(deregistration)))
+        .andThen(put(2, uint(paid.flat.body.fee + 7 + deposit))),
+      wits = put(1, arr(script))
+    )
+    everyOutcome(unregistered).foreach {
+      case ((_, TxEnv.Validation.NonStatic), Outcome.Accepted(after)) =>
+        assertEquals(certOf(after.cert).dState.accounts.states.get(credential), None)
+        assertEquals(after.utxo.deposited, signed.state.utxo.deposited, unregistered.name)
+        assertEquals(
+          after.utxo.fees.value,
+          paid.state.utxo.fees.value + paid.flat.body.fee + 7 + deposit
+        )
+      case ((_, TxEnv.Validation.NonStatic), refused) => fail(s"refused: $refused")
+      case ((_, TxEnv.Validation.All), o) =>
+        assertEquals(kinds(o), List(Kind.Utxow), o.toString)
+    }
+  }
+
+  /** DELEGS's environment holds the transaction's index in its block (`DelegsEnv slot curEpochNo
+    * txIx`, `Shelley/Rules/Ledger.hs:327`, cardano-ledger f649f975), which LEDGERS numbers (`zip
+    * [minBound ..]`, `Ledgers.hs:210`) and a registration's pointer records.
+    */
+  test(s"$eraName: a registration in the second transaction of a block, at its pointer") {
+    val s = signed
+    val address = s.flat.body.inputs.headOption
+      .flatMap(s.state.utxo.utxo.utxo.toMap.get)
+      .getOrElse(fail("no spent output"))
+      .address
+      .raw
+    val total = s.flat.body.outputs.map(_.value.coin).sum
+    // the first pays all its outputs' value to the address its inputs were at
+    val first = withTx(s)(body = put(1, arr(arr(bytesOf(address), uint(total)))))
+    // the second spends it, registers a key, and pays the rest back
+    val deposit = govOf(s.state.utxo.gov).curPParams.keyDeposit
+    val fee = first.flat.body.fee + 1000
+    val registration = arr(uint(0), arr(uint(0), bytesOf(Bytes(Vector.fill(28)(11.toByte)))))
+    val second = withTx(first)(body =
+      put(0, arr(arr(bytesOf(first.flat.body.id), uint(0))))
+        .andThen(put(1, arr(arr(bytesOf(address), uint(total - fee - deposit)))))
+        .andThen(put(2, uint(fee)))
+        .andThen(put(4, arr(registration)))
+    )
+    // to the first failure, as the flat LEDGERS raises it: the signatures of the edited bodies are
+    // checked only under `All`
+    val outcomes =
+      everySeq(s.at, Vector(first, second).map(j => j.flat -> j.typed), RuleT.Policy.FirstFailure)
+    val accepted = outcomes.collect { case Outcome.Accepted(after) => after }
+    assertEquals(accepted.size, builds.size, outcomes.toString)
+    accepted.foreach { after =>
+      assertEquals(
+        certOf(after.cert).dState.accounts.states.get(stakeKey(11)).map(_.ptr),
+        Some(Ptr(s.slot, 1, 0))
+      )
     }
   }
 
@@ -1301,6 +1385,12 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       AccountAlreadyRegistered[Shelley](credential),
       registered
     )
+    // a control: the names resolve here, so the absences below are of the instances alone
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "summon[InjectLedgerFailure[ShelleyLedgerPredFailure[Shelley], Shelley]]"
+      )
+    )
     assert(
       !scala.compiletime.testing.typeChecks(
         "summon[InjectLedgerFailure[AccountAlreadyRegistered[Shelley], Shelley]]"
@@ -1342,6 +1432,12 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       InjectLedgerFailure.allegraAllegraUtxo,
       allegraU,
       utxo(allegraU)
+    )
+    // a control: the names resolve here, so the absences below are of the instances alone
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "summon[InjectLedgerFailure[ShelleyLedgerPredFailure[Allegra], Allegra]]"
+      )
     )
     assert(
       !scala.compiletime.testing.typeChecks(
@@ -1404,6 +1500,12 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       InjectLedgerFailure.maryAllegraUtxo,
       allegraU,
       utxo(allegraU)
+    )
+    // a control: the names resolve here, so the absences below are of the instances alone
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "summon[InjectLedgerFailure[ShelleyLedgerPredFailure[Mary], Mary]]"
+      )
     )
     assert(
       !scala.compiletime.testing.typeChecks(
