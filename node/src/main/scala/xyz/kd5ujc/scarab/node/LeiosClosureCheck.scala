@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   BothLevels,
   EraTx,
   EraTxBody,
+  EraTxError,
   Mismatch,
   PParams,
   PParamsHKD,
@@ -85,6 +86,18 @@ enum EbRefusal:
   /** Fewer transactions than references: the hashes of those missing. */
   case MissingTxs(hashes: NonEmptyVector[LeiosTxHash])
 
+  /** The endorser block's references do not decode (`InvalidEndorserBlock` of the `DecoderError` of
+    * `decodeEndorserBlock`, ouroboros-consensus a65b396b
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:116-130,
+    * 196-198`).
+    */
+  case UndecodableReferences(cause: xyz.kd5ujc.scarab.ledger.LedgerDecodeError)
+
+  /** The stored transaction `tx` does not decode as an endorser block's transaction (the same
+    * `InvalidEndorserBlock`, of the transaction's `DecoderError`).
+    */
+  case UndecodableTx(tx: LeiosTxHash, cause: EraTxError)
+
   def message: String = this match
     case Announcement(f) => s"not the announced endorser block: $f"
     case DeclaredTxsSizeTooBig(m) =>
@@ -100,7 +113,9 @@ enum EbRefusal:
         s"${m.expected.mem}/${m.expected.steps}"
     case RefScriptsSizeTooBig(m) =>
       s"reference scripts of ${m.supplied} bytes, at most ${m.expected}"
-    case MissingTxs(hs) => s"${hs.length} transactions missing"
+    case MissingTxs(hs)               => s"${hs.length} transactions missing"
+    case UndecodableReferences(cause) => s"the endorser block does not decode: $cause"
+    case UndecodableTx(tx, cause)     => s"transaction ${tx.bytes.hex} does not decode: $cause"
 
 /** The check a voter runs on an endorser block's closure before it votes (`validateEbClosure`,
   * `ouroboros-consensus/src/ouroboros-consensus/LeiosVoting.hs:446-565`, ouroboros-consensus
@@ -482,12 +497,16 @@ object LeiosClosureCheck:
   )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     (references(point.hash), lookup(point.hash)).tupled.flatMap { (refBytes, stored) =>
       val limits = EbLimits.of(state.parameters)
+      // as rc-2026w49's voter reads them (`validate`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
+      // closure, else `TxsUnavailable`; then both decoded, else `EbInvalid`
       val read = for
         bytes <- refBytes.toRight(LeiosClosureDefect.ReferencesMissing(point.hash))
+        txs <- stored.toRight(LeiosClosureDefect.Missing(point.hash))
         refs <- EbReferences
           .decode(bytes)
           .leftMap(LeiosClosureDefect.ReferencesUndecodable(point.hash, _))
-        closure <- DijkstraClosure.resolveLeiosClosure(point.hash, stored)
+        closure <- DijkstraClosure.resolveLeiosClosure(point.hash, Some(txs))
       yield (
         refs,
         closure,
@@ -497,7 +516,16 @@ object LeiosClosureCheck:
         )
       )
       read match
-        case Left(unreadable) =>
+        // a body or closure that does not decode is no block to vote for (`EbInvalid`)
+        case Left(LeiosClosureDefect.ReferencesUndecodable(_, cause)) =>
+          Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(cause)))
+        case Left(LeiosClosureDefect.TxUndecodable(_, tx, cause)) =>
+          Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(tx, cause)))
+        case Left(
+              unreadable @ (LeiosClosureDefect.Missing(_) |
+              LeiosClosureDefect.ReferencesMissing(_) | LeiosClosureDefect.InvalidReferences(_) |
+              LeiosClosureDefect.NotSupported(_))
+            ) =>
           Async[F].pure(EbClosureVerdict.Unreadable(unreadable))
         case Right((refs, closure, stored)) =>
           // the state's last tick: the announcing block's, ticked to the endorser block's slot, its own

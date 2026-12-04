@@ -290,6 +290,7 @@
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"tooLate"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"notOnCommittee"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"ebTxsInvalid: era 6 is not the ledger's, Dijkstra"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"ebInvalid: the endorser block does not decode: Empty(auxiliary data)"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"voteRejected: AlreadyKnown"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"closureUnavailable: LeiosClosureMissing abababababababababababababababababababababababababababababababab"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"closureUnavailable: LeiosClosureTxUndecodable abababababababababababababababababababababababababababababababab abababababababababababababababababababababababababababababababab Decode(Empty(auxiliary data))"}
