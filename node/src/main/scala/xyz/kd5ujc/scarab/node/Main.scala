@@ -2563,6 +2563,23 @@ object Main extends IOApp:
           .background
           .void
       )
+      // the vote state's pruning (ouroboros-consensus a65b396b): the votes of every election whose
+      // deadline passed, every second (`leiosDeadlinePruner`, `leiosDeadlinePrunerInterval = 1`,
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1131-1149`),
+      // and the certificates below the immutable tip as it moves (`pruneCertificates` of
+      // `pruneLeiosNotifyToImmTip`, `Network/NodeToNode/LeiosNotify.hs:244-255`)
+      pruning = leiosVotes.fold(Resource.unit[IO])(vs =>
+        (
+          (IO.realTimeInstant.map(LeiosNotifyHandling.picos).flatMap(vs.pruneVotes) *>
+            IO.sleep(1.second)).foreverM,
+          blockPool.leios.immutableSlots
+            .evalMap(slot =>
+              vs.pruneCertificates(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot))
+            )
+            .compile
+            .drain
+        ).parTupled.void.background.void
+      )
       // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus 2416493b
       // `Storage/ChainDB/Impl.hs:248`), recorded by the precheck of each block the selection worker
       // adds ([[LeiosClaimCheck]]) and read by the Recovery Path ([[LeiosFocus]])
@@ -2577,7 +2594,7 @@ object Main extends IOApp:
       leiosFetch,
       leiosVotes,
       leiosElections,
-      voting.flatMap(_ => prevalidating),
+      voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
       leiosClaims
     )
 

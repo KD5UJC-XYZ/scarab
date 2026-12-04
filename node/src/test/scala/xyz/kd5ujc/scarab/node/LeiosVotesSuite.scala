@@ -172,6 +172,44 @@ class LeiosVotesSuite extends FailsOnUncaught:
   }
 
   /** The points of the replay, distinct hashes beyond BlsFixtures' 256, one vote of seat 0 each. */
+  test("the pruner forgets a peer's votes past their deadline, not their certificate") {
+    // `leiosDeadlinePruner` and `pruneCertificates` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/VoteState.hs:402-465`): the vote's deadline is its window's end
+    val slot = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(5L)
+    val window = VoteWindow(BigInt(0), BigInt(1000))
+    def take(votes: LeiosVotes[IO], i: Int): IO[AddVoteResult] =
+      allowed(
+        votes.accepted(
+          AcceptedVote(vote(i), slot, committee, window),
+          LeiosVotes.Verified.unread(vote(i)),
+          BigInt(0),
+          IO.pure(true)
+        )
+      )
+    for
+      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      _ <- (0 to 2).toVector.traverse(take(votes, _))
+      certified <- votes.certificate(announcing)
+      // at its deadline: kept
+      _ <- votes.pruneVotes(BigInt(1000))
+      kept <- votes.voters(announcing)
+      // past it: forgotten, and the vote again is too late
+      _ <- votes.pruneVotes(BigInt(1001))
+      gone <- votes.voters(announcing)
+      again <- take(votes, 3)
+      certificate <- votes.certificate(announcing)
+      // the certificate until the immutable tip passes its election slot
+      _ <- votes.pruneCertificates(slot)
+      atTip <- votes.certificate(announcing)
+      _ <- votes.pruneCertificates(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(6L))
+      pastTip <- votes.certificate(announcing)
+    yield
+      assert(certified.isDefined)
+      assertEquals(kept.size, 3)
+      assertEquals((gone, again), (Map.empty[SeatId, Weight], AddVoteResult.ArrivedTooLate))
+      assertEquals((certificate, atTip, pastTip), (certified, certified, None))
+  }
+
   private def point(i: Int): xyz.kd5ujc.scarab.crypto.bls.RbHash =
     xyz.kd5ujc.scarab.crypto.bls.RbHash
       .fromBytes(

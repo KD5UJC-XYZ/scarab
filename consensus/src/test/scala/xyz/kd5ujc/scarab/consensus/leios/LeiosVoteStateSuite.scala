@@ -236,3 +236,75 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     assert(own.seenIn(election, vote(0, rbHash(1))))
     assert(!own.seenIn(election, vote(0, rbHash(2))))
   }
+
+  // ---- the deadline pruner and the certificates (ouroboros-consensus a65b396b
+  // `Ouroboros/Consensus/Leios/VoteState.hs:346-361, 402-465`) ----------------------------------
+
+  private val slot5 = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(5L)
+  private val slot6 = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(6L)
+
+  /** `v` validated and added as a vote of election `e` relayed until `until`. */
+  private def addIn(
+      s: LeiosVoteState,
+      v: Vote,
+      e: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64,
+      until: BigInt
+  ): (LeiosVoteState, AddVoteResult) =
+    val weight = right(VoteInvalid.validate(committee, v)).fold(r => fail(r.toString), identity)
+    s.add(v, weight, committee, quorum, Some(e), Some(until)) match
+      case (next, result, None) => (next, result)
+      case (_, _, Some(defect)) => fail(s"no certificate: $defect")
+
+  test("a vote is recorded until the votes are pruned past its deadline, at its deadline still") {
+    val pruned = LeiosVoteState.empty.prunedVotes(100)
+    // its deadline at the pruning: recorded (`voteValidUntil < votesPrunedAt`)
+    assert(addIn(pruned, vote(0, announcing), slot5, 100)._2 match
+      case AddVoteResult.Added(_, _) => true
+      case _                         => false)
+    // its deadline before it: too late, whatever else
+    assertEquals(addIn(pruned, vote(0, announcing), slot5, 99)._2, AddVoteResult.ArrivedTooLate)
+    // a pruning at or before the last one forgets nothing
+    assertEquals(pruned.prunedVotes(100), pruned)
+    assertEquals(pruned.prunedVotes(50), pruned)
+  }
+
+  test("pruning forgets the votes of the elections past their deadline, not the others'") {
+    val a = rbHash(31)
+    val b = rbHash(32)
+    val (s1, _) = addIn(LeiosVoteState.empty, vote(0, a), slot5, 100)
+    val (s2, _) = addIn(s1, vote(1, b), slot6, 200)
+    val pruned = s2.prunedVotes(150)
+    assertEquals(pruned.voters(a), Map.empty)
+    assertEquals(pruned.voters(b).keySet, Set(seat(1)))
+    // the vote of the forgotten election comes again: too late, not counted anew
+    assertEquals(addIn(pruned, vote(0, a), slot5, 100)._2, AddVoteResult.ArrivedTooLate)
+  }
+
+  test(
+    "the certificate outlives its votes' pruning and its tally's eviction, until the immutable tip"
+  ) {
+    val (counted, _) = Seq(0, 1, 2, 3).foldLeft((LeiosVoteState.empty, AddVoteResult.NoCommittee)) {
+      case ((s, _), i) => addIn(s, vote(i, announcing), slot5, 100)
+    }
+    val cert = counted.certificate(announcing)
+    assert(cert.isDefined)
+    // the votes forgotten past their deadline: the certificate stays
+    val pruned = counted.prunedVotes(101)
+    assertEquals(pruned.voters(announcing), Map.empty)
+    assertEquals(pruned.certificate(announcing), cert)
+    // the tally evicted by the window's newer announcing blocks (hashes apart from `announcing`'s):
+    // the certificate stays
+    val crowded = (1 to LeiosVoteState.Window).foldLeft(counted)((s, i) =>
+      addIn(
+        s,
+        vote(4, rbHash(300 + i)),
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(1000L + i),
+        10000
+      )._1
+    )
+    assertEquals(crowded.voters(announcing), Map.empty)
+    assertEquals(crowded.certificate(announcing), cert)
+    // kept while its election slot is not below the immutable tip, forgotten after
+    assertEquals(pruned.prunedCertificates(slot5).certificate(announcing), cert)
+    assertEquals(pruned.prunedCertificates(slot6).certificate(announcing), None)
+  }
