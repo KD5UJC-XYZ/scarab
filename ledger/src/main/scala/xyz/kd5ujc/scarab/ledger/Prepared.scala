@@ -20,14 +20,14 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A block decoded once for both the read-set fetch and the rules, as the rules of its era read it:
   * a block of Shelley, Allegra, Mary, Alonzo, Babbage or Conway in the era's types, which its era's
-  * rules apply (#85); an Alonzo, Babbage or Conway block whose contents the era's types refuse with
-  * its transactions read by the node's flat decoder, which only the verification cache reads.
+  * rules apply (#85).
   */
 enum Prepared:
-  /** An Alonzo, Babbage or Conway block the era's types refuse, or a block the flat decoder reads
-    * as of an era no era reader reads, its transactions decoded by the flat decoder. The rules of
-    * its era read the block again and give their verdict; the verification cache warms the
-    * signatures of its witnesses.
+  /** A block an Alonzo, Babbage or Conway reader gives back as of another era than its own
+    * (`AlonzoBlock.alonzoOf`'s, `babbageOf`'s or `conway.ConwayBlock.of`'s `Left`), its transactions
+    * decoded by the flat decoder. [[of]] asks each reader only for a block of its era, so since the
+    * switch of Shelley, Allegra and Mary (#85, stage 5) no block is prepared so; the case goes with
+    * the flat rules. No rule takes one (`NodeRules.prepare`'s `fits`).
     */
   case Flat(block: Block.Shelley, txs: Vector[Either[LedgerDecodeError, Tx]])
 
@@ -100,9 +100,11 @@ object Prepared:
     }
 
   /** The block the decoder read, as the rules of its era read it ([[decode]]): an Alonzo, Babbage
-    * or Conway block in the era's types, or, where they refuse its contents, as the flat decoder
-    * reads it ([[Flat]]). None for a block of another era, which no reader of this reads from the
-    * decoder's reading: one of Shelley, Allegra or Mary is read from its segments ([[decode]]).
+    * or Conway block in the era's types (a field they refuse is in the reading,
+    * `AlonzoBlock.Read.block`), or, where the era's reader gives it back as of another era, as the
+    * flat decoder reads it ([[Flat]]), which the match on the era rules out. None for a block of
+    * another era, which no reader of this reads from the decoder's reading: one of Shelley, Allegra
+    * or Mary is read from its segments ([[decode]]).
     */
   def of(decoded: DecodedBlock, layout: StateLayout): Option[Prepared] =
     val b = decoded.block

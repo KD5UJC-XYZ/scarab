@@ -72,7 +72,7 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayo
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Shelley's BBODY (`bbodyTransition`, `Shelley/Rules/Bbody.hs:207-238`, cardano-ledger f649f975)
-  * for Shelley, Allegra and Mary on the era types, run as the node would apply their blocks
+  * for Shelley, Allegra and Mary on the era types, run as the node applies their blocks
   * (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`, each block read by the era's block
   * reader, `ShelleyEraBlock`), held to the flat BBODY the node applied them with before stage 5's
   * switch (`EraBlock.body`, `rules.ShelleyBbody`), under each of the three reference builds:

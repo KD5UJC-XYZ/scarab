@@ -403,8 +403,8 @@ final class VerificationCache private (
       val b = p.envelope
       val key = HeaderKey(b.header.hash, config.slotsPerKesPeriod, config.maxKesEvolutions)
       val triples = (p match
-        // a block whose contents its era's types refuse, read by the flat decoder: every vkey and
-        // bootstrap witness of its transactions
+        // a block read by the flat decoder (none since stage 5's switch, `Prepared.Flat`): every
+        // vkey and bootstrap witness of its transactions
         case Prepared.Flat(_, txs) =>
           txs
             .flatMap(_.toOption)
