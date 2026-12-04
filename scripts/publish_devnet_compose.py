@@ -63,6 +63,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -70,6 +71,7 @@ import tempfile
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import devnet_compose_check  # noqa: E402 (the retrieval check's removal of a project by its label)
 import release_identity  # noqa: E402 (the release version's own rule)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +83,8 @@ ISSUER = "https://github.com/login/oauth"  # the OIDC issuer of a keyless signat
 BY_DIGEST = re.compile(r"[a-z0-9][a-z0-9.:_/-]*@sha256:[0-9a-f]{64}")
 OFFICIAL = re.compile(r"ghcr\.io/intersectmbo/cardano-node@sha256:[0-9a-f]{64}")
 SCARAB_LINE = re.compile(r"^(    image: )ghcr\.io/kd5ujc-xyz/scarab@sha256:[0-9a-f]{64}$", re.MULTILINE)
+# the publication locks: one place for every shell of the machine, whatever TMPDIR it sets
+LOCKS = Path("/tmp") if Path("/tmp").is_dir() else Path(tempfile.gettempdir())
 CHECK_TIMEOUT = 3600  # seconds for the retrieval check of both artifacts
 CHECK_GRACE = 300  # seconds for its teardown after a SIGTERM
 PUBLISH_FIXED = (2, 40, 1)  # the first Docker Compose whose `publish` commits its uploads
@@ -294,10 +298,10 @@ def layers_of(variant: Variant, directory: Path) -> list[tuple[str, bytes]]:
 
 
 def publish(args: argparse.Namespace, docker: Docker) -> int:
-    """`published` under a lock of the repository and version in the temporary directory: a second publication of
-    them on this machine waits for none, it stops."""
+    """`published` under a lock of the repository and version in /tmp, whatever TMPDIR a shell sets: a second
+    publication of them on this machine waits for none, it stops."""
     name = hashlib.sha256(f"{args.repository}:{args.version}".encode()).hexdigest()[:16]
-    with (Path(tempfile.gettempdir()) / f"publish-devnet-compose-{name}.lock").open("w") as held:
+    with (LOCKS / f"publish-devnet-compose-{name}.lock").open("w") as held:
         try:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -378,9 +382,10 @@ def current_digests(record: dict, docker: Docker) -> dict[str, str | None]:
     return {name: docker.digest(f"{record['repository']}:{a['tag']}") for name, a in record["artifacts"].items()}
 
 
-def checker(command: list[str], prefix: list[str], timeout: float = CHECK_TIMEOUT) -> int:
+def checker(command: list[str], prefix: list[str], projects: list[str], timeout: float = CHECK_TIMEOUT) -> int:
     """The retrieval check's exit status. When it takes too long it gets SIGTERM, on which it tears its devnets down,
-    and `CHECK_GRACE` seconds for that before it is killed; such a run's status is not 0."""
+    and `CHECK_GRACE` seconds for that before it is killed; after a kill its `projects` are removed by their Compose
+    label here. Such a run's status is not 0."""
     child = subprocess.Popen([*prefix, *command])
     try:
         return child.wait(timeout=timeout)
@@ -391,36 +396,44 @@ def checker(command: list[str], prefix: list[str], timeout: float = CHECK_TIMEOU
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait()
+            for project in projects:
+                devnet_compose_check.forget(project)
         return 124
 
 
 def verdicts(record: dict, status: int, summary: dict) -> dict:
-    """The check's verdict as recorded: overall (its exit status was 0), and per artifact at its digest (none of
-    the summary's failures is the artifact's)."""
+    """The check's verdict as recorded: overall (its exit status was 0), and per artifact at its digest: passed when
+    the summary holds the artifact's last phase and none of its failures is the artifact's."""
     failed = summary.get("failures", [])
     return {"passed": status == 0, "status": status, "failures": failed,
-            **{name: {"digest": a["digest"], "passed": status == 0 and not any(f.startswith(f"{name}:") for f in failed)}
+            **{name: {"digest": a["digest"],
+                      "passed": "renew" in summary.get(name, {}) and not any(f.startswith(f"{name}:") for f in failed)}
                for name, a in record["artifacts"].items()}}
 
 
 def check(args: argparse.Namespace, docker: Docker) -> int:
     record = read(args.record)
+    if not docker.dry:
+        # an earlier pass stands no longer: until this run's verdict is written, the record holds none
+        record["check"] = {"passed": False, "pending": True}
+        write(args.record, record)
     current = current_digests(record, docker)
     moved = {n: d for n, d in current.items() if d != record["artifacts"][n]["digest"]}
     if moved:
         raise Stop(f"version tags no longer hold the recorded digests: {moved}")
-    command = [sys.executable, str(ROOT / "scripts" / "devnet_compose_check.py"), "--logs", str(args.record / "check")]
+    project = f"scarab-devnet-retrieval-{secrets.token_hex(4)}"
+    command = [sys.executable, str(ROOT / "scripts" / "devnet_compose_check.py"), "--project", project,
+               "--logs", str(args.record / "check")]
     for name, artifact in record["artifacts"].items():
         command += ["--oci", f"{name}=oci://{record['repository']}@{artifact['digest']}"]
     if docker.dry:
         print("would run: " + " ".join(command))
         return 0
-    # an earlier pass stands no longer: until this run's verdict is written, the record holds none
-    record["check"] = {"passed": False, "pending": True}
-    write(args.record, record)
-    status = checker(command, docker.prefix())
+    summary_path = args.record / "check" / "summary.json"
+    summary_path.unlink(missing_ok=True)  # a summary of an earlier run is not this run's
+    status = checker(command, docker.prefix(), [f"{project}-{name}" for name in record["artifacts"]])
     try:
-        summary = json.loads((args.record / "check" / "summary.json").read_text())
+        summary = json.loads(summary_path.read_text())
     except (OSError, ValueError):
         summary = {"failures": ["the check wrote no summary"]}
     record["check"] = verdicts(record, status, summary)
@@ -443,26 +456,32 @@ def alias(args: argparse.Namespace, docker: Docker) -> int:
     problems += expectation_problems(held, expected(args.expect), record)
     if problems:
         raise Stop("the aliases stay where they are: " + "; ".join(problems))
-    aliases = {}
-    for variant in VARIANTS:
-        artifact = record["artifacts"][variant.name]
-        target = targets[variant.name]
-        try:
-            docker.run(["docker", "buildx", "imagetools", "create", "--prefer-index=false", "-t", target,
-                        f"{record['repository']}@{artifact['digest']}"], changes=True)
-            now = None if docker.dry else docker.digest(target)
-            aliases[variant.name] = {"tag": f"{channel}{variant.suffix}", "digest": now,
-                                     "moved": now == artifact["digest"]}
-        except Stop as e:
-            aliases[variant.name] = {"tag": f"{channel}{variant.suffix}", "digest": None, "moved": False,
-                                     "error": str(e)[-300:]}
+    aliases: dict = {}
+    try:
+        for variant in VARIANTS:
+            artifact = record["artifacts"][variant.name]
+            target = targets[variant.name]
+            state = aliases[variant.name] = {"tag": f"{channel}{variant.suffix}", "state": "unknown"}
+            try:
+                docker.run(["docker", "buildx", "imagetools", "create", "--prefer-index=false", "-t", target,
+                            f"{record['repository']}@{artifact['digest']}"], changes=True)
+                state["copied"] = True
+                if docker.dry:
+                    continue
+                state["digest"] = docker.digest(target)
+                state["state"] = "moved" if state["digest"] == artifact["digest"] else "holds another artifact"
+            except (Stop, OSError, subprocess.SubprocessError) as e:
+                # a copy that failed, or one whose result could not be read back: what the alias holds is unknown
+                state["error"] = str(e)[-300:]
+    finally:
+        if not docker.dry:
+            record["aliases"] = aliases
+            write(args.record, record)
     if docker.dry:
         return 0
-    record["aliases"] = aliases
-    write(args.record, record)
-    stuck = [targets[n] for n, a in aliases.items() if not a["moved"]]
+    stuck = {targets[n]: a["state"] for n, a in aliases.items() if a["state"] != "moved"}
     if stuck:
-        raise Stop(f"incomplete: {stuck} do not hold the release's artifacts; the aliases: {aliases}")
+        raise Stop(f"incomplete: {stuck}; the aliases: {aliases}")
     print(f"{' and '.join(targets.values())} hold the release's artifacts")
     return 0
 

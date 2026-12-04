@@ -195,14 +195,17 @@ def publish_args(d):
                                 certificate_identity=None, certificate_oidc_issuer=p.ISSUER)
 
 
+M1, M2, M9 = (manifest([(n, n.encode())]) for n in ("one", "two", "nine"))
+
+
 def a_record(single=True, cluster=True, overall=True):
+    """A record of artifacts at M1's and M2's digests, checked as given."""
     record = AliasCase().record(single, cluster)
     record["check"]["passed"] = overall
     record.update(version="0.2.0-alpha.5", repository="r")
+    for name, m in (("single", M1), ("cluster", M2)):
+        record["artifacts"][name]["digest"] = record["check"][name]["digest"] = digest(m)
     return record
-
-
-M1, M2, M9 = (manifest([(n, n.encode())]) for n in ("one", "two", "nine"))
 
 
 class StepCase(unittest.TestCase):
@@ -234,7 +237,7 @@ class StepCase(unittest.TestCase):
     def test_a_second_publication_of_the_version_on_this_machine_stops(self):
         with tempfile.TemporaryDirectory() as d:
             name = p.hashlib.sha256(b"r:0.2.0-alpha.5").hexdigest()[:16]
-            lock = Path(p.tempfile.gettempdir()) / f"publish-devnet-compose-{name}.lock"
+            lock = p.LOCKS / f"publish-devnet-compose-{name}.lock"
             with lock.open("w") as held:
                 p.fcntl.flock(held, p.fcntl.LOCK_EX | p.fcntl.LOCK_NB)
                 with self.assertRaisesRegex(p.Stop, "another run publishes"):
@@ -268,25 +271,19 @@ class StepCase(unittest.TestCase):
 
     def test_an_alias_that_did_not_move_is_reported_incomplete(self):
         with tempfile.TemporaryDirectory() as d:
-            record = a_record()
-            record["artifacts"]["single"]["digest"] = record["check"]["single"]["digest"] = digest(M1)
-            record["artifacts"]["cluster"]["digest"] = record["check"]["cluster"]["digest"] = digest(M2)
-            p.write(Path(d), record)
+            p.write(Path(d), a_record())
             # the fake's copies change nothing: `alpha` already holds its artifact, `alpha-cluster` another one
             registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2, "r:alpha": M1,
                                           "r:alpha-cluster": M9})
             with self.assertRaisesRegex(p.Stop, "incomplete"):
                 p.alias(alias_args(d, expect=[f"cluster={digest(M9)}"]), p.Docker(False, Path(d), run=registry))
             aliases = p.read(Path(d))["aliases"]
-            self.assertTrue(aliases["single"]["moved"])
-            self.assertFalse(aliases["cluster"]["moved"])
+            self.assertEqual(aliases["single"]["state"], "moved")
+            self.assertEqual(aliases["cluster"]["state"], "holds another artifact")
 
     def test_an_alias_of_another_release_moves_only_when_named(self):
         with tempfile.TemporaryDirectory() as d:
-            record = a_record()
-            record["artifacts"]["single"]["digest"] = record["check"]["single"]["digest"] = digest(M1)
-            record["artifacts"]["cluster"]["digest"] = record["check"]["cluster"]["digest"] = digest(M2)
-            p.write(Path(d), record)
+            p.write(Path(d), a_record())
             registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2, "r:alpha": M9})
             with self.assertRaisesRegex(p.Stop, f"--expect single={digest(M9)}"):
                 p.alias(alias_args(d), p.Docker(False, Path(d), run=registry))
@@ -294,10 +291,7 @@ class StepCase(unittest.TestCase):
 
     def test_a_copy_that_fails_is_recorded(self):
         with tempfile.TemporaryDirectory() as d:
-            record = a_record()
-            record["artifacts"]["single"]["digest"] = record["check"]["single"]["digest"] = digest(M1)
-            record["artifacts"]["cluster"]["digest"] = record["check"]["cluster"]["digest"] = digest(M2)
-            p.write(Path(d), record)
+            p.write(Path(d), a_record())
             registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2})
 
             def failing(command, **options):
@@ -309,8 +303,26 @@ class StepCase(unittest.TestCase):
             with self.assertRaisesRegex(p.Stop, "incomplete"):
                 p.alias(alias_args(d), p.Docker(False, Path(d), run=failing))
             aliases = p.read(Path(d))["aliases"]
-            self.assertTrue(aliases["single"]["moved"])
+            self.assertEqual(aliases["single"]["state"], "moved")
+            self.assertEqual(aliases["cluster"]["state"], "unknown")
             self.assertIn("denied", aliases["cluster"]["error"])
+
+    def test_a_copy_that_raises_still_leaves_the_record_of_the_one_before(self):
+        with tempfile.TemporaryDirectory() as d:
+            p.write(Path(d), a_record())
+            registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2})
+
+            def timing_out(command, **options):
+                if "create" in command and "r:alpha-cluster" in command:
+                    raise subprocess.TimeoutExpired(command, 600)
+                if "create" in command:
+                    registry.tags["r:alpha"] = M1
+                return registry(command, **options)
+            with self.assertRaisesRegex(p.Stop, "incomplete"):
+                p.alias(alias_args(d), p.Docker(False, Path(d), run=timing_out))
+            aliases = p.read(Path(d))["aliases"]
+            self.assertEqual(aliases["single"]["state"], "moved")
+            self.assertEqual(aliases["cluster"]["state"], "unknown")
 
 
 def alias_args(d, channel="alpha", expect=None):
@@ -320,11 +332,15 @@ def alias_args(d, channel="alpha", expect=None):
 class CheckRecordCase(unittest.TestCase):
     def test_verdicts_per_artifact_and_overall(self):
         record = a_record()
-        got = p.verdicts(record, 1, {"failures": ["cluster: Failed: x"]})
+        done = {"renew": {}}
+        got = p.verdicts(record, 1, {"single": done, "cluster": {}, "failures": ["cluster: Failed: x"]})
         self.assertFalse(got["passed"])
-        self.assertFalse(got["single"]["passed"])  # a run that failed passes nothing
+        self.assertTrue(got["single"]["passed"])  # the artifact that went through every phase
         self.assertFalse(got["cluster"]["passed"])
-        got = p.verdicts(record, 0, {"failures": []})
+        # an artifact the run never reached, or never finished, has not passed, failure or none
+        got = p.verdicts(record, 1, {"failures": ["the image: Failed: x"]})
+        self.assertFalse(got["single"]["passed"] or got["cluster"]["passed"])
+        got = p.verdicts(record, 0, {"single": done, "cluster": done, "failures": []})
         self.assertTrue(got["passed"] and got["single"]["passed"] and got["cluster"]["passed"])
 
     def test_an_expectation_parses(self):

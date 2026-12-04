@@ -294,7 +294,7 @@ class UsageCase(unittest.TestCase):
         self.assertIn("another check runs", err.getvalue())
 
     def test_a_volume_of_the_projects_name_that_compose_did_not_make_is_the_projects(self):
-        listings = iter(["", "", "x_devnet\nscarab-devnet_devnet\n"])
+        listings = iter(["", "", "", "x_devnet\nscarab-devnet_devnet\n"])
         with mock.patch.object(c, "run", side_effect=lambda *a, **k: subprocess.CompletedProcess(a, 0, next(listings))):
             self.assertEqual(c.remains("x"), ["x_devnet"])
 

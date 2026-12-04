@@ -466,24 +466,27 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
 
 
 def remains(project: str) -> list[str]:
-    """The containers and volumes of the Compose project `project`, with a volume of the name it would give its own
-    (`<project>_devnet`) that Compose did not make; Failed when Docker cannot list them."""
+    """The containers, volumes and networks of the Compose project `project`, with a volume of the name it would give
+    its own (`<project>_devnet`) that Compose did not make; Failed when Docker cannot list them."""
     label = f"label=com.docker.compose.project={project}"
     found = run(["docker", "ps", "--all", "--quiet", "--filter", label], timeout=60).stdout.split()
     found += run(["docker", "volume", "ls", "--quiet", "--filter", label], timeout=60).stdout.split()
+    found += run(["docker", "network", "ls", "--quiet", "--filter", label], timeout=60).stdout.split()
     named = run(["docker", "volume", "ls", "--format", "{{.Name}}"], timeout=60).stdout.split()
     return found + [v for v in named if v == f"{project}_devnet" and v not in found]
 
 
 def forget(project: str) -> None:
-    """The project's containers, then its volumes, removed by the label Compose gives them, without its file."""
+    """The project's containers, then its volumes and networks, removed by the label Compose gives them, without its
+    file."""
     label = f"label=com.docker.compose.project={project}"
-    containers_ = run(["docker", "ps", "--all", "--quiet", "--filter", label], timeout=60, check=False).stdout.split()
-    if containers_:
-        run(["docker", "rm", "--force", "--volumes", *containers_], timeout=GRACE + 60, check=False)
-    volumes = run(["docker", "volume", "ls", "--quiet", "--filter", label], timeout=60, check=False).stdout.split()
-    if volumes:
-        run(["docker", "volume", "rm", "--force", *volumes], timeout=60, check=False)
+    kinds = ((["docker", "ps", "--all", "--quiet"], ["docker", "rm", "--force"]),
+             (["docker", "volume", "ls", "--quiet"], ["docker", "volume", "rm", "--force"]),
+             (["docker", "network", "ls", "--quiet"], ["docker", "network", "rm"]))
+    for listing, removal in kinds:
+        found = run([*listing, "--filter", label], timeout=60, check=False).stdout.split()
+        if found:
+            run([*removal, *found], timeout=GRACE + 60, check=False)
 
 
 def teardown(devnet: Devnet, project: str, logs: Path | None, summary: dict) -> list[str]:
@@ -493,7 +496,8 @@ def teardown(devnet: Devnet, project: str, logs: Path | None, summary: dict) -> 
         if logs is not None:
             logs.mkdir(parents=True, exist_ok=True)
             for service in ("genesis", "scarab", *devnet.file.pools, "cli"):
-                got = devnet.compose("logs", "--no-color", service, check=False)
+                # bounded, so that the removal below starts within a SIGTERM's grace
+                got = devnet.compose("logs", "--no-color", service, timeout=60, check=False)
                 if got.returncode != 0:
                     problems.append(f"the {service} service's log was not read ({got.returncode}): "
                                     f"{got.stderr.strip()[-200:]}")
@@ -502,9 +506,14 @@ def teardown(devnet: Devnet, project: str, logs: Path | None, summary: dict) -> 
         problems.append(f"the logs were not saved: {e}")
     finally:
         try:
-            down = devnet.compose("down", "--volumes", "--timeout", str(GRACE), timeout=300, check=False)
-            if down.returncode != 0:
-                problems.append(f"docker compose down exited with {down.returncode}: {down.stderr.strip()[-300:]}")
+            try:
+                down = devnet.compose("down", "--volumes", "--timeout", str(GRACE), timeout=300, check=False)
+                failed = (f"docker compose down exited with {down.returncode}: {down.stderr.strip()[-300:]}"
+                          if down.returncode != 0 else None)
+            except (OSError, subprocess.SubprocessError) as e:
+                failed = f"docker compose down did not end: {e}"
+            if failed is not None:
+                problems.append(failed)
                 # a file Compose could not load again (a registry out of reach): the project's own, by its label
                 forget(project)
             left = remains(project)
