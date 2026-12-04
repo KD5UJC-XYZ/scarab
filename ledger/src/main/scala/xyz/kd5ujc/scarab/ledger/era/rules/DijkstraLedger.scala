@@ -17,7 +17,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Hash32,
   LedgerState,
-  ScriptHash
+  ScriptHash,
+  TxIx
 }
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
@@ -433,9 +434,18 @@ object DijkstraLedgers:
     DijkstraStAnnTx.mkDijkstraStAnnTopTx(slotToPOSIXTime, pp, utxo, cache, tx)
 
   /** Babbage's `ledgersTransition` (`Babbage/Rules/Ledgers.hs:124-142`, cardano-ledger 9df9f98c) at
-    * Dijkstra ([[ShelleyLedgers.ledgersFold]]): each transaction annotated by [[mkStAnnTx]] against
-    * the UTxO set the rule then judges it on and the cache the annotation before left, the first's
-    * empty, and judged by Dijkstra's LEDGER with its index.
+    * Dijkstra, as [[ShelleyLedgers.ledgersFold]] folds it: each transaction annotated by
+    * [[mkStAnnTx]] against the UTxO set the rule then judges it on and the cache the annotation
+    * before left, the first's empty, and judged by Dijkstra's LEDGER with its index.
+    *
+    * The result is the block's reference scripts as rc-2026w49 counts them: each transaction's
+    * batch, its sub-transactions' included (`batchNonDistinctRefScriptsSize`), against the UTxO set
+    * it is judged on, summed (`cbblRefScriptsSize`, `dsattRefScriptsSize`, cardano-ledger cf400247
+    * `Dijkstra.hs:192`, `Dijkstra/Rules/Ledger.hs:494-501`, `Conway/Rules/Ledgers.hs:241-262`,
+    * cardano-ledger 84ffad3686 and 24a556573b). The reference checks the sum against
+    * `maxRefScriptSizePerBlock` after each transaction in LEDGERS; a sum past it after some
+    * transaction is past it after the last, so BBODY's check of the total ([[DijkstraBbody]])
+    * refuses the same blocks.
     */
   def ledgersTransition[F[_]: Monad](
       env: LedgersEnv[Dijkstra],
@@ -457,12 +467,38 @@ object DijkstraLedgers:
       poolDefect: Raise[F, PoolDefect],
       govDefect: Raise[F, GovDefect],
       deferral: Phase2Deferral[F, Dijkstra]
-  ): F[Unit] =
+  ): F[Long] =
     val embedLedger = EmbedLedgerInLedgers.dijkstra
+    val t = EraTx.dijkstra
+    val stored = summon[StoredOutputs[F, Dijkstra]]
     given Judge[F, LedgerPredFailure[Dijkstra]] = judge.contramap(embedLedger.wrapFailed)
     given Tell[F, Chain[LedgerEvent[Dijkstra]]] = told(events)(embedLedger.wrapEvent)
-    ShelleyLedgers.ledgersFold[F, Dijkstra](env, txs, Map.empty)(
-      mkStAnnTx(slotToPOSIXTime, env.ledgersPp)
-    )((ledgerEnv, stAnnTx) =>
-      DijkstraLedger.dijkstraLedgerTransition[F](ledgerEnv, stAnnTx, context, verdicts, decoder)
-    )
+    TxIx
+      .enumerate(txs)
+      .foldLeftM((Map.empty: StAnnTxCache[Dijkstra], 0L)) { case ((cache, refScripts), (tx, ix)) =>
+        for
+          current <- state.get
+          txBody = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
+          utxo <- stored.readAt(current.utxo.utxo.utxo, t.bodyOf.allInputs(txBody))
+          stAnnTx = mkStAnnTx(slotToPOSIXTime, env.ledgersPp)(utxo, cache, tx)
+          _ <- judge.nest(
+            DijkstraLedger.dijkstraLedgerTransition[F](
+              LedgerEnv[Dijkstra](
+                env.ledgersSlotNo,
+                Some(env.ledgersEpochNo),
+                ix,
+                env.ledgersPp,
+                env.ledgersAccount
+              ),
+              stAnnTx,
+              context,
+              verdicts,
+              decoder
+            )
+          )
+        yield (
+          t.cacheStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top),
+          refScripts + DijkstraUTxO.batchNonDistinctRefScriptsSize(utxo, tx)
+        )
+      }
+      .map(_._2)

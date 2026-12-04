@@ -1995,15 +1995,15 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
   }
 
   syncTest(
-    "crafted: BodyRefScriptsSizeTooBig against the UTxO set before LEDGERS (Dijkstra/Rules/Bbody.hs:394)"
+    "crafted: the block's reference scripts against the UTxO set each transaction is judged on"
   ) {
-    // a crafted case, not a reference recording: the rule as the pinned source reads it, the
-    // block's reference scripts against `ls ^. utxoL`, the set before LEDGERS. Before the block the
-    // output `held` holds the V2 script; the block's tx1 spends it and its later tx2 reads it as a
-    // reference input. Against the set before LEDGERS both count the script
-    // (`txNonDistinctRefScriptsSize` reads spent and referenced inputs alike, and the accumulation
-    // only adds outputs); against the set after, from which tx1 spent it, neither does. The limit,
-    // one byte below the two, admits either one alone
+    // a crafted case, not a reference recording: the rule as cardano-ledger cf400247 reads it, each
+    // transaction's reference scripts against the set LEDGER judges it on (`dsattRefScriptsSize`,
+    // `Dijkstra.hs:192`; 84ffad3686), where 2db03976 read the set before LEDGERS. Before the block
+    // the output `held` holds the V2 script; the block's tx1 spends it and its later tx2 reads it
+    // as a reference input. Against the set before LEDGERS both counted the script; against the set
+    // each is judged on only tx1 does, from which tx2's is spent. The limit, one byte below the
+    // two, admits one alone
     val scriptSize = purposeIsWellformedNoDatumV2.size.toLong
     val limit = 2 * scriptSize - 1
     val params = PParams
@@ -2020,9 +2020,8 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
     val heldIn = B.utxo(held -> paid(10000000)).unUTxO.keys.head
     // LEDGERS refuses tx2 alone: its reference input is not in the UTxO set tx1 leaves
     // (`SpendInputsOf txTop ∪ RefInputsOf txTop ∪ CollInputsOf txTop ⊆ dom(utxo₀)`,
-    // `Dijkstra/Rules/Utxo.hs:350-351`, cardano-ledger 9df9f98c); the whole refusal in the order
-    // the Leios build emits it (cardano-ledger 2db03976, dd6e99648), LEDGERS's before the reference
-    // scripts' (`Dijkstra/Rules/Bbody.hs:446-457`)
+    // `Dijkstra/Rules/Utxo.hs:350-351`, cardano-ledger 9df9f98c); the reference scripts, one
+    // script's bytes, are within the limit
     assertEquals(
       refused(blockOf(Vector(tx1, tx2)), holding(utxo), params),
       Vector(
@@ -2030,10 +2029,48 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
           new ShelleyUtxoPredFailure.BadInputsUTxO[Dijkstra](
             NonEmptySet.one(heldIn)(using cats.Order.fromOrdering)
           )
-        ),
+        )
+      )
+    )
+  }
+
+  syncTest("crafted: a sub-transaction's reference scripts count toward the block's") {
+    // a crafted case, not a reference recording: the block's reference scripts are each batch's,
+    // its sub-transactions' included (`batchNonDistinctRefScriptsSize`, `Dijkstra/UTxO.hs:371-384`,
+    // cardano-ledger cf400247; `dsattRefScriptsSize`, `Dijkstra.hs:192`), where 2db03976 counted
+    // the top levels' alone (`txNonDistinctRefScriptsSize`, `Conway/UTxO.hs:183-187`). The batch's
+    // one sub-transaction reads the output holding the V2 script; its top level reads none. A limit
+    // one byte below the script refuses the block
+    val scriptSize = purposeIsWellformedNoDatumV2.size.toLong
+    val limit = scriptSize - 1
+    val params = PParams
+      .lensHKD[Dijkstra]
+      .andThen(EraPParams.dijkstra.hkdMaxRefScriptSizePerBlockL[Id])
+      .replace(Unsigned.from[Unsigned.Width.W32](BigInt(limit)).getOrElse(fail(s"$limit")))(pp)
+    val (held, feeIn, subIn) = (B.fresh(0x61), B.fresh(0x62), B.fresh(0x63))
+    val utxo = B.utxo(
+      held -> refOut(10000000, 2, B.bytes(purposeIsWellformedNoDatumV2)),
+      feeIn -> paid(10000000),
+      subIn -> paid(10000000)
+    )
+    val subBody = B.body(
+      0 -> B.set(subIn.node),
+      1 -> B.arr(paid(10000000)),
+      18 -> B.set(held.node)
+    )
+    val body = B.body(
+      0 -> B.set(feeIn.node),
+      1 -> B.arr(paid(7000000)),
+      2 -> B.uint(3000000),
+      23 -> B.set(B.subTx(subBody, Vector(payer)))
+    )
+    val batch = built(body, B.witnesses(body, Vector(payer)))
+    assertEquals(
+      refused(blockOf(Vector(batch)), holding(utxo), params),
+      Vector(
         into(
           new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
-            Mismatch(2 * scriptSize, limit)
+            Mismatch(scriptSize, limit)
           )
         )
       )

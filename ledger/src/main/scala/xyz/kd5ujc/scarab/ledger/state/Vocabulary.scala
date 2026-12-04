@@ -112,10 +112,11 @@ object VRFVerKeyHash:
   given Order[VRFVerKeyHash] = hashOrder
   given Show[VRFVerKeyHash] = Show.show(h => s"VRFVerKeyHash(${h.hex})")
 
-/** `BlsVerKeyHash` (`Hashes.hs:237-251`, cardano-ledger 2db03976): Blake2b-256 of a pool's BLS
-  * verification key, as `hashVerKeyDSIGN` hashes its compressed encoding (`hashWith
-  * rawEncodeFixedSized`, cardano-base c1e1ed8d `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
-  * Class.hs:159-160`). It stands in for the key where an order is needed; it orders as its bytes.
+/** `BlsVerKeyHash` (`Hashes.hs:238-252`, cardano-ledger cf400247): Blake2b-256 of a pool's BLS
+  * verification key, as `hashVerKeyDSIGN` hashes its uncompressed encoding, 192 bytes (`hashWith
+  * rawEncodeFixedSized`, cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
+  * Class.hs:159-160`, `BLS12381/Internal.hs:464-469`). It stands in for the key where an order is
+  * needed; it orders as its bytes.
   */
 opaque type BlsVerKeyHash = Bytes
 

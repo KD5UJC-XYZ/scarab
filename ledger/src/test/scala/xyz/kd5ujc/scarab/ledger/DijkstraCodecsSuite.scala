@@ -81,7 +81,7 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       assertEquals(h.era, b.era, s"block ${row.blockNo}")
       assertEquals(Blake2b.hash256.hash(h.raw).hex, row.hash, s"block ${row.blockNo}")
       // a Dijkstra header hashes its body's original bytes and its raw KES signature
-      // (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), which the devnet's build did not
+      // (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), which the devnet's build did not
       h match
         case s: Header.Shelley if row.tag == 8 =>
           assertEquals(s.hash, Blake2b.hash256.hash(s.signable ++ s.kesSignature))
