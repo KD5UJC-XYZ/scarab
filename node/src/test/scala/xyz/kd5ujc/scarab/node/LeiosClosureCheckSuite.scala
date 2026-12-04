@@ -9,7 +9,7 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, IsPhase2Valid, Tx, TxLevel}
@@ -269,7 +269,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               (_: Vector[WitnessCheck]) => IO.unit,
               p,
               state,
-              envOf(s)
+              envOf(s),
+              IO.pure(WhetherContinue.ContinueValidating)
             )
           )
       val garbled = Vector(LeiosTxHash.fromBytes(tx.id) -> hex("8200"))
@@ -352,7 +353,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (_: Vector[WitnessCheck]) => IO.unit,
           p,
           state.withUtxo(stripped),
-          envOf(s)
+          envOf(s),
+          IO.pure(WhetherContinue.ContinueValidating)
         )
         fresh <- LeiosTxCache.create[IO]
         without <- LeiosClosureCheck.validateEbClosure[IO](
@@ -363,7 +365,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (_: Vector[WitnessCheck]) => IO.unit,
           p,
           state.withUtxo(stripped),
-          envOf(s)
+          envOf(s),
+          IO.pure(WhetherContinue.ContinueValidating)
         )
       yield
         assertEquals(withStore, EbClosureVerdict.Valid(0, 1))
@@ -372,6 +375,46 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           refused(without),
           (tx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
         )
+    }
+  }
+
+  // ---- the walk that asks whether to go on (ouroboros-consensus a65b396b
+  // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:226-258`) ------
+
+  /** The walk over `items`, summing them and refusing a negative one with its index, asked whether
+    * to go on by a counter that stops it at the `stopAt` th ask: how it ended and the asks.
+    */
+  private def walked(items: Vector[Int], stopAt: Int): (Int, LeiosClosureCheck.Walked[Int, Int]) =
+    type S[A] = cats.data.State[Int, A]
+    val ask: S[WhetherContinue] = cats.data.State(asked =>
+      (
+        asked + 1,
+        if asked < stopAt then WhetherContinue.ContinueValidating
+        else WhetherContinue.StopValidating
+      )
+    )
+    LeiosClosureCheck
+      .walk[S, Int, Int, Int](items, 0, ask)((sum, x, i) =>
+        cats.data.State.pure(Either.cond(x >= 0, sum + x, i))
+      )
+      .run(0)
+      .value
+
+  test("the walk asks before each transaction, not after the last, and stops where it is told") {
+    import LeiosClosureCheck.Walked
+    assertEquals(walked(Vector(1, 2, 3), Int.MaxValue), (3, Walked.Through(6)))
+    assertEquals(walked(Vector(1, 2, 3), 2), (3, Walked.Stopped(3, 2)))
+    assertEquals(walked(Vector(1, 2, 3), 0), (1, Walked.Stopped(0, 0)))
+    assertEquals(walked(Vector(1, -1, 3), Int.MaxValue), (2, Walked.Refused(1)))
+    assertEquals(walked(Vector.empty, 0), (0, Walked.Through(0)))
+  }
+
+  test("the walk over a long closure runs on a small stack") {
+    xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack {
+      assertEquals(
+        walked(Vector.fill(200000)(1), Int.MaxValue),
+        (200000, LeiosClosureCheck.Walked.Through(200000))
+      )
     }
   }
 
@@ -547,7 +590,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       LeiosVotingEnv,
       SelectionView,
       TipCommittee,
-      VotingKey
+      VotingKey,
+      WhetherContinue
     }
     import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Vote, Weight}
     import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
@@ -582,7 +626,12 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           IO.pure(scala.concurrent.duration.Duration.Zero)
         def selection: IO[Option[SelectionView[DijkstraState]]] =
           IO.pure(Some(SelectionView(chainDep, Some(announcing), Some(committee), proposalState)))
-        def validateClosure(point: EbPoint, ledger: DijkstraState) =
+        def announcedBy(point: EbPoint): IO[Option[RbHash]] = IO.pure(Some(announcing))
+        def validateClosure(
+            point: EbPoint,
+            ledger: DijkstraState,
+            whetherContinue: IO[WhetherContinue]
+        ) =
           IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
         def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
           Handle

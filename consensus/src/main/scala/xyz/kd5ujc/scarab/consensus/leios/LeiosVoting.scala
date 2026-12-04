@@ -85,6 +85,20 @@ enum EbClosureVerdict[+I, +U]:
   case Invalid(cause: I)
   case Unreadable(cause: U)
 
+  /** The check stopped before a transaction, as its caller asked ([[WhetherContinue]]): no verdict
+    * on the block (`ValidationStopped`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Block/SupportsLeios.hs:117`).
+    */
+  case Stopped
+
+/** `WhetherContinue` (ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:100`): what the closure check asks of its caller
+  * before each transaction, whether to go on.
+  */
+enum WhetherContinue derives CanEqual:
+  case StopValidating
+  case ContinueValidating
+
 /** One consistent view of the node's selection, as the forker at its volatile tip gives one
   * (`LeiosVoting.hs:330-341`, ouroboros-consensus 2416493b): the chain-dependent state of the tip,
   * the tip's hash (none at genesis), the committee of the tip's ledger state
@@ -98,16 +112,24 @@ final case class SelectionView[L](
 )
 
 /** What the voting of one endorser block needs of the node: its clock (time since the system
-  * start), its selection, the validation of the closure against the selection's ledger state
-  * (`validateEbClosure`, `LeiosVoting.hs:457-565`, ouroboros-consensus 2416493b), and the vote
-  * state, which records each of the node's votes with its election slot, as the reference's voting
-  * thread adds it (`MkAcceptedVote`'s `voteElectionSlot`, ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/Leios/Voting.hs:494-500`).
+  * start), its selection, the block that announced an endorser block if it is the selection's tip
+  * (`announcedBy`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:519-527`),
+  * read alone, without the committee, the validation of the closure against the selection's ledger
+  * state (`validateEbClosure`, `LeiosVoting.hs:457-565`, ouroboros-consensus 2416493b), which asks
+  * `whetherContinue` before each transaction (`validateEndorserBlock`'s `m WhetherContinue`,
+  * `Voting.hs:435-441` at a65b396b), and the vote state, which records each of the node's votes
+  * with its election slot, as the reference's voting thread adds it (`MkAcceptedVote`'s
+  * `voteElectionSlot`, `Voting.hs:494-500` at a65b396b).
   */
 trait LeiosVotingEnv[F[_], L, I, U]:
   def now: F[FiniteDuration]
   def selection: F[Option[SelectionView[L]]]
-  def validateClosure(point: EbPoint, ledger: L): F[EbClosureVerdict[I, U]]
+  def announcedBy(point: EbPoint): F[Option[RbHash]]
+  def validateClosure(
+      point: EbPoint,
+      ledger: L,
+      whetherContinue: F[WhetherContinue]
+  ): F[EbClosureVerdict[I, U]]
   def addVote(vote: Vote, election: Word64): F[AddVoteResult]
 
 /** A failure of this node, not a verdict on any block or vote. */
@@ -175,9 +197,19 @@ object LeiosVoting:
     * keys hold for the endorser block at `point`, whose window shuts after `deadline`, or why none
     * was cast. The checks run in the reference's order, the cheap ones first so that a block we
     * would not vote for is never validated: the deadline, the selection's tip announcing the block,
-    * the committee and our seats, then the closure, then the deadline again by the clock as it
-    * reads once validation is done. Each seat's vote is signed and added; a seat's refusal is in
-    * the answers, and only when every seat's vote was refused is there no vote.
+    * the committee and our seats, then the closure. Each seat's vote is signed and added; a seat's
+    * refusal is in the answers, and only when every seat's vote was refused is there no vote.
+    *
+    * The block's vote round stays current while the tip is the block `rbHash` that announced it and
+    * its window is open ([[noLonger]]), as rc-2026w49's voter works on a round only while it is
+    * current. Before each transaction the closure check asks whether to go on, and stops once the
+    * round is current no longer (`whetherContinue`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:449-454`; `ValidationStopped`, `NoLongerCurrent`,
+    * `:444-445`), what it validated recorded in the transaction cache as there; and once it is
+    * valid, the round is checked again before any vote is cast (`windowOpened`, `:396-402`;
+    * `castVotes`, `:484-486`). A round that the tip made current again meanwhile, whose block
+    * announced it again, is validated again, as the reference's voter takes up the round again
+    * (`voteInCurrentRounds`, `:346-348`; `currentRoundChanged`, `:318-330`).
     */
   def vote[F[_]: Monad, L, I, U](
       env: LeiosVotingEnv[F, L, I, U],
@@ -201,18 +233,52 @@ object LeiosVoting:
                 view.committee.flatMap(c => NonEmptyVector.fromVector(seats(keys, c))) match
                   case None => no(LeiosNotVotedReason.NotOnCommittee)
                   case Some(held) =>
-                    env.validateClosure(point, view.ledger).flatMap {
-                      case EbClosureVerdict.Unreadable(cause) =>
-                        no(LeiosNotVotedReason.ClosureUnavailable(cause))
-                      case EbClosureVerdict.Invalid(cause) =>
-                        no(LeiosNotVotedReason.EbTxsInvalid(cause))
-                      case EbClosureVerdict.Valid(_, _) =>
-                        env.now.flatMap { validated =>
-                          if validated > deadline then no(LeiosNotVotedReason.TooLate)
-                          else cast(env, held, rbHash, point.slot).map(answered)
-                        }
+                    val current = noLonger(env, point, rbHash, deadline)
+                    val whetherContinue = current.map(
+                      _.fold(WhetherContinue.ContinueValidating)(_ =>
+                        WhetherContinue.StopValidating
+                      )
+                    )
+                    Monad[F].tailRecM(()) { _ =>
+                      env.validateClosure(point, view.ledger, whetherContinue).flatMap {
+                        case EbClosureVerdict.Unreadable(cause) =>
+                          no(LeiosNotVotedReason.ClosureUnavailable(cause)).map(Right(_))
+                        case EbClosureVerdict.Invalid(cause) =>
+                          no(LeiosNotVotedReason.EbTxsInvalid(cause)).map(Right(_))
+                        case EbClosureVerdict.Stopped =>
+                          current.map {
+                            case Some(reason) => Right(Left(reason))
+                            case None         => Left(())
+                          }
+                        case EbClosureVerdict.Valid(_, _) =>
+                          current.flatMap {
+                            case Some(reason) => no(reason).map(Right(_))
+                            case None =>
+                              cast(env, held, rbHash, point.slot).map(a => Right(answered(a)))
+                          }
+                      }
                     }
         }
+    }
+
+  /** Why the vote round of the endorser block at `point`, announced by the block `rbHash`, is
+    * current no longer, none while it is (`isCurrent`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:367-370`): the selection's tip is not that block
+    * (`currentRoundChanged`, `:318-330`, whose current round is the tip's announcement), or the
+    * clock is past `deadline`, where the keeper ends the round (`WindowEnded`, `:271-273, 284`).
+    * The tip is read first, as the keeper names why a round ended (`endedReason`, `:308-315`).
+    */
+  def noLonger[F[_]: Monad, L, I, U](
+      env: LeiosVotingEnv[F, L, I, U],
+      point: EbPoint,
+      rbHash: RbHash,
+      deadline: FiniteDuration
+  ): F[Option[LeiosNotVotedReason[Nothing, Nothing]]] =
+    env.announcedBy(point).flatMap {
+      case Some(announcing) if announcing == rbHash =>
+        env.now.map(now => Option.when(now > deadline)(LeiosNotVotedReason.TooLate))
+      case Some(_) | None =>
+        Monad[F].pure(Some(LeiosNotVotedReason.ChainTipDoesNotAnnounce))
     }
 
   private def cast[F[_]: Monad, L, I, U](

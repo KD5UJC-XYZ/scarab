@@ -2,12 +2,12 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.Async
+import cats.effect.{Async, Sync}
 import cats.mtl.Raise
 import cats.syntax.all.*
-import cats.Id
+import cats.{Id, Monad}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, ProtVerParity}
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, ProtVerParity, WhetherContinue}
 import xyz.kd5ujc.scarab.ledger.{StorageError, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{
   BothLevels,
@@ -238,48 +238,133 @@ object LeiosClosureCheck:
       env: DijkstraPoolEnv,
       rebuild: Option[Rebuild] = None
   ): Checked =
-    final case class At(
-        state: DijkstraState,
-        reapplied: Int,
-        validated: Vector[LeiosTxHash],
-        txsSize: Long,
-        units: ExUnits,
-        refScripts: Long
-    )
-    type Stop = (Rejection | EbRefusal, Vector[LeiosTxHash])
-    closure.zipWithIndex
-      .foldLeft[Either[Stop, At]](Right(At(state, 0, Vector.empty, 0L, ExUnits.zero, 0L))) {
-        case (Right(at), ((txh, tx, step), index)) =>
-          for
-            // the batch's reference scripts against the set before it (`dsattRefScriptsSize`)
-            refScripts <- rebuild
-              .traverse(_ => at.state.batchRefScriptsSize(tx))
-              .leftMap(_ -> at.validated)
-            next <- (step match
-              case Step.Reapply => at.state.reapplyIntervening(tx, env)
-              case Step.Apply   => at.state.applyIntervening(tx, env)
-            ).leftMap(_ -> at.validated)
-            counted <- rebuild.fold(Right(at)) { r =>
-              snoc(
-                r,
-                index,
-                txh,
-                tx,
-                at.txsSize,
-                at.units,
-                at.refScripts + refScripts.getOrElse(0L)
-              )
-                .bimap(
-                  _ -> at.validated,
-                  (txsSize, units, refs) =>
-                    at.copy(txsSize = txsSize, units = units, refScripts = refs)
-                )
-            }
-          yield step match
-            case Step.Reapply => counted.copy(state = next, reapplied = at.reapplied + 1)
-            case Step.Apply   => counted.copy(state = next, validated = at.validated :+ txh)
-        case (stopped @ Left(_), _) => stopped
+    finished(
+      closure,
+      rebuild,
+      closure.zipWithIndex.foldLeft[Either[Stop, At]](Right(At.start(state))) {
+        case (Right(at), (entry, index)) => applied(env, rebuild, at, entry, index)
+        case (stopped @ Left(_), _)      => stopped
       }
+    )
+
+  /** [[goValidate]] that asks `whetherContinue` before each transaction, as rc-2026w49's `go` does
+    * ([[walk]]): once it answers [[WhetherContinue.StopValidating]] the check ends with
+    * [[EbClosureVerdict.Stopped]] and the transactions validated in full so far, which the cache
+    * records as on any other end (`finish`, ouroboros-consensus a65b396b
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:254-258`).
+    */
+  def goValidateWhile[F[_]: Sync](
+      closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra], Step)],
+      state: DijkstraState,
+      env: DijkstraPoolEnv,
+      rebuild: Option[Rebuild],
+      whetherContinue: F[WhetherContinue]
+  ): F[Checked] =
+    walk(closure, At.start(state), whetherContinue)((at, entry, index) =>
+      // each transaction on the blocking pool, as the whole check is where nothing asks
+      Sync[F].blocking(applied(env, rebuild, at, entry, index))
+    ).map {
+      case Walked.Through(at)    => finished(closure, rebuild, Right(at))
+      case Walked.Refused(stop)  => finished(closure, rebuild, Left(stop))
+      case Walked.Stopped(at, _) => Checked(EbClosureVerdict.Stopped, at.validated)
+    }
+
+  /** How a [[walk]] ended: past its last item at `at`, at an item `step` refused, or stopped before
+    * the `next` th item at `at`.
+    */
+  enum Walked[+E, +A]:
+    case Through(at: A)
+    case Refused(refusal: E)
+    case Stopped(at: A, next: Int)
+
+  /** `go` 's walk over a closure (ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/
+    * shelley/Ouroboros/Consensus/Shelley/Leios.hs:226-252`): before each item, and not after the
+    * last, `whetherContinue` is asked, and the walk stops where it answers
+    * [[WhetherContinue.StopValidating]]; otherwise the item is taken by `step` on what the ones
+    * before it reached, until the first refusal.
+    */
+  def walk[F[_]: Monad, X, E, A](items: Vector[X], start: A, whetherContinue: F[WhetherContinue])(
+      step: (A, X, Int) => F[Either[E, A]]
+  ): F[Walked[E, A]] =
+    Monad[F].tailRecM((start, 0)) { (at, index) =>
+      items.lift(index) match
+        case None => Monad[F].pure(Right(Walked.Through(at)))
+        case Some(item) =>
+          whetherContinue.flatMap {
+            case WhetherContinue.StopValidating =>
+              Monad[F].pure(Right(Walked.Stopped(at, index)))
+            case WhetherContinue.ContinueValidating =>
+              step(at, item, index).map {
+                case Left(refusal) => Right(Walked.Refused(refusal))
+                case Right(next)   => Left((next, index + 1))
+              }
+          }
+    }
+
+  /** How far [[goValidate]] got: the state the transactions so far left, how many it reapplied,
+    * those it validated in full, and the re-builder's totals of them.
+    */
+  private final case class At(
+      state: DijkstraState,
+      reapplied: Int,
+      validated: Vector[LeiosTxHash],
+      txsSize: Long,
+      units: ExUnits,
+      refScripts: Long
+  )
+
+  private object At:
+    def start(state: DijkstraState): At = At(state, 0, Vector.empty, 0L, ExUnits.zero, 0L)
+
+  /** A refusal, and the transactions validated in full before it. */
+  private type Stop = (Rejection | EbRefusal, Vector[LeiosTxHash])
+
+  /** One transaction of [[goValidate]], the `index` th, on what the ones before it reached. */
+  private def applied(
+      env: DijkstraPoolEnv,
+      rebuild: Option[Rebuild],
+      at: At,
+      entry: (LeiosTxHash, Tx[TxLevel.Top, Dijkstra], Step),
+      index: Int
+  ): Either[Stop, At] =
+    val (txh, tx, step) = entry
+    for
+      // the batch's reference scripts against the set before it (`dsattRefScriptsSize`)
+      refScripts <- rebuild
+        .traverse(_ => at.state.batchRefScriptsSize(tx))
+        .leftMap(_ -> at.validated)
+      next <- (step match
+        case Step.Reapply => at.state.reapplyIntervening(tx, env)
+        case Step.Apply   => at.state.applyIntervening(tx, env)
+      ).leftMap(_ -> at.validated)
+      counted <- rebuild.fold(Right(at)) { r =>
+        snoc(
+          r,
+          index,
+          txh,
+          tx,
+          at.txsSize,
+          at.units,
+          at.refScripts + refScripts.getOrElse(0L)
+        )
+          .bimap(
+            _ -> at.validated,
+            (txsSize, units, refs) => at.copy(txsSize = txsSize, units = units, refScripts = refs)
+          )
+      }
+    yield step match
+      case Step.Reapply => counted.copy(state = next, reapplied = at.reapplied + 1)
+      case Step.Apply   => counted.copy(state = next, validated = at.validated :+ txh)
+
+  /** The verdict of [[goValidate]] once every transaction applied, or one did not: after the last,
+    * a reference with no transaction is [[EbRefusal.MissingTxs]] (`finalizeEbReBuilder`).
+    */
+  private def finished(
+      closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra], Step)],
+      rebuild: Option[Rebuild],
+      reached: Either[Stop, At]
+  ): Checked =
+    reached
       .flatMap(at =>
         rebuild
           .flatMap(r => NonEmptyVector.fromVector(r.references.drop(closure.size).map(_._1)))
@@ -373,8 +458,9 @@ object LeiosClosureCheck:
     * (`EbClosureUnreadable`, `:475-476`); then the stored outputs every transaction's inputs name
     * read from `utxoStore` (`getTransactionKeySets` of all of them, and `resolveValues`,
     * `:478-485`); then each transaction's step decided against one read of `cache` under the
-    * state's parity, [[goValidate]], and the transactions it validated in full recorded in `cache`
-    * in one update, whatever the verdict.
+    * state's parity, [[goValidate]] asking `whetherContinue` before each transaction
+    * ([[goValidateWhile]]), and the transactions it validated in full recorded in `cache` in one
+    * update, whatever the verdict, also when it stopped.
     *
     * While the outputs are read, `warm` is given the witness signature checks ([[witnessChecks]])
     * of the transactions an earlier read of `cache` would apply in full (a reapplied one checks no
@@ -391,7 +477,8 @@ object LeiosClosureCheck:
       warm: Vector[WitnessCheck] => F[Unit],
       point: EbPoint,
       state: DijkstraState,
-      env: DijkstraPoolEnv
+      env: DijkstraPoolEnv,
+      whetherContinue: F[WhetherContinue]
   )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     (references(point.hash), lookup(point.hash)).tupled.flatMap { (refBytes, stored) =>
       val limits = EbLimits.of(state.parameters)
@@ -417,7 +504,19 @@ object LeiosClosureCheck:
           val lastTick = SlotNo.fromUnsigned(point.slot.toBigInt.longValue)
           initChecks(state.ls.lastEbAnnouncement, lastTick, refs, state.parameters, limits).fold(
             refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
-            _ => rebuilt(refs, closure, stored, limits, utxoStore, cache, warm, state, env)
+            _ =>
+              rebuilt(
+                refs,
+                closure,
+                stored,
+                limits,
+                utxoStore,
+                cache,
+                warm,
+                state,
+                env,
+                whetherContinue
+              )
           )
     }
 
@@ -433,7 +532,8 @@ object LeiosClosureCheck:
       cache: LeiosTxCache[F],
       warm: Vector[WitnessCheck] => F[Unit],
       state: DijkstraState,
-      env: DijkstraPoolEnv
+      env: DijkstraPoolEnv,
+      whetherContinue: F[WhetherContinue]
   )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     val parity = parityOf(state)
     val rebuild = Rebuild(refs.txRefs.toVector.map((h, n) => (h, n.value.toLong)), stored, limits)
@@ -453,8 +553,12 @@ object LeiosClosureCheck:
       )
       cached <- cache.lookup
       decided = closure.map((h, t) => (h, t, Step.of(cached(h), parity)))
-      checked <- Async[F].blocking(
-        goValidate(decided, state.withUtxo(utxo), env, Some(rebuild))
+      checked <- goValidateWhile(
+        decided,
+        state.withUtxo(utxo),
+        env,
+        Some(rebuild),
+        whetherContinue
       )
       _ <- cache.insertApplied(checked.validated, parity).whenA(checked.validated.nonEmpty)
     yield checked.verdict

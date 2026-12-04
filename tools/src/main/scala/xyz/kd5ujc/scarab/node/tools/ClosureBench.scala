@@ -10,7 +10,7 @@ import io.circe.Json
 import java.nio.file.{Files as JFiles, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
-import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorExtras, ProtocolExtras}
 import xyz.kd5ujc.scarab.ledger.{Nonce, PlutusReleases, StorageError, TxIn, TxOut, Utxo}
@@ -396,7 +396,9 @@ object ClosureBench extends IOApp:
                     .copy(
                       clock = setup.txClock.at(mirror, Era.Dijkstra, slot),
                       verdicts = witnesses
-                    )
+                    ),
+                  // the bench's closure check is never stopped, as a voter's current round goes on
+                  IO.pure(WhetherContinue.ContinueValidating)
                 )
               )
               .rescue(e => Raise[IO, Problem].raise(Problem.Storage(e)))
@@ -416,6 +418,8 @@ object ClosureBench extends IOApp:
                 Run(run, s"invalid: $reason", None, None, seconds, None)
               case EbClosureVerdict.Unreadable(defect) =>
                 Run(run, s"unreadable: $defect", None, None, seconds, None)
+              case EbClosureVerdict.Stopped =>
+                Run(run, "stopped", None, None, seconds, None)
             _ <- log(
               "run",
               "run" -> Json.fromInt(run),
