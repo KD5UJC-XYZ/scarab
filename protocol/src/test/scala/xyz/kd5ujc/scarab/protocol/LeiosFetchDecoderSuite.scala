@@ -142,16 +142,26 @@ class LeiosFetchDecoderSuite extends FunSuite:
     )
   }
 
-  test("a definite record's arity precedes its fields, and agency the message body") {
-    // `decodeListLen`, then the length, key and state matched together before any field
-    // (`LeiosDemoOnlyTestFetch.hs:279-282, 350-388`, ouroboros-consensus 2416493b)
-    assertEquals(decodePrefix(State.Idle, bs(0x81, 1)), Left(LeiosWireError.WrongArity(1, 1, 0)))
+  test("a record's length is checked after its fields, an indefinite one closed by its break") {
+    // `decodeRecordSum` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:282-285`; cardano-ledger cf400247
+    // `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs:116-140`): the key, then the
+    // fields, then the length (`matchSize`) or the break
+    assertEquals(decodePrefix(State.Idle, bs(0x81, 1)), Left(LeiosWireError.Incomplete))
     assertEquals(
       decodePrefix(State.Idle, bs(0x81, 1) ++ point),
       Left(LeiosWireError.WrongArity(1, 1, 0))
     )
     assertEquals(decodePrefix(State.Idle, bs(0x82, 0)), Left(LeiosWireError.WrongArity(0, 0, 1)))
-    assertEquals(decodePrefix(State.Idle, bs(0x9f, 0, 0xff)), Left(LeiosWireError.NotAnArray))
+    assertEquals(decodePrefix(State.Idle, bs(0x9f, 0, 0xff)), Right((Message.Done, 3)))
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x9f, 1) ++ point ++ bs(0xff)).map(_._2),
+      Right(point.size + 3)
+    )
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x9f, 0, 0x00, 0xff)),
+      Left(LeiosWireError.ExcessTerms(0))
+    )
     assertEquals(decodePrefix(State.Idle, bs(0x82, 2)), Left(LeiosWireError.NotAdmitted(2)))
     assertEquals(
       decodePrefix(State.Block, bs(0x82, 0x1a, 0, 1, 0, 0)),
@@ -217,7 +227,10 @@ class LeiosFetchDecoderSuite extends FunSuite:
         Right(Vector.fill(5)(Left(LeiosWireError.BadField(4, LeiosField.Header))))
       )
     finally thread.join()
-    assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Busy), Some(65535))
+    // the decoder has no bound of its own; the receiving driver applies the state's
+    // (`byteLimitsLeiosNotify`, 1,536 bytes in Busy at ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:203-210`)
+    assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Busy), Some(1536))
     assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Done), None)
   }
 
