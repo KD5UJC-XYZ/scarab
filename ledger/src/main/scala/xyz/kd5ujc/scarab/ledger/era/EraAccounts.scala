@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.ledger.Ptr
 import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
   Accounts,
+  Allegra,
   Alonzo,
   Babbage,
   Coin,
@@ -18,6 +19,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   DRep,
   EraTag,
   KeyHash,
+  Mary,
+  Shelley,
   ShelleyAccountState,
   StakePool,
   Staking,
@@ -28,11 +31,18 @@ import xyz.kd5ujc.scarab.ledger.era.Relation.*
 /** The state of one stake account in era `E` (`type AccountState era`, cardano-ledger f649f975
   * `libs/cardano-ledger-core/src/Cardano/Ledger/State/Account.hs:89`): one case per era that has
   * its instance of [[EraAccounts]]. The accounts themselves are the state's family
-  * ([[xyz.kd5ujc.scarab.ledger.state.Accounts]], `Account.hs:90`). Alonzo's and Babbage's are
-  * Shelley's (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/State/Account.hs:12`,
+  * ([[xyz.kd5ujc.scarab.ledger.state.Accounts]], `Account.hs:90`). Shelley's is its own
+  * (`eras/shelley/impl/src/Cardano/Ledger/Shelley/State/Account.hs:139`), and Allegra's, Mary's,
+  * Alonzo's and Babbage's are Shelley's
+  * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/State/Account.hs:12`,
+  * `eras/mary/impl/src/Cardano/Ledger/Mary/State/Account.hs:12`,
+  * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/State/Account.hs:12`,
   * `eras/babbage/impl/src/Cardano/Ledger/Babbage/State/Account.hs:12`, cardano-ledger f649f975).
   */
 type AccountState[E <: EraTag] = E match
+  case Shelley  => ShelleyAccountState
+  case Allegra  => ShelleyAccountState
+  case Mary     => ShelleyAccountState
   case Alonzo   => ShelleyAccountState
   case Babbage  => ShelleyAccountState
   case Conway   => ConwayAccountState
@@ -66,6 +76,12 @@ trait EraAccounts[E <: EraTag]:
   * functions of `State/Account.hs` (cardano-ledger f649f975) over the class.
   */
 object EraAccounts:
+  given shelley: ShelleyEraAccounts[Shelley] =
+    xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyState.accounts
+  given allegra: ShelleyEraAccounts[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraState.accounts
+  given mary: ShelleyEraAccounts[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryState.accounts
   given alonzo: ShelleyEraAccounts[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoState.accounts
   given babbage: ShelleyEraAccounts[Babbage] =

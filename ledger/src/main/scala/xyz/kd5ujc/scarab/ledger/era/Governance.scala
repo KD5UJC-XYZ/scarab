@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.ledger.{
   GovActionId
 }
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   Coin,
@@ -22,6 +23,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Credential,
   Dijkstra,
   EraTag,
+  Mary,
+  Shelley,
   Sorted,
   Staking
 }
@@ -354,6 +357,55 @@ object EraGov:
         Coin.zero,
         Coin(proposalsGovStateL.get(st).pProps.toVector.foldMap(_.gasDeposit.value))
       )
+
+  /** `instance EraGov ShelleyEra`
+    * (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs:52-61`, cardano-ledger f649f975):
+    * Shelley's record and lenses (`Shelley/Governance.hs:74-82, 185-192`), and no deposits
+    * (`obligationGovState = const mempty`).
+    */
+  given shelley: EraGov[Shelley] with
+    val pparamsOf: EraPParams[Shelley] = EraPParams.shelley
+    val emptyGovState: GovState[Shelley] =
+      ShelleyGovState.emptyShelleyGovState[Shelley](using pparamsOf)
+    val curPParamsGovStateL: Lens[GovState[Shelley], PParams[Shelley]] =
+      ShelleyGovState.curPParamsShelleyGovStateL[Shelley]
+    val prevPParamsGovStateL: Lens[GovState[Shelley], PParams[Shelley]] =
+      ShelleyGovState.prevPParamsShelleyGovStateL[Shelley]
+    val futurePParamsGovStateL: Lens[GovState[Shelley], FuturePParams[Shelley]] =
+      ShelleyGovState.futurePParamsShelleyGovStateL[Shelley]
+    def obligationGovState(st: GovState[Shelley]): Obligations = cats.Monoid[Obligations].empty
+
+  /** `instance EraGov AllegraEra` (`eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs:45-55`,
+    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82,
+    * 185-192`), and no deposits (`obligationGovState = const mempty`).
+    */
+  given allegra: EraGov[Allegra] with
+    val pparamsOf: EraPParams[Allegra] = EraPParams.allegra
+    val emptyGovState: GovState[Allegra] =
+      ShelleyGovState.emptyShelleyGovState[Allegra](using pparamsOf)
+    val curPParamsGovStateL: Lens[GovState[Allegra], PParams[Allegra]] =
+      ShelleyGovState.curPParamsShelleyGovStateL[Allegra]
+    val prevPParamsGovStateL: Lens[GovState[Allegra], PParams[Allegra]] =
+      ShelleyGovState.prevPParamsShelleyGovStateL[Allegra]
+    val futurePParamsGovStateL: Lens[GovState[Allegra], FuturePParams[Allegra]] =
+      ShelleyGovState.futurePParamsShelleyGovStateL[Allegra]
+    def obligationGovState(st: GovState[Allegra]): Obligations = cats.Monoid[Obligations].empty
+
+  /** `instance EraGov MaryEra` (`eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs:52-62`,
+    * cardano-ledger f649f975): Shelley's record and lenses (`Shelley/Governance.hs:74-82,
+    * 185-192`), and no deposits (`obligationGovState = const mempty`).
+    */
+  given mary: EraGov[Mary] with
+    val pparamsOf: EraPParams[Mary] = EraPParams.mary
+    val emptyGovState: GovState[Mary] =
+      ShelleyGovState.emptyShelleyGovState[Mary](using pparamsOf)
+    val curPParamsGovStateL: Lens[GovState[Mary], PParams[Mary]] =
+      ShelleyGovState.curPParamsShelleyGovStateL[Mary]
+    val prevPParamsGovStateL: Lens[GovState[Mary], PParams[Mary]] =
+      ShelleyGovState.prevPParamsShelleyGovStateL[Mary]
+    val futurePParamsGovStateL: Lens[GovState[Mary], FuturePParams[Mary]] =
+      ShelleyGovState.futurePParamsShelleyGovStateL[Mary]
+    def obligationGovState(st: GovState[Mary]): Obligations = cats.Monoid[Obligations].empty
 
   /** `instance EraGov BabbageEra`
     * (`eras/babbage/impl/src/Cardano/Ledger/Babbage/PParams.hs:249-259`, cardano-ledger f649f975):

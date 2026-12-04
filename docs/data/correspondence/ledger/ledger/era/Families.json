@@ -15,7 +15,7 @@
  "entries": {
   "type ledger.era.GovState": {
    "class": "Mirror",
-   "digest": "e0d552414167ccf7",
+   "digest": "df71d4f2ed9fbaf5",
    "note": "the family, ShelleyGovState in Alonzo and Babbage, ConwayGovState from Conway",
    "structure": "same",
    "upstream": [
@@ -73,7 +73,7 @@
   },
   "type ledger.era.ScriptsNeeded": {
    "class": "Mirror",
-   "digest": "6bc25fc1f5a1ed5b",
+   "digest": "88ccf57a411021f2",
    "structure": "same",
    "upstream": [
     {

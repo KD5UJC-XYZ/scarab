@@ -702,6 +702,27 @@
     }
    ]
   },
+  "given ledger.era.EraGov.allegra": {
+   "class": "Mirror",
+   "digest": "99579aac486593f7",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "note": "over Allegra's ShelleyGovState, no deposits",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs",
+     "lines": [
+      45,
+      55
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraGov AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.EraGov.alonzo": {
    "class": "Mirror",
    "digest": "b342ee98f0bf3952",
@@ -795,6 +816,48 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "EraGov DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.EraGov.mary": {
+   "class": "Mirror",
+   "digest": "34382913cacefe3f",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "note": "over Mary's ShelleyGovState, no deposits",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs",
+     "lines": [
+      52,
+      62
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraGov MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.EraGov.shelley": {
+   "class": "Mirror",
+   "digest": "bb278932e73c0aea",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "note": "over Shelley's ShelleyGovState, no deposits",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs",
+     "lines": [
+      52,
+      61
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraGov ShelleyEra"
     }
    ]
   },

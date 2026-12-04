@@ -1,0 +1,33 @@
+{
+ "entries": {
+  "val ledger.era.allegra.AllegraEraUTxO.instance": {
+   "class": "Mirror",
+   "digest": "43168fb73fa62705",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/UTxO.hs",
+     "lines": [
+      23,
+      38
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraUTxO AllegraEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.allegra.AllegraEraUTxO"
+   ],
+   "reason": "the object that holds Allegra's instance of the UTxO class, mapped by itself; a Scala container with no counterpart (#85)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraEraUTxO.scala"
+}
