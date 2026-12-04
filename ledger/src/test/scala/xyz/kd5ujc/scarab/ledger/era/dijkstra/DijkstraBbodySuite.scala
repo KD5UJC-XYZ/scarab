@@ -660,7 +660,9 @@ class DijkstraBbodySuite extends FunSuite:
     // job; the prepared run with jobs is shown on the recorded script transactions below, on
     // `DijkstraBbodyImpSuite`'s blocks and on the devnet chain (node)
     assertEquals(captured.size, 13)
-    assertEquals(corpusBlocks.size, 55)
+    // the corpus's 55 less the block of a certificate signature outside the subgroup, which
+    // rc-2026w49 reads ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
+    assertEquals(corpusBlocks.size, 54)
     assertEquals(checked.size, 13 + 24)
     assertEquals(checked.filter((_, c) => c.jobs > 0), Vector.empty)
   }

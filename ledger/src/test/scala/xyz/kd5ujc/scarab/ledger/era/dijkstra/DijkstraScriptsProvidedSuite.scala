@@ -50,9 +50,10 @@ class DijkstraScriptsProvidedSuite extends FunSuite:
   test("the Plutus scripts provided at each level are those the recorded bytes hold") {
     // the Leios corpus's 273 transactions and its blocks' 63, the testnet's blocks' 40, the
     // devnet's one, the script-context fixtures' 233, the reference's 18 UTXOW and 13 ENTITIES
-    // cases and the 150 submitted; less the Leios corpus's three and the submitted one the build's
-    // new pin refuses (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`)
-    assertEquals(recorded.size, (273 - 3) + 63 + 40 + 1 + 233 + 31 + (150 - 1))
+    // cases and the 150 submitted; less the Leios corpus's seven and the submitted one the build's
+    // new pins refuse (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`; four of the
+    // seven are registrations with a compressed voting key, refused at cf400247)
+    assertEquals(recorded.size, (273 - 7) + 63 + 40 + 1 + 233 + 31 + (150 - 1))
     val counts = recorded.map { r =>
       val levels = DijkstraRecordedTxs.levels(r)
       val references = DijkstraRecordedTxs.referenceScripts(r)

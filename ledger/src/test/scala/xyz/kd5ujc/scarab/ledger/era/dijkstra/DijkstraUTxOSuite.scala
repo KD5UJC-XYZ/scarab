@@ -179,9 +179,10 @@ class DijkstraUTxOSuite extends FunSuite:
     // its blocks' 63, the testnet's 40, the devnet's one, the contexts' 11 and 200, the reference's
     // 18 UTXOW cases (12 distinct transactions: the 17 earlier cases, and the collateral return to
     // a pointer address of the cases of 2026-11-24, `utxow/collateral-return-pointer`), the devnet's
-    // submitted one and the crossing corpus's 149; less the corpus's three and the crossing corpus's
-    // one the build's new pin refuses (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`)
-    assertEquals(cases.size, (273 - 3) + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + (149 - 1))
+    // submitted one and the crossing corpus's 149; less the corpus's seven and the crossing corpus's
+    // one the build's new pins refuse (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`;
+    // four of the seven are registrations with a compressed voting key, refused at cf400247)
+    assertEquals(cases.size, (273 - 7) + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + (149 - 1))
   }
 
   test("the scripts needed at each level are those the flat rules needed, by purpose") {

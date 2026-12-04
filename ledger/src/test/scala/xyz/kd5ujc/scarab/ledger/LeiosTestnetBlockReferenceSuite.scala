@@ -165,6 +165,11 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
             LeiosPinChanges.changed(row.name)
           )
         case Kind.Tx => transaction(row)
+        case Kind.Block if !LeiosPinChanges.unchanged(row.name) =>
+          // recorded as refused at decoding at cardano-ledger 9df9f98c; rc-2026w49 reads it and
+          // leaves the refusal to verification ([[LeiosPinChanges]])
+          assert(!row.accepted, row.name)
+          assert(block(row.raw).isRight, LeiosPinChanges.changed(row.name))
         case Kind.Header =>
           LeiosHeader.decode(row.raw) match
             case Right(h) =>
