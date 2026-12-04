@@ -15,7 +15,8 @@ private[protocol] object ChainSyncWire:
       limits.maxHashBytes,
       limits.maxDepth,
       limits.maxItems,
-      limits.maxCandidates
+      limits.maxCandidates,
+      if limits.local then ProtocolWire.Bound.Local else ProtocolWire.Bound.Network
     )
   def reader(
       input: Bytes,

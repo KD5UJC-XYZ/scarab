@@ -87,6 +87,11 @@ object CardanoBlockFetch:
         Left(ProtocolError.RawBlockByteLimitExceeded(bytes.size, maxRawBytes))
       else Right(new RawNtNBlock(bytes))
 
+    /** A block the node-to-client ChainSync carries, which no node-to-node bound limits
+      * ([[localPayloadCodec]]).
+      */
+    def local(bytes: Bytes): RawNtNBlock = new RawNtNBlock(bytes)
+
   /** Default leaves room for the nine-byte canonical Block message wrapper. */
   final case class RawLimits(maxRawBytes: Int = 2499991):
     def valid: Boolean = maxRawBytes >= 0 && maxRawBytes <= 2499991
@@ -118,6 +123,39 @@ object CardanoBlockFetch:
         // Reader checks the declared length before checking body availability or slicing.
         // Thus a huge incomplete advertised bstr is Failed, not NeedMore.
         get(RawNtNBlock.from(reader.bytes(limits.maxRawBytes), limits.maxRawBytes))
+
+  /** The block of the node-to-client ChainSync, `#6.24(bytes)` as [[payloadCodec]] 's, of any size:
+    * the reference runs its local ChainSync with no byte limit (`runPeer`, ouroboros-consensus
+    * a65b396b
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToClient.hs:450-466`).
+    */
+  val localPayloadCodec: BlockFetch.PayloadCodec[RawNtNBlock] =
+    new BlockFetch.PayloadCodec[RawNtNBlock]:
+      private val bounds: ProtocolWire.Limits =
+        ProtocolWire.Limits(
+          ProtocolWire.Bound.Local.bytes,
+          ProtocolWire.Bound.Local.bytes,
+          64,
+          bound = ProtocolWire.Bound.Local
+        )
+      def encode(block: RawNtNBlock): Either[ProtocolError, Bytes] = attempt {
+        val writer = new ProtocolWire.Writer(bounds)
+        writer.head(6, 24)
+        writer.head(2, block.bytes.size)
+        writer.raw(block.bytes)
+        writer.result
+      }
+      def decode(bytes: Bytes): Either[ProtocolError, RawNtNBlock] = attempt {
+        val reader = ProtocolWire.Reader(bytes, bounds)
+        val result = readFrom(reader)
+        if reader.position != bytes.size then bad(ProtocolError.TrailingSerializedBlockBytes)
+        result
+      }
+      override private[protocol] def readFrom(reader: ProtocolWire.Reader)(using
+          ProtocolWire.Scope
+      ): RawNtNBlock =
+        if reader.tag() != 24 then bad(ProtocolError.ExpectedSerializedBlockTag24)
+        RawNtNBlock.local(reader.bytes(ProtocolWire.Bound.Local.bytes))
 
   /** Decode requests through this boundary before a Cardano server/API accepts them. Generic
     * BlockFetch intentionally retains polymorphic point compatibility.

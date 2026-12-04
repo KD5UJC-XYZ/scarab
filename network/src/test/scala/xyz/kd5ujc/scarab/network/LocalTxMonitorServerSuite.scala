@@ -54,8 +54,7 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
       n: Int,
       size: Int
   ): Resource[IO, ChainSyncServer.Source[IO, RawNtNBlock]] =
-    def block(i: Int): RawNtNBlock =
-      RawNtNBlock.from(Bytes(Vector.fill(size)(i.toByte))).toOption.get
+    def block(i: Int): RawNtNBlock = RawNtNBlock.local(Bytes.wrap(Array.fill(size)(i.toByte)))
     def point(i: Int): Point = Point.Block(UInt64.saturating(i), Bytes(Vector.fill(32)(i.toByte)))
     def tip(i: Int) = ChainSync.Tip(point(i), UInt64.saturating(i))
     Resource.eval(Ref.of[IO, Int](0)).map { cursor =>
@@ -393,10 +392,18 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
     }
   }
 
-  test("local ChainSync serves whole blocks larger than the node-to-node message bound") {
-    val size = 150000
+  // the local ChainSync runs with no byte limit (`runPeer`, ouroboros-consensus a65b396b
+  // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToClient.hs:450-466`):
+  // past the ChainSync message bound of node-to-node, and past its BlockFetch block bound, as a
+  // block that certifies an endorser block is sent with the endorser block's transactions
+  for size <- List(150000, 3000000) do
+    test(s"local ChainSync serves whole blocks of $size bytes") {
+      served(size)
+    }
+
+  private def served(size: Int) =
     connected(None, Some(chainSource(3, size))) { (_, ch) =>
-      val codec = CardanoBlockFetch.payloadCodec()
+      val codec = CardanoBlockFetch.localPayloadCodec
       val limits = ChainSync.Limits.NodeToClient
       def send(state: ChainSync.State, m: ChainSync.Message[RawNtNBlock]): IO[Unit] =
         sendTo(ch, ChainSync.encode(state, Role.Client, m, codec, limits))
@@ -426,7 +433,6 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
         List(size -> 1.toByte, size -> 2.toByte, size -> 3.toByte)
       )
     }
-  }
 
 object LocalTxMonitorServerSuite:
   /** A refusal of a toy id decoder. */

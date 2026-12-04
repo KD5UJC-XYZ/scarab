@@ -101,10 +101,8 @@ private[node] object CertifiedEbTxs:
                 sent <- prepared(closure)(announced, block.bytes).flatMap {
                   case Left(reason)         => failed(reason)
                   case Right(Sent.AsStored) => Sync[F].pure(block)
-                  case Right(Sent.Inlined(point, bytes)) =>
-                    RawNtNBlock
-                      .from(bytes)
-                      .fold(e => failed(CertRbWithoutEbTxs.Unsendable(point, e)), Sync[F].pure)
+                  // of any size: the local ChainSync carries it whole (`localPayloadCodec`)
+                  case Right(Sent.Inlined(_, bytes)) => Sync[F].pure(RawNtNBlock.local(bytes))
                 }
                 _ <- announcedVar.set(announcedBy(block.bytes))
               yield ChainSyncServer.Update.RollForward(sent, tip)

@@ -1039,9 +1039,6 @@ enum CertRbWithoutEbTxs extends NodeError:
       cause: xyz.kd5ujc.scarab.ledger.era.EraTxError
   )
 
-  /** The block with the transactions is more than a node-to-client block may be here. */
-  case Unsendable(point: ChainSync.Point, cause: ProtocolError)
-
   def message: String = this match
     case NoAnnouncement(p) => s"the certifying block ${Points.show(p)} follows no announcement"
     case Undecodable(p, cause) =>
@@ -1050,5 +1047,3 @@ enum CertRbWithoutEbTxs extends NodeError:
       s"the endorser block ${eb.hash.bytes.hex} at slot ${eb.slot.toBigInt} that ${Points.show(p)} certifies is not stored"
     case EbTxsNotInlined(p, index, cause) =>
       s"transaction $index of the endorser block ${Points.show(p)} certifies does not decode: $cause"
-    case Unsendable(p, cause) =>
-      s"the certifying block ${Points.show(p)} with its transactions cannot be sent: ${cause.message}"

@@ -72,19 +72,23 @@ object ChainSync:
       local: Boolean = false
   ):
     private[protocol] def valid: Boolean =
-      val ceiling = if local then 2500000 else 65535
+      val ceiling = if local then ProtocolWire.Bound.Local.bytes else 65535
       maxMessageBytes > 0 && maxMessageBytes <= ceiling && maxDepth >= 0 && maxDepth <= 64 &&
       maxItems > 0 && maxItems <= 65535 && maxStringBytes >= 0 && maxStringBytes <= ceiling &&
       maxCandidates >= 0 && maxCandidates <= 1024 && maxHashBytes >= 0 && maxHashBytes <= 65535
 
   object Limits:
-    /** The node-to-client profile: whole blocks (`RawNtNBlock`s up to 2499991 bytes) and the
-      * longest intersection list a client sends.
+    /** The node-to-client profile: whole blocks of any size and the longest intersection list a
+      * client sends. The reference runs its local ChainSync with no byte limit (`runPeer`,
+      * ouroboros-consensus a65b396b
+      * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToClient.hs:450-466`),
+      * so a block that certifies an endorser block is sent with all of the endorser block's
+      * transactions, past the node-to-node message bound.
       */
     val NodeToClient: Limits =
       Limits(
-        maxMessageBytes = 2500000,
-        maxStringBytes = 2500000,
+        maxMessageBytes = ProtocolWire.Bound.Local.bytes,
+        maxStringBytes = ProtocolWire.Bound.Local.bytes,
         maxCandidates = 1024,
         local = true
       )

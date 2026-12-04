@@ -122,14 +122,15 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
 
   private def following(
       updates: Vector[ChainSyncServer.Update[RawNtNBlock]],
-      held: Map[Point, Bytes]
+      held: Map[Point, Bytes],
+      ebTxs: EbHash => Option[Vector[Bytes]] = closure
   ): IO[(Vector[ChainSyncServer.Update[RawNtNBlock]], Vector[CertRbWithoutEbTxs])] =
     for
       failures <- Ref.of[IO, Vector[CertRbWithoutEbTxs]](Vector.empty)
       inner <- source(updates)
       outer <- CertifiedEbTxs.following[IO](
         inner,
-        hash => IO.pure(closure(hash)),
+        hash => IO.pure(ebTxs(hash)),
         point => IO.pure(held.get(point)),
         reason => failures.update(_ :+ reason).as(raw(Bytes.empty))
       )
@@ -147,6 +148,25 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
         case ChainSyncServer.Update.RollForward(block, _) =>
           assertEquals(decoded(block.bytes).transactions.size, txs.size)
         case other => fail(other.toString)
+    }
+  }
+
+  test("a certifying block with transactions past the node-to-node block bound is sent whole") {
+    // the local ChainSync runs with no byte limit (`runPeer`, ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToClient.hs:450-466`),
+    // so the block goes whatever the endorser block's transactions weigh: here the recorded ones,
+    // repeated past 2,499,991 bytes
+    val copies = 2499991 / txs.map(_.size).sum + 1
+    val many = Vector.fill(copies)(txs).flatten
+    def big(hash: EbHash): Option[Vector[Bytes]] = Option.when(hash == eb.hash)(many)
+    following(Vector(forward(announcing), forward(certifying)), Map.empty, big).map {
+      (sent, failed) =>
+        assertEquals(failed, Vector.empty)
+        sent(1) match
+          case ChainSyncServer.Update.RollForward(block, _) =>
+            assert(block.bytes.size > 2499991, block.bytes.size.toString)
+            assertEquals(decoded(block.bytes).transactions.size, many.size)
+          case other => fail(other.toString)
     }
   }
 
