@@ -101,7 +101,7 @@ object LeiosFetchKernel:
   )(using F: Async[F]): F[Unit] =
     val tip = immutableTip.toBigInt
     central.update(_.prunedToImmTip(immutableTip)) *>
-      shared.announcements.update(_.prunedTo(immutableTip)) *>
+      shared.announcements.update(_.pruned(immutableTip)) *>
       shared.outstanding.update(_.prunedToImmTip(immutableTip)._2) *>
       shared.peers.get.flatMap(
         _.values.toVector.traverse_(vars =>

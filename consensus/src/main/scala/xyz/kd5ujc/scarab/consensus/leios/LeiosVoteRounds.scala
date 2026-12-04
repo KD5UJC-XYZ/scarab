@@ -23,10 +23,17 @@ final case class AcceptedAnnouncement(election: ElId, rbHash: RbHash, acceptedAt
   * (`onValidAnnouncement`, `:112-145`), forgotten below the immutable tip's slot
   * (`pruneAnnounceState`, `:193-201`).
   */
-final case class LeiosAnnounceState(accepted: Map[RbHash, AcceptedAnnouncement]):
-  /** The announcement accepted, once: a second acceptance of the same block keeps the first. */
+final case class LeiosAnnounceState(
+    accepted: Map[RbHash, AcceptedAnnouncement],
+    prunedTo: Word64
+):
+  /** The announcement accepted, once: a second acceptance of the same block keeps the first, and
+    * one of an election pruned already is not accepted (`onValidAnnouncement`,
+    * `AnnounceState.hs:117-120` at a65b396b).
+    */
   def accept(a: AcceptedAnnouncement): LeiosAnnounceState =
-    if accepted.contains(a.rbHash) then this else LeiosAnnounceState(accepted.updated(a.rbHash, a))
+    if accepted.contains(a.rbHash) || a.election.slot.toBigInt < prunedTo.toBigInt then this
+    else copy(accepted = accepted.updated(a.rbHash, a))
 
   /** Whether the node accepted the announcement of the block `rbHash`. */
   def isAccepted(rbHash: RbHash): Boolean = accepted.contains(rbHash)
@@ -51,11 +58,12 @@ final case class LeiosAnnounceState(accepted: Map[RbHash, AcceptedAnnouncement])
   /** `pruneAnnounceState` (`AnnounceState.hs:193-201` at a65b396b): without every election before
     * `slot`, the immutable tip's.
     */
-  def prunedTo(slot: Word64): LeiosAnnounceState =
-    LeiosAnnounceState(accepted.filter((_, a) => a.election.slot.toBigInt >= slot.toBigInt))
+  def pruned(slot: Word64): LeiosAnnounceState =
+    val to = if slot.toBigInt > prunedTo.toBigInt then slot else prunedTo
+    LeiosAnnounceState(accepted.filter((_, a) => a.election.slot.toBigInt >= to.toBigInt), to)
 
 object LeiosAnnounceState:
-  val empty: LeiosAnnounceState = LeiosAnnounceState(Map.empty)
+  val empty: LeiosAnnounceState = LeiosAnnounceState(Map.empty, Word64.fromUnsigned(0L))
 
   /** A distance in picoseconds to the nanosecond, as `diffRelTime` gives one. */
   def picosToNanos(picos: BigInt): FiniteDuration = (picos / 1000).toLong.nanos
@@ -164,7 +172,9 @@ final case class LeiosVoteRounds(rounds: SortedMap[EbPoint, VoteRound], floor: W
     tip.flatMap((point, announcing) =>
       rounds
         .get(point)
-        .filter(r => point.slot.toBigInt >= floor.toBigInt && !r.concluded)
+        // a closed round is ended before any becomes current (`windowEnded` before
+        // `currentRoundChanged`, `Voting.hs:259-264` at a65b396b)
+        .filter(r => point.slot.toBigInt >= floor.toBigInt && !r.concluded && !r.closed)
         .map(r => CurrentRound(point, announcing, r.election, None))
     )
 

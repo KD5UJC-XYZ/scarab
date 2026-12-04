@@ -89,9 +89,13 @@ class LeiosVoteRoundsSuite extends munit.FunSuite:
     val equivocated = st.accept(AcceptedAnnouncement(elId(100, 1), other, onset))
     assert(equivocated.isEquivocated(announcing) && equivocated.isEquivocated(other))
     assert(!equivocated.isEquivocated(rbHash(9)), "an announcement not accepted is not")
-    // pruned below the immutable tip's slot, its own kept
-    assertEquals(equivocated.prunedTo(Word64.fromUnsigned(100)).accepted.size, 2)
-    assertEquals(equivocated.prunedTo(Word64.fromUnsigned(101)).accepted.size, 0)
+    // pruned below the immutable tip's slot, its own kept; one of an election pruned already is
+    // not accepted again, as `onValidAnnouncement` refuses it
+    assertEquals(equivocated.pruned(Word64.fromUnsigned(100)).accepted.size, 2)
+    val gone = equivocated.pruned(Word64.fromUnsigned(101))
+    assertEquals(gone.accepted.size, 0)
+    assertEquals(gone.accept(first).isAccepted(announcing), false)
+    assertEquals(gone.pruned(Word64.fromUnsigned(50)).prunedTo.toBigInt, BigInt(101))
   }
 
   test("wanted: the tip's round, if kept, not concluded, and not below the floor") {
@@ -150,6 +154,8 @@ class LeiosVoteRoundsSuite extends munit.FunSuite:
     assertEquals(two.ended, None)
     assertEquals(two.closing(q).ended.map(_._1), Some(q))
     assertEquals(two.closing(q).removed(q).has(q), false)
+    // a closed round is never wanted, even before it is ended
+    assertEquals(two.closing(q).wanted(Some(q -> announcing)), None)
     // closing a round not kept changes nothing
     assertEquals(two.closing(point(7)), two)
   }
