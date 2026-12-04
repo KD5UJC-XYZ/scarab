@@ -353,8 +353,27 @@ object Corpus extends munit.Assertions:
       else Array.emptyByteArray
     head ++ t.body.toArray ++ t.witnesses.toArray ++ valid ++ aux
 
-  /** Split the era's submitted-transaction envelope into the parts a block holds. */
+  /** Split the era's submitted-transaction envelope into the parts a block holds; before Alonzo, a
+    * transaction that holds detached records as the reference reads it, through the production
+    * shape of a whole transaction ([[xyz.kd5ujc.scarab.ledger.DetachedRecords.Shapes.transaction]])
+    * and its parts' original bytes ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    */
   def asTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
+    plainTransaction(b, era).orElse(
+      Option
+        .when(era != Era.Byron && era.ordinal < Era.Alonzo.ordinal)(
+          xyz.kd5ujc.scarab.ledger.DetachedRecords
+            .read(
+              b,
+              Cbor.Limits.Unbounded,
+              xyz.kd5ujc.scarab.ledger.DetachedRecords.Shapes.transaction(era)
+            )(_ => ())(n => xyz.kd5ujc.scarab.ledger.Tx.envelopeParts(n, era).left.map(_ => ()))
+            .toOption
+        )
+        .flatten
+    )
+
+  private def plainTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
     def transaction(body: Node, wit: Node, aux: Node, valid: Boolean): Block.Transaction =
       Block.Transaction(
         body.original,
@@ -422,3 +441,193 @@ object Corpus extends munit.Assertions:
     val top = (0 to 4).map(t => Array(0x81.toByte, t.toByte)).toVector
     val hard = (0 to 2).map(t => Array(0x82, 0x00, 0x82, 0x02, 0x81, t).map(_.toByte)).toVector
     ledger.toVector ++ top ++ hard
+
+  // --- the eras before Alonzo: recorded transactions, reference rows and body fields (#85) -------
+
+  /** The committed blocks holding Shelley's, Allegra's and Mary's recorded transactions, read whole
+    * rather than sampled: the era walk, the recorded Shelley block with a pool registration, the
+    * chain-dependent capture and the recorded Mary block.
+    */
+  private val earlyEraBlockFiles = Vector(
+    "fixtures/eras/blocks.hex",
+    "fixtures/mainnet/shelley-pool-network-block.hex",
+    "fixtures/chain-dep/blocks.hex",
+    "fixtures/mainnet/mary-garbage-address-block.hex"
+  )
+
+  /** Every block of `era` the recorded block files above hold, `[era tag, block]`. */
+  def recordedBlocks(era: Era): Vector[Array[Byte]] =
+    earlyEraBlockFiles
+      .flatMap(lines)
+      .filter(b => Block.decodeShelley(Bytes.fromArray(b)).toOption.exists(_.era == era))
+
+  /** Every whole transaction of `era` the recorded blocks above hold, and Mary's recorded mainnet
+    * transaction with a pointer address, as a client submits them.
+    */
+  def recordedTransactions(era: Era): Vector[Array[Byte]] =
+    val inBlocks = recordedBlocks(era)
+      .flatMap(b => Block.decodeShelley(Bytes.fromArray(b)).toOption)
+      .collect { case b: Block.Shelley => b }
+      .flatMap(_.transactions.map(wholeTx(_, era)))
+    val pointer =
+      if era == Era.Mary then lines("fixtures/mainnet/mary-pointer-tx-9a47e091.hex")
+      else Vector.empty
+    inBlocks ++ pointer
+
+  /** The reference's historical auxiliary data of `era`
+    * (`fixtures/reference/auxiliary-historical`), each as the bytes the reference read, accepted
+    * and refused.
+    */
+  def auxiliaryData(era: Era): Vector[Array[Byte]] =
+    io.circe.parser
+      .parse(Files.readString(Path.of("fixtures/reference/auxiliary-historical/auxiliary.json")))
+      .fold(error => fail(error.message), identity)
+      .asArray
+      .getOrElse(fail("not an array"))
+      .filter(_.hcursor.get[String]("era").toOption.contains(era.toString))
+      .filter(_.hcursor.get[String]("mode").toOption.contains("aux"))
+      .map(row =>
+        Bytes
+          .fromHex(
+            row.hcursor.get[String]("auxiliary").fold(error => fail(error.message), identity)
+          )
+          .fold(error => fail(error.toString), _.toArray)
+      )
+
+  /** The items of a transaction's parts, `index` 0 its body and 1 its witness set. */
+  def transactionParts(txs: Vector[Array[Byte]], index: Int): Vector[Array[Byte]] =
+    txs.flatMap(t =>
+      Cbor
+        .decode(Bytes.fromArray(t))
+        .toOption
+        .flatMap(_.value match
+          case Value.Arr(xs) => xs.lift(index).map(_.original.toArray)
+          case _             => None)
+    )
+
+  // the reference's corpora of rows with a verdict that the typed loader does not read
+  private val referenceCaseFiles = Vector(
+    "fixtures/reference/recd-detached/cases.jsonl",
+    "fixtures/reference/tx-envelope/cases.jsonl",
+    "fixtures/reference/bootstrap-duplicates/cases.jsonl",
+    "fixtures/reference/bootstrap-chain-codes/cases.jsonl",
+    "fixtures/reference/era-decoders/cases.jsonl",
+    "fixtures/reference/address-headers/cases.jsonl"
+  )
+
+  /** What a row of the reference's corpora is read as. */
+  enum CaseKind(val wire: String):
+    case Body extends CaseKind("body")
+    case Witnesses extends CaseKind("witnesses")
+    case Transaction extends CaseKind("transaction")
+    case Auxiliary extends CaseKind("auxiliary")
+    case BlockBody extends CaseKind("blockbody")
+
+  /** A row of the reference's corpora: its name, its bytes and the reference's verdict. */
+  final case class ReferenceCase(name: String, bytes: Array[Byte], accepted: Boolean)
+
+  /** The rows of `era` and `kind` of the reference's corpora the typed loader does not read
+    * (`recd-detached`, `tx-envelope`, the bootstrap corpora, `era-decoders`, `address-headers`), a
+    * row recorded at another decoder version left out, as `AllegraMaryTxDifferentialSuite` reads
+    * them.
+    */
+  def referenceCases(era: Era, kind: CaseKind): Vector[ReferenceCase] =
+    val name = era.toString.toLowerCase
+    val version = xyz.kd5ujc.scarab.ledger.DecoderVersion.of(era).value
+    referenceCaseFiles.flatMap(f =>
+      Files
+        .readAllLines(Path.of(f))
+        .asScala
+        .toVector
+        .filter(_.trim.nonEmpty)
+        .map(l => io.circe.parser.parse(l).fold(e => fail(s"$f: ${e.message}"), identity))
+        .filter(j => j.hcursor.get[String]("era").toOption.contains(name))
+        .filter(j => j.hcursor.get[String]("kind").toOption.contains(kind.wire))
+        .filter(j => j.hcursor.get[Int]("version").toOption.forall(v => BigInt(v) == version))
+        .map(j =>
+          ReferenceCase(
+            j.hcursor.get[String]("name").fold(e => fail(e.message), identity),
+            Bytes
+              .fromHex(j.hcursor.get[String]("bytes").fold(e => fail(e.message), identity))
+              .fold(e => fail(e.toString), _.toArray),
+            j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity)
+          )
+        )
+    )
+
+  /** The reference's recorded block bodies of `era` (its three segments) after the header of a
+    * recorded block of the era, as a block `[era tag, [header, bodies, witness sets, auxiliary
+    * data]]`, as `AllegraMaryTxDifferentialSuite` builds them.
+    */
+  def referenceBlocks(era: Era, tag: Byte): Vector[Array[Byte]] =
+    val header = recordedBlocks(era).headOption
+      .flatMap(b => Cbor.decode(Bytes.fromArray(b)).toOption)
+      .flatMap(_.value match
+        case Value.Arr(Vector(_, block)) =>
+          block.value match
+            case Value.Arr(xs) => xs.headOption.map(_.original.toArray)
+            case _             => None
+        case _ => None)
+      .getOrElse(fail(s"no recorded $era block"))
+    referenceCases(era, CaseKind.BlockBody).map(c =>
+      Array(0x82.toByte, tag, 0x84.toByte) ++ header ++ c.bytes
+    )
+
+  /** The value of `key` in each body that holds it, as its bytes. */
+  def bodyField(bodies: Vector[Array[Byte]], key: Int): Vector[Array[Byte]] =
+    bodies.flatMap(b =>
+      Cbor
+        .decode(Bytes.fromArray(b))
+        .toOption
+        .toVector
+        .flatMap(_.value match
+          case Value.Map(kvs) =>
+            kvs.collect { case (k, v) if k.value == Value.UInt(key) => v.original.toArray }
+          case _ => Vector.empty)
+    )
+
+  /** The value of each output of the bodies (an output's second item), as its bytes. */
+  def outputValues(bodies: Vector[Array[Byte]]): Vector[Array[Byte]] =
+    bodyField(bodies, 1).flatMap(outs =>
+      Cbor
+        .decode(Bytes.fromArray(outs))
+        .toOption
+        .toVector
+        .flatMap(_.value match
+          case Value.Arr(xs) =>
+            xs.flatMap(_.value match
+              case Value.Arr(out) => out.lift(1).map(_.original.toArray)
+              case _              => None)
+          case _ => Vector.empty)
+    )
+
+  /** The recorded certificate lists that unregister a stake credential (a certificate of tag 1,
+    * which every era from Shelley to Babbage writes alike): the two of mainnet block 7,547,634, the
+    * Alonzo block of cardano-node issue 4228 (`fixtures/reference/alonzo-min-fee`, the reference's
+    * golden file, with its provenance), each a key hash's, and the one of the recorded Preview
+    * transaction at slot 1,528,828 (`fixtures/preview/plutus`), a script's. Each list is taken from
+    * a body whose flat reading holds the unregistration.
+    */
+  lazy val recordedUnregistrations: Vector[Array[Byte]] =
+    val block = lines("fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor")
+      .flatMap(b =>
+        Block.decodeShelley(Bytes.fromArray(Array(0x82.toByte, 0x05.toByte) ++ b)).toOption
+      )
+      .collect { case b: Block.Shelley => b.transactions.map(t => (t.body, Era.Alonzo)) }
+      .flatten
+    val preview = io.circe.parser
+      .parse(Files.readString(Path.of("fixtures/preview/plutus/slot1528828-ec8834c3.json")))
+      .flatMap(_.hcursor.get[String]("body"))
+      .fold(error => fail(error.getMessage), identity)
+    val previewBody = Bytes.fromHex(preview).fold(error => fail(error.toString), identity)
+    (block :+ (previewBody, Era.Babbage))
+      .filter((body, era) =>
+        TxBody
+          .decode(body, era)
+          .toOption
+          .exists(_.certificates.exists {
+            case xyz.kd5ujc.scarab.ledger.Certificate.Unregister(_, None) => true
+            case _                                                        => false
+          })
+      )
+      .flatMap((body, _) => bodyField(Vector(body.toArray), 4))

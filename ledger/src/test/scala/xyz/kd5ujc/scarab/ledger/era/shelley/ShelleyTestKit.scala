@@ -18,11 +18,10 @@ import xyz.kd5ujc.scarab.ledger.{
   TxBody as FlatTxBody,
   Witnesses as FlatWitnesses
 }
-import xyz.kd5ujc.scarab.ledger.era.KeptUpdate
+import xyz.kd5ujc.scarab.ledger.era.{EarlyEraTestKit, KeptUpdate}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.{AuxView, WitsView}
-import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{Coin, Shelley}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
@@ -40,55 +39,39 @@ object ShelleyTestKit extends munit.Assertions:
   def flatCert(c: ShelleyTxCert): Certificate = BabbageTestKit.flatCertRep(c.rep)
 
   /** Where the body projected onto the flat body's fields differs from it: the update proposal both
-    * as the bytes the node stores and as its values read from them by the typed update's stored
-    * reader ([[KeptUpdate.fromStored]]), a pool registration's parameters whole, its voting key at
-    * `layout` among them, and the fields of later eras, which the flat body leaves empty, compared
-    * as empty.
+    * as the bytes the node stores and as its values and proposals read from them by the typed
+    * update's stored reader ([[KeptUpdate.fromStored]]), the withdrawals by reward account, a pool
+    * registration's parameters whole, its voting key at `layout` and its metadata hash among them,
+    * and the fields of later eras, which the flat body leaves empty, compared as empty
+    * ([[EarlyEraTestKit]]).
     */
   def bodyDifferences(era: ShelleyTxBody, flat: FlatTxBody, layout: StateLayout): Vector[String] =
-    AlonzoTestKit.poolKeyDifferences(
-      era.certs.flatMap(ShelleyTxCert.instance.getRegPoolTxCert).map(_.blsKey),
-      flat,
-      layout
-    ) ++ Vector(
-      check("raw", era.raw, flat.raw),
-      check("id", era.id, flat.id),
-      check("inputs", era.inputs, SortedSet.from(flat.inputs)),
-      check("outputs", era.outputs.map(ShelleyTxOut.toStored), flat.outputs),
-      check("fee", era.fee, Coin(flat.fee)),
-      check("time to live", Option(era.ttl.toBigInt), flat.ttl),
-      check("certificates", era.certs.map(flatCert), flat.certificates),
-      check("withdrawals", Right(era.withdrawals), Convert.withdrawals(flat.withdrawals)),
-      check("update bytes", era.update.map(_.stored), flat.update),
-      check(
-        "update values",
-        era.update.map(u => Right(u.update)),
-        flat.update.map(KeptUpdate.fromStored[Shelley](_).map(_.update))
-      ),
-      check("auxiliary data hash", era.auxDataHash, flat.auxDataHash),
-      check(
-        "later eras' fields",
-        (Option.empty[BigInt], Map.empty[Bytes, Map[Bytes, BigInt]], Option.empty[Bytes]),
-        (flat.validityStart, flat.mint, flat.scriptDataHash)
-      ),
-      check(
-        "Alonzo's and Babbage's fields",
-        (Vector.empty, Vector.empty, Option.empty[BigInt], Vector.empty, None, None),
-        (
-          flat.collateral,
-          flat.requiredSigners,
-          flat.networkId,
-          flat.referenceInputs,
-          flat.collateralReturn,
-          flat.totalCollateral
+    val pools = era.certs.flatMap(ShelleyTxCert.instance.getRegPoolTxCert)
+    AlonzoTestKit.poolKeyDifferences(pools.map(_.blsKey), flat, layout) ++
+      EarlyEraTestKit.poolMetadataDifferences(pools, flat) ++
+      EarlyEraTestKit.withdrawalDifferences(era.withdrawals, flat) ++
+      EarlyEraTestKit.proposalDifferences[Shelley](era.update, flat.update) ++
+      EarlyEraTestKit.laterEraDifferences(flat) ++ Vector(
+        check("raw", era.raw, flat.raw),
+        check("id", era.id, flat.id),
+        check("inputs", era.inputs, SortedSet.from(flat.inputs)),
+        check("outputs", era.outputs.map(ShelleyTxOut.toStored), flat.outputs),
+        check("fee", era.fee, Coin(flat.fee)),
+        check("time to live", Option(era.ttl.toBigInt), flat.ttl),
+        check("certificates", era.certs.map(flatCert), flat.certificates),
+        check("update bytes", era.update.map(_.stored), flat.update),
+        check(
+          "update values",
+          era.update.map(u => Right(u.update)),
+          flat.update.map(KeptUpdate.fromStored[Shelley](_).map(_.update))
+        ),
+        check("auxiliary data hash", era.auxDataHash, flat.auxDataHash),
+        check(
+          "Allegra's and Mary's fields",
+          (Option.empty[BigInt], Map.empty[Bytes, Map[Bytes, BigInt]]),
+          (flat.validityStart, flat.mint)
         )
-      ),
-      check(
-        "Conway's fields",
-        (false, BigInt(0), Option.empty[BigInt]),
-        (flat.hasGovernance, flat.donation, flat.currentTreasury)
-      )
-    ).flatten
+      ).flatten
 
   def witsView(era: ShelleyTxWits): WitsView =
     val s = ShelleyMultiSig.instance
@@ -106,9 +89,21 @@ object ShelleyTestKit extends munit.Assertions:
       Vector.empty
     )
 
-  /** Where the witness set projected onto the flat witnesses differs from them. */
+  /** Where the witness set projected onto the flat witnesses differs from them, each multi-sig
+    * script's children among them ([[EarlyEraTestKit.childrenDifferences]]).
+    */
   def witsDifferences(era: ShelleyTxWits, flat: FlatWitnesses): Vector[String] =
-    BabbageTestKit.witsViewDifferences(witsView(era), BabbageTestKit.flatWitsView(flat))
+    val s = ShelleyMultiSig.instance
+    BabbageTestKit.witsViewDifferences(witsView(era), BabbageTestKit.flatWitsView(flat)) ++
+      era.scripts.toVector.flatMap((h, x) =>
+        s.getNativeScript(x)
+          .toVector
+          .flatMap(n =>
+            flat.scriptsByHash.get(h).flatMap(_.native) match
+              case Some(f) => EarlyEraTestKit.childrenDifferences(n.rep, f)
+              case None    => Vector(s"script ${h.hex}: no flat native tree")
+          )
+      )
 
   def auxView(era: ShelleyTxAuxData): AuxView =
     AuxView(

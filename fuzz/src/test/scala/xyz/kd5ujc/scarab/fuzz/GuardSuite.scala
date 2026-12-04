@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.fuzz
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Certificate, Tx, TxBody}
+import xyz.kd5ujc.scarab.ledger.{Certificate, Credential, Tx, TxBody}
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -159,6 +159,147 @@ class GuardSuite extends ScalaCheckSuite:
         }
         .toSet
       assert(sizes.contains(32) && sizes.contains(33), s"$era pool metadata fuzz seeds: $sizes")
+  }
+
+  test(
+    "the certificate targets' seeds hold the recorded unregistrations of a key's and a script's credential"
+  ) {
+    def hash(h: String) = Bytes.fromHex(h).fold(e => fail(e.toString), identity)
+    // block 7,547,634's two, and the Preview transaction's of a script, each list accepted in a
+    // body by the flat decoder at each of the three eras
+    for era <- Vector(Era.Shelley, Era.Allegra, Era.Mary) do
+      val unregistered = Corpus.recordedUnregistrations.flatMap(list =>
+        TxBody
+          .decode(Targets.EarlyEras.base ++ Bytes.fromArray(list), era)
+          .fold(e => fail(s"$era: $e"), _.certificates)
+          .collect { case Certificate.Unregister(c, None) => c }
+      )
+      assertEquals(
+        unregistered.toSet,
+        Set(
+          Credential.Key(hash("aa435a0bfc18164001791d78c56af1a6e15848b9e6d59bd9cb9a8c3a")),
+          Credential.Key(hash("a3f0bddda4666031388ce8dddda3f75125c1e3f1762c9283db62e58d")),
+          Credential.Script(hash("ae6ec5b9ded8ddbe1d0c1aaef68853e42ef8eb270b16df8be4874731"))
+        ),
+        s"$era"
+      )
+    for name <- Vector("shelley-tx-certs", "allegra-tx-certs", "mary-tx-certs") do
+      val seeds = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name")).corpus()
+      Corpus.recordedUnregistrations.foreach(u =>
+        assert(seeds.exists(_.sameElements(u)), s"$name lacks a recorded unregistration")
+      )
+  }
+
+  test("Allegra's and Mary's targets have accepted seeds of the forms they name") {
+    import xyz.kd5ujc.scarab.ledger.Witnesses
+    import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxAuxData
+    import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxAuxData
+    def seeds(name: String) =
+      Targets.all
+        .find(_.name == name)
+        .getOrElse(fail(s"missing $name"))
+        .corpus()
+        .map(Bytes.fromArray)
+    val early = Targets.EarlyEras
+    // a multi-asset value in an output, and a mint
+    assert(
+      seeds("mary-tx-value").exists(v =>
+        TxBody
+          .decode(early.beforeValue ++ v ++ early.afterValue, Era.Mary)
+          .exists(_.outputs.exists(_.value.assets.nonEmpty))
+      ),
+      "no accepted multi-asset value"
+    )
+    assert(
+      seeds("mary-tx-mint").exists(m =>
+        TxBody.decode(early.mintBase ++ m, Era.Mary).exists(_.mint.nonEmpty)
+      ),
+      "no accepted mint"
+    )
+    // a witness set with a time-lock script of each of the six forms, and native scripts in the
+    // array form of auxiliary data
+    for era <- Vector(Era.Allegra, Era.Mary) do
+      val prefix = era.toString.toLowerCase
+      assert(
+        seeds(s"$prefix-tx-witnesses").exists(w =>
+          Witnesses
+            .decode(w, era)
+            .exists(_.scripts.flatMap(_.native).map(_.ordinal).toSet.size == 6)
+        ),
+        s"$era: no accepted witness set with a time-lock script of each form"
+      )
+    assert(
+      seeds("allegra-tx-aux").exists(a =>
+        AllegraTxAuxData.decode(a).exists(_.rep.nativeScripts.nonEmpty)
+      ),
+      "Allegra: no accepted auxiliary data with a native script"
+    )
+    assert(
+      seeds("mary-tx-aux").exists(a =>
+        MaryTxAuxData.decode(a).exists(_.rep.nativeScripts.nonEmpty)
+      ),
+      "Mary: no accepted auxiliary data with a native script"
+    )
+  }
+
+  /** Whether target `name` accepts `seed`: both decoders read it, alike field by field. */
+  private def accepts(name: String, seed: Array[Byte]): Boolean =
+    val t = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name"))
+    val before = Option(Targets.accepted.get(name)).fold(0L)(_.sum())
+    t.check(new Input(seed))
+    Option(Targets.accepted.get(name)).fold(0L)(_.sum()) > before
+
+  private def corpusOf(name: String): Vector[Array[Byte]] =
+    Targets.all.find(_.name == name).getOrElse(fail(s"missing $name")).corpus()
+
+  test("the early eras' transactions with detached records reach the in-block comparison") {
+    for era <- Vector(Era.Shelley, Era.Allegra, Era.Mary) do
+      val prefix = era.toString.toLowerCase
+      val detached = Corpus
+        .referenceCases(era, Corpus.CaseKind.Transaction)
+        .filter(c => c.accepted && c.name.contains("detached"))
+      val names = detached.map(_.name).toSet
+      assert(names.contains(s"$prefix transaction detached records"), s"$era: $names")
+      if era != Era.Shelley then
+        assert(names.contains(s"$prefix transaction detached records and auxiliary data"), s"$era")
+      val seeds = corpusOf(s"$prefix-tx-whole-in-block")
+      detached.foreach { c =>
+        assert(seeds.exists(_.sameElements(c.bytes)), s"$era ${c.name}: not a seed")
+        assert(
+          Corpus.asTransaction(Bytes.fromArray(c.bytes), era).isDefined,
+          s"${c.name}: not split"
+        )
+        assert(accepts(s"$prefix-tx-whole-in-block", c.bytes), s"${c.name}: not compared")
+      }
+  }
+
+  test("each early era's block target has an accepted block with transactions, and detached ones") {
+    for (era, tag) <- Vector(Era.Shelley -> 0x02, Era.Allegra -> 0x03, Era.Mary -> 0x04) do
+      val name = s"${era.toString.toLowerCase}-block-body"
+      val seeds = corpusOf(name)
+      assert(
+        seeds.exists(b =>
+          xyz.kd5ujc.scarab.ledger.Block.decodeShelley(Bytes.fromArray(b)).toOption.exists {
+            case s: xyz.kd5ujc.scarab.ledger.Block.Shelley =>
+              s.era == era && s.transactions.nonEmpty
+            case _ => false
+          } && accepts(name, b)
+        ),
+        s"$era: no accepted block with a transaction"
+      )
+      // the reference's recorded block bodies, those with detached records among them, after a
+      // recorded header: each accepted, its hash and size those of its own segments
+      val recorded = Corpus.referenceBlocks(era, tag.toByte)
+      assert(recorded.nonEmpty, s"$era: no recorded block body")
+      recorded.foreach(b =>
+        assert(seeds.exists(_.sameElements(b)), s"$era: a recorded block body is not a seed")
+      )
+      val detached = Corpus
+        .referenceCases(era, Corpus.CaseKind.BlockBody)
+        .zip(recorded)
+        .filter((c, _) => c.name.contains("detached"))
+      assert(detached.nonEmpty, s"$era: no recorded block body with detached records")
+      detached.foreach((c, b) => assert(accepts(name, b), s"$era ${c.name}: not accepted"))
   }
 
   test("every target accepts a seed from its corpus in this run") {
