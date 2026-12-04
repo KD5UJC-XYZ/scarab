@@ -133,7 +133,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     right(Committee.honoured(keys.map(k => Seat(Weight(Rational(1, 4)), Some(k._2))))),
     Weight(Rational(3, 4))
   )
-  private val voted = rbHash(33)
+  // the votes are for `first`'s block: a vote for a block the peer never sent ends the connection
+  private val voted =
+    xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(first.headerHash).getOrElse(rbHash(33))
   private def vote(i: Int): Vote = right(Vote.sign(keys(i)._1, right(SeatId.fromInt(i)), voted))
 
   private def store(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
@@ -172,10 +174,11 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       fetch: LeiosFetchNode[IO],
       v: LeiosNotifyView[IO],
       votes: LeiosVotes[IO],
-      events: Ref[IO, Vector[LeiosNotifyEvent]]
+      events: Ref[IO, Vector[LeiosNotifyEvent]],
+      initial: LeiosNotifyPeerState = LeiosNotifyPeerState.empty
   )(use: (LeiosNotifyHandling[IO], LeiosPeerVars[IO]) => IO[A]): IO[A] =
     fetch.shared.bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer) { vars =>
-      Ref.of[IO, LeiosNotifyPeerState](LeiosNotifyPeerState.empty).flatMap { st =>
+      Ref.of[IO, LeiosNotifyPeerState](initial).flatMap { st =>
         val context = LeiosNotifyContext[IO](
           votes,
           v,
@@ -546,7 +549,12 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         for
           votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
           events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-          handled <- handling(fetch, view(1.second), votes, events)((h, _) =>
+          // the peer sent the announcing block first
+          sent = LeiosNotifyPeerState.empty.announcedBlock(
+            first.headerHash,
+            first.fields.election.slot
+          )
+          handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
             peer(
               h.handle(LeiosNotification.Votes(Vector(vote(0), vote(1)))) *>
                 h.handle(LeiosNotification.Votes(Vector(vote(1), vote(2), vote(3))))
@@ -573,6 +581,27 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             } + 1
           )
       }
+  }
+
+  dirs.test("a vote for an announcing block the peer never sent ends the connection") { dir =>
+    // `ExnLeiosVoteWithoutAnnouncement` (ouroboros-consensus a65b396b
+    // `MiniProtocol/LeiosNotify/Client/State.hs:474-477`), which rc-2026w48 ignored only to stay
+    // compatible with the Leios prototype (consensus 966b2c856)
+    node(dir).use { (fetch, _) =>
+      for
+        votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        handled <- handling(fetch, view(1.second), votes, events)((h, _) =>
+          peer(h.handle(LeiosNotification.Votes(Vector(vote(0)))))
+        )
+        counted <- votes.voters(voted)
+      yield
+        assertEquals(
+          handled,
+          Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteWithoutAnnouncement(voted.bytes)))
+        )
+        assert(counted.isEmpty)
+    }
   }
 
   // --- a round trip: the node's client against the node's server ---

@@ -150,7 +150,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         LeiosNotifyOutgoing(
           0,
           Fifo(announcementOf(first)),
-          SortedMap(first.fields.point -> Set.empty[OfferedPart])
+          SortedMap(first.fields.point -> Set.empty[OfferedPart]),
+          Map(first.headerHash -> first.fields.election.slot)
         )
       )
     )
@@ -160,7 +161,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     val offered = LeiosNotifyOutgoing(
       1,
       Fifo.empty,
-      SortedMap(first.fields.point -> Set[OfferedPart](OfferedPart.Body))
+      SortedMap(first.fields.point -> Set[OfferedPart](OfferedPart.Body)),
+      Map.empty
     )
     assertEquals(
       offered.announcing(first).map(_.announced),
@@ -171,11 +173,17 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
   test("an offer goes out once per part, only for an announced point, to be relayed, on a credit") {
     val p = first.fields.point
     val offer = Reply.BlockOffer(p, word32(5))
-    val announced = LeiosNotifyOutgoing(2, Fifo.empty, SortedMap(p -> Set.empty[OfferedPart]))
+    val announced =
+      LeiosNotifyOutgoing(2, Fifo.empty, SortedMap(p -> Set.empty[OfferedPart]), Map.empty)
     val once = announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay)
     assertEquals(
       once,
-      LeiosNotifyOutgoing(1, Fifo(offer), SortedMap(p -> Set[OfferedPart](OfferedPart.Body)))
+      LeiosNotifyOutgoing(
+        1,
+        Fifo(offer),
+        SortedMap(p -> Set[OfferedPart](OfferedPart.Body)),
+        Map.empty
+      )
     )
     // the same part again, or the point not announced, or not to be relayed, or no credit
     assertEquals(once.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), once)
@@ -197,10 +205,43 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
 
   test("what a peer was announced is pruned below the immutable tip's slot") {
     val p = first.fields.point
-    val held = LeiosNotifyOutgoing(0, Fifo.empty, SortedMap(p -> Set.empty[OfferedPart]))
+    val held = LeiosNotifyOutgoing(
+      0,
+      Fifo.empty,
+      SortedMap(p -> Set.empty[OfferedPart]),
+      Map(first.headerHash -> first.fields.election.slot)
+    )
     assertEquals(held.prunedTo(Some(p.slot)).announced.keySet, Set(p))
+    assertEquals(held.prunedTo(Some(p.slot)).announcingBlocks.keySet, Set(first.headerHash))
     assertEquals(held.prunedTo(Some(w64(p.slot.toBigInt + 1))).announced.isEmpty, true)
+    assertEquals(held.prunedTo(Some(w64(p.slot.toBigInt + 1))).announcingBlocks.isEmpty, true)
     assertEquals(held.prunedTo(None).announced.keySet, Set(p))
+  }
+
+  private def rbOf(a: AnnouncingHeader): xyz.kd5ujc.scarab.crypto.bls.RbHash =
+    xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(a.headerHash).getOrElse(fail("not 32 bytes"))
+
+  test("a vote goes only to a peer that was sent its announcing block, as the reference's log") {
+    // a w49 client disconnects a peer whose vote's announcing block it never sent
+    // (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
+    // `MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a queue that dropped the announcement
+    // for want of a credit drops the vote too
+    val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
+      xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
+        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(967)._1,
+        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
+          xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(0)
+        ),
+        rbOf(first)
+      )
+    )
+    val credited = LeiosNotifyOutgoing.empty.copy(credits = 2)
+    assertEquals(credited.voting(vote), credited)
+    val sent = credited.announcing(first).getOrElse(fail("no credit"))
+    assertEquals(sent.voting(vote).messages.toList.lastOption, Some(Reply.Votes(Vector(vote))))
+    // nor for a block announced to the peer but pruned since
+    val pruned = sent.prunedTo(Some(w64(first.fields.point.slot.toBigInt + 1)))
+    assertEquals(pruned.voting(vote), pruned)
   }
 
   test("a wake left by a reply already taken does not hide a reply queued after it") {
@@ -482,7 +523,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
             xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(i)
           ),
-          xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash(5)
+          rbOf(first)
         )
       )
     }
@@ -533,7 +574,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
           xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(0)
         ),
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash(6)
+        rbOf(first)
       )
     )
     // `pumpNext`'s `readTChan chan <|> getNextVote` (NodeToNode.hs 838-859 at ouroboros-consensus
@@ -583,7 +624,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
           xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(1)
         ),
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash(8)
+        rbOf(first)
       )
     )
     for
