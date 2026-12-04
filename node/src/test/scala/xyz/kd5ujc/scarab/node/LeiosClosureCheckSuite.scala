@@ -584,7 +584,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           IO.pure(Some(SelectionView(chainDep, Some(announcing), Some(committee), proposalState)))
         def validateClosure(point: EbPoint, ledger: DijkstraState) =
           IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
-        def addVote(vote: Vote): IO[AddVoteResult] =
+        def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
           Handle
             .allow[LeiosVotesDefect](votes.add(vote))
             .rescue(e => IO.raiseError(new AssertionError(e.toString)))

@@ -175,3 +175,23 @@ class LeiosRollForwardSuite extends munit.FunSuite:
       Set(BigInt(40), BigInt(41))
     )
   }
+
+  test("an announcement is the node's for a slot and announcing block only where it counted one") {
+    // `hasAnnouncement` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:152-159`)
+    def anc(slot: Long, hash: Int): AnnouncingHeader =
+      AnnouncingHeader
+        .of(header(slot, cert = false, Some(announcement), hash))
+        .getOrElse(fail("none"))
+    val a = anc(40, 1)
+    val b = anc(40, 2)
+    val counted = LeiosAnnouncements
+      .empty[AnnouncingHeader]
+      .extendLive(a.fields.election, a)
+      .flatMap(_._2.extendLive(b.fields.election, b))
+      .fold(e => fail(e.toString), _._2)
+    val slot = Word64.fromUnsigned(40L)
+    assert(counted.hasAnnouncement(slot, a.headerHash))
+    assert(counted.hasAnnouncement(slot, b.headerHash))
+    assert(!counted.hasAnnouncement(Word64.fromUnsigned(41L), a.headerHash))
+    assert(!counted.hasAnnouncement(slot, anc(40, 3).headerHash))
+  }

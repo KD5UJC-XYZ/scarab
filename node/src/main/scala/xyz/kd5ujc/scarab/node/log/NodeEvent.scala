@@ -729,3 +729,15 @@ private def leiosNotify(event: LeiosNotifyEvent): Line =
       )
     case LeiosNotifyEvent.Certified(rbHash) =>
       EventKind.LeiosCertified.line("rbHash" -> rbHash.bytes.hex.asJson)
+    case LeiosNotifyEvent.AggregationFailed(rbHash, cause) =>
+      EventKind.LeiosAggregationFailed.line(
+        "rbHash" -> rbHash.bytes.hex.asJson,
+        "reason" -> cause.toString.asJson
+      )
+    case LeiosNotifyEvent.VoteArrivedTooLate(connection, vote, slot) =>
+      EventKind.LeiosVoteArrivedTooLate.line(
+        "connection" -> connection.asJson,
+        "rbHash" -> vote.announcingRbHash.bytes.hex.asJson,
+        "seat" -> vote.voter.index.asJson,
+        "slot" -> slot.toBigInt.asJson
+      )

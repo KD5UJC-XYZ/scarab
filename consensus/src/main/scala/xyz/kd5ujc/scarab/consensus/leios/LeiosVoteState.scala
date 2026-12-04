@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   Vote,
   Weight
 }
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** `VoteInvalid` (ouroboros-consensus 2416493b `LeiosDemoTypes.hs:1421-1425`): why a vote does not
   * count against a committee.
@@ -70,14 +71,25 @@ enum AddVoteResult derives CanEqual:
     */
   case NotVotable
 
+  /** A vote a client accepted that the node has only after its deadline (`ArrivedTooLate`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:201-203, 247`).
+    */
+  case ArrivedTooLate
+
+  /** A vote a client accepted for an announcement the node did not accept (`NotAnnounced`,
+    * `VoteState.hs:206-207, 248` at ouroboros-consensus a65b396b).
+    */
+  case NotAnnounced
+
   /** Counted; the certificate is present whenever the tally is at or above the quorum. */
   case Added(tally: VoteTally, certificate: Option[Certificate])
 
-/** `aggregateLeiosCert` failed on counted votes: the reference's `error` in `addVote`
-  * (`LeiosVoteState.hs:213-223`, ouroboros-consensus 2416493b), "should not happen". It can when
-  * the committee changed between two votes of one announcing block and a seat counted under the old
-  * one is past the new one's end ([[Certificate.aggregateLeiosCert]]), or when the native library
-  * fails. A seat keyless under the new committee is aggregated, as there.
+/** `aggregateLeiosCert` failed on counted votes (`TraceLeiosAggregationFailed`, ouroboros-consensus
+  * a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:189-191, 269-278`): the vote that reached the
+  * quorum is kept and relayed all the same, and a later vote at or above it tries again. It can
+  * fail when the committee changed between two votes of one announcing block and a seat counted
+  * under the old one is past the new one's end ([[Certificate.aggregateLeiosCert]]), or when the
+  * native library fails. A seat keyless under the new committee is aggregated, as there.
   */
 final case class VoteAggregationDefect(rbHash: RbHash, cause: BlsError)
 
@@ -90,19 +102,20 @@ final case class VoteAggregationDefect(rbHash: RbHash, cause: BlsError)
 final case class PointVotes(
     voters: Map[SeatId, (Weight, Signature)],
     total: Weight,
-    certificate: Option[Certificate]
+    certificate: Option[Certificate],
+    election: Option[Word64]
 )
 
 object PointVotes:
-  val empty: PointVotes = PointVotes(Map.empty, Weight.zero, None)
+  val empty: PointVotes = PointVotes(Map.empty, Weight.zero, None, None)
 
 /** The pure state of `newLeiosVoteState` (`LeiosVoteState.hs:146-247`, ouroboros-consensus
   * 2416493b): the tallies by announcing block and the order in which their blocks were first seen.
   * Only the [[LeiosVoteState.Window]] most recently first seen are kept (`boundPoints`,
   * `LeiosVoteState.hs:128-145` at ouroboros-consensus d91b3557), a memory bound only: an evicted
-  * block's votes would count as new again, which is safe because the node takes no vote for a block
-  * outside the newest [[LeiosVoteState.VoteWindow]] of its chain, a window far smaller than the
-  * bound (`NotVotable`, checked by the vote state's owner before validation).
+  * block's votes would count as new again, which is safe because the node takes its own votes only
+  * for the newest [[LeiosVoteState.VoteWindow]] of its chain (`NotVotable`) and a peer's only until
+  * its deadline (`ArrivedTooLate`), long before as many newer blocks were first seen.
   */
 final case class LeiosVoteState private (
     points: SortedMap[RbHash, PointVotes],
@@ -114,6 +127,17 @@ final case class LeiosVoteState private (
     */
   def seen(vote: Vote): Boolean =
     points.get(vote.announcingRbHash).exists(_.voters.contains(vote.voter))
+
+  /** `hasSeenVote` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:152-167`):
+    * a vote of this seat counted in the election of slot `election`, for any of its announcing
+    * blocks; or for this vote's block where no vote counted for it named its election.
+    */
+  def seenIn(election: Word64, vote: Vote): Boolean =
+    points.valuesIterator.exists(p =>
+      p.election.exists(_.toBigInt == election.toBigInt) && p.voters.contains(vote.voter)
+    ) || points
+      .get(vote.announcingRbHash)
+      .exists(p => p.election.isEmpty && p.voters.contains(vote.voter))
 
   /** `queryCert` (`LeiosVoteState.hs:241-243`, ouroboros-consensus 2416493b). */
   def certificate(rbHash: RbHash): Option[Certificate] = points.get(rbHash).flatMap(_.certificate)
@@ -127,15 +151,19 @@ final case class LeiosVoteState private (
   /** The transaction of `addVote` once the vote is validated (`LeiosVoteState.hs:172-234`,
     * ouroboros-consensus 2416493b): a vote counted already is `AlreadyKnown` and changes nothing;
     * otherwise room is made for its block first, its weight is counted, and the certificate is
-    * assembled from every counted vote the first time the tally reaches `threshold`, and kept.
+    * assembled from every counted vote the first time the tally reaches `threshold`, and kept. A
+    * vote a client accepted names its `election` slot, recorded with its block, and counted already
+    * is a vote of its seat in that election (`recordVote`'s check again, ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:221-224`).
     */
   def add(
       vote: Vote,
       weight: Weight,
       committee: Committee,
-      threshold: Weight
-  ): Either[VoteAggregationDefect, (LeiosVoteState, AddVoteResult)] =
-    if seen(vote) then Right((this, AddVoteResult.AlreadyKnown))
+      threshold: Weight,
+      election: Option[Word64] = None
+  ): (LeiosVoteState, AddVoteResult, Option[VoteAggregationDefect]) =
+    if election.fold(seen(vote))(seenIn(_, vote)) then (this, AddVoteResult.AlreadyKnown, None)
     else
       val rbHash = vote.announcingRbHash
       val (bounded, nextOrder) = LeiosVoteState.boundPoints(rbHash, points, order)
@@ -155,13 +183,18 @@ final case class LeiosVoteState private (
               .map(VoteAggregationDefect(rbHash, _))
               .map(Some(_))
           case None => Right(None)
-      assembled.map { cert =>
-        val next = LeiosVoteState(
-          bounded.updated(rbHash, PointVotes(voters, total, cert)),
-          nextOrder
-        )
-        (next, AddVoteResult.Added(VoteTally(weight, total, threshold), cert))
-      }
+      // the vote is recorded before the certificate is assembled, and a failure to assemble it
+      // leaves the point without one, for the next vote to try again
+      val cert = assembled.toOption.flatten
+      val next = LeiosVoteState(
+        bounded.updated(rbHash, PointVotes(voters, total, cert, point.election.orElse(election))),
+        nextOrder
+      )
+      (
+        next,
+        AddVoteResult.Added(VoteTally(weight, total, threshold), cert),
+        assembled.left.toOption
+      )
 
 object LeiosVoteState:
   /** `leiosVoteWindow` (`LeiosVoteState.hs:152-153`, ouroboros-consensus d91b3557): how many of the

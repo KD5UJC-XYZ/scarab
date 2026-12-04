@@ -86,7 +86,7 @@ class LeiosVotingSuite extends ScalaCheckSuite:
           (w.copy(validated = w.validated + 1), verdict)
         )
       )
-    def addVote(vote: Vote): F[AddVoteResult] =
+    def addVote(vote: Vote, election: Word64): F[AddVoteResult] =
       EitherT.liftF(
         State[World, AddVoteResult](w => (w.copy(added = w.added :+ vote), answer(vote)))
       )

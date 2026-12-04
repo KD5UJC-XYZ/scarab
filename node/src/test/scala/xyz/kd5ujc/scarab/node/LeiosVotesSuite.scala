@@ -7,7 +7,14 @@ import cats.syntax.all.*
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, TipCommittee, VoteInvalid}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AcceptedVote,
+  AddVoteResult,
+  TipCommittee,
+  VoteAggregationDefect,
+  VoteInvalid,
+  VoteWindow
+}
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
@@ -98,7 +105,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
       results <- votes.subscribe.use(q =>
-        allowed(Vector.fill(8)(vote(2)).parTraverse(votes.add)).product(q.tryTakeN(None))
+        allowed(Vector.fill(8)(vote(2)).parTraverse(votes.add(_))).product(q.tryTakeN(None))
       )
     yield
       val (answers, published) = results
@@ -216,6 +223,8 @@ class LeiosVotesSuite extends FailsOnUncaught:
         assertEquals(
           answers.map {
             case AddVoteResult.NotVotable                            => "notVotable"
+            case AddVoteResult.ArrivedTooLate                        => "late"
+            case AddVoteResult.NotAnnounced                          => "notAnnounced"
             case AddVoteResult.Invalid(VoteInvalid.InvalidSignature) => "invalid"
             case AddVoteResult.Invalid(other)                        => s"invalid $other"
             case AddVoteResult.AlreadyKnown                          => "known"
@@ -429,6 +438,123 @@ class LeiosVotesSuite extends FailsOnUncaught:
         assert(answers.exists(_.isLeft), "no committee unread")
         assert(runs.exists(_._2._3.exists(_._1.isDefined)), "no block certified")
       }
+  }
+
+  // --- a vote a LeiosNotify client accepted (`addVote`, ouroboros-consensus a65b396b
+  // `Ouroboros/Consensus/Leios/VoteState.hs:225-337`) ---
+
+  private val election = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(77L)
+  private val second = BigInt(10).pow(12)
+  private val window = VoteWindow(3 * second, 14 * second)
+  private def accepted(v: Vote, tip: TipCommittee = committee): AcceptedVote[TipCommittee] =
+    AcceptedVote(v, election, tip, window)
+
+  /** `vote` added as the client adds one it accepted, received at `received`, announced. */
+  private def added(
+      votes: LeiosVotes[IO],
+      v: AcceptedVote[TipCommittee],
+      received: BigInt = 5 * second,
+      announced: Boolean = true
+  ): IO[AddVoteResult] =
+    allowed(votes.accepted(v, LeiosVotes.Verified.unread(v.vote), received, IO.pure(announced)))
+
+  test("an accepted vote is counted for an announced block off the selection, as there") {
+    // the reference counts any vote for an announcement it accepted (`VoteState.hs:246-259` at ouroboros-consensus a65b396b);
+    // nothing here is on the selection
+    val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
+    for
+      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => false))
+      first <- added(votes, accepted(vote(0)))
+      // another peer's forged copy of seat 0's vote in the election is known before its check
+      copy <- added(votes, accepted(forged))
+      voters <- votes.voters(announcing)
+    yield
+      assert(first match
+        case AddVoteResult.Added(_, None) => true
+        case _                            => false)
+      assertEquals(copy, AddVoteResult.AlreadyKnown)
+      assertEquals(voters.keySet.map(_.index), Set(0))
+  }
+
+  test("an accepted vote's order: after its deadline, then unannounced, then known, then invalid") {
+    val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
+    for
+      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      // a badly signed vote received a picosecond after its deadline, or for an announcement the
+      // node did not accept, is never checked
+      late <- added(votes, accepted(forged), received = window.untilPicos + 1)
+      atDeadline <- added(votes, accepted(forged), received = window.untilPicos)
+      unannounced <- added(votes, accepted(forged), announced = false)
+      _ <- added(votes, accepted(vote(0)))
+      known <- added(votes, accepted(forged))
+      invalidElsewhere <- added(
+        votes,
+        AcceptedVote(
+          forged,
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(78L),
+          committee,
+          window
+        )
+      )
+    yield
+      assertEquals(late, AddVoteResult.ArrivedTooLate)
+      assertEquals(atDeadline, AddVoteResult.Invalid(VoteInvalid.InvalidSignature))
+      assertEquals(unannounced, AddVoteResult.NotAnnounced)
+      assertEquals(known, AddVoteResult.AlreadyKnown)
+      // in another election seat 0 has not voted, so the forged vote is checked, and invalid
+      assertEquals(invalidElsewhere, AddVoteResult.Invalid(VoteInvalid.InvalidSignature))
+  }
+
+  test("an accepted vote is checked against its election's committee, not the tip's") {
+    // the tip's committee has seat 3; the election's, three seats, does not
+    val smaller = TipCommittee(
+      right(Committee.honoured(committee.committee.seats.take(3))),
+      committee.threshold
+    )
+    for
+      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      past <- added(votes, accepted(vote(3), smaller))
+    yield assertEquals(past, AddVoteResult.Invalid(VoteInvalid.SignerNotInCommittee))
+  }
+
+  test(
+    "a certificate that cannot be assembled keeps the vote, is told, and the next vote retries"
+  ) {
+    // `TraceLeiosAggregationFailed` (`VoteState.hs:269-278` at ouroboros-consensus a65b396b):
+    // seats 0 and 3 counted under the full committee, seat 1's quorum under one that ends at seat
+    // 2, so seat 3 is past its end
+    val smaller = TipCommittee(
+      right(Committee.honoured(committee.committee.seats.take(3))),
+      committee.threshold
+    )
+    for
+      told <- Ref.of[IO, Vector[VoteAggregationDefect]](Vector.empty)
+      votes <- LeiosVotes.create[IO](
+        IO.pure(Right(Some(committee))),
+        IO.pure(_ => true),
+        aggregationFailed = Some(d => told.update(_ :+ d))
+      )
+      _ <- added(votes, accepted(vote(0)))
+      _ <- added(votes, accepted(vote(3)))
+      relayed <- votes.subscribe.use(q =>
+        added(votes, accepted(vote(1), smaller)).product(q.tryTakeN(None))
+      )
+      failures <- told.get
+      certAfterFailure <- votes.certificate(announcing)
+      retried <- added(votes, accepted(vote(2)))
+      cert <- votes.certificate(announcing)
+    yield
+      val (answer, sent) = relayed
+      assert(answer match
+        case AddVoteResult.Added(tally, None) => tally.tally == Weight(Rational(3, 4))
+        case _                                => false)
+      assertEquals(sent, List(vote(1)))
+      assertEquals(failures.map(_.rbHash), Vector(announcing))
+      assertEquals(certAfterFailure, None)
+      assert(retried match
+        case AddVoteResult.Added(_, Some(_)) => true
+        case _                               => false)
+      assert(cert.isDefined)
   }
 
 object LeiosVotesSuite:

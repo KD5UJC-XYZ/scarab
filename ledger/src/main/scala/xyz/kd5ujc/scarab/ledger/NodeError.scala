@@ -172,6 +172,19 @@ enum PeerError extends NodeError:
       cause: xyz.kd5ujc.scarab.crypto.bls.BlsError | LeiosCertificationDefect
   )
 
+  /** The node could not read, of its own immutable tip, the onset or the ledger view of the
+    * election slot `slot` of a vote of this peer's, or not seat its committee, for a defect of its
+    * own, never a verdict on the vote: the connection ends, and the peer is not charged. The
+    * reference's `checkLeiosVotes` reads both of the immutable ledger and fails only past their
+    * horizon (`ExnLeiosVoteOutsideHorizon`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:480-493`), which is
+    * [[LeiosNotifyFault.VoteOutsideHorizon]].
+    */
+  case LeiosVoteElectionUndecided(
+      slot: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64,
+      cause: HeaderDefect | HeaderError | LeiosCertificationDefect
+  )
+
   def message: String = this match
     case Handshake(r)   => s"handshake: ${r.message}"
     case Protocol(r)    => s"protocol: ${PeerError.protocolMessage(r)}"
@@ -211,6 +224,12 @@ enum PeerError extends NodeError:
         case d: LeiosCertificationDefect              => d.message
         case e: xyz.kd5ujc.scarab.crypto.bls.BlsError => e.toString
       s"no answer on a vote for ${rbHash.bytes.hex}: $why"
+    case LeiosVoteElectionUndecided(slot, cause) =>
+      val why = cause match
+        case d: LeiosCertificationDefect => d.message
+        case d: HeaderDefect             => d.message
+        case e: HeaderError              => e.message
+      s"no election read of slot ${slot.toBigInt} for a vote: $why"
 
 object PeerError:
   enum GenesisProblem:

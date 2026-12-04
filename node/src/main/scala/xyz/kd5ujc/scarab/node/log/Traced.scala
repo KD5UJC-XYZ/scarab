@@ -859,6 +859,8 @@ object Traced:
     case AddVoteResult.Invalid(reason) => s"VoteInvalid $reason"
     case AddVoteResult.AlreadyKnown    => "AlreadyKnown"
     case AddVoteResult.NotVotable      => "NotVotable"
+    case AddVoteResult.ArrivedTooLate  => "ArrivedTooLate"
+    case AddVoteResult.NotAnnounced    => "NotAnnounced"
     case AddVoteResult.Added(tally, _) => s"Added $tally"
 
   /** `show` of a `LeiosClosureError`. */

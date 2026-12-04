@@ -100,13 +100,15 @@ final case class SelectionView[L](
 /** What the voting of one endorser block needs of the node: its clock (time since the system
   * start), its selection, the validation of the closure against the selection's ledger state
   * (`validateEbClosure`, `LeiosVoting.hs:457-565`, ouroboros-consensus 2416493b), and the vote
-  * state.
+  * state, which records each of the node's votes with its election slot, as the reference's voting
+  * thread adds it (`MkAcceptedVote`'s `voteElectionSlot`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:494-500`).
   */
 trait LeiosVotingEnv[F[_], L, I, U]:
   def now: F[FiniteDuration]
   def selection: F[Option[SelectionView[L]]]
   def validateClosure(point: EbPoint, ledger: L): F[EbClosureVerdict[I, U]]
-  def addVote(vote: Vote): F[AddVoteResult]
+  def addVote(vote: Vote, election: Word64): F[AddVoteResult]
 
 /** A failure of this node, not a verdict on any block or vote. */
 enum LeiosVotingDefect:
@@ -207,7 +209,7 @@ object LeiosVoting:
                       case EbClosureVerdict.Valid(_, _) =>
                         env.now.flatMap { validated =>
                           if validated > deadline then no(LeiosNotVotedReason.TooLate)
-                          else cast(env, held, rbHash).map(answered)
+                          else cast(env, held, rbHash, point.slot).map(answered)
                         }
                     }
         }
@@ -216,7 +218,8 @@ object LeiosVoting:
   private def cast[F[_]: Monad, L, I, U](
       env: LeiosVotingEnv[F, L, I, U],
       held: NonEmptyVector[(VotingKey, SeatId)],
-      rbHash: RbHash
+      rbHash: RbHash,
+      election: Word64
   )(using defect: Raise[F, LeiosVotingDefect]): F[NonEmptyVector[(Vote, AddVoteResult)]] =
     held.traverse { (key, seat) =>
       Vote.sign(key.secret, seat, rbHash) match
@@ -224,7 +227,7 @@ object LeiosVoting:
           defect.raise[LeiosVotingDefect, (Vote, AddVoteResult)](
             LeiosVotingDefect.Signing(seat, cause)
           )
-        case Right(vote) => env.addVote(vote).map(vote -> _)
+        case Right(vote) => env.addVote(vote, election).map(vote -> _)
     }
 
   private def answered[I, U](
@@ -235,7 +238,7 @@ object LeiosVoting:
       case (
             _,
             AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) | AddVoteResult.AlreadyKnown |
-            AddVoteResult.NotVotable
+            AddVoteResult.NotVotable | AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced
           ) =>
         false
     }

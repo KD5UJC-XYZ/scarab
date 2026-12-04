@@ -59,3 +59,9 @@ first Dijkstra state, with their tables, metadata and genesis files, and the `st
 following the public Leios testnet at slot 2,168,639 (epoch 100, Dijkstra): [their README](state/README.md).
 The `bls/` keys above are also the voting keys of the generated Leios-layout states
 (`LeiosGen`, storage tests).
+
+## `votes-w49/` (#1573: the votes rc-2026w49 reference nodes accepted)
+
+| File | Provenance | Used by |
+|---|---|---|
+| `votes-w49/accepted.jsonl` | The 48 votes four reference nodes counted in one `leios-traffic --follow --follow-forge 2` run of `scripts/devnet.py` on 2026-12-04 (image `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:71c353f409e9947b84b2202b5f89fe22985cf07aca851fda93e4e6d1c227d77e`, ouroboros-consensus `a65b396b`), read from their `Consensus.LeiosPeer.VoteAcquired` lines (`TraceLeiosNotifyClientVoteAdded`, traced once `checkLeiosVotes` accepted the vote and `addVote` added it). The first line is the cluster's clock and Leios periods, from its genesis; each other line a vote: the counting node, the port of the peer that sent it, its announcing block's hash, its seat, its election slot (that block's slot, from the cluster's `LeiosBlockAnnounced` lines) and the instant of the trace. The run's other output is not published | `LeiosRecordedVotesSuite` (node): every vote passes `checkLeiosVotes` and arrives by its deadline |

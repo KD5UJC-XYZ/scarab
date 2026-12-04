@@ -111,8 +111,11 @@ object LeiosChainProbe extends IOApp:
             agreed <- mux
               .channel(Protocols.Handshake)
               .flatMap(
-                HandshakeClient
-                  .run(_, Vector(version -> Handshake.Data(magic, initiatorOnly = true)))
+                HandshakeClient.run(
+                  _,
+                  Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
+                  suite = Handshake.Suite.LeiosNodeToNode
+                )
               )
             _ <- IO.println(s"handshake: version ${agreed.version}")
             _ <- NodeToNode.clients[IO, Bytes](mux, Mux.Role.Initiator, agreed.version, raw).use {

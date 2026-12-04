@@ -14,7 +14,10 @@ import LeiosWire.*
   * messages.
   *
   * A message is a definite list (`decodeListLen`) whose length and key are checked together before
-  * any field is read (`:279-282, 350-388`). The current wire form:
+  * any field is read (`:279-282, 350-388` at 2416493b). The build of rc-2026w49 reads the frame
+  * with `decodeRecordSum` (ouroboros-consensus a65b396b `MiniProtocol/LeiosFetch/Type.hs:282-285`),
+  * which also takes an indefinite list and checks its length after the fields: a difference only a
+  * non-reference sender meets, since every encoder writes the definite list. The current wire form:
   *
   *   - `MsgLeiosBlock` is `[2, #6.24(bytes .cbor eb_references)]`, the endorser block's bytes
   *     inside tag 24, sent as they are and read as they came, at most [[MaxEbBytes]] of them
@@ -30,10 +33,11 @@ import LeiosWire.*
   *     e22007791);
   *   - `MsgLeiosBlockTxs` is `[4, [+ tx]]`, only the transactions: the client checks them against
   *     its own request ([[answers]]), the message echoes neither the point nor the bitmaps. The
-  *     encoder writes a definite list (`:319-323`); the decoder reads a definite or an indefinite
-  *     one, refuses more than [[MaxTxsPerEb]] transactions before it reads the one past the bound
-  *     (`:364-379`), and refuses a list of none (`MsgLeiosBlockTxs: no transactions`,
-  *     ouroboros-consensus a65b396b `MiniProtocol/LeiosFetch/Type.hs:350-355`, consensus#2541);
+  *     encoder writes a definite list (`MiniProtocol/LeiosFetch/Type.hs:316-320`); the decoder
+  *     reads a definite or an indefinite one, refuses more than [[MaxTxsPerEb]] transactions before
+  *     it reads the one past the bound (`decodeListUpTo`, `Util/CBOR.hs:343-344`), and refuses a
+  *     list of none (`MsgLeiosBlockTxs: no transactions`, `Type.hs:350-355`, consensus#2541), all
+  *     at ouroboros-consensus a65b396b;
   *   - a transaction is `#6.24(bytes)` (`encodeLeiosTx`, `decodeLeiosTx`: `encodeNestedCborBytes`,
   *     `decodeNestedCborBytes`, `LeiosDemoTypes.hs:1222-1229`). The codec keeps the bytes inside
   *     the tag exactly as they came and does not interpret them, as the reference does not.

@@ -106,7 +106,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         IO.pure(Some(SelectionView(chainDep(announces), Some(announcing), Some(committee), ())))
       def validateClosure(p: EbPoint, ledger: Unit): IO[EbClosureVerdict[String, Int]] =
         run.validated.update(_ + 1).as(EbClosureVerdict.Valid(0, 0))
-      def addVote(vote: Vote): IO[AddVoteResult] =
+      def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
         Handle
           .allow[LeiosVotesDefect](run.votes.add(vote))
           .rescue(e => IO.raiseError(new AssertionError(e.toString)))
