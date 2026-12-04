@@ -385,8 +385,8 @@
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
      "lines": [
-      300,
-      339
+      315,
+      354
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
@@ -481,8 +481,8 @@
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
      "lines": [
-      185,
-      211
+      196,
+      222
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",

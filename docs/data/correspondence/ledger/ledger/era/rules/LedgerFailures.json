@@ -261,12 +261,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.allegraAccountAlreadyRegistered": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "217bce4b7c109491",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1), so PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes (#85 item 7247640540)",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -292,12 +290,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.allegraAllegraUtxo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "7d041c8dac9d43f7",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it (no caller injects Allegra's UTXO failure at LEDGER), so PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it (no caller injects Allegra's UTXO failure at LEDGER): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -522,12 +518,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.maryAccountAlreadyRegistered": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "e09cb759c07afec4",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1), so PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes (#85 item 7247640540)",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -553,12 +547,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.maryAllegraUtxo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "dac2cb3c7f828248",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it (no caller injects Allegra's UTXO failure at LEDGER), so PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it (no caller injects Allegra's UTXO failure at LEDGER): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -605,12 +597,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.shelleyAccountAlreadyRegistered": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "a521a67620da0cc3",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1), so PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes (#85 item 7247640540)",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
