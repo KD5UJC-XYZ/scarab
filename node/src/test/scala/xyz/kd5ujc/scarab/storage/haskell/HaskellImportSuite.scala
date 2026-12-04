@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell
 
-import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.effect.{IO, Resource}
 import cats.mtl.Raise
@@ -557,17 +556,19 @@ class HaskellImportSuite extends CatsEffectSuite:
   }
 
   private val dijkstraSetup =
-    RecordedLeiosSetup
-      .fromDirectory(JPath.of("fixtures/dijkstra-devnet/genesis"))
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(JPath.of("fixtures/dijkstra-devnet-w49/genesis"))
       .fold(e => fail(e.message), identity)
   private val dijkstraChunk = ChunkSlots
     .fromSecurityParam(dijkstraSetup.geometry.k.toLong)
     .getOrElse(fail("chunk size"))
 
-  /** The devnet chain of `fixtures/dijkstra-devnet`: Conway blocks, then Dijkstra blocks. */
+  /** The devnet chain of `fixtures/dijkstra-devnet-w49` (rc-2026w49, whose Dijkstra headers' hashes
+    * the Leios build computes): Conway blocks, then Dijkstra blocks.
+    */
   private val dijkstraRaw: Vector[Bytes] =
     JFiles
-      .readAllLines(JPath.of("fixtures/dijkstra-devnet/blocks.tsv"))
+      .readAllLines(JPath.of("fixtures/dijkstra-devnet-w49/blocks.tsv"))
       .asScala
       .toVector
       .drop(1)

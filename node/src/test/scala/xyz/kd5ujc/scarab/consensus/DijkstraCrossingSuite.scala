@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
-import xyz.kd5ujc.scarab.protocol.{EbHash, Era}
+import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.protocol.{EbHash, Era, ReferenceBuild}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -42,10 +42,11 @@ import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
 
 /** The protocol's crossing from Conway into Dijkstra ([[DijkstraCrossing]]) on the reference
-  * cluster's chain of `fixtures/dijkstra-devnet` (the Leios testnet build, cardano-node b004fe0c;
-  * provenance in its README), which forks into Dijkstra at epoch 1, slot 200.
+  * cluster's chain of `fixtures/dijkstra-devnet-w49` (the Leios testnet build rc-2026w49,
+  * cardano-node 78843ec2; provenance in its README), which forks into Dijkstra at epoch 1, slot
+  * 200.
   *
-  * The Conway blocks 0 to 32 go through the node's rules from genesis. From the state after the
+  * The Conway blocks 0 to 31 go through the node's rules from genesis. From the state after the
   * last one, the chain-dependent state is translated and the ledger view of each Dijkstra block's
   * slot forecast across the boundary; every Dijkstra header the reference adopted must then pass
   * Praos2's validation, its VRF proof against the epoch nonce the translated state ticks into and
@@ -56,9 +57,9 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
   * does. No node path is changed.
   */
 class DijkstraCrossingSuite extends munit.FunSuite:
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
-  private val setup = RecordedLeiosSetup
-    .fromConfigFile(devnet.resolve("genesis/config.json"))
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
+  private val setup = NodeSetup
+    .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
   private val praos = setup.praos.copy(forks = setup.praos.forks.copy(maxMajorProtVer = 12))
   private val globals = Globals(setup.globals, praos.geometry)
@@ -126,10 +127,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
   private def word16(n: Int) = Word16.from(n).fold(e => fail(e.toString), identity)
   private def word32(n: Long) = Word32.from(n).fold(e => fail(e.toString), identity)
 
-  test("the chain crosses at slot 200, after the 33 Conway blocks") {
-    assertEquals(conwayBlocks.size, 33)
-    assertEquals(last.slot, BigInt(199))
-    assertEquals(dijkstraHeaders.map(_.blockNo), (33 to 40).map(BigInt(_)).toVector)
+  test("the chain crosses at slot 200, after the 32 Conway blocks") {
+    assertEquals(conwayBlocks.size, 32)
+    assertEquals(last.slot, BigInt(197))
+    assertEquals(dijkstraHeaders.map(_.blockNo), (32 to 41).map(BigInt(_)).toVector)
   }
 
   test("the chain-dependent state carries every Praos field and no announcement") {
@@ -200,7 +201,7 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     )
     val atTip = Praos2.ChainState(
       Some(
-        Praos2.Tip(last.hash, BlockNo.fromUnsigned(last.blockNo.toLong), SlotNo.fromUnsigned(199))
+        Praos2.Tip(last.hash, BlockNo.fromUnsigned(last.blockNo.toLong), SlotNo.fromUnsigned(197))
       ),
       DijkstraCrossing.chainDepState(praosState)
     )
@@ -211,7 +212,7 @@ class DijkstraCrossingSuite extends munit.FunSuite:
         .validate(config, h, ticked)
         .fold(e => fail(s"block ${h.blockNo} refused: $e"), identity)
     }
-    assertEquals(end.tip.map(_.blockNo.toBigInt), Some(BigInt(40)))
+    assertEquals(end.tip.map(_.blockNo.toBigInt), Some(BigInt(41)))
     assertNotEquals(end.protocol.praos.epochNonce, praosState.epochNonce)
   }
 
@@ -234,14 +235,20 @@ class DijkstraCrossingSuite extends munit.FunSuite:
   }
 
   test("past the stability window after the transition the forecast is out of range") {
-    // the tip's successor is the transition, so only the next era's window bounds it: 200 + 75
+    // from a tip at the last slot before the transition, whose successor is the transition, only
+    // the next era's window bounds it: 200 + 75 (the chain's own tip, block 31 at slot 197, is
+    // bounded by its era's window first: 197 + 1 + 75)
+    val lastConwaySlot = WithOrigin.At(SlotNo.fromUnsigned(199))
     val bound = SlotNo.fromUnsigned(275)
     assertEquals(praos.geometry.stabilityWindow.toBigInt, BigInt(75))
-    assert(forecast(SlotNo.fromUnsigned(274)).isRight)
+    assert(forecast(SlotNo.fromUnsigned(274), tipAt = lastConwaySlot).isRight)
     assertEquals(
-      forecast(bound),
-      Left(CrossingForecastFailure.OutsideForecastRange(tip, bound, bound))
+      forecast(bound, tipAt = lastConwaySlot),
+      Left(CrossingForecastFailure.OutsideForecastRange(lastConwaySlot, bound, bound))
     )
+    val own = SlotNo.fromUnsigned(273)
+    assert(forecast(SlotNo.fromUnsigned(272)).isRight)
+    assertEquals(forecast(own), Left(CrossingForecastFailure.OutsideForecastRange(tip, own, own)))
   }
 
   test("from an earlier tip the current era's window bounds the forecast first") {
@@ -335,7 +342,8 @@ class DijkstraCrossingSuite extends munit.FunSuite:
         tip,
         Translate.conwayToDijkstra(globals, state).fold(e => fail(e.toString), identity)
       )
-    val slots = dijkstraHeaders.map(slotOf) ++ Vector(249L, 250L, 274L).map(SlotNo.fromUnsigned)
+    // 272: the last slot the chain's tip at 197 forecasts
+    val slots = dijkstraHeaders.map(slotOf) ++ Vector(249L, 250L, 272L).map(SlotNo.fromUnsigned)
     val states = Vector(
       ledger,
       altered(FuturePParams.DefinitePParamsUpdate(_)),

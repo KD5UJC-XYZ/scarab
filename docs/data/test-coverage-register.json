@@ -1645,9 +1645,9 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraHeaderRulesSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/consensus/DijkstraCrossingSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosCertificateFixtureSuite.scala",
-        "fixtures/dijkstra-devnet/manifest.json",
-        "fixtures/dijkstra-devnet/blocks.tsv",
-        "fixtures/dijkstra-devnet/headers.tsv",
+        "fixtures/dijkstra-devnet-w49/manifest.json",
+        "fixtures/dijkstra-devnet-w49/blocks.tsv",
+        "fixtures/dijkstra-devnet-w49/headers.tsv",
         "fixtures/leios/testnet/headers-after-2168639.tsv",
         "fixtures/leios/testnet/blocks-after-2168639.tsv"
       ],

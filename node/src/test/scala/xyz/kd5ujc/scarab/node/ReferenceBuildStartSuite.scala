@@ -54,7 +54,7 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
         List(
           "follow",
           "--genesis-dir",
-          "fixtures/dijkstra-devnet/genesis",
+          "fixtures/dijkstra-devnet-w49/genesis",
           "--peer",
           "127.0.0.1:1",
           "--seconds",
@@ -70,7 +70,8 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
   // the options before the store is admitted and opened there)
   test("leios-rc-2026w47 with DatabasePath from --config and no --db opens its store there") {
     StorageTestKit.tempDir.use { dir =>
-      val genesis = java.nio.file.Path.of("fixtures", "dijkstra-devnet", "genesis").toAbsolutePath
+      val genesis =
+        java.nio.file.Path.of("fixtures", "dijkstra-devnet-w49", "genesis").toAbsolutePath
       val source = Files.readString(genesis.resolve("config.json"))
       val config = io.circe.parser
         .parse(source)
