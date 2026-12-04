@@ -114,6 +114,13 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
     CertifiedEbTxs.prepared[Id](closure)(Some(eb), truncated) match
       case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
       case other                                      => fail(other.toString)
+    // the block's record of an indefinite length, `[8, [_ header, body]]`, its body cut short
+    assertEquals(certifying.take(3), Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x82.toByte)))
+    val indefinite = Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x9f.toByte)) ++
+      certifying.drop(3).take(certifying.size - 4)
+    CertifiedEbTxs.prepared[Id](closure)(Some(eb), indefinite) match
+      case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
+      case other                                      => fail(other.toString)
     // a block that announces without certifying is still sent as stored, not decoded
     assertEquals(
       CertifiedEbTxs.prepared[Id](closure)(Some(eb), announcing.take(announcing.size - 1)),

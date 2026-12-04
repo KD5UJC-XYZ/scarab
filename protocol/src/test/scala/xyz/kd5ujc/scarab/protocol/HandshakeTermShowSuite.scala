@@ -74,4 +74,30 @@ class HandshakeTermShowSuite extends munit.FunSuite:
     )
     // binary16 1.5 is 0x3e00
     assertEquals(term(Term.FloatBits(2, BigInt(0x3e00))), "THalf 1.5")
+    // the fewest digits that read back, as `floatToDigits` gives them, where the JDK writes two
+    assertEquals(term(double(java.lang.Double.MIN_VALUE)), "TDouble 5.0e-324")
+    assertEquals(
+      term(Term.FloatBits(4, BigInt(java.lang.Float.floatToRawIntBits(java.lang.Float.MIN_VALUE)))),
+      "TFloat 1.0e-45"
+    )
+  }
+
+  test("a term as deep as a handshake message allows renders on a small stack") {
+    val deep = (1 to 5760).foldLeft(Term.Integer(0): Term)((t, _) => Term.Arr(Vector(t)))
+    val outcome = new java.util.concurrent.CompletableFuture[String]()
+    val thread = new Thread(
+      null,
+      () =>
+        try outcome.complete(term(Term.Tag(1, deep)))
+        catch case cause: Throwable => outcome.completeExceptionally(cause)
+        ()
+      ,
+      "term-show-small-stack",
+      256 * 1024
+    )
+    thread.start()
+    thread.join()
+    val shown = outcome.join()
+    assert(shown.startsWith("TTagged 1 (TList [TList [TList ["), shown.take(40))
+    assert(shown.endsWith("TInt 0" + "]" * 5760 + ")"), shown.takeRight(20))
   }
