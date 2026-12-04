@@ -2400,6 +2400,28 @@ object Targets:
     lazy val format =
       given Ask[SyncIO, ConsensusMirrorEnv] = Ask.const(env)
       SnapshotV10.format[SyncIO](SnapshotCheck.Full, ReferenceLayout.Release11_1)
+    // The genesis and the format, more than 100 MB, are built on their first use: here, before the
+    // probe, so that the first input probed is not charged for them whatever ran before it (the
+    // corpus builds them too, but a guard may probe a target before it reads the corpus).
+    def check(in: Input): Unit =
+      val decoder = format
+      probe("native-snapshot-v10") { bytes =>
+        decoder.decode(bytes.toArray).unsafeRunSync().foreach { snapshot =>
+          hit("native-snapshot-v10")
+          val sidecar = SnapshotV10
+            .sidecarOf(bytes.toArray)
+            .fold(e => throw new Violation(e.message), identity)
+          req(
+            snapshot.anchor == sidecar.anchor,
+            "native snapshot anchor differs from its sidecar"
+          )
+          val encoded = Codec.encode(sidecar)(using SnapshotSidecar.codec)
+          req(
+            Codec.decode(encoded)(using SnapshotSidecar.codec) == Right(sidecar),
+            "native sidecar round trip drops state or gap metadata"
+          )
+        }
+      }(in)
     Vector(
       Target(
         "native-snapshot-v10",
@@ -2436,23 +2458,7 @@ object Targets:
           )
           seeds
         ,
-        probe("native-snapshot-v10") { bytes =>
-          format.decode(bytes.toArray).unsafeRunSync().foreach { snapshot =>
-            hit("native-snapshot-v10")
-            val sidecar = SnapshotV10
-              .sidecarOf(bytes.toArray)
-              .fold(e => throw new Violation(e.message), identity)
-            req(
-              snapshot.anchor == sidecar.anchor,
-              "native snapshot anchor differs from its sidecar"
-            )
-            val encoded = Codec.encode(sidecar)(using SnapshotSidecar.codec)
-            req(
-              Codec.decode(encoded)(using SnapshotSidecar.codec) == Right(sidecar),
-              "native sidecar round trip drops state or gap metadata"
-            )
-          }
-        }
+        check
       )
     )
 
