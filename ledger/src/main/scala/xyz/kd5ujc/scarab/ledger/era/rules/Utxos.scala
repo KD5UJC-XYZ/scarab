@@ -28,7 +28,18 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TxLevel
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, ValidationPolicy}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, CertState, Conway, Dijkstra, EraTag, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  CertState,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley,
+  SlotNo
+}
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScriptEvaluator}
 
 // UTXOS as the reference writes it (cardano-ledger f649f975, the `Rules/Utxos.hs` of Alonzo, Babbage
@@ -63,26 +74,35 @@ enum TagMismatchDescription:
   case PassedUnexpectedly
   case FailedUnexpectedly(failures: NonEmptyList[FailureDescription])
 
-/** `EraRuleFailure "PPUP" era` (`Core/Era.hs`, cardano-ledger f649f975), of the eras whose UTXOS is
-  * typed: Alonzo's and Babbage's are Shelley's (`type instance EraRuleFailure "PPUP" AlonzoEra =
-  * ShelleyPpupPredFailure AlonzoEra`, `Alonzo/Rules/Ppup.hs:12`; `type instance EraRuleFailure
-  * "PPUP" BabbageEra = ShelleyPpupPredFailure BabbageEra`, `Babbage/Rules/Ppup.hs:12`); Conway has
-  * no PPUP, its failure is `VoidEraRule` (`Conway/Era.hs`), no value, and neither has Dijkstra
-  * (`Dijkstra/Era.hs:86-90`, cardano-ledger 9df9f98c).
+/** `EraRuleFailure "PPUP" era` (`Core/Era.hs`, cardano-ledger f649f975): Shelley's own
+  * (`Shelley/Rules/Ppup.hs:109`), and Allegra's, Mary's, Alonzo's and Babbage's are Shelley's
+  * (`type instance EraRuleFailure "PPUP" AllegraEra = Shelley.ShelleyPpupPredFailure AllegraEra`,
+  * `Allegra/Rules/Ppup.hs:12`; `Mary/Rules/Ppup.hs:12`; `Alonzo/Rules/Ppup.hs:12`;
+  * `Babbage/Rules/Ppup.hs:12`, cardano-ledger f649f975); Conway has no PPUP, its failure is
+  * `VoidEraRule` (`Conway/Era.hs`), no value, and neither has Dijkstra (`Dijkstra/Era.hs:86-90`,
+  * cardano-ledger 9df9f98c).
   */
 type PpupPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyPpupPredFailure[Shelley]
+  case Allegra  => ShelleyPpupPredFailure[Allegra]
+  case Mary     => ShelleyPpupPredFailure[Mary]
   case Alonzo   => ShelleyPpupPredFailure[Alonzo]
   case Babbage  => ShelleyPpupPredFailure[Babbage]
   case Conway   => Nothing
   case Dijkstra => Nothing
 
-/** `EraRuleEvent "PPUP" era`, as [[PpupPredFailure]]: Alonzo's and Babbage's are Shelley's
-  * `PpupEvent` ([[ShelleyPpupEvent]]), the event of their PPUP (`type instance EraRuleEvent "PPUP"
-  * AlonzoEra = Shelley.PpupEvent AlonzoEra`, `Alonzo/Rules/Ppup.hs:14`; `EraRule "PPUP" BabbageEra
-  * = Shelley.PPUP BabbageEra`, `Babbage/Era.hs:106`, cardano-ledger f649f975); Conway's and
-  * Dijkstra's are `VoidEraRule`.
+/** `EraRuleEvent "PPUP" era`, as [[PpupPredFailure]]: Shelley's to Babbage's are Shelley's
+  * `PpupEvent` ([[ShelleyPpupEvent]]), the event of their PPUP (`EraRule "PPUP" ShelleyEra = PPUP
+  * ShelleyEra`, `Shelley/Era.hs:215`; `EraRule "PPUP" AllegraEra = Shelley.PPUP AllegraEra`,
+  * `Allegra/Era.hs:69`; `EraRule "PPUP" MaryEra = Shelley.PPUP MaryEra`, `Mary/Era.hs:59`; `type
+  * instance EraRuleEvent "PPUP" AlonzoEra = Shelley.PpupEvent AlonzoEra`,
+  * `Alonzo/Rules/Ppup.hs:14`; `EraRule "PPUP" BabbageEra = Shelley.PPUP BabbageEra`,
+  * `Babbage/Era.hs:106`, cardano-ledger f649f975); Conway's and Dijkstra's are `VoidEraRule`.
   */
 type PpupEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyPpupEvent[Shelley]
+  case Allegra  => ShelleyPpupEvent[Allegra]
+  case Mary     => ShelleyPpupEvent[Mary]
   case Alonzo   => ShelleyPpupEvent[Alonzo]
   case Babbage  => ShelleyPpupEvent[Babbage]
   case Conway   => Nothing

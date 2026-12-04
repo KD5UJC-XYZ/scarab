@@ -10,13 +10,16 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
+  Allegra,
   Alonzo,
   Babbage,
   Coin,
   Conway,
   DeltaCoin,
   Dijkstra,
-  EraTag
+  EraTag,
+  Mary,
+  Shelley
 }
 import xyz.kd5ujc.scarab.plutus.ExUnits
 
@@ -153,12 +156,17 @@ object ConwayUtxoPredFailure:
   given [E <: EraTag]: CanEqual[ConwayUtxoPredFailure[E], ConwayUtxoPredFailure[E]] =
     CanEqual.derived
 
-/** `EraRuleFailure "UTXO" era`: Alonzo's is its own (`Alonzo/Rules/Utxo.hs:176`, cardano-ledger
-  * f649f975), as are Babbage's (`Babbage/Rules/Utxo.hs:100`, cardano-ledger f649f975), Conway's
-  * (`Conway/Rules/Utxo.hs:146`, cardano-ledger f649f975) and Dijkstra's
-  * (`Dijkstra/Rules/Utxo.hs:172`, cardano-ledger 9df9f98c). Each era adds its case with its rule.
+/** `EraRuleFailure "UTXO" era`: Shelley's is its own (`Shelley/Rules/Utxo.hs:191`, cardano-ledger
+  * f649f975), as are Allegra's (`Allegra/Rules/Utxo.hs:90`), Alonzo's (`Alonzo/Rules/Utxo.hs:176`),
+  * Babbage's (`Babbage/Rules/Utxo.hs:100`), Conway's (`Conway/Rules/Utxo.hs:146`, cardano-ledger
+  * f649f975) and Dijkstra's (`Dijkstra/Rules/Utxo.hs:172`, cardano-ledger 9df9f98c); Mary's is
+  * Allegra's (`Mary/Rules/Utxo.hs:14`, cardano-ledger f649f975), as Mary runs Allegra's UTXO. Each
+  * era adds its case with its rule.
   */
 type UtxoPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyUtxoPredFailure[Shelley]
+  case Allegra  => AllegraUtxoPredFailure[Allegra]
+  case Mary     => AllegraUtxoPredFailure[Mary]
   case Alonzo   => AlonzoUtxoPredFailure[Alonzo]
   case Babbage  => BabbageUtxoPredFailure[Babbage]
   case Conway   => ConwayUtxoPredFailure[Conway]
@@ -178,6 +186,41 @@ trait InjectUtxoFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): UtxoPredFailure[E]
 
 object InjectUtxoFailure:
+  /** `instance InjectRuleFailure "UTXO" ShelleyUtxoPredFailure ShelleyEra`
+    * (`Shelley/Rules/Utxo.hs:193`, cardano-ledger f649f975): the identity.
+    */
+  given shelley: InjectUtxoFailure[ShelleyUtxoPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyUtxoPredFailure[Shelley]): UtxoPredFailure[Shelley] = failure
+
+  /** `Shelley/Rules/Utxo.hs:195-196`, cardano-ledger f649f975: `UpdateFailure`. */
+  given shelleyPpup: InjectUtxoFailure[ShelleyPpupPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyPpupPredFailure[Shelley]): UtxoPredFailure[Shelley] =
+      ShelleyUtxoPredFailure.UpdateFailure(failure)
+
+  /** `instance InjectRuleFailure "UTXO" AllegraUtxoPredFailure AllegraEra`
+    * (`Allegra/Rules/Utxo.hs:92`, cardano-ledger f649f975): the identity. Shelley's failures are
+    * injected by build ([[AllegraUtxo.injectShelleyFailure]]).
+    */
+  given allegra: InjectUtxoFailure[AllegraUtxoPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: AllegraUtxoPredFailure[Allegra]): UtxoPredFailure[Allegra] = failure
+
+  /** `Allegra/Rules/Utxo.hs:94-95`, cardano-ledger f649f975: `UpdateFailure`. */
+  given allegraPpup: InjectUtxoFailure[ShelleyPpupPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyPpupPredFailure[Allegra]): UtxoPredFailure[Allegra] =
+      AllegraUtxoPredFailure.UpdateFailure(failure)
+
+  /** `instance InjectRuleFailure "UTXO" Allegra.AllegraUtxoPredFailure MaryEra`
+    * (`Mary/Rules/Utxo.hs:16`, cardano-ledger f649f975): the identity. Shelley's failures are
+    * injected by build ([[MaryUtxo.injectShelleyFailure]]).
+    */
+  given mary: InjectUtxoFailure[AllegraUtxoPredFailure[Mary], Mary] with
+    def injectFailure(failure: AllegraUtxoPredFailure[Mary]): UtxoPredFailure[Mary] = failure
+
+  /** `Mary/Rules/Utxo.hs:21-22`, cardano-ledger f649f975: `Allegra.UpdateFailure`. */
+  given maryPpup: InjectUtxoFailure[ShelleyPpupPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyPpupPredFailure[Mary]): UtxoPredFailure[Mary] =
+      AllegraUtxoPredFailure.UpdateFailure(failure)
+
   /** `instance InjectRuleFailure "UTXO" AlonzoUtxoPredFailure AlonzoEra`
     * (`Alonzo/Rules/Utxo.hs:178`, cardano-ledger f649f975): the identity.
     */
@@ -374,3 +417,41 @@ object EmbedUtxosInUtxo:
       DijkstraUtxoPredFailure.UtxosFailure(failure)
     def wrapEvent(event: UtxosEvent[Dijkstra]): AlonzoUtxoEvent[Dijkstra] =
       AlonzoUtxoEvent.UtxosEvent(event)
+
+/** `Embed (PPUP era) (UTXO era)` (`Shelley/Rules/Utxo.hs:649-658`, and Allegra's, which Mary's UTXO
+  * is, `Allegra/Rules/Utxo.hs:315-324`, cardano-ledger f649f975): how the UTXO of the eras that run
+  * PPUP themselves, Shelley to Mary, reports PPUP's failures and events (`wrapFailed`,
+  * `wrapEvent`), `Ev` being the events of that UTXO (Shelley's [[ShelleyUtxoEvent]], Allegra's
+  * [[AllegraUtxoEvent]]). One instance per era, in the companion.
+  */
+trait EmbedPpupInUtxo[E <: EraTag, Ev]:
+  def wrapFailed(failure: ShelleyPpupPredFailure[E]): UtxoPredFailure[E]
+  def wrapEvent(event: ShelleyPpupEvent[E]): Ev
+
+object EmbedPpupInUtxo:
+  /** Shelley's: `wrapFailed = UpdateFailure`, `wrapEvent = UpdateEvent`
+    * (`Shelley/Rules/Utxo.hs:657-658`, cardano-ledger f649f975).
+    */
+  given shelley: EmbedPpupInUtxo[Shelley, ShelleyUtxoEvent[Shelley]] with
+    def wrapFailed(failure: ShelleyPpupPredFailure[Shelley]): UtxoPredFailure[Shelley] =
+      ShelleyUtxoPredFailure.UpdateFailure(failure)
+    def wrapEvent(event: ShelleyPpupEvent[Shelley]): ShelleyUtxoEvent[Shelley] =
+      ShelleyUtxoEvent.UpdateEvent(event)
+
+  /** Allegra's: `wrapFailed = UpdateFailure`, `wrapEvent = UpdateEvent`
+    * (`Allegra/Rules/Utxo.hs:323-324`, cardano-ledger f649f975).
+    */
+  given allegra: EmbedPpupInUtxo[Allegra, AllegraUtxoEvent[Allegra]] with
+    def wrapFailed(failure: ShelleyPpupPredFailure[Allegra]): UtxoPredFailure[Allegra] =
+      AllegraUtxoPredFailure.UpdateFailure(failure)
+    def wrapEvent(event: ShelleyPpupEvent[Allegra]): AllegraUtxoEvent[Allegra] =
+      AllegraUtxoEvent.UpdateEvent(event)
+
+  /** Mary's, Allegra's instance at Mary (`EraRule "UTXO" MaryEra = Allegra.UTXO MaryEra`,
+    * `Mary/Era.hs:71`, cardano-ledger f649f975).
+    */
+  given mary: EmbedPpupInUtxo[Mary, AllegraUtxoEvent[Mary]] with
+    def wrapFailed(failure: ShelleyPpupPredFailure[Mary]): UtxoPredFailure[Mary] =
+      AllegraUtxoPredFailure.UpdateFailure(failure)
+    def wrapEvent(event: ShelleyPpupEvent[Mary]): AllegraUtxoEvent[Mary] =
+      AllegraUtxoEvent.UpdateEvent(event)
