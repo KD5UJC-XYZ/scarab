@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.effect.{IO, Resource}
 import cats.mtl.Raise
@@ -556,8 +557,8 @@ class HaskellImportSuite extends CatsEffectSuite:
   }
 
   private val dijkstraSetup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(JPath.of("fixtures/dijkstra-devnet/genesis"))
+    RecordedLeiosSetup
+      .fromDirectory(JPath.of("fixtures/dijkstra-devnet/genesis"))
       .fold(e => fail(e.message), identity)
   private val dijkstraChunk = ChunkSlots
     .fromSecurityParam(dijkstraSetup.geometry.k.toLong)

@@ -86,8 +86,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
 
   test("the node setup reads the genesis, funds and pool from `extraConfig` included") {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     assertEquals(setup.identity.magic, 164L)
     assertEquals(setup.genesis.geometry.epochSize, BigInt(21600))
@@ -109,8 +109,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
 
   test("the start state is in the Leios layout throughout: it writes as a Leios ledger file only") {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     val file = xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
       .of(setup.mirrorStart.ext)
@@ -137,8 +137,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
     "Dijkstra's epoch-0 trigger is carried, and under the Leios build the node starts in Dijkstra"
   ) {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     val forks = setup.praos.forks
     assertEquals(
@@ -156,8 +156,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
   }
   test("the node setup reads the Dijkstra genesis the configuration names") {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     val dijkstra = setup.globals.dijkstra.fold(fail("no Dijkstra genesis was read"))(identity)
     assertEquals(dijkstra.leiosCommitteeSize, BigInt(900))

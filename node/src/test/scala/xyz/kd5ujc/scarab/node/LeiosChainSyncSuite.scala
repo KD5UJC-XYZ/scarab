@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, EbPoint, Era, HfcHeader, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, EbPoint, Era, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -41,8 +41,8 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val source = Path.of("fixtures/leios/testnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(source.resolve("config/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(source.resolve("config/config.json"))
     .fold(e => fail(e.message), identity)
 
   private val notable: Map[String, LeiosHeader] = java.nio.file.Files

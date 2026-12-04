@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
@@ -43,8 +42,8 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
   */
 class Praos2ReferenceSuite extends munit.FunSuite:
   private val source = Path.of("fixtures/leios/testnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(source.resolve("config/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(source.resolve("config/config.json"))
     .fold(e => fail(e.message), identity)
   private val pools = setup.mirrorStart
     .ledger(None)
@@ -242,7 +241,8 @@ class Praos2ReferenceSuite extends munit.FunSuite:
         tagged("BlockSizeTooLarge", n(size), n(bound))
       case Praos2Error.LeiosEbTooBig(size, bound) =>
         tagged("LeiosEbTooBig", n(BigInt(size)), n(BigInt(bound.toLong)))
-      case Praos2Error.LeiosCertWithoutAnnouncement(_, _, _) => tagged("LeiosCertWithoutAnnouncement")
+      case Praos2Error.LeiosCertWithoutAnnouncement(_, _, _) =>
+        tagged("LeiosCertWithoutAnnouncement")
       case Praos2Error.LeiosCertTooYoung(a, s, first) =>
         tagged("LeiosCertTooYoung", n(a.toBigInt), n(s.toBigInt), n(first.toBigInt))
       case Praos2Error.KesBeforeStart(start, current) =>

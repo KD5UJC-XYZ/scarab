@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
@@ -35,8 +36,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{Envelope, HaskellLedgerFile, Has
 class LeiosBoundsEvidenceSuite extends FunSuite:
   private val fixture = JPath.of("fixtures/leios/state")
   private val setup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(fixture.resolve("genesis"))
+    RecordedLeiosSetup
+      .fromDirectory(fixture.resolve("genesis"))
       .fold(e => fail(e.message), identity)
   private val placement = Placement(setup.geometry, setup.byronHistory, setup.praos.forks)
   private val start: MirrorState = setup.mirrorStart

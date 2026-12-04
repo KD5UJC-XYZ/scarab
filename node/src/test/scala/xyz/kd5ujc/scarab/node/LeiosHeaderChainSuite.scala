@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
@@ -28,8 +27,8 @@ class LeiosHeaderChainSuite extends munit.FunSuite:
   private val dir = Path.of("fixtures", "leios", "testnet")
 
   private val setup: NodeSetup =
-    NodeSetup
-      .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config").resolve("config.json"))
+    RecordedLeiosSetup
+      .fromConfigFile(dir.resolve("config").resolve("config.json"))
       .fold(e => fail(e.message), identity)
   private val config = setup.praos
   private val stake =

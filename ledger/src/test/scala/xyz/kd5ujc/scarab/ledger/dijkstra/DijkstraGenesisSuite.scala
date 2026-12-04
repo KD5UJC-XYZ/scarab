@@ -61,14 +61,15 @@ class DijkstraGenesisSuite extends FunSuite:
     * kept as they are.
     */
   private def recut(json: Json): Json =
-    json.mapObject { o =>
-      val model = o("plutusV4CostModel")
+    RecordedDijkstraGenesis.renamedFee(json.mapObject { o =>
+      o("plutusV4CostModel")
         .flatMap(_.asArray)
         .fold(o)(a => o.add("plutusV4CostModel", Json.fromValues(extended(a))))
-      model("refInputsCostPerMultiAssetPolicy").fold(model)(fee =>
-        model.remove("refInputsCostPerMultiAssetPolicy").add("refInputsCostPerMultiAssetByte", fee)
-      )
-    }
+    })
+
+  /** A recorded case's field in its counterpart ([[recut]]): the fee under its new name. */
+  private def counterpart(field: String): String =
+    if field == "refInputsCostPerMultiAssetPolicy" then "refInputsCostPerMultiAssetByte" else field
 
   private def input(row: Json): Json =
     val base = parse(Files.readString(Path.of(field[String](row, "base"))))
@@ -168,14 +169,15 @@ class DijkstraGenesisSuite extends FunSuite:
       )
       val name = field[String](row, "name")
       val path = field[List[String]](row, "path")
-      // a field removed or of another JSON type is refused at that field: a unit of the execution
-      // units under the second of its names (`<|>`), the cost model by its own refusal
+      // a field removed or of another JSON type is refused at that field (the counterpart's): a
+      // unit of the execution units under the second of its names (`<|>`), the cost model by its
+      // own refusal
       if name.contains("/remove:") || name.contains("/wrongType:") then
         scarab.left.foreach(e =>
           e.problem match
             case ConfigProblem.GenesisField(f, at, _) =>
               assertEquals(f, GenesisFile.Dijkstra)
-              assertEquals(at.take(1).toList, path.take(1), e.message)
+              assertEquals(at.take(1).toList, path.take(1).map(counterpart), e.message)
             case _ => fail(s"not a genesis field refusal: ${e.message}")
         )
       scarab.foreach(same(_, field[Json](reference(row), "result")))
@@ -224,61 +226,55 @@ class DijkstraGenesisSuite extends FunSuite:
     )
   }
 
-  /** The recorded testnet file with the 369-parameter model the Leios build reads, the fee still
-    * under its old name.
-    */
-  private val testnet: Json =
-    parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
-      .mapObject(o =>
-        o.add(
-          "plutusV4CostModel",
-          Json.fromValues(
-            extended(o("plutusV4CostModel").flatMap(_.asArray).getOrElse(Vector.empty))
-          )
-        )
-      )
-
   /** The recorded testnet file, as the 11.1 and 11.2 builds read it. */
   private val testnetRecorded: Json =
     parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
+
+  /** The recorded testnet file's counterpart the Leios build reads ([[recut]]). */
+  private val testnet: Json = recut(testnetRecorded)
 
   private def renamed(json: Json, value: Json): Json =
     json.mapObject(o =>
       o.remove("refInputsCostPerMultiAssetPolicy").add("refInputsCostPerMultiAssetByte", value)
     )
 
+  /** Where the Leios build refuses `json`, or the fee it reads. */
+  private def leiosFee(json: Json): Either[(GenesisFile, List[String]), BigInt] =
+    DijkstraGenesis
+      .read(json)
+      .left
+      .map(_.problem match
+        case ConfigProblem.GenesisField(f, at, _) => (f, at.toList)
+        case other                                => fail(other.toString))
+      .map(_.refInputsCostPerMultiAssetByte)
+
   test(
-    "the Leios build reads refInputsCostPerMultiAssetByte, else the old name, each as a CoinPerByte (cardano-ledger 2db03976)"
+    "the Leios build reads refInputsCostPerMultiAssetByte alone, as a CoinPerByte (cardano-ledger cf400247 and fa5547e6)"
   ) {
-    def read(json: Json) = DijkstraGenesis.read(json).map(_.refInputsCostPerMultiAssetByte)
-    assertEquals(read(renamed(testnet, Json.fromInt(7))), Right(BigInt(7)))
+    val atNewName = Left((GenesisFile.Dijkstra, List("refInputsCostPerMultiAssetByte")))
+    assertEquals(leiosFee(renamed(testnet, Json.fromInt(7))), Right(BigInt(7)))
     // both names: the new one is read
     assertEquals(
-      read(testnet.mapObject(_.add("refInputsCostPerMultiAssetByte", Json.fromInt(9)))),
-      Right(BigInt(9))
+      leiosFee(testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", Json.fromInt(9)))),
+      leiosFee(testnet)
     )
-    // the new name's value not a CoinPerByte: the old name is read (`<|>`)
-    assertEquals(
-      read(testnet.mapObject(_.add("refInputsCostPerMultiAssetByte", Json.fromString("x")))),
-      read(testnet)
+    // the old name alone is not read: the new one is missing
+    val oldOnly = testnet.mapObject(o =>
+      o.remove("refInputsCostPerMultiAssetByte")
+        .add("refInputsCostPerMultiAssetPolicy", Json.fromInt(7))
     )
-    // a negative fee or one past the Word64 maximum is refused under either name, at the old name
-    // when the new one is refused too
+    assertEquals(leiosFee(oldOnly), atNewName)
+    // the new name's value not a CoinPerByte: refused there, whatever the old name holds
+    for old <- Vector(None, Some(Json.fromInt(7))) do
+      val json = testnet.mapObject(o =>
+        old
+          .fold(o)(o.add("refInputsCostPerMultiAssetPolicy", _))
+          .add("refInputsCostPerMultiAssetByte", Json.fromString("x"))
+      )
+      assertEquals(leiosFee(json), atNewName)
+    // a negative fee or one past the Word64 maximum is refused
     for value <- Vector(Json.fromInt(-1), Json.fromBigInt(BigInt(2).pow(64))) do
-      for json <- Vector(
-          renamed(testnet, value),
-          testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", value))
-        )
-      do
-        assertEquals(
-          DijkstraGenesis
-            .read(json)
-            .left
-            .map(_.problem match
-              case ConfigProblem.GenesisField(f, at, _) => (f, at.toList)
-              case other                                => fail(other.toString)),
-          Left((GenesisFile.Dijkstra, List("refInputsCostPerMultiAssetPolicy")))
-        )
+      assertEquals(leiosFee(renamed(testnet, value)), atNewName)
   }
 
   test("the 11.1 and 11.2 builds read only the old name, as an Integer") {

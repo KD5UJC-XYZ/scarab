@@ -34,10 +34,7 @@ class DijkstraGenesisStartSuite extends FunSuite:
         .parse(ReferenceBuild.Leios)(Files.readString(dir.resolve("config.json")), true)
     )
     right(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        config,
-        name => Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
-      )
+      RecordedLeiosSetup.assemble(config, dir)
     )
 
   private val fixture = Path.of("fixtures/reference/dijkstra-epoch")

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import io.circe.parser.parse
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
@@ -165,7 +166,7 @@ object AlonzoRecorded extends munit.Assertions:
     )
     loaded.corpora.filter(_.era == RefusalEra.Alonzo).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val globals = Globals(setup.globals, setup.geometry)
       val codecs = right(s"${c.path} layout")(ReferenceRefusalSuite.stateCodecs(c.build))

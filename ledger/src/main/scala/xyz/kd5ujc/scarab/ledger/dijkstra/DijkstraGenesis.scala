@@ -168,22 +168,18 @@ object DijkstraGenesis:
     )
 
   /** The fee per byte of the multi-assets of the reference inputs, as the build reads it. The Leios
-    * build reads it as a `CoinPerByte` under its name `refInputsCostPerMultiAssetByte`, or, when
-    * that key is absent or its value is not one, under the old name
-    * `refInputsCostPerMultiAssetPolicy`, a refusal being the old key's (`o .:
-    * "refInputsCostPerMultiAssetByte" <|> o .: "refInputsCostPerMultiAssetPolicy"`, aeson's `<|>`
-    * of `Parser` running the right side on any failure of the left and reporting the right side's;
-    * `Dijkstra/PParams.hs:468-470`, cardano-ledger 2db03976, commits 09d00711f, 19483ab82 and
-    * 384105bdc). The 11.1 and 11.2 builds read the old name as a `Coin`, an `Integer`
-    * (`Coin.hs:93-103`, cardano-ledger 9df9f98c), as Scarab read it before.
+    * build reads it as a `CoinPerByte` under its name `refInputsCostPerMultiAssetByte` alone (`o .:
+    * "refInputsCostPerMultiAssetByte"`, `Dijkstra/PParams.hs:467`, cardano-ledger cf400247 and
+    * fa5547e6): the old name `refInputsCostPerMultiAssetPolicy`, which the compat branch's 2db03976
+    * still read when the new one failed (`:468-470` there), is not read. The 11.1 and 11.2 builds
+    * read the old name as a `Coin`, an `Integer` (`Coin.hs:93-103`, cardano-ledger 9df9f98c;
+    * `Dijkstra/PParams.hs:466` at 29a7d656), as Scarab read it before.
     */
   private def refInputsCostPerMultiAsset(o: JsonObject)(using
       build: ReferenceBuild
   ): Either[ConfigError, BigInt] =
     build match
-      case ReferenceBuild.Leios =>
-        req(o, "refInputsCostPerMultiAssetByte")(perByte)
-          .orElse(req(o, "refInputsCostPerMultiAssetPolicy")(perByte))
+      case ReferenceBuild.Leios => req(o, "refInputsCostPerMultiAssetByte")(perByte)
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
         req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
 

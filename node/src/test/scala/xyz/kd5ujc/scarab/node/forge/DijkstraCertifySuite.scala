@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
@@ -116,7 +117,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val build = ReferenceBuild.Leios
 
   private lazy val setup: NodeSetup =
-    NodeSetup.fromDirectory(build)(devnet.resolve("genesis")).fold(e => fail(e.message), identity)
+    RecordedLeiosSetup.fromDirectory(devnet.resolve("genesis")).fold(e => fail(e.message), identity)
 
   private def geometry = setup.praos.geometry
   private def transition = setup.praos.forks.transition(geometry.k)

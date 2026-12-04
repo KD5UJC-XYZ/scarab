@@ -123,8 +123,8 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   // --- across the boundary: the devnet ---------------------------------------------------------
 
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
-  private lazy val devnetSetup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
+  private lazy val devnetSetup = RecordedLeiosSetup
+    .fromConfigFile(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
   private lazy val devnetPraos = devnetSetup.praos
 
@@ -331,8 +331,8 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
         )
       }
       body(
-        NodeSetup
-          .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+        RecordedLeiosSetup
+          .fromConfigFile(dir.resolve("config.json"))
           .fold(e => fail(e.message), identity)
       )
     finally
@@ -443,8 +443,8 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   // --- within Dijkstra: the public testnet -------------------------------------------------------
 
   private val testnet = Path.of("fixtures", "leios")
-  private lazy val testnetSetup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(testnet.resolve("testnet/config/config.json"))
+  private lazy val testnetSetup = RecordedLeiosSetup
+    .fromConfigFile(testnet.resolve("testnet/config/config.json"))
     .fold(e => fail(e.message), identity)
 
   /** The testnet's state at slot 2,168,639 as the node's anchor: its ledger and header state read

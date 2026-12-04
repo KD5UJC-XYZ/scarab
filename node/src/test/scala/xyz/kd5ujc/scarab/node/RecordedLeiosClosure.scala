@@ -78,10 +78,7 @@ object RecordedLeiosClosure extends munit.Assertions:
         .map(_.message)
     )
     right(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        config,
-        name => Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
-      )
+      RecordedLeiosSetup.assemble(config, dir)
     )
 
   private def items(n: Node): Vector[Node] = n.value match

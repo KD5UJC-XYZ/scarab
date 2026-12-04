@@ -26,7 +26,9 @@ enum CostModelLanguage(val tag: Int, val key: String, val initialCount: Int):
     case PlutusV2            => ParamNames.v2
     case PlutusV3 | PlutusV4 => ParamNames.v3
 
-  /** `costModelInitParamNames` (`CostModels.hs` lines 227-228, cardano-ledger f649f975). */
+  /** `costModelInitParamNames` (`CostModels.hs` lines 227-228, cardano-ledger f649f975), as the
+    * 11.1 and 11.2 builds have them; a build's are [[GenesisCostModels.initialNames]].
+    */
   def initialNames: Vector[String] = parameterNames.take(initialCount)
 
 /** Why a genesis file's cost models are refused. Each case is a failure of the reference's JSON
@@ -147,7 +149,7 @@ object GenesisCostModels:
   /** `FromJSON AlonzoGenesis` for the cost models (`Alonzo/Genesis.hs` lines 222-242,
     * cardano-ledger f649f975).
     */
-  def alonzo(genesis: Json): Either[CostModelProblem, Alonzo] =
+  def alonzo(genesis: Json)(using ReferenceBuild): Either[CostModelProblem, Alonzo] =
     for
       o <- genesis.asObject.toRight(CostModelProblem.NotObject(genesis))
       raw <- o("costModels").toRight(CostModelProblem.MissingField("costModels"))
@@ -161,7 +163,9 @@ object GenesisCostModels:
   /** `FromJSON AlonzoExtraConfig` (`Alonzo/Genesis.hs` lines 110-114, cardano-ledger f649f975): an
     * absent or null `extraConfig` has no models, and `costModels` is optional in it.
     */
-  private def extraConfig(genesis: JsonObject): Either[CostModelProblem, Option[Models]] =
+  private def extraConfig(genesis: JsonObject)(using
+      ReferenceBuild
+  ): Either[CostModelProblem, Option[Models]] =
     present(genesis, "extraConfig")
       .traverse { config =>
         for
@@ -177,7 +181,7 @@ object GenesisCostModels:
   /** The PlutusV3 cost model of a Conway genesis file (`Conway/PParams.hs` line 1095,
     * cardano-ledger f649f975).
     */
-  def conwayPlutusV3(genesis: Json): Either[CostModelProblem, Vector[Long]] =
+  def conwayPlutusV3(genesis: Json)(using ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
     for
       o <- genesis.asObject.toRight(CostModelProblem.NotObject(genesis))
       raw <- o("plutusV3CostModel").toRight(CostModelProblem.MissingField("plutusV3CostModel"))
@@ -190,18 +194,10 @@ object GenesisCostModels:
     * fa5547e6 `:451`): an array of exactly the build's initial number of PlutusV4 parameters
     * ([[plutusV4InitialCount]]).
     */
-  def plutusV4(value: Json)(using build: ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
-    val language = CostModelLanguage.PlutusV4
-    for
-      array <- value.asArray.toRight(CostModelProblem.NotArray(value))
-      values <- array.traverse(int64(Some(language), _))
-      expected = plutusV4InitialCount(build)
-      _ <- Either.cond(
-        values.sizeIs == expected,
-        (),
-        CostModelProblem.ParameterCount(language, values.size, expected)
-      )
-    yield values
+  def plutusV4(value: Json)(using ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
+    value.asArray
+      .toRight(CostModelProblem.NotArray(value))
+      .flatMap(parseAsArray(lenient = false, CostModelLanguage.PlutusV4, _))
 
   /** `costModelInitParamCount PlutusV4` of the build's ledger: 251 up to cardano-ledger cf400247
     * (`CostModels.hs:233-241` at f649f975), and 369 under the Leios build rc-2026w49, whose
@@ -212,6 +208,33 @@ object GenesisCostModels:
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
       CostModelLanguage.PlutusV4.initialCount
     case ReferenceBuild.Leios => 369
+
+  /** `costModelInitParamCount` of `language` in the build: [[CostModelLanguage.initialCount]], but
+    * PlutusV4's is the build's ([[plutusV4InitialCount]]).
+    */
+  def initialCount(language: CostModelLanguage)(using build: ReferenceBuild): Int =
+    language match
+      case CostModelLanguage.PlutusV4 => plutusV4InitialCount(build)
+      case CostModelLanguage.PlutusV1 | CostModelLanguage.PlutusV2 | CostModelLanguage.PlutusV3 =>
+        language.initialCount
+
+  /** `costModelInitParamNames` of `language` in the build, the first [[initialCount]] of its names
+    * (`CostModels.hs:228-229`, cardano-ledger fa5547e6). They are
+    * [[CostModelLanguage.parameterNames]], but PlutusV4's in the Leios build, which are those of
+    * plutus 1.73.0.0's own `ParamName` (`PlutusLedgerApi/V4/ParamName.hs` at `889179340`;
+    * `plutusVXParamNames PlutusV4`, `CostModels.hs:263-267`, cardano-ledger fa5547e6): the 361 of
+    * [[ParamNames.v3]] and the eight of [[ParamNames.policyFilters]], 369, in that order. A genesis
+    * cost model given by name is read by these names.
+    */
+  def initialNames(language: CostModelLanguage)(using build: ReferenceBuild): Vector[String] =
+    val names = language match
+      case CostModelLanguage.PlutusV4 =>
+        build match
+          case ReferenceBuild.Leios => ParamNames.v3 ++ ParamNames.policyFilters
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => language.parameterNames
+      case CostModelLanguage.PlutusV1 | CostModelLanguage.PlutusV2 | CostModelLanguage.PlutusV3 =>
+        language.parameterNames
+    names.take(initialCount(language))
 
   /** `parseCostModels` (`CostModels.hs` lines 141-165, cardano-ledger f649f975).
     *
@@ -224,7 +247,7 @@ object GenesisCostModels:
       lenient: Boolean,
       languages: Vector[CostModelLanguage],
       value: Json
-  ): Either[CostModelProblem, Models] =
+  )(using ReferenceBuild): Either[CostModelProblem, Models] =
     for
       o <- value.asObject.toRight(CostModelProblem.NotObject(value))
       chosen = if languages.isEmpty then CostModelLanguage.values.toVector else languages
@@ -240,7 +263,7 @@ object GenesisCostModels:
       lenient: Boolean,
       o: JsonObject,
       language: CostModelLanguage
-  ): Either[CostModelProblem, Option[Vector[Long]]] =
+  )(using ReferenceBuild): Either[CostModelProblem, Option[Vector[Long]]] =
     present(o, language.key).traverse { value =>
       value.fold(
         jsonNull = Left(CostModelProblem.NotObjectOrArray(language, value)),
@@ -253,43 +276,47 @@ object GenesisCostModels:
     }
 
   /** `parseCostModelAsMap` (`CostModels.hs` lines 182-186, cardano-ledger f649f975): the parameters
-    * by name, in the order of the names, and the object must have exactly the initial number of
-    * keys unless lenient.
+    * by name, in the order of the build's names ([[initialNames]]), and the object must have
+    * exactly the initial number of keys unless lenient.
     */
   private def parseAsMap(
       lenient: Boolean,
       language: CostModelLanguage,
       m: JsonObject
-  ): Either[CostModelProblem, Vector[Long]] =
+  )(using ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
+    val names = initialNames(language)
     for
       named <- m.toVector.traverse((name, value) => int64(Some(language), value).tupleLeft(name))
       byName = named.toMap
-      missing = language.initialNames.filterNot(byName.contains)
+      missing = names.filterNot(byName.contains)
       _ <- Either.cond(missing.isEmpty, (), CostModelProblem.MissingParameters(language, missing))
       _ <- guardNumberOfParameters(lenient, language, m.size)
-    yield language.initialNames.map(byName)
+    yield names.map(byName)
 
   /** `parseCostModelAsArray` (`CostModels.hs` lines 188-192, cardano-ledger f649f975). */
   private def parseAsArray(
       lenient: Boolean,
       language: CostModelLanguage,
       a: Vector[Json]
-  ): Either[CostModelProblem, Vector[Long]] =
+  )(using ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
     for
       values <- a.traverse(int64(Some(language), _))
       _ <- guardNumberOfParameters(lenient, language, values.size)
     yield values
 
-  /** `guardNumberOfParameters` (`CostModels.hs` lines 194-203, cardano-ledger f649f975). */
+  /** `guardNumberOfParameters` (`CostModels.hs` lines 194-203, cardano-ledger f649f975), against
+    * the build's initial count ([[initialCount]]).
+    */
   private def guardNumberOfParameters(
       lenient: Boolean,
       language: CostModelLanguage,
       supplied: Int
-  ): Either[CostModelProblem, Unit] =
+  )(using ReferenceBuild): Either[CostModelProblem, Unit] =
+    val expected = initialCount(language)
     Either.cond(
-      lenient || supplied == language.initialCount,
+      lenient || supplied == expected,
       (),
-      CostModelProblem.ParameterCount(language, supplied, language.initialCount)
+      CostModelProblem.ParameterCount(language, supplied, expected)
     )
 
   /** The `Unknown` models of a lenient parse and `mkCostModelsLenient` (`CostModels.hs` lines

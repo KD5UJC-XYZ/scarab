@@ -117,10 +117,8 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
   private val extras = ProtocolState
     .initial(
       xyz.kd5ujc.scarab.protocol.Era.Conway,
-      NodeSetup
-        .fromConfigFile(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)(
-          java.nio.file.Path.of("fixtures/leios/testnet/config/config.json")
-        )
+      RecordedLeiosSetup
+        .fromConfigFile(java.nio.file.Path.of("fixtures/leios/testnet/config/config.json"))
         .fold(e => fail(e.message), identity)
         .identity
         .shelleyGenesis

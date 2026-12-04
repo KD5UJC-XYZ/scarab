@@ -81,8 +81,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
 
   private lazy val setup: NodeSetup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(devnet.resolve("genesis"))
+    RecordedLeiosSetup
+      .fromDirectory(devnet.resolve("genesis"))
       .fold(e => fail(e.message), identity)
 
   private def geometry = setup.praos.geometry

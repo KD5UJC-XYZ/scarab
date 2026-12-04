@@ -42,7 +42,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.{
   EarlierLedger,
   LocalSubmission,
@@ -236,7 +236,7 @@ class ReferenceRefusalSuite extends FunSuite:
       ShelleyBasedEra[E]
   ): Either[ReplayProblem, Recorded[E]] =
     for
-      setup <- NodeSetup
+      setup <- RecordedLeiosSetup
         .fromFiles(rules)(name => c.genesis.get(name).map(_.toArray))
         .leftMap(ReplayProblem.Genesis(_))
       state <- c.states.get(rc.state).toRight(ReplayProblem.NoFile(rc.state))

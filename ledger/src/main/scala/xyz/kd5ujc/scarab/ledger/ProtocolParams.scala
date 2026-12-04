@@ -259,7 +259,9 @@ object ProtocolParams:
     * `alonzoInjectCostModels` lays over the current parameters' models, cardano-ledger f649f975
     * `Alonzo/Transition.hs:47-66`), by language index.
     */
-  def injectedCostModels(alonzo: Json): Either[ConfigError, Map[Int, Vector[BigInt]]] =
+  def injectedCostModels(alonzo: Json)(using
+      ReferenceBuild
+  ): Either[ConfigError, Map[Int, Vector[BigInt]]] =
     GenesisCostModels
       .alonzo(alonzo)
       .bimap(genesisCostModel, _.extra.getOrElse(GenesisCostModels.Models.empty).flatten)

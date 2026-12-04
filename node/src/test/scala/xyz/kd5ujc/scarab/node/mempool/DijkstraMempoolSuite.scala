@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
 import cats.data.{NonEmptyChain, NonEmptyVector}
 import cats.effect.IO
@@ -97,8 +98,8 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
 
   private lazy val setup: NodeSetup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(devnet.resolve("genesis"))
+    RecordedLeiosSetup
+      .fromDirectory(devnet.resolve("genesis"))
       .fold(e => fail(e.message), identity)
 
   private def geometry = setup.praos.geometry

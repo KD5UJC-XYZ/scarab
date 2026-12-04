@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.protocol.{EbHash, Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
+import xyz.kd5ujc.scarab.protocol.{EbHash, Era}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -35,7 +36,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64,
   WithOrigin
 }
-import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
+import xyz.kd5ujc.scarab.node.MirrorSteps
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
@@ -56,8 +57,8 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
   */
 class DijkstraCrossingSuite extends munit.FunSuite:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
   private val praos = setup.praos.copy(forks = setup.praos.forks.copy(maxMajorProtVer = 12))
   private val globals = Globals(setup.globals, praos.geometry)

@@ -11,10 +11,10 @@ import xyz.kd5ujc.scarab.uplc.PlutusRelease
   * build evaluating as that release does.
   */
 class PlutusReleasesSuite extends munit.FunSuite:
-  test("11.1 and 11.2 evaluate as plutus 1.71.0.0, the Leios build rc-2026w49 as 1.72.0.0") {
+  test("11.1 and 11.2 evaluate as plutus 1.71.0.0, the Leios build rc-2026w49 as 1.73.0.0") {
     assertEquals(PlutusReleases.of(ReferenceBuild.Release11_1), PlutusRelease.Plutus1_71)
     assertEquals(PlutusReleases.of(ReferenceBuild.Release11_2), PlutusRelease.Plutus1_71)
-    assertEquals(PlutusReleases.of(ReferenceBuild.Leios), PlutusRelease.Plutus1_72)
+    assertEquals(PlutusReleases.of(ReferenceBuild.Leios), PlutusRelease.Plutus1_73)
   }
 
   test("the node's backend of a build: a free variable in a branch never taken, at protocol 12") {

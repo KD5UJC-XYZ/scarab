@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
 import io.circe.parser.parse
@@ -193,7 +194,7 @@ object BabbageRecorded extends munit.Assertions:
     )
     loaded.corpora.filter(_.era == RefusalEra.Babbage).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val globals = Globals(setup.globals, setup.geometry)
       val codecs = right(s"${c.path} layout")(ReferenceRefusalSuite.stateCodecs(c.build))

@@ -46,7 +46,6 @@ import xyz.kd5ujc.scarab.protocol.{
   HfcHeader,
   LeiosFetch,
   LeiosNotify,
-  ReferenceBuild,
   TxSubmission2Fixtures
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -72,8 +71,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val source = Path.of("fixtures/leios/testnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(source.resolve("config/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(source.resolve("config/config.json"))
     .fold(e => fail(e.message), identity)
 
   /** The fixture's headers by name, with the envelope the reference sent each in. */
