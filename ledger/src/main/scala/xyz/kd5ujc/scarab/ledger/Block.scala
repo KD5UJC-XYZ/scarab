@@ -391,22 +391,7 @@ object Block:
     decodeWith(raw, DetachedRecords.Shapes.block)(root =>
       envelope(root, None).flatMap {
         case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
-          val version = DecoderVersion.of(era)
-          for
-            items <- CborRead.array(n, DecodeField.Block).leftMap(fail)
-            first <- items.headOption.toRight(
-              fail(
-                if n.isIndefinite then
-                  LedgerDecodeError.Expected(
-                    DecodeField.Header,
-                    LedgerDecodeError.Shape.Array,
-                    Value.Simple(31)
-                  )
-                else LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd)
-              )
-            )
-            header <- Header.fromRaw(era, first.original, version)
-          yield Right(new Segments(era, header, version, items, n.isIndefinite))
+          segmentsOf(era, n).map(Right(_))
         // a block of an era with invalid transactions, read up to its header as the block
         // decoder reads it
         case Enveloped.Shelley(era, n) =>
@@ -416,6 +401,45 @@ object Block:
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
       }
     )
+
+  /** The block encoded as `raw`, its CBOR parsed once and read by the era its envelope names: a
+    * block of Shelley, Allegra or Mary up to its segments, as [[decodeSegments]] reads it (the
+    * `Right`), for a reader that reads them in the reference's order; any other as
+    * [[decodeShelley]] reads it, with the same refusals (the `Left`). The node reads a block's bytes
+    * once whichever era's reader takes it (`Prepared.decode`, #85), as the reference's block
+    * decoder reads the era's tag, then that era's block (`decodeDiskHfcBlock`,
+    * `Ouroboros/Consensus/Cardano/Node.hs:174-196`, ouroboros-consensus 2416493b).
+    */
+  private[ledger] def decodeByEra(raw: Bytes): Either[ChainError, Either[Block, Segments]] =
+    decodeWith(raw, DetachedRecords.Shapes.block)(root =>
+      envelope(root, None).flatMap {
+        case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
+          segmentsOf(era, n).map(Right(_))
+        case Enveloped.Shelley(_, _) | Enveloped.Dijkstra | Enveloped.Byron(_, _, _) =>
+          read(root, None, DecoderVersion.of).map(Left(_))
+      }
+    )
+
+  /** The block's list `n` of a block of `era`, of any length, and its header, as [[Segments]]
+    * holds them: the header refused where the list holds none, as a segment is.
+    */
+  private def segmentsOf(era: Era, n: Node): Either[ChainError, Segments] =
+    val version = DecoderVersion.of(era)
+    for
+      items <- CborRead.array(n, DecodeField.Block).leftMap(fail)
+      first <- items.headOption.toRight(
+        fail(
+          if n.isIndefinite then
+            LedgerDecodeError.Expected(
+              DecodeField.Header,
+              LedgerDecodeError.Shape.Array,
+              Value.Simple(31)
+            )
+          else LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd)
+        )
+      )
+      header <- Header.fromRaw(era, first.original, version)
+    yield new Segments(era, header, version, items, n.isIndefinite)
 
   private[ledger] object Segments:
     /** What a reader of the segments reads them with, each refusal the block decoder's: a segment

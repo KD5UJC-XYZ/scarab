@@ -38,9 +38,9 @@ class VerificationCacheSuite extends ScalaCheckSuite:
   private val prepared: Vector[Prepared] =
     raws.flatMap(NodeRules.decodeShelley(_, setup.layout))
 
-  /** Every witness check of a block the rules ask for, key and bootstrap witnesses alike: an
-    * Alonzo, Babbage or Conway block's as its era's UTXOW asks (`verifiedWitsAsked`), the others'
-    * as the flat rules ask.
+  /** Every witness check of a block the rules ask for, key and bootstrap witnesses alike: a block
+    * read into its era's types as its era's UTXOW asks (`verifiedWitsAsked`), one the era's types
+    * refuse every witness of its transactions, as the cache warms them.
     */
   private def checksOf(p: Prepared): Vector[(Bytes, Bytes, Bytes)] = p match
     case Prepared.Flat(_, txs) =>
@@ -49,6 +49,9 @@ class VerificationCacheSuite extends ScalaCheckSuite:
           (k, s) => (k, s, tx.body.id)
         }
       }
+    case Prepared.Shelley(read) => asked(read.block.blockBody)
+    case Prepared.Allegra(read) => asked(read.block.blockBody)
+    case Prepared.Mary(read)    => asked(read.block.blockBody)
     case Prepared.Alonzo(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
     case Prepared.Babbage(read) => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
     case Prepared.Conway(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))

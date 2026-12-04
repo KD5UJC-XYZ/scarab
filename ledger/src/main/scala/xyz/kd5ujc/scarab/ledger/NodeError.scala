@@ -452,7 +452,14 @@ enum ChainError extends NodeError:
     */
   case AlonzoBlock(slot: BigInt, era: xyz.kd5ujc.scarab.protocol.Era, cause: AlonzoBlockDefect)
 
+  /** The node reaches no verdict on the Shelley, Allegra or Mary block (of `era`) of `slot`, which
+    * its era rules apply ([[ShelleyBlockDefect]]), as [[AlonzoBlock]] for an Alonzo or Babbage
+    * block's: the follower withholds the block and goes on (`BlockNoVerdict.ofShelley`, issue 567).
+    */
+  case ShelleyBlock(slot: BigInt, era: xyz.kd5ujc.scarab.protocol.Era, cause: ShelleyBlockDefect)
+
   def message: String = this match
+    case ShelleyBlock(slot, era, cause) => s"the $era block of slot $slot: ${cause.message}"
     case AlonzoBlock(slot, era, cause) => s"the $era block of slot $slot: ${cause.message}"
     case DijkstraBlock(slot, cause)    => s"the Dijkstra block of slot $slot: ${cause.message}"
     case ConwayBlock(slot, cause)      => s"the Conway block of slot $slot: ${cause.message}"
