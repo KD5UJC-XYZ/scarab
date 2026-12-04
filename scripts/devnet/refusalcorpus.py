@@ -48,7 +48,7 @@ GENESIS = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", 
 # `up-dijkstra --conway-only` the Leios build, whose cluster also has a Dijkstra genesis and names its configuration
 # `config.json`, and whose image has no `socat`.
 DEFAULT_BUILD = "11.1"
-LEIOS = "leios-rc-2026w47"
+LEIOS = "leios-rc-2026w49"
 BUILDS = {
     "11.1": {"version": "cardano-node 11.1.", "files": GENESIS, "relay": "socat"},
     LEIOS: {"revision": LEIOS_NODE_REVISION, "files": (*LEIOS_GENESIS, "config.json"), "relay": "perl"},
