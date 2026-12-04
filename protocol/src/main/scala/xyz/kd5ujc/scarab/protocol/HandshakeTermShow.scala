@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.protocol
 
+import cats.Eval
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, HaskellShow}
 
 import Handshake.Term
@@ -20,11 +22,14 @@ private[protocol] object HandshakeTermShow:
   /** Whether `n` is an `Int` (64 bits), which cborg reads as `TInt`. */
   def isInt(n: BigInt): Boolean = n >= IntMin && n <= IntMax
 
-  /** `show` of a term. */
-  def term(t: Term): String = shows(0, t)
+  /** `show` of a term. Stack safe: a term nests as deep as its message is long. */
+  def term(t: Term): String = shows(0, t).value
 
   /** `show` of a list of terms. */
-  def list(ts: Vector[Term]): String = ts.map(term).mkString("[", ",", "]")
+  def list(ts: Vector[Term]): String = listed(ts).value
+
+  private def listed(ts: Vector[Term]): Eval[String] =
+    ts.traverse(t => Eval.defer(shows(0, t))).map(_.mkString("[", ",", "]"))
 
   private def paren(p: Int, s: String): String = if p > 10 then s"($s)" else s
 
@@ -33,31 +38,41 @@ private[protocol] object HandshakeTermShow:
 
   private def unsigned(bytes: Bytes): BigInt = BigInt(1, bytes.toArray)
 
-  private def shows(p: Int, t: Term): String = t match
+  private def shows(p: Int, t: Term): Eval[String] = t match
     case Term.Integer(n) =>
-      paren(p, s"${if isInt(n) then "TInt" else "TInteger"} ${arg(n.toString)}")
-    case Term.Tag(tag, Term.ByteString(b)) if tag == 2 => paren(p, s"TInteger ${unsigned(b)}")
+      Eval.now(paren(p, s"${if isInt(n) then "TInt" else "TInteger"} ${arg(n.toString)}"))
+    case Term.Tag(tag, Term.ByteString(b)) if tag == 2 =>
+      Eval.now(paren(p, s"TInteger ${unsigned(b)}"))
     case Term.Tag(tag, Term.ByteString(b)) if tag == 3 =>
-      paren(p, s"TInteger ${arg((-1 - unsigned(b)).toString)}")
-    case Term.Bool(b)        => paren(p, s"TBool ${if b then "True" else "False"}")
-    case Term.Arr(vs, true)  => paren(p, s"TList ${list(vs)}")
-    case Term.Arr(vs, false) => paren(p, s"TListI ${list(vs)}")
+      Eval.now(paren(p, s"TInteger ${arg((-1 - unsigned(b)).toString)}"))
+    case Term.Bool(b) => Eval.now(paren(p, s"TBool ${if b then "True" else "False"}"))
+    case Term.Arr(vs, definite) =>
+      listed(vs).map(l => paren(p, s"${if definite then "TList" else "TListI"} $l"))
     case Term.Map(kvs, definite) =>
-      val entries = kvs.map((k, v) => s"(${term(k)},${term(v)})").mkString("[", ",", "]")
-      paren(p, s"${if definite then "TMap" else "TMapI"} $entries")
-    case Term.Text(s)        => paren(p, s"TString ${HaskellShow.text(s)}")
-    case Term.TextChunks(cs) => paren(p, s"TStringI ${HaskellShow.text(cs.mkString)}")
-    case Term.ByteString(b)  => paren(p, s"TBytes ${HaskellShow.bytes(b)}")
+      kvs
+        .traverse((k, v) =>
+          (Eval.defer(shows(0, k)), Eval.defer(shows(0, v))).mapN((a, b) => s"($a,$b)")
+        )
+        .map(es =>
+          paren(p, s"${if definite then "TMap" else "TMapI"} ${es.mkString("[", ",", "]")}")
+        )
+    case Term.Text(s)        => Eval.now(paren(p, s"TString ${HaskellShow.text(s)}"))
+    case Term.TextChunks(cs) => Eval.now(paren(p, s"TStringI ${HaskellShow.text(cs.mkString)}"))
+    case Term.ByteString(b)  => Eval.now(paren(p, s"TBytes ${HaskellShow.bytes(b)}"))
     case Term.ByteChunks(cs) =>
-      paren(p, s"TBytesI ${HaskellShow.bytes(cs.foldLeft(Bytes.empty)(_ ++ _))}")
-    case Term.Tag(tag, value)    => paren(p, s"TTagged $tag ${shows(11, value)}")
-    case Term.Simple(22)         => "TNull"
-    case Term.Simple(n)          => paren(p, s"TSimple $n")
-    case Term.FloatBits(2, bits) => paren(p, s"THalf ${arg(float(half(bits.toInt)))}")
+      Eval.now(paren(p, s"TBytesI ${HaskellShow.bytes(cs.foldLeft(Bytes.empty)(_ ++ _))}"))
+    case Term.Tag(tag, value) =>
+      Eval.defer(shows(11, value)).map(v => paren(p, s"TTagged $tag $v"))
+    case Term.Simple(22) => Eval.now("TNull")
+    case Term.Simple(n)  => Eval.now(paren(p, s"TSimple $n"))
+    case Term.FloatBits(2, bits) =>
+      Eval.now(paren(p, s"THalf ${arg(float(half(bits.toInt)))}"))
     case Term.FloatBits(4, bits) =>
-      paren(p, s"TFloat ${arg(float(java.lang.Float.intBitsToFloat(bits.toInt)))}")
+      Eval.now(paren(p, s"TFloat ${arg(float(java.lang.Float.intBitsToFloat(bits.toInt)))}"))
     case Term.FloatBits(_, bits) =>
-      paren(p, s"TDouble ${arg(double(java.lang.Double.longBitsToDouble(bits.toLong)))}")
+      Eval.now(
+        paren(p, s"TDouble ${arg(double(java.lang.Double.longBitsToDouble(bits.toLong)))}")
+      )
 
   /** A half-precision number as the `Float` cborg reads it into. */
   private def half(bits: Int): Float =
@@ -71,21 +86,38 @@ private[protocol] object HandshakeTermShow:
   private def float(x: Float): String =
     if x.isNaN then "NaN"
     else if x.isInfinite then if x > 0 then "Infinity" else "-Infinity"
-    else if x < 0 || (x == 0 && 1 / x < 0) then "-" + generic(java.lang.Float.toString(-x))
-    else generic(java.lang.Float.toString(x))
+    else if x < 0 || (x == 0 && 1 / x < 0) then "-" + float(-x)
+    else generic(digits(new java.math.BigDecimal(x.toDouble), _.floatValue == x))
 
   private def double(x: Double): String =
     if x.isNaN then "NaN"
     else if x.isInfinite then if x > 0 then "Infinity" else "-Infinity"
-    else if x < 0 || (x == 0 && 1 / x < 0) then "-" + generic(java.lang.Double.toString(-x))
-    else generic(java.lang.Double.toString(x))
+    else if x < 0 || (x == 0 && 1 / x < 0) then "-" + double(-x)
+    else generic(digits(new java.math.BigDecimal(x), _.doubleValue == x))
 
-  /** `formatRealFloat FFGeneric Nothing` of a non-negative number from the JDK's shortest decimal
-    * of it, which are the digits `floatToDigits` gives: fixed notation where the decimal exponent
-    * `e` (the number being `0.d1d2... * 10^e`) is from 0 to 7, else exponent notation.
+  /** `floatToDigits 10` of a non-negative number whose exact value is `exact`: the fewest
+    * significant digits that read back as it (`readsBack`), the nearest such decimal to it, as
+    * Burger and Dybvig's free-format algorithm gives them, found by rounding the exact value to one
+    * digit more at a time. Zero is the digit 0.
     */
-  private def generic(shortest: String): String =
-    val d = BigDecimal(shortest).bigDecimal.stripTrailingZeros
+  private def digits(
+      exact: java.math.BigDecimal,
+      readsBack: java.math.BigDecimal => Boolean
+  ): java.math.BigDecimal =
+    if exact.signum == 0 then java.math.BigDecimal.ZERO
+    else
+      LazyList
+        .from(1)
+        .map(n => exact.round(new java.math.MathContext(n, java.math.RoundingMode.HALF_EVEN)))
+        .find(readsBack)
+        .getOrElse(exact)
+
+  /** `formatRealFloat FFGeneric Nothing` of a non-negative number from its `floatToDigits`: fixed
+    * notation where the decimal exponent `e` (the number being `0.d1d2... * 10^e`) is from 0 to 7,
+    * else exponent notation.
+    */
+  private def generic(shortest: java.math.BigDecimal): String =
+    val d = shortest.stripTrailingZeros
     val digits = d.unscaledValue.toString
     if d.unscaledValue.signum == 0 then "0.0"
     else
