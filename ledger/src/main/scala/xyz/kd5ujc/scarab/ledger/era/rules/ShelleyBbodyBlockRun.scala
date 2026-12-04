@@ -215,3 +215,57 @@ abstract class ShelleyBbodyBlockRun[E <: EraTag](using
       globals,
       S(state, Holding.Unread, Map.empty)
     ).map(_.map((bbody, _) => Applied(bbody)))
+
+/** Shelley's rules on a block, run as the node would apply the block ([[ShelleyBbodyBlockRun]],
+  * `instance (EraBlockHeader h ShelleyEra, TPraosEraBlockHeader h ShelleyEra) => ApplyBlock h
+  * ShelleyEra`, `Shelley/API/Validation.hs:197`, cardano-ledger 29a7d656 and 9df9f98c; `:201` at
+  * f649f975, `EraBlockHeader` alone): Shelley's BBODY ([[ShelleyEraBbody.shelleyEraBbody]]).
+  * Nothing applies Shelley blocks with it yet (#85).
+  */
+object ShelleyBlockRun extends ShelleyBbodyBlockRun[Shelley]:
+  import RuleT.given
+
+  protected def eraBbody[H](
+      env: BbodyEnv[Shelley],
+      block: Block[H, Shelley],
+      context: UtxoContext[Shelley],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using h: EraBlockHeader[H, Shelley], header: TPraosEraBlockHeader[H, Shelley]): F[Unit] =
+    ShelleyEraBbody.shelleyEraBbody[F, H, Shelley](env, block, context, verdicts, decoder)
+
+/** Allegra's rules on a block, run as the node would apply the block ([[ShelleyBbodyBlockRun]],
+  * `instance (EraBlockHeader h AllegraEra, TPraosEraBlockHeader h AllegraEra) => ApplyBlock h
+  * AllegraEra`, `Allegra.hs:51`, cardano-ledger 29a7d656 and 9df9f98c; the same line at f649f975,
+  * `EraBlockHeader` alone): Shelley's BBODY at Allegra ([[ShelleyEraBbody.shelleyEraBbody]]).
+  * Nothing applies Allegra blocks with it yet (#85).
+  */
+object AllegraBlockRun extends ShelleyBbodyBlockRun[Allegra]:
+  import RuleT.given
+
+  protected def eraBbody[H](
+      env: BbodyEnv[Allegra],
+      block: Block[H, Allegra],
+      context: UtxoContext[Allegra],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using h: EraBlockHeader[H, Allegra], header: TPraosEraBlockHeader[H, Allegra]): F[Unit] =
+    ShelleyEraBbody.shelleyEraBbody[F, H, Allegra](env, block, context, verdicts, decoder)
+
+/** Mary's rules on a block, run as the node would apply the block ([[ShelleyBbodyBlockRun]],
+  * `instance (EraBlockHeader h MaryEra, TPraosEraBlockHeader h MaryEra) => ApplyBlock h MaryEra`,
+  * `Mary.hs:57`, cardano-ledger 29a7d656 and 9df9f98c; the same line at f649f975, `EraBlockHeader`
+  * alone): Shelley's BBODY at Mary ([[ShelleyEraBbody.shelleyEraBbody]]). Nothing applies Mary
+  * blocks with it yet (#85).
+  */
+object MaryBlockRun extends ShelleyBbodyBlockRun[Mary]:
+  import RuleT.given
+
+  protected def eraBbody[H](
+      env: BbodyEnv[Mary],
+      block: Block[H, Mary],
+      context: UtxoContext[Mary],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using h: EraBlockHeader[H, Mary], header: TPraosEraBlockHeader[H, Mary]): F[Unit] =
+    ShelleyEraBbody.shelleyEraBbody[F, H, Mary](env, block, context, verdicts, decoder)

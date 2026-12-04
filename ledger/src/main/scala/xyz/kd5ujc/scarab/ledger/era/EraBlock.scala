@@ -166,6 +166,12 @@ trait LeiosEraBlockHeader[H, E <: EraTag]:
   def versionInfoBlockHeader(block: Block[H, E]): BlockHeaderVersionInfo
 
 object EraBlockHeader:
+  given shelley: EraBlockHeader[TPraosBlockHeader, Shelley] = TPraosBlockHeader.shelley
+
+  given allegra: EraBlockHeader[TPraosBlockHeader, Allegra] = TPraosBlockHeader.allegra
+
+  given mary: EraBlockHeader[TPraosBlockHeader, Mary] = TPraosBlockHeader.mary
+
   given alonzo: EraBlockHeader[TPraosBlockHeader, Alonzo] = TPraosBlockHeader.alonzo
 
   given babbage: EraBlockHeader[PraosBlockHeader, Babbage] = PraosBlockHeader.babbage
@@ -185,6 +191,12 @@ object LeiosEraBlockHeader:
   ] = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlockHeader.instance
 
 object TPraosEraBlockHeader:
+  given shelley: TPraosEraBlockHeader[TPraosBlockHeader, Shelley] = TPraosBlockHeader.shelley
+
+  given allegra: TPraosEraBlockHeader[TPraosBlockHeader, Allegra] = TPraosBlockHeader.allegra
+
+  given mary: TPraosEraBlockHeader[TPraosBlockHeader, Mary] = TPraosBlockHeader.mary
+
   given alonzo: TPraosEraBlockHeader[TPraosBlockHeader, Alonzo] = TPraosBlockHeader.alonzo
 
 object PraosEraBlockHeader:
