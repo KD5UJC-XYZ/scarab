@@ -1,4 +1,4 @@
-### Added (configuration, #1635)
+### Added (node, #1635)
 
 - `follow --network preview|preprod|mainnet` reads the network's official configuration, topology, peer snapshot,
   checkpoints and genesis files from copies built into the node's JAR and image, so a node is started by naming the
