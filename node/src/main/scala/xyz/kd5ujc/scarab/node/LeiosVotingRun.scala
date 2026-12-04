@@ -137,9 +137,9 @@ object LeiosVotingRun:
     case Acquired(point: EbPoint)
     case Settle
 
-  /** How the keeper's look at the current round went (`currentRoundChanged`, `Voting.hs:318-330`):
-    * the voter concluded the round meanwhile, which the keeper takes first; no change; or the
-    * current round is now `wanted`.
+  /** How the keeper's look at the current round went (`currentRoundChanged`, `Voting.hs:318-330` at
+    * a65b396b): the voter concluded the round meanwhile, which the keeper takes first; no change;
+    * or the current round is now `wanted`.
     */
   private enum Swap:
     case Concluding
@@ -147,10 +147,10 @@ object LeiosVotingRun:
     case Changed(wanted: Option[CurrentRound])
 
   /** `runLeiosVoting` with the voting keys `keys`: none traces [[LeiosKernelEvent.VotingDisabled]]
-    * and ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845`).
-    * Otherwise the keeper and the voter run for as long as the thread does, with the store's
-    * `notifications` of acquired closures (`votingSubscribeAcquiredEbTxs`, an `AcquiredEb` arming
-    * nothing); a defect of the vote raises `defect`, which ends the thread.
+    * and ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845` at
+    * a65b396b). Otherwise the keeper and the voter run for as long as the thread does, with the
+    * store's `notifications` of acquired closures (`votingSubscribeAcquiredEbTxs`, an `AcquiredEb`
+    * arming nothing); a defect of the vote raises `defect`, which ends the thread.
     *
     * The keeper ([[keeper]]) takes one wake at a time from a queue; each round's closing timer is a
     * fiber of the thread's own supervisor, which marks the round closed before it wakes the keeper,
@@ -195,8 +195,8 @@ object LeiosVotingRun:
           F.both(F.both(moved, tips), F.both(concluded, F.both(keeping, voting))).void
         }
 
-  /** `keepVoteRounds` (`Voting.hs:233-330`): each wake taken in turn, an acquired closure's round
-    * kept, then the rounds settled ([[settle]]).
+  /** `keepVoteRounds` (`Voting.hs:233-330` at a65b396b): each wake taken in turn, an acquired
+    * closure's round kept, then the rounds settled ([[settle]]).
     */
   private def keeper[F[_], I, U](
       env: LeiosVoterEnv[F, I, U],
@@ -244,12 +244,13 @@ object LeiosVotingRun:
       }
       .foreverM[Unit]
 
-  /** The keeper's transaction until nothing is left to do (`go`, `Voting.hs:257-264`), in its
-    * order: the round the voter concluded (`RoundConcluded`, `:266-270`), whose current round
-    * becomes none; then a round whose window closed (`WindowEnded`, `:271-273`), with why the node
-    * did not vote in it unless the voter concluded it (`endedReason`, `:308-315`); then the round
-    * of the block the tip announces made current (`CurrentRoundChanged`, `:286-287, 318-330`). A
-    * round the voter concluded meanwhile is never written over: it is taken first.
+  /** The keeper's transaction until nothing is left to do (`go`, `Voting.hs:257-264` at a65b396b),
+    * in its order: the round the voter concluded (`RoundConcluded`, `:266-270`), whose current
+    * round becomes none; then a round whose window closed (`WindowEnded`, `:271-273`), with why the
+    * node did not vote in it unless the voter concluded it (`endedReason`, `:308-315`); then the
+    * round of the block the tip announces made current (`CurrentRoundChanged`,
+    * `:286-287, 318-330`). A round the voter concluded meanwhile is never written over: it is taken
+    * first.
     */
   private def settle[F[_], I, U](
       env: LeiosVoterEnv[F, I, U],
@@ -298,11 +299,11 @@ object LeiosVotingRun:
         }
     }
 
-  /** `voteInCurrentRounds` (`Voting.hs:335-512`): the current round worked on, one after the other:
-    * once the node accepted its announcement, not later than `L_hdr` and with no other of its
-    * election, its endorser block validated, and once its window opens the votes cast, unless the
-    * round is current no longer before. Each wait that the round's end races is looked at again
-    * once it is over, as the reference's alternatives prefer the round's end.
+  /** `voteInCurrentRounds` (`Voting.hs:335-512` at a65b396b): the current round worked on, one
+    * after the other: once the node accepted its announcement, not later than `L_hdr` and with no
+    * other of its election, its endorser block validated, and once its window opens the votes cast,
+    * unless the round is current no longer before. Each wait that the round's end races is looked
+    * at again once it is over, as the reference's alternatives prefer the round's end.
     */
   private def voter[F[_], I, U](
       env: LeiosVoterEnv[F, I, U],
@@ -390,7 +391,7 @@ object LeiosVotingRun:
     awaitCurrent.flatMap(_.traverse_(voteIn)).foreverM[Unit]
 
   /** One vote per seat the node's keys hold in the round's election, each signed and added with its
-    * election slot, committee and window (`castVotes`' `results`, `Voting.hs:490-503`).
+    * election slot, committee and window (`castVotes`' `results`, `Voting.hs:490-503` at a65b396b).
     */
   private def cast[F[_], I, U](env: LeiosVoterEnv[F, I, U], c: CurrentRound)(using
       F: Temporal[F],
@@ -409,7 +410,7 @@ object LeiosVotingRun:
             .map(vote -> _)
     }
 
-  /** Whether the vote state added the vote (`isAdded`, `Voting.hs:510-512`). */
+  /** Whether the vote state added the vote (`isAdded`, `Voting.hs:510-512` at a65b396b). */
   private def added(answer: AddVoteResult): Boolean = answer match
     case AddVoteResult.Added(_, _) => true
     case AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) | AddVoteResult.AlreadyKnown |

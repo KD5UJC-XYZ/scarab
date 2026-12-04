@@ -115,15 +115,17 @@ enum WhetherContinue derives CanEqual:
   * ([[xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known]]).
   */
 final case class VoterElection(committee: TipCommittee, periods: LeiosPeriods, onsetPicos: BigInt):
-  /** The vote window (`leiosVoteWindow`, `Voting.hs:578`). */
+  /** The vote window (`leiosVoteWindow`, `Voting.hs:578` at a65b396b). */
   def window: VoteWindow = VoteWindow.of(periods, onsetPicos)
 
-  /** `electionLHdr` (`Voting.hs:573`): how long after the slot's onset the node may accept the
-    * announcement and still vote for its block.
+  /** `electionLHdr` (`Voting.hs:573` at a65b396b): how long after the slot's onset the node may
+    * accept the announcement and still vote for its block.
     */
   def lHdr: FiniteDuration = periods.announcementMillis.toLong.millis
 
-  /** `electionEnds` (`Voting.hs:574`): the end of the window to vote, `L_vote` after it opens. */
+  /** `electionEnds` (`Voting.hs:574` at a65b396b): the end of the window to vote, `L_vote` after it
+    * opens.
+    */
   def endsPicos: BigInt =
     window.fromPicos + BigInt(periods.voteMillis.toLong) * LeiosVoteCheck.PicosPerMilli
 
