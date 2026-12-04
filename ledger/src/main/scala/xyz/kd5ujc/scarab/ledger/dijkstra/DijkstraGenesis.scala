@@ -212,9 +212,12 @@ object DijkstraGenesis:
     present(o, name).flatMap(number(name, _)(read))
 
   /** `parseCostModelAsArray False PlutusV4 =<< o .: name` (`CostModels.hs:188-192`, cardano-ledger
-    * 9df9f98c): an array of `Int64` of exactly the language's initial number of parameters.
+    * 9df9f98c): an array of `Int64` of exactly the build's initial number of PlutusV4 parameters
+    * ([[GenesisCostModels.plutusV4InitialCount]]).
     */
-  private def costModel(o: JsonObject, name: String): Either[ConfigError, Vector[Long]] =
+  private def costModel(o: JsonObject, name: String)(using
+      ReferenceBuild
+  ): Either[ConfigError, Vector[Long]] =
     for
       json <- present(o, name)
       _ <- json.asArray.toRight(kind(Vector(name), JsonKind.Array, json))
