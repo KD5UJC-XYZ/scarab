@@ -8,7 +8,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 REFERENCE=cardano-reference-11.1.3:local
-JRE=eclipse-temurin@sha256:acd83cdf6c9b5bfcd7c4e9d3e1969bacaacdcfa034c074500ab28610fb840f81
+JRE=eclipse-temurin@sha256:ce8543ddd3070ccbeaac2106a74c9387ddeb8d47a1c43348345715c1ef245c7f
 
 jar=${SCARAB_JAR:?build: set SCARAB_JAR to a JAR assembled by node/assembly (see antithesis/README.md)}
 [ -f "$jar" ] || { echo "build: $jar is not a file" >&2; exit 1; }

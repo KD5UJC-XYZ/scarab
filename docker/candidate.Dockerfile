@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# Linux/amd64 Temurin 25.0.4.1+1 JRE on Ubuntu 26.04 (resolute): tag eclipse-temurin:25.0.4.1_1-jre-resolute, index
-# digest checked on 2026-10-28 (the same Java release as the verified builder).
-FROM eclipse-temurin@sha256:acd83cdf6c9b5bfcd7c4e9d3e1969bacaacdcfa034c074500ab28610fb840f81
+# Linux/amd64 Temurin 25.0.4.1+1 JRE on Ubuntu 24.04 LTS (noble): tag eclipse-temurin:25.0.4.1_1-jre-noble, index
+# digest checked on 2026-12-03 (the same Java release as the verified builder). Not the Ubuntu 26.04 (resolute) variant,
+# whose base carries Canonical's Pebble service manager, a GPL-3.0 binary the node does not use.
+FROM eclipse-temurin@sha256:ce8543ddd3070ccbeaac2106a74c9387ddeb8d47a1c43348345715c1ef245c7f
 ARG SCARAB_VERSION
 ARG SCARAB_COMMIT
 LABEL org.opencontainers.image.title="Scarab" \
