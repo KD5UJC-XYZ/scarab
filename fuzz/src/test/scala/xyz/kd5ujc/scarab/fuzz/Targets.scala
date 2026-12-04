@@ -1182,6 +1182,9 @@ object Targets:
         .forall(identity)
     def target(name: String, seeds: () => Vector[Array[Byte]])(check: Bytes => Boolean): Target =
       Target(name, seeds, in => Probe.run(name, in, perByte = perByte)(seen(name, check(raw(in)))))
+    def wholeTxSeeds: Vector[Array[Byte]] =
+      Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
+        Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
     Vector(
       target(
         "shelley-tx-body",
@@ -1227,26 +1230,23 @@ object Targets:
           _ => ShelleyTxAuxData.decode(b)
         )((a, _, _) => ShelleyTestKit.auxDifferences(a, b))
       ),
-      target(
-        "shelley-tx-whole",
-        () =>
-          Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
-            Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
-      ) { b =>
-        val submitted =
-          alike("shelley-tx-whole")(Tx.fromEnvelope(b, Era.Shelley), ShelleyTx.fromEnvelope(b, _))(
-            ShelleyTestKit.txDifferences
-          )
-        val inBlock = Corpus
+      // A whole transaction is read twice, as submitted and as a block carries it: two targets, so
+      // each pass has the allocation bound of the decoders it runs (`perByte`)
+      target("shelley-tx-whole", () => wholeTxSeeds)(b =>
+        alike("shelley-tx-whole")(Tx.fromEnvelope(b, Era.Shelley), ShelleyTx.fromEnvelope(b, _))(
+          ShelleyTestKit.txDifferences
+        )
+      ),
+      target("shelley-tx-whole-in-block", () => wholeTxSeeds)(b =>
+        Corpus
           .asTransaction(b, Era.Shelley)
-          .map(t =>
-            alike("shelley-tx-whole in a block")(
+          .exists(t =>
+            alike("shelley-tx-whole-in-block")(
               Tx.fromBlock(t, Era.Shelley),
               ShelleyTx.decode(t, _)
             )(ShelleyTestKit.txDifferences)
           )
-        submitted || inBlock.contains(true)
-      },
+      ),
       target(
         "shelley-block-body",
         () =>
