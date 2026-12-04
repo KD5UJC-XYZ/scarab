@@ -7,19 +7,20 @@ package xyz.kd5ujc.scarab.protocol
   * release pins):
   *   - V14: the Plomin hard fork, mandatory on mainnet from 2025-01-29;
   *   - V15: SRV support in the topology (nothing changes on the wire);
-  *   - V16: experimental; adds the Peras flag to the version data (the fifth element, `Version.hs`
-  *     187 to 189) and, if both sides set it, the Peras mini-protocols.
-  * [[Handshake]] keeps this domain in its generic wire types. Its Cardano compatibility facade
-  * retains integer versions and unknown refusal numbers; [[fromNumber]] admits logical versions at
-  * that boundary.
+  *   - V16: experimental; in the release builds it adds the Peras flag to the version data (the
+  *     fifth element, `Version.hs` 187 to 189) and, if both sides set it, the Peras mini-protocols;
+  *   - V17: known only to the Leios build's network (ouroboros-network 7732e7ec, rc-2026w49,
+  *     `Version.hs:86-97`), where it, not V16, adds the Peras flag ([[NtnVersionTable]]).
+  * Which versions a build knows, and which of them carry the Peras flag, is its
+  * [[NtnVersionTable]]. [[Handshake]] keeps this domain in its generic wire types. Its Cardano
+  * compatibility facade retains integer versions and unknown refusal numbers; a table's
+  * `fromNumber` admits logical versions at that boundary.
   */
-enum NtnVersion(val number: Int):
+enum NtnVersion(val number: Int) derives CanEqual:
   case V14 extends NtnVersion(14)
   case V15 extends NtnVersion(15)
   case V16 extends NtnVersion(16)
-
-  /** Version data of this version carries the Peras flag (`isValidNtnVersionDataForVersion`). */
-  def carriesPeras: Boolean = this.ordinal >= NtnVersion.V16.ordinal
+  case V17 extends NtnVersion(17)
 
 object NtnVersion:
   given Ordering[NtnVersion] = Ordering.by(_.ordinal)
@@ -27,26 +28,71 @@ object NtnVersion:
   /** What cardano-node 11.1.3 offers by default: consensus 4.2.1.0 `Cardano/Node.hs` 437 to 456,
     * `latestReleasedNodeVersion = (Just NodeToNodeV_15, Just NodeToClientV_23)`; the versions above
     * it are offered only with `ExperimentalProtocolsEnabled` (`Node.hs` of the diffusion 1152 to
-    * 1165, cardano-node `Run.hs` 555 to 565).
+    * 1165, cardano-node `Run.hs` 555 to 565). The Leios build's is the same (ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Cardano/Node.hs:358`).
     */
   val LatestReleased: NtnVersion = V15
 
-  /** The newest version this node implements, the last of [[All]]. */
-  val Latest: NtnVersion = V16
+  /** The newest version the release builds implement, the last of [[All]]. */
+  lazy val Latest: NtnVersion = NtnVersionTable.Release.latest
 
-  /** Every version this node implements, in increasing order. */
-  val All: Vector[NtnVersion] = values.toVector
+  /** Every version the release builds implement, in increasing order ([[NtnVersionTable.Release]]).
+    */
+  lazy val All: Vector[NtnVersion] = NtnVersionTable.Release.versions
 
-  def fromNumber(number: Int): Option[NtnVersion] = All.find(_.number == number)
+  /** A version of the release builds ([[NtnVersionTable.Release]]). */
+  def fromNumber(number: Int): Option[NtnVersion] = NtnVersionTable.Release.fromNumber(number)
+
+  /** A version of any build's table: what a negotiated version number names. */
+  def known(number: Int): Option[NtnVersion] = values.find(_.number == number)
 
   /** The versions up to and including `max`, in increasing order. */
-  def upTo(max: NtnVersion): Vector[NtnVersion] = All.takeWhile(_.ordinal <= max.ordinal)
+  def upTo(max: NtnVersion): Vector[NtnVersion] =
+    values.toVector.takeWhile(_.ordinal <= max.ordinal)
 
-  /** The maximum the node offers: the latest release, or the latest version when experimental
-    * protocols are enabled.
+  /** The maximum the release builds offer: the latest release, or the latest version when
+    * experimental protocols are enabled.
     */
   def maximum(experimentalProtocols: Boolean): NtnVersion =
-    if experimentalProtocols then Latest else LatestReleased
+    NtnVersionTable.Release.maximum(experimentalProtocols)
+
+/** The node-to-node versions a build's network knows (`NodeToNodeVersion` at its pin, and the
+  * consensus's `supportedNodeToNodeVersions`), and the first whose version data carries the Peras
+  * flag (`minPerasVersion`, which `isValidNtnVersionDataForVersion` and the version data's codec
+  * read). The table is the build's: one binary of the reference has one.
+  */
+enum NtnVersionTable(val latest: NtnVersion, val perasFrom: NtnVersion) derives CanEqual:
+  /** The release builds (11.1, 11.2): versions 14 to 16, the Peras flag from 16 (ouroboros-network
+    * c5117705 `Version.hs` 85 to 95, 187 to 189). The Leios build ran this table until rc-2026w48,
+    * whose network read version 16 as the 2.0.0.0 release does (ouroboros-network a89cba684).
+    */
+  case Release extends NtnVersionTable(NtnVersion.V16, NtnVersion.V16)
+
+  /** The Leios build at rc-2026w49: versions 14 to 17 (ouroboros-network 7732e7ec
+    * `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:86-111`; ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Cardano/Node.hs:328-334`), the Peras flag from 17
+    * (`minPerasVersion = NodeToNodeV_17`, `Version.hs:158-167`, its codec `:184-234`), so that
+    * version 16's data is the four fields of version 14's
+    * (`cardano-diffusion/protocols/cddl/specs/handshake-node-to-node-v14.cddl:18-22`). The Leios
+    * mini-protocols run from version 16 (`versionHasLeios`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Network/NodeToNode.hs:1670-1672`).
+    */
+  case Leios extends NtnVersionTable(NtnVersion.V17, NtnVersion.V17)
+
+  /** The versions of this table, every one up to its latest, in increasing order. */
+  def versions: Vector[NtnVersion] = NtnVersion.upTo(latest)
+
+  /** The version of this table whose number is `number`. */
+  def fromNumber(number: Int): Option[NtnVersion] = versions.find(_.number == number)
+
+  /** Whether version data of `version` carries the Peras flag. */
+  def carriesPeras(version: NtnVersion): Boolean = version.ordinal >= perasFrom.ordinal
+
+  /** The maximum this table's build offers: the latest release, or the latest version when
+    * experimental protocols are enabled (`limitToLatestReleasedVersion`).
+    */
+  def maximum(experimentalProtocols: Boolean): NtnVersion =
+    if experimentalProtocols then latest else NtnVersion.LatestReleased
 
 /** The node-to-client protocol versions, as the reference's `NodeToClientVersion` as consensus
   * 4.2.1.0 supports them (`supportedNodeToClientVersions`, `Cardano/Node.hs` 444 to 454): 16 to 23,

@@ -25,8 +25,18 @@ object Handshake:
   val MaxMessageBytes = 5760
   val DefaultPhaseTimeout: FiniteDuration = 10.seconds
 
-  enum Suite:
-    case NodeToNode, NodeToClient
+  /** A handshake's version domain. Node-to-node has one per version table ([[NtnVersionTable]]):
+    * `NodeToNode`, the release builds' (14 to 16, the Peras flag from 16), and `LeiosNodeToNode`,
+    * the Leios build's (14 to 17, the Peras flag from 17).
+    */
+  enum Suite derives CanEqual:
+    case NodeToNode, LeiosNodeToNode, NodeToClient
+
+    /** The node-to-node version table of this suite; none for node-to-client. */
+    def ntnVersions: Option[NtnVersionTable] = this match
+      case NodeToNode      => Some(NtnVersionTable.Release)
+      case LeiosNodeToNode => Some(NtnVersionTable.Leios)
+      case NodeToClient    => None
   enum State:
     case Propose, Confirm, Done
 
@@ -190,9 +200,9 @@ object Handshake:
   private def attempt[A](body: ProtocolWire.Scope ?=> A): Either[ProtocolError, A] =
     ProtocolWire.attempt(body)
 
-  def recognized(suite: Suite, version: Int): Boolean = suite match
-    case Suite.NodeToNode   => NtnVersion.fromNumber(version).isDefined
-    case Suite.NodeToClient => NtcVersion.fromNumber(version).isDefined
+  def recognized(suite: Suite, version: Int): Boolean = suite.ntnVersions match
+    case Some(table) => table.fromNumber(version).isDefined
+    case None        => NtcVersion.fromNumber(version).isDefined
   def wireVersion(suite: Suite, version: Int): Either[ProtocolError, Int] =
     if !recognized(suite, version) then Left(ProtocolError.UnsupportedLogicalVersion)
     else Right(if suite == Suite.NodeToClient then version | 0x8000 else version)
@@ -229,48 +239,51 @@ object Handshake:
     case Term.Integer(n) if n >= 0 && n <= BigInt("ffffffff", 16) => n.toLong
     case _ => bad(ProtocolError.NetworkMagicOutsideUint32)
 
-  /** Whether node-to-node version data of this version has the Peras flag. */
-  private def carriesPeras(version: Int): Boolean =
-    NtnVersion.fromNumber(version).exists(_.carriesPeras)
+  /** Whether node-to-node version data of this version has the Peras flag under `table`. */
+  private def carriesPeras(table: NtnVersionTable, version: Int): Boolean =
+    table.fromNumber(version).exists(table.carriesPeras)
 
   def dataTerm(suite: Suite, version: Int, data: Data): Either[ProtocolError, Term] = attempt {
     if !recognized(suite, version) then bad(ProtocolError.UnsupportedLogicalVersion)
     if data.magic < 0 || data.magic > 0xffffffffL then bad(ProtocolError.NetworkMagicOutsideUint32)
-    if suite == Suite.NodeToClient then
-      if !data.initiatorOnly || data.peerSharing || data.peras then
-        bad(ProtocolError.NtCHasNoNtNFeatures)
-      Term.Arr(Vector(Term.Integer(data.magic), Term.Bool(data.query)))
-    else
-      if data.peras && !carriesPeras(version) then bad(ProtocolError.PerasRequiresVersion16)
-      Term.Arr(
-        Vector(
-          Term.Integer(data.magic),
-          Term.Bool(data.initiatorOnly),
-          Term.Integer(if data.peerSharing then 1 else 0),
-          Term.Bool(data.query)
-        ) ++
-          (if carriesPeras(version) then Vector(Term.Bool(data.peras)) else Vector.empty)
-      )
+    suite.ntnVersions match
+      case None =>
+        if !data.initiatorOnly || data.peerSharing || data.peras then
+          bad(ProtocolError.NtCHasNoNtNFeatures)
+        Term.Arr(Vector(Term.Integer(data.magic), Term.Bool(data.query)))
+      case Some(table) =>
+        val peras = carriesPeras(table, version)
+        if data.peras && !peras then bad(ProtocolError.PerasRequiresVersion16)
+        Term.Arr(
+          Vector(
+            Term.Integer(data.magic),
+            Term.Bool(data.initiatorOnly),
+            Term.Integer(if data.peerSharing then 1 else 0),
+            Term.Bool(data.query)
+          ) ++
+            (if peras then Vector(Term.Bool(data.peras)) else Vector.empty)
+        )
   }
   def decodeData(suite: Suite, version: Int, term: Term): Either[ProtocolError, Data] = attempt {
     if !recognized(suite, version) then bad(ProtocolError.UnsupportedLogicalVersion)
     val fields = arr(term)
-    if suite == Suite.NodeToClient then
-      if fields.sizeIs != 2 then bad(ProtocolError.NtCDataArity)
-      Data(magic(fields(0)), query = bool(fields(1)))
-    else
-      if fields.sizeIs != (if carriesPeras(version) then 5 else 4) then
-        bad(ProtocolError.NtNDataArity)
-      val peers = fields(2) match
-        case Term.Integer(n) if n == 0 || n == 1 => n == 1
-        case _                                   => bad(ProtocolError.PeerSharingMustBe0Or1)
-      Data(
-        magic(fields(0)),
-        bool(fields(1)),
-        peers,
-        bool(fields(3)),
-        if carriesPeras(version) then bool(fields(4)) else false
-      )
+    suite.ntnVersions match
+      case None =>
+        if fields.sizeIs != 2 then bad(ProtocolError.NtCDataArity)
+        Data(magic(fields(0)), query = bool(fields(1)))
+      case Some(table) =>
+        val peras = carriesPeras(table, version)
+        if fields.sizeIs != (if peras then 5 else 4) then bad(ProtocolError.NtNDataArity)
+        val peers = fields(2) match
+          case Term.Integer(n) if n == 0 || n == 1 => n == 1
+          case _                                   => bad(ProtocolError.PeerSharingMustBe0Or1)
+        Data(
+          magic(fields(0)),
+          bool(fields(1)),
+          peers,
+          bool(fields(3)),
+          if peras then bool(fields(4)) else false
+        )
   }
   private def agree(local: Data, remote: Data): Either[ProtocolError, Data] =
     if local.magic != remote.magic then Left(ProtocolError.NetworkMagicMismatch)
@@ -486,12 +499,25 @@ object Handshake:
             (v, d) => Result.Negotiated(number(v), d)
           )
 
-  private val nodeToNodeProfile = cardanoProfile(Suite.NodeToNode, NtnVersion.fromNumber, _.number)
+  /** The node-to-node versions of `table` on the wire: a number outside it is not one of them. */
+  private def ntnCodec(table: NtnVersionTable): VersionCodec[NtnVersion] =
+    new VersionCodec[NtnVersion]:
+      def encode(version: NtnVersion): Either[ProtocolError, Int] = Right(version.number)
+      def decode(wire: Int): Option[NtnVersion] = table.fromNumber(wire)
+
+  private def nodeToNodeProfile(suite: Suite, table: NtnVersionTable): CardanoProfile =
+    cardanoProfile(suite, table.fromNumber, _.number)(using
+      ntnCodec(table),
+      summon[Ordering[NtnVersion]]
+    )
+  private val releaseProfile = nodeToNodeProfile(Suite.NodeToNode, NtnVersionTable.Release)
+  private val leiosProfile = nodeToNodeProfile(Suite.LeiosNodeToNode, NtnVersionTable.Leios)
   private val nodeToClientProfile =
     cardanoProfile(Suite.NodeToClient, NtcVersion.fromNumber, _.number)
   private def profile(suite: Suite): CardanoProfile = suite match
-    case Suite.NodeToNode   => nodeToNodeProfile
-    case Suite.NodeToClient => nodeToClientProfile
+    case Suite.NodeToNode      => releaseProfile
+    case Suite.LeiosNodeToNode => leiosProfile
+    case Suite.NodeToClient    => nodeToClientProfile
 
   def proposal(suite: Suite, offers: Vector[(Int, Data)]): Either[ProtocolError, Message] =
     offers

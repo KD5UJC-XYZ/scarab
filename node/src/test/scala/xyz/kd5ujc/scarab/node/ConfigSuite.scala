@@ -12,7 +12,7 @@ import io.circe.parser
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion}
+import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable}
 import xyz.kd5ujc.scarab.network.selection.{
   AfterSlot,
   AssociationMode,
@@ -52,10 +52,23 @@ class ConfigSuite extends FunSuite:
 
   test("the public configurations offer the latest release, 15; experimental protocols add 16") {
     Vector("preview", "preprod", "mainnet").foreach { network =>
-      assertEquals(parsed(network).settings.maxNtnVersion, NtnVersion.V15, network)
+      assertEquals(
+        parsed(network).settings.maxNtnVersion(NtnVersionTable.Release),
+        NtnVersion.V15,
+        network
+      )
     }
-    assertEquals(ConfigSettings().maxNtnVersion, NtnVersion.V15)
-    assertEquals(ConfigSettings(experimentalProtocolsEnabled = true).maxNtnVersion, NtnVersion.V16)
+    assertEquals(ConfigSettings().maxNtnVersion(NtnVersionTable.Release), NtnVersion.V15)
+    assertEquals(
+      ConfigSettings(experimentalProtocolsEnabled = true).maxNtnVersion(NtnVersionTable.Release),
+      NtnVersion.V16
+    )
+    // the Leios build's table at rc-2026w49 goes on to 17 (ouroboros-network 7732e7ec)
+    assertEquals(
+      ConfigSettings(experimentalProtocolsEnabled = true).maxNtnVersion(NtnVersionTable.Leios),
+      NtnVersion.V17
+    )
+    assertEquals(ConfigSettings().maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V15)
   }
 
   test("the public configurations parse as the reference parses them") {
