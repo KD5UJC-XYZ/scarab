@@ -495,58 +495,65 @@ object LeiosClosureCheck:
       env: DijkstraPoolEnv,
       whetherContinue: F[WhetherContinue]
   )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
-    (references(point.hash), lookup(point.hash)).tupled.flatMap { (refBytes, stored) =>
-      val limits = EbLimits.of(state.parameters)
-      // as rc-2026w49's voter reads them (`validate`, ouroboros-consensus a65b396b
-      // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
-      // closure, else `TxsUnavailable`; then both decoded, else `EbInvalid`
-      val read = for
-        bytes <- refBytes.toRight(LeiosClosureDefect.ReferencesMissing(point.hash))
-        txs <- stored.toRight(LeiosClosureDefect.Missing(point.hash))
-        refs <- EbReferences
-          .decode(bytes)
-          .leftMap(LeiosClosureDefect.ReferencesUndecodable(point.hash, _))
-        closure <- DijkstraClosure.resolveLeiosClosure(point.hash, Some(txs))
-      yield (
-        refs,
-        closure,
-        // each stored transaction's own hash and size, not the label it is stored under
-        stored.fold(Vector.empty[(LeiosTxHash, Long)])(
-          _.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong))
-        )
+    // the closure looked up only where the body is held (`?>= BodyUnavailable` exits first)
+    references(point.hash)
+      .flatMap(refBytes =>
+        refBytes
+          .fold(Async[F].pure(Option.empty[Vector[(LeiosTxHash, Bytes)]]))(_ => lookup(point.hash))
+          .map(refBytes -> _)
       )
-      read match
-        // a body or closure that does not decode is no block to vote for (`EbInvalid`)
-        case Left(LeiosClosureDefect.ReferencesUndecodable(_, cause)) =>
-          Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(cause)))
-        case Left(LeiosClosureDefect.TxUndecodable(_, tx, cause)) =>
-          Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(tx, cause)))
-        case Left(
-              unreadable @ (LeiosClosureDefect.Missing(_) |
-              LeiosClosureDefect.ReferencesMissing(_) | LeiosClosureDefect.InvalidReferences(_) |
-              LeiosClosureDefect.NotSupported(_))
-            ) =>
-          Async[F].pure(EbClosureVerdict.Unreadable(unreadable))
-        case Right((refs, closure, stored)) =>
-          // the state's last tick: the announcing block's, ticked to the endorser block's slot, its own
-          val lastTick = SlotNo.fromUnsigned(point.slot.toBigInt.longValue)
-          initChecks(state.ls.lastEbAnnouncement, lastTick, refs, state.parameters, limits).fold(
-            refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
-            _ =>
-              rebuilt(
-                refs,
-                closure,
-                stored,
-                limits,
-                utxoStore,
-                cache,
-                warm,
-                state,
-                env,
-                whetherContinue
-              )
+      .flatMap { (refBytes, stored) =>
+        val limits = EbLimits.of(state.parameters)
+        // as rc-2026w49's voter reads them (`validate`, ouroboros-consensus a65b396b
+        // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
+        // closure, else `TxsUnavailable`; then both decoded, else `EbInvalid`
+        val read = for
+          bytes <- refBytes.toRight(LeiosClosureDefect.ReferencesMissing(point.hash))
+          txs <- stored.toRight(LeiosClosureDefect.Missing(point.hash))
+          refs <- EbReferences
+            .decode(bytes)
+            .leftMap(LeiosClosureDefect.ReferencesUndecodable(point.hash, _))
+          closure <- DijkstraClosure.resolveLeiosClosure(point.hash, Some(txs))
+        yield (
+          refs,
+          closure,
+          // each stored transaction's own hash and size, not the label it is stored under
+          stored.fold(Vector.empty[(LeiosTxHash, Long)])(
+            _.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong))
           )
-    }
+        )
+        read match
+          // a body or closure that does not decode is no block to vote for (`EbInvalid`)
+          case Left(LeiosClosureDefect.ReferencesUndecodable(_, cause)) =>
+            Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(cause)))
+          case Left(LeiosClosureDefect.TxUndecodable(_, tx, cause)) =>
+            Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(tx, cause)))
+          case Left(
+                unreadable @ (LeiosClosureDefect.Missing(_) |
+                LeiosClosureDefect.ReferencesMissing(_) | LeiosClosureDefect.InvalidReferences(_) |
+                LeiosClosureDefect.NotSupported(_))
+              ) =>
+            Async[F].pure(EbClosureVerdict.Unreadable(unreadable))
+          case Right((refs, closure, stored)) =>
+            // the state's last tick: the announcing block's, ticked to the endorser block's slot, its own
+            val lastTick = SlotNo.fromUnsigned(point.slot.toBigInt.longValue)
+            initChecks(state.ls.lastEbAnnouncement, lastTick, refs, state.parameters, limits).fold(
+              refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
+              _ =>
+                rebuilt(
+                  refs,
+                  closure,
+                  stored,
+                  limits,
+                  utxoStore,
+                  cache,
+                  warm,
+                  state,
+                  env,
+                  whetherContinue
+                )
+            )
+      }
 
   /** The closure re-built after [[initChecks]]: its transactions applied in order, each checked
     * against its reference and the limits ([[goValidate]] with a [[Rebuild]]).
