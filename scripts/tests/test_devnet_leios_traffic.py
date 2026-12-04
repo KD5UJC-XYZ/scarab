@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from devnet import cbor, cli, dijkstra, util  # noqa: E402
+from devnet import cbor, cborspan, cli, dijkstra, util  # noqa: E402
 from devnet.scenarios import leios_traffic as lt  # noqa: E402
 
 TESTNET_DIJKSTRA = {"leiosAnnouncementPeriodLength": 1000, "leiosVotePeriodLength": 4000,
@@ -29,6 +29,16 @@ def leios_block(block_no, slot, prev, announces=None, signers=None, tag=8):
             None if announces is None else [announces, 70]]
     cert = None if signers is None else [signers, b"g" * 48]
     return cbor.enc([tag, [[body, b"x" * 448], [[], cert, None]]])
+
+
+def header_digests(raw):
+    """The digests of a block's whole header, which named a Dijkstra block before rc-2026w49, and of its header body's
+    bytes followed by its raw KES signature, which names one from rc-2026w49."""
+    block = cborspan.children(raw, 0)[1]
+    header = cborspan.children(raw, block[0])[0]
+    body, signature = cborspan.children(raw, header[0])[:2]
+    return (lt.blake2b_256(raw[header[0]:header[1]]),
+            lt.blake2b_256(raw[body[0]:body[1]] + cborspan.payload(raw, signature)))
 
 
 def chain(*blocks):
@@ -131,9 +141,13 @@ class RegistrationTest(unittest.TestCase):
 class BlockTest(unittest.TestCase):
     def test_a_captured_dijkstra_block_announces_nothing(self):
         rows = [r.split("\t") for r in (util.REPO / "fixtures/dijkstra-devnet/blocks.tsv").read_text().splitlines()[1:]]
-        described = [lt.describe_leios_block(bytes.fromhex(r[4])) for r in rows]
-        self.assertEqual([d["hash"] for d in described], [r[3] for r in rows])
-        self.assertTrue(all(d["prevHash"] == p["hash"] for p, d in zip(described, described[1:])))
+        raws = [bytes.fromhex(r[4]) for r in rows]
+        described = [lt.describe_leios_block(raw) for raw in raws]
+        digests = [header_digests(raw) for raw in raws]
+        self.assertEqual([whole for whole, _ in digests], [r[3] for r in rows], "the capture predates rc-2026w49")
+        self.assertEqual([d["hash"] for d in described],
+                         [own if d["era"] == "dijkstra" else whole for d, (whole, own) in zip(described, digests)])
+        self.assertTrue(all(d["prevHash"] == r[3] for r, d in zip(rows, described[1:])))
         dijkstra_blocks = [d for d in described if d["era"] == "dijkstra"]
         self.assertTrue(dijkstra_blocks)
         self.assertTrue(all(d["announces"] is None and not d["certifies"] for d in dijkstra_blocks))
