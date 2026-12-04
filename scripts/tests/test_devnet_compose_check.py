@@ -2,6 +2,7 @@
 """The newcomer devnet's Compose file as published, and what its end-to-end check reads (`devnet_compose_check`)."""
 import contextlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -33,19 +34,25 @@ class ComposeFileCase(unittest.TestCase):
             with self.subTest(image=image):
                 self.assertRegex(image, r"^[a-z0-9./-]+@sha256:[0-9a-f]{64}$")
 
-    def test_it_mounts_the_volume_and_no_host_path(self):
-        # every mount in the short form (`- source:target`, unquoted, as the ports are not) is the volume
-        mounts = re.findall(r"^\s+-\s+([^\s\"']+:/\S*)\s*$", self.text, re.MULTILINE)
-        self.assertEqual(mounts, ["devnet:/devnet"] * 3)
-        # and none in the long form, nor another container's; every `source:` is a config's
-        lines = [line.strip().removeprefix("- ").strip() for line in self.text.splitlines()]
-        for key in ("type:", "bind:", "volumes_from:"):
-            with self.subTest(key=key):
-                self.assertEqual([line for line in lines if line.startswith(key)], [])
-        sources = [line.split(":", 1)[1].strip() for line in lines if line.startswith("source:")]
-        self.assertEqual(len(sources), 7)
-        for source in sources:
-            self.assertRegex(source, r"^[a-z]+\.(sh|json)$")
+    def test_every_service_mounts_the_volume_and_nothing_else(self):
+        # the items of each service's `volumes:` block, in any form (the check resolves the file with Compose too)
+        lines = self.text.splitlines()
+        mounts = []
+        for i, line in enumerate(lines):
+            if line == "    volumes:":
+                mounts += [item.strip() for item in itertools.takewhile(lambda l: l.startswith("      "), lines[i + 1:])]
+        self.assertEqual(mounts, ["- devnet:/devnet"] * 3)
+        self.assertNotIn("volumes_from", self.text)
+
+    def test_resolved_mounts_other_than_the_volume_are_found(self):
+        model = {"services": {
+            "a": {"volumes": [{"type": "volume", "source": "devnet", "target": "/devnet"}]},
+            "b": {"volumes": [{"type": "bind", "source": "/srv/fixtures", "target": "/fixtures"},
+                              {"type": "volume", "source": "other", "target": "/o"}]},
+            "c": {"volumes_from": ["a"]}}}
+        self.assertEqual(c.host_mounts(model), ["b: bind /srv/fixtures:/fixtures", "b: volume other:/o",
+                                                "c: volumes_from ['a']"])
+        self.assertEqual(c.host_mounts({"services": {"a": model["services"]["a"]}}), [])
 
     def test_the_volume_is_named_in_the_file(self):
         self.assertRegex(self.text, r"\nvolumes:\n  devnet: \{\}\n")
@@ -179,6 +186,40 @@ class UsageCase(unittest.TestCase):
                 with self.assertRaises(SystemExit) as raised:
                     c.main(argv)
                 self.assertEqual(raised.exception.code, 2)
+
+    def test_a_name_compose_would_not_take_as_given_is_refused(self):
+        for project in ("", "Scarab", "-x", "a b"):
+            with self.subTest(project=project), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    c.main(["--project", project])
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_logs_that_are_a_file_are_refused(self):
+        with tempfile.NamedTemporaryFile() as f, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                c.main(["--logs", f.name])
+            self.assertEqual(raised.exception.code, 2)
+
+    def test_a_project_another_check_holds_is_refused(self):
+        project = f"held-{os.getpid()}"
+        path = Path(tempfile.gettempdir()) / f"scarab-devnet-check-{project}.lock"
+        with path.open("w") as held, mock.patch.object(c, "remains") as listed, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            c.fcntl.flock(held, c.fcntl.LOCK_EX | c.fcntl.LOCK_NB)
+            try:
+                self.assertEqual(c.main(["--project", project]), 2)
+            finally:
+                path.unlink(missing_ok=True)
+        listed.assert_not_called()
+        self.assertIn("another check runs", err.getvalue())
+
+    def test_a_volume_of_the_projects_name_that_compose_did_not_make_is_the_projects(self):
+        listings = iter(["", "", "x_devnet\nscarab-devnet_devnet\n"])
+        with mock.patch.object(c, "run", side_effect=lambda *a, **k: subprocess.CompletedProcess(a, 0, next(listings))):
+            self.assertEqual(c.remains("x"), ["x_devnet"])
+
+    def test_a_free_port(self):
+        self.assertTrue(0 < c.free_port() < 65536)
 
     def test_a_project_that_has_containers_or_volumes_is_refused_before_anything_runs(self):
         with mock.patch.object(c, "remains", return_value=["abc"]), mock.patch.object(c, "check") as checked, \

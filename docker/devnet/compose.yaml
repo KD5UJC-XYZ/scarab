@@ -139,12 +139,13 @@ configs:
       }
 
       # Whether the node runs: its socket takes a connection, or, while it starts and has no socket yet, its container
-      # answers to the service name on the Compose network and refuses the connection (curl's status 7). A container
-      # that has stopped has no name there (status 6, or 28 when the lookup goes on to the host's resolver).
+      # has the service name on the Compose network. The name is probed with a connection to port 1, where nothing
+      # listens, so a container that runs refuses it (curl's status 7); a container that has stopped has no name
+      # there (status 6, or 28 when the lookup goes on to the host's resolver). No proxy is asked.
       running() {
         local status=0
         socat -u OPEN:/dev/null "UNIX-CONNECT:$$root/node.socket" 2>/dev/null && return 0
-        curl -s -o /dev/null --connect-timeout 2 telnet://scarab:3001 </dev/null || status=$$?
+        curl -s -o /dev/null --noproxy '*' --connect-timeout 2 telnet://scarab:1 </dev/null || status=$$?
         ((status == 7))
       }
 
@@ -170,7 +171,8 @@ configs:
           ;;
       esac
 
-      # A new devnet: whatever the volume holds goes first.
+      # A new devnet: whatever the volume holds goes first, its mark of a finished devnet before anything else.
+      rm -f "$$root/made"
       shopt -s dotglob nullglob
       old=("$$root"/*)
       (($${#old[@]} == 0)) || rm -r -- "$${old[@]}"
