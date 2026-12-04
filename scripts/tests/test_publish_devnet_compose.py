@@ -132,7 +132,7 @@ class AliasCase(unittest.TestCase):
     def record(self, single=True, cluster=True):
         return {"artifacts": {"single": {"tag": "0.2.0-alpha.5", "digest": "sha256:" + "11" * 32},
                               "cluster": {"tag": "0.2.0-alpha.5-cluster", "digest": "sha256:" + "22" * 32}},
-                "check": {"single": {"digest": "sha256:" + "11" * 32, "passed": single},
+                "check": {"passed": True, "single": {"digest": "sha256:" + "11" * 32, "passed": single},
                           "cluster": {"digest": "sha256:" + "22" * 32, "passed": cluster}}}
 
     def current(self):
@@ -145,7 +145,9 @@ class AliasCase(unittest.TestCase):
         self.assertEqual(len(p.alias_problems(self.record(cluster=False), self.current())), 1)
         record = self.record()
         del record["check"]
-        self.assertEqual(len(p.alias_problems(record, self.current())), 2)
+        self.assertEqual(len(p.alias_problems(record, self.current())), 3)
+        record["check"] = {"passed": False, "pending": True}
+        self.assertIn("no passed retrieval check", p.alias_problems(record, self.current())[0])
 
     def test_a_check_of_another_digest_or_a_moved_tag_holds_them(self):
         record = self.record()
@@ -168,79 +170,169 @@ class CosignCase(unittest.TestCase):
 
 
 class FakeRegistry:
-    """`docker` as the steps call it: tags to digests, manifests by digest, and the commands asked."""
+    """`docker` as the steps call it, after their `env` prefix: tags to manifest bytes (a tag's digest is their
+    SHA-256), and the commands asked."""
 
-    def __init__(self, tags=None, manifests=None):
+    def __init__(self, tags=None, compose="2.40.0"):
         self.tags = tags or {}
-        self.manifests = manifests or {}
+        self.compose = compose
         self.asked = []
 
     def __call__(self, command, **options):
+        command = command[command.index("docker"):]
         self.asked.append(command)
         if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
             ref = command[4]
-            if "--raw" in command:
-                return subprocess.CompletedProcess(command, 0, self.manifests[ref.split("@")[1]], b"")
-            if ref in self.tags:
-                return subprocess.CompletedProcess(command, 0, json.dumps({"digest": self.tags[ref]}).encode(), b"")
-            return subprocess.CompletedProcess(command, 1, b"", f"ERROR: {ref}: not found".encode())
-        return subprocess.CompletedProcess(command, 0, b"2.40.0\n", b"")
+            raw = self.tags.get(ref) or next((m for m in self.tags.values() if ref.endswith("@" + digest(m))), None)
+            if raw is None:
+                return subprocess.CompletedProcess(command, 1, b"", f"ERROR: {ref}: not found\n".encode())
+            return subprocess.CompletedProcess(command, 0, raw, b"")
+        return subprocess.CompletedProcess(command, 0, f"{self.compose}\n".encode(), b"")
+
+
+def publish_args(d):
+    return p.argparse.Namespace(version="0.2.0-alpha.5", scarab_image=SCARAB, repository="r", record=Path(d),
+                                certificate_identity=None, certificate_oidc_issuer=p.ISSUER)
+
+
+def a_record(single=True, cluster=True, overall=True):
+    record = AliasCase().record(single, cluster)
+    record["check"]["passed"] = overall
+    record.update(version="0.2.0-alpha.5", repository="r")
+    return record
+
+
+M1, M2, M9 = (manifest([(n, n.encode())]) for n in ("one", "two", "nine"))
 
 
 class StepCase(unittest.TestCase):
     def test_a_version_tag_with_other_content_stops_publication_before_anything_is_published(self):
         other = manifest([("compose.yaml", b"other\n"), (p.PIN, b"other\n")])
-        registry = FakeRegistry(tags={"r:0.2.0-alpha.5": digest(other)}, manifests={digest(other): other})
+        registry = FakeRegistry(tags={"r:0.2.0-alpha.5": other})
         with tempfile.TemporaryDirectory() as d:
-            args = p.argparse.Namespace(version="0.2.0-alpha.5", scarab_image=SCARAB, repository="r",
-                                        record=Path(d), certificate_identity=None, certificate_oidc_issuer=p.ISSUER)
             with self.assertRaisesRegex(p.Stop, "exists with other content"):
-                p.publish(args, p.Docker(False, Path(d), run=registry))
+                p.publish(publish_args(d), p.Docker(False, Path(d), run=registry))
         self.assertFalse(any("publish" in c for c in registry.asked))
 
     def test_a_compose_with_the_publish_race_publishes_nothing(self):
         registry = FakeRegistry()  # no tag yet; `docker compose version --short` answers 2.40.0
         with tempfile.TemporaryDirectory() as d:
-            args = p.argparse.Namespace(version="0.2.0-alpha.5", scarab_image=SCARAB, repository="r",
-                                        record=Path(d), certificate_identity=None, certificate_oidc_issuer=p.ISSUER)
             with self.assertRaisesRegex(p.Stop, "older than 2.40.1"):
-                p.publish(args, p.Docker(False, Path(d), run=registry))
+                p.publish(publish_args(d), p.Docker(False, Path(d), run=registry))
         self.assertFalse(any("publish" in c for c in registry.asked))
 
-    def test_a_failed_check_moves_no_alias(self):
+    def test_a_publication_asks_for_oci_1_1_only(self):
+        registry = FakeRegistry(compose="2.40.3")  # nothing comes back: the read-back stops the run
         with tempfile.TemporaryDirectory() as d:
-            record = AliasCase().record(cluster=False)
-            record.update(version="0.2.0-alpha.5", repository="r")
-            p.write(Path(d), record)
-            registry = FakeRegistry(tags={"r:0.2.0-alpha.5": "sha256:" + "11" * 32,
-                                          "r:0.2.0-alpha.5-cluster": "sha256:" + "22" * 32})
-            args = p.argparse.Namespace(record=Path(d), channel="alpha")
-            with self.assertRaisesRegex(p.Stop, "aliases stay where they are"):
-                p.alias(args, p.Docker(False, Path(d), run=registry))
-        self.assertFalse(any("create" in c for c in registry.asked))
+            with self.assertRaisesRegex(p.Stop, "not in the registry after docker compose publish"):
+                p.publish(publish_args(d), p.Docker(False, Path(d), run=registry))
+        published = [c for c in registry.asked if "publish" in c]
+        self.assertEqual(len(published), 1)
+        self.assertIn("--oci-version", published[0])
+        self.assertEqual(published[0][published[0].index("--oci-version") + 1], "1.1")
+
+    def test_a_second_publication_of_the_version_on_this_machine_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            name = p.hashlib.sha256(b"r:0.2.0-alpha.5").hexdigest()[:16]
+            lock = Path(p.tempfile.gettempdir()) / f"publish-devnet-compose-{name}.lock"
+            with lock.open("w") as held:
+                p.fcntl.flock(held, p.fcntl.LOCK_EX | p.fcntl.LOCK_NB)
+                with self.assertRaisesRegex(p.Stop, "another run publishes"):
+                    p.publish(publish_args(d), p.Docker(False, Path(d), run=FakeRegistry()))
+            lock.unlink()
+
+    def test_an_absence_is_only_the_references_own_not_found(self):
+        def answering(text):
+            return lambda command, **o: subprocess.CompletedProcess(command, 1, b"", text.encode())
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(p.Docker(False, Path(d), run=answering("ERROR: r:t: not found\n")).digest("r:t"))
+            for said in ("ERROR: r@sha256:00: not found", "ERROR: unauthorized", "ERROR: r:t: not found: blob"):
+                with self.subTest(said=said), self.assertRaises(p.Stop):
+                    p.Docker(False, Path(d), run=answering(said)).digest("r:t")
+
+    def test_a_failed_check_moves_no_alias(self):
+        for record in (a_record(cluster=False), a_record(overall=False)):
+            with tempfile.TemporaryDirectory() as d:
+                p.write(Path(d), record)
+                registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2})
+                with self.subTest(check=record["check"]):
+                    with self.assertRaisesRegex(p.Stop, "aliases stay where they are"):
+                        p.alias(alias_args(d), p.Docker(False, Path(d), run=registry))
+                    self.assertFalse(any("create" in c for c in registry.asked))
 
     def test_the_channel_must_be_the_versions(self):
         with tempfile.TemporaryDirectory() as d:
-            record = AliasCase().record()
-            record.update(version="0.2.0-alpha.5", repository="r")
-            p.write(Path(d), record)
-            args = p.argparse.Namespace(record=Path(d), channel="beta")
+            p.write(Path(d), a_record())
             with self.assertRaisesRegex(p.Stop, "channel of 0.2.0-alpha.5 is alpha"):
-                p.alias(args, p.Docker(False, Path(d), run=FakeRegistry()))
+                p.alias(alias_args(d, channel="beta"), p.Docker(False, Path(d), run=FakeRegistry()))
 
     def test_an_alias_that_did_not_move_is_reported_incomplete(self):
         with tempfile.TemporaryDirectory() as d:
-            record = AliasCase().record()
-            record.update(version="0.2.0-alpha.5", repository="r")
+            record = a_record()
+            record["artifacts"]["single"]["digest"] = record["check"]["single"]["digest"] = digest(M1)
+            record["artifacts"]["cluster"]["digest"] = record["check"]["cluster"]["digest"] = digest(M2)
             p.write(Path(d), record)
-            # the version tags hold the checked digests; after the copies only `alpha` holds its artifact
-            registry = FakeRegistry(tags={"r:0.2.0-alpha.5": "sha256:" + "11" * 32,
-                                          "r:0.2.0-alpha.5-cluster": "sha256:" + "22" * 32,
-                                          "r:alpha": "sha256:" + "11" * 32, "r:alpha-cluster": "sha256:" + "99" * 32})
-            args = p.argparse.Namespace(record=Path(d), channel="alpha")
+            # the fake's copies change nothing: `alpha` already holds its artifact, `alpha-cluster` another one
+            registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2, "r:alpha": M1,
+                                          "r:alpha-cluster": M9})
             with self.assertRaisesRegex(p.Stop, "incomplete"):
-                p.alias(args, p.Docker(False, Path(d), run=registry))
-            self.assertEqual(p.read(Path(d))["aliases"]["cluster"]["digest"], "sha256:" + "99" * 32)
+                p.alias(alias_args(d, expect=[f"cluster={digest(M9)}"]), p.Docker(False, Path(d), run=registry))
+            aliases = p.read(Path(d))["aliases"]
+            self.assertTrue(aliases["single"]["moved"])
+            self.assertFalse(aliases["cluster"]["moved"])
+
+    def test_an_alias_of_another_release_moves_only_when_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = a_record()
+            record["artifacts"]["single"]["digest"] = record["check"]["single"]["digest"] = digest(M1)
+            record["artifacts"]["cluster"]["digest"] = record["check"]["cluster"]["digest"] = digest(M2)
+            p.write(Path(d), record)
+            registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2, "r:alpha": M9})
+            with self.assertRaisesRegex(p.Stop, f"--expect single={digest(M9)}"):
+                p.alias(alias_args(d), p.Docker(False, Path(d), run=registry))
+            self.assertFalse(any("create" in c for c in registry.asked))
+
+    def test_a_copy_that_fails_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = a_record()
+            record["artifacts"]["single"]["digest"] = record["check"]["single"]["digest"] = digest(M1)
+            record["artifacts"]["cluster"]["digest"] = record["check"]["cluster"]["digest"] = digest(M2)
+            p.write(Path(d), record)
+            registry = FakeRegistry(tags={"r:0.2.0-alpha.5": M1, "r:0.2.0-alpha.5-cluster": M2})
+
+            def failing(command, **options):
+                if "create" in command and "r:alpha-cluster" in command:
+                    return subprocess.CompletedProcess(command, 1, b"", b"denied")
+                if "create" in command:
+                    registry.tags["r:alpha"] = M1
+                return registry(command, **options)
+            with self.assertRaisesRegex(p.Stop, "incomplete"):
+                p.alias(alias_args(d), p.Docker(False, Path(d), run=failing))
+            aliases = p.read(Path(d))["aliases"]
+            self.assertTrue(aliases["single"]["moved"])
+            self.assertIn("denied", aliases["cluster"]["error"])
+
+
+def alias_args(d, channel="alpha", expect=None):
+    return p.argparse.Namespace(record=Path(d), channel=channel, expect=expect)
+
+
+class CheckRecordCase(unittest.TestCase):
+    def test_verdicts_per_artifact_and_overall(self):
+        record = a_record()
+        got = p.verdicts(record, 1, {"failures": ["cluster: Failed: x"]})
+        self.assertFalse(got["passed"])
+        self.assertFalse(got["single"]["passed"])  # a run that failed passes nothing
+        self.assertFalse(got["cluster"]["passed"])
+        got = p.verdicts(record, 0, {"failures": []})
+        self.assertTrue(got["passed"] and got["single"]["passed"] and got["cluster"]["passed"])
+
+    def test_an_expectation_parses(self):
+        self.assertEqual(p.expected(["single=none", "cluster=sha256:" + "aa" * 32]),
+                         {"single": "none", "cluster": "sha256:" + "aa" * 32})
+        for values in (["single=sha256:aa"], ["other=none"], ["single=none", "single=none"]):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                p.expected(values)
 
 
 class UsageCase(unittest.TestCase):

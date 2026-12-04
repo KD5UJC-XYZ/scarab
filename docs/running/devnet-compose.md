@@ -22,9 +22,10 @@ docker compose -f oci://ghcr.io/kd5ujc-xyz/scarab-devnet:alpha-cluster up    # t
 - **Tags:** `<version>` and `<version>-cluster` name one release's files, and `alpha` and `alpha-cluster` the latest
   alpha release's. Each artifact pins its release's Scarab image and the official `cardano-node` image by digest.
 - **Commands:** the commands below take the same `-f oci://...`, such as `down -v`.
-- **Older Compose:** running from the registry needs Docker Compose 2.34.0 or later. For an older Compose, the
-  release attaches each file as an asset (`scarab-devnet-<version>.yaml`, `scarab-devnet-<version>-cluster.yaml`).
-  Download one, then `docker compose -f scarab-devnet-<version>.yaml up`.
+- **Older Compose:** running from the registry needs Docker Compose 2.34.0 or later. For an older Compose, from
+  2.23.1 (the first that takes a config's content in the file), the release attaches each file as an asset
+  (`scarab-devnet-<version>.yaml`, `scarab-devnet-<version>-cluster.yaml`). Download one, then
+  `docker compose -f scarab-devnet-<version>.yaml up`.
 - **Signatures:** the artifacts are signed as the image is. The release notes give the `cosign verify` command.
 
 ## From a checkout

@@ -7,7 +7,8 @@
   layers must be the files byte for byte), resolves each artifact by digest with both images pinned, writes the files
   as release assets for an older Compose and prints the owner's `cosign` signing and verification commands.
 - `publish_devnet_compose.py check` runs the retrieval check of both artifacts by digest, and `alias` moves
-  `<channel>` and `<channel>-cluster` only after a passed check at the digests the version tags hold.
+  `<channel>` and `<channel>-cluster` only after a passed check at the digests the version tags hold, replacing
+  another release's artifact only when `--expect` names it.
 - `scripts/devnet_compose_check.py --oci <file>=oci://<repository>@<digest>` runs a published artifact instead of
   the checkout's file.
 - docs/running/devnet-compose.md says how to run the devnet from a release

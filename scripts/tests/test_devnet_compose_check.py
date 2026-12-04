@@ -198,6 +198,17 @@ class TeardownCase(unittest.TestCase):
         self.assertIn("not confirmed", problems[0])
         self.assertNotIn("teardown", summary)
 
+    def test_a_down_that_fails_removes_the_project_by_its_label(self):
+        class Failing(FakeDevnet):
+            def compose(self, *args, **options):
+                self.calls.append(args[0])
+                return subprocess.CompletedProcess(args, 1 if args[0] == "down" else 0, stdout="", stderr="no registry")
+        with mock.patch.object(c, "forget") as forgotten, mock.patch.object(c, "remains", return_value=[]):
+            problems = c.teardown(Failing(), "p", None, {})
+        forgotten.assert_called_once_with("p")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("down exited with 1", problems[0])
+
     def test_what_is_left_is_a_problem(self):
         with mock.patch.object(c, "remains", return_value=["abc"]):
             problems = c.teardown(FakeDevnet(), "p", None, {})
@@ -234,8 +245,8 @@ class PublishedCase(unittest.TestCase):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 c.sources(values)
 
-    def test_an_image_of_the_run_with_a_published_artifact_is_refused(self):
-        for extra in (["--build"], ["--image", "scarab:local"]):
+    def test_an_image_of_the_run_or_a_file_choice_with_a_published_artifact_is_refused(self):
+        for extra in (["--build"], ["--image", "scarab:local"], ["--file", "cluster"]):
             with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as raised:
                     c.main(["--oci", f"single={self.ref}", *extra])

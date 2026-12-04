@@ -13,8 +13,10 @@ beside two pools of the official cardano-node image (`cluster`).
 
 With `--oci <file>=oci://<repository>@<digest>` (once per file) the run takes that file from the registry instead of
 the checkout, as a newcomer does, with the Scarab image it pins (so neither `--build` nor `--image`), and runs only
-the files named so; scripts/publish_devnet_compose.py runs it so, as the release's retrieval check. Compose keeps the
-artifacts it fetches in the run's temporary directory (`XDG_CACHE_HOME`), not in the home directory.
+the files named so (not with `--file`); scripts/publish_devnet_compose.py runs it so, as the release's retrieval check.
+Compose keeps the artifacts it fetches in the run's temporary directory (`XDG_CACHE_HOME`), not in the home
+directory. When `down -v` fails (a registry out of reach cannot give the file again), the project's containers and
+volumes are removed by their Compose label instead.
 
 Each file runs unchanged, with a second Compose file (written to a temporary directory) that publishes Scarab's
 node-to-node port on `--port` of the loopback address instead of 3001 and, with `--build` or `--image`, names the
@@ -281,17 +283,15 @@ class Devnet:
         self.base = ["docker", "compose", "-p", project, "-f", str(file.path), "-f", str(second)]
         self.cache = cache
 
-    def env(self, keep: bool = False) -> dict:
-        """The environment of a `docker compose` command: the caller's, without `SCARAB_DEVNET_KEEP` unless `keep`,
-        and with the run's own cache for the artifacts Compose fetches from a registry."""
-        env = {k: v for k, v in os.environ.items() if k != "SCARAB_DEVNET_KEEP"}
-        env["XDG_CACHE_HOME"] = str(self.cache)
-        if keep:
-            env["SCARAB_DEVNET_KEEP"] = "1"
-        return env
+    def prefix(self, keep: bool = False) -> list[str]:
+        """What a `docker compose` command runs under: the caller's environment without `SCARAB_DEVNET_KEEP`, unless
+        `keep`, and with the run's own cache for the artifacts Compose fetches from a registry. `env` sets them in
+        the child, so the check copies nothing of the environment, a registry credential included."""
+        return ["env", "-u", "SCARAB_DEVNET_KEEP", f"XDG_CACHE_HOME={self.cache}",
+                *(["SCARAB_DEVNET_KEEP=1"] if keep else [])]
 
     def compose(self, *args: str, keep: bool = False, timeout: float = 600, check: bool = True):
-        return run([*self.base, *args], env=self.env(keep), timeout=timeout, check=check)
+        return run([*self.prefix(keep), *self.base, *args], timeout=timeout, check=check)
 
     def cli(self, script: str, timeout: float = 120, check: bool = True) -> subprocess.CompletedProcess:
         return self.compose("exec", "-T", "cli", "bash", "-c", script, timeout=timeout, check=check)
@@ -386,8 +386,8 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     if warned:
         raise Failed(f"docker compose config warned: {warned[:300]}")
     # the file alone, as it is published: its services mount the volume and nothing else
-    model = json.loads(run(["docker", "compose", "-f", str(devnet.file.path), "config", "--format", "json"],
-                           env=devnet.env()).stdout)
+    model = json.loads(run([*devnet.prefix(), "docker", "compose", "-f", str(devnet.file.path), "config", "--format",
+                            "json"]).stdout)
     strange = host_mounts(model)
     if strange:
         raise Failed(f"the file mounts something other than its volume: {strange}")
@@ -475,6 +475,17 @@ def remains(project: str) -> list[str]:
     return found + [v for v in named if v == f"{project}_devnet" and v not in found]
 
 
+def forget(project: str) -> None:
+    """The project's containers, then its volumes, removed by the label Compose gives them, without its file."""
+    label = f"label=com.docker.compose.project={project}"
+    containers_ = run(["docker", "ps", "--all", "--quiet", "--filter", label], timeout=60, check=False).stdout.split()
+    if containers_:
+        run(["docker", "rm", "--force", "--volumes", *containers_], timeout=GRACE + 60, check=False)
+    volumes = run(["docker", "volume", "ls", "--quiet", "--filter", label], timeout=60, check=False).stdout.split()
+    if volumes:
+        run(["docker", "volume", "rm", "--force", *volumes], timeout=60, check=False)
+
+
 def teardown(devnet: Devnet, project: str, logs: Path | None, summary: dict) -> list[str]:
     """Logs saved, then `down -v`, whatever the saving did; the reasons the project is not known to be gone."""
     problems = []
@@ -494,6 +505,8 @@ def teardown(devnet: Devnet, project: str, logs: Path | None, summary: dict) -> 
             down = devnet.compose("down", "--volumes", "--timeout", str(GRACE), timeout=300, check=False)
             if down.returncode != 0:
                 problems.append(f"docker compose down exited with {down.returncode}: {down.stderr.strip()[-300:]}")
+                # a file Compose could not load again (a registry out of reach): the project's own, by its label
+                forget(project)
             left = remains(project)
             summary["teardown"] = {"left": left}
             if left:
@@ -577,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
         published = sources(args.oci)
     except ValueError as e:
         parser.error(str(e))
+    if published and args.file:
+        parser.error("--oci names the files it runs: not with --file")
     if published and (args.build or args.image):
         parser.error("--oci runs the Scarab image the artifact pins: neither --build nor --image")
     names = dict.fromkeys(args.file or (published or FILES))

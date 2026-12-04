@@ -12,8 +12,8 @@ then move the channel aliases (docs/design/releases.md, "The devnet Compose pack
 `<version>-cluster`):
 - writes `<record>/<file>/scarab-image.yaml`, a second Compose file that sets `services.scarab.image` to
   `--scarab-image`, the release's staged image by digest;
-- refuses, before anything is published, a version tag that already holds other content; one that holds the same
-  content is left as it is;
+- refuses, before anything is published, a version tag that already holds other content (one that holds the same
+  content is left as it is), and a second run publishing the same version on this machine;
 - runs `docker compose -f <file> -f <record>/<file>/scarab-image.yaml publish --with-env -y <repository>:<tag>`,
   which needs Docker Compose 2.40.1 or later: before it, `publish` closed each upload without committing it
   (docker/compose 157617480, "fix race-condition bug in publish command"), so the registry often refused a truncated
@@ -39,10 +39,13 @@ with the cardano-node pools), pays the faucet's transfer and tears it down. Its 
 verdict, per artifact and digest, to `record.json`.
 
 `alias` moves `<channel>` and `<channel>-cluster`, and nothing else: only when `record.json` holds a passed check of
-both artifacts at the digests their version tags hold now, and `--channel` is the version's (`alpha` for `-alpha.N`,
+both artifacts at the digests their version tags hold now (a check that is running or ended otherwise leaves none),
+when an alias that holds another release's artifact is named with `--expect <file>=<the digest it holds>` (so a
+rerun with an old record does not roll a channel back), and when `--channel` is the version's (`alpha` for `-alpha.N`,
 `beta` for `-beta.N`, `preprod` for `-rc.N`, `prod` for a version without a suffix). Each alias is copied from its
 artifact by digest (`docker buildx imagetools create --prefer-index=false`, a copy of the manifest, not an index
-around it), read back and recorded. When one alias moved and the other did not, it says so and exits 1.
+around it), read back and recorded; when one alias moved and the other did not, or a copy failed, the record and
+the message say which, and it exits 1.
 
 Exit 0 when the step did all it says, 1 when it stopped (the reason printed), 2 on a usage error. Every registry
 call goes through Docker's own tools with the credentials Docker already has; the script reads, prints and stores
@@ -54,16 +57,20 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections.abc import Callable
+import fcntl
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
 from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_identity  # noqa: E402 (the release version's own rule)
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "ghcr.io/kd5ujc-xyz/scarab-devnet"
@@ -71,11 +78,11 @@ ARTIFACT_TYPE = "application/vnd.docker.compose.project"
 LAYER_TYPE = "application/vnd.docker.compose.file+yaml"
 PIN = "scarab-image.yaml"  # the second Compose file of each artifact
 ISSUER = "https://github.com/login/oauth"  # the OIDC issuer of a keyless signature made with a GitHub account
-VERSION = re.compile(r"(?P<core>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?P<pre>alpha|beta|rc)\.[0-9]+)?")
-CHANNELS = {"alpha": "alpha", "beta": "beta", "rc": "preprod", None: "prod"}
 BY_DIGEST = re.compile(r"[a-z0-9][a-z0-9.:_/-]*@sha256:[0-9a-f]{64}")
 OFFICIAL = re.compile(r"ghcr\.io/intersectmbo/cardano-node@sha256:[0-9a-f]{64}")
 SCARAB_LINE = re.compile(r"^(    image: )ghcr\.io/kd5ujc-xyz/scarab@sha256:[0-9a-f]{64}$", re.MULTILINE)
+CHECK_TIMEOUT = 3600  # seconds for the retrieval check of both artifacts
+CHECK_GRACE = 300  # seconds for its teardown after a SIGTERM
 PUBLISH_FIXED = (2, 40, 1)  # the first Docker Compose whose `publish` commits its uploads
 SCARAB_COMMENT = re.compile(r"^    # ghcr\.io/kd5ujc-xyz/scarab:\S+ \(linux/amd64\);.*$", re.MULTILINE)
 
@@ -98,12 +105,12 @@ class Stop(Exception):
 # ---------------------------------------------------------------- what the steps decide (pure)
 
 def channel_of(version: str) -> str:
-    """The channel of a release version (`0.2.0-alpha.5` is alpha's); ValueError for a string that is not one, such
-    as a tag with its leading `v`."""
-    match = VERSION.fullmatch(version)
-    if match is None:
-        raise ValueError(f"{version!r} is not a release version such as 0.2.0-alpha.5 (no leading v)")
-    return CHANNELS[match.group("pre")]
+    """The channel of a release version (`0.2.0-alpha.5` is alpha's), by the release identity's own rule; ValueError
+    for a string that is not a canonical one, such as a tag with its leading `v` or `0.2.0-alpha.05`."""
+    try:
+        return release_identity.channel_for_version(version)
+    except ValueError as e:
+        raise ValueError(f"{version!r} is not a release version such as 0.2.0-alpha.5 (no leading v): {e}") from e
 
 
 def pin(image: str) -> str:
@@ -180,6 +187,8 @@ def alias_problems(record: dict, current: dict[str, str | None]) -> list[str]:
     tag must hold that digest now (`current`, by variant; None for a tag that could not be read)."""
     problems = []
     check = record.get("check", {})
+    if check.get("passed") is not True:
+        problems.append("the record holds no passed retrieval check")
     for variant in VARIANTS:
         artifact = record.get("artifacts", {}).get(variant.name)
         if artifact is None:
@@ -190,6 +199,36 @@ def alias_problems(record: dict, current: dict[str, str | None]) -> list[str]:
             problems.append(f"no passed check of the {variant.name} artifact at {artifact['digest']}")
         if current.get(variant.name) != artifact["digest"]:
             problems.append(f"the tag {artifact['tag']} holds {current.get(variant.name)}, not {artifact['digest']}")
+    return problems
+
+
+def expected(values: list[str] | None) -> dict[str, str]:
+    """`--expect` values (`<file>=sha256:<digest>`, or `<file>=none` for an alias not there yet) as {file: digest
+    or "none"}; ValueError for another form, file or a repeat."""
+    found: dict[str, str] = {}
+    for value in values or ():
+        name, sep, digest = value.partition("=")
+        if (not sep or name not in {v.name for v in VARIANTS} or name in found
+                or not (digest == "none" or re.fullmatch(r"sha256:[0-9a-f]{64}", digest))):
+            raise ValueError(f"--expect {value!r}: expected <file>=sha256:<digest> or <file>=none, each file once")
+        found[name] = digest
+    return found
+
+
+def expectation_problems(held: dict[str, str | None], expect: dict[str, str], record: dict) -> list[str]:
+    """Why an alias may not move from what it holds now (`held`, None when absent): it may move from nothing, from
+    the release's own artifact (a repeated run), or from the digest `--expect` names for it, which says that the
+    one moving it knows what it replaces; so a rerun with an old release's record does not roll a channel back."""
+    problems = []
+    for variant in VARIANTS:
+        now = held.get(variant.name)
+        own = record.get("artifacts", {}).get(variant.name, {}).get("digest")
+        wanted = expect.get(variant.name)
+        if wanted is not None and wanted != (now or "none"):
+            problems.append(f"the {variant.name} alias holds {now or 'nothing'}, not {wanted} as --expect says")
+        elif wanted is None and now is not None and now != own:
+            problems.append(f"the {variant.name} alias holds {now}: name it with --expect {variant.name}={now} to "
+                            f"replace it")
     return problems
 
 
@@ -211,32 +250,32 @@ class Docker:
         self.cache = cache
         self.run_ = run
 
-    def env(self) -> dict:
-        # no SCARAB_DEVNET_KEEP of the caller's shell in a model; Compose's fetched artifacts in the run's own cache
-        env = {k: v for k, v in os.environ.items() if k != "SCARAB_DEVNET_KEEP"}
-        env["XDG_CACHE_HOME"] = str(self.cache)
-        return env
+    def prefix(self) -> list[str]:
+        """What every command runs under: no SCARAB_DEVNET_KEEP of the caller's shell (it would change a model), and
+        the run's own cache for the artifacts Compose fetches. `env` sets them in the child, so the script itself
+        copies nothing of the environment, credentials included."""
+        return ["env", "-u", "SCARAB_DEVNET_KEEP", f"XDG_CACHE_HOME={self.cache}"]
 
     def run(self, command: list[str], changes: bool = False, check: bool = True, timeout: float = 600):
         if changes and self.dry:
             print("would run: " + " ".join(command))
             return subprocess.CompletedProcess(command, 0, b"", b"")
-        result = self.run_(command, capture_output=True, env=self.env(), timeout=timeout, stdin=subprocess.DEVNULL)
+        result = self.run_([*self.prefix(), *command], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
         if check and result.returncode != 0:
             raise Stop(f"{' '.join(command[:5])} ... exited with {result.returncode}: "
                        f"{result.stderr.decode(errors='replace').strip()[-500:]}")
         return result
 
     def digest(self, ref: str) -> str | None:
-        """The digest a tag holds, or None when the registry says it has no such tag; Stop on any other failure."""
-        got = self.run(["docker", "buildx", "imagetools", "inspect", ref, "--format", "{{json .Manifest}}"],
-                       check=False)
+        """The digest a tag holds (the SHA-256 of the manifest's own bytes, which `--raw` fetches alone), or None
+        only when buildx says that this very reference is not found; Stop on any other failure."""
+        got = self.run(["docker", "buildx", "imagetools", "inspect", ref, "--raw"], check=False)
         if got.returncode != 0:
-            said = got.stderr.decode(errors="replace")
-            if "not found" in said.lower():
+            said = got.stderr.decode(errors="replace").strip()
+            if said == f"ERROR: {ref}: not found":
                 return None
-            raise Stop(f"the registry did not say what {ref} holds: {said.strip()[-300:]}")
-        return json.loads(got.stdout)["digest"]
+            raise Stop(f"the registry did not say what {ref} holds: {said[-300:]}")
+        return sha256(got.stdout)
 
     def manifest(self, ref: str) -> bytes:
         return self.run(["docker", "buildx", "imagetools", "inspect", ref, "--raw"]).stdout
@@ -255,6 +294,18 @@ def layers_of(variant: Variant, directory: Path) -> list[tuple[str, bytes]]:
 
 
 def publish(args: argparse.Namespace, docker: Docker) -> int:
+    """`published` under a lock of the repository and version in the temporary directory: a second publication of
+    them on this machine waits for none, it stops."""
+    name = hashlib.sha256(f"{args.repository}:{args.version}".encode()).hexdigest()[:16]
+    with (Path(tempfile.gettempdir()) / f"publish-devnet-compose-{name}.lock").open("w") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Stop(f"another run publishes {args.repository} {args.version} on this machine") from None
+        return published(args, docker)
+
+
+def published(args: argparse.Namespace, docker: Docker) -> int:
     channel_of(args.version)
     record_dir: Path = args.record
     record: dict = {"version": args.version, "repository": args.repository, "scarabImage": args.scarab_image,
@@ -285,8 +336,9 @@ def publish(args: argparse.Namespace, docker: Docker) -> int:
         ref = f"{args.repository}:{tag}"
         files = [str(variant.file), str(record_dir / variant.name / PIN)]
         if present[variant.name] is None:
-            docker.run(["docker", "compose", "-f", files[0], "-f", files[1], "publish", "--with-env", "-y", ref],
-                       changes=True)
+            # OCI 1.1 only: Compose would otherwise fall back to an OCI 1.0 manifest without the artifact type
+            docker.run(["docker", "compose", "-f", files[0], "-f", files[1], "publish", "--oci-version", "1.1",
+                        "--with-env", "-y", ref], changes=True)
         else:
             print(f"{ref} already holds this artifact ({present[variant.name]}): left as it is")
         if docker.dry:
@@ -326,6 +378,31 @@ def current_digests(record: dict, docker: Docker) -> dict[str, str | None]:
     return {name: docker.digest(f"{record['repository']}:{a['tag']}") for name, a in record["artifacts"].items()}
 
 
+def checker(command: list[str], prefix: list[str], timeout: float = CHECK_TIMEOUT) -> int:
+    """The retrieval check's exit status. When it takes too long it gets SIGTERM, on which it tears its devnets down,
+    and `CHECK_GRACE` seconds for that before it is killed; such a run's status is not 0."""
+    child = subprocess.Popen([*prefix, *command])
+    try:
+        return child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        child.send_signal(signal.SIGTERM)
+        try:
+            child.wait(timeout=CHECK_GRACE)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+        return 124
+
+
+def verdicts(record: dict, status: int, summary: dict) -> dict:
+    """The check's verdict as recorded: overall (its exit status was 0), and per artifact at its digest (none of
+    the summary's failures is the artifact's)."""
+    failed = summary.get("failures", [])
+    return {"passed": status == 0, "status": status, "failures": failed,
+            **{name: {"digest": a["digest"], "passed": status == 0 and not any(f.startswith(f"{name}:") for f in failed)}
+               for name, a in record["artifacts"].items()}}
+
+
 def check(args: argparse.Namespace, docker: Docker) -> int:
     record = read(args.record)
     current = current_digests(record, docker)
@@ -338,16 +415,18 @@ def check(args: argparse.Namespace, docker: Docker) -> int:
     if docker.dry:
         print("would run: " + " ".join(command))
         return 0
-    status = subprocess.run(command, env=docker.env(), timeout=3600).returncode
-    summary = json.loads((args.record / "check" / "summary.json").read_text())
-    failed = summary.get("failures", [])
-    record["check"] = {name: {"digest": a["digest"],
-                              "passed": status == 0 and not any(f.startswith(f"{name}:") for f in failed)}
-                       for name, a in record["artifacts"].items()}
-    record["check"]["failures"] = failed
+    # an earlier pass stands no longer: until this run's verdict is written, the record holds none
+    record["check"] = {"passed": False, "pending": True}
+    write(args.record, record)
+    status = checker(command, docker.prefix())
+    try:
+        summary = json.loads((args.record / "check" / "summary.json").read_text())
+    except (OSError, ValueError):
+        summary = {"failures": ["the check wrote no summary"]}
+    record["check"] = verdicts(record, status, summary)
     write(args.record, record)
     if status != 0:
-        raise Stop(f"the retrieval check failed ({status}): {failed}")
+        raise Stop(f"the retrieval check failed ({status}): {record['check']['failures']}")
     print("the retrieval check passed for " + ", ".join(f"{n} at {a['digest']}" for n, a in
                                                         record["artifacts"].items()))
     return 0
@@ -359,27 +438,32 @@ def alias(args: argparse.Namespace, docker: Docker) -> int:
     if args.channel != channel:
         raise Stop(f"the channel of {record['version']} is {channel}, not {args.channel}")
     problems = alias_problems(record, current_digests(record, docker))
+    targets = {v.name: f"{record['repository']}:{channel}{v.suffix}" for v in VARIANTS}
+    held = {name: docker.digest(target) for name, target in targets.items()}
+    problems += expectation_problems(held, expected(args.expect), record)
     if problems:
         raise Stop("the aliases stay where they are: " + "; ".join(problems))
-    moved, aliases = [], {}
+    aliases = {}
     for variant in VARIANTS:
         artifact = record["artifacts"][variant.name]
-        target = f"{record['repository']}:{channel}{variant.suffix}"
-        docker.run(["docker", "buildx", "imagetools", "create", "--prefer-index=false", "-t", target,
-                    f"{record['repository']}@{artifact['digest']}"], changes=True)
-        if docker.dry:
-            continue
-        held = docker.digest(target)
-        aliases[variant.name] = {"tag": f"{channel}{variant.suffix}", "digest": held}
-        if held == artifact["digest"]:
-            moved.append(target)
+        target = targets[variant.name]
+        try:
+            docker.run(["docker", "buildx", "imagetools", "create", "--prefer-index=false", "-t", target,
+                        f"{record['repository']}@{artifact['digest']}"], changes=True)
+            now = None if docker.dry else docker.digest(target)
+            aliases[variant.name] = {"tag": f"{channel}{variant.suffix}", "digest": now,
+                                     "moved": now == artifact["digest"]}
+        except Stop as e:
+            aliases[variant.name] = {"tag": f"{channel}{variant.suffix}", "digest": None, "moved": False,
+                                     "error": str(e)[-300:]}
     if docker.dry:
         return 0
     record["aliases"] = aliases
     write(args.record, record)
-    if len(moved) != len(VARIANTS):
-        raise Stop(f"incomplete: only {moved} hold the release's artifacts; the aliases now hold {aliases}")
-    print(f"{' and '.join(moved)} hold the release's artifacts")
+    stuck = [targets[n] for n, a in aliases.items() if not a["moved"]]
+    if stuck:
+        raise Stop(f"incomplete: {stuck} do not hold the release's artifacts; the aliases: {aliases}")
+    print(f"{' and '.join(targets.values())} hold the release's artifacts")
     return 0
 
 
@@ -407,6 +491,8 @@ def main(argv: list[str] | None = None) -> int:
         step = steps.add_parser(name, help=text)
         if name == "alias":
             step.add_argument("--channel", required=True, help="the release's channel: alpha, beta, preprod or prod")
+            step.add_argument("--expect", action="append", metavar="FILE=sha256:DIGEST|none",
+                              help="what an alias holds now, for a move that replaces another release's artifact")
     for step in steps.choices.values():
         step.add_argument("--record", type=Path, required=True, help="the directory of the release's record")
     args = parser.parse_args(argv)
@@ -414,6 +500,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.step == "publish":
             channel_of(args.version)
             pin(args.scarab_image)
+        if args.step == "alias":
+            expected(args.expect)
     except ValueError as e:
         parser.error(str(e))
     with tempfile.TemporaryDirectory(prefix="publish-devnet-compose-") as cache:

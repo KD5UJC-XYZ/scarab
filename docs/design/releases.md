@@ -320,8 +320,9 @@ package, `ghcr.io/kd5ujc-xyz/scarab-devnet`:
   `cardano-node` image), with the channel aliases `<channel>` and `<channel>-cluster` moving as the image's do.
 - Each file pins the same release's Scarab image and the official `ghcr.io/intersectmbo/cardano-node` image by digest,
   never by tag. Genesis and its keys are generated when the devnet starts, by the official image's `cardano-cli`, with
-  network magic 42; no key is published. Each `up` starts a new chain unless the user asks to keep the last one
-  (`SCARAB_DEVNET_KEEP=1`); the old chain stays in the devnet's volume until then, or until `down -v` removes it.
+  network magic 42; no key is published. The first `up` after a stop starts a new chain unless the user asks to keep
+  the last one (`SCARAB_DEVNET_KEEP=1`), and an `up` while the devnet runs leaves it alone; a stopped chain stays in
+  the devnet's volume until that next `up`, or until `down -v` removes it.
 - It is published with `docker compose publish` after the image is staged and verified. Both variants then pass the
   same retrieval check (pulled by digest, started, their pinned digests compared) before the release is marked complete
   or any alias moves.
@@ -357,7 +358,8 @@ in three of the four steps below, the owner's own work coming in between (its do
    links it to the repository.
 4. Only when the release is verified, `alias --record <dir> --channel <channel>` moves `<channel>` and
    `<channel>-cluster`, as the image's aliases move. It refuses unless the record holds a passed check of both artifacts
-   at the digests their version tags hold, and reports an incomplete move if one alias did not move.
+   at the digests their version tags hold. An alias that holds an earlier release's artifact moves only when
+   `--expect <file>=<its digest>` names it. If one alias did not move, it reports an incomplete move.
 
 Coordinate publication: build and verify first, upload candidate assets to a draft release, stage
 the GHCR image by digest, then independently retrieve and verify both, and the devnet Compose package's variants,
