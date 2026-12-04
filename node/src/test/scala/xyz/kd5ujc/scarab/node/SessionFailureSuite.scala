@@ -1167,7 +1167,12 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         assertEquals(outcome, Left(ChainError.ShelleyBlock(headers(2).slot, era, held)))
         session(conway = Some(2 -> outcome)).map { left =>
           assertEquals(left.fatal, None)
-          withheld(left, 2) { case BlockNoVerdict.ShelleyRules(c) => assertEquals(c, held) }
+          withheld(left, 2) { case BlockNoVerdict.ShelleyRules(_) => () }
+          // the reported cause itself, each time it is reported (`withheld` checks its kind only)
+          val reported = left.events.collect {
+            case FollowerEvent.NoVerdict(point, c, _, _) if point == headers(2).point => c
+          }
+          reported.foreach(c => assertEquals(c, BlockNoVerdict.ShelleyRules(held)))
         }
       }
     }
