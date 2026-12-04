@@ -6,9 +6,11 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import devnet_compose_check as c  # noqa: E402
@@ -31,9 +33,22 @@ class ComposeFileCase(unittest.TestCase):
             with self.subTest(image=image):
                 self.assertRegex(image, r"^[a-z0-9./-]+@sha256:[0-9a-f]{64}$")
 
-    def test_it_mounts_no_host_path(self):
-        mounts = re.findall(r"^\s+-\s+(\S+):/devnet\s*$", self.text, re.MULTILINE)
-        self.assertEqual(mounts, ["devnet", "devnet", "devnet"])
+    def test_it_mounts_the_volume_and_no_host_path(self):
+        # every mount in the short form (`- source:target`, unquoted, as the ports are not) is the volume
+        mounts = re.findall(r"^\s+-\s+([^\s\"']+:/\S*)\s*$", self.text, re.MULTILINE)
+        self.assertEqual(mounts, ["devnet:/devnet"] * 3)
+        # and none in the long form, nor another container's; every `source:` is a config's
+        lines = [line.strip().removeprefix("- ").strip() for line in self.text.splitlines()]
+        for key in ("type:", "bind:", "volumes_from:"):
+            with self.subTest(key=key):
+                self.assertEqual([line for line in lines if line.startswith(key)], [])
+        sources = [line.split(":", 1)[1].strip() for line in lines if line.startswith("source:")]
+        self.assertEqual(len(sources), 7)
+        for source in sources:
+            self.assertRegex(source, r"^[a-z]+\.(sh|json)$")
+
+    def test_the_volume_is_named_in_the_file(self):
+        self.assertRegex(self.text, r"\nvolumes:\n  devnet: \{\}\n")
 
 
 class OverrideCase(unittest.TestCase):
@@ -95,6 +110,52 @@ class WaitCase(unittest.TestCase):
             c.wait_for("the tip", lambda: None, timeout=3, clock=lambda: now[0],
                        pause=lambda s: now.__setitem__(0, now[0] + s))
 
+    def test_a_true_value_that_came_after_the_time_is_a_failure(self):
+        now = [0.0]
+
+        def slow():
+            now[0] += 30
+            return 1
+        with self.assertRaisesRegex(c.Failed, "not within 1 s"):
+            c.wait_for("x", slow, timeout=1, clock=lambda: now[0], pause=lambda s: None)
+
+
+class FakeDevnet:
+    """A `Devnet` that records the Compose commands it is given."""
+
+    def __init__(self):
+        self.calls = []
+
+    def compose(self, *args, **options):
+        self.calls.append(args[0])
+        return subprocess.CompletedProcess(args, 0, stdout="a log\n", stderr="")
+
+
+class TeardownCase(unittest.TestCase):
+    def test_the_project_is_removed_even_when_the_logs_cannot_be_saved(self):
+        devnet = FakeDevnet()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(c, "remains", return_value=[]):
+            where = Path(d) / "a-file"
+            where.write_text("")
+            problems = c.teardown(devnet, "p", where, {})
+        self.assertIn("down", devnet.calls)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("the logs were not saved", problems[0])
+
+    def test_a_listing_docker_did_not_give_is_no_proof_of_removal(self):
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="cannot connect")
+        summary = {}
+        with mock.patch.object(c.subprocess, "run", return_value=failed):
+            problems = c.teardown(FakeDevnet(), "p", None, summary)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("not confirmed", problems[0])
+        self.assertNotIn("teardown", summary)
+
+    def test_what_is_left_is_a_problem(self):
+        with mock.patch.object(c, "remains", return_value=["abc"]):
+            problems = c.teardown(FakeDevnet(), "p", None, {})
+        self.assertEqual(problems, ["left after down: ['abc']"])
+
 
 class NewestCase(unittest.TestCase):
     def test_exactly_one_file_written_since(self):
@@ -118,6 +179,14 @@ class UsageCase(unittest.TestCase):
                 with self.assertRaises(SystemExit) as raised:
                     c.main(argv)
                 self.assertEqual(raised.exception.code, 2)
+
+    def test_a_project_that_has_containers_or_volumes_is_refused_before_anything_runs(self):
+        with mock.patch.object(c, "remains", return_value=["abc"]), mock.patch.object(c, "check") as checked, \
+                mock.patch.object(c, "teardown") as removed, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(c.main(["--project", "scarab-devnet"]), 2)
+        checked.assert_not_called()
+        removed.assert_not_called()
+        self.assertIn("already has containers or volumes", err.getvalue())
 
     def test_help(self):
         with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as raised:

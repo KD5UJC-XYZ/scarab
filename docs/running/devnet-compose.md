@@ -40,18 +40,21 @@ docker exec scarab-devnet-cli-1 sh -c 'cardano-cli conway query utxo --address "
 docker cp scarab-devnet-cli-1:/devnet/faucet ./faucet     # the faucet's keys, for a wallet or a script
 ```
 
-The node's socket is `/devnet/node.socket` in the volume: another container (Ogmios, an indexer) mounts the volume,
-or connects to port 3001. The keys are for this local network only, and new ones are made with every devnet.
+The node's socket, `/devnet/node.socket`, appears a few seconds after the banner, once the node has started. A tool
+that speaks node-to-client (Ogmios, an indexer) runs in a container that mounts the volume to reach it; another
+node connects to port 3001, which speaks node-to-node. The keys are for this local network only, and new ones are
+made with every devnet.
 
 ## Stopping, keeping and removing
 
 - Ctrl-C stops every service. The node has 120 seconds to write its snapshot before Docker kills it.
 - The next `up` throws the devnet away and makes a new one.
 - `SCARAB_DEVNET_KEEP=1 docker compose -f docker/devnet/compose.yaml up` resumes the devnet in the volume instead.
-  That works only if the node stopped less than 3k/f slots (180 slots, 3 minutes) after its last block. After a
-  longer stop, neither Scarab nor cardano-node 11.1.3 forges on that chain again: both log that they have no ledger
-  view for the slot (`noLedgerView`, `TraceNoLedgerView`), since the ledger view is forecast at most that far past
-  the tip. Make a new devnet then.
+  That works only if the node resumes within 3k/f slots (180 slots, 3 minutes) of the chain's last block. Since the
+  node forges a block every slot while it runs, that means a stop of less than about 3 minutes. Later, neither
+  Scarab nor cardano-node 11.1.3 forges on that chain again: both log that they have no ledger view for the slot
+  (`noLedgerView`, `TraceNoLedgerView`), since the ledger view is forecast at most that far past the tip. Make a new
+  devnet then.
 - A second `up` while the node runs leaves the devnet as it is.
 - `docker compose -f docker/devnet/compose.yaml down -v` removes the containers and the volume.
 
