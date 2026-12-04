@@ -823,9 +823,15 @@ object Traced:
       notVoted(
         point,
         reason match
+          case LeiosNotVotedReason.NoLeiosLedgerView => "noLeiosLedgerView"
+          case LeiosNotVotedReason.NotOnCommittee    => "notOnCommittee"
+          case LeiosNotVotedReason.NotAccepted       => "notAccepted"
+          case LeiosNotVotedReason.AnnouncedLate(age) =>
+            s"announcedLate: ${durationSeconds(age)}s"
           case LeiosNotVotedReason.ChainTipDoesNotAnnounce => "chainTipDoesNotAnnounce"
+          case LeiosNotVotedReason.Equivocated             => "equivocated"
           case LeiosNotVotedReason.TooLate                 => "tooLate"
-          case LeiosNotVotedReason.NotOnCommittee          => "notOnCommittee"
+          case LeiosNotVotedReason.Superseded(floor)       => s"superseded: ${floor.toBigInt}"
           case LeiosNotVotedReason.EbTxsInvalid(cause) =>
             cause match
               case r: Rejection => s"ebTxsInvalid: ${r.message}"

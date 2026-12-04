@@ -186,7 +186,10 @@ final class LeiosFetchNode[F[_]] private (
     announcedCentrally(
       anc,
       ShouldRelay.DoRelay,
-      shared.outstanding.update(_.markBodyImminent(fields.ebHash, fields.election.slot)) *>
+      // accepted as a peer's is (`onForgedEb`, ouroboros-consensus a65b396b
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:672-676`)
+      shared.accepted(anc) *>
+        shared.outstanding.update(_.markBodyImminent(fields.ebHash, fields.election.slot)) *>
         shared.txCache.announced(anc) *>
         store.writeEbPoint(fields.point, Word32.wrap(fields.ebBodySize.toLong)).void
     )

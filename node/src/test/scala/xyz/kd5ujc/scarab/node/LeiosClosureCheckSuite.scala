@@ -583,20 +583,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("the voter casts its vote on the closure with the parameter change") {
-    import xyz.kd5ujc.scarab.consensus.leios.{
-      AcceptedVote,
-      AddVoteResult,
-      LeiosVoting,
-      LeiosVotingDefect,
-      LeiosVotingEnv,
-      SelectionView,
-      TipCommittee,
-      VoteWindow,
-      VoterElection,
-      VotingKey,
-      WhetherContinue
-    }
-    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Weight}
+    import xyz.kd5ujc.scarab.consensus.leios.{AcceptedVote, AddVoteResult, TipCommittee, VoteWindow}
+    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, SeatId, Vote, Weight}
     import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
     // a throwaway key made here, the committee's one seat
     val k = key(4711)
@@ -608,57 +596,29 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
     val announcing: RbHash = rbHash(47)
     val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(rbHash(48).bytes))
-    val fixed = org.scalacheck.rng.Seed(47L)
-    val praos = xyz.kd5ujc.scarab.consensus.state.StateGen.praosState
-      .pureApply(org.scalacheck.Gen.Parameters.default, fixed)
-      .copy(lastSlot =
-        xyz.kd5ujc.scarab.ledger.state.WithOrigin.At(SlotNo.fromUnsigned(proposalSlot.toLong))
-      )
-    val announced = xyz.kd5ujc.scarab.consensus.state.StateGen.announcedBy
-      .pureApply(org.scalacheck.Gen.Parameters.default, fixed)
-    val chainDep = xyz.kd5ujc.scarab.consensus.state.ChainDepState.Praos2(
-      xyz.kd5ujc.scarab.consensus.Praos2.State(
-        praos,
-        Some(announced.copy(announcement = announced.announcement.copy(hash = p.hash)))
-      )
-    )
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      env = new LeiosVotingEnv[IO, DijkstraState, Rejection | EbRefusal, LeiosClosureDefect]:
-        def now: IO[scala.concurrent.duration.FiniteDuration] =
-          IO.pure(scala.concurrent.duration.Duration.Zero)
-        def selection: IO[Option[SelectionView[DijkstraState]]] =
-          IO.pure(Some(SelectionView(chainDep, Some(announcing), proposalState)))
-        def election(slot: Word64): IO[Option[VoterElection]] =
-          IO.pure(Some(VoterElection(committee, VoteWindow(BigInt(0), BigInt(10).pow(30)))))
-        def announcedBy(point: EbPoint): IO[Option[RbHash]] = IO.pure(Some(announcing))
-        def validateClosure(
-            point: EbPoint,
-            ledger: DijkstraState,
-            whetherContinue: IO[WhetherContinue]
-        ) =
-          IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
-        def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] =
-          Handle
-            .allow[LeiosVotesDefect](
-              votes.accepted(vote, LeiosVotes.Verified.unread(vote.vote), BigInt(0), IO.pure(true))
-            )
-            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
-      voted <- Handle
-        .allow[LeiosVotingDefect](
-          LeiosVoting.vote(
-            env,
-            Vector(right(VotingKey.of(k._1))),
-            p,
-            scala.concurrent.duration.Duration(1, "s")
+      // the closure applies to the announcing state, so the voter signs and adds its seat's vote
+      // (`castVotes`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:490-503`)
+      verdict = LeiosClosureCheck.applyClosure(
+        Vector(entry(proposalTx)),
+        proposalState,
+        proposalEnv
+      )
+      vote = right(Vote.sign(k._1, right(SeatId.fromInt(0)), announcing))
+      answer <- Handle
+        .allow[LeiosVotesDefect](
+          votes.accepted(
+            AcceptedVote(vote, p.slot, committee, VoteWindow(BigInt(0), BigInt(10).pow(30))),
+            LeiosVotes.Verified.unread(vote),
+            BigInt(0),
+            IO.pure(true)
           )
         )
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
       cert <- votes.certificate(announcing)
     yield
-      voted match
-        case Right(answers) =>
-          assert(answers.forall(_._2.isInstanceOf[AddVoteResult.Added]), s"$answers")
-        case Left(reason) => fail(s"no vote: $reason")
+      assertEquals(verdict, EbClosureVerdict.Valid(0, 1))
+      assert(answer.isInstanceOf[AddVoteResult.Added], s"$answer")
       assert(cert.isDefined, "the one seat's vote makes the certificate")
   }

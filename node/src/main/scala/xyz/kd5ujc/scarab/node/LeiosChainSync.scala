@@ -185,7 +185,7 @@ object LeiosChainSync:
       central,
       relay,
       anc,
-      recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+      shared.accepted(anc) *> recordAnnounced *> shared.txCache.announced(anc) *> writePoint
     )
 
   /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers
