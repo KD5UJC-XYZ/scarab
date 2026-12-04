@@ -6,7 +6,7 @@ Part of the [compatibility matrix](../compatibility.md); the register entry is `
 ## Status now (2026-12-01)
 
 Scarab runs a block-producing stake pool, `SCRB1`, on the public Leios testnet Musashi (network magic 164) under the
-protocol of the build the testnet runs (`--reference-build leios-rc-2026w47`, an unstable prototype): it follows the
+protocol of the build the testnet runs (`--reference-build leios-rc-2026w49`, an unstable prototype): it follows the
 chain and applies its Dijkstra blocks ([Dijkstra](dijkstra.md)), forges ranking blocks and announces the endorser
 blocks it forges with them, votes on endorser blocks with its committee seat, and recovers a certifying block it holds
 without its endorser block across a restart (the Leios Recovery Path, #1566; `leios-traffic --follow --follow-restart`

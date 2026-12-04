@@ -262,7 +262,7 @@ closure, as it does for an endorser block copied whole, evicted and fetched agai
 by offset; the point scans read the volatile partition alone. The forger's read of whether a closure is downloaded
 is the reference's: none while the volatile partition holds the body and not its whole closure.
 
-The node's start opens the store under `--reference-build leios-rc-2026w47` with a database directory
+The node's start opens the store under `--reference-build leios-rc-2026w49` with a database directory
 and `LeiosDbConfig.Backend: SQLite` (the default): after the database's ownership and network identity
 are checked and before the other stores, and releases it after them (`LeiosStorage`), as cardano-node
 b004fe0c opens its LeiosDB once the database's marker is checked and closes it after the run
