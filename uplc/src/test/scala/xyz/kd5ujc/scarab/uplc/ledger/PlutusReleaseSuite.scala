@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.uplc.{
   Value,
   Word64
 }
+import xyz.kd5ujc.scarab.uplc.cek.BudgetMode
 import xyz.kd5ujc.scarab.uplc.cek.Terms.*
 import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, ExBudget}
 import xyz.kd5ujc.scarab.uplc.builtin.extended.{ValueFailure, Values}
@@ -304,4 +305,46 @@ final class PlutusReleaseSuite extends munit.FunSuite:
         )
       )
     )
+  }
+
+  test(
+    "an evaluation context made for another release gives no verdict, before and after admission"
+  ) {
+    // `\ctx -> ()`, which succeeds under every release with a context of its own
+    val script = v110(lam(unit))
+    val mismatch = ScriptResult.Unavailable(
+      Unavailability.ReleaseMismatch(PlutusRelease.Plutus1_71, PlutusRelease.Plutus1_73)
+    )
+    val old = context(using PlutusRelease.Plutus1_71)
+    assertEquals(
+      LedgerEval.evaluateScriptRestricting(
+        V3,
+        pv12,
+        VerboseMode.Quiet,
+        old,
+        Limit,
+        script,
+        Vector(one)
+      )(using
+        PlutusRelease.Plutus1_73
+      ),
+      mismatch
+    )
+    assertEquals(
+      LedgerEval.evaluateSerialised(
+        V3,
+        pv12,
+        VerboseMode.Quiet,
+        old,
+        BudgetMode.Restricting(Limit),
+        FlatWriter.script(script),
+        Vector(one)
+      )(using PlutusRelease.Plutus1_73),
+      mismatch
+    )
+    PlutusRelease.values.foreach { release =>
+      restricting(script, pv12)(using release) match
+        case ScriptResult.Success(_, _) => ()
+        case other                      => fail(s"$release: $other")
+    }
   }
