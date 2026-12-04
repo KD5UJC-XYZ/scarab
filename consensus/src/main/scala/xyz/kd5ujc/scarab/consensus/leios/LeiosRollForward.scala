@@ -76,6 +76,20 @@ final case class LeiosAnnouncements[A](live: SortedMap[ElId, ElState[A]]):
       case Some(ElState.TwoAnnouncements(_, _)) => Left(AnnouncementRefused.Third)
     next.map(st => (st, LeiosAnnouncements(live.updated(el, st))))
 
+  /** Whether an announcement of an election of slot `slot` counted here is the announcing block's
+    * of hash `headerHash`, as `hasAnnouncement` reads the node's accepted announcements
+    * (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:152-159`).
+    */
+  def hasAnnouncement(slot: Word64, headerHash: Bytes)(using
+      header: A <:< AnnouncingHeader
+  ): Boolean =
+    live.exists((el, state) =>
+      el.slot.toBigInt == slot.toBigInt && (state match
+        case ElState.OneAnnouncement(first) => header(first).headerHash == headerHash
+        case ElState.TwoAnnouncements(first, second) =>
+          header(first).headerHash == headerHash || header(second).headerHash == headerHash)
+    )
+
   /** `prunePeerState` (`Announcements.hs` 116-126): without the elections below the immutable tip's
     * slot; the tip's own is kept.
     */

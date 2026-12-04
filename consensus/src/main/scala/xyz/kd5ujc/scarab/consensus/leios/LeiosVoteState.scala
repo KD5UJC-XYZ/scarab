@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   Vote,
   Weight
 }
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** `VoteInvalid` (ouroboros-consensus 2416493b `LeiosDemoTypes.hs:1421-1425`): why a vote does not
   * count against a committee.
@@ -70,6 +71,16 @@ enum AddVoteResult derives CanEqual:
     */
   case NotVotable
 
+  /** A vote a client accepted that the node has only after its deadline (`ArrivedTooLate`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:201-203, 247`).
+    */
+  case ArrivedTooLate
+
+  /** A vote a client accepted for an announcement the node did not accept (`NotAnnounced`,
+    * `VoteState.hs:206-207, 248` at ouroboros-consensus a65b396b).
+    */
+  case NotAnnounced
+
   /** Counted; the certificate is present whenever the tally is at or above the quorum. */
   case Added(tally: VoteTally, certificate: Option[Certificate])
 
@@ -90,11 +101,12 @@ final case class VoteAggregationDefect(rbHash: RbHash, cause: BlsError)
 final case class PointVotes(
     voters: Map[SeatId, (Weight, Signature)],
     total: Weight,
-    certificate: Option[Certificate]
+    certificate: Option[Certificate],
+    election: Option[Word64]
 )
 
 object PointVotes:
-  val empty: PointVotes = PointVotes(Map.empty, Weight.zero, None)
+  val empty: PointVotes = PointVotes(Map.empty, Weight.zero, None, None)
 
 /** The pure state of `newLeiosVoteState` (`LeiosVoteState.hs:146-247`, ouroboros-consensus
   * 2416493b): the tallies by announcing block and the order in which their blocks were first seen.
@@ -115,6 +127,16 @@ final case class LeiosVoteState private (
   def seen(vote: Vote): Boolean =
     points.get(vote.announcingRbHash).exists(_.voters.contains(vote.voter))
 
+  /** `hasSeenVote` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:152-167`):
+    * a vote of this seat counted in the election of slot `election`, for any of its announcing
+    * blocks; or for this vote's block, whose election is not recorded where only the node's own
+    * vote was counted for it.
+    */
+  def seenIn(election: Word64, vote: Vote): Boolean =
+    seen(vote) || points.valuesIterator.exists(p =>
+      p.election.exists(_.toBigInt == election.toBigInt) && p.voters.contains(vote.voter)
+    )
+
   /** `queryCert` (`LeiosVoteState.hs:241-243`, ouroboros-consensus 2416493b). */
   def certificate(rbHash: RbHash): Option[Certificate] = points.get(rbHash).flatMap(_.certificate)
 
@@ -127,15 +149,19 @@ final case class LeiosVoteState private (
   /** The transaction of `addVote` once the vote is validated (`LeiosVoteState.hs:172-234`,
     * ouroboros-consensus 2416493b): a vote counted already is `AlreadyKnown` and changes nothing;
     * otherwise room is made for its block first, its weight is counted, and the certificate is
-    * assembled from every counted vote the first time the tally reaches `threshold`, and kept.
+    * assembled from every counted vote the first time the tally reaches `threshold`, and kept. A
+    * vote a client accepted names its `election` slot, recorded with its block, and counted already
+    * is a vote of its seat in that election (`recordVote`'s check again, ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:221-224`).
     */
   def add(
       vote: Vote,
       weight: Weight,
       committee: Committee,
-      threshold: Weight
+      threshold: Weight,
+      election: Option[Word64] = None
   ): Either[VoteAggregationDefect, (LeiosVoteState, AddVoteResult)] =
-    if seen(vote) then Right((this, AddVoteResult.AlreadyKnown))
+    if election.fold(seen(vote))(seenIn(_, vote)) then Right((this, AddVoteResult.AlreadyKnown))
     else
       val rbHash = vote.announcingRbHash
       val (bounded, nextOrder) = LeiosVoteState.boundPoints(rbHash, points, order)
@@ -157,7 +183,7 @@ final case class LeiosVoteState private (
           case None => Right(None)
       assembled.map { cert =>
         val next = LeiosVoteState(
-          bounded.updated(rbHash, PointVotes(voters, total, cert)),
+          bounded.updated(rbHash, PointVotes(voters, total, cert, point.election.orElse(election))),
           nextOrder
         )
         (next, AddVoteResult.Added(VoteTally(weight, total, threshold), cert))

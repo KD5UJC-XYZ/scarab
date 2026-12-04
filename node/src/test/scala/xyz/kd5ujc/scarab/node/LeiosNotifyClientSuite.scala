@@ -571,14 +571,11 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         for
           votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
           events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-          // the peer sent the announcing block first
-          sent = LeiosNotifyPeerState.empty.announcedBlock(
-            first.headerHash,
-            first.fields.election.slot
-          )
-          handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
+          // the peer sent the announcing block first, and the node accepted it
+          handled <- handling(fetch, view(1.second), votes, events)((h, _) =>
             peer(
-              h.handle(LeiosNotification.Votes(Vector(vote(0), vote(1)))) *>
+              h.handle(announcement("announcing")) *>
+                h.handle(LeiosNotification.Votes(Vector(vote(0), vote(1)))) *>
                 h.handle(LeiosNotification.Votes(Vector(vote(2), vote(3))))
             )
           )
@@ -651,9 +648,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       }
   }
 
-  /** The peer's one message of votes, after it sent `first` 's block, handled with the clock at
-    * `now` and every vote's election slot begun `voteAge` before it; the outcome, and the seats the
-    * vote state counted.
+  /** The peer's messages of votes, after it sent `first` 's block and the node accepted it, handled
+    * with the clock at `now` and every vote's election slot begun `voteAge` before it; the outcome,
+    * and the seats the vote state counted.
     */
   private def votedAt(dir: Path, voteAge: FiniteDuration, messages: Vector[Vote]*)(
       v: LeiosNotifyView[IO] = view(1.second, voteAge = voteAge)
@@ -662,10 +659,11 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       for
         votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
         events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-        sent = LeiosNotifyPeerState.empty
-          .announcedBlock(first.headerHash, first.fields.election.slot)
-        handled <- handling(fetch, v, votes, events, sent)((h, _) =>
-          peer(messages.toVector.traverse_(m => h.handle(LeiosNotification.Votes(m))))
+        handled <- handling(fetch, v, votes, events)((h, _) =>
+          peer(
+            h.handle(announcement("announcing")) *>
+              messages.toVector.traverse_(m => h.handle(LeiosNotification.Votes(m)))
+          )
         )
         counted <- votes.voters(voted)
       yield (handled, counted.keySet.map(_.index))
@@ -724,7 +722,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       atBound <- votedAt(dir, 74.seconds, Vector(vote(0)))()
       late <- votedAt(dir, 74.seconds + 1.nano, Vector(vote(0)))()
     yield
-      assertEquals(atBound._1, Right(()))
+      // the peer keeps its connection, and the vote state has the vote only after its deadline
+      // (`ArrivedTooLate`, `Ouroboros/Consensus/Leios/VoteState.hs:247` at a65b396b)
+      assertEquals(atBound, (Right(()), Set.empty[Int]))
       assertEquals(
         late,
         (
@@ -739,15 +739,141 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
   }
 
   dirs.test("a vote whose slot is behind the immutable tip ends the connection (TooLate)") { dir =>
+    // the peer's state still holds the announcing block, the immutable tip having passed its slot
+    // since: no pruner has run yet (`Client/State.hs:486-488` at ouroboros-consensus a65b396b)
     val tip = Word64.clamped(election.toBigInt + 1)
-    votedAt(dir, 5.seconds, Vector(vote(0)))(view(1.second, immTip = Some(tip))).map {
-      (handled, counted) =>
+    node(dir).use { (fetch, _) =>
+      for
+        votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        sent = LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+        handled <- handling(fetch, view(1.second, immTip = Some(tip)), votes, events, sent)(
+          (h, _) => peer(h.handle(LeiosNotification.Votes(Vector(vote(0)))))
+        )
+        counted <- votes.voters(voted)
+      yield
         assertEquals(
           handled,
           Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteTooLate(voted, election, 5.seconds)))
         )
         assert(counted.isEmpty)
     }
+  }
+
+  dirs.test("a vote for an announcement the node did not accept is dropped, its peer kept") { dir =>
+    // `NotAnnounced` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:248`):
+    // the peer sent the block, but the node's central state holds no announcement of it, so a badly
+    // signed vote for it is not validated and costs the peer nothing
+    val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), voted))
+    node(dir).use { (fetch, _) =>
+      for
+        votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        sent = LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+        handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
+          peer(
+            h.handle(
+              LeiosNotification.Votes(
+                Vector(vote(0), forged.copy(voter = right(SeatId.fromInt(2))))
+              )
+            )
+          )
+        )
+        counted <- votes.voters(voted)
+      yield
+        assertEquals(handled, Right(()))
+        assert(counted.isEmpty)
+    }
+  }
+
+  dirs.test(
+    "a vote whose signature decodes but does not verify ends the connection (InvalidVote)"
+  ) { dir =>
+    // `VoteInvalid` (`BadSignature`) thrown as `ExnLeiosInvalidVote` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:166-167`,
+    // `Ouroboros/Consensus/Leios/VoteState.hs:318-327`): seat 0's vote signed with seat 1's key,
+    // a signature on the curve that verifies under no key of seat 0's; the votes before it count
+    val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), voted))
+    votedAt(dir, 5.seconds, Vector(vote(1)), Vector(forged, vote(2)))().map { (handled, counted) =>
+      assertEquals(
+        handled,
+        Left(
+          PeerError.LeiosNotify(
+            LeiosNotifyFault.InvalidVote(
+              voted,
+              right(SeatId.fromInt(0)),
+              election,
+              xyz.kd5ujc.scarab.ledger.InvalidVoteReason.BadSignature
+            )
+          )
+        )
+      )
+      assertEquals(counted, Set(1))
+    }
+  }
+
+  dirs.test("a seat past the committee or without a key ends the connection (InvalidVote)") { dir =>
+    // `SeatNotResolvable` and `SeatHasNoKey` (`VoteState.hs:321-323` at ouroboros-consensus
+    // a65b396b), against the election's committee the client's view gives
+    val keyless = TipCommittee(
+      right(Committee.honoured(Vector(Seat(Weight(Rational(1, 1)), None)))),
+      Weight(Rational(3, 4))
+    )
+    val noKey = new LeiosNotifyView[IO]:
+      private val base = view(1.second)
+      def immutable = base.immutable
+      def election(imm: LeiosImmutableTip, at: Word64) =
+        IO.pure(Right(VoteElection.Leios(keyless, periods)))
+      def gate = base.gate
+    for
+      past <- votedAt(dir, 5.seconds, Vector(vote(1)))(noKey)
+      none <- votedAt(dir, 5.seconds, Vector(vote(0)))(noKey)
+    yield
+      def invalid(seat: Int, reason: xyz.kd5ujc.scarab.ledger.InvalidVoteReason) =
+        Left(
+          PeerError.LeiosNotify(
+            LeiosNotifyFault.InvalidVote(voted, right(SeatId.fromInt(seat)), election, reason)
+          )
+        )
+      assertEquals(
+        past._1,
+        invalid(1, xyz.kd5ujc.scarab.ledger.InvalidVoteReason.SeatNotResolvable)
+      )
+      assertEquals(none._1, invalid(0, xyz.kd5ujc.scarab.ledger.InvalidVoteReason.SeatHasNoKey))
+  }
+
+  dirs.test(
+    "a badly signed vote after its deadline, or of a seat counted already, keeps its peer"
+  ) { dir =>
+    // `ArrivedTooLate` and `AlreadyKnown` come before the validation
+    // (`VoteState.hs:246-253` at ouroboros-consensus a65b396b): neither is validated
+    val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), voted))
+    for
+      late <- votedAt(dir, 20.seconds, Vector(forged))()
+      known <- node(dir).use { (fetch, _) =>
+        for
+          votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          // one peer counts seat 0's vote; another sends a forged one of seat 0's
+          _ <- handling(fetch, view(1.second), votes, events)((h, _) =>
+            peer(
+              h.handle(announcement("announcing")) *> h.handle(
+                LeiosNotification.Votes(Vector(vote(0)))
+              )
+            )
+          )
+          other <- handling(fetch, view(1.second), votes, events)((h, _) =>
+            peer(
+              h.handle(announcement("announcing")) *> h.handle(
+                LeiosNotification.Votes(Vector(forged))
+              )
+            )
+          )
+        yield other
+      }
+    yield
+      assertEquals(late, (Right(()), Set.empty[Int]))
+      assertEquals(known, Right(()))
   }
 
   dirs.test(

@@ -2,6 +2,8 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.Id
+import cats.effect.IO
+import cats.effect.testkit.TestControl
 import java.nio.file.{Files, Path}
 import java.time.Instant
 import scala.concurrent.duration.*
@@ -205,4 +207,22 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
     )
     assertEquals(full.at(Some(w64(10)), w64(12)), None)
     assertEquals(full.at(Some(w64(10)), w64(100L + LeiosVoteElections.Bound - 1)), Some(read))
+  }
+
+  test("a vote accepted before its window opens waits until it opens, to the nanosecond up, once") {
+    // `addVote`'s wait (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:231-237`)
+    val second = BigInt(10).pow(12)
+    val window = VoteWindow(5 * second + 1, 9 * second)
+    def waited(received: Instant): IO[FiniteDuration] =
+      TestControl.executeEmbed(
+        IO.monotonic.flatMap(t0 =>
+          LeiosNotifyHandling.awaitWindow[IO](window, received) *> IO.monotonic.map(_ - t0)
+        )
+      )
+    for
+      early <- waited(Instant.ofEpochSecond(3))
+      within <- waited(Instant.ofEpochSecond(6))
+    yield
+      assertEquals(early, 2.seconds + 1.nano)
+      assertEquals(within, Duration.Zero)
   }

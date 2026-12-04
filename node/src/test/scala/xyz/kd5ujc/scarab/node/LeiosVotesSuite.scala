@@ -216,6 +216,8 @@ class LeiosVotesSuite extends FailsOnUncaught:
         assertEquals(
           answers.map {
             case AddVoteResult.NotVotable                            => "notVotable"
+            case AddVoteResult.ArrivedTooLate                        => "late"
+            case AddVoteResult.NotAnnounced                          => "notAnnounced"
             case AddVoteResult.Invalid(VoteInvalid.InvalidSignature) => "invalid"
             case AddVoteResult.Invalid(other)                        => s"invalid $other"
             case AddVoteResult.AlreadyKnown                          => "known"

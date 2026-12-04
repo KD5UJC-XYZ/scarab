@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Async, Ref}
+import cats.effect.{Async, Ref, Temporal}
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -11,6 +11,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AcceptedVote,
   AddVoteResult,
   AnnouncementVerdict,
   AnnouncingHeader,
@@ -21,12 +22,15 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   PeerOffer,
   TipCommittee,
   VoteElection,
+  VoteInvalid,
   VoteTally,
+  VoteWindow,
   WhetherTxsClosureOffered
 }
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 import xyz.kd5ujc.scarab.ledger.{
   InvalidOffer,
+  InvalidVoteReason,
   LeiosHeader,
   LeiosNotifyFault,
   PeerError,
@@ -292,7 +296,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .flatMap {
           case Left(fault) => refused[F, Unit](fault)
           case Right((next, accepted)) =>
-            peerState.set(next) *> accepted.traverse_((verified, _) => counted(verified))
+            peerState.set(next) *> accepted.traverse_(counted.tupled)
         }
     }
 
@@ -317,16 +321,33 @@ private[node] final class LeiosNotifyHandling[F[_]](
           PeerError.LeiosVoteElectionUndecided(at, defect).raise[F, VoteElection[TipCommittee]]
       }
 
-  /** One vote of `MsgLeiosVotes`, added to the vote state in its turn ([[LeiosVotes.commit]]),
-    * where a vote that does not count is dropped, as there; a vote counted is told, and its block's
-    * certificate where the block has one. The vote state's defect is the node's, never a verdict on
-    * the vote.
+  /** One vote `MsgLeiosVotes` accepted, added to the vote state in its turn (`addVote`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-237`, from
+    * `Network/NodeToNode/LeiosNotify.hs:162-171`): the clock read, then, for a vote accepted before
+    * its window opened, a wait until it opens, at most the clock's skew; then the vote state's
+    * answer ([[LeiosVotes.accepted]]). A vote invalid against its election's committee ends the
+    * connection (`ExnLeiosInvalidVote`); one that does not count otherwise is dropped, as there; a
+    * vote counted is told, and its block's certificate where the block has one. The vote state's
+    * defect is the node's, never a verdict on the vote.
     */
-  private def counted(verified: LeiosVotes.Verified)(using Raise[F, PeerError]): F[Unit] =
+  private def counted(verified: LeiosVotes.Verified, vote: AcceptedVote[TipCommittee])(using
+      Raise[F, PeerError]
+  ): F[Unit] =
     val v = verified.vote
-    Handle
-      .allow[LeiosVotesDefect](votes.commit(verified).map(_.asRight[LeiosVotesDefect]))
-      .rescue(d => F.pure(d.asLeft[AddVoteResult]))
+    val announced = central.get.map(
+      _.selfPeer.hasAnnouncement(vote.slot, v.announcingRbHash.bytes)
+    )
+    clock.now
+      .flatTap(received => LeiosNotifyHandling.awaitWindow(vote.window, received))
+      .flatMap(received =>
+        Handle
+          .allow[LeiosVotesDefect](
+            votes
+              .accepted(vote, verified, LeiosNotifyHandling.picos(received), announced)
+              .map(_.asRight[LeiosVotesDefect])
+          )
+          .rescue(d => F.pure(d.asLeft[AddVoteResult]))
+      )
       .flatMap {
         case Left(LeiosVotesDefect.Verification(native)) =>
           PeerError.LeiosVoteUndecided(v.announcingRbHash, native).raise
@@ -337,9 +358,18 @@ private[node] final class LeiosNotifyHandling[F[_]](
         case Right(AddVoteResult.Added(tally, certificate)) =>
           events(LeiosNotifyEvent.VoteAcquired(connection, v, tally)) *>
             certificate.traverse_(_ => events(LeiosNotifyEvent.Certified(v.announcingRbHash)))
+        case Right(AddVoteResult.Invalid(reason)) =>
+          refused[F, Unit](
+            LeiosNotifyFault.InvalidVote(
+              v.announcingRbHash,
+              v.voter,
+              vote.slot,
+              LeiosNotifyHandling.invalidity(reason)
+            )
+          )
         case Right(
-              AddVoteResult.NoCommittee | AddVoteResult.AlreadyKnown | AddVoteResult.Invalid(_) |
-              AddVoteResult.NotVotable
+              AddVoteResult.NoCommittee | AddVoteResult.AlreadyKnown | AddVoteResult.NotVotable |
+              AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced
             ) =>
           F.unit
       }
@@ -373,6 +403,25 @@ private[node] object LeiosNotifyHandling:
     */
   def age(onsetPicos: BigInt, now: Instant): FiniteDuration =
     ((picos(now) - onsetPicos) / 1000).max(0).toLong.nanos
+
+  /** The wait of `addVote` for the window of a vote `checkLeiosVotes` accepted early
+    * (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:231-237`): from
+    * `received` until the window opens, to the nanosecond up, once; none for a vote within it. The
+    * check refused every vote earlier than the clock's skew, so this waits at most the skew.
+    */
+  def awaitWindow[F[_]](window: VoteWindow, received: Instant)(using F: Temporal[F]): F[Unit] =
+    val early = window.fromPicos - picos(received)
+    F.whenA(early > 0)(F.sleep(((early + 999) / 1000).toLong.nanos))
+
+  /** Why a vote is invalid as `ExnLeiosInvalidVote` names it (`InvalidVoteReason`,
+    * ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:397-404`), of `validateVote` 's
+    * verdict (`Ouroboros/Consensus/Leios/VoteState.hs:318-327`).
+    */
+  def invalidity(reason: VoteInvalid): InvalidVoteReason = reason match
+    case VoteInvalid.SignerNotInCommittee => InvalidVoteReason.SeatNotResolvable
+    case VoteInvalid.SignerHasNoKey       => InvalidVoteReason.SeatHasNoKey
+    case VoteInvalid.InvalidSignature     => InvalidVoteReason.BadSignature
 
   /** `now` in picoseconds since the Unix epoch, exactly, as a slot's onset is placed. */
   def picos(now: Instant): BigInt =

@@ -197,3 +197,27 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
       case _                                                                => false
     })
   }
+
+  test("a seat's vote counted in an election is known for every announcing block of it") {
+    // `hasSeenVote` and `recordVote`'s check again (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/VoteState.hs:152-167, 221-224`)
+    val election = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(5L)
+    val other = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(6L)
+    val weight = Weight(Rational(1, 4))
+    val (counted, first) =
+      right(LeiosVoteState.empty.add(vote(0, rbHash(1)), weight, committee, quorum, Some(election)))
+    assert(first match
+      case AddVoteResult.Added(_, _) => true
+      case _                         => false)
+    assert(counted.seenIn(election, vote(0, rbHash(2))))
+    assert(!counted.seenIn(other, vote(0, rbHash(2))))
+    assert(!counted.seenIn(election, vote(1, rbHash(2))))
+    assertEquals(
+      counted.add(vote(0, rbHash(2)), weight, committee, quorum, Some(election)).map(_._2),
+      Right(AddVoteResult.AlreadyKnown)
+    )
+    // the node's own vote names no election: it is known for its own block only
+    val (own, _) = right(LeiosVoteState.empty.add(vote(0, rbHash(1)), weight, committee, quorum))
+    assert(own.seenIn(election, vote(0, rbHash(1))))
+    assert(!own.seenIn(election, vote(0, rbHash(2))))
+  }
