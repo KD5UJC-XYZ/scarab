@@ -323,6 +323,38 @@ class LogGoldenSuite extends CatsEffectSuite:
     )
   }
 
+  test(
+    "a transaction LEDGER refuses in an endorser block is the block's refusal, with its position"
+  ) {
+    import xyz.kd5ujc.scarab.consensus.leios.LeiosNotVotedReason
+    import xyz.kd5ujc.scarab.ledger.era.Mismatch
+    import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraLedgerPredFailure
+    import xyz.kd5ujc.scarab.ledger.state.{Coin, Dijkstra}
+    import xyz.kd5ujc.scarab.node.{EbRefusal, LeiosKernelEvent, LeiosVoter}
+    import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+    import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+    val point = EbPoint(Word64.fromUnsigned(4200L), EbHash.fromBytes(Bytes(Vector.fill(32)(7))))
+    val failure = DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch[Dijkstra](
+      Mismatch(Coin(1), Coin(2))
+    )
+    val event: LeiosKernelEvent[LeiosVoter.Invalid] =
+      LeiosKernelEvent.NotVoted(
+        point,
+        LeiosNotVotedReason.EbInvalid(EbRefusal.TxInvalid(3, cats.data.NonEmptyChain.one(failure)))
+      )
+    val line = summon[Traced[LeiosKernelEvent[LeiosVoter.Invalid]]].line(event)
+    // `EbInvalid (InvalidEndorserBlock (EndorsedTxInvalid ix err))`, ouroboros-consensus a65b396b
+    // `Leios/Voting.hs:446`, `Shelley/Leios.hs:252, 271`
+    assert(
+      Render
+        .json(line, at)
+        .contains(
+          s""""reason":"EbInvalid (InvalidEndorserBlock (transaction 3 does not apply: $failure))""""
+        ),
+      Render.json(line, at)
+    )
+  }
+
   test("the JSON line is the event, the time and the fields, as JsonLog wrote it") {
     val line = summon[Traced[NodeEvent]].line(NodeEvent.SlowFetch(300L))
     assertEquals(
