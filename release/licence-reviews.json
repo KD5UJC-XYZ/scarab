@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "component": "os:ubuntu@24.04",
+      "licence": "A collection of packages, each under its own licence (mostly GPL and LGPL, and permissive licences)",
+      "obligations": "Retain each package's copyright file (the image keeps them under /usr/share/doc) and make the corresponding source available (Ubuntu's public archive publishes it).",
+      "reviewedOn": "2026-12-04",
+      "decidedBy": "owner"
+    },
+    {
+      "component": "pkg:generic/oracle/openjdk@25.0.4.1%2B1-LTS?repository_url=https%3A%2F%2Fgithub.com%2Fadoptium%2Fjdk25u.git",
+      "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "obligations": "Keep the runtime's notices (the image keeps /opt/java/openjdk/legal) and make the corresponding source available (Adoptium publishes the Temurin source; a pointer suffices).",
+      "reviewedOn": "2026-12-04",
+      "decidedBy": "owner"
+    },
+    {
+      "component": "pkg:maven/jrt-fs/jrt-fs@25.0.4.1",
+      "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "obligations": "Part of the same Temurin runtime, under the same terms: keep its notices (the image keeps /opt/java/openjdk/legal) and make the corresponding source available (Adoptium publishes the Temurin source; a pointer suffices).",
+      "reviewedOn": "2026-12-04",
+      "decidedBy": "owner"
+    }
+  ]
+}

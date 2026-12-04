@@ -107,7 +107,7 @@ the candidate before treating its self-authored receipts as trusted evidence.
 | `subjects` | Exactly one JAR and one OCI archive, with filenames, descriptors and explicit BOM-subject bindings |
 | `image` | Linux/amd64 platform, OCI manifest media type/digest, config digest, pinned base and bounded reproducibility scope |
 | `evidence` | Exactly source export, JAR reproducibility, native reproducibility, assembly coverage, JVM resolution, image inventory, toolchain and licence-review descriptors |
-| `assurance` | Inventory/hash/coverage/subject-binding scope and separate `review-required` licence status/unresolved count |
+| `assurance` | Inventory/hash/coverage/subject-binding scope and separate `review-required` licence status/count of new (unresolved) items |
 
 File descriptors contain a safe relative `path`, SHA-256 and byte `size`; symlinks, traversal,
 duplicate JSON fields, missing/changed files and ambiguous identities fail. BOM subjects bind the
@@ -121,6 +121,20 @@ bytes and hashes support review. Missing/uninterpreted package licence evidence 
 `evidence/licence-review.json`; the manifest always preserves a `review-required` boundary even
 when that list is empty. File-inventory entries do not each become a separately licensed package.
 Production approval can require owner review of that report. Advisory scanning/triage is separate.
+
+[`release/licence-reviews.json`](../release/licence-reviews.json) records the items the owner has
+already reviewed: each entry names a `component` and records the licence conclusion, the obligations,
+`reviewedOn` and `decidedBy: owner`. The report lists an item the register names under `reviewed`,
+with the entry it matched, and every other item under `unresolved`; the manifest's `unresolvedCount`
+counts only those new items, and its status stays `review-required`. An item matches only when its
+component, without the scanner's per-scan `package-id` qualifier, equals an entry's `component`
+exactly, other qualifiers included. An entry names one version and covers no other, so a new version
+of a component, or the same version with another qualifier (another `repository_url`, say), is new
+again until an entry for it is added. An installed package without a copyright file is reported by
+name alone, and an entry must name a version, so no entry covers it.
+The validator reads the register from the candidate's source archive and splits the report again, so
+an item cannot be listed or counted as reviewed unless that source's register names it; a source with
+no register leaves every item new.
 
 Pinned tooling: [Syft 1.55.0](https://github.com/anchore/syft/releases/tag/v1.55.0),
 [CycloneDX CLI 0.30.0](https://github.com/CycloneDX/cyclonedx-cli/releases/tag/v0.30.0),

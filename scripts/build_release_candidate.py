@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import uuid
 
@@ -17,6 +18,7 @@ import candidate_manifest
 import candidate_oci
 import candidate_sbom
 import check_native_identity
+import licence_reviews
 import release_identity
 import reproducible_build
 
@@ -156,8 +158,11 @@ def build(args):
         for component in image_bom['components']:
             if component['type'] != 'file' and not component.get('licenses'):
                 reviews.append(dict(component=component['bom-ref'], reason='component licence interpretation requires review'))
-        candidate_sbom.write(evidence / 'licence-review.json', dict(status='review-required', unresolved=reviews,
-                            scope='Inventory evidence only; legal and vulnerability/advisory approval are separate.'))
+        # items the committed register of reviewed licences names are listed apart; only new ones are counted
+        with tarfile.open(repro / 'source.tar') as source:
+            unresolved, reviewed = licence_reviews.split(reviews, licence_reviews.register(source))
+        candidate_sbom.write(evidence / 'licence-review.json', dict(status='review-required', unresolved=unresolved,
+                            reviewed=reviewed, scope='Inventory evidence only; legal and vulnerability/advisory approval are separate.'))
         candidate_sbom.write(evidence / 'image-inventory.json', dict(oci=inspected, os=os_inventory,
                             imageId=image_id, dockerBinding=docker_binding, baseImage=BASE, archiveSha256=candidate_manifest.sha256(oci),
                             baseImageId=base_inspect['Id'], baseDiffIds=base_layers,
@@ -171,7 +176,7 @@ def build(args):
         def record(path):
             return candidate_manifest.file_record(root, path)
         manifest = dict(schemaVersion=1, status='verified', assurance=dict(scope='inventory-hash-coverage-subject-binding',
-                        licenceReview=dict(status='review-required', unresolvedCount=len(reviews))),
+                        licenceReview=dict(status='review-required', unresolvedCount=len(unresolved))),
                         source=dict(buildIdentity=identity, archive=record(repro / 'source.tar')),
                         image=dict(platform='linux/amd64', manifest={k: inspected['manifest'][k] for k in ['digest', 'mediaType']},
                                    configDigest=inspected['configDigest'], baseImage=BASE, reproducibility='build-once-from-verified-jar'),

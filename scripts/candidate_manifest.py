@@ -17,7 +17,7 @@ SHA256 = re.compile(r'[0-9a-f]{64}')
 MEDIA_TYPE = 'application/vnd.oci.image.manifest.v1+json'
 
 
-def read_json(path):
+def loads(text):
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -25,7 +25,11 @@ def read_json(path):
                 raise ValueError(f'duplicate JSON field: {key}')
             result[key] = value
         return result
-    return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique)
+    return json.loads(text, object_pairs_hook=unique)
+
+
+def read_json(path):
+    return loads(path.read_text(encoding='utf-8'))
 
 
 def sha256(path):
@@ -124,6 +128,7 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         raise ValueError('source export identity differs from candidate')
     expected_files = dict(source_export['files'])
     expected_files.pop(release_identity.IDENTITY_FILE, None)
+    import licence_reviews
     with tarfile.open(checked_file(root, source['archive'])) as archive:
         payloads = [m for m in archive.getmembers() if not m.isdir()]
         if len(payloads) != len(expected_files) or {m.name for m in payloads} != set(expected_files):
@@ -137,6 +142,8 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         # the native pins and the jblst version, as frozen in the verified source
         native_sources = {name: archive.extractfile(name).read().decode()
                           for name in (check_native_identity.PINS, check_native_identity.DEPENDENCIES)}
+        # the licence items the owner reviewed, as the verified source records them
+        reviewed_licences = licence_reviews.register(archive)
     from reproducible_build import verify_output_identity
     verified = verify_output_identity(records['reproducibility'].parent, identity)
     jar_subject = next(s for s in subjects if s['kind'] == 'jar')
@@ -165,8 +172,14 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
     if actual_jvm_bom != expected_jvm_bom:
         raise ValueError('JVM SBOM differs from resolved/packaged component evidence')
     review = read_json(records['licence-review'])
-    if review.get('status') != 'review-required' or len(review.get('unresolved', [])) != assurance['licenceReview']['unresolvedCount']:
+    unresolved, reviewed = review.get('unresolved', []), review.get('reviewed', [])
+    if (review.get('status') != 'review-required' or not isinstance(unresolved, list) or not isinstance(reviewed, list)
+            or len(unresolved) != assurance['licenceReview']['unresolvedCount']):
         raise ValueError('licence review report is missing or contradicts manifest')
+    # split again from the source's register, so that no new item can be listed, or counted, as reviewed
+    items = unresolved + [{k: v for k, v in row.items() if k != 'entry'} if isinstance(row, dict) else row for row in reviewed]
+    if licence_reviews.split(items, reviewed_licences) != (unresolved, reviewed):
+        raise ValueError('licence review report differs from the reviewed licences its source records')
     import candidate_oci
     oci_subject = next(s for s in subjects if s['kind'] == 'oci-archive')
     inspected = candidate_oci.verify(checked_file(root, oci_subject['file']), jar, identity, image['manifest']['digest'],

@@ -11,6 +11,7 @@ import candidate_manifest as contract
 import candidate_oci
 import candidate_sbom
 import check_native_identity
+import licence_reviews
 
 # The fixture JAR holds synthetic bytes, not a library objdump can read: its ISA analysis is a gated one.
 SYNTHETIC_ISA = dict(instructions={'mulx': 1}, extensionFunctions=1, gatedRegion=1, ungatedEntries=[])
@@ -19,6 +20,13 @@ import release_identity
 
 
 LAUNCHER = candidate_oci.LAUNCHER.read_bytes()
+# A synthetic register of reviewed licences in the source, and review items of which one it names and one it does not.
+REGISTER = dict(schemaVersion=1, entries=[dict(component='pkg:generic/example/runtime@1%2B1?repository_url=https%3A%2F%2Fexample.org',
+                                               licence='SYNTHETIC-LICENCE', obligations='Synthetic obligations.',
+                                               reviewedOn='2026-12-04', decidedBy='owner')])
+REVIEW_ITEMS = [dict(component='pkg:generic/example/runtime@1%2B1?package-id=0123&repository_url=https%3A%2F%2Fexample.org',
+                     reason='component licence interpretation requires review'),
+                dict(component='pkg:maven/example/new@1?package-id=4567', reason='component licence interpretation requires review')]
 
 
 def application_layer(files):
@@ -64,7 +72,8 @@ def make_candidate(root: Path, release=True) -> dict:
     source = dict(portable=b'synthetic JNI')
     portable_sha = hashlib.sha256(source['portable']).hexdigest()
     pins = f'    "Linux/amd64/libblst.so" -> "{portable_sha}",\n'
-    source_files = {check_native_identity.PINS: pins.encode(), 'project/Dependencies.scala': b'    val jblst = "0.3.18"\n'}
+    source_files = {check_native_identity.PINS: pins.encode(), 'project/Dependencies.scala': b'    val jblst = "0.3.18"\n',
+                    licence_reviews.PATH: json.dumps(REGISTER).encode()}
     put('source.tar', tar_bytes(source_files))
     source_hashes = {k: hashlib.sha256(v).hexdigest() for k, v in source_files.items()}
     write('evidence/repro/source-manifest.json', dict(gitCommit=identity['gitCommit'], buildIdentity=identity, files=source_hashes))
@@ -134,9 +143,11 @@ def make_candidate(root: Path, release=True) -> dict:
         put(name, b'SYNTHETIC VERIFIER, NOT EXECUTED')
     write('evidence/toolchain.json', dict(jdk=dict(buildIdentity=identity, jdkImage=repro['jdkImage']), baseImage=image['baseImage'], nativeLibrary=native_library,
                                          imageVerifier=[record(name) for name in verifier_files]))
-    write('evidence/licence-review.json', dict(status='review-required', unresolved=[]))
+    unresolved, reviewed = licence_reviews.split(REVIEW_ITEMS, REGISTER['entries'])
+    write('evidence/licence-review.json', dict(status='review-required', unresolved=unresolved, reviewed=reviewed))
     manifest = dict(schemaVersion=1, status='verified', assurance=dict(scope='inventory-hash-coverage-subject-binding',
-                    licenceReview=dict(status='review-required', unresolvedCount=0)), source=dict(buildIdentity=identity, archive=record('source.tar')),
+                    licenceReview=dict(status='review-required', unresolvedCount=len(unresolved))),
+                    source=dict(buildIdentity=identity, archive=record('source.tar')),
                     image=image, subjects=[], evidence=[])
     jvm_bom, _ = candidate_sbom.jvm(jar, coverage, identity, contract.read_json(root / 'evidence/native/receipt.json'))
     image_bom = candidate_sbom.image(scanner, image['manifest']['digest'], jar, jvm_bom, packages, java_release)

@@ -107,6 +107,48 @@ class CandidateManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'review boundary'):
             contract.validate(self.root, launcher=LAUNCHER)
 
+    def test_reviewed_licence_items_are_split_and_only_new_ones_counted(self):
+        review = contract.read_json(self.root / 'evidence/licence-review.json')
+        self.assertEqual([item['component'] for item in review['unresolved']], ['pkg:maven/example/new@1?package-id=4567'])
+        self.assertEqual([item['entry']['component'] for item in review['reviewed']],
+                         ['pkg:generic/example/runtime@1%2B1?repository_url=https%3A%2F%2Fexample.org'])
+        self.assertEqual(self.manifest['assurance']['licenceReview'], dict(status='review-required', unresolvedCount=1))
+
+    def test_a_new_licence_item_cannot_be_listed_or_counted_as_reviewed(self):
+        def claimed(value):
+            item = value['unresolved'].pop()
+            value['reviewed'].append(dict(item, entry=dict(value['reviewed'][0]['entry'], component='pkg:maven/example/new@1')))
+        self.replace_evidence('licence-review', claimed)
+        self.manifest['assurance']['licenceReview']['unresolvedCount'] = 0
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+            contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_a_reviewed_item_must_carry_the_source_register_entry_it_matched(self):
+        for change in [lambda entry: entry.update(licence='MIT'), lambda entry: entry.pop('obligations')]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                self.root = Path(temporary)
+                self.manifest = make_candidate(self.root)
+                self.replace_evidence('licence-review', lambda value: change(value['reviewed'][0]['entry']))
+                with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+                    contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_an_item_the_register_names_cannot_stay_among_the_new_ones(self):
+        def unsplit(value):
+            value['unresolved'] += [{k: v for k, v in row.items() if k != 'entry'} for row in value['reviewed']]
+            value['reviewed'] = []
+        self.replace_evidence('licence-review', unsplit)
+        self.manifest['assurance']['licenceReview']['unresolvedCount'] = 2
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+            contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_the_count_is_of_the_new_licence_items(self):
+        self.manifest['assurance']['licenceReview']['unresolvedCount'] = 2
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'contradicts manifest'):
+            contract.validate(self.root, launcher=LAUNCHER)
+
     def test_boolean_is_not_an_integer_schema_version(self):
         self.manifest['schemaVersion'] = True
         self.save()
