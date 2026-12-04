@@ -178,14 +178,10 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
-  test("Leios backend requires its selector, while lead accepts zero and maximum Word64") {
+  test("Leios backend requires its selector; the offer lead is not read, whatever its value") {
     assertEquals(
       read("""{"LeiosDbConfig":{"Backend":"InMemory"},"LeiosMinOfferLead":0}""").leios.database,
       LeiosDbBackend.InMemory
-    )
-    assertEquals(
-      read("""{"LeiosMinOfferLead":18446744073709551615}""").leios.minOfferLead,
-      Some(Word64.max)
     )
     for value <- List("{}", "{\"Backend\":null}", "{\"Backend\":\"Other\"}", "\"SQLite\"") do
       assert(NodeConfig.parse(ReferenceBuild.Default)(s"""{"LeiosDbConfig":$value}""") match {
@@ -195,11 +191,10 @@ class LeiosSettingsSuite extends FunSuite:
           true
         case _ => false
       })
+    // rc-2026w49's node reads no `LeiosMinOfferLead` (cardano-node 78843ec2
+    // `cardano-node/src/Cardano/Node/Configuration/POM.hs`), so no value of it is refused
     for value <- List("-1", "18446744073709551616", "0.5", "\"1\"") do
-      assert(NodeConfig.parse(ReferenceBuild.Default)(s"""{"LeiosMinOfferLead":$value}""") match {
-        case Left(ConfigError(ConfigProblem.Ancillary(ConfigFieldError.Number(_, _, _)))) => true
-        case _                                                                            => false
-      })
+      assert(NodeConfig.parse(ReferenceBuild.Default)(s"""{"LeiosMinOfferLead":$value}""").isRight)
   }
 
   test("Word64 and signed Int settings refuse normalization overflow as the reference does") {
@@ -210,7 +205,6 @@ class LeiosSettingsSuite extends FunSuite:
       )
     do
       for config <- List(
-          s"""{"LeiosMinOfferLead":$value}""",
           s"""{"ExperimentalHardForksEnabled":true,"TestDijkstraHardForkAtEpoch":$value}""",
           s"""{"LedgerDB":{"QueryBatchSize":$value}}""",
           s"""{"LeiosAdaptiveEndorsements":{"AliveWindow":$value}}"""

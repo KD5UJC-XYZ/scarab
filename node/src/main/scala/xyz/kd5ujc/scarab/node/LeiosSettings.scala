@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 enum LeiosDbBackend:
@@ -20,14 +19,16 @@ final case class LeiosAdaptiveSettings(
     aliveWindow: Long = 20
 )
 
-/** Configuration/Leios.hs:24-131 and POM.hs:390,443-445,828,876 at cardano-node b004fe0c. The
-  * optional lead leaves the consensus default in force. `configured` names explicit keys so an
-  * unused-setting diagnostic does not report defaults the operator never requested.
+/** Configuration/Leios.hs:24-131 and POM.hs:390,443-445,828,876 at cardano-node b004fe0c.
+  * `LeiosMinOfferLead` is recognised but read no more: the node of rc-2026w49 has no offer lead
+  * (cardano-node 78843ec2 `cardano-node/src/Cardano/Node/Configuration/POM.hs` reads no such key,
+  * and ouroboros-consensus a65b396b offers by the notify log, `Ouroboros/Consensus/Leios/
+  * NotifyLog.hs:184-217`). `configured` names explicit keys so an unused-setting diagnostic does
+  * not report defaults the operator never requested.
   */
 final case class LeiosSettings(
     egressBudgetMbps: Double = 250,
     database: LeiosDbBackend = LeiosDbBackend.SQLite,
-    minOfferLead: Option[Word64] = None,
     adaptiveEndorsements: Option[LeiosAdaptiveSettings] = None,
     configured: Set[String] = Set.empty
 ):
@@ -44,13 +45,12 @@ object LeiosSettings:
 
   /** The keys `build` 's node uses, which are not reported unused: `LeiosDbConfig` under the Leios
     * build, where the node opens the store it keeps on disk, and `follow` refuses the in-memory one
-    * this build does not have ([[LeiosStorage]]), and `LeiosMinOfferLead` with it, which its
-    * LeiosNotify servers offer by ([[LeiosMinOfferLead]]).
+    * this build does not have ([[LeiosStorage]]).
     */
   private def used(build: ReferenceBuild): Set[NodeConfig.TopLevelKey] =
     build match
       case ReferenceBuild.Leios =>
-        Set[NodeConfig.TopLevelKey]("LeiosDbConfig", "LeiosMinOfferLead")
+        Set[NodeConfig.TopLevelKey]("LeiosDbConfig")
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Set.empty
 
   private[node] def parse(
@@ -73,7 +73,6 @@ object LeiosSettings:
               )
           }
         })
-      lead <- k.word64("LeiosMinOfferLead")
       adaptive <- k
         .obj("LeiosAdaptiveEndorsements")
         .flatMap(_.traverse(readAdaptive))
@@ -83,7 +82,6 @@ object LeiosSettings:
       LeiosSettings(
         egress.getOrElse(250),
         backend,
-        lead,
         adaptive,
         keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String]
       )

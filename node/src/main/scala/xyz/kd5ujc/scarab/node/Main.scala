@@ -2437,9 +2437,6 @@ object Main extends IOApp:
             onset,
             blockPool.leios.notifications.subscribe,
             immutableTipSlot,
-            setup.config.settings.leios.minOfferLead.fold(LeiosMinOfferLead.Default)(lead =>
-              LeiosMinOfferLead(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(lead.toBigInt))
-            ),
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
             run.txCache,
             prevalidation.map(LeiosPrevalidation.offer[IO])
