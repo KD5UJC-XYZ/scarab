@@ -36,11 +36,11 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * An Alonzo, Babbage or Conway block has its requests collected as its era's rules collect them
   * (`collectPlutusScriptsWithContext`), through the clock its era's LEDGERS annotates through
   * (Alonzo's extended from the block's slot, `AlonzoBlockRun.clockOf`, #85). Shelley, Allegra and
-  * Mary blocks run no script, so none is speculated: what such a block creates would matter only to
-  * a later queued block of an era with scripts on a tip of the same era, and a tip of Shelley,
-  * Allegra or Mary speculates no block of another era. Byron and Dijkstra blocks, and a block that
-  * does not decode or whose redeemers declare more units than the block may hold, are not
-  * speculated either.
+  * Mary blocks run no Plutus script, so none is speculated: what such a block creates would matter
+  * only to a later queued block of an era with scripts on a tip of the same era, and a tip of
+  * Shelley, Allegra or Mary speculates no block of another era. Byron and Dijkstra blocks, and a
+  * block that does not decode or whose redeemers declare more units than the block may hold, are
+  * not speculated either.
   */
 private[scarab] object ScriptsAheadEras:
   def scripts(
@@ -79,7 +79,7 @@ private[scarab] object ScriptsAheadEras:
                 read.block.toOption,
                 p => ConwayPParams.fromStored(p).map(PParams[Conway](_))
               )
-            // Shelley, Allegra and Mary run no script; a block the era's types refuse is not
+            // Shelley, Allegra and Mary run no Plutus script; a block the era's types refuse is not
             // speculated
             case _ => None
         }
@@ -87,8 +87,8 @@ private[scarab] object ScriptsAheadEras:
     }
 
   /** Whether a block of `era` can hold a script this speculates: Alonzo's, Babbage's and Conway's.
-    * Shelley, Allegra and Mary run none, and a Dijkstra block is not speculated, so their blocks
-    * are not decoded here.
+    * Shelley, Allegra and Mary run no Plutus script, and a Dijkstra block is not speculated, so
+    * their blocks are not decoded here.
     */
   private def scripted(era: xyz.kd5ujc.scarab.protocol.Era): Boolean = era match
     case xyz.kd5ujc.scarab.protocol.Era.Alonzo | xyz.kd5ujc.scarab.protocol.Era.Babbage |

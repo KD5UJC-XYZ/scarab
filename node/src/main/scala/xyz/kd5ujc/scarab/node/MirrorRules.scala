@@ -1054,12 +1054,12 @@ object MirrorRules:
   /** The era run of `body` on the block `block`, from the state the checks before its body ticked
     * it to (`checked`), as [[eraRun]] runs an era's with phase 2: BBODY on BBODY's environment and
     * state of that state ([[mkBbodyEnv]], [[bbodyState]]), the rules reading their system start and
-    * epoch information from `clock`, run as a body program with no script ([[Scriptless]]), and
-    * what its result makes of the block, each outcome placed by a total match: an admitted block is
-    * the mirror after it ([[updateNewEpochState]]), the node's counters as they were, as no script
-    * ran; a refusal is a refused block ([[ShelleyBodyRun.refused]]); a defect is placed by
-    * [[shelleyDefect]]. A state the combinator has not brought into the era is refused for it, and
-    * parameters in force that do not read into the era's are no verdict
+    * epoch information from `clock`, run as a body program with no Plutus script ([[Scriptless]]),
+    * and what its result makes of the block, each outcome placed by a total match: an admitted
+    * block is the mirror after it ([[updateNewEpochState]]), the node's counters as they were, as
+    * no Plutus script ran; a refusal is a refused block ([[ShelleyBodyRun.refused]]); a defect is
+    * placed by [[shelleyDefect]]. A state the combinator has not brought into the era is refused
+    * for it, and parameters in force that do not read into the era's are no verdict
     * ([[ShelleyBlockDefect.Params]]).
     */
   private def shelleyRun[E <: EraTag](
@@ -1473,9 +1473,9 @@ object MirrorRules:
     def refused(refusal: run.Refusal): BlockFailure = BlockFailure.MaryBbody(refusal)
     def eraField(cause: EraTxError): BlockFailure = BlockFailure.MaryEra(cause)
 
-  /** The body program of a run of rules that evaluate no script, Shelley's, Allegra's or Mary's
-    * ([[shelleyRun]]): `run` itself, run serially where the node runs the body (`validate`), never
-    * prepared for the node's workers, as it has nothing to evaluate ahead (ADR 0018).
+  /** The body program of a run of rules that evaluate no Plutus script, Shelley's, Allegra's or
+    * Mary's ([[shelleyRun]]): `run` itself, run serially where the node runs the body (`validate`),
+    * never prepared for the node's workers, as it has nothing to evaluate ahead (ADR 0018).
     */
   private[node] final class Scriptless[A](run: () => A) extends Phase2.Program[A]:
     def serial: A = run()
@@ -1556,8 +1556,9 @@ object MirrorRules:
     * layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's
     * parameters in another layout than the node's state of the pool
     * (`LedgerFailure.PoolParamsLayout`), which are the node's own and no fault of the peer, are no
-    * verdict, the block withheld and the node going on ([[ChainError.ShelleyBlock]],
-    * `BlockNoVerdict.ofShelley`; issue 567).
+    * verdict ([[ChainError.ShelleyBlock]], `BlockNoVerdict.ofShelley`; issue 567): the block
+    * withheld and the node going on while it follows its peers, a restart's replay of the stored
+    * tail stopped before it adopts the tail.
     */
   private[node] def shelleyDefect(
       slot: BigInt,
