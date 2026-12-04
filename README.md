@@ -48,16 +48,17 @@ With Nix on x86-64 Linux, `nix run .#preview` in a Scarab checkout does all of t
 
 A devnet runs Scarab beside Haskell reference nodes on a three-pool cluster of your own: as a follower, a relay, or a
 block-producing pool among two Haskell pools. It is built from a Scarab checkout with Docker and Python: prepare the
-images once ([the tester's runbook, section 1](docs/running/tester-runbook.md#1-the-images)), then
+images once ([the tester's runbook, section 1](docs/running/tester-runbook.md#1-the-images)), then, with a cluster name
+of your own that no other run on the machine uses:
 
 ```sh
-python3 scripts/devnet.py --name my-devnet pool
-python3 scripts/devnet.py --name my-devnet down
+python3 scripts/devnet.py --name <your-name> pool
+python3 scripts/devnet.py --name <your-name> down
 ```
 
 ([section 2](docs/running/tester-runbook.md#2-a-devnet-scarab-forging-beside-two-haskell-pools) says what a run shows;
-[devnet.md](docs/running/devnet.md) lists every scenario). A one-command devnet from the published images, with a
-single-node mode and test funds, is planned ([#1630](https://github.com/KD5UJC-XYZ/scarab/issues/1630)).
+[devnet.md](docs/running/devnet.md) describes the scenarios). A one-command devnet from the published images, with a
+single-node mode and test funds, is proposed in [#1630](https://github.com/KD5UJC-XYZ/scarab/issues/1630).
 
 ## Features
 
