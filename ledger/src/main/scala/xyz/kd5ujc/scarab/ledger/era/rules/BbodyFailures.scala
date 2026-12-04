@@ -211,9 +211,9 @@ object InjectBbodyFailure:
       failure
 
   /** `Shelley/Rules/Bbody.hs:111-136`, cardano-ledger f649f975: LEDGERS's failure and each failure
-    * below it, `LedgersFailure . injectFailure` (LEDGERS's own without the last, its identity):
-    * one instance over Shelley's LEDGERS's ([[InjectLedgersFailure]]), whose instances are the
-    * failure types the reference lists here.
+    * below it, `LedgersFailure . injectFailure` (LEDGERS's own without the last, its identity): one
+    * instance over Shelley's LEDGERS's ([[InjectLedgersFailure]]), whose instances are the failure
+    * types the reference lists here.
     */
   given shelleyLedgers[F](using
       inject: InjectLedgersFailure[F, Shelley]

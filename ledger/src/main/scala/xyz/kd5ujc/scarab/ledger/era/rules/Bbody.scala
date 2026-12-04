@@ -119,10 +119,10 @@ object ShelleyBbody:
     *     era's `EraRule "LEDGERS"` on the BBODY state's ledger state, its failures and events
     *     embedded by the caller ([[EmbedLedgersInBbody]]);
     *
-    * then the block counted for its issuer (`incrBlocks`, `:238`), from the blocks made before
-    * the block, which LEDGERS does not change. Unlike Alonzo's (`AlonzoBbody.alonzoBbodyTransition`)
-    * it has no test of the block's execution units: these eras have no scripts that spend them.
-    * The epoch of the slot is `Globals` ' geometry's; one outside `EpochNo` is raised
+    * then the block counted for its issuer (`incrBlocks`, `:238`), from the blocks made before the
+    * block, which LEDGERS does not change. Unlike Alonzo's (`AlonzoBbody.alonzoBbodyTransition`) it
+    * has no test of the block's execution units: these eras have no scripts that spend them. The
+    * epoch of the slot is `Globals` ' geometry's; one outside `EpochNo` is raised
     * ([[LedgerFailure.Vocab]]).
     */
   def bbodyTransition[F[_]: Monad, H, E <: EraTag](env: BbodyEnv[E], block: Block[H, E])(
@@ -167,9 +167,9 @@ object ShelleyBbody:
   * ([[InjectBbodyFailure]]). The signal is the later builds': a block whose header `H` has
   * `EraBlockHeader` and `TPraosEraBlockHeader` (`TPraosBbodySignal`, `Shelley/Rules/Bbody.hs:204`
   * and `:229`, cardano-ledger 29a7d656 and 9df9f98c; at f649f975 `BbodySignal`, `EraBlockHeader`
-  * alone), which no rule reads but the entry point asks for, as Alonzo's does
-  * ([[AlonzoEraBbody]]). BBODY's transition is the same at the three builds; what differs by build
-  * is below it, in the injections into LEDGER and UTXO of the build that `context` carries.
+  * alone), which no rule reads but the entry point asks for, as Alonzo's does ([[AlonzoEraBbody]]).
+  * BBODY's transition is the same at the three builds; what differs by build is below it, in the
+  * injections into LEDGER and UTXO of the build that `context` carries.
   */
 object ShelleyEraBbody:
   /** The era's BBODY on `block`, with `context`, `verdicts` and `decoder` for its transactions. */

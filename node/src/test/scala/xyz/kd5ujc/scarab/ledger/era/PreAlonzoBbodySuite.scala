@@ -73,9 +73,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Shelley's BBODY (`bbodyTransition`, `Shelley/Rules/Bbody.hs:207-238`, cardano-ledger f649f975)
   * for Shelley, Allegra and Mary on the era types, run as the node would apply their blocks
-  * (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`, each block read by the era's block reader,
-  * `ShelleyEraBlock`), held to the flat BBODY the node applies them with today (`EraBlock.body`,
-  * `rules.ShelleyBbody`), under each of the three reference builds:
+  * (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`, each block read by the era's block
+  * reader, `ShelleyEraBlock`), held to the flat BBODY the node applies them with today
+  * (`EraBlock.body`, `rules.ShelleyBbody`), under each of the three reference builds:
   *
   *   - the era-walking captures (`fixtures/eras`, `fixtures/chain-dep`): every block of the era
   *     from genesis, in sequence, the era's first block among them. The oracle is Scarab's flat
@@ -95,8 +95,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     reference's refusal byte for byte.
   *
   * BBODY's own transition is the same at the three builds (it differs only in its signal's type);
-  * what differs by build is below it, the injections into LEDGER and UTXO, which the context of
-  * the run carries; each case is judged under every build.
+  * what differs by build is below it, the injections into LEDGER and UTXO, which the context of the
+  * run carries; each case is judged under every build.
   */
 abstract class PreAlonzoBbodySuite[E <: EraTag](
     refusalEra: RefusalEra,
@@ -315,7 +315,8 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
 
   /** The chain in `dir` replayed from genesis by the node's rules, its blocks of the era kept. */
   private def chainOf(dir: String): Replayed =
-    val setup = ok(dir)(NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of(dir, "genesis")))
+    val setup =
+      ok(dir)(NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of(dir, "genesis")))
     val geometry = setup.geometry
     val kept = lines(Path.of(dir, "blocks.hex")).zipWithIndex
       .foldLeft((setup.mirrorStart, Vector.empty[Captured])) { case ((state, acc), (raw, i)) =>
@@ -491,7 +492,9 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     val (chain, block) = template
     nodeCase(chain, block, build).copy(what = s"template ($build)")
 
-  test(s"$eraName: another declared body size, hash or both, refused as the flat BBODY refuses it") {
+  test(
+    s"$eraName: another declared body size, hash or both, refused as the flat BBODY refuses it"
+  ) {
     builds.foreach { build =>
       val base = templateCase(build)
       val otherHash = Cb.bytes(Bytes(Vector.fill(32)(7.toByte)))
@@ -589,9 +592,9 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     */
   private final case class Recorded(c: Case, tx: FlatTx, reason: Bytes)
 
-  /** The era's corpus cases, each transaction in a block of its own after the template's header,
-    * at the case's slot, the header declaring the body's size and hash, on the case's state ticked
-    * to that slot, under `build`.
+  /** The era's corpus cases, each transaction in a block of its own after the template's header, at
+    * the case's slot, the header declaring the body's size and hash, on the case's state ticked to
+    * that slot, under `build`.
     */
   private def recorded(build: ReferenceBuild): Vector[Recorded] =
     val loaded = ok("the refusal corpus")(
@@ -711,9 +714,10 @@ class ShelleyEraBbodySuite
   protected def readBlock(
       raw: Bytes,
       layout: StateLayout
-  ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Shelley]] = ShelleyEraBlock.readShelley(raw, layout)
-  protected def header
-      : EraBlockHeader[TPraosBlockHeader, Shelley] & TPraosEraBlockHeader[TPraosBlockHeader, Shelley] =
+  ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Shelley]] =
+    ShelleyEraBlock.readShelley(raw, layout)
+  protected def header: EraBlockHeader[TPraosBlockHeader, Shelley] &
+    TPraosEraBlockHeader[TPraosBlockHeader, Shelley] =
     TPraosBlockHeader.shelley
   protected def projectUtxo(f: UtxoPredFailure[Shelley]): UtxoFailure =
     flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
@@ -732,9 +736,10 @@ class AllegraEraBbodySuite
   protected def readBlock(
       raw: Bytes,
       layout: StateLayout
-  ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Allegra]] = ShelleyEraBlock.readAllegra(raw, layout)
-  protected def header
-      : EraBlockHeader[TPraosBlockHeader, Allegra] & TPraosEraBlockHeader[TPraosBlockHeader, Allegra] =
+  ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Allegra]] =
+    ShelleyEraBlock.readAllegra(raw, layout)
+  protected def header: EraBlockHeader[TPraosBlockHeader, Allegra] &
+    TPraosEraBlockHeader[TPraosBlockHeader, Allegra] =
     TPraosBlockHeader.allegra
   protected def projectUtxo(f: UtxoPredFailure[Allegra]): UtxoFailure =
     flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
