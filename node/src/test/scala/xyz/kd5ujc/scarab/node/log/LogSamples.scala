@@ -837,7 +837,6 @@ object LogSamples:
       LeiosKernelEvent.Voted(vote, tally.weight),
       LeiosKernelEvent.VoteAcquired(vote, tally),
       LeiosKernelEvent.Certified(rbHash(7)),
-      LeiosKernelEvent.SeatNotVoted(point, vote, AddVoteResult.AlreadyKnown),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.ChainTipDoesNotAnnounce),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.TooLate),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotOnCommittee),
@@ -845,10 +844,7 @@ object LogSamples:
         .NotVoted(point, LeiosNotVotedReason.EbTxsInvalid(Rejection.WrongEra(6, Era.Dijkstra))),
       LeiosKernelEvent.NotVoted(
         point,
-        LeiosNotVotedReason.VoteRejected(
-          cats.data.NonEmptyVector
-            .of(vote -> AddVoteResult.AlreadyKnown, vote -> AddVoteResult.NoCommittee)
-        )
+        LeiosNotVotedReason.VoteRejected(AddVoteResult.AlreadyKnown)
       ),
       LeiosKernelEvent.NotVoted(
         point,

@@ -235,9 +235,17 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           }
           outstanding <- fetch.shared.outstanding.get
           told <- events.get
+          accepted <- fetch.shared.announcements.get
         yield
           assertEquals(result, relayed(first))
           assertEquals(outstanding.elFocus.get(first.fields.election), Some(first.fields.ebHash))
+          // accepted at the time its age was read, before its header was validated, so the voter
+          // reads the age the client did (`announcementValidity`, ouroboros-consensus a65b396b
+          // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:335-346`)
+          assertEquals(
+            accepted.acceptedAge(voted, picos(now) - BigInt(1.second.toNanos) * 1000),
+            Some(1.second)
+          )
           assertEquals(
             told,
             Vector(
