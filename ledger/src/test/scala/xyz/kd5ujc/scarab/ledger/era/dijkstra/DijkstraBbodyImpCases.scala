@@ -1281,17 +1281,47 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
           val upTo = CountingEvaluator()
           val _ = nodeProgram(blockOf(txs.take(crossing + 1)), before, pp, upTo).serial
           val firstInvalid = txs.indexWhere(t => tx.isValid(t.era) == IsPhase2Valid.Phase2Invalid)
-          Vector(txs, txs.updated(firstInvalid, withFlag(txs(firstInvalid), true))).zipWithIndex
+          assert(firstInvalid < crossing, s"$firstInvalid $crossing")
+          val flipped = txs.updated(firstInvalid, withFlag(txs(firstInvalid), true))
+          // the scripts up to the flipped transaction, its own last
+          val upToFlipped = CountingEvaluator()
+          val _ =
+            nodeProgram(blockOf(flipped.take(firstInvalid + 1)), before, pp, upToFlipped).serial
+          Vector(txs, flipped).zipWithIndex
             .traverse_ { (block, mismatched) =>
               val raw = blockOf(block)
               val body = nodeProgram(raw, before, pp, ScarabEvaluator.default)
               assert(!body.worthwhile)
               assertEquals(body.prepare.jobs, Vector.empty)
               val serialRuns = CountingEvaluator()
-              val _ = nodeProgram(raw, before, pp, serialRuns).serial
-              // the scripts up to the transaction past the units, or, after the mismatch, fewer
-              // than the eight
+              val serialResult = nodeProgram(raw, before, pp, serialRuns).serial
+              // the scripts up to the transaction past the units, or, after the mismatch, those up
+              // to the flipped transaction, its scripts' failure the refusal
               if mismatched == 0 then assertEquals(serialRuns.count, upTo.count)
+              else
+                assertEquals(serialRuns.count, upToFlipped.count)
+                assert(upToFlipped.count < upTo.count, s"${upToFlipped.count} ${upTo.count}")
+                serialResult match
+                  case Right(Left(fs)) =>
+                    assert(
+                      fs.exists {
+                        case DijkstraBbodyPredFailure.LedgersFailure(
+                              ConwayLedgersPredFailure.LedgerFailureInLedgers(
+                                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                                  DijkstraUtxowPredFailure.UtxoFailure(
+                                    DijkstraUtxoPredFailure.UtxosFailure(
+                                      ConwayUtxosPredFailure.ValidationTagMismatch(_, _)
+                                    )
+                                  )
+                                )
+                              )
+                            ) =>
+                          true
+                        case _ => false
+                      },
+                      s"$fs"
+                    )
+                  case other => fail(s"not refused: $other")
               assert(serialRuns.count < 8, s"${serialRuns.count}")
               DijkstraPlanned.workers.traverse_ { n =>
                 val runs = CountingEvaluator()
