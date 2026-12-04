@@ -543,7 +543,8 @@
    "evidence": [
     "ConwayCertsChecksSuite"
    ],
-   "structure": "same",
+   "note": "the reference's three instances Embed (DELEG era) (CERT era), Embed (POOL era) (CERT era) and Embed (GOVCERT era) (CERT era) as one class with their wrappers",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Cert.hs",
@@ -561,9 +562,10 @@
    "class": "Mirror",
    "digest": "1d7e536e309c59b8",
    "evidence": [
-    "DijkstraCertsSuite"
+    "DijkstraRulesOracleSuite"
    ],
-   "structure": "same",
+   "note": "the reference's three instances Embed (DELEG era) (CERT era), Embed (POOL era) (CERT era) and Embed (GOVCERT era) (CERT era) as one class with their wrappers",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Certs.hs",
@@ -1193,9 +1195,10 @@
    "class": "Mirror",
    "digest": "e70a12147bef03ca",
    "evidence": [
-    "DijkstraCertsSuite"
+    "DijkstraRulesOracleSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
