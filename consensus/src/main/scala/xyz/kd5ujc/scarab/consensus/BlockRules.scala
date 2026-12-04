@@ -128,7 +128,7 @@ enum BlockNoVerdict:
           case A.Projection(_) | A.Params(_) | A.UtxoState(_) | A.GovStateRead(_) => Deterministic
       // the same build reads the same bytes and the same state again
       case ShelleyRules(_) => Deterministic
-      case Defect(_) => Passing
+      case Defect(_)       => Passing
 
 object BlockNoVerdict:
   /** The no verdict a Dijkstra block's defect is, where the follower withholds the block for it: a

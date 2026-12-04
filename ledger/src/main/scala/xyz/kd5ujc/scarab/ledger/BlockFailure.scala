@@ -245,8 +245,8 @@ enum BlockFailure:
           _
         ) | LedgerEra(_, _) | ByronAfterShelley | ByronAfterTransition(_, _) | HeaderStructure(_) =>
       BlockRule.Structure
-    case Decode(_) | TxDecode(_, _) | DijkstraEra(_) | ConwayEra(_) | AlonzoEra(_) |
-        BabbageEra(_) | ShelleyEra(_) | AllegraEra(_) | MaryEra(_) =>
+    case Decode(_) | TxDecode(_, _) | DijkstraEra(_) | ConwayEra(_) | AlonzoEra(_) | BabbageEra(_) |
+        ShelleyEra(_) | AllegraEra(_) | MaryEra(_) =>
       BlockRule.Decode
     case NoByronGenesis | TransitionUndecided(_) | ShelleyBeforeTransition(_, _, _) | Byron(_) =>
       BlockRule.Byron

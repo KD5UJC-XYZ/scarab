@@ -933,8 +933,8 @@ object MirrorRules:
         .leftMap(mirror)
 
   /** A block a Shelley-based header announces as of an era whose blocks no rule of this node
-    * applies through [[shelley]]: a Dijkstra block of a release build decodes, and no ledger rule of
-    * that build's Dijkstra applies it (`BlockFailure.NotYet`; the Leios build's runs on the era
+    * applies through [[shelley]]: a Dijkstra block of a release build decodes, and no ledger rule
+    * of that build's Dijkstra applies it (`BlockFailure.NotYet`; the Leios build's runs on the era
     * types, `MirrorDijkstra`); any other block is of an era other than the announced one, and bytes
     * the block decoder refuses are refused for its cause. Refused before the checks of the header,
     * as the block decoder's refusal is.
@@ -1004,9 +1004,9 @@ object MirrorRules:
     ready.fold(Ready.refused, identity)
 
   /** A Shelley, Allegra or Mary block by its era's rules ([[ShelleyBlockRun]], [[AllegraBlockRun]],
-    * [[MaryBlockRun]], #85), as [[alonzoBased]] applies an Alonzo or Babbage block's: the block read
-    * into the era's types once (`prepared`, the verification cache's, or read here from its bytes
-    * by the era's reader, in the reference's order), the checks before its body on the block
+    * [[MaryBlockRun]], #85), as [[alonzoBased]] applies an Alonzo or Babbage block's: the block
+    * read into the era's types once (`prepared`, the verification cache's, or read here from its
+    * bytes by the era's reader, in the reference's order), the checks before its body on the block
     * decoder's reading, then BBODY run on the ticked state ([[shelleyRun]]) with the era's epoch
     * information as it is.
     *
@@ -1014,8 +1014,8 @@ object MirrorRules:
     * it refuses is refused before the checks of the header, as the block decoder's refusal is (and
     * as the reference's block decoder refuses it before any rule of the ledger reads it): a field
     * the era's types refuse is the refusal [[ShelleyBodyRun.eraField]], bytes that do not decode
-    * the decoder's refusal, and a block of another era the announced era's refusal; readings of
-    * the node's own that disagree are no verdict ([[ShelleyBlockDefect.Projection]]).
+    * the decoder's refusal, and a block of another era the announced era's refusal; readings of the
+    * node's own that disagree are no verdict ([[ShelleyBlockDefect.Projection]]).
     */
   private def shelleyBased[E <: EraTag](
       body: ShelleyBodyRun[E],
@@ -1029,9 +1029,10 @@ object MirrorRules:
     val announced = front.announced
     val layout = front.state.ext.layout.stateLayout
     def unread(error: AlonzoBlockError): Ready = error match
-      case AlonzoBlockError.Decode(cause)  => Ready.refused(BlockFailure.Decode(cause))
-      case AlonzoBlockError.OtherEra(era)  => Ready.refused(BlockFailure.EraAnnounced(era, announced.era))
-      case AlonzoBlockError.Era(cause)     => Ready.refused(body.eraField(cause))
+      case AlonzoBlockError.Decode(cause) => Ready.refused(BlockFailure.Decode(cause))
+      case AlonzoBlockError.OtherEra(era) =>
+        Ready.refused(BlockFailure.EraAnnounced(era, announced.era))
+      case AlonzoBlockError.Era(cause) => Ready.refused(body.eraField(cause))
       case AlonzoBlockError.Projection(cause) =>
         Ready.Done(
           Left(
@@ -1083,7 +1084,9 @@ object MirrorRules:
             mkBbodyEnv[E](nes, body.pparams).fold(
               params =>
                 Ready.Done(
-                  Left(ChainError.ShelleyBlock(slot, announced.era, ShelleyBlockDefect.Params(params)))
+                  Left(
+                    ChainError.ShelleyBlock(slot, announced.era, ShelleyBlockDefect.Params(params))
+                  )
                 ),
               env =>
                 Ready.Running[body.run.Result](
@@ -1393,11 +1396,11 @@ object MirrorRules:
     def paramsDefect(slot: BigInt, cause: PParamsError): ChainError =
       ChainError.ConwayBlock(slot, ConwayBlockDefect.Params(cause))
 
-  /** What the node runs of the rules of an era with no phase 2, Shelley, Allegra or Mary, on a block
-    * and what it makes of their outcome (#85), as [[EraBodyRun]] for an era's with phase 2: the
-    * era's block run ([[ShelleyBbodyBlockRun]]) under TPraos's header with its header evidence, the
-    * era's reader of the block's bytes, the reading of the parameters in force into the era's, and
-    * the routes of a refusal and of a field the era's types refuse. Its defects are placed by
+  /** What the node runs of the rules of an era with no phase 2, Shelley, Allegra or Mary, on a
+    * block and what it makes of their outcome (#85), as [[EraBodyRun]] for an era's with phase 2:
+    * the era's block run ([[ShelleyBbodyBlockRun]]) under TPraos's header with its header evidence,
+    * the era's reader of the block's bytes, the reading of the parameters in force into the era's,
+    * and the routes of a refusal and of a field the era's types refuse. Its defects are placed by
     * [[shelleyDefect]]. One instance per era: [[ShelleyBodyRun]], [[AllegraBodyRun]],
     * [[MaryBodyRun]].
     */
@@ -1425,7 +1428,10 @@ object MirrorRules:
     def era: ShelleyBasedEra[Shelley] = ShelleyBasedEra.SShelley
     def header: EraBlockHeader[TPraosBlockHeader, Shelley] = TPraosBlockHeader.shelley
     def evidence: run.Header[TPraosBlockHeader] = TPraosBlockHeader.shelley
-    def read(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, ShelleyEraBlock.Read[Shelley]] =
+    def read(
+        raw: Bytes,
+        layout: StateLayout
+    ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Shelley]] =
       ShelleyEraBlock.readShelley(raw, layout)
     def pparams(
         stored: xyz.kd5ujc.scarab.ledger.ProtocolParams
@@ -1439,7 +1445,10 @@ object MirrorRules:
     def era: ShelleyBasedEra[Allegra] = ShelleyBasedEra.SAllegra
     def header: EraBlockHeader[TPraosBlockHeader, Allegra] = TPraosBlockHeader.allegra
     def evidence: run.Header[TPraosBlockHeader] = TPraosBlockHeader.allegra
-    def read(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, ShelleyEraBlock.Read[Allegra]] =
+    def read(
+        raw: Bytes,
+        layout: StateLayout
+    ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Allegra]] =
       ShelleyEraBlock.readAllegra(raw, layout)
     def pparams(
         stored: xyz.kd5ujc.scarab.ledger.ProtocolParams
@@ -1453,7 +1462,10 @@ object MirrorRules:
     def era: ShelleyBasedEra[Mary] = ShelleyBasedEra.SMary
     def header: EraBlockHeader[TPraosBlockHeader, Mary] = TPraosBlockHeader.mary
     def evidence: run.Header[TPraosBlockHeader] = TPraosBlockHeader.mary
-    def read(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, ShelleyEraBlock.Read[Mary]] =
+    def read(
+        raw: Bytes,
+        layout: StateLayout
+    ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Mary]] =
       ShelleyEraBlock.readMary(raw, layout)
     def pparams(
         stored: xyz.kd5ujc.scarab.ledger.ProtocolParams
