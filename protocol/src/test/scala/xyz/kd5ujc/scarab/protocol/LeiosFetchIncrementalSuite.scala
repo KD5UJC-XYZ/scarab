@@ -58,6 +58,11 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
   private def refused(error: LeiosWireError): DecodeResult[LeiosFetch.Message] =
     DecodeResult.Failed(ProtocolError.Leios(error))
 
+  private val point5 = EbPoint(
+    Word64.from(BigInt(5)).fold(e => fail(e.toString), identity),
+    EbHash.fromBytes(Bytes(Vector.fill(32)(3)))
+  )
+
   private def bytes(values: Int*): Bytes = Bytes(values.toVector.map(_.toByte))
   private def encoded(message: LeiosFetch.Message): Bytes =
     LeiosFetch.encode(message).fold(e => fail(e.toString), identity)
@@ -69,9 +74,12 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
       verdicts(LeiosFetch.State.Idle, bytes(0x82, 0x02), Vector(1, 2)),
       Vector(DecodeResult.NeedMore, refused(LeiosWireError.NotAdmitted(2)))
     )
-    // `MsgLeiosBlockRequest` in a list of three: refused on its key, before its point
+    // `MsgLeiosBlockRequest` in a list of three: its point read first, then refused on the length
+    // (`decodeRecordSum`, ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:282-285`)
+    val request = encoded(LeiosFetch.Message.BlockRequest(point5)).drop(1)
     assertEquals(
-      verdicts(LeiosFetch.State.Idle, bytes(0x83, 0x01), Vector(1, 2)),
+      verdicts(LeiosFetch.State.Idle, bytes(0x83) ++ request, Vector(1, request.size + 1)),
       Vector(DecodeResult.NeedMore, refused(LeiosWireError.WrongArity(1, 1, 2)))
     )
     // an unknown key whose head comes in two parts
@@ -83,10 +91,14 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
         refused(LeiosWireError.UnknownTag(BigInt(7)))
       )
     )
-    // an indefinite list is refused on its first byte (`decodeListLen`)
+    // an indefinite list is read (`decodeListLenOrIndef`), and waits for its break
     assertEquals(
-      verdicts(LeiosFetch.State.Idle, bytes(0x9f), Vector(1)),
-      Vector(refused(LeiosWireError.NotAnArray))
+      verdicts(LeiosFetch.State.Idle, bytes(0x9f, 0x00, 0xff), Vector(1, 2, 3)),
+      Vector(
+        DecodeResult.NeedMore,
+        DecodeResult.NeedMore,
+        DecodeResult.Decoded(LeiosFetch.Message.Done, 3)
+      )
     )
   }
 

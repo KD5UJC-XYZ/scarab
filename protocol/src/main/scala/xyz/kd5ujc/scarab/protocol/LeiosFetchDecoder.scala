@@ -29,16 +29,26 @@ private[protocol] object LeiosFetchDecoder:
   enum Checkpoint:
     case Frame
 
-    /** The bitmaps of `MsgLeiosBlockTxsRequest` for `point`, after the entries `read`. */
-    case Bitmaps(point: EbPoint, size: Option[BigInt], read: Entries[(Word16, Word64)])
+    /** The bitmaps of `MsgLeiosBlockTxsRequest` for `point`, after the entries `read`, in a message
+      * framed `framing`.
+      */
+    case Bitmaps(
+        framing: Framing,
+        point: EbPoint,
+        size: Option[BigInt],
+        read: Entries[(Word16, Word64)]
+    )
 
     /** The `length` bytes of an endorser block inside its tag 24, from where the step begins
       * ([[endorserBlock]]).
       */
-    case EndorserBlock(length: BigInt)
+    case EndorserBlock(framing: Framing, length: BigInt)
 
     /** The transactions of `MsgLeiosBlockTxs`, after the transactions `read`. */
-    case Transactions(size: Option[BigInt], read: Entries[Bytes])
+    case Transactions(framing: Framing, size: Option[BigInt], read: Entries[Bytes])
+
+    /** `message` of key `tag`, its fields read: its frame closed next ([[LeiosStream.closed]]). */
+    case Close(framing: Framing, tag: Int, expected: Int, message: Message)
 
   /** A message read from its start, before any step. */
   val start: (Checkpoint, Int) = (Checkpoint.Frame, 0)
@@ -109,46 +119,46 @@ private[protocol] object LeiosFetchDecoder:
     * `Client/Replies.hs:257-287`, ouroboros-consensus 3d046fb64e). [[LeiosFetch]] says why this is
     * the one place of the format.
     */
-  private def endorserBlock(length: BigInt): Decoder[Either[Checkpoint, Message]] =
+  private def endorserBlock(
+      framing: Framing,
+      length: BigInt
+  ): Decoder[Either[Checkpoint, Message]] =
     take(length).flatMap(bytes =>
       check(
         length <= LeiosFetch.MaxEbBytes,
         LeiosWireError.EndorserBlockTooLarge(bytes.size.toLong, LeiosFetch.MaxEbBytes)
-      ).as(Right(Message.Block(bytes)))
+      ).as(Left(Checkpoint.Close(framing, 2, 2, Message.Block(bytes))))
     )
 
   private def transaction(index: Int): Decoder[Bytes] =
     val error = LeiosWireError.BadTransaction(index)
     unsigned(6, Word64.Max, error).flatMap(tag => check(tag == 24, error)) *> bytes(error)
 
-  /** The frame of `decode` of `codecLeiosFetch` (ouroboros-consensus `2416493b`,
-    * `LeiosDemoOnlyTestFetch.hs:279-282, 350-388`): `decodeListLen`, a definite list only, and
-    * `decodeWord`, then the length and the key are matched together with the state before any field
-    * is read, so a list of another length is refused before its fields. The point, and the head of
+  /** The frame of `decode` of `codecLeiosFetch` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:282-285, 337-361`): `decodeRecordSum`,
+    * the outer list definite or indefinite (`decodeListLenOrIndef`) and `decodeWord`, then the key
+    * matched with the state and the message's fields read, and only then its length checked, or the
+    * break of an indefinite list read ([[LeiosStream.closed]], `Close`). The point, and the head of
     * the collection that follows, are read in the same step.
     */
   private def frame(state: State): Decoder[Either[Checkpoint, Message]] =
     for
-      size <- definite(4, LeiosWireError.NotAnArray)
+      f <- framing
       tag <- unsigned(0, Word64.Max, LeiosWireError.BadField(-1, LeiosField.Word64))
       next <- (state, tag) match
-        case (State.Idle, t) if t == 0 => fields(0, size, 1)(pure(Right(Message.Done)))
+        case (State.Idle, t) if t == 0 => pure(Left(Checkpoint.Close(f, 0, 1, Message.Done)))
         case (State.Idle, t) if t == 1 =>
-          fields(1, size, 2)(point(1).map(p => Right(Message.BlockRequest(p))))
+          point(1).map(p => Left(Checkpoint.Close(f, 1, 2, Message.BlockRequest(p))))
         case (State.Idle, t) if t == 3 =>
-          fields(3, size, 3)(
-            (
-              point(3),
-              collectionHead(3, LeiosField.Bitmaps, 5, LeiosFetch.MaxBitmapEntries)
-            ).mapN((p, n) => Left(Checkpoint.Bitmaps(p, n, Entries.none)))
-          )
+          (
+            point(3),
+            collectionHead(3, LeiosField.Bitmaps, 5, LeiosFetch.MaxBitmapEntries)
+          ).mapN((p, n) => Left(Checkpoint.Bitmaps(f, p, n, Entries.none)))
         case (State.Block, t) if t == 2 =>
-          fields(2, size, 2)(embeddedBlock.map(n => Left(Checkpoint.EndorserBlock(n))))
+          embeddedBlock.map(n => Left(Checkpoint.EndorserBlock(f, n)))
         case (State.BlockTxs, t) if t == 4 =>
-          fields(4, size, 2)(
-            collectionHead(4, LeiosField.Transactions, 4, LeiosFetch.MaxTxsPerEb)
-              .map(n => Left(Checkpoint.Transactions(n, Entries.none)))
-          )
+          collectionHead(4, LeiosField.Transactions, 4, LeiosFetch.MaxTxsPerEb)
+            .map(n => Left(Checkpoint.Transactions(f, n, Entries.none)))
         case (_, t) if t <= 4 => fail(LeiosWireError.NotAdmitted(t.toInt))
         case (_, t)           => fail(LeiosWireError.UnknownTag(t))
     yield next
@@ -157,23 +167,33 @@ private[protocol] object LeiosFetchDecoder:
   private def step(state: State)(stage: Checkpoint): Decoder[Either[Checkpoint, Message]] =
     stage match
       case Checkpoint.Frame => frame(state)
-      case Checkpoint.Bitmaps(p, size, read) =>
+      case Checkpoint.Bitmaps(f, p, size, read) =>
         nonEmpty(
           collectionStep(3, LeiosField.Bitmaps, LeiosFetch.MaxBitmapEntries, size, read)(
             (_, previous) => bitmap(3)(previous)
           ),
           LeiosWireError.NoBitmaps(3)
         ).map(
-          _.bimap(Checkpoint.Bitmaps(p, size, _), b => Message.BlockTxsRequest(p, TxBitmaps(b)))
+          _.fold(
+            entries => Left(Checkpoint.Bitmaps(f, p, size, entries)),
+            b => Left(Checkpoint.Close(f, 3, 3, Message.BlockTxsRequest(p, TxBitmaps(b))))
+          )
         )
-      case Checkpoint.EndorserBlock(length) => endorserBlock(length)
-      case Checkpoint.Transactions(size, read) =>
+      case Checkpoint.EndorserBlock(f, length) => endorserBlock(f, length)
+      case Checkpoint.Transactions(f, size, read) =>
         nonEmpty(
           collectionStep(4, LeiosField.Transactions, LeiosFetch.MaxTxsPerEb, size, read)(
             (index, _) => transaction(index)
           ),
           LeiosWireError.NoTransactions
-        ).map(_.bimap(Checkpoint.Transactions(size, _), Message.BlockTxs(_)))
+        ).map(
+          _.fold(
+            entries => Left(Checkpoint.Transactions(f, size, entries)),
+            txs => Left(Checkpoint.Close(f, 4, 2, Message.BlockTxs(txs)))
+          )
+        )
+      case Checkpoint.Close(f, tag, expected, message) =>
+        closed(f, tag, expected).as(Right(message))
 
   /** A message of `state` read on from the checkpoint `at` of a shorter prefix of `input`. */
   def resumed(state: State, at: (Checkpoint, Int), input: Bytes): Resumed[Checkpoint, Message] =
@@ -184,7 +204,3 @@ private[protocol] object LeiosFetchDecoder:
     resumed(state, start, input) match
       case Resumed.Short(_, _)  => Left(LeiosWireError.Incomplete)
       case Resumed.Done(result) => result
-
-  /** The fields of message `tag` when the list has the `expected` length, key included. */
-  private def fields[A](tag: Int, size: BigInt, expected: Int)(body: Decoder[A]): Decoder[A] =
-    check(size == expected, LeiosWireError.WrongArity(tag, expected - 1, size - 1)) *> body

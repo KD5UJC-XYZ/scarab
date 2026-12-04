@@ -112,6 +112,29 @@ private[protocol] object LeiosStream:
       else entry(read.count, read.newestFirst.headOption).map(value => Left(read.added(value)))
     }
 
+  /** The outer list of a message as `decodeRecordSum` reads it (`decodeListLikeT`, cardano-ledger
+    * cf400247 `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs:116-140`): its length
+    * (`decodeListLenOrIndef`), or none for an indefinite list.
+    */
+  private[protocol] enum Framing:
+    case Definite(length: BigInt)
+    case Indefinite
+
+  /** The head of a message's outer list, definite or indefinite. */
+  private[protocol] val framing: Decoder[Framing] =
+    length(4, LeiosWireError.NotAnArray).map(_.fold(Framing.Indefinite)(Framing.Definite(_)))
+
+  /** The end of `decodeRecordSum`, once the fields of message `tag` are read: a definite list of
+    * `expected` items, the key included (`matchSize`), else `WrongArity`; an indefinite list closed
+    * by its break, else `ExcessTerms` ("Excess terms in array").
+    */
+  private[protocol] def closed(framing: Framing, tag: Int, expected: Int): Decoder[Unit] =
+    framing match
+      case Framing.Definite(n) =>
+        check(n == expected, LeiosWireError.WrongArity(tag, expected - 1, n - 1))
+      case Framing.Indefinite =>
+        break.flatMap(ended => check(ended, LeiosWireError.ExcessTerms(tag)))
+
   /** A definite length: cborg's `decodeListLen` or `decodeMapLen`, which refuse an indefinite one.
     */
   private[protocol] def definite(major: Int, error: LeiosWireError): Decoder[BigInt] =
