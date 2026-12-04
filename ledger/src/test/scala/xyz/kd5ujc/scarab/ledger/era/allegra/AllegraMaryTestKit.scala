@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger.era.allegra
+
+import scala.collection.immutable.SortedSet
+import cats.syntax.all.*
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{
+  AuxiliaryScripts,
+  ByteStrings,
+  Certificate,
+  DecoderVersion,
+  LedgerDecodeError,
+  Tx,
+  TxBody as FlatTxBody,
+  TxOut as FlatTxOut,
+  Witnesses as FlatWitnesses
+}
+import xyz.kd5ujc.scarab.ledger.era.{
+  AllegraTxBodyRep,
+  DecodedBlock,
+  EraTxError,
+  KeptUpdate,
+  ShelleyBlockBody,
+  TxCert
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.{AuxView, WitsView}
+import xyz.kd5ujc.scarab.ledger.era.mary.{
+  MaryTimelock,
+  MaryTx,
+  MaryTxAuxData,
+  MaryTxBody,
+  MaryTxCert,
+  MaryTxOut,
+  MaryTxWits
+}
+import xyz.kd5ujc.scarab.ledger.rules.Convert
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, EraTag, Mary, PoolParamsBlsKey}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+
+/** Comparisons of Allegra's and Mary's transactions against the node's flat decoder at each era
+  * ([[Tx.fromBlock]]): the era's values projected onto the flat ones, field by field
+  * ([[allegraBodyDifferences]], [[maryBodyDifferences]], the witness sets', the auxiliary data's
+  * and the whole transactions'), and the era's block body readers, which only the era's package
+  * reaches: for `AllegraMaryTxDifferentialSuite` and the fuzz module's differential targets.
+  */
+object AllegraMaryTestKit:
+  /** One field of the era's value against the flat value's, a difference named by the field. */
+  private def check[A](field: String, era: A, flat: A): Vector[String] =
+    if era == flat then Vector.empty else Vector(s"$field: era $era, flat $flat")
+
+  /** Where the body the two eras share, projected onto the flat body's fields, differs from it: the
+    * update proposal as the bytes the node stores (its values each era's caller compares, read by
+    * the typed update's stored reader, [[KeptUpdate.fromStored]]), a pool registration's parameters
+    * whole, its voting key at `layout` among them, and the fields of later eras, which the flat
+    * body leaves empty, compared as empty.
+    */
+  private def sharedDifferences[E <: EraTag, M](
+      era: AllegraTxBodyRep[E, M],
+      flat: FlatTxBody,
+      layout: StateLayout,
+      outputs: Vector[FlatTxOut],
+      certs: Vector[Certificate],
+      poolKeys: Vector[PoolParamsBlsKey],
+      mint: Map[Bytes, Map[Bytes, BigInt]]
+  ): Vector[String] =
+    AlonzoTestKit.poolKeyDifferences(poolKeys, flat, layout) ++ Vector(
+      check("raw", era.raw, flat.raw),
+      check("id", era.id, flat.id),
+      check("inputs", era.inputs, SortedSet.from(flat.inputs)),
+      check("outputs", outputs, flat.outputs),
+      check("fee", era.fee, Coin(flat.fee)),
+      check("validity end", era.vldt.invalidHereafter, flat.ttl),
+      check("validity start", era.vldt.invalidBefore, flat.validityStart),
+      check("certificates", certs, flat.certificates),
+      check("withdrawals", Right(era.withdrawals), Convert.withdrawals(flat.withdrawals)),
+      check("update bytes", era.update.map(_.stored), flat.update),
+      check("auxiliary data hash", era.auxDataHash, flat.auxDataHash),
+      check("mint", mint, flat.mint),
+      check("later eras' fields", Option.empty[Bytes], flat.scriptDataHash),
+      check(
+        "Alonzo's and Babbage's fields",
+        (Vector.empty, Vector.empty, Option.empty[BigInt], Vector.empty, None, None),
+        (
+          flat.collateral,
+          flat.requiredSigners,
+          flat.networkId,
+          flat.referenceInputs,
+          flat.collateralReturn,
+          flat.totalCollateral
+        )
+      ),
+      check(
+        "Conway's fields",
+        (false, BigInt(0), Option.empty[BigInt]),
+        (flat.hasGovernance, flat.donation, flat.currentTreasury)
+      )
+    ).flatten
+
+  /** Where Allegra's body projected onto the flat body's fields differs from it, nothing minted. */
+  def allegraBodyDifferences(
+      era: AllegraTxBody,
+      flat: FlatTxBody,
+      layout: StateLayout
+  ): Vector[String] =
+    val r = era.rep
+    sharedDifferences(
+      r,
+      flat,
+      layout,
+      r.outputs.map(AllegraTxOut.toStored),
+      r.certs.map(c => BabbageTestKit.flatCertRep((c: TxCert[Allegra]).rep)),
+      r.certs.flatMap(AllegraTxCert.instance.getRegPoolTxCert).map(_.blsKey),
+      Map.empty
+    ) ++ check(
+      "update values",
+      r.update.map(u => Right(u.update)),
+      flat.update.map(KeptUpdate.fromStored[Allegra](_).map(_.update))
+    )
+
+  /** Where Mary's body projected onto the flat body's fields differs from it, its mint among them.
+    */
+  def maryBodyDifferences(era: MaryTxBody, flat: FlatTxBody, layout: StateLayout): Vector[String] =
+    val r = era.rep
+    sharedDifferences(
+      r,
+      flat,
+      layout,
+      r.outputs.map(MaryTxOut.toStored),
+      r.certs.map(c => BabbageTestKit.flatCertRep((c: TxCert[Mary]).rep)),
+      r.certs.flatMap(MaryTxCert.instance.getRegPoolTxCert).map(_.blsKey),
+      r.mint
+    ) ++ check(
+      "update values",
+      r.update.map(u => Right(u.update)),
+      flat.update.map(KeptUpdate.fromStored[Mary](_).map(_.update))
+    )
+
+  def allegraWitsView(era: AllegraTxWits): WitsView =
+    val s = AllegraTimelock.instance
+    WitsView(
+      Some(era.raw),
+      era.vkeys,
+      era.bootstrap,
+      era.scripts.toVector.map((h, x) =>
+        (h, Some(s.originalBytes(x)), s.getNativeScript(x).map(_.rep.script))
+      ),
+      era.scriptArrival,
+      None,
+      Map.empty,
+      None,
+      Vector.empty
+    )
+
+  def maryWitsView(era: MaryTxWits): WitsView =
+    val s = MaryTimelock.instance
+    WitsView(
+      Some(era.raw),
+      era.vkeys,
+      era.bootstrap,
+      era.scripts.toVector.map((h, x) =>
+        (h, Some(s.originalBytes(x)), s.getNativeScript(x).map(_.rep.script))
+      ),
+      era.scriptArrival,
+      None,
+      Map.empty,
+      None,
+      Vector.empty
+    )
+
+  /** Where Allegra's witness set projected onto the flat witnesses differs from them. */
+  def allegraWitsDifferences(era: AllegraTxWits, flat: FlatWitnesses): Vector[String] =
+    BabbageTestKit.witsViewDifferences(allegraWitsView(era), BabbageTestKit.flatWitsView(flat))
+
+  /** Where Mary's witness set projected onto the flat witnesses differs from them. */
+  def maryWitsDifferences(era: MaryTxWits, flat: FlatWitnesses): Vector[String] =
+    BabbageTestKit.witsViewDifferences(maryWitsView(era), BabbageTestKit.flatWitsView(flat))
+
+  def allegraAuxView(era: AllegraTxAuxData): AuxView =
+    AuxView(
+      era.rep.raw,
+      era.rep.metadata.map((k, v) => k.value -> v),
+      era.rep.nativeScripts.map(t => t.rep.raw -> t.rep.script),
+      Map.empty,
+      Vector.empty
+    )
+
+  def maryAuxView(era: MaryTxAuxData): AuxView =
+    AuxView(
+      era.rep.raw,
+      era.rep.metadata.map((k, v) => k.value -> v),
+      era.rep.nativeScripts.map(t => t.rep.raw -> t.rep.script),
+      Map.empty,
+      Vector.empty
+    )
+
+  /** The production flat reader's verdict on auxiliary data at `era` 's decoder version
+    * ([[AuxiliaryScripts.read]], which only the ledger's package reaches).
+    */
+  def flatAuxVerdict(raw: Bytes, era: Era): Either[LedgerDecodeError, Unit] =
+    val version = DecoderVersion.of(era)
+    given ByteStrings = ByteStrings.of(version)
+    AuxiliaryScripts.read(raw, era, version.value).void
+
+  /** Where the auxiliary data differs from its fields as the flat readers read them from `raw` at
+    * `era` 's decoder version ([[BabbageTestKit.flatAuxView]]): its metadata and its native
+    * scripts.
+    */
+  private def auxDifferences(era: AuxView, raw: Bytes, at: Era): Vector[String] =
+    BabbageTestKit.flatAuxView(raw, DecoderVersion.of(at), at) match
+      case Left(e)     => Vector(s"the flat readers refuse the auxiliary data: $e")
+      case Right(flat) => BabbageTestKit.auxViewDifferences(era, flat)
+
+  def allegraAuxDifferences(era: AllegraTxAuxData, raw: Bytes): Vector[String] =
+    auxDifferences(allegraAuxView(era), raw, Era.Allegra)
+
+  def maryAuxDifferences(era: MaryTxAuxData, raw: Bytes): Vector[String] =
+    auxDifferences(maryAuxView(era), raw, Era.Mary)
+
+  /** Where the whole Allegra transaction differs from the flat one: its body, witness set, fee size
+    * and auxiliary data, and the flat transaction valid, as every transaction before Alonzo is.
+    */
+  def allegraTxDifferences(era: AllegraTx, flat: Tx, layout: StateLayout): Vector[String] =
+    allegraBodyDifferences(era.body, flat.body, layout).map("body " + _) ++
+      allegraWitsDifferences(era.wits, flat.witnesses).map("witnesses " + _) ++
+      check("valid", true, flat.isValid) ++
+      check("fee size", era.sizeTxForFeeCalculation, flat.size) ++
+      check("auxiliary data's bytes", era.auxData.map(_.rep.raw), flat.auxiliary) ++
+      era.auxData
+        .zip(flat.auxiliary)
+        .toVector
+        .flatMap((a, raw) => allegraAuxDifferences(a, raw).map("auxiliary data " + _))
+
+  /** Where the whole Mary transaction differs from the flat one, as [[allegraTxDifferences]]. */
+  def maryTxDifferences(era: MaryTx, flat: Tx, layout: StateLayout): Vector[String] =
+    maryBodyDifferences(era.body, flat.body, layout).map("body " + _) ++
+      maryWitsDifferences(era.wits, flat.witnesses).map("witnesses " + _) ++
+      check("valid", true, flat.isValid) ++
+      check("fee size", era.sizeTxForFeeCalculation, flat.size) ++
+      check("auxiliary data's bytes", era.auxData.map(_.rep.raw), flat.auxiliary) ++
+      era.auxData
+        .zip(flat.auxiliary)
+        .toVector
+        .flatMap((a, raw) => maryAuxDifferences(a, raw).map("auxiliary data " + _))
+
+  /** Allegra's block body of a decoded block, as the era's reader reads it
+    * ([[ShelleyBlockBody.allegraOf]], which only the era's package reaches).
+    */
+  def allegraBlockBody(
+      decoded: DecodedBlock,
+      layout: StateLayout
+  ): Either[EraTxError, ShelleyBlockBody[Allegra]] =
+    ShelleyBlockBody.allegraOf(decoded, layout)
+
+  /** Mary's block body of a decoded block, as the era's reader reads it
+    * ([[ShelleyBlockBody.maryOf]], which only the era's package reaches).
+    */
+  def maryBlockBody(
+      decoded: DecodedBlock,
+      layout: StateLayout
+  ): Either[EraTxError, ShelleyBlockBody[Mary]] =
+    ShelleyBlockBody.maryOf(decoded, layout)
