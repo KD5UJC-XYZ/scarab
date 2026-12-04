@@ -43,7 +43,8 @@ stdout.
 | Dijkstra | 32-41 | block 32, slot 211 | tag 8, `[header, [txs, leios_cert, peras_cert]]`; block 38 (slot 243) holds the transaction |
 
 The manifest's `eras` are tips `up-dijkstra` saw while polling, so its first Dijkstra entry is a later block than the
-first Dijkstra block above; `firstDijkstraBlock` is taken from the capture.
+first Dijkstra block above; `firstDijkstraBlock` is taken from the capture. Its Conway entry, a block 0 at slot 37, is
+a tip of node 1 that the chain then rolled back: the immutable chain's block 0 is at slot 0 (`blocks.tsv`).
 
 ## Files
 
