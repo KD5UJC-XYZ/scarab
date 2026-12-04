@@ -19,5 +19,25 @@
   "val ledger.GenesisCostModels.Models.empty": null,
   "val ledger.GenesisCostModels.genesisNamesV1": null
  },
+ "entries": {
+  "def ledger.GenesisCostModels.plutusV4InitialCount": {
+   "class": "Mirror",
+   "digest": "964be3ad5ec61fad",
+   "note": "costModelInitParamCount PlutusV4 of the build's ledger: 369 at fa5547e6 (the Leios build), 251 before",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      234,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "costModelInitParamCount"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisCostModels.scala"
 }

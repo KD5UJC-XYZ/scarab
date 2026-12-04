@@ -31,8 +31,8 @@
  "entries": {
   "def uplc.ledger.LedgerEval.scopeMode": {
    "class": "Mirror",
-   "digest": "c9cfb0529348d866",
-   "note": "the mode mkTermToEvaluate gives checkScope (`let mode`), under plutus 1.72.0.0; under 1.71.0.0 the one mode its checkScope has",
+   "digest": "d5f77d83d97c40b2",
+   "note": "the mode mkTermToEvaluate gives checkScope (`let mode`), under plutus 1.72.0.0 and 1.73.0.0 (the same lines at 88917934); under 1.71.0.0 the one mode its checkScope has",
    "structure": "same",
    "upstream": [
     {

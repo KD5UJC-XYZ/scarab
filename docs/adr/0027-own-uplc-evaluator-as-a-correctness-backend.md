@@ -184,16 +184,21 @@ reverses "plutus 1.71.0.0 is out of scope for now" and "no protocol 12" of the a
 
 ## Amendment (2026-12-04): the release of the build the node mirrors
 
-The Leios build rc-2026w49 links plutus 1.72.0.0 (`152220ae`), which the re-pin of the Leios build to that release
-brings in (#1573), while cardano-node 11.1.3 and 11.2.1 link 1.70.0.0 and 1.71.0.0. The evaluator therefore no
-longer implements one release for every build: it implements the release of the build the node mirrors.
+The Leios build rc-2026w49 links plutus 1.73.0.0 (`88917934`; its first cut linked 1.72.0.0, `152220ae`), which
+the re-pin of the Leios build to that release brings in (#1573), while cardano-node 11.1.3 and 11.2.1 link 1.70.0.0
+and 1.71.0.0. The evaluator therefore no longer implements one release for every build: it implements the release
+of the build the node mirrors.
 
-- **Selection:** a release is a type (`PlutusRelease`: 1.71.0.0, which stands for 1.70.0.0 too, and 1.72.0.0), taken
-  by the ledger's entry points of `uplc` as a `using` parameter with no default; an interpreter of `plutus` is of
-  one release, as a reference binary links one, and the node makes its backend for the release of its reference
-  build (`PlutusReleases`: 11.1 and 11.2 keep 1.71.0.0, the Leios build takes 1.72.0.0).
+- **Selection:** a release is a type (`PlutusRelease`: 1.71.0.0, which stands for 1.70.0.0 too, 1.72.0.0 and
+  1.73.0.0), taken by the ledger's entry points of `uplc` and by the machines of an evaluation context as a `using`
+  parameter with no default; an interpreter of `plutus` is of one release, as a reference binary links one, and
+  the node makes its backend for the release of its reference build (`PlutusReleases`: 11.1 and 11.2 keep
+  1.71.0.0, the Leios build takes 1.73.0.0).
 - **What 1.72.0.0 changes:** the scope check of `mkTermToEvaluate` enters `constr` and `case` from protocol 12, and
   the decoder's bounds hold at every protocol. [Plutus at protocol 12](../compatibility/plutus-v4-dijkstra.md#what-plutus-17200-changes-and-where-it-reaches)
   tabulates both with their lines at both pins.
-- **Oracles:** the authority list gains the conformance corpus of plutus 1.72.0.0 (results and budgets, text and
-  Flat forms). The 1.70.0.0 and 1.71.0.0 corpora and oracles stay, and still pass.
+- **What 1.73.0.0 changes besides:** batch 7 is available from protocol 12 in every language, and `keepPolicies` and
+  `dropPolicies` are bounded by a list of 256 policy ids; [the same page](../compatibility/plutus-v4-dijkstra.md#what-plutus-17300-changes-and-where-it-reaches)
+  tabulates them.
+- **Oracles:** the authority list gains the conformance corpora of plutus 1.72.0.0 and 1.73.0.0 (results and
+  budgets, text and Flat forms). The 1.70.0.0 and 1.71.0.0 corpora and oracles stay, and still pass.
