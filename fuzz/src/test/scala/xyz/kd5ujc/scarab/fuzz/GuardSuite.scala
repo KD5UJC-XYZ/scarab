@@ -242,6 +242,66 @@ class GuardSuite extends ScalaCheckSuite:
     )
   }
 
+  /** Whether target `name` accepts `seed`: both decoders read it, alike field by field. */
+  private def accepts(name: String, seed: Array[Byte]): Boolean =
+    val t = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name"))
+    val before = Option(Targets.accepted.get(name)).fold(0L)(_.sum())
+    t.check(new Input(seed))
+    Option(Targets.accepted.get(name)).fold(0L)(_.sum()) > before
+
+  private def corpusOf(name: String): Vector[Array[Byte]] =
+    Targets.all.find(_.name == name).getOrElse(fail(s"missing $name")).corpus()
+
+  test("the early eras' transactions with detached records reach the in-block comparison") {
+    for era <- Vector(Era.Shelley, Era.Allegra, Era.Mary) do
+      val prefix = era.toString.toLowerCase
+      val detached = Corpus
+        .referenceCases(era, Corpus.CaseKind.Transaction)
+        .filter(c => c.accepted && c.name.contains("detached"))
+      val names = detached.map(_.name).toSet
+      assert(names.contains(s"$prefix transaction detached records"), s"$era: $names")
+      if era != Era.Shelley then
+        assert(names.contains(s"$prefix transaction detached records and auxiliary data"), s"$era")
+      val seeds = corpusOf(s"$prefix-tx-whole-in-block")
+      detached.foreach { c =>
+        assert(seeds.exists(_.sameElements(c.bytes)), s"$era ${c.name}: not a seed")
+        assert(
+          Corpus.asTransaction(Bytes.fromArray(c.bytes), era).isDefined,
+          s"${c.name}: not split"
+        )
+        assert(accepts(s"$prefix-tx-whole-in-block", c.bytes), s"${c.name}: not compared")
+      }
+  }
+
+  test("each early era's block target has an accepted block with transactions, and detached ones") {
+    for (era, tag) <- Vector(Era.Shelley -> 0x02, Era.Allegra -> 0x03, Era.Mary -> 0x04) do
+      val name = s"${era.toString.toLowerCase}-block-body"
+      val seeds = corpusOf(name)
+      assert(
+        seeds.exists(b =>
+          xyz.kd5ujc.scarab.ledger.Block.decodeShelley(Bytes.fromArray(b)).toOption.exists {
+            case s: xyz.kd5ujc.scarab.ledger.Block.Shelley =>
+              s.era == era && s.transactions.nonEmpty
+            case _ => false
+          } && accepts(name, b)
+        ),
+        s"$era: no accepted block with a transaction"
+      )
+      // the reference's recorded block bodies, those with detached records among them, after a
+      // recorded header: each accepted, its hash and size those of its own segments
+      val recorded = Corpus.referenceBlocks(era, tag.toByte)
+      assert(recorded.nonEmpty, s"$era: no recorded block body")
+      recorded.foreach(b =>
+        assert(seeds.exists(_.sameElements(b)), s"$era: a recorded block body is not a seed")
+      )
+      val detached = Corpus
+        .referenceCases(era, Corpus.CaseKind.BlockBody)
+        .zip(recorded)
+        .filter((c, _) => c.name.contains("detached"))
+      assert(detached.nonEmpty, s"$era: no recorded block body with detached records")
+      detached.foreach((c, b) => assert(accepts(name, b), s"$era ${c.name}: not accepted"))
+  }
+
   test("every target accepts a seed from its corpus in this run") {
     val cold = Targets.all
       .filter { t =>

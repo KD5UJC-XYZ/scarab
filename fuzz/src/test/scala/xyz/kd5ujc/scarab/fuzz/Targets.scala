@@ -1152,6 +1152,24 @@ object Targets:
     // `base` with key 9 in place of key 4: a mint read as a body's
     val mintBase: Bytes = base.take(base.size - 1) ++ hexBytes("09")
 
+    /** The recorded blocks of `era` with transactions, and a few without (most of the era walk's
+      * are empty), and the reference's recorded block bodies after a recorded header.
+      */
+    def recordedBlockSeeds(era: Era, blockTag: Byte): Vector[Array[Byte]] =
+      val (full, empty) = Corpus
+        .recordedBlocks(era)
+        .partition(b =>
+          Block.decodeShelley(Bytes.fromArray(b)).toOption.exists {
+            case s: Block.Shelley => s.transactions.nonEmpty
+            case _                => false
+          }
+        )
+      full ++ empty.take(10) ++ Corpus.referenceBlocks(era, blockTag)
+
+    /** The reference's rows of `era` and `kind` from the corpora the typed loader does not read. */
+    def cases(era: Era, kind: Corpus.CaseKind): Vector[Array[Byte]] =
+      Corpus.referenceCases(era, kind).map(_.bytes)
+
     /** The certificate lists of `bodies`, and the recorded lists that unregister a credential. */
     def certLists(bodies: Vector[Array[Byte]]): Vector[Array[Byte]] =
       Corpus.bodyField(bodies, 4) ++ Corpus.recordedUnregistrations
@@ -1192,21 +1210,24 @@ object Targets:
       DecodedBlock.decode(b) match
         case Right(Right(d)) if d.block.era == era =>
           val flat = d.block.transactions.traverse(Tx.fromBlock(_, era))
-          // the three segments after the header, from the input's own bytes: the body's hash is
-          // the Blake2b-256 digest of their digests (`hashShelleySegWits`,
+          // the three segments after the header, from the input's own bytes (split as the
+          // reference reads a block, its detached records among them, by the production shape of
+          // a block, `DetachedRecords.Shapes.block`): the body's hash is the Blake2b-256 digest of
+          // their digests (`hashShelleySegWits`,
           // `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:211-229`,
           // cardano-ledger f649f975), and its size their bytes' length, computed here apart from
           // both decoders
-          val segments = Cbor
-            .decode(b)
+          val segments = DetachedRecords
+            .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.block)(_ => ())(root =>
+              root.value match
+                case Value.Arr(Vector(_, block)) =>
+                  block.value match
+                    case Value.Arr(Vector(_, bodies, wits, aux)) =>
+                      Right(Vector(bodies, wits, aux).map(_.original))
+                    case _ => Left(())
+                case _ => Left(())
+            )
             .toOption
-            .flatMap(_.value match
-              case Value.Arr(Vector(_, block)) =>
-                block.value match
-                  case Value.Arr(Vector(_, bodies, wits, aux)) =>
-                    Some(Vector(bodies, wits, aux).map(_.original))
-                  case _ => None
-              case _ => None)
           alike(name)(flat, read(d, _)) { (body, txs, l) =>
             val hash = segments.fold(Vector("the block's segments are not read"))(segs =>
               Option
@@ -1252,13 +1273,14 @@ object Targets:
     // allocation bound of the decoders it runs (`perByte`)
     def wholeTxSeeds: Vector[Array[Byte]] =
       Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
+        cases(Era.Shelley, Corpus.CaseKind.Transaction) ++
         Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
     Vector(
       target(
         "shelley-tx-body",
         () =>
-          Corpus.txBodies(Era.Shelley) ++ Corpus.sampled(tag("transaction_body"), 60) ++
-            Corpus.tricky
+          Corpus.txBodies(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Body) ++
+            Corpus.sampled(tag("transaction_body"), 60) ++ Corpus.tricky
       )(b =>
         alike("shelley-tx-body")(TxBody.decode(b, Era.Shelley), ShelleyTxBody.decode(b, _))(
           ShelleyTestKit.bodyDifferences
@@ -1279,8 +1301,8 @@ object Targets:
       target(
         "shelley-tx-witnesses",
         () =>
-          Corpus.txWitnesses(Era.Shelley) ++ Corpus.sampled(tag("transaction_witness_set"), 60) ++
-            Corpus.tricky
+          Corpus.txWitnesses(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Witnesses) ++
+            Corpus.sampled(tag("transaction_witness_set"), 60) ++ Corpus.tricky
       )(b =>
         alike("shelley-tx-witnesses")(
           Witnesses.decode(b, Era.Shelley),
@@ -1289,7 +1311,9 @@ object Targets:
       ),
       target(
         "shelley-tx-aux",
-        () => Corpus.txAux(Era.Shelley) ++ Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
+        () =>
+          Corpus.txAux(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Auxiliary) ++
+            Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
       )(b =>
         // the production flat reader's verdict; once both accept, the flat readers' projection
         // must read it too and hold the era's fields (`auxDifferences` names its refusal)
@@ -1316,7 +1340,7 @@ object Targets:
       target(
         "shelley-block-body",
         () =>
-          Corpus.blocksOf(Era.Shelley) ++
+          Corpus.blocksOf(Era.Shelley) ++ recordedBlockSeeds(Era.Shelley, 0x02.toByte) ++
             Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, 0x02.toByte) ++ b) ++
             Corpus.tricky
       )(
@@ -1345,7 +1369,7 @@ object Targets:
         .map(h => EarlyEras.hexBytes(h).toArray)
     def bodies: Vector[Array[Byte]] =
       Corpus.txBodies(era) ++ Corpus.transactionParts(recorded, 0) ++
-        referenceRows(era).bodies
+        referenceRows(era).bodies ++ EarlyEras.cases(era, Corpus.CaseKind.Body)
     def body: Vector[Array[Byte]] =
       bodies ++ Corpus.sampled(tag("transaction_body"), 60) ++ Corpus.tricky
     def certs: Vector[Array[Byte]] =
@@ -1353,27 +1377,21 @@ object Targets:
         Corpus.sampled(tag("certificate"), 60).map(c => Array(0x81.toByte) ++ c) ++ Corpus.tricky
     def witnesses: Vector[Array[Byte]] =
       Corpus.txWitnesses(era) ++ Corpus.transactionParts(recorded, 1) ++
-        referenceRows(era).witnesses ++ timelocks ++
+        referenceRows(era).witnesses ++ EarlyEras.cases(era, Corpus.CaseKind.Witnesses) ++
+        timelocks ++
         Corpus.sampled(tag("transaction_witness_set"), 60) ++ Corpus.tricky
     def aux: Vector[Array[Byte]] =
-      Corpus.txAux(era) ++ Corpus.auxiliaryData(era) ++ Corpus.sampled(tag("auxiliary_data"), 60) ++
-        Corpus.tricky
+      Corpus.txAux(era) ++ Corpus.auxiliaryData(era) ++
+        EarlyEras.cases(era, Corpus.CaseKind.Auxiliary) ++
+        Corpus.sampled(tag("auxiliary_data"), 60) ++ Corpus.tricky
     // A whole transaction is read twice, as submitted and as a block carries it: two targets share
     // these seeds, so each pass has the allocation bound of the decoders it runs (`perByte`)
     def wholeTx: Vector[Array[Byte]] =
       recorded ++ referenceRows(era).transactions ++
+        EarlyEras.cases(era, Corpus.CaseKind.Transaction) ++
         Corpus.auxiliaryTransactions(era) ++ Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
-    // the recorded blocks with transactions, and a few without (most of the era walk's are empty)
     def blocks: Vector[Array[Byte]] =
-      val (full, empty) = Corpus
-        .recordedBlocks(era)
-        .partition(b =>
-          Block.decodeShelley(Bytes.fromArray(b)).toOption.exists {
-            case s: Block.Shelley => s.transactions.nonEmpty
-            case _                => false
-          }
-        )
-      Corpus.blocksOf(era) ++ full ++ empty.take(10) ++
+      Corpus.blocksOf(era) ++ EarlyEras.recordedBlockSeeds(era, blockTag) ++
         Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, blockTag) ++ b) ++
         Corpus.tricky
 

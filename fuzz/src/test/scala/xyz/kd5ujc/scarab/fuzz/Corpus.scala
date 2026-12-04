@@ -353,8 +353,27 @@ object Corpus extends munit.Assertions:
       else Array.emptyByteArray
     head ++ t.body.toArray ++ t.witnesses.toArray ++ valid ++ aux
 
-  /** Split the era's submitted-transaction envelope into the parts a block holds. */
+  /** Split the era's submitted-transaction envelope into the parts a block holds; before Alonzo, a
+    * transaction that holds detached records as the reference reads it, through the production
+    * shape of a whole transaction ([[xyz.kd5ujc.scarab.ledger.DetachedRecords.Shapes.transaction]])
+    * and its parts' original bytes ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    */
   def asTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
+    plainTransaction(b, era).orElse(
+      Option
+        .when(era != Era.Byron && era.ordinal < Era.Alonzo.ordinal)(
+          xyz.kd5ujc.scarab.ledger.DetachedRecords
+            .read(
+              b,
+              Cbor.Limits.Unbounded,
+              xyz.kd5ujc.scarab.ledger.DetachedRecords.Shapes.transaction(era)
+            )(_ => ())(n => xyz.kd5ujc.scarab.ledger.Tx.envelopeParts(n, era).left.map(_ => ()))
+            .toOption
+        )
+        .flatten
+    )
+
+  private def plainTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
     def transaction(body: Node, wit: Node, aux: Node, valid: Boolean): Block.Transaction =
       Block.Transaction(
         body.original,
@@ -425,11 +444,13 @@ object Corpus extends munit.Assertions:
 
   // --- the eras before Alonzo: recorded transactions, reference rows and body fields (#85) -------
 
-  /** The committed blocks holding Allegra's and Mary's recorded transactions, read whole rather
-    * than sampled: the era walk, the chain-dependent capture and the recorded Mary block.
+  /** The committed blocks holding Shelley's, Allegra's and Mary's recorded transactions, read whole
+    * rather than sampled: the era walk, the recorded Shelley block with a pool registration, the
+    * chain-dependent capture and the recorded Mary block.
     */
   private val earlyEraBlockFiles = Vector(
     "fixtures/eras/blocks.hex",
+    "fixtures/mainnet/shelley-pool-network-block.hex",
     "fixtures/chain-dep/blocks.hex",
     "fixtures/mainnet/mary-garbage-address-block.hex"
   )
@@ -482,6 +503,74 @@ object Corpus extends munit.Assertions:
         .flatMap(_.value match
           case Value.Arr(xs) => xs.lift(index).map(_.original.toArray)
           case _             => None)
+    )
+
+  // the reference's corpora of rows with a verdict that the typed loader does not read
+  private val referenceCaseFiles = Vector(
+    "fixtures/reference/recd-detached/cases.jsonl",
+    "fixtures/reference/tx-envelope/cases.jsonl",
+    "fixtures/reference/bootstrap-duplicates/cases.jsonl",
+    "fixtures/reference/bootstrap-chain-codes/cases.jsonl",
+    "fixtures/reference/era-decoders/cases.jsonl",
+    "fixtures/reference/address-headers/cases.jsonl"
+  )
+
+  /** What a row of the reference's corpora is read as. */
+  enum CaseKind(val wire: String):
+    case Body extends CaseKind("body")
+    case Witnesses extends CaseKind("witnesses")
+    case Transaction extends CaseKind("transaction")
+    case Auxiliary extends CaseKind("auxiliary")
+    case BlockBody extends CaseKind("blockbody")
+
+  /** A row of the reference's corpora: its name, its bytes and the reference's verdict. */
+  final case class ReferenceCase(name: String, bytes: Array[Byte], accepted: Boolean)
+
+  /** The rows of `era` and `kind` of the reference's corpora the typed loader does not read
+    * (`recd-detached`, `tx-envelope`, the bootstrap corpora, `era-decoders`, `address-headers`), a
+    * row recorded at another decoder version left out, as `AllegraMaryTxDifferentialSuite` reads
+    * them.
+    */
+  def referenceCases(era: Era, kind: CaseKind): Vector[ReferenceCase] =
+    val name = era.toString.toLowerCase
+    val version = xyz.kd5ujc.scarab.ledger.DecoderVersion.of(era).value
+    referenceCaseFiles.flatMap(f =>
+      Files
+        .readAllLines(Path.of(f))
+        .asScala
+        .toVector
+        .filter(_.trim.nonEmpty)
+        .map(l => io.circe.parser.parse(l).fold(e => fail(s"$f: ${e.message}"), identity))
+        .filter(j => j.hcursor.get[String]("era").toOption.contains(name))
+        .filter(j => j.hcursor.get[String]("kind").toOption.contains(kind.wire))
+        .filter(j => j.hcursor.get[Int]("version").toOption.forall(v => BigInt(v) == version))
+        .map(j =>
+          ReferenceCase(
+            j.hcursor.get[String]("name").fold(e => fail(e.message), identity),
+            Bytes
+              .fromHex(j.hcursor.get[String]("bytes").fold(e => fail(e.message), identity))
+              .fold(e => fail(e.toString), _.toArray),
+            j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity)
+          )
+        )
+    )
+
+  /** The reference's recorded block bodies of `era` (its three segments) after the header of a
+    * recorded block of the era, as a block `[era tag, [header, bodies, witness sets, auxiliary
+    * data]]`, as `AllegraMaryTxDifferentialSuite` builds them.
+    */
+  def referenceBlocks(era: Era, tag: Byte): Vector[Array[Byte]] =
+    val header = recordedBlocks(era).headOption
+      .flatMap(b => Cbor.decode(Bytes.fromArray(b)).toOption)
+      .flatMap(_.value match
+        case Value.Arr(Vector(_, block)) =>
+          block.value match
+            case Value.Arr(xs) => xs.headOption.map(_.original.toArray)
+            case _             => None
+        case _ => None)
+      .getOrElse(fail(s"no recorded $era block"))
+    referenceCases(era, CaseKind.BlockBody).map(c =>
+      Array(0x82.toByte, tag, 0x84.toByte) ++ header ++ c.bytes
     )
 
   /** The value of `key` in each body that holds it, as its bytes. */
