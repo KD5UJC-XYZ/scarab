@@ -1000,7 +1000,7 @@ object Targets:
           decoded.foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
             // the hash of a Leios header is over its body's original bytes and its raw KES
-            // signature (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), not the input
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input
             req(
               h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
               "the header hash is not over its body's bytes and its raw signature"
@@ -1280,7 +1280,7 @@ object Targets:
           LeiosHeader.decode(b).foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
             // the hash of a Leios header is over its body's original bytes and its raw KES
-            // signature (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), not the input
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input
             req(
               h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
               "the header hash is not over its body's bytes and its raw signature"

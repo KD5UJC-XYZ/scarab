@@ -279,7 +279,7 @@ object RewardFreeVars:
       * `cost` and `margin` under protocol major `major`: CIP-23's effective cost and margin, the
       * larger of each and the minimum from major 12 on (`clamp = if pvMajor pv >= natVersion @12
       * then max else const`, `eras/shelley/impl/src/Cardano/Ledger/Shelley/Rewards.hs:305-308` for
-      * a member, `:353-356` for the leader, cardano-ledger 16f321e871, from 19b96543fa); the 11.1
+      * a member, `:353-356` for the leader, cardano-ledger cf400247, from 19b96543fa); the 11.1
       * layout's ledger has no clamp.
       *
       * The one place of this choice. The build of rc-2026w48 computed both with the pool's own cost

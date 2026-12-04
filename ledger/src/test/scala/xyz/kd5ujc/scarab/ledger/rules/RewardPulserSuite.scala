@@ -50,7 +50,7 @@ class RewardPulserSuite extends ScalaCheckSuite:
   }
 
   test("CIP-23: the Leios layout's members are paid with the effective cost and margin from 12") {
-    // `clamp = if pvMajor pv >= natVersion @12 then max else const` (cardano-ledger 16f321e871
+    // `clamp = if pvMajor pv >= natVersion @12 then max else const` (cardano-ledger cf400247
     // `Shelley/Rewards.hs:305-308`): a member's reward is the one its pool's cost and margin, each
     // raised to the minimum, give; before 12, and in the 11.1 layout, the pool's own
     val (snapshot, p) = pending(rewarding(conway(5, 41, 4))) match

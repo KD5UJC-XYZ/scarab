@@ -58,7 +58,7 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
   /** The corpus is the rc-2026w44 build's (cardano-ledger 9df9f98c), which hashed a header's bytes
     * as they came and took their length as its size; the Leios build hashes the header body's
     * original bytes and the raw KES signature, and its size is theirs ([[LeiosHeader.hashedBytes]],
-    * cardano-ledger 16f321e871), so no header hashes as the corpus recorded. The corpus's hash and
+    * cardano-ledger cf400247), so no header hashes as the corpus recorded. The corpus's hash and
     * size are checked as the old build's, which the bytes as they came still give, and the header's
     * are the new build's, pending the corpus regenerated at the new pins (#1573).
     */

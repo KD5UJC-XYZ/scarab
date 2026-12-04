@@ -48,7 +48,7 @@ class LeiosBlockSuite extends munit.FunSuite:
 
   test("a header decodes to the fields of its CDDL and hashes its body and raw signature") {
     // the testnet recorded the hash of the whole header (rc-2026w44); the build hashes the body's
-    // original bytes and the raw KES signature (cardano-ledger 16f321e871, `LeiosHeader.hashedBytes`)
+    // original bytes and the raw KES signature (cardano-ledger cf400247, `LeiosHeader.hashedBytes`)
     headers.foreach { case (label, (hash, raw)) =>
       val h = header(label)
       assertEquals(Blake2b.hash256.hash(raw).hex, hash, label)

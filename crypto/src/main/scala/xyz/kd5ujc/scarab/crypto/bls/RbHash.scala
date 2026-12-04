@@ -20,7 +20,7 @@ object RbHash:
       * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs:161-162`),
       * as LEIOSCERT verifies a certificate (`hashToBytes (extractHash lseAnnouncedInBlockHeader)`,
       * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs:134-138`, cardano-ledger
-      * 16f321e871).
+      * cf400247).
       *
       * The one place of this format. The build of rc-2026w48 signed and verified the hash's CBOR
       * encoding instead, a byte string of 32 bytes behind its head `58 20`, only to stay compatible
