@@ -170,8 +170,13 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
 
   /** What A's chain selection reads of the two blocks (`BlockInfo`'s Leios fields). */
   private val forest = Map(
-    announcing.hash -> LeiosForestBlock(None, LeiosBlockInfo(LeiosCert.Absent, Some(ebHash))),
+    announcing.hash -> LeiosForestBlock(
+      announcing.slot,
+      None,
+      LeiosBlockInfo(LeiosCert.Absent, Some(ebHash))
+    ),
     certifying.hash -> LeiosForestBlock(
+      certifying.slot,
       Some(announcing.hash),
       LeiosBlockInfo(LeiosCert.Carried, None)
     )

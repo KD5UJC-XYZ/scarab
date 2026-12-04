@@ -1247,7 +1247,8 @@ object Follower:
     LeiosCertGate.unacquired(
       acquired,
       hash =>
-        if hash == header.hash then Some(LeiosForestBlock(header.prevHash, info)) else lookup(hash)
+        if hash == header.hash then Some(LeiosForestBlock(header.slot, header.prevHash, info))
+        else lookup(hash)
     )(header.hash)
 
   /** What became of a forged block offered to [[Follower.submitForged]]. */
