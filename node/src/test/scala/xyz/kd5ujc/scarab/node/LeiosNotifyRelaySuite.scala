@@ -237,7 +237,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     val credited = LeiosNotifyOutgoing.empty.copy(credits = 2)
     assertEquals(credited.voting(vote), credited)
     val sent = credited.announcing(first).getOrElse(fail("no credit"))
-    assertEquals(sent.voting(vote).messages.toList.lastOption, Some(Reply.Votes(Vector(vote))))
+    assertEquals(sent.voting(vote).messages.toList.lastOption, Some(Reply.Vote(vote)))
     // nor for a block announced to the peer but pruned since
     val pruned = sent.prunedTo(Some(w64(first.fields.point.slot.toBigInt + 1)))
     assertEquals(pruned.voting(vote), pruned)
@@ -558,8 +558,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           Set(
             Reply.BlockOffer(p, word32(eb.encoded.size.toLong)),
             Reply.BlockTxsOffer(p),
-            Reply.Votes(Vector(votes(0))),
-            Reply.Votes(Vector(votes(1)))
+            Reply.Vote(votes(0)),
+            Reply.Vote(votes(1))
           )
         )
     }
@@ -680,7 +680,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
               announcementOf(first),
               Reply.BlockOffer(p, word32(9)),
               Reply.BlockTxsOffer(p),
-              Reply.Votes(Vector(vote))
+              Reply.Vote(vote)
             )
           )
         case other => fail(s"the replies are not all in: $other")

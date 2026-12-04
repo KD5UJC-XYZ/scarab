@@ -280,9 +280,12 @@ class LeiosFetchCddlSuite extends munit.FunSuite:
       case Left(DecodeError(DecodeError.Kind.NoAlternative(_), _, _, _)) => true
       case _                                                             => false
     })
+    // its fields read before its length (`decodeRecordSum`, ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:282-285`): the point is no list of
+    // transactions
     assertEquals(
       LeiosFetch.decodePrefix(LeiosFetch.State.BlockTxs, old),
-      Left(LeiosWireError.WrongArity(4, 1, 3))
+      Left(LeiosWireError.BadTransaction(0))
     )
   }
 
