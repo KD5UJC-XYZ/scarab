@@ -583,7 +583,7 @@ final class LedgerEvalSuite extends munit.FunSuite:
   test(
     "a context without the protocol's machine is no verdict, but only once the term is checked"
   ) {
-    val empty = LedgerContext(V3, Vector.empty)
+    val empty = LedgerContext(V3, Vector.empty, PlutusRelease.Plutus1_71)
     assertEquals(
       evaluateWith(empty, adding),
       ScriptResult.Unavailable(Unavailability.NoMachine(V3, pv11))

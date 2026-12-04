@@ -166,9 +166,13 @@ object LedgerEval:
       args: Vector[PlutusData]
   )(using PlutusRelease): LedgerOutcome =
     guarded[LedgerOutcome](
-      admitting(language, protocol, script).fold[LedgerOutcome](
-        identity,
-        run(language, protocol, verbose, context, mode, _, args)
+      agreeing(context).fold[LedgerOutcome](
+        ScriptResult.Unavailable(_),
+        _ =>
+          admitting(language, protocol, script).fold[LedgerOutcome](
+            identity,
+            run(language, protocol, verbose, context, mode, _, args)
+          )
       )
     )(ScriptResult.Unavailable(_))
 
@@ -209,6 +213,7 @@ object LedgerEval:
       stop: Stop[Unavailability] = Stop.never
   )(using PlutusRelease): ScriptResult =
     val result = for
+      _ <- agreeing(context).leftMap(ScriptResult.Unavailable(_))
       term <- mkTermToEvaluate(language, protocol, script, args).leftMap(
         ScriptResult.Failure(_, ExBudget.zero, Vector.empty)
       )
@@ -243,6 +248,19 @@ object LedgerEval:
           case PlutusLanguage.V1 | PlutusLanguage.V2 => ScriptResult.Success(spent, logs)
           case PlutusLanguage.V3 | PlutusLanguage.V4 =>
             ScriptResult.Failure(EvaluationError.InvalidReturnValue, spent, logs)
+
+  /** The context agrees with the evaluation's release: one made for another release would run the
+    * other release's denotations after this release's admission, a pair no reference binary has
+    * ([[Unavailability.ReleaseMismatch]]).
+    */
+  private def agreeing(context: LedgerContext)(using
+      release: PlutusRelease
+  ): Either[Unavailability, Unit] =
+    Either.cond(
+      context.release == release,
+      (),
+      Unavailability.ReleaseMismatch(context.release, release)
+    )
 
   /** A failure of the machine that is a defect of this implementation, not the reference's verdict:
     * a builtin's library failed where the reference's cannot, or a builtin was given a number of

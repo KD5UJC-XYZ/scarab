@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import xyz.kd5ujc.scarab.plutus.{EvalFailure, EvalRequest, EvalResult, PlutusData, PlutusLanguage}
+import xyz.kd5ujc.scarab.plutus.{
+  EvalFailure,
+  EvalRequest,
+  EvalResult,
+  PlutusData,
+  PlutusLanguage,
+  ScriptDecodeFailure
+}
 import xyz.kd5ujc.scarab.plutus.FlatProgram.*
 import xyz.kd5ujc.scarab.plutus.PlutusBoundaryCorpus
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.uplc.PlutusRelease
+import xyz.kd5ujc.scarab.uplc.{DefaultFun, PlutusRelease}
 
 /** The plutus release of each reference build ([[PlutusReleases]]), and the node's backend of a
   * build evaluating as that release does.
@@ -38,4 +45,19 @@ class PlutusReleasesSuite extends munit.FunSuite:
     verdict(ReferenceBuild.Leios) match
       case EvalResult.Failure(EvalFailure.OpenTerm(index), _, _) => assertEquals(index, BigInt(9))
       case other                                                 => fail(other.toString)
+  }
+
+  test(
+    "the node's backend of a build: a script naming batch 7 at protocol 12 is admitted under Leios only"
+  ) {
+    // `\ctx -> assetCount`, a V3 script at protocol 12: plutus 1.73.0.0 has batch 7 from 12
+    val code = script((1, 1, 0), Lam(Builtin(DefaultFun.AssetCount.flatTag)))
+    def admitted(build: ReferenceBuild) =
+      PlutusReleases.backend(build, 1L << 30).decoder.validate(PlutusLanguage.V3, 12, code)
+    assertEquals(admitted(ReferenceBuild.Leios), Right(()))
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      admitted(build) match
+        case Left(ScriptDecodeFailure.Malformed(_)) => ()
+        case other                                  => fail(s"$build: $other")
+    }
   }

@@ -193,7 +193,8 @@ of the build the node mirrors.
   1.73.0.0), taken by the ledger's entry points of `uplc` and by the machines of an evaluation context as a `using`
   parameter with no default; an interpreter of `plutus` is of one release, as a reference binary links one, and
   the node makes its backend for the release of its reference build (`PlutusReleases`: 11.1 and 11.2 keep
-  1.71.0.0, the Leios build takes 1.73.0.0).
+  1.71.0.0, the Leios build takes 1.73.0.0). An evaluation context records its release, and an evaluation of
+  another release with it gives no verdict (`Unavailability.ReleaseMismatch`).
 - **What 1.72.0.0 changes:** the scope check of `mkTermToEvaluate` enters `constr` and `case` from protocol 12, and
   the decoder's bounds hold at every protocol. [Plutus at protocol 12](../compatibility/plutus-v4-dijkstra.md#what-plutus-17200-changes-and-where-it-reaches)
   tabulates both with their lines at both pins.
