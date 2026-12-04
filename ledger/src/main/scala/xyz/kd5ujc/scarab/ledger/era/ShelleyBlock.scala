@@ -71,12 +71,12 @@ object ShelleyBlockBody:
   /** The body of a block read up to its segments (`FlatBlock.Segments`), read as `DecCBOR
     * (Annotator (ShelleyBlockBody era))` reads it (`Internal.hs:246-290`, cardano-ledger f649f975;
     * the same at 29a7d656 and 9df9f98c), in its order, the first refusal the block's:
-    *   - every body, read by `body` (`:256`), then every witness set, by `wits` (`:257`);
+    *   - every body, read by `body` (`:258`), then every witness set, by `wits` (`:259`);
     *   - the auxiliary data, a map whose entries are read in their order, each key as `decodeInt`
     *     reads it, then its value by `aux` (`decodeIntMap`, `Decoding/Decoder.hs:858-878`): below
     *     decoder version 9 the last entry of an index is kept (`IntMap.fromList`), every value read
     *     all the same; from 9 an index named twice is refused once the map is read;
-    *   - the indices kept within the bodies (`auxDataSeqDecoder`, `Internal.hs:231-243`);
+    *   - the indices kept within the bodies (`auxDataSeqDecoder`, `Internal.hs:231-244`);
     *   - the counts of bodies and witness sets equal (`:266-274`);
     *
     * and then the transactions put together from their parts by `tx` (`segWitAnnTx`), with the
