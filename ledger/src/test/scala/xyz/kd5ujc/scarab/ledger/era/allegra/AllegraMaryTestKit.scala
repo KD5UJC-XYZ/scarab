@@ -19,9 +19,11 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraTxBodyRep,
   DecodedBlock,
+  EarlyEraTestKit,
   EraTxError,
   KeptUpdate,
   ShelleyBlockBody,
+  Timelock,
   TxCert
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
@@ -36,8 +38,7 @@ import xyz.kd5ujc.scarab.ledger.era.mary.{
   MaryTxOut,
   MaryTxWits
 }
-import xyz.kd5ujc.scarab.ledger.rules.Convert
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, EraTag, Mary, PoolParamsBlsKey}
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, EraTag, Mary, StakePoolParams}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Comparisons of Allegra's and Mary's transactions against the node's flat decoder at each era
@@ -52,10 +53,11 @@ object AllegraMaryTestKit extends munit.Assertions:
     if era == flat then Vector.empty else Vector(s"$field: era $era, flat $flat")
 
   /** Where the body the two eras share, projected onto the flat body's fields, differs from it: the
-    * update proposal as the bytes the node stores (its values each era's caller compares, read by
-    * the typed update's stored reader, [[KeptUpdate.fromStored]]), a pool registration's parameters
-    * whole, its voting key at `layout` among them, and the fields of later eras, which the flat
-    * body leaves empty, compared as empty.
+    * update proposal as the bytes the node stores (its values and its proposals each era's caller
+    * compares, read by the typed update's stored reader, [[KeptUpdate.fromStored]]), the
+    * withdrawals by reward account, a pool registration's parameters whole, its voting key at
+    * `layout` and its metadata hash among them, and the fields of later eras, which the flat body
+    * leaves empty, compared as empty ([[EarlyEraTestKit]]).
     */
   private def sharedDifferences[E <: EraTag, M](
       era: AllegraTxBodyRep[E, M],
@@ -63,41 +65,25 @@ object AllegraMaryTestKit extends munit.Assertions:
       layout: StateLayout,
       outputs: Vector[FlatTxOut],
       certs: Vector[Certificate],
-      poolKeys: Vector[PoolParamsBlsKey],
+      pools: Vector[StakePoolParams],
       mint: Map[Bytes, Map[Bytes, BigInt]]
   ): Vector[String] =
-    AlonzoTestKit.poolKeyDifferences(poolKeys, flat, layout) ++ Vector(
-      check("raw", era.raw, flat.raw),
-      check("id", era.id, flat.id),
-      check("inputs", era.inputs, SortedSet.from(flat.inputs)),
-      check("outputs", outputs, flat.outputs),
-      check("fee", era.fee, Coin(flat.fee)),
-      check("validity end", era.vldt.invalidHereafter, flat.ttl),
-      check("validity start", era.vldt.invalidBefore, flat.validityStart),
-      check("certificates", certs, flat.certificates),
-      check("withdrawals", Right(era.withdrawals), Convert.withdrawals(flat.withdrawals)),
-      check("update bytes", era.update.map(_.stored), flat.update),
-      check("auxiliary data hash", era.auxDataHash, flat.auxDataHash),
-      check("mint", mint, flat.mint),
-      check("later eras' fields", Option.empty[Bytes], flat.scriptDataHash),
-      check(
-        "Alonzo's and Babbage's fields",
-        (Vector.empty, Vector.empty, Option.empty[BigInt], Vector.empty, None, None),
-        (
-          flat.collateral,
-          flat.requiredSigners,
-          flat.networkId,
-          flat.referenceInputs,
-          flat.collateralReturn,
-          flat.totalCollateral
-        )
-      ),
-      check(
-        "Conway's fields",
-        (false, BigInt(0), Option.empty[BigInt]),
-        (flat.hasGovernance, flat.donation, flat.currentTreasury)
-      )
-    ).flatten
+    AlonzoTestKit.poolKeyDifferences(pools.map(_.blsKey), flat, layout) ++
+      EarlyEraTestKit.poolMetadataDifferences(pools, flat) ++
+      EarlyEraTestKit.withdrawalDifferences(era.withdrawals, flat) ++
+      EarlyEraTestKit.laterEraDifferences(flat) ++ Vector(
+        check("raw", era.raw, flat.raw),
+        check("id", era.id, flat.id),
+        check("inputs", era.inputs, SortedSet.from(flat.inputs)),
+        check("outputs", outputs, flat.outputs),
+        check("fee", era.fee, Coin(flat.fee)),
+        check("validity end", era.vldt.invalidHereafter, flat.ttl),
+        check("validity start", era.vldt.invalidBefore, flat.validityStart),
+        check("certificates", certs, flat.certificates),
+        check("update bytes", era.update.map(_.stored), flat.update),
+        check("auxiliary data hash", era.auxDataHash, flat.auxDataHash),
+        check("mint", mint, flat.mint)
+      ).flatten
 
   /** Where Allegra's body projected onto the flat body's fields differs from it, nothing minted. */
   def allegraBodyDifferences(
@@ -112,13 +98,13 @@ object AllegraMaryTestKit extends munit.Assertions:
       layout,
       r.outputs.map(AllegraTxOut.toStored),
       r.certs.map(c => BabbageTestKit.flatCertRep((c: TxCert[Allegra]).rep)),
-      r.certs.flatMap(AllegraTxCert.instance.getRegPoolTxCert).map(_.blsKey),
+      r.certs.flatMap(AllegraTxCert.instance.getRegPoolTxCert),
       Map.empty
     ) ++ check(
       "update values",
       r.update.map(u => Right(u.update)),
       flat.update.map(KeptUpdate.fromStored[Allegra](_).map(_.update))
-    )
+    ) ++ EarlyEraTestKit.proposalDifferences[Allegra](r.update, flat.update)
 
   /** Where Mary's body projected onto the flat body's fields differs from it, its mint among them.
     */
@@ -130,13 +116,13 @@ object AllegraMaryTestKit extends munit.Assertions:
       layout,
       r.outputs.map(MaryTxOut.toStored),
       r.certs.map(c => BabbageTestKit.flatCertRep((c: TxCert[Mary]).rep)),
-      r.certs.flatMap(MaryTxCert.instance.getRegPoolTxCert).map(_.blsKey),
+      r.certs.flatMap(MaryTxCert.instance.getRegPoolTxCert),
       r.mint
     ) ++ check(
       "update values",
       r.update.map(u => Right(u.update)),
       flat.update.map(KeptUpdate.fromStored[Mary](_).map(_.update))
-    )
+    ) ++ EarlyEraTestKit.proposalDifferences[Mary](r.update, flat.update)
 
   def allegraWitsView(era: AllegraTxWits): WitsView =
     val s = AllegraTimelock.instance
@@ -170,13 +156,42 @@ object AllegraMaryTestKit extends munit.Assertions:
       Vector.empty
     )
 
-  /** Where Allegra's witness set projected onto the flat witnesses differs from them. */
-  def allegraWitsDifferences(era: AllegraTxWits, flat: FlatWitnesses): Vector[String] =
-    BabbageTestKit.witsViewDifferences(allegraWitsView(era), BabbageTestKit.flatWitsView(flat))
+  /** Where each time-lock script's children differ from the flat script's of the same hash
+    * ([[EarlyEraTestKit.childrenDifferences]]).
+    */
+  private def childrenDifferences(
+      era: Vector[(Bytes, Option[Timelock])],
+      flat: FlatWitnesses
+  ): Vector[String] =
+    era.flatMap((h, t) =>
+      t.toVector.flatMap(rep =>
+        flat.scriptsByHash.get(h).flatMap(_.native) match
+          case Some(f) => EarlyEraTestKit.childrenDifferences(rep, f)
+          case None    => Vector(s"script ${h.hex}: no flat native tree")
+      )
+    )
 
-  /** Where Mary's witness set projected onto the flat witnesses differs from them. */
+  /** Where Allegra's witness set projected onto the flat witnesses differs from them, its time-lock
+    * scripts' children among them.
+    */
+  def allegraWitsDifferences(era: AllegraTxWits, flat: FlatWitnesses): Vector[String] =
+    val s = AllegraTimelock.instance
+    BabbageTestKit.witsViewDifferences(allegraWitsView(era), BabbageTestKit.flatWitsView(flat)) ++
+      childrenDifferences(
+        era.scripts.toVector.map((h, x) => h -> s.getNativeScript(x).map(_.rep)),
+        flat
+      )
+
+  /** Where Mary's witness set projected onto the flat witnesses differs from them, as
+    * [[allegraWitsDifferences]].
+    */
   def maryWitsDifferences(era: MaryTxWits, flat: FlatWitnesses): Vector[String] =
-    BabbageTestKit.witsViewDifferences(maryWitsView(era), BabbageTestKit.flatWitsView(flat))
+    val s = MaryTimelock.instance
+    BabbageTestKit.witsViewDifferences(maryWitsView(era), BabbageTestKit.flatWitsView(flat)) ++
+      childrenDifferences(
+        era.scripts.toVector.map((h, x) => h -> s.getNativeScript(x).map(_.rep)),
+        flat
+      )
 
   def allegraAuxView(era: AllegraTxAuxData): AuxView =
     AuxView(
@@ -206,18 +221,25 @@ object AllegraMaryTestKit extends munit.Assertions:
 
   /** Where the auxiliary data differs from its fields as the flat readers read them from `raw` at
     * `era` 's decoder version ([[BabbageTestKit.flatAuxView]]): its metadata and its native
-    * scripts.
+    * scripts, each script's children among them ([[EarlyEraTestKit.childrenDifferences]]).
     */
-  private def auxDifferences(era: AuxView, raw: Bytes, at: Era): Vector[String] =
+  private def auxDifferences(
+      era: AuxView,
+      scripts: Vector[Timelock],
+      raw: Bytes,
+      at: Era
+  ): Vector[String] =
     BabbageTestKit.flatAuxView(raw, DecoderVersion.of(at), at) match
-      case Left(e)     => Vector(s"the flat readers refuse the auxiliary data: $e")
-      case Right(flat) => BabbageTestKit.auxViewDifferences(era, flat)
+      case Left(e) => Vector(s"the flat readers refuse the auxiliary data: $e")
+      case Right(flat) =>
+        BabbageTestKit.auxViewDifferences(era, flat) ++
+          scripts.zip(flat.native).flatMap((t, f) => EarlyEraTestKit.childrenDifferences(t, f._2))
 
   def allegraAuxDifferences(era: AllegraTxAuxData, raw: Bytes): Vector[String] =
-    auxDifferences(allegraAuxView(era), raw, Era.Allegra)
+    auxDifferences(allegraAuxView(era), era.rep.nativeScripts.map(_.rep), raw, Era.Allegra)
 
   def maryAuxDifferences(era: MaryTxAuxData, raw: Bytes): Vector[String] =
-    auxDifferences(maryAuxView(era), raw, Era.Mary)
+    auxDifferences(maryAuxView(era), era.rep.nativeScripts.map(_.rep), raw, Era.Mary)
 
   /** Where the whole Allegra transaction differs from the flat one: its body, witness set, fee size
     * and auxiliary data, and the flat transaction valid, as every transaction before Alonzo is.
