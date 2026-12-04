@@ -125,9 +125,10 @@ object ShelleyBbody:
     * epoch of the slot is `Globals` ' geometry's; one outside `EpochNo` is raised
     * ([[LedgerFailure.Vocab]]).
     */
-  def bbodyTransition[F[_]: Monad, H, E <: EraTag](env: BbodyEnv[E], block: Block[H, E])(
+  def bbodyTransition[F[_], H, E <: EraTag](env: BbodyEnv[E], block: Block[H, E])(
       ledgers: (LedgersEnv[E], Vector[Tx[TxLevel.Top, E]]) => F[Unit]
   )(using
+      m: Monad[F],
       h: EraBlockHeader[H, E],
       bb: EraBlockBody[E],
       p: EraPParams[E],
@@ -136,7 +137,7 @@ object ShelleyBbody:
       judge: Judge[F, BbodyPredFailure[E]],
       shelley: InjectBbodyFailure[ShelleyBbodyPredFailure[E], E],
       defect: Raise[F, LedgerDefect]
-  ): F[Unit] =
+  )(using @unused era: ShelleyBbodyEra[E]): F[Unit] =
     val pp = env.bbodyPp
     val txs = bb.txSeqBlockBody(block.blockBody)
     val bhSlot = h.slotNoBlockHeader(block).toBigInt
@@ -205,7 +206,8 @@ object ShelleyEraBbody:
       events: Tell[F, Chain[BbodyEvent[E]]],
       utxow: UtxowRule[F, E],
       defect: Raise[F, LedgerDefect],
-      stored: StoredOutputs[F, E]
+      stored: StoredOutputs[F, E],
+      era: ShelleyBbodyEra[E]
   ): F[Unit] =
     ShelleyBbody.bbodyTransition[F, H, E](env, block) { (ledgersEnv, txs) =>
       given Stateful[F, LedgerState[E]] = state.focus(ShelleyBbodyState.ls[E])
