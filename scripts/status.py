@@ -76,8 +76,8 @@ def read_register(root: Path) -> str:
     index = root / "docs/decisions.md"
     if not index.is_file():
         return ""
-    topics = re.findall(r"^## \[[^\]\n]+\]\((decisions/[\w-]+\.md)\)$",
-                       index.read_text(encoding="utf-8"), re.MULTILINE)
+    text = index.read_text(encoding="utf-8")
+    topics = dict.fromkeys(re.findall(r"\]\(\s*(decisions/[\w-]+\.md)\s*\)", text))
     return "\n".join((index.parent / topic).read_text(encoding="utf-8") for topic in topics)
 
 
@@ -309,7 +309,8 @@ def decisions_citing(number: int, text: str) -> list[str]:
     for line in text.splitlines():
         row = DECISION_ROW.match(line)
         if row and number in {int(n) for n in ISSUE_LINK.findall(row.group(2))}:
-            decision = re.sub(r"\s+", " ", row.group(3)).strip()
+            label_text = re.sub(r"\[([^\]\n]+)\]\([^\s)]+\)", r"\1", row.group(3))
+            decision = re.sub(r"\s+", " ", label_text).strip()
             struck = decision.startswith("~~")
             rows.append(f"{row.group(1)}{' (superseded)' if struck else ''}: {decision.strip('~')[:110]}")
     return rows
@@ -397,6 +398,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="the triage check of docs/process.md; exit 1 on violations")
     parser.add_argument("--issue", type=int, help="what to know before working on this issue")
     args = parser.parse_args(argv)
+    if args.issue is not None or args.check:
+        try:
+            register = read_register(root)
+        except (OSError, UnicodeError) as failure:
+            print(f"cannot read decisions register: {failure}", file=sys.stderr)
+            return 2
     if args.issue is not None:
         try:
             issue = json.loads(args.source.read_text(encoding="utf-8")) if args.source else fetch_issue(args.issue)
@@ -405,11 +412,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         read = lambda p: (root / p).read_text(encoding="utf-8") if (root / p).is_file() else ""
         roadmap = roadmap_ids(args.roadmap.read_text(encoding="utf-8")) if args.roadmap.is_file() else {}
-        print(issue_brief(issue, roadmap, read_register(root), read("docs/playbooks/README.md"),
+        print(issue_brief(issue, roadmap, register, read("docs/playbooks/README.md"),
                           datetime.now(timezone.utc)))
         return 0
     if args.check:
-        return run_check(args.source, args.json, datetime.now(timezone.utc), decisions=read_register(root))
+        return run_check(args.source, args.json, datetime.now(timezone.utc), decisions=register)
     roadmap = roadmap_ids(args.roadmap.read_text(encoding="utf-8")) if args.roadmap.is_file() else {}
     items = select(digest(load_issues(args.source), roadmap), args.area, args.priority)
     if args.json:

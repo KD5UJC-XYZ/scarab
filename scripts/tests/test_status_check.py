@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -209,10 +210,39 @@ class VocabularyCase(unittest.TestCase):
 
     def test_register_reads_each_topic_once_in_index_order(self):
         index = ROOT / "docs/decisions.md"
-        topics = re.findall(r"^## \[.*?\]\((.*?)\)$", index.read_text(encoding="utf-8"), re.MULTILINE)
+        topics = re.findall(r"^##[ \t]+\[.*?\]\((.*?)\)$", index.read_text(encoding="utf-8"), re.MULTILINE)
         pages = [index.parent / topic for topic in topics]
         self.assertCountEqual(pages, index.with_suffix("").glob("*.md"))
         self.assertEqual(status.read_register(ROOT), "\n".join(page.read_text(encoding="utf-8") for page in pages))
+
+    def test_both_register_commands_read_topic_links_and_report_a_missing_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            topics = root / "docs/decisions"
+            topics.mkdir(parents=True)
+            index = topics.with_suffix(".md")
+            index.write_text("##   [Process](decisions/process.md)\n", encoding="utf-8")
+            topic = topics / "process.md"
+            topic.write_text(ROW.format(number=1575), encoding="utf-8")
+            raw = issue(1575, *TRIAGED, "owner-decision")
+            with mock.patch.object(status, "__file__", str(root / "scripts/status.py")):
+                for args, data, expected in ((["--issue", "1575"], raw, "A decision."),
+                                             (["--check"], [raw], "triage check: clean")):
+                    source = root / "issues.json"
+                    source.write_text(json.dumps(data), encoding="utf-8")
+                    with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(status.main([*args, "--from", str(source)]), 0)
+                        self.assertIn(expected, out.getvalue())
+                topic.unlink()
+                for args in (["--issue", "1575"], ["--check"]):
+                    with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(status.main(args), 2)
+                        self.assertIn("cannot read decisions register", err.getvalue())
+                        self.assertIn("process.md", err.getvalue())
+
+    def test_issue_snippets_show_link_labels(self):
+        row = ROW.format(number=474).replace("A decision.", "See [ADR 0014](../adr/0014-typed-log.md).")
+        self.assertEqual(status.decisions_citing(474, row), ["2026-10-25: See ADR 0014."])
 
     def test_a_row_dated_before_its_record_is_a_row(self):
         row = ("| before 2026-11-18 | [#924](https://github.com/KD5UJC-XYZ/scarab/issues/924) | ~~A decision.~~ "
