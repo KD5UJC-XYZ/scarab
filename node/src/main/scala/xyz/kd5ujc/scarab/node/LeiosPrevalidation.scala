@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{StorageError, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
@@ -41,8 +41,8 @@ import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
   *     transaction not yet on the chain;
   *   - the endorser block's slot is in the tip's epoch, so the parameters it is judged under are
   *     those of the epoch the block belongs to;
-  *   - it passes the closure check's own full path ([[DijkstraState.applyIntervening]]) on the
-  *     tip's state at the block's slot (or at the tip's, if that is later).
+  *   - it passes the closure check's own full path ([[DijkstraState.rebuild]] with every check) on
+  *     the tip's state at the block's slot (or at the tip's, if that is later).
   *
   * A tag, like the reference's own, is the transaction's hash and the parity alone: the reference's
   * mempool and its votes tag a transaction validated under one epoch's parameters, and a closure of
@@ -214,7 +214,12 @@ object LeiosPrevalidation:
       // check that meets the transaction meets it too
       passed <- ready.parTraverseN(env.parallelism.max(1))((h, tx) =>
         Async[F].blocking(
-          Either.catchNonFatal(on.applyIntervening(tx, b.env)).toOption.flatMap(_.toOption).as(h)
+          Either
+            .catchNonFatal(on.rebuild(tx, b.env, TxEnv.Validation.All))
+            .toOption
+            .flatMap(_.toOption)
+            .flatMap(_.toOption)
+            .as(h)
         )
       )
       tagged <- env.cache.insertAppliedCounted(passed.flatten, b.parity)

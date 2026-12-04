@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.ledger.{StorageError, TxIn, TxOut, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraClosure,
   DijkstraLedgerPredFailure,
-  DijkstraMempoolPredFailure,
   DijkstraUtxowPredFailure,
   LeiosClosureDefect
 }
@@ -114,13 +113,11 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     cache.lookup.map(look => closure.map(e => look(e._1)))
 
   private def refusedWitness(v: EbClosureVerdict[Rejection | EbRefusal, ?]): Unit = v match
-    case EbClosureVerdict.Invalid(Rejection.DijkstraRefused(_, failures)) =>
+    case EbClosureVerdict.Invalid(EbRefusal.TxInvalid(_, failures)) =>
       assert(
         failures.exists {
-          case DijkstraMempoolPredFailure.LedgerFailure(
-                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
-                  DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_)
-                )
+          case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_)
               ) =>
             true
           case _ => false
