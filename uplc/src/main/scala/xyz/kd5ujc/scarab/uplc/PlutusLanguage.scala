@@ -16,9 +16,9 @@ enum PlutusLanguage(val id: Int):
     * ledger, cardano-ledger fa5547e6, runs it through plutus's own PlutusV4 functions
     * (`PV4.deserialiseScript`, `PV4.evaluateScriptRestricting`, `mkTermToEvaluate P.PlutusV4` and
     * `PV4.mkEvaluationContext`, `Language.hs:591-611` and `CostModels.hs:285-290` at fa5547e6), a
-    * difference #1573 records as equal at protocol 12. Only its script context, the tag of its hash
-    * and the protocol version from which it decodes (`guardPlutus`, `Language.hs:652-656` at
-    * fa5547e6) are its own.
+    * difference #1573 records as equal at protocol 12. Scarab keeps of PlutusV4 its script context,
+    * the tag of its hash and the protocol version from which it decodes (the reference's
+    * `guardPlutus`, `Language.hs:652-656` at fa5547e6), and evaluates it as this language, V3.
     */
   def evaluatedAs: PlutusLanguage = this match
     case V4    => V3
