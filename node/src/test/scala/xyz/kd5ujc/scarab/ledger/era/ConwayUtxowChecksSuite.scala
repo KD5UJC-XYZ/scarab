@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{StAnnTx, Test as Verdict}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayNewEpochState, ShelleyBasedEra}
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
 import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.*
@@ -77,7 +77,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
     loaded.corpora.filter(_.era == RefusalEra.Conway).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
       c.cases.map { rc =>

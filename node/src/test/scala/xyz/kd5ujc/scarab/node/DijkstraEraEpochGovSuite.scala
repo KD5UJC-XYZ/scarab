@@ -82,11 +82,7 @@ class DijkstraEraEpochGovSuite extends FunSuite with ExternalInputs:
         .map(_.message)
     )
     val setup = right("setup")(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        node,
-        name =>
-          Option.when(Files.exists(config.resolve(name)))(Files.readAllBytes(config.resolve(name)))
-      )
+      RecordedLeiosSetup.assemble(node, config)
     )
     Globals(setup.globals, setup.geometry)
 

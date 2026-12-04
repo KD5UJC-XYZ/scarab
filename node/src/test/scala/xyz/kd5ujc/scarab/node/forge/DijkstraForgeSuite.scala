@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
@@ -42,7 +43,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.network.Word32
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.node.{NodeHeaderRules, NodeHeaderState, NodeSetup}
+import xyz.kd5ujc.scarab.node.{NodeHeaderRules, NodeHeaderState}
 import xyz.kd5ujc.scarab.node.mempool.{Capacity, EbMeasure}
 import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
 import cats.data.NonEmptyVector
@@ -86,8 +87,8 @@ class DijkstraForgeSuite extends munit.FunSuite:
 
   private val leios = Path.of("fixtures", "leios")
   private val build = ReferenceBuild.Leios
-  private lazy val setup = NodeSetup
-    .fromConfigFile(build)(leios.resolve("testnet/config/config.json"))
+  private lazy val setup = RecordedLeiosSetup
+    .fromConfigFile(leios.resolve("testnet/config/config.json"))
     .fold(e => fail(e.message), identity)
   private def geometry = setup.praos.geometry
 

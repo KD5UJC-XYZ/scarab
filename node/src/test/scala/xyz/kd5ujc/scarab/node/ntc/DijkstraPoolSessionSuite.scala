@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import cats.data.NonEmptyVector
 import java.nio.file.{Files, Path}
 import munit.FunSuite
@@ -26,7 +27,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   SlotNo,
   WithOrigin
 }
-import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
+import xyz.kd5ujc.scarab.node.MirrorSteps
 import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, InEra, MirrorEraRead, Read}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild}
@@ -52,8 +53,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
   */
 class DijkstraPoolSessionSuite extends FunSuite:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
   private val praos = setup.praos.copy(forks = setup.praos.forks.copy(maxMajorProtVer = 12))
   private val globals = Globals(setup.globals, praos.geometry)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.Assertions.fail
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -23,8 +24,8 @@ object LeiosStateFixture:
 
   /** The setup of the devnet the state is of, under the Leios build. */
   val setup: NodeSetup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(fixture.resolve("genesis"))
+    RecordedLeiosSetup
+      .fromDirectory(fixture.resolve("genesis"))
       .fold(e => fail(e.message), identity)
 
   val layout: ReferenceLayout =

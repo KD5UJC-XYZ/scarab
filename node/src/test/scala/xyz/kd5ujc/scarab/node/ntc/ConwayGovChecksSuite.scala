@@ -41,7 +41,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyBasedEra,
   Word64
 }
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, HaskellState}
@@ -87,7 +87,7 @@ class ConwayGovChecksSuite extends FunSuite:
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
     loaded.corpora.filter(_.era == RefusalEra.Conway).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
       c.cases.map { rc =>

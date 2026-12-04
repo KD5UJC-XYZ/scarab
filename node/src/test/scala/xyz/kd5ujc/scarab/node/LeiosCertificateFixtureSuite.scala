@@ -51,8 +51,8 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       .filter(l => l.nonEmpty && !l.startsWith("#"))
       .map(_.split('\t'))
 
-  private lazy val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(leios.resolve("testnet/config/config.json"))
+  private lazy val setup = RecordedLeiosSetup
+    .fromConfigFile(leios.resolve("testnet/config/config.json"))
     .fold(e => fail(e.message), identity)
   private lazy val anchor: MirrorState =
     val raw = Bytes.wrap(Files.readAllBytes(leios.resolve("state/testnet-2168639/state")))

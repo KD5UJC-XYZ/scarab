@@ -83,8 +83,8 @@ class ForgedProtocolVersionSuite extends FunSuite:
   }
 
   private val testnet = Path.of("fixtures", "leios")
-  private lazy val testnetSetup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(testnet.resolve("testnet/config/config.json"))
+  private lazy val testnetSetup = RecordedLeiosSetup
+    .fromConfigFile(testnet.resolve("testnet/config/config.json"))
     .fold(e => fail(e.message), identity)
 
   test("under the testnet's configuration the node forges 12.73, its maximum major follows it") {

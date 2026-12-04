@@ -47,10 +47,7 @@ class LeiosEpochReferenceSuite extends FunSuite:
         .map(_.message)
     )
     right(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        config,
-        name => Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
-      )
+      RecordedLeiosSetup.assemble(config, dir)
     )
   private val globals = Globals(setup.globals, setup.geometry)
 

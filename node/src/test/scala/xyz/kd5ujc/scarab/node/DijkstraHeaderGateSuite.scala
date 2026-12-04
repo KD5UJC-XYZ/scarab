@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.selection.FailureClass
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
 /** The canonical header gate ([[HeaderCheck.forNodeChain]], the gate every peer session of the node
@@ -46,8 +46,8 @@ class DijkstraHeaderGateSuite extends FailsOnUncaught:
 
   private val testnet = Path.of("fixtures", "leios")
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
-  private lazy val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(testnet.resolve("testnet/config/config.json"))
+  private lazy val setup = RecordedLeiosSetup
+    .fromConfigFile(testnet.resolve("testnet/config/config.json"))
     .fold(e => fail(e.message), identity)
   private lazy val praos: PraosConfig = setup.praos
   private lazy val anchor: MirrorState =

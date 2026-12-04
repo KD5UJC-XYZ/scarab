@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.ClockProblem
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
 /** The node's blockchain time ([[BlockchainTime]]), against `hardForkBlockchainTime` and
@@ -22,8 +22,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
   */
 class BlockchainTimeSuite extends FailsOnUncaught:
   private val start = Instant.parse("2026-01-01T00:00:00Z")
-  private val geometry = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(
+  private val geometry = RecordedLeiosSetup
+    .fromConfigFile(
       Path.of("fixtures", "dijkstra-devnet", "genesis", "config.json")
     )
     .fold(e => fail(e.message), identity)
@@ -166,8 +166,8 @@ class BlockchainTimeSuite extends FailsOnUncaught:
       assertEquals(kept, Some(expected))
   }
 
-  private lazy val testnet = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(
+  private lazy val testnet = RecordedLeiosSetup
+    .fromConfigFile(
       Path.of("fixtures", "leios", "testnet", "config", "config.json")
     )
     .fold(e => fail(e.message), identity)

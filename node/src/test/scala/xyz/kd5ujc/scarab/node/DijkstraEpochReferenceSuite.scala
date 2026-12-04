@@ -94,10 +94,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
         .map(_.message)
     )
     val setup = right(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        config,
-        name => Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
-      )
+      RecordedLeiosSetup.assemble(config, dir)
     )
     Globals(setup.globals, setup.geometry)
 

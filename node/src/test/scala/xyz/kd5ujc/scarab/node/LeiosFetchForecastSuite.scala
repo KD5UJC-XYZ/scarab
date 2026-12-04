@@ -20,8 +20,8 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   */
 class LeiosFetchForecastSuite extends FailsOnUncaught:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
   private val praos = setup.praos.copy(forks = setup.praos.forks.copy(maxMajorProtVer = 12))
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)

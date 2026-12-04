@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.tools
 
-import java.nio.file.Path
+import java.nio.file.{Files, Path}
 import munit.FunSuite
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.ChunkSlots
@@ -12,6 +15,20 @@ import xyz.kd5ujc.scarab.storage.haskell.ChunkSlots
   */
 class HaskellImportCommandSuite extends FunSuite:
   private val base = List("--haskell-db", "h", "--db", "d", "--config", "c.json")
+
+  /** A temporary directory holding the recorded testnet configuration's test-only counterpart,
+    * which the command reads itself ([[RecordedLeiosSetup.counterpartDirectory]]).
+    */
+  private val recordedTestnet = FunFixture[Path](
+    setup = _ =>
+      RecordedLeiosSetup.counterpartDirectory(
+        Path.of("fixtures/leios/testnet/config"),
+        Files.createTempDirectory("recorded-leios-testnet")
+      ),
+    teardown = dir =>
+      Using.resource(Files.list(dir))(_.iterator.asScala.foreach(Files.delete))
+      Files.delete(dir)
+  )
 
   test("without the flag the build is 11.1; with it, the build named") {
     assertEquals(HaskellImportCommand.parse(base).map(_.build), Right(ReferenceBuild.Release11_1))
@@ -30,7 +47,9 @@ class HaskellImportCommandSuite extends FunSuite:
       case other => fail(s"not refused as an unknown build: $other")
   }
 
-  test("the public Leios testnet under its build: its setup, magic 164 and chunks of 1,080 slots") {
+  recordedTestnet.test(
+    "the public Leios testnet under its build: its setup, magic 164 and chunks of 1,080 slots"
+  ) { dir =>
     val options = HaskellImportCommand
       .parse(
         List(
@@ -39,7 +58,7 @@ class HaskellImportCommandSuite extends FunSuite:
           "--db",
           "d",
           "--config",
-          "fixtures/leios/testnet/config/config.json",
+          dir.resolve("config.json").toString,
           "--stop-slot",
           "1943999",
           "--reference-build",
