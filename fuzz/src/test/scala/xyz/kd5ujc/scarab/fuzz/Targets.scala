@@ -1182,6 +1182,9 @@ object Targets:
         .forall(identity)
     def target(name: String, seeds: () => Vector[Array[Byte]])(check: Bytes => Boolean): Target =
       Target(name, seeds, in => Probe.run(name, in, perByte = perByte)(seen(name, check(raw(in)))))
+    // A whole transaction is read twice, as submitted and as a block carries it: two targets
+    // (`shelley-tx-whole` and `shelley-tx-whole-in-block`) share these seeds, so each pass has the
+    // allocation bound of the decoders it runs (`perByte`)
     def wholeTxSeeds: Vector[Array[Byte]] =
       Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
         Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
@@ -1230,8 +1233,6 @@ object Targets:
           _ => ShelleyTxAuxData.decode(b)
         )((a, _, _) => ShelleyTestKit.auxDifferences(a, b))
       ),
-      // A whole transaction is read twice, as submitted and as a block carries it: two targets, so
-      // each pass has the allocation bound of the decoders it runs (`perByte`)
       target("shelley-tx-whole", () => wholeTxSeeds)(b =>
         alike("shelley-tx-whole")(Tx.fromEnvelope(b, Era.Shelley), ShelleyTx.fromEnvelope(b, _))(
           ShelleyTestKit.txDifferences
