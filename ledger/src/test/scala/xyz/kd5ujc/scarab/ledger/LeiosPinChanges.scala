@@ -23,20 +23,27 @@ object LeiosPinChanges:
     "cardano-base 3446787a (#708, 301bc5b) checks a signature's subgroup when it verifies it, not " +
       "when it decodes it: the block is read, and refused by LEIOSCERT"
 
+  /** The cases of `fixtures/reference/leios-testnet-blocks` whose recorded verdict no longer holds.
+    */
+  private val testnetBlocks: Map[String, String] = Map(
+    "tx guards empty" -> emptyGuards,
+    "tx witnesses redeemers with a purpose twice" -> repeatedRedeemer,
+    "tx witnesses redeemers with a purpose twice keep the last value" -> repeatedRedeemer
+  )
+
+  /** The cases of `fixtures/reference/dijkstra-crossing` whose recorded verdict no longer holds. */
+  private val dijkstraCrossing: Map[String, String] = Map(
+    "decoding/redeemers-repeated-key-in-a-map-is-tolerated" -> repeatedRedeemer
+  )
+
   /** The case names and why their recorded verdict no longer holds. */
   val changed: Map[String, String] = Map(
     "tx pool registration with a voting key" -> uncompressedBlsKey,
     "tx pool registration with a voting key indefinite" -> uncompressedBlsKey,
     "tx pool registration with a voting key chunked" -> uncompressedBlsKey,
     "tx pool registration indefinite with a voting key" -> uncompressedBlsKey,
-    "leios certificate signature outside the subgroup" -> subgroupAtVerification,
-    // fixtures/reference/leios-testnet-blocks
-    "tx guards empty" -> emptyGuards,
-    "tx witnesses redeemers with a purpose twice" -> repeatedRedeemer,
-    "tx witnesses redeemers with a purpose twice keep the last value" -> repeatedRedeemer,
-    // fixtures/reference/dijkstra-crossing
-    "decoding/redeemers-repeated-key-in-a-map-is-tolerated" -> repeatedRedeemer
-  )
+    "leios certificate signature outside the subgroup" -> subgroupAtVerification
+  ) ++ testnetBlocks ++ dijkstraCrossing
 
   /** Whether the recorded verdict of the case `name` still holds at the new pin. */
   def unchanged(name: String): Boolean = !changed.contains(name)

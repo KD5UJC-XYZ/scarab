@@ -146,9 +146,9 @@ object DijkstraLeiosCert:
       3 * env.announcementPeriodLength.unMilliseconds32.value +
         env.votePeriodLength.unMilliseconds32.value +
         env.diffusionPeriodLength.unMilliseconds32.value
+    // the slot: `SlotNo (fromInteger n)` keeps the low 64 bits, and `+` of `SlotNo` wraps
     Either.cond(
       slotLengthMs.signum > 0,
-      // `SlotNo (fromInteger n)` keeps the low 64 bits, and `+` of `SlotNo` wraps
       SlotNo.fromUnsigned(
         (env.announcementSlotNo.toBigInt + (delayMs + slotLengthMs - 1) / slotLengthMs).toLong
       ),

@@ -165,15 +165,16 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
   test("a certifying block first, or after a roll-back to the origin, follows no announcement") {
     val point = decoded(certifying).header.point
     val toOrigin = ChainSyncServer.Update.RollBackward(Point.Origin, Tip.Origin)
+    // a block the server does not hold announces nothing
+    val unheld = Vector(
+      forward(announcing),
+      ChainSyncServer.Update.RollBackward(decoded(announcing).header.point, Tip.Origin),
+      forward(certifying)
+    )
     Vector(
       Vector(forward(certifying)),
       Vector(forward(announcing), toOrigin, forward(certifying)),
-      // a block the server does not hold announces nothing
-      Vector(
-        forward(announcing),
-        ChainSyncServer.Update.RollBackward(decoded(announcing).header.point, Tip.Origin),
-        forward(certifying)
-      )
+      unheld
     ).traverse(updates => following(updates, Map.empty).map(_._2))
       .map(failed =>
         assertEquals(failed, Vector.fill(3)(Vector(CertRbWithoutEbTxs.NoAnnouncement(point))))

@@ -25,7 +25,14 @@ object LeiosStateRoundTripMain extends IOApp:
     IO.blocking(Bytes.wrap(Files.readAllBytes(Path.of(path)))).flatMap { bytes =>
       val (ok, line) = HaskellLedgerFile.decode(bytes, StateLayout.Leios) match
         case Left(e) =>
-          (false, Json.obj("file" -> Json.fromString(path), "read" -> Json.False, "error" -> Json.fromString(e.render)))
+          (
+            false,
+            Json.obj(
+              "file" -> Json.fromString(path),
+              "read" -> Json.False,
+              "error" -> Json.fromString(e.render)
+            )
+          )
         case Right(file) =>
           HaskellLedgerFile.encode(file, StateLayout.Leios) match
             case Left(e) =>

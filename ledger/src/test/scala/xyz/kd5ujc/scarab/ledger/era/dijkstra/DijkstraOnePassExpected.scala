@@ -24,6 +24,22 @@ private[dijkstra] object DijkstraOnePassExpected:
   /** The transactions of the corpus without a mempool form (`mempoolForm`), by index. */
   val corpusNoMempoolForm: Set[Int] = Set(43, 44, 45, 70, 86, 176, 399)
 
+  /** The corpus's refused voting keys, as rc-2026w49 refuses them: a key is 192 bytes and is read
+    * before its proof, so every key recorded compressed is refused for its length (cardano-base
+    * 3446787a `BLS12381/Internal.hs:464-478`).
+    */
+  private def refusedVotingKeys: Map[Int, EraTxError] = Map(
+    209 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 95))),
+    210 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 48))),
+    211 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    212 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    213 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    214 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    215 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    216 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    217 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96)))
+  )
+
   /** The refusal of each transaction of the corpus refused in its block form, by index; every other
     * transaction that is CBOR is accepted.
     */
@@ -147,19 +163,8 @@ private[dijkstra] object DijkstraOnePassExpected:
     198 -> D(L.ByteLength(F.AnchorHash, 32, 31)),
     200 -> D(L.DuplicateElement(F.Certificates)),
     201 -> D(L.DuplicateElement(F.Certificates)),
-    202 -> D(L.DuplicateElement(F.Certificates)),
-    // the corpus's refused voting keys, as rc-2026w49 refuses them: a key is 192 bytes and is
-    // read before its proof, so every key recorded compressed is refused for its length
-    // (cardano-base 3446787a `BLS12381/Internal.hs:464-478`)
-    209 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 95))),
-    210 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 48))),
-    211 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
-    212 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
-    213 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
-    214 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
-    215 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
-    216 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
-    217 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    202 -> D(L.DuplicateElement(F.Certificates))
+  ) ++ refusedVotingKeys ++ Map(
     218 -> D(L.ArrayLength(F.BlsKey, 2, 1)),
     219 -> D(
       L.Expected(

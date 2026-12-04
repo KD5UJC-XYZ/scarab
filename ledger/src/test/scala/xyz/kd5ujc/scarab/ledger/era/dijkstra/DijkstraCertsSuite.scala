@@ -1633,26 +1633,23 @@ class DijkstraCertsSuite extends FunSuite:
     val cred2 = creds.find(_ != cred1).getOrElse(fail("one credential"))
     assertEquals(creds.toSet, Set(cred1, cred2))
     val state = withAccounts(account(cred1, amount.value + 1000000).andThen(account(cred2, 0)))
-    assertEquals(
-      subEntities(tx, state, accountsOf(withAccounts(account(cred2, 0))))
-        .map(_.left.map(_.toChain.toVector)),
-      Right(
-        Left(
-          // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648)
-          Vector[SubEntitiesPredFailure[Dijkstra]](
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals),
-            SubEntitiesPredFailure.SubCertsFailure(
-              DijkstraSubCertsPredFailure(
-                DijkstraSubCertPredFailure.SubDelegFailure(
-                  DijkstraSubDelegPredFailure(
-                    ConwayDelegPredFailure.StakeKeyHasNonZeroAccountBalanceDELEG(Coin(1000000))
-                  )
-                )
-              )
+    // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648)
+    val expected = Vector[SubEntitiesPredFailure[Dijkstra]](
+      SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals),
+      SubEntitiesPredFailure.SubCertsFailure(
+        DijkstraSubCertsPredFailure(
+          DijkstraSubCertPredFailure.SubDelegFailure(
+            DijkstraSubDelegPredFailure(
+              ConwayDelegPredFailure.StakeKeyHasNonZeroAccountBalanceDELEG(Coin(1000000))
             )
           )
         )
       )
+    )
+    assertEquals(
+      subEntities(tx, state, accountsOf(withAccounts(account(cred2, 0))))
+        .map(_.left.map(_.toChain.toVector)),
+      Right(Left(expected))
     )
   }
 
@@ -1807,34 +1804,31 @@ class DijkstraCertsSuite extends FunSuite:
     val (wrongInterval, unregistered) =
       intervals.partition((a, _) => a.networkId == Network.Mainnet)
     assertEquals((wrongInterval.size, unregistered.size), (1, 1))
+    // in the order the Leios build emits them (`Dijkstra/Rules/SubEntities.hs:262-279`,
+    // cardano-ledger 2db03976, dd6e99648), where 9df9f98c reported the last first
+    val expected = Vector[SubEntitiesPredFailure[Dijkstra]](
+      SubEntitiesPredFailure.SubWithdrawalAddressesWithWrongNetwork(
+        Network.Testnet,
+        other(withdrawals)
+      ),
+      SubEntitiesPredFailure.SubDirectDepositAddressesWithWrongNetwork(
+        Network.Testnet,
+        other(deposits)
+      ),
+      SubEntitiesPredFailure.SubWrongNetworkInAccountBalanceIntervals(
+        Network.Testnet,
+        other(wrongInterval)
+      ),
+      SubEntitiesPredFailure.SubMissingAccountsInAccountBalanceIntervals(
+        NonEmptyMap.fromMap(unregistered).getOrElse(fail("no interval"))
+      ),
+      SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(missing),
+      SubEntitiesPredFailure.SubWithdrawalAccountsMissing(missing),
+      SubEntitiesPredFailure.SubDirectDepositAccountsMissing(missing)
+    )
     assertEquals(
       subEntities(tx, state, accountsOf(state)).map(_.left.map(_.toChain.toVector)),
-      Right(
-        Left(
-          // in the order the Leios build emits them (`Dijkstra/Rules/SubEntities.hs:262-279`,
-          // cardano-ledger 2db03976, dd6e99648), where 9df9f98c reported the last first
-          Vector[SubEntitiesPredFailure[Dijkstra]](
-            SubEntitiesPredFailure.SubWithdrawalAddressesWithWrongNetwork(
-              Network.Testnet,
-              other(withdrawals)
-            ),
-            SubEntitiesPredFailure.SubDirectDepositAddressesWithWrongNetwork(
-              Network.Testnet,
-              other(deposits)
-            ),
-            SubEntitiesPredFailure.SubWrongNetworkInAccountBalanceIntervals(
-              Network.Testnet,
-              other(wrongInterval)
-            ),
-            SubEntitiesPredFailure.SubMissingAccountsInAccountBalanceIntervals(
-              NonEmptyMap.fromMap(unregistered).getOrElse(fail("no interval"))
-            ),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(missing),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissing(missing),
-            SubEntitiesPredFailure.SubDirectDepositAccountsMissing(missing)
-          )
-        )
-      )
+      Right(Left(expected))
     )
   }
 

@@ -93,6 +93,27 @@ object Targets:
 
   // --- network -------------------------------------------------------------------------------------
 
+  /** Whether a LeiosFetch message read back is the one written. An endorser block is written again
+    * from its term, as cborg's `encodeTerm` writes it, and that is not always a fixed point: a tag
+    * 2 or 3 in a wider head is written as `0xc2` or `0xc3`, which `decodeTerm` then reads as an
+    * integer, a bignum, and so refuses over anything but a definite byte string. Written again once
+    * more, what it reads is a fixed point.
+    */
+  private def leiosFetchEquivalent(left: LeiosFetch.Message, right: LeiosFetch.Message): Boolean =
+    left == right || (right match
+      case LeiosFetch.Message.Block(eb) =>
+        LeiosFetch
+          .encode(right)
+          .toOption
+          .flatMap(bytes => LeiosFetch.decodePrefix(LeiosFetch.State.Block, bytes).toOption)
+          .contains((LeiosFetch.Message.Block(eb), eb.size + 2))
+      case _ => false)
+
+  /** A round-trip target of a protocol's messages.
+    *
+    * @param refusable
+    *   a message whose encoding the decoder may refuse, as the reference's does
+    */
   private def roundTrip[S, R, M, E](
       name: String,
       states: Seq[S],
@@ -101,7 +122,6 @@ object Targets:
       decode: (S, R, Bytes) => DecodeResult[M],
       encode: (S, R, M) => Either[E, Bytes],
       equivalent: (M, M) => Boolean = (left: M, right: M) => left == right,
-      // a message whose encoding the decoder may refuse, as the reference's does
       refusable: (M, DecodeResult[M]) => Boolean = (_: M, _: DecodeResult[M]) => false
   ): Target =
     Target(
@@ -808,19 +828,7 @@ object Targets:
       leiosFetchSeeds,
       (s, _, b) => leiosResult(LeiosFetch.decodePrefix(s, b)),
       (_, _, m) => LeiosFetch.encode(m),
-      // an endorser block is written again from its term, as cborg's `encodeTerm` writes it, and
-      // that is not always a fixed point: a tag 2 or 3 in a wider head is written as `0xc2` or
-      // `0xc3`, which `decodeTerm` then reads as an integer, a bignum, and so refuses over anything
-      // but a definite byte string. Written again once more, what it reads is a fixed point
-      (left, right) =>
-        left == right || (right match
-          case LeiosFetch.Message.Block(eb) =>
-            LeiosFetch
-              .encode(right)
-              .toOption
-              .flatMap(bytes => LeiosFetch.decodePrefix(LeiosFetch.State.Block, bytes).toOption)
-              .contains((LeiosFetch.Message.Block(eb), eb.size + 2))
-          case _ => false),
+      leiosFetchEquivalent,
       (message, refused) =>
         (message, refused) match
           case (

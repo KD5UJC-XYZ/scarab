@@ -340,10 +340,11 @@ class DijkstraRulesOracleSuite extends FunSuite:
       case _                                          => ours == recorded
 
   /** The certs cases whose recorded verdict is the w47 build's and differs at cardano-ledger
-    * 2db03976, with the w48 verdict, pending the oracle's regeneration at the w48 pins (#1573).
+    * 2db03976, with the w48 verdict, pending the oracle's regeneration at the w48 pins (#1573):
+    * `certs/pool-register-cost-low`, a cost below the minimum, which Dijkstra's POOL no longer
+    * checks (992167eac).
     */
   private val certsChangedAtW48: Map[String, Verdict] = Map(
-    // a cost below the minimum: Dijkstra's POOL no longer checks it (992167eac)
     "certs/pool-register-cost-low" -> Verdict.Accepted
   )
 
@@ -599,11 +600,11 @@ class DijkstraRulesOracleSuite extends FunSuite:
   /** The gov cases whose recorded verdict is the w47 build's and to which the rules of
     * cardano-ledger 2db03976 add a failure, with the failure's bytes, pending the oracle's
     * regeneration at the w48 pins (#1573). Their failures are compared without their order, which
-    * small-steps also changed there (dd6e99648, 4aa786fdf).
+    * small-steps also changed there (dd6e99648, 4aa786fdf). `gov/pool-vote-key-38` 's update sets
+    * key 38, the maximum pledge leverage, to 1/2: `MalformedProposal` of its `ParameterChange`
+    * (`ppuWellFormed`, `Dijkstra/PParams.hs:1168`, d85f58814).
     */
   private val govAddedAtW48: Map[String, Bytes] = Map(
-    // the case's update sets key 38, the maximum pledge leverage, to 1/2: `MalformedProposal` of
-    // its `ParameterChange` (`ppuWellFormed`, `Dijkstra/PParams.hs:1168`, d85f58814)
     "gov/pool-vote-key-38" -> hex("82018400f6a11826d81e820102f6")
   )
 

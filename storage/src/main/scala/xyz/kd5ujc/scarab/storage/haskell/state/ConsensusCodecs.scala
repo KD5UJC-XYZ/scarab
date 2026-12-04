@@ -46,9 +46,9 @@ trait ConsensusCodecs extends EpochStateCodecs:
   /** `PerasRoundNo` (`SupportsPeras.hs:85`, ouroboros-consensus 82ecba32, a `Word64`). */
   given perasRound: Codec[PerasRoundNo] = word64.imap(PerasRoundNo(_))(_.word)
 
-  /** `encodeVersion v` in the 11.1 layout only: the Leios layout (ouroboros-consensus
-    * e22007791db8) writes the Shelley ledger state and the PBFT, TPraos and Praos states without a
-    * version (`Shelley/Ledger/Ledger.hs:841-871`, `Protocol/PBFT/State.hs`, `Protocol/TPraos.hs`,
+  /** `encodeVersion v` in the 11.1 layout only: the Leios layout (ouroboros-consensus e22007791db8)
+    * writes the Shelley ledger state and the PBFT, TPraos and Praos states without a version
+    * (`Shelley/Ledger/Ledger.hs:841-871`, `Protocol/PBFT/State.hs`, `Protocol/TPraos.hs`,
     * `Protocol/PolyPraos.hs:385-427`).
     */
   private def versionedIn11_1[A](version: Int, inner: Codec[A]): Codec[A] = stateLayout match
@@ -56,9 +56,9 @@ trait ConsensusCodecs extends EpochStateCodecs:
     case StateLayout.Leios    => inner
 
   /** The fields of the Shelley ledger state in this codec's layout: `[tip, new-epoch state,
-    * transition, latest Peras certificate round]` in the 11.1 layout (`encodeStrictMaybe`,
-    * 82ecba32 `Ledger.hs:866-912`), `[tip, new-epoch state, transition]` in the Leios layout
-    * (e22007791db8 `Ledger.hs:841-871`).
+    * transition, latest Peras certificate round]` in the 11.1 layout (`encodeStrictMaybe`, 82ecba32
+    * `Ledger.hs:866-912`), `[tip, new-epoch state, transition]` in the Leios layout (e22007791db8
+    * `Ledger.hs:841-871`).
     */
   private def shelleyLedgerFields[E <: EraTag](using
       ShelleyBasedEra[E]
@@ -348,7 +348,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
         }
       }
     def encode(a: Praos2.Certifiable, out: Writer): Unit = a match
-      case NotCertifiable(NothingAnnounced) => out.arrayHead(1); out.uint(0)
+      case NotCertifiable(NothingAnnounced)       => out.arrayHead(1); out.uint(0)
       case NotCertifiable(AnnouncedInPreviousEra) => out.arrayHead(1); out.uint(1)
       case Announced(by) =>
         out.arrayHead(2); out.uint(2); announcedBy.encode(by, out)

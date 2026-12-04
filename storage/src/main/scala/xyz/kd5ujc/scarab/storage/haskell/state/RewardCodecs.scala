@@ -148,8 +148,16 @@ trait RewardCodecs extends SnapshotCodecs:
           private def view(f: RewardFreeVars): FreeVarsFieldsLeios =
             val (cost, margin) = f.minimums match
               case RewardFreeVars.Minimums.Leios(c, m) => (c, m)
-              case RewardFreeVars.Minimums.Node11_1    => (Coin(0), Rational.zero) // refused by `check`
-            FreeVarsFieldsLeios(f.registered, f.totalStake, f.protocolVersion, cost, margin, f.pools)
+              case RewardFreeVars.Minimums.Node11_1 =>
+                (Coin(0), Rational.zero) // refused by `check`
+            FreeVarsFieldsLeios(
+              f.registered,
+              f.totalStake,
+              f.protocolVersion,
+              cost,
+              margin,
+              f.pools
+            )
           def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(view(a), out)
           override def check(a: RewardFreeVars): Option[ConstraintViolation] =
             ofThisLayout("FreeVars", a.minimums).orElse(record.check(view(a)))
