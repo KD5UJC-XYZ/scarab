@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.storage.{
   ChainStorage,
   ImmutableStore,
   LeiosStore,
+  LeiosStoreError,
   LeiosStoreLocks,
   NetworkIdentityFile,
   MemoryUtxoStore,
@@ -2922,7 +2923,23 @@ object Main extends IOApp:
             Some(
               StateQuerySource[IO, MirrorState](ref, queryEnv, store, chainGate, run.layout.layout)
             ),
-            Some(server.blockSource(ends)),
+            // the Leios build sends a certifying block with its endorser block's transactions
+            // (consensus#2566, [[ntc.CertifiedEbTxs]]); a release build sends blocks as stored
+            Some(leiosStore.fold(server.blockSource(ends)) { leios =>
+              server
+                .blockSource(ends)
+                .evalMap(stored =>
+                  ntc.CertifiedEbTxs.following[IO](
+                    stored,
+                    hash =>
+                      Handle
+                        .allow[LeiosStoreError](leios.lookupEbClosure(hash).map(_.map(_.map(_._2))))
+                        .rescue(e => ends(Fatal.Storage(StorageError.LeiosStore(e))) *> IO.never),
+                    point => StorageBoundary.run(ends)(server.blockAt(point)),
+                    reason => ends(Fatal.Internal(reason)) *> IO.never
+                  )
+                )
+            }),
             Some(LocalMonitor.source(mempool))
           )
         )

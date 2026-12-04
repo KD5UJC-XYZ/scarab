@@ -498,6 +498,53 @@ object LeiosBlock:
     */
   def decode(raw: Bytes): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlock)
 
+  /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read as [[decode]]
+    * reads it, its body's contents not decoded; none for a block of another era's tag.
+    */
+  def dijkstraHeader(raw: Bytes): Either[ChainError, Option[LeiosHeader]] =
+    for
+      root <- CborRead.decode(raw, limits).leftMap(fail)
+      outer <- CborRead.enforceSize(root, 2, DecodeField.LeiosBlock).leftMap(fail)
+      tag <- uint(outer(0))
+      read <-
+        if tag == HfcHeader.DijkstraBlockTag then header(root).map(Some(_)) else Right(None)
+    yield read
+
+  /** A block that certifies an endorser block, with the endorser block's transactions, `txs`, as
+    * its body's (`inlineEndorserBlockTxs`, ouroboros-consensus a65b396b
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:93-114`), as
+    * node-to-client ChainSync sends it (consensus#2566): each transaction decoded as a block's
+    * (`decCBOR` of a top-level transaction, `decodeDijkstraTopTxInBlock`, cardano-ledger cf400247
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:268-277`) and written as its bytes
+    * (`toCBORForBlockInclusion = encodePreEncoded . originalBytes`, `Tx.hs:595-596`) in place of
+    * the body's, the certificates written again from their values (the body re-memoized by
+    * `txSeqBlockBodyL`, `lensMemoRawType`, `Dijkstra/BlockBody/Internal.hs:119, 186-191`), and the
+    * header kept as it came, so that its body hash and size no longer match the body. The first
+    * transaction that does not decode refuses it, by its index.
+    */
+  def withEndorserBlockTxs(
+      block: LeiosBlock,
+      txs: Vector[Bytes]
+  ): Either[(Int, EraTxError), Bytes] =
+    txs.zipWithIndex
+      .traverse_((tx, index) =>
+        Cbor
+          .decode(tx, limits)
+          .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
+          .flatMap(EraDijkstraTx.inBlock)
+          .leftMap(index -> _)
+      )
+      .as(
+        encode(
+          block.header.raw,
+          LeiosBlockBody.encoded(
+            txs,
+            block.leiosCertificate.map(_.certificate),
+            block.perasCertificate
+          )
+        )
+      )
+
   /** [[decode]] with the transactions read by `reader`: the era's decoder, or a test's. */
   private[ledger] def decodeWith(
       raw: Bytes,
@@ -625,16 +672,10 @@ final case class LeiosBlockBody(
     * `Internal.hs:224`), each or null (`encodeNullStrictMaybe`).
     */
   lazy val encode: Bytes =
-    import HeaderBodyEncoding.{bytes as bstr, join, list, Null}
-    val txs = transactions.map(EraDijkstraTx.forBlockInclusion(_).toArray)
-    val seq =
-      if txs.sizeIs <= LeiosBlockBody.LengthThreshold then list(txs.size) +: txs
-      else (Array(LeiosBlockBody.IndefiniteList) +: txs) :+ Array(LeiosBlockBody.Break)
-    join(
-      Vector(list(3)) ++ seq ++ Vector(
-        leiosCertificate.fold(Null)(_.encode.toArray),
-        perasCertificate.fold(Null)(bstr)
-      )
+    LeiosBlockBody.encoded(
+      transactions.map(EraDijkstraTx.forBlockInclusion),
+      leiosCertificate,
+      perasCertificate
     )
 
   /** `hashBlockBody`: the Blake2b-256 digest of the memoized bytes (`Internal.hs:120`, 9df9f98c).
@@ -648,6 +689,26 @@ final case class LeiosBlockBody(
   def size: Long = encode.size.toLong
 
 object LeiosBlockBody:
+  /** The encoding of a body of transactions already in their block form, `transactions`, and the
+    * two certificates, as [[LeiosBlockBody.encode]] writes it.
+    */
+  private[ledger] def encoded(
+      transactions: Vector[Bytes],
+      leiosCertificate: Option[Certificate],
+      perasCertificate: Option[Bytes]
+  ): Bytes =
+    import HeaderBodyEncoding.{bytes as bstr, join, list, Null}
+    val txs = transactions.map(_.toArray)
+    val seq =
+      if txs.sizeIs <= LengthThreshold then list(txs.size) +: txs
+      else (Array(IndefiniteList) +: txs) :+ Array(Break)
+    join(
+      Vector(list(3)) ++ seq ++ Vector(
+        leiosCertificate.fold(Null)(_.encode.toArray),
+        perasCertificate.fold(Null)(bstr)
+      )
+    )
+
   /** `lengthThreshold` (`Encoder.hs:442-443`, cardano-ledger 9df9f98c): the most items a list is
     * written with a definite length.
     */
