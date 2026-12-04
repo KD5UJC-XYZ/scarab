@@ -306,7 +306,8 @@ class GuardSuite extends ScalaCheckSuite:
     "a short input declaring 2^60 elements or bytes fails fast, without allocating, in every decoder"
   ) {
     val limit = 4L * 1024 * 1024
-    // two rounds: the first loads classes and builds caches
+    // two rounds: the first loads the classes of each refusal; each target's own probe still bounds
+    // it by the input's size, so a target builds its once-only state outside its probe
     (1 to 2).foreach { round =>
       for t <- Targets.all; in <- declaring do
         if round == 1 then Probe.run(t.name, in, Long.MaxValue)(t.check(in))
