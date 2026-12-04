@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.consensus.{
   BlockRules,
   LeiosBlockInfo,
   LeiosCert,
+  LeiosForestBlock,
   VolatileChain
 }
 import xyz.kd5ujc.scarab.ledger.{ChainError, NodeError, StorageError}
@@ -146,6 +147,32 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       .map(_._1)
 
   private def tip(n: Node): IO[Option[Bytes]] = n.state.get.map(_.tipRef.map(_.hash))
+
+  test(
+    "a forged block certifying an unacquired endorser block is parked, as any block is, " +
+      "though it is not in the forest yet (#1573)"
+  ) {
+    // rc-2026w49 certifies without the closure, and chain selection parks the block
+    // (`getLeiosCertToForge`, ouroboros-consensus a65b396b `NodeKernel.hs:1061-1067`;
+    // `isParkedCertRB`, `Storage/ChainDB/Impl/Leios.hs:130-153`)
+    announcingAndCertifying.map { (announcing, certifying) =>
+      val forest = Map(
+        announcing.header.hash ->
+          LeiosForestBlock(announcing.header.prevHash, announcing.metadata.leios)
+      )
+      val acquired = AcquiredLeiosEbs.of(
+        Vector(EbPoint(Word64.clamped(announcing.header.slot), eb))
+      )
+      def parked(in: AcquiredLeiosEbs, info: LeiosBlockInfo, lookup: Map[Bytes, LeiosForestBlock]) =
+        Follower.parkedForged(in, lookup.get, certifying.header, info)
+      assert(parked(AcquiredLeiosEbs.empty, certifying.metadata.leios, forest))
+      assert(!parked(acquired, certifying.metadata.leios, forest))
+      // a block without a certificate is never parked
+      assert(!parked(AcquiredLeiosEbs.empty, LeiosBlockInfo.Absent, forest))
+      // nor taken while its predecessor is not in the forest, as `isParkedCertRB` 's `Nothing`
+      assert(parked(acquired, certifying.metadata.leios, Map.empty))
+    }
+  }
 
   test(
     "a block certifying an unacquired endorser block is parked, and selected once it is acquired"

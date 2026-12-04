@@ -3,11 +3,15 @@ package xyz.kd5ujc.scarab.node
 
 import fs2.concurrent.{Signal, SignallingRef}
 import xyz.kd5ujc.scarab.consensus.{
+  AcquiredLeiosEbs,
   BlockRef,
   BlockRules,
   Compute,
   FollowerEvent,
   FollowerEvents,
+  LeiosBlockInfo,
+  LeiosCertGate,
+  LeiosForestBlock,
   VolatileChain
 }
 import xyz.kd5ujc.scarab.ledger.{
@@ -273,6 +277,19 @@ final class Follower[F[_]: Async, S] private (
             if !Follower.youngerThanImmutable(current, header) then Follower.Stored.TooOld
             else if forest.contains(header.hash) then Follower.Stored.Present
             else invalid.fold[Follower.Stored](Follower.Stored.Fresh)(Follower.Stored.Invalid(_))
+        }
+      def parked(header: Header, raw: Bytes): F[Boolean] =
+        (pool.leios.snapshot, pool.processedForest).mapN { (acquired, forest) =>
+          BlockPool.Delivered
+            .checked(header, raw, BlockPool.Predecessor.Selected)
+            .exists(block =>
+              Follower.parkedForged(
+                acquired,
+                BlockSelection.leiosBlock(forest),
+                header,
+                block.metadata.leios
+              )
+            )
         }
       def select(header: Header, loss: Follower.AdoptionLoss)(using
           Raise[F, NodeError]
@@ -863,6 +880,20 @@ final class Follower[F[_]: Async, S] private (
         stored <- keeping.get.flatMap(
           _.fold(F.pure[Follower.Stored](Follower.Stored.Fresh))(_.stored(header))
         )
+        // a block chain selection parks is not applied here: it is kept, and the worker's
+        // selection parks it until its closure is acquired, as the reference's selection parks
+        // any block (`ignoreParkedCertRB`, ouroboros-consensus a65b396b
+        // `Storage/ChainDB/Impl/ChainSel.hs:817-826`), its own certifying without the closure
+        // among them (`getLeiosCertToForge`, `NodeKernel.hs:1061-1067`)
+        planned <- stored match
+          case Follower.Stored.Fresh =>
+            keeping.get
+              .flatMap(_.fold(F.pure(false))(_.parked(header, raw)))
+              .map(parked =>
+                plan.flatMap(p => Either.cond(!parked, p, Follower.AdoptionLoss.Parked(before.tip)))
+              )
+          case Follower.Stored.TooOld | Follower.Stored.Present | Follower.Stored.Invalid(_) =>
+            F.pure(plan)
         result <- stored match
           // no younger than the immutable tip, as `IgnoreBlockOlderThanImmTip`: neither kept,
           // judged nor selected, and not adopted
@@ -888,7 +919,7 @@ final class Follower[F[_]: Async, S] private (
                 .Submission(Follower.Adoption.Invalid(error), Follower.Retention.KnownInvalid)
             )
           case Follower.Stored.Fresh =>
-            plan match
+            planned match
               // kept, the block goes to the worker's selection, which may take it through blocks the
               // forest has and our chain does not, as the reference's `chainSelectionForBlock` follows
               // the VolatileDB's predecessors (ChainSel.hs:452, 735-777, ouroboros-consensus 82ecba329)
@@ -1189,10 +1220,35 @@ object Follower:
     /** What the node holds of the block already ([[Stored]]). */
     def stored(header: Header): F[Stored]
 
+    /** Whether chain selection parks the block: it carries a certificate of an endorser block whose
+      * closure is not acquired, read as the worker's selection reads it, of the processed forest
+      * and the acquired endorser blocks ([[LeiosCertGate.unacquired]]; `isParkedCertRB`,
+      * ouroboros-consensus a65b396b
+      * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Leios.hs:130-153`).
+      */
+    def parked(header: Header, raw: Bytes): F[Boolean]
+
     /** What the reference's forging loop reads of a block it added (NodeKernel.hs:758-769,
       * ouroboros-consensus 82ecba329): as [[select]] says, without running a selection.
       */
     def outcome(header: Header, loss: AdoptionLoss): F[Adoption]
+
+  /** Whether the worker's chain selection parks the forged block `header`, of Leios fields `info`,
+    * which is not in the forest `lookup` reads yet: the gate of every block
+    * ([[LeiosCertGate.unacquired]]; `isParkedCertRB`, ouroboros-consensus a65b396b
+    * `Storage/ChainDB/Impl/Leios.hs:130-153`), its predecessor read from the forest.
+    */
+  private[node] def parkedForged(
+      acquired: AcquiredLeiosEbs,
+      lookup: Bytes => Option[LeiosForestBlock],
+      header: Header,
+      info: LeiosBlockInfo
+  ): Boolean =
+    LeiosCertGate.unacquired(
+      acquired,
+      hash =>
+        if hash == header.hash then Some(LeiosForestBlock(header.prevHash, info)) else lookup(hash)
+    )(header.hash)
 
   /** What became of a forged block offered to [[Follower.submitForged]]. */
   enum Retention:
@@ -1275,6 +1331,14 @@ object Follower:
       * 82ecba329).
       */
     case TooOld(tip: ChainSync.Point)
+
+    /** The block carries a certificate of an endorser block whose closure the node has not
+      * acquired: chain selection parks it until the closure is acquired, and selects it then
+      * (`isParkedCertRB`, ouroboros-consensus a65b396b `Storage/ChainDB/Impl/Leios.hs:130-153`;
+      * `ChainSelReprocessLeiosEb`, `Storage/ChainDB/Impl/ChainSel.hs:443-480`), as it does a block
+      * that certifies without the closure (`getLeiosCertToForge`, `NodeKernel.hs:1061-1067`).
+      */
+    case Parked(tip: ChainSync.Point)
     def message: String = this match
       case DetachedPredecessor(tip, _) =>
         s"the tip moved to ${Points.show(tip)} and the block's predecessor is not on our chain"
@@ -1286,6 +1350,8 @@ object Follower:
         s"the block is no younger than the immutable tip; the tip is ${Points.show(tip)}"
       case AlreadyStored(tip) =>
         s"the block is stored already and not selected again; the tip is ${Points.show(tip)}"
+      case Parked(tip) =>
+        s"the block certifies an endorser block whose closure is not acquired, and waits for it; the tip is ${Points.show(tip)}"
 
   enum Adoption:
     case Adopted(block: BlockRef)
