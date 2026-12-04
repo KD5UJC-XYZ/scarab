@@ -56,8 +56,10 @@ final class LeiosVotes[F[_]] private (
     * and writes it to its broadcast channel in one transaction: a vote is never counted while a
     * subscriber misses it, which a later copy, `AlreadyKnown`, would never make good.
     */
-  def add(vote: Vote)(using Raise[F, LeiosVotesDefect]): F[AddVoteResult] =
-    commit(Verified.unread(vote))
+  def add(vote: Vote, election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64] = None)(using
+      Raise[F, LeiosVotesDefect]
+  ): F[AddVoteResult] =
+    commit(Verified.unread(vote), election)
 
   /** [[add]] of a vote whose signature may have been checked ahead of its turn ([[verify]]): every
     * step of `addVote` is taken here, at the vote's turn, in its order: whether its block is one we
@@ -66,7 +68,10 @@ final class LeiosVotes[F[_]] private (
     * otherwise made here; then the update. So a vote checked ahead counts exactly as [[add]] would
     * count it now, whatever changed since its check.
     */
-  def commit(verified: Verified)(using defect: Raise[F, LeiosVotesDefect]): F[AddVoteResult] =
+  def commit(
+      verified: Verified,
+      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64] = None
+  )(using defect: Raise[F, LeiosVotesDefect]): F[AddVoteResult] =
     val vote = verified.vote
     (votable.map(_(vote.announcingRbHash)), held.get.map(_.state.seen(vote))).tupled.flatMap {
       case (false, _)   => F.pure(AddVoteResult.NotVotable)
@@ -79,7 +84,7 @@ final class LeiosVotes[F[_]] private (
           case Right(Some(tip)) =>
             validated(verified, tip).flatMap {
               case Left(reason)  => F.pure(AddVoteResult.Invalid(reason))
-              case Right(weight) => counted(vote, weight, tip, None)
+              case Right(weight) => counted(vote, weight, tip, election)
             }
         }
     }
@@ -189,7 +194,7 @@ final class LeiosVotes[F[_]] private (
     * answers say which.
     */
   def received(votes: Vector[Vote])(using Raise[F, LeiosVotesDefect]): F[Vector[AddVoteResult]] =
-    votes.traverse(add)
+    votes.traverse(add(_))
 
   /** `queryCert` (`LeiosVoteState.hs:241-243`, ouroboros-consensus 2416493b). */
   def certificate(rbHash: RbHash): F[Option[Certificate]] =

@@ -28,7 +28,7 @@ import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, MempoolEnv, Rejection}
 import xyz.kd5ujc.scarab.node.read.TxClock
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{EbHash, Era, LeiosTxHash, LeiosWireError}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.UtxoReadView
 
 /** A failure of the node's voting, never a verdict on an endorser block or a vote: each ends the
@@ -201,8 +201,8 @@ object LeiosVoter:
             case EbClosureVerdict.Invalid(_) | EbClosureVerdict.Unreadable(_) => Async[F].unit
           }
         )
-      def addVote(vote: Vote): F[AddVoteResult] =
-        votes.add(vote)(using fault.contramap(LeiosVotingFault.Votes(_)))
+      def addVote(vote: Vote, election: Word64): F[AddVoteResult] =
+        votes.add(vote, Some(election))(using fault.contramap(LeiosVotingFault.Votes(_)))
 
   /** The Dijkstra ledger state of `state`, none in another era. */
   private def dijkstraOf(state: MirrorState): Option[NewEpochState[Dijkstra]] =

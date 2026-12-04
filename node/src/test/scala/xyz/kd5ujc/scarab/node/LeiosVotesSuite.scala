@@ -98,7 +98,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
       results <- votes.subscribe.use(q =>
-        allowed(Vector.fill(8)(vote(2)).parTraverse(votes.add)).product(q.tryTakeN(None))
+        allowed(Vector.fill(8)(vote(2)).parTraverse(votes.add(_))).product(q.tryTakeN(None))
       )
     yield
       val (answers, published) = results
