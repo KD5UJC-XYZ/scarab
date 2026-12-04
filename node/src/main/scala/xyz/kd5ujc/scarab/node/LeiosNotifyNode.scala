@@ -217,7 +217,12 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .onAnnouncement[F, Validated](
           validity(imm, _),
           (a, v) =>
-            LeiosChainSync.processCentrally(shared, central, store, fatal)(v.relay, a, v.onset) *>
+            LeiosChainSync.processCentrally(shared, central, store, fatal)(
+              v.relay,
+              a,
+              v.onset,
+              v.acceptedAt
+            ) *>
               events(LeiosNotifyEvent.Announced(connection, a.fields.point, v.relay, v.age)),
           st.announcements,
           anc
@@ -270,7 +275,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Stale)) =>
                     F.pure(AnnouncementVerdict.Ignore)
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
-                    F.pure(AnnouncementVerdict.Process(Validated(relay, at, age)))
+                    F.pure(
+                      AnnouncementVerdict.Process(
+                        Validated(relay, at, age, LeiosNotifyHandling.picos(now))
+                      )
+                    )
                   // our own immutable tip unread: no verdict, and nothing against the peer
                   case AnnouncementCheck.Unreadable(error) =>
                     PeerError.LeiosAnnouncementUndecided(header.point, error).raise
@@ -403,9 +412,15 @@ private[node] final class LeiosNotifyHandling[F[_]](
 
 private[node] object LeiosNotifyHandling:
   /** What an announcement's validation found: whether to relay it, its slot's onset since the
-    * system start, if known, and its age.
+    * system start, if known, its age, and the wall-clock time in picoseconds the age was read at,
+    * which the node's acceptance of it keeps.
     */
-  final case class Validated(relay: ShouldRelay, onset: Option[FiniteDuration], age: FiniteDuration)
+  final case class Validated(
+      relay: ShouldRelay,
+      onset: Option[FiniteDuration],
+      age: FiniteDuration,
+      acceptedAt: BigInt
+  )
 
   /** `maxAnnouncementAgeSend` (`LeiosDemoLogic.hs` 2318-2328 at ouroboros-consensus 2416493b): an
     * announcement older than this is not relayed.

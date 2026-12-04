@@ -144,8 +144,11 @@ object LeiosChainSync:
       * point in the store (`writeEbPoint`).
       */
     private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
-      onset(header.slot).flatMap(at =>
-        processCentrally(shared, central, store, fatal)(ShouldRelay.DoRelay, anc, at)
+      // its age read once the header is validated (`validHeaderAnnouncement`, ouroboros-consensus
+      // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/
+      // Validation.hs:355-377`)
+      (onset(header.slot), shared.validatedNow).flatMapN((at, now) =>
+        processCentrally(shared, central, store, fatal)(ShouldRelay.DoRelay, anc, at, now)
       )
 
   /** `processAnnouncementCentrally` of an announcement a peer relayed, over ChainSync or
@@ -162,7 +165,7 @@ object LeiosChainSync:
       central: Central[F],
       store: LeiosStore[F],
       fatal: LeiosStoreError => F[Unit]
-  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration])(using
+  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration], acceptedAt: BigInt)(using
       F: Async[F]
   ): F[Unit] =
     val fields = anc.fields
@@ -181,16 +184,16 @@ object LeiosChainSync:
         )
         .rescue(e => F.pure(e.asLeft[Unit]))
         .flatMap(_.fold(fatal, F.pure))
-    // stamped before the central state and its relaying, as the reference's age is the
-    // validation's (`announcementAge`, ouroboros-consensus a65b396b
-    // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:335-346`)
-    shared.validatedNow.flatMap(at =>
-      LeiosCentral.announced(
-        central,
-        relay,
-        anc,
-        shared.accepted(anc, at) *> recordAnnounced *> shared.txCache.announced(anc) *> writePoint
-      )
+    // accepted at `acceptedAt`, the time its age was read at (`announcementAge`, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:
+    // 335-346, 355-377`): a LeiosNotify announcement's before its header is validated, one over
+    // ChainSync once it is
+    LeiosCentral.announced(
+      central,
+      relay,
+      anc,
+      shared.accepted(anc, acceptedAt) *> recordAnnounced *> shared.txCache.announced(anc) *>
+        writePoint
     )
 
   /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers

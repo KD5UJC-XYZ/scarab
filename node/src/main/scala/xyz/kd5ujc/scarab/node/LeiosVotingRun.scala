@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{Ref, Resource, Temporal}
+import cats.effect.{Outcome, Ref, Resource, Temporal}
 import cats.effect.std.{Queue, Supervisor}
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -89,15 +89,10 @@ enum LeiosKernelEvent[+I, +U]:
     */
   case Certified(rbHash: RbHash)
 
-  /** One seat's vote the vote state did not count, while others of ours may have been
-    * (`TraceLeiosNotVoted` with `VoteRejected (show err)`, `LeiosVoting.hs:413-416` at 2416493b).
-    */
-  case SeatNotVoted(point: EbPoint, vote: Vote, answer: AddVoteResult)
-
   /** No vote was cast for the endorser block, and why (`TraceLeiosNotVoted`, ouroboros-consensus
     * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:408-410, 515-517`); a
-    * [[LeiosNotVotedReason.VoteRejected]] is the reference's `VoteNotAdded`, after each seat's
-    * [[SeatNotVoted]].
+    * [[LeiosNotVotedReason.VoteRejected]] is the reference's `VoteNotAdded`, with the answer to the
+    * first vote, as none was added.
     */
   case NotVoted(point: EbPoint, reason: LeiosNotVotedReason[I, U])
 
@@ -130,13 +125,6 @@ trait LeiosVoterEnv[F[_], I, U]:
   * which share only the current vote round, the round of the block the tip announces.
   */
 object LeiosVotingRun:
-  /** What wakes the keeper: an endorser block whose closure the node acquired, or anything that may
-    * change which round is current or end one (the tip, the voter's conclusion, a round's window).
-    */
-  private enum Wake:
-    case Acquired(point: EbPoint)
-    case Settle
-
   /** How the keeper's look at the current round went (`currentRoundChanged`, `Voting.hs:318-330` at
     * a65b396b): the voter concluded the round meanwhile, which the keeper takes first; no change;
     * or the current round is now `wanted`.
@@ -152,10 +140,14 @@ object LeiosVotingRun:
     * store's `notifications` of acquired closures (`votingSubscribeAcquiredEbTxs`, an `AcquiredEb`
     * arming nothing); a defect of the vote raises `defect`, which ends the thread.
     *
-    * The keeper ([[keeper]]) takes one wake at a time from a queue; each round's closing timer is a
-    * fiber of the thread's own supervisor, which marks the round closed before it wakes the keeper,
-    * so that a closed round is ended before it can become current, as the reference's keeper tries
-    * `windowEnded` before `currentRoundChanged`. The voter ([[voter]]) works on the current round.
+    * The keeper ([[keeper]]) waits for an acquired closure on the store's subscription, or for a
+    * wake on a queue from anything that may change which round is current or end one (the tip, the
+    * voter's conclusion, a round's window); it takes the acquisitions from the subscription itself,
+    * so that every one published is seen before the current round changes, as the reference's
+    * transaction reads the subscription. Each round's closing timer is a fiber of the thread's own
+    * supervisor, which marks the round closed before it wakes the keeper, so that a closed round is
+    * ended before it can become current, as the reference's keeper tries `windowEnded` before
+    * `currentRoundChanged`. The voter ([[voter]]) works on the current round.
     */
   def run[F[_], I, U](
       env: LeiosVoterEnv[F, I, U],
@@ -169,30 +161,23 @@ object LeiosVotingRun:
         (
           notifications,
           Supervisor[F],
-          Resource.eval(Queue.unbounded[F, Wake]),
+          Resource.eval(Queue.unbounded[F, Unit]),
           Resource.eval(SignallingRef[F, Option[CurrentRound]](None)),
           Resource.eval(Ref.of[F, LeiosVoteRounds](LeiosVoteRounds.empty))
         ).tupled.use { (acquired, timers, wakes, current, rounds) =>
-          val moved: F[Unit] =
-            acquired.take
-              .flatMap {
-                case LeiosEbNotification.AcquiredEbTxs(point) => wakes.offer(Wake.Acquired(point))
-                case LeiosEbNotification.AcquiredEb(_, _)     => F.unit
-              }
-              .foreverM[Unit]
           // the tip and the voter's conclusions wake the keeper, as their variables retry its
           // transaction
-          val tips: F[Unit] = env.tipChanges.evalMap(_ => wakes.offer(Wake.Settle)).compile.drain
+          val tips: F[Unit] = env.tipChanges.evalMap(_ => wakes.offer(())).compile.drain
           val concluded: F[Unit] =
             current.discrete
               .filter(_.exists(_.voted.isDefined))
-              .evalMap(_ => wakes.offer(Wake.Settle))
+              .evalMap(_ => wakes.offer(()))
               .compile
               .drain
-          val keeping = keeper(env, keys, trace, timers, wakes, current, rounds)
+          val keeping = keeper(env, keys, trace, acquired, timers, wakes, current, rounds)
           val voting = voter(env, trace, current)
           // every loop is joined here, and none ends but by the thread's end or a defect
-          F.both(F.both(moved, tips), F.both(concluded, F.both(keeping, voting))).void
+          F.both(tips, F.both(concluded, F.both(keeping, voting))).void
         }
 
   /** `keepVoteRounds` (`Voting.hs:233-330` at a65b396b): woken, the keeper does what is ready in
@@ -200,17 +185,18 @@ object LeiosVotingRun:
     * round the voter concluded (`RoundConcluded`, `:266-270`), whose current round becomes none;
     * then a round whose window closed (`WindowEnded`, `:271-273`), with why the node did not vote
     * in it unless the voter concluded it (`endedReason`, `:308-315`); then an acquired closure
-    * (`EbTxsAcquired`, `:274-285`), the wake that brought it or one queued since; then the round of
-    * the block the tip announces made current (`CurrentRoundChanged`, `:286-287, 318-330`). A round
-    * the voter concluded meanwhile is never written over: it is taken first; and a round whose
-    * window closed never becomes current.
+    * (`EbTxsAcquired`, `:274-285`), the one that woke the keeper or the next the subscription
+    * holds; then the round of the block the tip announces made current (`CurrentRoundChanged`,
+    * `:286-287, 318-330`). A round the voter concluded meanwhile is never written over: it is taken
+    * first; and a round whose window closed never becomes current.
     */
   private def keeper[F[_], I, U](
       env: LeiosVoterEnv[F, I, U],
       keys: Vector[VotingKey],
       trace: LeiosKernelEvent[I, U] => F[Unit],
+      acquired: Queue[F, LeiosEbNotification],
       timers: Supervisor[F],
-      wakes: Queue[F, Wake],
+      wakes: Queue[F, Unit],
       current: SignallingRef[F, Option[CurrentRound]],
       rounds: Ref[F, LeiosVoteRounds]
   )(using F: Temporal[F]): F[Unit] =
@@ -238,7 +224,7 @@ object LeiosVotingRun:
                   .supervise(
                     F.monotonic.flatMap(at =>
                       F.sleep((armedAt + closesIn - at).max(Duration.Zero))
-                    ) *> rounds.update(_.closing(point)) *> wakes.offer(Wake.Settle)
+                    ) *> rounds.update(_.closing(point)) *> wakes.offer(())
                   )
                   .void
                   .unlessA(closed)
@@ -265,9 +251,20 @@ object LeiosVotingRun:
           case _                                                 => (wanted, Swap.Changed(wanted))
         }
       }
-    // the keeper's transaction, with the acquisition it was woken for, if it was
+    // the closure acquired next, if the subscription holds one (`acquired`, `:262`), an `AcquiredEb`
+    // passed over
+    val nextAcquired: F[Option[EbPoint]] =
+      F.tailRecM(()) { _ =>
+        acquired.tryTake.map {
+          case None                                           => Right(None)
+          case Some(LeiosEbNotification.AcquiredEbTxs(point)) => Right(Some(point))
+          case Some(LeiosEbNotification.AcquiredEb(_, _))     => Left(())
+        }
+      }
+    // the keeper's transaction, with the acquisition it was woken for, if it was; the wakes queued
+    // by then are taken first, as what they woke it for is looked at now
     def settle(woken: Option[EbPoint]): F[Unit] =
-      F.tailRecM(woken) { pending =>
+      wakes.tryTakeN(None) *> F.tailRecM(woken) { pending =>
         current
           .modify {
             case Some(CurrentRound(point, _, _, Some(voted))) => (None, Some((point, voted)))
@@ -280,9 +277,8 @@ object LeiosVotingRun:
               rounds.get.map(_.ended).flatMap {
                 case Some((point, round)) => ended(point, round).as(Left(pending))
                 case None =>
-                  pending.fold(wakes.tryTake)(p => F.pure(Some(Wake.Acquired(p)))).flatMap {
-                    case Some(Wake.Acquired(point)) => acquire(point).as(Left(None))
-                    case Some(Wake.Settle)          => F.pure(Left(None))
+                  pending.fold(nextAcquired)(p => F.pure(Some(p))).flatMap {
+                    case Some(point) => acquire(point).as(Left(None))
                     case None =>
                       swap.flatMap {
                         case Swap.Concluding => F.pure(Left(None))
@@ -294,12 +290,26 @@ object LeiosVotingRun:
               }
           }
       }
-    wakes.take
+    // what woke the keeper: a notification of the store, or a wake; a notification the losing take
+    // got before it was cancelled is kept, not lost
+    val woken: F[Option[LeiosEbNotification]] =
+      F.racePair(acquired.take, wakes.take).flatMap {
+        case Left((won, other)) => other.cancel *> settled(won)
+        case Right((other, _))  => other.cancel *> other.join.flatMap(settled)
+      }
+    woken
       .flatMap {
-        case Wake.Acquired(point) => settle(Some(point))
-        case Wake.Settle          => settle(None)
+        case Some(LeiosEbNotification.AcquiredEbTxs(point))    => settle(Some(point))
+        case Some(LeiosEbNotification.AcquiredEb(_, _)) | None => settle(None)
       }
       .foreverM[Unit]
+
+  private def settled[F[_], A](outcome: Outcome[F, Throwable, A])(using
+      F: Temporal[F]
+  ): F[Option[A]] = outcome match
+    case Outcome.Succeeded(fa) => fa.map(Some(_))
+    case Outcome.Canceled()    => F.pure(None)
+    case Outcome.Errored(e)    => F.raiseError(e)
 
   /** `voteInCurrentRounds` (`Voting.hs:335-512` at a65b396b): the current round worked on, one
     * after the other: once the node accepted its announcement, not later than `L_hdr` and with no
@@ -344,11 +354,11 @@ object LeiosVotingRun:
         if !tip.contains(c.key) then notVoted(c, LeiosNotVotedReason.ChainTipDoesNotAnnounce)
         else if ann.isEquivocated(c.announcing) then notVoted(c, LeiosNotVotedReason.Equivocated)
         else
-          // the votes added traced, and only when none was a `VoteNotAdded` (`:504-508`)
+          // the votes added traced; none added, a `VoteNotAdded` with the first answer (`:504-508`)
           cast(env, c).flatMap { answers =>
             if answers.exists((_, a) => added(a)) then
               answers.traverse_(answered(trace).tupled) *> conclude(c, true)
-            else notVoted(c, LeiosNotVotedReason.VoteRejected(answers))
+            else notVoted(c, LeiosNotVotedReason.VoteRejected(answers.head._2))
           }
       }
     // `voteIn` (`:372-406`)

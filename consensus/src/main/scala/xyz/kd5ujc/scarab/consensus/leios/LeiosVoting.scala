@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import cats.Monad
-import cats.data.NonEmptyVector
 import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -13,8 +12,7 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   RbHash,
   SeatId,
   SecretKey,
-  VerificationKey,
-  Vote
+  VerificationKey
 }
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -72,10 +70,8 @@ enum LeiosNotVotedReason[+I, +U]:
     */
   case EbTxsInvalid(cause: I)
 
-  /** The vote state added none of the votes cast, one answer per seat (`VoteNotAdded`, which names
-    * the first).
-    */
-  case VoteRejected(answers: NonEmptyVector[(Vote, AddVoteResult)])
+  /** The vote state added none of the votes cast, and the answer to the first (`VoteNotAdded`). */
+  case VoteRejected(answer: AddVoteResult)
 
   /** The closure could not be read back after all, so nothing was validated (`BodyUnavailable`,
     * `TxsUnavailable`).

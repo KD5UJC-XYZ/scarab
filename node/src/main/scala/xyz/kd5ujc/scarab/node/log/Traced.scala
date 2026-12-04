@@ -817,8 +817,6 @@ object Traced:
       )
     case LeiosKernelEvent.Certified(rbHash) =>
       EventKind.LeiosCertified.line("rbHash" -> rbHash.bytes.hex.asJson)
-    case LeiosKernelEvent.SeatNotVoted(point, _, answer) =>
-      notVoted(point, s"voteRejected: ${addVoteResult(answer)}")
     case LeiosKernelEvent.NotVoted(point, reason) =>
       notVoted(
         point,
@@ -836,8 +834,8 @@ object Traced:
             cause match
               case r: Rejection => s"ebTxsInvalid: ${r.message}"
               case e: EbRefusal => s"ebInvalid: ${e.message}"
-          case LeiosNotVotedReason.VoteRejected(answers) =>
-            s"voteRejected: all ${answers.length} votes rejected"
+          case LeiosNotVotedReason.VoteRejected(answer) =>
+            s"voteRejected: ${addVoteResult(answer)}"
           case LeiosNotVotedReason.ClosureUnavailable(cause) =>
             s"closureUnavailable: ${closureError(cause)}"
       )
