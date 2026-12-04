@@ -74,8 +74,13 @@ class HandshakeTermShowSuite extends munit.FunSuite:
     )
     // binary16 1.5 is 0x3e00
     assertEquals(term(Term.FloatBits(2, BigInt(0x3e00))), "THalf 1.5")
-    // the fewest digits that read back, as `floatToDigits` gives them, where the JDK writes two
+    // ghc's `floatToDigits`, not the JDK's digits: one digit where the JDK writes two, and its
+    // exclusive bounds where the JDK finds a shorter decimal
     assertEquals(term(double(java.lang.Double.MIN_VALUE)), "TDouble 5.0e-324")
+    assertEquals(term(double(1e23)), "TDouble 9.999999999999999e22")
+    assertEquals(term(double(Double.MaxValue)), "TDouble 1.7976931348623157e308")
+    assertEquals(term(double(123.456)), "TDouble 123.456")
+    assertEquals(term(double(Math.pow(2, -24))), "TDouble 5.960464477539063e-8")
     assertEquals(
       term(Term.FloatBits(4, BigInt(java.lang.Float.floatToRawIntBits(java.lang.Float.MIN_VALUE)))),
       "TFloat 1.0e-45"
