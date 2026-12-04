@@ -136,11 +136,11 @@ enum CertifyDecision derives CanEqual:
     */
   case TooEarly(announced: EbPoint, earliest: Word64)
 
-  /** No certificate has been assembled for the announcing block (`TraceForgeNoLeiosCert`,
-    * `getLeiosCertToForge`, ouroboros-consensus a65b396b
+  /** No certificate has been assembled for the block `announcing` that announced the endorser block
+    * at `announced` (`TraceForgeNoLeiosCert`, `getLeiosCertToForge`, ouroboros-consensus a65b396b
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1061-1084`).
     */
-  case NoCertificate(announced: EbPoint)
+  case NoCertificate(announced: EbPoint, announcing: RbHash)
 
   /** This block carries `certificate` and certifies the endorser block announced at `announced`,
     * whose closure the node holds: the block takes no transaction of its own and announces the
@@ -302,7 +302,7 @@ object LeiosVoting:
               defect.raise[CertifyDefect, CertifyDecision](CertifyDefect.OnGenesis)
             case Some(rbHash) =>
               queryCert(rbHash).flatMap {
-                case None => Monad[F].pure(CertifyDecision.NoCertificate(point))
+                case None => Monad[F].pure(CertifyDecision.NoCertificate(point, rbHash))
                 case Some(certificate) =>
                   closureHeld(point.hash).map {
                     case true  => CertifyDecision.Certify(certificate, point)

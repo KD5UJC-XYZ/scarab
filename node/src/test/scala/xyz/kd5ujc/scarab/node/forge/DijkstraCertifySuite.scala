@@ -598,7 +598,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       certificate <- all.certificate(RbHash.fromBytes(forged.header.hash).get)
     yield
-      assertEquals(noCert, CertifyDecision.NoCertificate(point))
+      assertEquals(
+        noCert,
+        CertifyDecision.NoCertificate(point, RbHash.fromBytes(forged.header.hash).get)
+      )
       assertEquals(
         noClosure,
         CertifyDecision.CertifyWithoutClosure(certificate.getOrElse(fail("no certificate")), point)
@@ -606,7 +609,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(nothing, CertifyDecision.NothingAnnounced)
       assertEquals(
         DijkstraForge.decided(slot, noCert),
-        Vector(LeiosForgeTrace.NoCertificate(point))
+        Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, forged.header.hash))
       )
       assertEquals(
         DijkstraForge.decided(slot, noClosure),

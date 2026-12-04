@@ -712,14 +712,10 @@ object Traced:
     * the reference's words with the point as the voting thread's lines show it.
     */
   given Traced[LeiosForgeTrace] =
-    case LeiosForgeTrace.NotDownloaded(point) =>
-      EventKind.LeiosKernelMsg.line(
-        "message" -> s"EB not yet downloaded: ${leiosPoint(point)}".asJson
-      )
-    case LeiosForgeTrace.NoCertificate(point) =>
-      EventKind.LeiosKernelMsg.line(
-        "message" -> s"EB downloaded but no certificate: ${leiosPoint(point)}".asJson
-      )
+    // `renderRealPoint`: the hash, `@`, the slot (ouroboros-consensus a65b396b
+    // `tracing/Ouroboros/Consensus/Tracing/Render.hs:76-84`)
+    case LeiosForgeTrace.NoLeiosCert(slot, announcing) =>
+      EventKind.ForgeNoLeiosCert.line("announcingBlock" -> s"${announcing.hex}@$slot".asJson)
     case LeiosForgeTrace.BlockCertified(atSlot, point) =>
       EventKind.LeiosBlockCertified.line(
         "atSlot" -> atSlot.asJson,
