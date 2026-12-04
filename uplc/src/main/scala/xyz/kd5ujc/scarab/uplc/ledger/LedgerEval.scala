@@ -87,7 +87,7 @@ object LedgerEval:
   def scopeMode(protocol: ProtocolMajor)(using release: PlutusRelease): ScopeCheckMode =
     release match
       case PlutusRelease.Plutus1_71 => ScopeCheckMode.NoCaseConstr
-      case PlutusRelease.Plutus1_72 =>
+      case PlutusRelease.Plutus1_72 | PlutusRelease.Plutus1_73 =>
         if protocol.value < ProtocolMajor.Dijkstra.value then ScopeCheckMode.NoCaseConstr
         else ScopeCheckMode.Full
 
@@ -273,7 +273,7 @@ object PlutusV1:
 
   def mkEvaluationContext(
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     LedgerContext.make(language, costModel)
 
   def deserialiseScript(
@@ -309,7 +309,7 @@ object PlutusV2:
 
   def mkEvaluationContext(
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     LedgerContext.make(language, costModel)
 
   def deserialiseScript(
@@ -346,7 +346,7 @@ object PlutusV3:
 
   def mkEvaluationContext(
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     LedgerContext.make(language, costModel)
 
   def deserialiseScript(

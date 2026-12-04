@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.ledger
 
+import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{
   Availability,
+  DefaultFun,
   DefaultUni,
   PlutusData,
   PlutusLanguage,
@@ -13,10 +16,12 @@ import xyz.kd5ujc.scarab.uplc.{
   SemanticsVariant,
   SmallStack,
   Term,
+  Value,
   Word64
 }
 import xyz.kd5ujc.scarab.uplc.cek.Terms.*
 import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, ExBudget}
+import xyz.kd5ujc.scarab.uplc.builtin.extended.{ValueFailure, Values}
 import xyz.kd5ujc.scarab.uplc.flat.{FlatError, FlatWriter, ScriptDecodeError}
 
 /** What plutus 1.72.0.0 (`152220ae`), the release the Leios build rc-2026w49 links, changes against
@@ -36,7 +41,7 @@ final class PlutusReleaseSuite extends munit.FunSuite:
 
   private def free(i: Long) = Left(FreeVariableError.FreeIndex(Word64.fromBits(i)))
 
-  private lazy val context: LedgerContext =
+  private def context(using PlutusRelease): LedgerContext =
     LedgerContext
       .make(V3, DefaultCostModels.list(V3, SemanticsVariant.of(V3, pv11)))
       ._2
@@ -57,6 +62,108 @@ final class PlutusReleaseSuite extends munit.FunSuite:
       Vector(one)
     )
 
+  private val Batch7 = Vector(
+    DefaultFun.MultiIndexArray,
+    DefaultFun.Policies,
+    DefaultFun.AssetCount,
+    DefaultFun.KeepPolicies,
+    DefaultFun.DropPolicies
+  )
+
+  // `builtinsIntroducedIn` (`Common/Versions.hs:322-349`, plutus 1.73.0.0 `88917934`, #8006)
+  test(
+    "batch 7: from protocol 12 in every language under 1.73.0.0, never under 1.71.0.0 or 1.72.0.0"
+  ) {
+    PlutusLanguage.values.foreach { language =>
+      Batch7.foreach { fun =>
+        Vector(PlutusRelease.Plutus1_71, PlutusRelease.Plutus1_72).foreach { release =>
+          Vector(11, 12, 13).map(ProtocolMajor(_)).foreach { protocol =>
+            assert(
+              !Availability.allows(language, protocol, fun)(using release),
+              s"$release $language $fun"
+            )
+          }
+        }
+        assert(
+          !Availability.allows(language, pv11, fun)(using PlutusRelease.Plutus1_73),
+          s"$language $fun at 11"
+        )
+        Vector(12, 13).map(ProtocolMajor(_)).foreach { protocol =>
+          assert(
+            Availability.allows(language, protocol, fun)(using PlutusRelease.Plutus1_73),
+            s"$language $fun at $protocol"
+          )
+        }
+      }
+    }
+    // a script that names keepPolicies is admitted at protocol 12 under 1.73.0.0 only
+    val script = FlatWriter.script(v110(lam(app(builtin(DefaultFun.KeepPolicies), v(1)))))
+    assertEquals(
+      LedgerEval.deserialiseScript(V3, pv12, script)(using PlutusRelease.Plutus1_72),
+      Left(
+        LedgerOutcome.Refused(
+          ScriptDecodeError.Flat(
+            FlatError.Refused(
+              Availability.Refusal.BuiltinNotAvailable(DefaultFun.KeepPolicies, V3, pv12)
+            )
+          )
+        )
+      )
+    )
+    assert(LedgerEval.deserialiseScript(V3, pv12, script)(using PlutusRelease.Plutus1_73).isRight)
+  }
+
+  private def bytes(n: Int, size: Int): Bytes =
+    Bytes.wrap(Array.tabulate(size)(i => (n >>> (8 * (size - 1 - i))).toByte))
+
+  /** A value of `n` currencies, one token each. */
+  private def valueOf(n: Int): Value =
+    val token = Value.Key(Bytes.empty).getOrElse(fail("token"))
+    val one = Value.Quantity(BigInt(1)).getOrElse(fail("quantity"))
+    Value.pack(
+      SortedMap.from((0 until n).map { i =>
+        Value.Key(bytes(i, 4)).getOrElse(fail("key")) -> SortedMap(token -> one)
+      })
+    )
+
+  // `keepPolicies` and `dropPolicies` (`PlutusCore/Value.hs:466-508`, plutus 1.73.0.0, #8013;
+  // `:466-503` at 1.71.0.0)
+  test(
+    "the policy filters refuse a list of 257 ids under 1.73.0.0, a value of 8,192 currencies before"
+  ) {
+    val ids = (0 until 256).map(bytes(_, 4)).toVector
+    val small = valueOf(3)
+    val large = valueOf(8192)
+    val overlong = bytes(0, 33)
+    {
+      given PlutusRelease = PlutusRelease.Plutus1_73
+      assert(Values.keepPolicies(ids, small).isRight)
+      assert(Values.dropPolicies(ids, small).isRight)
+      assertEquals(
+        Values.keepPolicies(ids :+ ids.head, small),
+        Left(ValueFailure.TooManyPolicyIds(DefaultFun.KeepPolicies))
+      )
+      assertEquals(
+        Values.dropPolicies(ids :+ overlong, small),
+        Left(ValueFailure.TooManyPolicyIds(DefaultFun.DropPolicies))
+      )
+      assert(Values.keepPolicies(Vector(ids.head), large).isRight, "a value of any size")
+      assertEquals(
+        ValueFailure.TooManyPolicyIds(DefaultFun.KeepPolicies).lines,
+        Vector("keepPolicies: maximum number of policy ids (256) exceeded")
+      )
+    }
+    Vector(PlutusRelease.Plutus1_71, PlutusRelease.Plutus1_72).foreach { release =>
+      given PlutusRelease = release
+      assert(Values.keepPolicies(ids :+ ids.head :+ overlong, small).isRight, s"$release")
+      assertEquals(
+        Values.dropPolicies(Vector(ids.head), large),
+        Left(ValueFailure.TooManyPolicies(DefaultFun.DropPolicies)),
+        s"$release"
+      )
+    }
+  }
+
   test("the scope mode: 1.71.0.0 never enters constr and case; 1.72.0.0 does from protocol 12") {
     Vector(5, 9, 10, 11, 12, 13, Int.MaxValue).map(ProtocolMajor(_)).foreach { protocol =>
       assertEquals(
@@ -71,10 +178,9 @@ final class PlutusReleaseSuite extends munit.FunSuite:
       )
     }
     Vector(12, 13, Int.MaxValue).map(ProtocolMajor(_)).foreach { protocol =>
-      assertEquals(
-        LedgerEval.scopeMode(protocol)(using PlutusRelease.Plutus1_72),
-        ScopeCheckMode.Full
-      )
+      Vector(PlutusRelease.Plutus1_72, PlutusRelease.Plutus1_73).foreach { release =>
+        assertEquals(LedgerEval.scopeMode(protocol)(using release), ScopeCheckMode.Full)
+      }
     }
   }
 

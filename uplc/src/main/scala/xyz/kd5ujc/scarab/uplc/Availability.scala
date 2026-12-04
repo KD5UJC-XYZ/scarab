@@ -155,7 +155,8 @@ object Availability:
           )
         )
 
-    /** Implemented but approved for no protocol version (`Versions.hs:311-313`, plutus 1.70.0.0).
+    /** Implemented but approved for no protocol version up to plutus 1.72.0.0
+      * (`Versions.hs:311-313`, plutus 1.70.0.0); from protocol 12 in 1.73.0.0 ([[introductions]]).
       */
     case Batch7
         extends Batch(Vector(MultiIndexArray, Policies, AssetCount, KeepPolicies, DropPolicies))
@@ -178,43 +179,51 @@ object Availability:
   import Arrival.*
 
   /** `builtinsIntroducedIn` (`Versions.hs:320-351`, plutus 1.70.0.0), for plutus's own ledger
-    * language.
+    * language, as the release has it: batch 7 at `futurePV` up to 1.72.0.0, and from protocol 12 in
+    * every language in 1.73.0.0 (`Versions.hs:322-349` at `88917934`, plutus #8006), PlutusV4's in
+    * the entry of protocol 12 with the other batches.
     */
-  def introductions(language: PlutusLanguage): Vector[(Arrival, Vector[Batch])] = language match
-    case PlutusLanguage.V1 =>
-      Vector(
-        At(ProtocolMajor.Alonzo) -> Vector(Batch1),
-        At(ProtocolMajor.VanRossem) -> Vector(Batch2, Batch3, Batch4a, Batch4b, Batch5, Batch6),
-        Future -> Vector(Batch7)
-      )
-    case PlutusLanguage.V2 =>
-      Vector(
-        At(ProtocolMajor.Vasil) -> Vector(Batch1, Batch2),
-        At(ProtocolMajor.Valentine) -> Vector(Batch3),
-        At(ProtocolMajor.Plomin) -> Vector(Batch4b),
-        At(ProtocolMajor.VanRossem) -> Vector(Batch4a, Batch5, Batch6),
-        Future -> Vector(Batch7)
-      )
-    case PlutusLanguage.V3 =>
-      Vector(
-        At(ProtocolMajor.Chang) -> Vector(Batch1, Batch2, Batch3, Batch4a, Batch4b),
-        At(ProtocolMajor.Plomin) -> Vector(Batch5),
-        At(ProtocolMajor.VanRossem) -> Vector(Batch6),
-        Future -> Vector(Batch7)
-      )
-    case PlutusLanguage.V4 =>
-      Vector(
-        At(ProtocolMajor.Dijkstra) -> Vector(
-          Batch1,
-          Batch2,
-          Batch3,
-          Batch4a,
-          Batch4b,
-          Batch5,
-          Batch6
-        ),
-        Future -> Vector(Batch7)
-      )
+  def introductions(
+      language: PlutusLanguage
+  )(using release: PlutusRelease): Vector[(Arrival, Vector[Batch])] =
+    val batch7: Arrival = release match
+      case PlutusRelease.Plutus1_71 | PlutusRelease.Plutus1_72 => Future
+      case PlutusRelease.Plutus1_73                            => At(ProtocolMajor.Dijkstra)
+    language match
+      case PlutusLanguage.V1 =>
+        Vector(
+          At(ProtocolMajor.Alonzo) -> Vector(Batch1),
+          At(ProtocolMajor.VanRossem) -> Vector(Batch2, Batch3, Batch4a, Batch4b, Batch5, Batch6),
+          batch7 -> Vector(Batch7)
+        )
+      case PlutusLanguage.V2 =>
+        Vector(
+          At(ProtocolMajor.Vasil) -> Vector(Batch1, Batch2),
+          At(ProtocolMajor.Valentine) -> Vector(Batch3),
+          At(ProtocolMajor.Plomin) -> Vector(Batch4b),
+          At(ProtocolMajor.VanRossem) -> Vector(Batch4a, Batch5, Batch6),
+          batch7 -> Vector(Batch7)
+        )
+      case PlutusLanguage.V3 =>
+        Vector(
+          At(ProtocolMajor.Chang) -> Vector(Batch1, Batch2, Batch3, Batch4a, Batch4b),
+          At(ProtocolMajor.Plomin) -> Vector(Batch5),
+          At(ProtocolMajor.VanRossem) -> Vector(Batch6),
+          batch7 -> Vector(Batch7)
+        )
+      case PlutusLanguage.V4 =>
+        Vector(
+          At(ProtocolMajor.Dijkstra) -> Vector(
+            Batch1,
+            Batch2,
+            Batch3,
+            Batch4a,
+            Batch4b,
+            Batch5,
+            Batch6
+          ),
+          batch7 -> Vector(Batch7)
+        )
 
   /** `plcVersionsIntroducedIn` (`Versions.hs:362-385`, plutus 1.71.0.0 `261766ad`), for plutus's
     * own ledger language. 1.71.0.0 adds version 1.2.0 to every language from protocol 12
@@ -257,14 +266,18 @@ object Availability:
   /** `builtinsAvailableIn` (`Versions.hs:355-356`, plutus 1.70.0.0) of the language a script of
     * `language` is evaluated as.
     */
-  def builtins(language: PlutusLanguage, protocol: ProtocolMajor): Set[DefaultFun] =
+  def builtins(language: PlutusLanguage, protocol: ProtocolMajor)(using
+      PlutusRelease
+  ): Set[DefaultFun] =
     introductions(language.evaluatedAs)
       .collect { case (arrival, batches) if arrival.reachedBy(protocol) => batches }
       .flatten
       .flatMap(_.builtins)
       .toSet
 
-  def allows(language: PlutusLanguage, protocol: ProtocolMajor, fun: DefaultFun): Boolean =
+  def allows(language: PlutusLanguage, protocol: ProtocolMajor, fun: DefaultFun)(using
+      PlutusRelease
+  ): Boolean =
     builtins(language, protocol).contains(fun)
 
   /** `plcVersionsAvailableIn` (`Versions.hs:386-387`, plutus 1.70.0.0) of the language a script is
@@ -292,7 +305,7 @@ object Availability:
     release match
       case PlutusRelease.Plutus1_71 =>
         if protocol.value >= ProtocolMajor.VanRossem.value then Bounded else MaxBounds(None, None)
-      case PlutusRelease.Plutus1_72 => Bounded
+      case PlutusRelease.Plutus1_72 | PlutusRelease.Plutus1_73 => Bounded
 
   /** 32 tags of a type and 1,024 fields of a `constr`. */
   private val Bounded: MaxBounds = MaxBounds(Some(32), Some(1024))
@@ -347,7 +360,7 @@ object Availability:
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       fun: DefaultFun
-  ): Either[Refusal, Unit] =
+  )(using PlutusRelease): Either[Refusal, Unit] =
     Either.cond(
       allows(language, protocol, fun),
       (),

@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.uplc.builtin.extended.ExtendedDenotations
 import xyz.kd5ujc.scarab.uplc.{
   DefaultFun,
+  PlutusRelease,
   Program,
   ProgramVersion,
   ProtocolMajor,
@@ -49,7 +50,7 @@ final class CekConformance(
     variant: SemanticsVariant,
     defaults: => VariantCosts,
     caser: ProgramVersion => CaserBuiltin
-):
+)(using release: PlutusRelease):
   private lazy val costs: VariantCosts = defaults
 
   private lazy val meanings: Map[DefaultFun, Denotation] = CekConformance.denotations(variant)
@@ -84,7 +85,7 @@ object CekConformance:
       SemanticsVariant.E,
       DefaultCostModels.Plutus170.costs(SemanticsVariant.E),
       _ => CaserBuiltin.WithData
-    )
+    )(using PlutusRelease.Plutus1_71)
 
   /** The runner of plutus 1.71.0.0 (`CekEvaluator.hs:47-62`, `261766ad`): variant G (`def =
     * maxBound`, `Builtins.hs:2564-2565`) with the default parameters of E
@@ -99,7 +100,7 @@ object CekConformance:
       SemanticsVariant.G,
       DefaultCostModels.costs(SemanticsVariant.G),
       CaserBuiltin.forProtocol(ProtocolMajor.Dijkstra, _)
-    )
+    )(using PlutusRelease.Plutus1_71)
 
   /** The runner of plutus 1.72.0.0 (`CekEvaluator.hs:47-62`, `152220ae`): 1.71.0.0's, whose runner
     * and default cost models the release leaves as they were; its corpus adds two cases of free
@@ -111,14 +112,14 @@ object CekConformance:
       SemanticsVariant.G,
       DefaultCostModels.Plutus172.costs(SemanticsVariant.G),
       CaserBuiltin.forProtocol(ProtocolMajor.Dijkstra, _)
-    )
+    )(using PlutusRelease.Plutus1_72)
 
   /** The runner of each release. */
   def of(tag: String): Option[CekConformance] =
     Vector(Plutus170, Plutus171, Plutus172).find(_.tag == tag)
 
-  /** The denotations of `variant`: the core ones and the others. */
-  def denotations(variant: SemanticsVariant): Map[DefaultFun, Denotation] =
+  /** The denotations of `variant` in the release: the core ones and the others. */
+  def denotations(variant: SemanticsVariant)(using PlutusRelease): Map[DefaultFun, Denotation] =
     CoreDenotations.of(variant) ++ ExtendedDenotations.of(variant)
 
   // Every program is checked for builtins without a denotation before it runs, so this one is never
@@ -128,7 +129,7 @@ object CekConformance:
       Outcome.Failure(BuiltinFailure.Evaluation(EvaluationFailure.EmptyList), Vector.empty)
 
   /** The machine of `costs` with the builtins of its variant and `caser`. */
-  def machine(costs: VariantCosts, caser: CaserBuiltin): MachineParameters =
+  def machine(costs: VariantCosts, caser: CaserBuiltin)(using PlutusRelease): MachineParameters =
     val meanings = denotations(costs.variant)
     val total: Denotations = function => meanings.getOrElse(function, missing)
     MachineParameters(

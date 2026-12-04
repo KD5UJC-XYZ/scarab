@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc.ledger
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.uplc.{
+  PlutusRelease,
   DefaultFun,
   PlutusLanguage,
   ProgramVersion,
@@ -72,7 +73,7 @@ object LedgerContext:
   def make(
       language: PlutusLanguage,
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     val (warnings, costs) = EvaluationContext.build(language, costModel)
     (warnings, fromCosts(costs))
 
@@ -81,19 +82,20 @@ object LedgerContext:
     */
   def fromCosts(
       costs: Either[CostModelApplyError, EvaluationContext]
-  ): Either[Unavailability, LedgerContext] =
+  )(using PlutusRelease): Either[Unavailability, LedgerContext] =
     costs.leftMap(Unavailability.CostModel(_)).flatMap(of)
 
   /** The machines of a costing context: the builtins of each of its variants. */
-  def of(context: EvaluationContext): Either[Unavailability, LedgerContext] =
+  def of(context: EvaluationContext)(using PlutusRelease): Either[Unavailability, LedgerContext] =
     context.variants.traverse(machine).map(LedgerContext(context.language, _))
 
-  /** The machine of one variant: its unlifting, the denotations of every builtin and its costing. A
+  /** The machine of one variant in the release: its unlifting, the denotations of every builtin
+    * ([[ExtendedDenotations.of]], whose policy filters are the release's) and its costing. A
     * builtin without a denotation here makes no machine: the reference evaluates every builtin a
     * program names, whatever its language and protocol (the decoder alone checks availability,
     * `Common/SerialisedScript.hs:216-225`, plutus 1.70.0.0).
     */
-  def machine(costs: VariantCosts): Either[Unavailability, VariantMachine] =
+  def machine(costs: VariantCosts)(using PlutusRelease): Either[Unavailability, VariantMachine] =
     val variant = costs.variant
     total(variant, CoreDenotations.of(variant) ++ ExtendedDenotations.of(variant)).map(
       denotations =>

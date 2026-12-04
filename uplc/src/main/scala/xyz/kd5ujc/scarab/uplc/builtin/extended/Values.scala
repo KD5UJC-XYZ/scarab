@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.uplc.builtin.extended
 
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.{DefaultFun, PlutusData, Value}
+import xyz.kd5ujc.scarab.uplc.{DefaultFun, PlutusData, PlutusRelease, Value}
 import xyz.kd5ujc.scarab.uplc.Value.{Key, Quantity}
 
 /** The `Value` builtins of plutus 1.70.0.0 (`507cab8c`), `PlutusCore/Value.hs` (cited by line),
@@ -152,32 +152,57 @@ object Values:
     */
   val PolicyFilterMaxSize: Int = 8191
 
-  /** The value, unless it has more than [[PolicyFilterMaxSize]] currencies, which `function`
-    * refuses (`policyFilterOverflow`, `Value.hs:471-475`, plutus 1.71.0.0) before it reads `ids`.
+  /** `policyFilterMaxIds` (`Value.hs:466-469`, plutus 1.73.0.0 `88917934`): the most policy ids the
+    * list of `keepPolicies` and `dropPolicies` may hold, repeated ids and ids longer than a key
+    * counted too.
     */
-  private def filterable(function: DefaultFun, value: Value): Either[ValueFailure, Value] =
-    Either.cond(
-      value.entries.sizeIs <= PolicyFilterMaxSize,
-      value,
-      ValueFailure.TooManyPolicies(function)
-    )
+  val PolicyFilterMaxIds: Int = 256
 
-  /** `keepPolicies` (`Value.hs:477-493`, plutus 1.71.0.0): the value restricted to the currencies
-    * `ids` name, refused for a value of more than [[PolicyFilterMaxSize]] currencies. 1.70.0.0
-    * (`Value.hs:425-436` at `507cab8c`) has no such limit; it keeps the same currencies.
+  /** The value, unless the release refuses `function` its arguments before it reads them
+    * (`policyFilterOverflow`): up to 1.72.0.0 a value of more than [[PolicyFilterMaxSize]]
+    * currencies (`Value.hs:471-475`, plutus 1.71.0.0, the same at 1.72.0.0), and in 1.73.0.0 a list
+    * of more than [[PolicyFilterMaxIds]] ids (`tooManyPolicyIds`, `Value.hs:472-474,488,506` at
+    * `88917934`, plutus #8013), whatever the value's size.
     */
-  def keepPolicies(ids: Vector[Bytes], value: Value): Either[ValueFailure, Value] =
-    filterable(DefaultFun.KeepPolicies, value).map { v =>
+  private def filterable(function: DefaultFun, ids: Vector[Bytes], value: Value)(using
+      release: PlutusRelease
+  ): Either[ValueFailure, Value] =
+    release match
+      case PlutusRelease.Plutus1_71 | PlutusRelease.Plutus1_72 =>
+        Either.cond(
+          value.entries.sizeIs <= PolicyFilterMaxSize,
+          value,
+          ValueFailure.TooManyPolicies(function)
+        )
+      case PlutusRelease.Plutus1_73 =>
+        Either.cond(
+          ids.sizeIs <= PolicyFilterMaxIds,
+          value,
+          ValueFailure.TooManyPolicyIds(function)
+        )
+
+  /** `keepPolicies` (`Value.hs:477-493`, plutus 1.71.0.0; `:486-502` at 1.73.0.0): the value
+    * restricted to the currencies `ids` name, refused as the release refuses it ([[filterable]]).
+    * 1.70.0.0 (`Value.hs:425-436` at `507cab8c`) has no such limit; it keeps the same currencies.
+    */
+  def keepPolicies(ids: Vector[Bytes], value: Value)(using
+      PlutusRelease
+  ): Either[ValueFailure, Value] =
+    filterable(DefaultFun.KeepPolicies, ids, value).map { v =>
       val kept = currencies(ids)
       Value.pack(v.entries.filter((c, _) => kept.contains(c)))
     }
 
-  /** `dropPolicies` (`Value.hs:495-503`, plutus 1.71.0.0): the value without the currencies `ids`
-    * name, refused for a value of more than [[PolicyFilterMaxSize]] currencies, which 1.70.0.0
-    * (`Value.hs:437-467` at `507cab8c`) does not refuse.
+  /** `dropPolicies` (`Value.hs:495-503`, plutus 1.71.0.0; `:504-508` at 1.73.0.0): the value
+    * without the currencies `ids` name, refused as the release refuses it ([[filterable]]), which
+    * 1.70.0.0 (`Value.hs:437-467` at `507cab8c`) does not.
     */
-  def dropPolicies(ids: Vector[Bytes], value: Value): Either[ValueFailure, Value] =
-    filterable(DefaultFun.DropPolicies, value).map(v => Value.pack(v.entries -- currencies(ids)))
+  def dropPolicies(ids: Vector[Bytes], value: Value)(using
+      PlutusRelease
+  ): Either[ValueFailure, Value] =
+    filterable(DefaultFun.DropPolicies, ids, value).map(v =>
+      Value.pack(v.entries -- currencies(ids))
+    )
 
   /** `scaleValue` (`Value.hs:604-628`, plutus 1.70.0.0): every quantity times `factor`, the empty
     * value for 0, the first product out of bounds in key order failing.

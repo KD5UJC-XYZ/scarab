@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.builtin.extended
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{Constant, DefaultFun, DefaultUni}
 import xyz.kd5ujc.scarab.uplc.builtin.{BuiltinFailure, EvaluationFailure, Outcome}
@@ -17,7 +18,7 @@ object ExtendedTesting:
       case Left(failure) =>
         Outcome.Failure(BuiltinFailure.Unlifting(failure), failure.message.toVector)
       case Right(unlifted) =>
-        ExtendedDenotations(variant)
+        ExtendedDenotations(variant)(using PlutusRelease.Plutus1_71)
           .get(function)
           .fold(sys.error(s"$function has no extended denotation"))(_(unlifted))
 
