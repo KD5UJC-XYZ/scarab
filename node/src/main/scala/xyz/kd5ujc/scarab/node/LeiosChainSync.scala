@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.Async
-import cats.effect.std.AtomicCell
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -51,10 +50,11 @@ trait LeiosChainSync[F[_]](using F: cats.Monad[F]):
   ): F[Unit]
 
 object LeiosChainSync:
-  /** The central state of the announcements the node has counted and relays, shared by every
-    * connection (`getLeiosCentralState`, `LeiosDemoLogic/Announcements.hs` 238-268 at 2416493b).
+  /** The node's announcement state and the log it relays them in, shared by every connection
+    * (`getLeiosAnnounceState`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs`; [[LeiosAnnounceState]]).
     */
-  type Central[F[_]] = AtomicCell[F, LeiosCentral[F]]
+  type Central[F[_]] = LeiosAnnounceState[F]
 
   /** The handling of `vars` ' connection, over the fetch logic's `shared` state, the node's
     * `central` announcements and its store, whose failure goes to `fatal`; `onset` places a slot on
@@ -135,36 +135,35 @@ object LeiosChainSync:
           )
       )
 
-    /** `processAnnouncementCentrally` for an announcement received over ChainSync
-      * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b), always relayed (`Announcements.DoRelay`,
-      * `NodeToNode.hs` 488-510): counted once per election, at most twice, and relayed to the peers
-      * the node's LeiosNotify servers run for (`onAnnouncementCentral`, `Announcements.hs` 338-414;
-      * [[LeiosCentral.announced]]); a new one then records its endorser block as awaited
-      * (`recordAnnouncedEb`), in the transaction cache (`recordAnnouncementInTxCache`) and its
-      * point in the store (`writeEbPoint`).
+    /** The announcement of a header ChainSync validated, accepted as one from a LeiosNotify peer
+      * (`leiosMsgRollForwardCallback`, ouroboros-consensus a65b396b
+      * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-491`):
+      * aged from the onset of its slot by the clock (`validHeaderAnnouncement`,
+      * [[LeiosAnnounceState.validHeaderAnnouncement]]), then [[processCentrally]].
       */
     private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
-      onset(header.slot).flatMap(at =>
-        processCentrally(shared, central, store, fatal)(ShouldRelay.DoRelay, anc, at)
+      (central.validHeaderAnnouncement(anc), onset(header.slot)).flatMapN((valid, at) =>
+        processCentrally(shared, central, store, fatal)(valid, at)
       )
 
   /** `processAnnouncementCentrally` of an announcement a peer relayed, over ChainSync or
     * LeiosNotify (`ReceivedViaChainSync`, `ReceivedViaLeiosNotify`, `LeiosDemoLogic.hs` 1777-1853
-    * at ouroboros-consensus 2416493b): counted once per election, at most twice, and relayed where
-    * `relay` says so to the peers the node's LeiosNotify servers run for (`onAnnouncementCentral`,
-    * `Announcements.hs` 338-414; [[LeiosCentral.announced]]); a new one then records its endorser
-    * block as awaited, with the onset `at` of its slot (`recordAnnouncedEb`), in the transaction
-    * cache (`recordAnnouncementInTxCache`), and its point in the store (`writeEbPoint`), whose
-    * failure goes to `fatal`.
+    * at ouroboros-consensus 2416493b): accepted once per election, at most twice, none of an
+    * election the node pruned, and appended to the relay log its LeiosNotify servers read where it
+    * is young enough (`onValidAnnouncement`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:100-134`;
+    * [[LeiosAnnounceState.onValidAnnouncement]]); a new one then records its endorser block as
+    * awaited, with the onset `at` of its slot since the system start (`recordAnnouncedEb`), in the
+    * transaction cache (`recordAnnouncementInTxCache`), and its point in the store
+    * (`writeEbPoint`), whose failure goes to `fatal`.
     */
   def processCentrally[F[_], P](
       shared: LeiosFetchShared[F, P],
       central: Central[F],
       store: LeiosStore[F],
       fatal: LeiosStoreError => F[Unit]
-  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration])(using
-      F: Async[F]
-  ): F[Unit] =
+  )(valid: LeiosValidAnnouncement, at: Option[FiniteDuration])(using F: Async[F]): F[Unit] =
+    val anc = valid.anc
     val fields = anc.fields
     // `recordAnnouncedEb` (`LeiosDemoLogic.hs` 2097-2138): the decision is woken only when the
     // announcement gives it something new to do
@@ -181,10 +180,8 @@ object LeiosChainSync:
         )
         .rescue(e => F.pure(e.asLeft[Unit]))
         .flatMap(_.fold(fatal, F.pure))
-    LeiosCentral.announced(
-      central,
-      relay,
-      anc,
+    central.onValidAnnouncement(
+      valid,
       recordAnnounced *> shared.txCache.announced(anc) *> writePoint
     )
 

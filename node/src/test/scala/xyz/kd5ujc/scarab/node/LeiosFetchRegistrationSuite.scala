@@ -176,7 +176,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     val p = EbPoint(slot(10), LeiosEb.hashOf(eb.transactions.toVector))
     val size = BytesSize.wrap(eb.encoded.size.toLong)
     val closure = BytesSize.wrap(txs.map(_.size.toLong).sum)
-    (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
+    (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = false)).tupled.use {
       (ours, theirs, settling) =>
         for
           _ <- ok(
@@ -197,8 +197,8 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   e => IO.raiseError(new AssertionError(e.toString)),
                   IO.raiseError,
                   _ => IO.pure(None),
+                  LeiosNotifyRelaySuite.slotsBeganNow,
                   acquired.notifications.subscribe,
-                  IO.pure(None),
                   LeiosMempoolPull.none[IO],
                   txCache
                 )
@@ -221,33 +221,32 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
             announcingHeader,
             AnnouncementFields(ElId(p.slot, issuer), p.hash, size)
           )
-          fetched <- node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
-            downstream =>
-              downstream.requested.replicateA_(3) *>
-                node.announcedCentrally(announcement, ShouldRelay.DoRelay, IO.unit) *>
-                typed(
-                  Served
-                    .accept(
-                      b,
-                      magic,
-                      handlers(Some(LeiosFetchStoreHandler(theirs))),
-                      NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+          fetched <- node.notifier.flatTap(_.pump.background).use { downstream =>
+            downstream.requested.replicateA_(3) *>
+              node.announcedCentrally(announcement, IO.unit) *>
+              typed(
+                Served
+                  .accept(
+                    b,
+                    magic,
+                    handlers(Some(LeiosFetchStoreHandler(theirs))),
+                    NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+                  )
+                  .background
+                  .surround(
+                    activated(a, HotBundle.Leios, node.initiator(connection))(
+                      node
+                        .kernel[Unit](
+                          IO.pure(Some(p.slot)),
+                          IO.pure(_ => Left(())),
+                          Stream.empty,
+                          IO.raiseError
+                        )
+                        .surround(node.shared.wake *> acquired.next)
+                        .timeout(30.seconds)
                     )
-                    .background
-                    .surround(
-                      activated(a, HotBundle.Leios, node.initiator(connection))(
-                        node
-                          .kernel[Unit](
-                            IO.pure(Some(p.slot)),
-                            IO.pure(_ => Left(())),
-                            Stream.empty,
-                            IO.raiseError
-                          )
-                          .surround(node.shared.wake *> acquired.next)
-                          .timeout(30.seconds)
-                      )
-                    )
-                ).product(downstream.next.replicateA(3))
+                  )
+              ).product(downstream.next.replicateA(3))
           }
           (completed, relayed) = fetched
           whole <- ok(ours.lookupEbClosure(p.hash))
@@ -267,7 +266,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
 
   dirs.test("the hot protocols' Terminate lets the LeiosFetch client finish before the release") {
     dir =>
-      (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
+      (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = false)).tupled.use {
         (ours, theirs, settling) =>
           for
             node <- ok(
@@ -282,8 +281,8 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     e => IO.raiseError(new AssertionError(e.toString)),
                     IO.raiseError,
                     _ => IO.pure(None),
+                    LeiosNotifyRelaySuite.slotsBeganNow,
                     Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
-                    IO.pure(None),
                     LeiosMempoolPull.none[IO],
                     txCache
                   )
@@ -317,7 +316,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
   dirs.test(
     "a hot session that ends cleanly, the governor not yet told, ends its LeiosFetch client"
   ) { dir =>
-    (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
+    (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = false)).tupled.use {
       (ours, theirs, settling) =>
         for
           node <- ok(
@@ -332,8 +331,8 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   e => IO.raiseError(new AssertionError(e.toString)),
                   IO.raiseError,
                   _ => IO.pure(None),
+                  LeiosNotifyRelaySuite.slotsBeganNow,
                   Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
-                  IO.pure(None),
                   LeiosMempoolPull.none[IO],
                   txCache
                 )
@@ -405,7 +404,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
 
   dirs.test("an activation released with its LeiosFetch client running ends it with the cause") {
     dir =>
-      (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
+      (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = false)).tupled.use {
         (ours, theirs, settling) =>
           for
             node <- ok(
@@ -420,8 +419,8 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     e => IO.raiseError(new AssertionError(e.toString)),
                     IO.raiseError,
                     _ => IO.pure(None),
+                    LeiosNotifyRelaySuite.slotsBeganNow,
                     Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
-                    IO.pure(None),
                     LeiosMempoolPull.none[IO],
                     txCache
                   )

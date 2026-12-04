@@ -201,8 +201,17 @@ object LeiosVoter:
             case EbClosureVerdict.Invalid(_) | EbClosureVerdict.Unreadable(_) => Async[F].unit
           }
         )
-      def addVote(vote: Vote, election: Word64): F[AddVoteResult] =
-        votes.add(vote, Some(election))(using fault.contramap(LeiosVotingFault.Votes(_)))
+      // relayed until the deadline of its window, in picoseconds since the Unix epoch, as every
+      // vote the vote state counts is (`recordVote`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/Leios/VoteState.hs:345-366`)
+      def addVote(vote: Vote, election: Word64, deadline: FiniteDuration): F[AddVoteResult] =
+        systemStart.flatMap(start =>
+          votes.add(
+            vote,
+            Some(election),
+            Some(LeiosNotifyHandling.picos(start) + BigInt(deadline.toNanos) * 1000)
+          )(using fault.contramap(LeiosVotingFault.Votes(_)))
+        )
 
   /** The Dijkstra ledger state of `state`, none in another era. */
   private def dijkstraOf(state: MirrorState): Option[NewEpochState[Dijkstra]] =

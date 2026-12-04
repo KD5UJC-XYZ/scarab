@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
-import cats.effect.std.{AtomicCell, Semaphore}
+import cats.effect.std.Semaphore
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Stream
@@ -94,7 +94,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
       _ <- shared.peers.update(_.updated(peer, vars))
       slots <- Semaphore[IO](LeiosFetchArrival.WriterQueueDepth)
       acquired <- LeiosAcquired.create[IO]
-      central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+      central <- LeiosNotifyRelaySuite.announceState
       asked <- Ref.of[IO, Vector[Asked]](Vector.empty)
       arrival = LeiosFetchArrival(
         shared,

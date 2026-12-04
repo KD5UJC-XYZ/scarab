@@ -163,7 +163,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
 
   /** A node over a store of its own, with no offer lead. */
   private def node(dir: Path): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO])] =
-    (store(dir), Supervisor[IO](await = true), Resource.eval(LeiosAcquired.create[IO])).tupled
+    (store(dir), Supervisor[IO](await = false), Resource.eval(LeiosAcquired.create[IO])).tupled
       .evalMap { (rocks, settling, acquired) =>
         ok(
           LeiosTxCache
@@ -177,8 +177,8 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 e => IO.raiseError(new AssertionError(e.toString)),
                 IO.raiseError,
                 _ => IO.pure(None),
+                LeiosNotifyRelaySuite.slotsBeganNow,
                 acquired.notifications.subscribe,
-                IO.pure(None),
                 LeiosMempoolPull.none[IO],
                 txCache
               )
@@ -225,12 +225,11 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         for
           votes <- noCommittee
           events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-          result <- fetch.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
-            downstream =>
-              credited(downstream, 2) *>
-                handling(fetch, view(1.second), votes, events)((h, _) =>
-                  peer(h.handle(announcement("announcing")))
-                ) *> downstream.next
+          result <- fetch.notifier.flatTap(_.pump.background).use { downstream =>
+            credited(downstream, 2) *>
+              handling(fetch, view(1.second), votes, events)((h, _) =>
+                peer(h.handle(announcement("announcing")))
+              ) *> downstream.next
           }
           outstanding <- fetch.shared.outstanding.get
           told <- events.get
@@ -257,20 +256,19 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         for
           votes <- noCommittee
           events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-          result <- fetch.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
-            downstream =>
-              for
-                _ <- credited(downstream, 3)
-                // past the sending bound: counted and recorded, not relayed
-                late <- handling(fetch, view(300.seconds + 1.nano), votes, events)((h, _) =>
-                  peer(h.handle(announcement("announcing")))
-                )
-                // at it: relayed, and the first reply, so the late one was not queued
-                atBound <- handling(fetch, view(300.seconds), votes, events)((h, _) =>
-                  peer(h.handle(announcement("certifying")))
-                )
-                reply <- downstream.next
-              yield (late, atBound, reply)
+          result <- fetch.notifier.flatTap(_.pump.background).use { downstream =>
+            for
+              _ <- credited(downstream, 3)
+              // past the sending bound: counted and recorded, not relayed
+              late <- handling(fetch, view(300.seconds + 1.nano), votes, events)((h, _) =>
+                peer(h.handle(announcement("announcing")))
+              )
+              // at it: relayed, and the first reply, so the late one was not queued
+              atBound <- handling(fetch, view(300.seconds), votes, events)((h, _) =>
+                peer(h.handle(announcement("certifying")))
+              )
+              reply <- downstream.next
+            yield (late, atBound, reply)
           }
           outstanding <- fetch.shared.outstanding.get
           told <- events.get
@@ -916,12 +914,16 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
   ) { dir =>
     (node(dir / "a"), node(dir / "b")).tupled.use { case ((server, served), (client, _)) =>
       for
-        serverVotes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+        // the server's vote state relays into the server's log, as the node's does
+        serverVotes <- LeiosVotes.create[IO](
+          IO.pure(Right(Some(committee))),
+          IO.pure(_ => true),
+          relayLog = Some(server.relayLog)
+        )
         clientVotes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
         events <- SignallingRef.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
         requests <- SignallingRef.of[IO, Int](0)
-        notifier = server
-          .notifier(serverVotes.subscribe)
+        notifier = server.notifier
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:
               def requested = r.requested <* requests.update(_ + 1)
@@ -979,9 +981,14 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                       .use(connection =>
                         // the client's requests are held before the announcement and the vote
                         requests.waitUntil(_ >= 2) *>
-                          server.announcedCentrally(first, ShouldRelay.DoRelay, IO.unit) *>
+                          server.announcedCentrally(first, IO.unit) *>
                           Handle
-                            .allow[LeiosVotesDefect](serverVotes.add(vote(0)).void)
+                            .allow[LeiosVotesDefect](
+                              IO.realTimeInstant
+                                .map(LeiosNotifyHandling.picos(_) + BigInt(60) * 1000000000000L)
+                                .flatMap(until => serverVotes.add(vote(0), None, Some(until)))
+                                .void
+                            )
                             .rescue(e => IO.raiseError(new AssertionError(e.toString))) *>
                           events.waitUntil(_.size >= 2) *>
                           // the clean end: the client quits, drains and has the server's MsgDone

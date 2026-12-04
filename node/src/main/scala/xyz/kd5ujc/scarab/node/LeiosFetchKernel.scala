@@ -90,9 +90,11 @@ object LeiosFetchKernel:
       )
     yield ()
 
-  /** The central announcements' dedup (`pruneCentralState`, `Announcements.hs` 286-293 at
-    * 2416493b), then `pruneOutstandingToImmTip`, and the peers' offers and certification claims
-    * below the immutable tip's slot: all are keyed slot first, so those are a prefix.
+  /** The node's announcement state (`pruneAnnounceState`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:193-201`, [[LeiosCentral.prunedToImmTip]]), then
+    * `pruneOutstandingToImmTip`, and the peers' offers and certification claims below the immutable
+    * tip's slot: all are keyed slot first, so those are a prefix. The relay log is not pruned here:
+    * it keeps each notification until its own expiry ([[LeiosNotifyLog]]).
     */
   def pruned[F[_], P](
       shared: LeiosFetchShared[F, P],
@@ -100,7 +102,7 @@ object LeiosFetchKernel:
       immutableTip: Word64
   )(using F: Async[F]): F[Unit] =
     val tip = immutableTip.toBigInt
-    central.update(_.prunedToImmTip(immutableTip)) *>
+    central.prunedToImmTip(immutableTip) *>
       shared.outstanding.update(_.prunedToImmTip(immutableTip)._2) *>
       shared.peers.get.flatMap(
         _.values.toVector.traverse_(vars =>

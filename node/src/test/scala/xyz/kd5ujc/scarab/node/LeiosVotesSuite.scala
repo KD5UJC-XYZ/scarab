@@ -556,8 +556,3 @@ class LeiosVotesSuite extends FailsOnUncaught:
         case _                               => false)
       assert(cert.isDefined)
   }
-
-object LeiosVotesSuite:
-  /** A vote subscription that never yields: a LeiosNotify server with no vote to relay. */
-  val noVotes: cats.effect.Resource[IO, cats.effect.std.Queue[IO, Vote]] =
-    cats.effect.Resource.eval(cats.effect.std.Queue.unbounded[IO, Vote])

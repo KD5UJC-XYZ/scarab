@@ -90,7 +90,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
       defect: Throwable => IO[Unit]
   ): cats.effect.Resource[IO, Unit] =
     cats.effect.Resource
-      .eval(cats.effect.std.AtomicCell[IO].of(LeiosCentral.empty[IO]))
+      .eval(LeiosNotifyRelaySuite.announceState)
       .flatMap(LeiosFetchKernel.run(shared, _, env, currentSlot, forecast, slots, defect))
 
   test("a decision queues a live peer's requests and drops the offers it finds dead") {

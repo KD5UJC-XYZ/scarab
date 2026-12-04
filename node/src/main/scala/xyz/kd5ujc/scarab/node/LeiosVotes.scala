@@ -40,7 +40,8 @@ final class LeiosVotes[F[_]] private (
     votable: F[RbHash => Boolean],
     checks: Semaphore[F],
     val checksAtOnce: Int,
-    aggregationFailed: VoteAggregationDefect => F[Unit]
+    aggregationFailed: VoteAggregationDefect => F[Unit],
+    relay: (Vote, BigInt) => F[Unit]
 )(using F: Concurrent[F]):
   import LeiosVotes.Verified
 
@@ -54,10 +55,12 @@ final class LeiosVotes[F[_]] private (
     * and writes it to its broadcast channel in one transaction: a vote is never counted while a
     * subscriber misses it, which a later copy, `AlreadyKnown`, would never make good.
     */
-  def add(vote: Vote, election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64] = None)(using
-      Raise[F, LeiosVotesDefect]
-  ): F[AddVoteResult] =
-    commit(Verified.unread(vote), election)
+  def add(
+      vote: Vote,
+      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64] = None,
+      validUntil: Option[BigInt] = None
+  )(using Raise[F, LeiosVotesDefect]): F[AddVoteResult] =
+    commit(Verified.unread(vote), election, validUntil)
 
   /** [[add]] of a vote whose signature may have been checked ahead of its turn ([[verify]]): every
     * step of `addVote` is taken here, at the vote's turn, in its order: whether its block is one we
@@ -68,7 +71,8 @@ final class LeiosVotes[F[_]] private (
     */
   def commit(
       verified: Verified,
-      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64] = None
+      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64] = None,
+      validUntil: Option[BigInt] = None
   )(using defect: Raise[F, LeiosVotesDefect]): F[AddVoteResult] =
     val vote = verified.vote
     (votable.map(_(vote.announcingRbHash)), held.get.map(_.state.seen(vote))).tupled.flatMap {
@@ -82,7 +86,7 @@ final class LeiosVotes[F[_]] private (
           case Right(Some(tip)) =>
             validated(verified, tip).flatMap {
               case Left(reason)  => F.pure(AddVoteResult.Invalid(reason))
-              case Right(weight) => counted(vote, weight, tip, election)
+              case Right(weight) => counted(vote, weight, tip, election, validUntil)
             }
         }
     }
@@ -111,8 +115,9 @@ final class LeiosVotes[F[_]] private (
       else if seen then F.pure(AddVoteResult.AlreadyKnown)
       else
         validated(verified, vote.committee).flatMap {
-          case Left(reason)  => F.pure(AddVoteResult.Invalid(reason))
-          case Right(weight) => counted(v, weight, vote.committee, Some(vote.slot))
+          case Left(reason) => F.pure(AddVoteResult.Invalid(reason))
+          case Right(weight) =>
+            counted(v, weight, vote.committee, Some(vote.slot), Some(vote.window.untilPicos))
         }
     }
 
@@ -130,15 +135,20 @@ final class LeiosVotes[F[_]] private (
       case Right(verdict) => F.pure(verdict)
 
   /** A validated vote counted, in one update, unless a concurrent add counted it first, and given
-    * to each subscriber registered at that update, once ([[commit]]); a certificate that could not
-    * be assembled is told, the vote counted all the same (`TraceLeiosAggregationFailed`,
-    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:269-278`).
+    * to each subscriber registered at that update, once ([[commit]]), and to the relay log until
+    * its deadline `validUntil`, in picoseconds since the Unix epoch, in the same step, as
+    * `recordVote` appends the vote it keeps (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/VoteState.hs:345-366`); a certificate that could not be assembled
+    * is told, the vote counted all the same (`TraceLeiosAggregationFailed`, `:269-278`). A vote
+    * counted with no deadline is not relayed: the node's votes and its peers' carry theirs
+    * ([[LeiosVoter]], [[accepted]]).
     */
   private def counted(
       vote: Vote,
       weight: Weight,
       tip: TipCommittee,
-      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64]
+      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64],
+      validUntil: Option[BigInt]
   ): F[AddVoteResult] =
     F.uncancelable(_ =>
       held
@@ -149,7 +159,8 @@ final class LeiosVotes[F[_]] private (
         }
         .flatMap {
           case (added @ AddVoteResult.Added(_, _), at, failed) =>
-            at.traverse_(_(vote)) *> failed.traverse_(aggregationFailed).as(added)
+            at.traverse_(_(vote)) *> validUntil.traverse_(relay(vote, _)) *>
+              failed.traverse_(aggregationFailed).as(added)
           case (other, _, _) => F.pure(other)
         }
     )
@@ -226,12 +237,18 @@ object LeiosVotes:
     * @param aggregationFailed
     *   Told each certificate the vote state could not assemble at the quorum
     *   (`TraceLeiosAggregationFailed`); none tells nothing.
+    * @param relayLog
+    *   The log the node's LeiosNotify servers relay, which each vote counted is appended to until
+    *   its deadline (`newVoteState` 's `NotifyLog`, ouroboros-consensus a65b396b
+    *   `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:561-563`);
+    *   none relays nothing.
     */
   def create[F[_]: Concurrent](
       committee: F[Either[LeiosCertificationDefect, Option[TipCommittee]]],
       votable: F[RbHash => Boolean],
       checks: Int = 1,
-      aggregationFailed: Option[VoteAggregationDefect => F[Unit]] = None
+      aggregationFailed: Option[VoteAggregationDefect => F[Unit]] = None,
+      relayLog: Option[LeiosNotifyLog[F]] = None
   ): F[LeiosVotes[F]] =
     val atOnce = math.max(1, checks)
     (
@@ -244,7 +261,8 @@ object LeiosVotes:
         votable,
         _,
         atOnce,
-        aggregationFailed.getOrElse(_ => Concurrent[F].unit)
+        aggregationFailed.getOrElse(_ => Concurrent[F].unit),
+        (vote, until) => relayLog.traverse_(_.append(NotifyLog.Notification.VoteOf(vote), until))
       )
     )
 

@@ -2405,11 +2405,12 @@ object Main extends IOApp:
         headers.slotClock.geometry.map(g =>
           Option(java.time.Duration.between(g.systemStart, g.slotStart(slot)).toNanos.nanos)
         )
-      // the immutable tip's slot (`getImmTipSlot`, `NodeKernel.hs:1206-1215` at
-      // ouroboros-consensus 2416493b), which the LeiosNotify servers hold offers to the lead from
-      immutableTipSlot = chain.ref.get.map(
-        _.anchor.block.map(b => xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(b.slot))
-      )
+      // a slot's onset in picoseconds since the Unix epoch, which the age of an announcement the
+      // node validated as a header or forged is read from (`validHeaderAnnouncement`,
+      // ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:359-379`)
+      slotOnset = (slot: BigInt) =>
+        headers.slotClock.geometry.map(g => LeiosNotifyHandling.picos(g.slotStart(slot)))
       // a voting node's queue of fetched closure transactions to pre-validate ([[LeiosPrevalidation]],
       // an Improvement, #79); a node that never votes pre-validates nothing
       prevalidation <- Option
@@ -2435,8 +2436,8 @@ object Main extends IOApp:
             e => fatalSink(Fatal.Storage(StorageError.LeiosStore(e))),
             cause => fatalSink(Fatal.Defect(cause)),
             onset,
+            slotOnset,
             blockPool.leios.notifications.subscribe,
-            immutableTipSlot,
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
             run.txCache,
             prevalidation.map(LeiosPrevalidation.offer[IO])
@@ -2449,8 +2450,10 @@ object Main extends IOApp:
       // d91b3557), and of each election's committee for a peer's (`addVote`, ouroboros-consensus
       // a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-279`); half the processors may check
       // votes' signatures ahead of their turn at once, as the closures' pre-validation is bounded;
-      // a certificate it cannot assemble is logged
-      leiosVotes <- leiosFetch.traverse(_ =>
+      // a certificate it cannot assemble is logged; each vote it counts is relayed until its deadline
+      // in the fetch's relay log (`newVoteState`, ouroboros-consensus a65b396b
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:561-563`)
+      leiosVotes <- leiosFetch.traverse(fetch =>
         LeiosVotes.create[IO](
           chain.ref.get
             .flatMap(c => rules.rules.committeeOf(c.state))
@@ -2468,7 +2471,8 @@ object Main extends IOApp:
             Log[IO].emit(
               NodeEvent.LeiosNotify(LeiosNotifyEvent.AggregationFailed(failed.rbHash, failed.cause))
             )
-          )
+          ),
+          Some(fetch.relayLog)
         )
       )
       // the elections the LeiosNotify clients judge votes by, forecast from the immutable tip, their
@@ -2559,6 +2563,18 @@ object Main extends IOApp:
           .background
           .void
       )
+      // the relay log's pruning every second, at most that long after a notification's expiry
+      // (`leiosDeadlinePruner`, `leiosDeadlinePrunerInterval = 1`, ouroboros-consensus a65b396b
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:564-567, 1130-1149`):
+      // the vote state's votes first where it prunes them (none here), then the log; its failure
+      // stops the node, as the reference's thread is linked to it
+      deadlinePruning = leiosFetch.fold(Resource.unit[IO])(fetch =>
+        LeiosNotifyLog
+          .deadlinePruner[IO](fetch.relayLog, _ => IO.unit)
+          .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+          .background
+          .void
+      )
       // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus 2416493b
       // `Storage/ChainDB/Impl.hs:248`), recorded by the precheck of each block the selection worker
       // adds ([[LeiosClaimCheck]]) and read by the Recovery Path ([[LeiosFocus]])
@@ -2573,7 +2589,7 @@ object Main extends IOApp:
       leiosFetch,
       leiosVotes,
       leiosElections,
-      voting.flatMap(_ => prevalidating),
+      voting.flatMap(_ => prevalidating).flatMap(_ => deadlinePruning),
       leiosClaims
     )
 
@@ -2621,7 +2637,7 @@ object Main extends IOApp:
         mempool.sink(fatalSink),
         peerSharing = Some(sharing.source),
         leiosFetch = leiosFetch.map(_.responder),
-        leiosNotify = (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe))
+        leiosNotify = leiosFetch.map(_.notifier)
       )
       manager <- ConnectionManager.create[IO](
         ConnectionManager.Limits(

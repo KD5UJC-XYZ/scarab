@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Resource}
-import cats.effect.std.AtomicCell
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.Files
@@ -117,7 +116,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
             LeiosOutstanding.empty[Int](StdGen.mk(4), Word64.clamped(0))
           )
           vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
-          central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+          central <- LeiosNotifyRelaySuite.announceState
           handling = LeiosChainSync(
             shared,
             vars,

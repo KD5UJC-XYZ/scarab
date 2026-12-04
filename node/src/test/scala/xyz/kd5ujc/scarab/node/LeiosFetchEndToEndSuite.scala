@@ -202,8 +202,8 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
                   e => IO.raiseError(new AssertionError(e.toString)),
                   IO.raiseError,
                   _ => IO.pure(None),
+                  LeiosNotifyRelaySuite.slotsBeganNow,
                   acquired.notifications.subscribe,
-                  IO.pure(None),
                   LeiosMempoolPull.none[IO],
                   txCache
                 )

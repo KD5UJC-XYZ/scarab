@@ -115,8 +115,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               e => IO.raiseError(new AssertionError(e.toString)),
               IO.raiseError,
               _ => IO.pure(None),
+              LeiosNotifyRelaySuite.slotsBeganNow,
               acquired.notifications.subscribe,
-              IO.pure(None),
               LeiosMempoolPull.none[IO],
               txCache
             )
@@ -213,7 +213,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   ) { dir =>
     rig(dir / "leios").use { (node, _, _) =>
       // the production forge callback, with a downstream server running and holding three requests
-      node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+      node.notifier.flatTap(_.pump.background).use { downstream =>
         for
           held <- downstream.requested.replicateA(3)
           _ <- ok(node.onForged.forged(announcing, forged))

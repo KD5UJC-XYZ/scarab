@@ -197,7 +197,10 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .onAnnouncement[F, Validated](
           validity(imm, _),
           (a, v) =>
-            LeiosChainSync.processCentrally(shared, central, store, fatal)(v.relay, a, v.onset) *>
+            LeiosChainSync.processCentrally(shared, central, store, fatal)(
+              LeiosValidAnnouncement(a, v.onsetPicos, v.age),
+              v.onset
+            ) *>
               events(LeiosNotifyEvent.Announced(connection, a.fields.point, v.relay, v.age)),
           st.announcements,
           anc
@@ -250,7 +253,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Stale)) =>
                     F.pure(AnnouncementVerdict.Ignore)
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
-                    F.pure(AnnouncementVerdict.Process(Validated(relay, at, age)))
+                    F.pure(AnnouncementVerdict.Process(Validated(relay, at, onsetPicos, age)))
                   // our own immutable tip unread: no verdict, and nothing against the peer
                   case AnnouncementCheck.Unreadable(error) =>
                     PeerError.LeiosAnnouncementUndecided(header.point, error).raise
@@ -341,9 +344,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
       Raise[F, PeerError]
   ): F[Unit] =
     val v = verified.vote
-    val announced = central.get.map(
-      _.selfPeer.hasAnnouncement(vote.slot, v.announcingRbHash.bytes)
-    )
+    val announced = central.hasAnnouncement(vote.slot, v.announcingRbHash.bytes)
     clock.now
       .flatTap(received => LeiosNotifyHandling.awaitWindow(vote.window, received))
       .flatMap(received =>
@@ -383,12 +384,20 @@ private[node] final class LeiosNotifyHandling[F[_]](
 
 private[node] object LeiosNotifyHandling:
   /** What an announcement's validation found: whether to relay it, its slot's onset since the
-    * system start, if known, and its age.
+    * system start, if known, and in picoseconds since the Unix epoch, and its age.
     */
-  final case class Validated(relay: ShouldRelay, onset: Option[FiniteDuration], age: FiniteDuration)
+  final case class Validated(
+      relay: ShouldRelay,
+      onset: Option[FiniteDuration],
+      onsetPicos: BigInt,
+      age: FiniteDuration
+  )
 
-  /** `maxAnnouncementAgeSend` (`LeiosDemoLogic.hs` 2318-2328 at ouroboros-consensus 2416493b): an
-    * announcement older than this is not relayed.
+  /** `maxAnnouncementAgeSend` of `defaultLeiosAnnouncementAgeLimits` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:446-449,
+    * 478-480`), which cardano-node 2d43d1c5 leaves in force: an announcement older than this is not
+    * relayed, nor an offer at its point (`Ouroboros/Consensus/Leios/AnnounceState.hs:127-131`,
+    * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`).
     */
   val MaxAnnouncementAgeSend: FiniteDuration = 300.seconds
 

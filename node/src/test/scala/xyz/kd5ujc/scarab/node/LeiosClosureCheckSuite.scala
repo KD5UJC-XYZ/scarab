@@ -6,6 +6,7 @@ import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import io.circe.parser
 import java.nio.file.{Files, Path}
+import scala.concurrent.duration.FiniteDuration
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
@@ -584,7 +585,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           IO.pure(Some(SelectionView(chainDep, Some(announcing), Some(committee), proposalState)))
         def validateClosure(point: EbPoint, ledger: DijkstraState) =
           IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
-        def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
+        def addVote(vote: Vote, election: Word64, deadline: FiniteDuration): IO[AddVoteResult] =
           Handle
             .allow[LeiosVotesDefect](votes.add(vote))
             .rescue(e => IO.raiseError(new AssertionError(e.toString)))
