@@ -547,6 +547,19 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       .utxoOf(ls, tx)
       .leftMap(d => unjudged(tx.id)(DijkstraUnjudged.UtxoState(d)))
 
+  /** The state's parameters in force. */
+  def parameters: PParams[Dijkstra] = readable.pp
+
+  /** `batchNonDistinctRefScriptsSize` of `tx` against this state's UTxO set
+    * (`Dijkstra/UTxO.hs:371-384`, cardano-ledger cf400247): the reference scripts its top level and
+    * its sub-transactions spend or read, the `dsattRefScriptsSize` LEDGER accumulates
+    * (`Dijkstra.hs:192`).
+    */
+  def batchRefScriptsSize(tx: ETx[TxLevel.Top, Dijkstra]): Either[Rejection, Long] =
+    utxoOf(tx).map(
+      xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUTxO.batchNonDistinctRefScriptsSize(_, tx)
+    )
+
   /** `txMeasurePhase1` of Dijkstra (`txMeasureAlonzo`, ouroboros-consensus 2416493b
     * `Shelley/Ledger/Mempool.hs:654-676`): the size (`sizeTxF`) at most `maxTxSize`
     * (`txInBlockSize`, `:445-458`) and the execution units (`totExUnits`, which is

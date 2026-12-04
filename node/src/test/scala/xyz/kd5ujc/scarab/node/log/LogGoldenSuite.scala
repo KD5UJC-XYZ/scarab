@@ -263,7 +263,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- leiosNotify.traverse_(e => node(NodeEvent.LeiosNotify(e)))
         _ <- leios.traverse_(e =>
           log.emit[xyz.kd5ujc.scarab.node.LeiosKernelEvent[
-            xyz.kd5ujc.scarab.node.mempool.Rejection,
+            xyz.kd5ujc.scarab.node.mempool.Rejection | xyz.kd5ujc.scarab.node.EbRefusal,
             xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
           ]](e)
         )

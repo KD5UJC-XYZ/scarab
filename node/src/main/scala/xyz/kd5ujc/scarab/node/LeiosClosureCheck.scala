@@ -1,19 +1,88 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.data.NonEmptyVector
 import cats.effect.Async
 import cats.mtl.Raise
 import cats.syntax.all.*
+import cats.Id
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, ProtVerParity}
 import xyz.kd5ujc.scarab.ledger.{StorageError, WitnessCheck}
-import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, EraTxBody, Tx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{
+  BothLevels,
+  EraTx,
+  EraTxBody,
+  Mismatch,
+  PParams,
+  PParamsHKD,
+  Tx,
+  TxLevel
+}
+import xyz.kd5ujc.scarab.ledger.era.Relation.{RelEQ, RelLTEQ}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraEraPParams, EbReferences}
 import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraClosure, LeiosClosureDefect, ShelleyUtxow}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, Tick, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraState, Rejection}
+import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
+
+/** Why rc-2026w49's voter refuses an endorser block whose transactions apply: the checks of the
+  * ledger's re-builder that consensus validates it with (`validateEraEndorserBlock`,
+  * ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
+  * Shelley/Leios.hs:178-272`; `EbReBuilderInitError`, `EbReBuilderError`,
+  * `EbReBuilderFinalizerError`, `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/
+  * ReBuilder.hs:113-150`, cardano-ledger cf400247). A transaction's own refusal is the mempool's
+  * [[Rejection]].
+  */
+enum EbRefusal:
+  /** The references' size (supplied) past `maxEndorserBlockReferencesSize` (expected). */
+  case ReferencesSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+
+  /** The declared sizes' sum, saturated at a `Word32` (supplied), past `maxEndorserBlockTxsSize`
+    * (expected).
+    */
+  case DeclaredTxsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+
+  /** The transaction at `index` is not the one its reference names. */
+  case TxHashMismatch(index: Int, mismatch: Mismatch[RelEQ, LeiosTxHash])
+
+  /** The transaction at `index` is not the size its reference declares. */
+  case TxSizeMismatch(index: Int, mismatch: Mismatch[RelEQ, Long])
+
+  /** More transactions than references: no reference at `index`. */
+  case NoSuchReference(index: Int)
+
+  /** The transactions' bytes so far (supplied) past `maxEndorserBlockTxsSize` (expected). */
+  case TxsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+
+  /** The transactions' units so far (supplied) past `maxEndorserBlockExUnits` (expected). */
+  case ExUnitsTooBig(mismatch: Mismatch[RelLTEQ, ExUnits])
+
+  /** The batches' reference scripts so far (supplied) past `maxRefScriptSizePerEndorserBlock`. */
+  case RefScriptsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+
+  /** Fewer transactions than references: the hashes of those missing. */
+  case MissingTxs(hashes: NonEmptyVector[LeiosTxHash])
+
+  def message: String = this match
+    case ReferencesSizeTooBig(m) => s"references of ${m.supplied} bytes, at most ${m.expected}"
+    case DeclaredTxsSizeTooBig(m) =>
+      s"declared transactions of ${m.supplied} bytes, at most ${m.expected}"
+    case TxHashMismatch(i, m) =>
+      s"transaction $i is ${m.supplied.bytes.hex}, its reference ${m.expected.bytes.hex}"
+    case TxSizeMismatch(i, m) =>
+      s"transaction $i of ${m.supplied} bytes, its reference ${m.expected}"
+    case NoSuchReference(i) => s"no reference for transaction $i"
+    case TxsSizeTooBig(m)   => s"transactions of ${m.supplied} bytes, at most ${m.expected}"
+    case ExUnitsTooBig(m) =>
+      s"transactions of ${m.supplied.mem}/${m.supplied.steps} units, at most " +
+        s"${m.expected.mem}/${m.expected.steps}"
+    case RefScriptsSizeTooBig(m) =>
+      s"reference scripts of ${m.supplied} bytes, at most ${m.expected}"
+    case MissingTxs(hs) => s"${hs.length} transactions missing"
 
 /** The check a voter runs on an endorser block's closure before it votes (`validateEbClosure`,
   * `ouroboros-consensus/src/ouroboros-consensus/LeiosVoting.hs:446-565`, ouroboros-consensus
@@ -45,9 +114,63 @@ object LeiosClosureCheck:
     * applied, which the cache records (`newly`).
     */
   final case class Checked(
-      verdict: EbClosureVerdict[Rejection, Nothing],
+      verdict: EbClosureVerdict[Rejection | EbRefusal, Nothing],
       validated: Vector[LeiosTxHash]
   )
+
+  /** What the re-builder holds a closure to (`EbReBuilderState`, `ReBuilder.hs:97-111`,
+    * cardano-ledger cf400247): the references, each transaction's hash and declared size in order,
+    * the size of each stored transaction (`originalBytesSize32`, its block form, which the store
+    * keeps), and the endorser block's limits of the state's parameters.
+    */
+  final case class Rebuild(
+      references: Vector[(LeiosTxHash, Long)],
+      sizes: Vector[Long],
+      limits: EbLimits
+  )
+
+  /** The endorser block's limits (`ppMaxEndorserBlockReferencesSizeL`,
+    * `ppMaxEndorserBlockTxsSizeL`, `ppMaxEndorserBlockExUnitsL`,
+    * `ppMaxRefScriptSizePerEndorserBlockL`, `Dijkstra/PParams.hs`, cardano-ledger cf400247).
+    */
+  final case class EbLimits(references: Long, txs: Long, units: ExUnits, refScripts: Long)
+
+  object EbLimits:
+    private val dp = DijkstraEraPParams.dijkstra
+    private def param[A](lens: monocle.Lens[PParamsHKD[Id, Dijkstra], A])(pp: PParams[Dijkstra]) =
+      PParams.lensHKD[Dijkstra].andThen(lens).get(pp)
+
+    def of(pp: PParams[Dijkstra]): EbLimits =
+      EbLimits(
+        param(dp.hkdMaxEndorserBlockReferencesSizeL[Id])(pp).value.toLong,
+        param(dp.hkdMaxEndorserBlockTxsSizeL[Id])(pp).value.toLong,
+        param(dp.hkdMaxEndorserBlockExUnitsL[Id])(pp).unOrdExUnits.units,
+        param(dp.hkdMaxRefScriptSizePerEndorserBlockL[Id])(pp).value.toLong
+      )
+
+  /** `mkInitEbReBuilderStateDijkstra` 's checks of the references alone (`ReBuilder.hs:203-251`,
+    * cardano-ledger cf400247): their size at most `maxEndorserBlockReferencesSize`, then the sum of
+    * the declared sizes, saturated at a `Word32` (`:246-251`), at most `maxEndorserBlockTxsSize`.
+    * The checks against the announcement (its hash, its size, not applied, its slot, `:217-229`)
+    * hold by the voter's construction: it validates the endorser block its tip announces, acquired
+    * by the announced hash and size, which nothing applied yet.
+    */
+  def initChecks(references: EbReferences, limits: EbLimits): Either[EbRefusal, Unit] =
+    val word32 = (BigInt(1) << 32) - 1
+    val declared =
+      references.txRefs.toVector.foldLeft(BigInt(0))((sum, ref) => sum + ref._2.value).min(word32)
+    for
+      _ <- Either.cond(
+        references.originalBytesSize <= limits.references,
+        (),
+        EbRefusal.ReferencesSizeTooBig(Mismatch(references.originalBytesSize, limits.references))
+      )
+      _ <- Either.cond(
+        declared <= BigInt(limits.txs),
+        (),
+        EbRefusal.DeclaredTxsSizeTooBig(Mismatch(declared.toLong, limits.txs))
+      )
+    yield ()
 
   /** `applyChainTick OmitLedgerEvents lcfg slot lsBase` (`LeiosVoting.hs:485, 491-493` at
     * 2416493b): the announcing block's state `nes`, unticked, ticked to the endorser block's slot
@@ -77,28 +200,113 @@ object LeiosClosureCheck:
   def goValidate(
       closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra], Step)],
       state: DijkstraState,
-      env: DijkstraPoolEnv
+      env: DijkstraPoolEnv,
+      rebuild: Option[Rebuild] = None
   ): Checked =
-    final case class At(state: DijkstraState, reapplied: Int, validated: Vector[LeiosTxHash])
-    closure
-      .foldLeft[Either[(Rejection, Vector[LeiosTxHash]), At]](Right(At(state, 0, Vector.empty))) {
-        case (Right(at), (_, tx, Step.Reapply)) =>
-          at.state
-            .reapplyIntervening(tx, env)
-            .bimap(_ -> at.validated, next => at.copy(state = next, reapplied = at.reapplied + 1))
-        case (Right(at), (txh, tx, Step.Apply)) =>
-          at.state
-            .applyIntervening(tx, env)
-            .bimap(
-              _ -> at.validated,
-              next => at.copy(state = next, validated = at.validated :+ txh)
-            )
+    final case class At(
+        state: DijkstraState,
+        reapplied: Int,
+        validated: Vector[LeiosTxHash],
+        txsSize: Long,
+        units: ExUnits,
+        refScripts: Long
+    )
+    type Stop = (Rejection | EbRefusal, Vector[LeiosTxHash])
+    closure.zipWithIndex
+      .foldLeft[Either[Stop, At]](Right(At(state, 0, Vector.empty, 0L, ExUnits.zero, 0L))) {
+        case (Right(at), ((txh, tx, step), index)) =>
+          for
+            // the batch's reference scripts against the set before it (`dsattRefScriptsSize`)
+            refScripts <- rebuild
+              .traverse(_ => at.state.batchRefScriptsSize(tx))
+              .leftMap(_ -> at.validated)
+            next <- (step match
+              case Step.Reapply => at.state.reapplyIntervening(tx, env)
+              case Step.Apply   => at.state.applyIntervening(tx, env)
+            ).leftMap(_ -> at.validated)
+            counted <- rebuild.fold(Right(at)) { r =>
+              snoc(
+                r,
+                index,
+                txh,
+                tx,
+                at.txsSize,
+                at.units,
+                at.refScripts + refScripts.getOrElse(0L)
+              )
+                .bimap(
+                  _ -> at.validated,
+                  (txsSize, units, refs) =>
+                    at.copy(txsSize = txsSize, units = units, refScripts = refs)
+                )
+            }
+          yield step match
+            case Step.Reapply => counted.copy(state = next, reapplied = at.reapplied + 1)
+            case Step.Apply   => counted.copy(state = next, validated = at.validated :+ txh)
         case (stopped @ Left(_), _) => stopped
       }
+      .flatMap(at =>
+        rebuild
+          .flatMap(r => NonEmptyVector.fromVector(r.references.drop(closure.size).map(_._1)))
+          .map(missing => (EbRefusal.MissingTxs(missing), at.validated))
+          .toLeft(at)
+      )
       .fold(
         (refusal, validated) => Checked(EbClosureVerdict.Invalid(refusal), validated),
         at => Checked(EbClosureVerdict.Valid(at.reapplied, at.validated.size), at.validated)
       )
+
+  /** `snocTxEbReBuilderDijkstra` 's checks after a transaction applied (`ReBuilder.hs:322-345`,
+    * cardano-ledger cf400247): its reference, the one at its position
+    * (`EbReBuilderNoSuchReference`), names its hash and declares its size
+    * (`validateClaimedSizeAndHash`, `:381-403`), then the transactions so far within the endorser
+    * block's limits (`validateBlockLimits`, `:371-379`; `validateEbTxsSize`, `validateEbExUnits`,
+    * `validateEbRefScriptsSize`, `Dijkstra/Rules/ EbLedgers.hs:213-245`): their bytes, their
+    * execution units (`exUnitsStAnnTx`, each transaction's and its sub-transactions' redeemers) and
+    * their batches' reference scripts, `refScripts` with this transaction's added. The totals after
+    * it.
+    */
+  private[node] def snoc(
+      r: Rebuild,
+      index: Int,
+      txh: LeiosTxHash,
+      tx: Tx[TxLevel.Top, Dijkstra],
+      txsSize: Long,
+      units: ExUnits,
+      refScripts: Long
+  ): Either[EbRefusal, (Long, ExUnits, Long)] =
+    for
+      reference <- r.references.lift(index).toRight(EbRefusal.NoSuchReference(index))
+      (claimedHash, claimedSize) = reference
+      _ <- Either.cond(
+        txh.bytes == claimedHash.bytes,
+        (),
+        EbRefusal.TxHashMismatch(index, Mismatch(txh, claimedHash))
+      )
+      size = r.sizes.lift(index).getOrElse(0L)
+      _ <- Either.cond(
+        size == claimedSize,
+        (),
+        EbRefusal.TxSizeMismatch(index, Mismatch(size, claimedSize))
+      )
+      totalSize = txsSize + size
+      totalUnits = units + EraTx.dijkstra.getTotalExUnits[TxLevel.Top](tx)(using BothLevels.Top)
+      _ <- Either.cond(
+        totalSize <= r.limits.txs,
+        (),
+        EbRefusal.TxsSizeTooBig(Mismatch(totalSize, r.limits.txs))
+      )
+      _ <- Either.cond(
+        totalUnits.fits(r.limits.units),
+        (),
+        EbRefusal.ExUnitsTooBig(Mismatch(totalUnits, r.limits.units))
+      )
+      _ <- Either.cond(
+        refScripts <= r.limits.refScripts,
+        (),
+        EbRefusal.RefScriptsSizeTooBig(Mismatch(refScripts, r.limits.refScripts))
+      )
+    yield (totalSize, totalUnits, refScripts)
 
   /** `goValidate` with every transaction applied in full: the check of a node with an empty cache.
     */
@@ -106,7 +314,7 @@ object LeiosClosureCheck:
       closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
       state: DijkstraState,
       env: DijkstraPoolEnv
-  ): EbClosureVerdict[Rejection, Nothing] =
+  ): EbClosureVerdict[Rejection | EbRefusal, Nothing] =
     goValidate(closure.map((h, t) => (h, t, Step.Apply)), state, env).verdict
 
   /** The witness signature checks applying `tx` in full asks for: its own (UTXOW,
@@ -141,6 +349,7 @@ object LeiosClosureCheck:
     * depend on `warm`, only how long the check takes.
     */
   def validateEbClosure[F[_]: Async](
+      references: EbHash => F[Option[Bytes]],
       lookup: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
@@ -148,30 +357,60 @@ object LeiosClosureCheck:
       point: EbPoint,
       state: DijkstraState,
       env: DijkstraPoolEnv
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection, LeiosClosureDefect]] =
-    lookup(point.hash).flatMap { stored =>
-      DijkstraClosure.resolveLeiosClosure(point.hash, stored) match
+  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
+    (references(point.hash), lookup(point.hash)).tupled.flatMap { (refBytes, stored) =>
+      val limits = EbLimits.of(state.parameters)
+      val read = for
+        bytes <- refBytes.toRight(LeiosClosureDefect.ReferencesMissing(point.hash))
+        refs <- EbReferences
+          .decode(bytes)
+          .leftMap(LeiosClosureDefect.ReferencesUndecodable(point.hash, _))
+        closure <- DijkstraClosure.resolveLeiosClosure(point.hash, stored)
+      yield (refs, closure, stored.fold(Vector.empty[Long])(_.map(_._2.size.toLong)))
+      read match
         case Left(unreadable) =>
           Async[F].pure(EbClosureVerdict.Unreadable(unreadable))
-        case Right(closure) =>
-          val parity = parityOf(state)
-          for
-            // only which signatures to verify ahead: the steps are decided on the read after the
-            // outputs, as the reference reads its cache (`LeiosVoting.hs:483-489`,
-            // ouroboros-consensus 2416493b). A transaction tagged in between is reapplied and its
-            // warmed verdicts go unused; one untagged in between is applied in full and its
-            // signatures verified in place
-            early <- cache.lookup
-            // the spent outputs and the witnesses' verdicts need nothing of each other: both at once
-            (utxo, _) <- Async[F].both(
-              UtxoStore.complete(utxoStore, state.utxo, MirrorDijkstra.inputs(closure.map(_._2))),
-              warm(closure.collect {
-                case (h, tx) if Step.of(early(h), parity) == Step.Apply => witnessChecks(tx)
-              }.flatten)
-            )
-            cached <- cache.lookup
-            decided = closure.map((h, t) => (h, t, Step.of(cached(h), parity)))
-            checked <- Async[F].blocking(goValidate(decided, state.withUtxo(utxo), env))
-            _ <- cache.insertApplied(checked.validated, parity).whenA(checked.validated.nonEmpty)
-          yield checked.verdict
+        case Right((refs, closure, sizes)) =>
+          initChecks(refs, limits).fold(
+            refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
+            _ => rebuilt(refs, closure, sizes, limits, utxoStore, cache, warm, state, env)
+          )
     }
+
+  /** The closure re-built after [[initChecks]]: its transactions applied in order, each checked
+    * against its reference and the limits ([[goValidate]] with a [[Rebuild]]).
+    */
+  private def rebuilt[F[_]: Async](
+      refs: EbReferences,
+      closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
+      sizes: Vector[Long],
+      limits: EbLimits,
+      utxoStore: Option[UtxoReadView[F]],
+      cache: LeiosTxCache[F],
+      warm: Vector[WitnessCheck] => F[Unit],
+      state: DijkstraState,
+      env: DijkstraPoolEnv
+  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
+    val parity = parityOf(state)
+    val rebuild = Rebuild(refs.txRefs.toVector.map((h, n) => (h, n.value.toLong)), sizes, limits)
+    for
+      // only which signatures to verify ahead: the steps are decided on the read after the
+      // outputs, as the reference reads its cache (`LeiosVoting.hs:483-489`,
+      // ouroboros-consensus 2416493b). A transaction tagged in between is reapplied and its
+      // warmed verdicts go unused; one untagged in between is applied in full and its
+      // signatures verified in place
+      early <- cache.lookup
+      // the spent outputs and the witnesses' verdicts need nothing of each other: both at once
+      (utxo, _) <- Async[F].both(
+        UtxoStore.complete(utxoStore, state.utxo, MirrorDijkstra.inputs(closure.map(_._2))),
+        warm(closure.collect {
+          case (h, tx) if Step.of(early(h), parity) == Step.Apply => witnessChecks(tx)
+        }.flatten)
+      )
+      cached <- cache.lookup
+      decided = closure.map((h, t) => (h, t, Step.of(cached(h), parity)))
+      checked <- Async[F].blocking(
+        goValidate(decided, state.withUtxo(utxo), env, Some(rebuild))
+      )
+      _ <- cache.insertApplied(checked.validated, parity).whenA(checked.validated.nonEmpty)
+    yield checked.verdict

@@ -78,7 +78,7 @@ final case class VotingTip(state: MirrorState, nes: NewEpochState[Dijkstra])
   * endorser-block store, its stored outputs, its mempool's environment and its vote state.
   */
 object LeiosVoter:
-  type Env[F[_]] = LeiosVotingEnv[F, VotingTip, Rejection, LeiosClosureDefect]
+  type Env[F[_]] = LeiosVotingEnv[F, VotingTip, Rejection | EbRefusal, LeiosClosureDefect]
 
   /** The time since the system start `systemStart` reads, by `Clock[F]`. */
   def sinceStart[F[_]: Clock: cats.Monad](systemStart: F[Instant]): F[FiniteDuration] =
@@ -136,6 +136,7 @@ object LeiosVoter:
     * ([[VerificationCache.warmWitnesses]]).
     */
   def validateClosure[F[_]: Async](
+      references: EbHash => F[Option[Bytes]],
       lookup: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
@@ -144,7 +145,7 @@ object LeiosVoter:
       txClock: TxClock[MirrorState]
   )(point: xyz.kd5ujc.scarab.protocol.EbPoint, tip: VotingTip)(using
       fault: Raise[F, LeiosVotingFault]
-  ): F[EbClosureVerdict[Rejection, LeiosClosureDefect]] =
+  ): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     val slot = point.slot.toBigInt
     given Raise[F, StorageError] = fault.contramap(LeiosVotingFault.Storage(_))
     for
@@ -155,6 +156,7 @@ object LeiosVoter:
         .flatMap(LeiosClosureCheck.ticked(env.rules, tip.nes, _))
         .fold(e => fault.raise(LeiosVotingFault.Tick(slot, e)), Async[F].pure)
       verdict <- LeiosClosureCheck.validateEbClosure(
+        references,
         lookup,
         utxoStore,
         cache,
@@ -178,18 +180,18 @@ object LeiosVoter:
       chain: F[VolatileChain[MirrorState]],
       committee: MirrorState => F[Option[TipCommittee]],
       validate: (xyz.kd5ujc.scarab.protocol.EbPoint, VotingTip) => F[
-        EbClosureVerdict[Rejection, LeiosClosureDefect]
+        EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]
       ],
       votes: LeiosVotes[F],
-      trace: LeiosKernelEvent[Rejection, LeiosClosureDefect] => F[Unit]
+      trace: LeiosKernelEvent[Rejection | EbRefusal, LeiosClosureDefect] => F[Unit]
   )(using fault: Raise[F, LeiosVotingFault]): Env[F] =
-    new LeiosVotingEnv[F, VotingTip, Rejection, LeiosClosureDefect]:
+    new LeiosVotingEnv[F, VotingTip, Rejection | EbRefusal, LeiosClosureDefect]:
       def now: F[FiniteDuration] = sinceStart[F](systemStart)
       def selection: F[Option[SelectionView[VotingTip]]] = LeiosVoter.selection(chain, committee)
       def validateClosure(
           point: xyz.kd5ujc.scarab.protocol.EbPoint,
           ledger: VotingTip
-      ): F[EbClosureVerdict[Rejection, LeiosClosureDefect]] =
+      ): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
         Clock[F].monotonic.flatMap(start =>
           validate(point, ledger).flatTap {
             case EbClosureVerdict.Valid(reapplied, applied) =>
