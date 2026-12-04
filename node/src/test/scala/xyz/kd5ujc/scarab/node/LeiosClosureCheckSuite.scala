@@ -584,16 +584,19 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("the voter casts its vote on the closure with the parameter change") {
     import xyz.kd5ujc.scarab.consensus.leios.{
+      AcceptedVote,
       AddVoteResult,
       LeiosVoting,
       LeiosVotingDefect,
       LeiosVotingEnv,
       SelectionView,
       TipCommittee,
+      VoteWindow,
+      VoterElection,
       VotingKey,
       WhetherContinue
     }
-    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Vote, Weight}
+    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Weight}
     import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
     // a throwaway key made here, the committee's one seat
     val k = key(4711)
@@ -625,7 +628,9 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         def now: IO[scala.concurrent.duration.FiniteDuration] =
           IO.pure(scala.concurrent.duration.Duration.Zero)
         def selection: IO[Option[SelectionView[DijkstraState]]] =
-          IO.pure(Some(SelectionView(chainDep, Some(announcing), Some(committee), proposalState)))
+          IO.pure(Some(SelectionView(chainDep, Some(announcing), proposalState)))
+        def election(slot: Word64): IO[Option[VoterElection]] =
+          IO.pure(Some(VoterElection(committee, VoteWindow(BigInt(0), BigInt(10).pow(30)))))
         def announcedBy(point: EbPoint): IO[Option[RbHash]] = IO.pure(Some(announcing))
         def validateClosure(
             point: EbPoint,
@@ -633,9 +638,11 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             whetherContinue: IO[WhetherContinue]
         ) =
           IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
-        def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
+        def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] =
           Handle
-            .allow[LeiosVotesDefect](votes.add(vote))
+            .allow[LeiosVotesDefect](
+              votes.accepted(vote, LeiosVotes.Verified.unread(vote.vote), BigInt(0), IO.pure(true))
+            )
             .rescue(e => IO.raiseError(new AssertionError(e.toString)))
       voted <- Handle
         .allow[LeiosVotingDefect](

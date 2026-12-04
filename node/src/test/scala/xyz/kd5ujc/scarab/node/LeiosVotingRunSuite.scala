@@ -11,6 +11,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AcceptedVote,
   AddVoteResult,
   EbClosureVerdict,
   LeiosNotVotedReason,
@@ -19,6 +20,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVotingEnv,
   SelectionView,
   TipCommittee,
+  VoteWindow,
+  VoterElection,
   VotingKey,
   WhetherContinue
 }
@@ -104,7 +107,9 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     new LeiosVotingEnv[IO, Unit, String, Int]:
       def now: IO[FiniteDuration] = IO.realTime
       def selection: IO[Option[SelectionView[Unit]]] =
-        IO.pure(Some(SelectionView(chainDep(announces), Some(announcing), Some(committee), ())))
+        IO.pure(Some(SelectionView(chainDep(announces), Some(announcing), ())))
+      def election(slot: Word64): IO[Option[VoterElection]] =
+        IO.pure(Some(VoterElection(committee, VoteWindow(BigInt(0), BigInt(10).pow(30)))))
       def announcedBy(p: EbPoint): IO[Option[RbHash]] =
         IO.pure(Option.when(announces)(announcing))
       def validateClosure(
@@ -113,10 +118,19 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           whetherContinue: IO[WhetherContinue]
       ): IO[EbClosureVerdict[String, Int]] =
         run.validated.update(_ + 1).as(EbClosureVerdict.Valid(0, 0))
-      def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
-        Handle
-          .allow[LeiosVotesDefect](run.votes.add(vote))
-          .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+      def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] =
+        IO.realTimeInstant.flatMap(now =>
+          Handle
+            .allow[LeiosVotesDefect](
+              run.votes.accepted(
+                vote,
+                LeiosVotes.Verified.unread(vote.vote),
+                LeiosNotifyHandling.picos(now),
+                IO.pure(true)
+              )
+            )
+            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+        )
 
   /** The thread over `run` with `keys`, the tip announcing the block or not. */
   private def thread(run: Run, keys: Vector[VotingKey], announces: Boolean = true): IO[Unit] =

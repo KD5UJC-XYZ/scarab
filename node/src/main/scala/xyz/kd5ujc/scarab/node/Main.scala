@@ -2483,7 +2483,17 @@ object Main extends IOApp:
       // start-up, also for a node started as non-producing (`topLevelConfigVotingKeys`,
       // `Cardano/Node.hs:836-840` at ouroboros-consensus 2416493b, forked by the node kernel,
       // `NodeKernel.hs:655-671`): its failure stops the node, as the reference's is linked to it
-      voting = (leios, leiosVotes).tupled.fold(Resource.unit[IO]) { (store, vs) =>
+      // the node's own votes are judged as a peer's are, against their election's committee as the
+      // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/Leios/Voting.hs:477-508`)
+      voting = (
+        leios,
+        leiosVotes,
+        leiosFetch,
+        leiosElections,
+        headers.rules.announcementRules,
+        headers.rules.leiosViews
+      ).tupled.fold(Resource.unit[IO]) { (store, vs, fetch, elections, check, views) =>
         val keys = run.credentials.fold(Vector.empty)(_.voting)
         val start = headers.slotClock.geometry.map(_.systemStart)
         Handle
@@ -2493,22 +2503,15 @@ object Main extends IOApp:
               fault.contramap(LeiosVotingFault.Vote(_))
             given cats.mtl.Raise[IO, xyz.kd5ujc.scarab.storage.LeiosStoreError] =
               fault.contramap(e => LeiosVotingFault.Storage(StorageError.LeiosStore(e)))
-            val committee = (state: MirrorState) =>
-              rules.rules.committeeOf(state).flatMap {
-                case None              => IO.pure(None)
-                case Some(Right(seen)) => IO.pure(seen)
-                case Some(Left(defect)) =>
-                  fault.raise[LeiosVotingFault, Option[
-                    xyz.kd5ujc.scarab.consensus.leios.TipCommittee
-                  ]](
-                    LeiosVotingFault.Committee(defect)
-                  )
-              }
             LeiosVotingRun.run(
               LeiosVoter.env[IO](
                 start,
                 chain.ref.get,
-                committee,
+                chain.ref.get.map(c =>
+                  LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
+                ),
+                elections.of,
+                fetch.hasAnnouncement,
                 LeiosVoter.validateClosure[IO](
                   store.lookupEbBody(_),
                   store.lookupEbClosure(_),
@@ -2722,18 +2725,7 @@ object Main extends IOApp:
             votes,
             new LeiosNotifyView[IO]:
               def immutable = ref.get.map(c =>
-                new LeiosImmutableTip:
-                  val slot = c.anchor.block.map(b =>
-                    xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(b.slot)
-                  )
-                  def onset(header: xyz.kd5ujc.scarab.ledger.LeiosHeader) =
-                    headers.rules.slotOnset(c.anchor.state, c.anchor.block, header.slot)
-                  def validate(header: xyz.kd5ujc.scarab.ledger.LeiosHeader) =
-                    check(c.anchor.state, c.anchor.block, header)
-                  def slotOnset(at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =
-                    headers.rules.slotOnset(c.anchor.state, c.anchor.block, at.toBigInt)
-                  def election(at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =
-                    LeiosVoteElections.ofView(views(c.anchor.state, c.anchor.block, at.toBigInt))
+                LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
               )
               def election(
                   imm: LeiosImmutableTip,

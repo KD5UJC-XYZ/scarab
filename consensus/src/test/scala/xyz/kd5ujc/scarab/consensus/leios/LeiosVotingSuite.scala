@@ -35,7 +35,8 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       validated: Int,
       added: Vector[Vote],
       tipReads: Int = 0,
-      applied: Int = 0
+      applied: Int = 0,
+      accepted: Vector[AcceptedVote[TipCommittee]] = Vector.empty
   )
   type S[A] = State[World, A]
   type F[A] = EitherT[S, LeiosVotingDefect, A]
@@ -81,21 +82,28 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       )
     )
 
-  /** The node with the selection `view`, whose closure check of `txs` transactions asks whether to
-    * go on before each and ends with `verdict` unless told to stop, whose vote state answers
-    * `answer`, and whose tip's announcing block is `tipAt` of the number of reads before.
+  /** The election of the endorser block's slot: the four seats, in a window. */
+  private val election = VoterElection(tip, VoteWindow(BigInt(1), BigInt(2)))
+
+  /** The node with the selection `view`, the block's election `electionOf` as the immutable tip
+    * forecasts it, whose closure check of `txs` transactions asks whether to go on before each and
+    * ends with `verdict` unless told to stop, whose vote state answers `answer`, and whose tip's
+    * announcing block is `tipAt` of the number of reads before.
     */
   private def env(
       view: Option[SelectionView[Unit]],
       verdict: EbClosureVerdict[String, Int],
       answer: Vote => AddVoteResult,
       txs: Int = 0,
-      tipAt: Int => Option[RbHash] = _ => Some(announcing)
+      tipAt: Int => Option[RbHash] = _ => Some(announcing),
+      electionOf: Option[VoterElection] = Some(election)
   ): LeiosVotingEnv[F, Unit, String, Int] = new LeiosVotingEnv[F, Unit, String, Int]:
     def now: F[FiniteDuration] = EitherT.liftF(State[World, FiniteDuration] { w =>
       (w.copy(clock = w.clock.drop(1)), w.clock.headOption.getOrElse(Duration.Zero))
     })
     def selection: F[Option[SelectionView[Unit]]] = EitherT.pure[S, LeiosVotingDefect](view)
+    def election(slot: Word64): F[Option[VoterElection]] =
+      EitherT.pure[S, LeiosVotingDefect](electionOf.filter(_ => slot == point.slot))
     def announcedBy(p: EbPoint): F[Option[RbHash]] =
       EitherT.liftF(State[World, Option[RbHash]] { w =>
         (w.copy(tipReads = w.tipReads + 1), Option.when(p == point)(tipAt(w.tipReads)).flatten)
@@ -117,16 +125,18 @@ class LeiosVotingSuite extends ScalaCheckSuite:
             case WhetherContinue.ContinueValidating => went.as(Left(i + 1))
           }
       }
-    def addVote(vote: Vote, election: Word64): F[AddVoteResult] =
+    def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult] =
       EitherT.liftF(
-        State[World, AddVoteResult](w => (w.copy(added = w.added :+ vote), answer(vote)))
+        State[World, AddVoteResult](w =>
+          (w.copy(added = w.added :+ vote.vote, accepted = w.accepted :+ vote), answer(vote.vote))
+        )
       )
 
   private val added: Vote => AddVoteResult = _ =>
     AddVoteResult.Added(VoteTally(Weight.zero, Weight.zero, Weight.zero), None)
 
   private def view(announces: Boolean = true, tipHash: Option[RbHash] = Some(announcing)) =
-    Some(SelectionView(chainDep(announces), tipHash, Some(tip), ()))
+    Some(SelectionView(chainDep(announces), tipHash, ()))
 
   private def run(
       e: LeiosVotingEnv[F, Unit, String, Int],
@@ -153,6 +163,37 @@ class LeiosVotingSuite extends ScalaCheckSuite:
     )
     assertEquals(world.validated, 1)
     assertEquals(world.added.map(v => Vote.verify(tip.committee, v).isRight), Vector(true, true))
+  }
+
+  test("each vote is added with its election's slot, committee and window, not the selection's") {
+    // `castVotes`'s `MkAcceptedVote` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/Voting.hs:490-503`): the seats our keys hold in the election's
+    // committee, as the immutable tip forecasts it (`seatedElection`, `:548-560`)
+    val (world, result) =
+      run(env(view(), EbClosureVerdict.Valid(0, 0), added), List(1.second, 2.seconds))
+    assert(result.exists(_.isRight), s"$result")
+    assertEquals(
+      world.accepted.map(a => (a.vote.voter, a.slot, a.committee, a.window)),
+      Vector(
+        (seat(0), point.slot, tip, election.window),
+        (seat(1), point.slot, tip, election.window)
+      )
+    )
+    // another election seats only the first key, once
+    val other = TipCommittee(
+      right(Committee.honoured(Vector(Seat(Weight(Rational(1, 1)), Some(keys(0)._2))))),
+      Weight(Rational(3, 4))
+    )
+    val (seated, _) = run(
+      env(
+        view(),
+        EbClosureVerdict.Valid(0, 0),
+        added,
+        electionOf = Some(VoterElection(other, election.window))
+      ),
+      List(1.second, 2.seconds)
+    )
+    assertEquals(seated.accepted.map(a => (a.vote.voter, a.committee)), Vector((seat(0), other)))
   }
 
   test("the deadline is checked first and is strict: at it a vote is cast, after it none") {
@@ -258,10 +299,9 @@ class LeiosVotingSuite extends ScalaCheckSuite:
     }
   }
 
-  test("no committee, or no seat of our keys, casts no vote, unvalidated") {
-    val noCommittee = view().map(_.copy(committee = None))
+  test("no Leios view of the election, or no seat of our keys, casts no vote, unvalidated") {
     Vector(
-      run(env(noCommittee, EbClosureVerdict.Valid(0, 0), added), List(1.second)),
+      run(env(view(), EbClosureVerdict.Valid(0, 0), added, electionOf = None), List(1.second)),
       run(env(view(), EbClosureVerdict.Valid(0, 0), added), List(1.second), Vector(voting(2))),
       run(env(view(), EbClosureVerdict.Valid(0, 0), added), List(1.second), Vector.empty)
     ).foreach { (world, result) =>
