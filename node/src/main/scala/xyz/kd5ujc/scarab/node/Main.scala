@@ -139,16 +139,16 @@ import xyz.kd5ujc.scarab.network.selection.{
 import xyz.kd5ujc.scarab.node.relay.{ChainServer, Persistence}
 import scala.concurrent.duration.*
 
-/** `follow (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] |
-  * --topology <topology.json>) [--listen <host>:<port>] [--seconds N] [--query-listen off|P]
-  * [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>]
-  * [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full]
-  * [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N]
-  * [--memory-report-seconds N] [--stall-minutes N] [--read-ahead N] [--chain-sync-low N]
-  * [--chain-sync-high N] [--header-first on|off] [--max-inbound N] [--max-outbound N]
-  * [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at
-  * <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket
-  * <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file>]`
+/** `follow (--network preview|preprod|mainnet | (--genesis-dir <dir> | --config <config.json>)
+  * (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>]
+  * [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>]
+  * [--plutus-cases <dir>] [--db <dir>] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N]
+  * [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb]
+  * [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N]
+  * [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off]
+  * [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir>
+  * [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]]
+  * [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file>]`
   *
   * With `--config` the node reads the Haskell node's `config.json` as `cardano-node run` does (the
   * genesis files it names, relative to it, with every hash it lists verified, the hard-fork epochs,
@@ -156,6 +156,8 @@ import scala.concurrent.duration.*
   * `DatabasePath` and `MempoolCapacityBytesOverride`) and with `--topology` its P2P `topology.json`
   * (the peers of the local roots and the bootstrap peers). `--genesis-dir` and `--peer` keep
   * working; with `--config` too, `--genesis-dir` is where the named genesis files are looked up.
+  * `--network` names the official `config.json` and `topology.json` of a public network, built into
+  * the node ([[OfficialNetwork]], #1635), in place of the three, and they are read as with them.
   *
   * Follows the peers from genesis, applying the full ledger rules and Praos chain selection among
   * the peers' chains, and serves the retained ledger states on loopback for comparison against a
@@ -590,6 +592,10 @@ object Main extends IOApp:
     *   `--config`: the Haskell node's configuration file.
     * @param topologyFile
     *   `--topology`: the Haskell node's P2P topology file.
+    * @param network
+    *   `--network`: the public network whose official files, built into the node, the node reads in
+    *   place of `--config`, `--topology` and `--genesis-dir`, which it excludes. [[official]] names
+    *   them as `configFile` and `topologyFile` once they are open, before the run reads them.
     * @param utxoStore
     *   `memory` or `rocksdb`; the default is rocksdb with `--db` and memory without.
     * @param memoryReportSeconds
@@ -700,7 +706,8 @@ object Main extends IOApp:
       startAsNonProducingNode: Boolean = false,
       assertionsFile: Option[Path] = None,
       maxOutbound: Option[OutboundLimit.Connections] = None,
-      utxoWarmMb: Option[Int] = None
+      utxoWarmMb: Option[Int] = None,
+      network: Option[OfficialNetwork] = None
   ):
     /** `ncStartAsNonProducingNode` of the reference: the flags give `Just True` or nothing
       * (`Parsers.hs` 70-72), the configuration file's `StartAsNonProducingNode` a value or nothing
@@ -824,7 +831,7 @@ object Main extends IOApp:
           // asserted last is written
           assertions(options.assertionsFile).use { case given Assertions[IO] =>
             Handle
-              .allow[NodeError](follow(options))
+              .allow[NodeError](official(options).use(requested => follow(requested)))
               .rescue { error =>
                 val (event, code) = startupFailure(error)
                 startupFatal(error).traverse_(stopped) *>
@@ -974,6 +981,22 @@ object Main extends IOApp:
   ): StateBacking[IO, MirrorState] =
     checkpoints.fold(StateBacking.none[IO, MirrorState])(new UtxoBacking[IO, MirrorState](store, _))
 
+  /** The options with the official files of `--network` named as `--config` and `--topology` name
+    * theirs, open where they are built into the node for as long as the resource is in use, so that
+    * the run reads them, and a SIGHUP reads them again, as it reads those
+    * ([[OfficialNetwork.files]]). Without `--network`, the options as they are.
+    */
+  private[node] def official(
+      options: Options
+  )(using Raise[IO, ConfigError]): Resource[IO, Options] =
+    options.network.fold(Resource.pure[IO, Options](options))(network =>
+      OfficialNetwork
+        .files[IO](network)
+        .map(files =>
+          options.copy(configFile = Some(files.config), topologyFile = Some(files.topology))
+        )
+    )
+
   /** The node configuration and topology the options point to, and the options completed from them:
     * the roots of `--peer` and of the topology, and, with `--config`, the socket, database and
     * mempool capacity the file names are the defaults of the flags.
@@ -987,13 +1010,17 @@ object Main extends IOApp:
       done <- completed(options, setup, read.map(_.topology))
     yield done
 
-  /** The node configuration and genesis the options point to. */
+  /** The node configuration and genesis the options point to. Those of `--network` are read once
+    * [[official]] has named them as `--config` would.
+    */
   private[node] def nodeSetup(options: Options): Either[ConfigError, NodeSetup] =
     options.configFile match
       case Some(file) => NodeSetup.fromConfigFile(options.referenceBuild)(file, options.genesisDir)
       case None =>
         options.genesisDir
-          .toRight(ConfigError(ConfigProblem.RequiredOneOf(Set("--config", "--genesis-dir"))))
+          .toRight(
+            ConfigError(ConfigProblem.RequiredOneOf(Set("--config", "--genesis-dir", "--network")))
+          )
           .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
 
   /** The top-level keys of the configuration the node does not read, which it reports at start for
@@ -1416,6 +1443,10 @@ object Main extends IOApp:
     yield code
     for
       _ <- nativeLibrary
+      // which official set `--network` reads, before any of its files is
+      _ <- requested.network.traverse_(network =>
+        Log[IO].emit[NodeEvent](NodeEvent.OfficialConfiguration(network))
+      )
       // the configuration, then the VRF key's permissions, then the genesis and the credentials
       // (`Run.hs` 183-201)
       _ <- requested.configFile.traverse_(file =>
@@ -3371,7 +3402,7 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
 
   /** Flags that take a value and may repeat. */
@@ -3382,6 +3413,7 @@ object Main extends IOApp:
     "genesis-dir",
     "config",
     "topology",
+    "network",
     "seconds",
     "query-port",
     "query-listen",
@@ -3476,10 +3508,25 @@ object Main extends IOApp:
           dir = flags.get("genesis-dir").map(Path.of(_))
           config = flags.get("config").map(Path.of(_))
           topology = flags.get("topology").map(Path.of(_))
+          network <- flags
+            .get("network")
+            .traverse(name => OfficialNetwork.byName.get(name).toRight(invalid("network")))
+          // `--network` names the official files these name, so it is given without them
+          replaced = Set("genesis-dir", "config", "topology").filter(flags.contains)
           _ <- Either.cond(
-            dir.isDefined || config.isDefined,
+            network.isEmpty || replaced.isEmpty,
             (),
-            ConfigError(ConfigProblem.RequiredOneOf(Set("--genesis-dir", "--config")))
+            ConfigError(
+              ConfigProblem.WithUsage(
+                ConfigProblem.ExclusiveFlags("--network", replaced.map(flag => s"--$flag")),
+                Usage
+              )
+            )
+          )
+          _ <- Either.cond(
+            dir.isDefined || config.isDefined || network.isDefined,
+            (),
+            ConfigError(ConfigProblem.RequiredOneOf(Set("--genesis-dir", "--config", "--network")))
           )
           _ <- Either.cond(
             !flags.contains("adopt-legacy-network-identity") || flags.contains("db"),
@@ -3493,9 +3540,9 @@ object Main extends IOApp:
           )
           peerTexts = multi.getOrElse("peer", Nil)
           _ <- Either.cond(
-            peerTexts.nonEmpty || topology.isDefined,
+            peerTexts.nonEmpty || topology.isDefined || network.isDefined,
             (),
-            ConfigError(ConfigProblem.RequiredOneOf(Set("--peer", "--topology")))
+            ConfigError(ConfigProblem.RequiredOneOf(Set("--peer", "--topology", "--network")))
           )
           peers <- peerTexts.traverse(t =>
             Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e)))
@@ -3694,6 +3741,7 @@ object Main extends IOApp:
             flags.contains("start-as-non-producing-node") || flags.contains("non-producing-node"),
           assertionsFile = flags.get("assertions-file").map(Path.of(_)),
           maxOutbound = maxOutbound,
-          utxoWarmMb = warmMb
+          utxoWarmMb = warmMb,
+          network = network
         )
       case _ => Left(usage)

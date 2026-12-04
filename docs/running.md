@@ -70,7 +70,7 @@ operations per second (`opsPerSecond`); exit code 0 when all pass. It runs on th
 ```sh
 java --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
   -cp "$(cat node/target/runtime-classpath.txt)" xyz.kd5ujc.scarab.node.Main follow \
-  (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> | --topology <topology.json>) [options]
+  (--network preview|preprod|mainnet | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> | --topology <topology.json>)) [options]
 ```
 
 (Inside the JDK image with the checkout mounted, or on a host with JDK 25: a developer's path, with JVM options on its
