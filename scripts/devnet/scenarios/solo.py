@@ -74,6 +74,13 @@ def chain_view(events):
     return {"chain": chain, "onChain": mine, "eras": eras, "problems": problems}
 
 
+def tips_record(samples, window):
+    """The tip readings as taken, so a verdict on them can be reproduced: every reading with its unrounded send and
+    answer times and the answer as the socket gave it, and which of them the observation window holds."""
+    return {"readings": [{"sent": s["t"], "answered": s["end"], "tip": s.get("tip")} for s in samples],
+            "window": len(window), "longestStallSeconds": longest_stall(window) if window else None}
+
+
 def whole(value):
     """Whether a value of a JSON answer is a whole number (JSON's `true` is not, though Python counts it as 1)."""
     return isinstance(value, int) and not isinstance(value, bool)
@@ -151,6 +158,9 @@ def solo_failures(events, other, view, samples, window, transaction, min_blocks,
               or numbers.get(a["hash"]) != a["block"]]
     if astray:
         failures.append(f"{len(astray)} tips the socket answered are not blocks of the node's chain: {astray[:2]}")
+    malformed = [a for a in answers if not whole(a.get("slot")) or not whole(a.get("epoch"))]
+    if malformed:
+        failures.append(f"{len(malformed)} tips the socket answered lack a whole slot or epoch: {malformed[:2]}")
     first, last = (block_of(window[0]), block_of(window[-1])) if window else (None, None)
     if first is None or last is None:
         failures.append("the observation window has no tip at its first or its last reading")
@@ -484,11 +494,7 @@ def solo(args):
                            + ENDING_EVENTS + SOLO_PROBLEMS}},
             "chain": {"length": len(view["chain"]), "tip": view["chain"][-1][:16] if view["chain"] else None,
                       "problems": view["problems"]},
-            "tips": {"readings": len(samples), "longestStallSeconds": longest_stall(window),
-                     "windowColumns": ["sent", "answered", "epoch", "slot", "block"],
-                     "window": [[round(s["t"], 2), round(s["end"], 2)]
-                                + [s["tip"].get(k) if isinstance(s["tip"], dict) else None
-                                   for k in ("epoch", "slot", "block")] for s in window]},
+            "tips": tips_record(samples, window),
             "transaction": transaction,
             "stop": {**stop_record, "seconds": round(stop_record["seconds"], 1),
                      "shutdownSnapshot": counts.get("shutdownSnapshot", 0)},
@@ -525,6 +531,7 @@ def solo(args):
             shutil.rmtree(root / "keys", ignore_errors=True)
         if not completed and not failures:
             failures.append("the run ended before its verdict")
+        summary.setdefault("tips", tips_record(samples, window))
         summary["failures"] = failures
         summary["passed"] = completed and not failures
         if root.exists():

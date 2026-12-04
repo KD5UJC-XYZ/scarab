@@ -174,6 +174,21 @@ class VerdictTests(unittest.TestCase):
             window[1]["tip"] = solo.tip(None)
         self.assertTrue(mentions("not blocks of the node's chain", failures(chain(8), window=window)))
 
+    def test_every_tip_answered_has_a_whole_slot_and_epoch(self):
+        for where, field, value in ((2, "slot", False), (1, "epoch", []), (0, "slot", "11"), (1, "epoch", True)):
+            with self.subTest(where=where, field=field, value=value):
+                window = readings(5, 6, 7)
+                window[where]["tip"][field] = value
+                self.assertTrue(mentions("lack a whole slot or epoch", failures(chain(8), window=window)))
+
+    def test_the_tip_readings_are_kept_whole(self):
+        samples = [{"t": 0.123456, "end": 30.004321, "tip": tip(5)}, {"t": 35.0, "end": 35.2, "tip": None}]
+        record = solo.tips_record(samples, samples[:1])
+        self.assertEqual(record["readings"][0], {"sent": 0.123456, "answered": 30.004321, "tip": tip(5)})
+        self.assertIsNone(record["readings"][1]["tip"])
+        self.assertEqual(record["window"], 1)
+        self.assertIsNone(solo.tips_record([], [])["longestStallSeconds"])
+
     def test_every_tip_answered_is_a_block_of_the_chain(self):
         stranger = readings(3)
         stranger[0]["tip"]["hash"] = "ff" * 32
