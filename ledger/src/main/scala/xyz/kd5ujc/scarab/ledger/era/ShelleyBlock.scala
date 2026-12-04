@@ -88,9 +88,9 @@ object ShelleyBlockBody:
     * them into (`FlatBlock.Segments.block`). The block decoder's own reading
     * (`FlatBlock.decodeShelley`) checks the list's length, the counts and the indices before any
     * part is read ([[ofDecoded]]); this reading does not. An auxiliary key `decodeInt` does not
-    * read is refused as such, where its entry is read, apart from an index the bodies do not have. The CBOR of the whole block is parsed before any of it
-    * is read, as for every era: a block whose bytes are not CBOR is refused for that, wherever the
-    * fault is.
+    * read is refused as such, where its entry is read, apart from an index the bodies do not have.
+    * The CBOR of the whole block is parsed before any of it is read, as for every era: a block
+    * whose bytes are not CBOR is refused for that, wherever the fault is.
     */
   private def ofSegments[E <: EraTag, B, W, A](
       segments: FlatBlock.Segments,
@@ -137,7 +137,10 @@ object ShelleyBlockBody:
     yield (
       envelope,
       new ShelleyBlockBody[E](
-        bodies.lazyZip(witnesses).lazyZip(bodies.indices).map((b, w, i) => tx(b, w, auxData.get(i))),
+        bodies
+          .lazyZip(witnesses)
+          .lazyZip(bodies.indices)
+          .map((b, w, i) => tx(b, w, auxData.get(i))),
         envelope.bodySize,
         hash
       )
