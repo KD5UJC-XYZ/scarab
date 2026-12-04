@@ -496,7 +496,7 @@ private[dijkstra] object DijkstraOnePassExpected:
       .zipWithIndex
       .collect {
         case (j, i) if DijkstraCorpus.str(j, "name") == "tx guards empty" => i -> emptyGuards
-        case (j, i) if compressedBlsKeys(DijkstraCorpus.str(j, "name")) => i -> compressedBlsKey
+        case (j, i) if compressedBlsKeys(DijkstraCorpus.str(j, "name"))   => i -> compressedBlsKey
         case (j, i)
             if DijkstraCorpus
               .str(j, "name")

@@ -609,8 +609,7 @@ object QueryAnswers:
     * (`LC.toEraCBOR @era`, `Shelley/Ledger/Query.hs:950`, ouroboros-consensus e22007791db8): a
     * pool's voting key its fourth item where it has one, three items where it has none (`EncCBOR
     * IndividualPoolStake`, `State/PoolDistr.hs:86-98`, cardano-ledger cf400247: the verification
-    * key alone), as
-    * [[LeiosStateCodecs.poolDistr]] writes it.
+    * key alone), as [[LeiosStateCodecs.poolDistr]] writes it.
     */
   private[ntc] val leiosPoolDistr: Codec[mirror.PoolDistr] =
     LeiosStateCodecs.poolDistr(using dijkstraVersion)
@@ -618,10 +617,9 @@ object QueryAnswers:
   /** `QueryResultPoolDistr` at version 12 (`Api/State/Query.hs:873-943`, cardano-ledger cf400247),
     * what `GetPoolDistr2` answers in Dijkstra of the Leios build: each pool's ratio, stake, VRF key
     * hash and voting key, the key a `StrictMaybe` in every entry (four items, `[]` for none), the
-    * verification key alone (`qripsBls`, `:877`, ledger#6226), and
-    * the total active stake. Its source is the set snapshot's pool distribution
-    * (`nesStakePoolDistrG`, `Shelley/LedgerState/Types.hs:692-693`; `calculatePoolDistr`,
-    * `State/SnapShots.hs:676-696`).
+    * verification key alone (`qripsBls`, `:877`, ledger#6226), and the total active stake. Its
+    * source is the set snapshot's pool distribution (`nesStakePoolDistrG`,
+    * `Shelley/LedgerState/Types.hs:692-693`; `calculatePoolDistr`, `State/SnapShots.hs:676-696`).
     */
   private[ntc] val leiosSetDistribution: Codec[mirror.PoolDistr] =
     given ProtVer = dijkstraVersion

@@ -37,8 +37,8 @@ class MinSigVectorSuite extends munit.FunSuite:
     * (`eras/dijkstra/impl/golden/tx.cbor`, from byte 2,757, twice), the pool registration's
     * `exampleBlsKey`: the key `genKeyDSIGNWithContext Nothing` makes of 32 bytes of 42 and the
     * proof `createPossessionProofDSIGN` makes of it (`Dijkstra/Examples.hs:418-432` in
-    * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/` at cf400247), both uncompressed (cardano-base
-    * 3446787a).
+    * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/` at cf400247), both uncompressed
+    * (cardano-base 3446787a).
     */
   private val ledgerGoldenKeyBytes = hex(
     "057565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572e" +
@@ -82,9 +82,9 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(right(MinSig.provePossession(sk)), ledgerGoldenProof)
   }
 
-  /** cardano-base 3446787a's golden values of the MinSig scheme (`cardano-crypto-class/testlib/Test/
-    * Crypto/DSIGN.hs:256-285`, commit 35f9ba9): the key of the signing key 0x0102..20 and its proof,
-    * compared in the compressed form.
+  /** cardano-base 3446787a's golden values of the MinSig scheme
+    * (`cardano-crypto-class/testlib/Test/ Crypto/DSIGN.hs:256-285`, commit 35f9ba9): the key of the
+    * signing key 0x0102..20 and its proof, compared in the compressed form.
     */
   test("cardano-base's golden key and proof of the signing key 0x0102..20") {
     val sk = right(SecretKey.fromBytes(Bytes.wrap(Array.tabulate[Byte](32)(i => (i + 1).toByte))))
@@ -196,7 +196,9 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(right(VerificationKey.fromBytes(padded)), vk)
   }
 
-  test("a certificate's signature is read without the subgroup check, and refused by verification") {
+  test(
+    "a certificate's signature is read without the subgroup check, and refused by verification"
+  ) {
     val v = serde
     val outside = right(Signature.decoded(v(2)))
     assertEquals(Signature.fromBytes(v(2)), Left(BlsError.NotInSubgroup(Operand.Signature)))
@@ -204,7 +206,9 @@ class MinSigVectorSuite extends munit.FunSuite:
     // (`verifyLeiosCert`, cardano-base 3446787a `cardano-crypto-leios/src/Cardano/Crypto/
     // Leios.hs:330-333`)
     val p = devnetPools.head
-    val committee = right(Committee.honoured(Vector(Seat(Weight(xyz.kd5ujc.scarab.codec.Rational.one), Some(p.vk)))))
+    val committee = right(
+      Committee.honoured(Vector(Seat(Weight(xyz.kd5ujc.scarab.codec.Rational.one), Some(p.vk))))
+    )
     val cert = Certificate(right(Signers.of(1, Set(right(SeatId.fromInt(0))))), outside)
     assertEquals(
       Certificate.verify(committee, Weight.zero, rbHash(3), cert),

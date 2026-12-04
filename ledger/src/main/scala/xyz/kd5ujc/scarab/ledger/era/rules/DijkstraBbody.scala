@@ -122,10 +122,10 @@ object DijkstraBbody:
     *   - the block's reference scripts within `maxRefScriptSizePerBlock` (`:456`), counted as
     *     rc-2026w49 counts them: each transaction's batch, its sub-transactions' included, against
     *     the UTxO set LEDGER judges it on (cardano-ledger cf400247, 84ffad3686 and 24a556573b,
-    *     [[DijkstraLedgers.ledgersTransition]]), where 2db03976 counted the top levels' against
-    *     the set before LEDGERS and the outputs before each transaction. The reference checks it,
-    *     and the execution units, in LEDGERS after each transaction, which refuses the same blocks
-    *     with its own failures (`TooManyExUnits`, `BodyRefScriptsSizeTooBig` of
+    *     [[DijkstraLedgers.ledgersTransition]]), where 2db03976 counted the top levels' against the
+    *     set before LEDGERS and the outputs before each transaction. The reference checks it, and
+    *     the execution units, in LEDGERS after each transaction, which refuses the same blocks with
+    *     its own failures (`TooManyExUnits`, `BodyRefScriptsSizeTooBig` of
     *     `ConwayLedgersPredFailure`, `Conway/Rules/Ledgers.hs:66-73`), and after the Peras and
     *     Leios checks (d2f3a10505): those failures, their order and LEDGERS stopping at the first
     *     failing transaction (e818d77ecb) are not mirrored;

@@ -259,8 +259,8 @@ object DijkstraPOOL:
 
   /** The voting key of `params` if its proof of possession does not verify
     * (`verifyLeiosPossessionProof`, `Dijkstra/Rules/Pool.hs:240-250`, cardano-ledger cf400247),
-    * none if it does or there is no key. A key or proof that is not a point the decoder admits, and a failure
-    * of the library, are POOL's defects ([[PoolDefect.BlsKeyUnverifiable]]), as the Leios
+    * none if it does or there is no key. A key or proof that is not a point the decoder admits, and
+    * a failure of the library, are POOL's defects ([[PoolDefect.BlsKeyUnverifiable]]), as the Leios
     * committee's selection treats them.
     */
   def invalid(params: StakePoolParams): Either[PoolDefect, Option[BlsKey]] =
