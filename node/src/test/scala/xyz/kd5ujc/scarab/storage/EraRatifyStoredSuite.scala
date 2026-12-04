@@ -333,7 +333,11 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
         Some(genesis("conway-genesis.json"))
       )(using xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
     )
-    val injected = right("the injected cost models")(ProtocolParams.injectedCostModels(alonzo))
+    val injected = right("the injected cost models")(
+      ProtocolParams.injectedCostModels(alonzo)(using
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+      )
+    )
     val record = GovStateRecord.conway
     val start = right("the translation's era parameters")(record.pparams(translated))
     val nes = leios(path)
