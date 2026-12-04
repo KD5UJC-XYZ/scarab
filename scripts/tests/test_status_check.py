@@ -221,7 +221,11 @@ class VocabularyCase(unittest.TestCase):
             topics = root / "docs/decisions"
             topics.mkdir(parents=True)
             index = topics.with_suffix(".md")
-            index.write_text("##   [Process](decisions/process.md)\n", encoding="utf-8")
+            index.write_text("<!-- Example: [Topic](decisions/example.md) -->\n"
+                             "<!--\n## [Hidden](decisions/hidden.md)\n-->\n"
+                             "```md\n## [Example](decisions/example.md)\n```\n"
+                             "See also [example](decisions/example.md).\n"
+                             "##   [Process](decisions/process.md)\n", encoding="utf-8")
             topic = topics / "process.md"
             topic.write_text(ROW.format(number=1575), encoding="utf-8")
             raw = issue(1575, *TRIAGED, "owner-decision")

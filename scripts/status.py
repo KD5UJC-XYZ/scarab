@@ -49,6 +49,8 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 
+from check_docs import prose_lines
+
 GH_COMMAND = ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json", "number,title,labels"]
 NO_AREA = "none"
 ISSUE_LINK = re.compile(r"issues/(\d+)")
@@ -77,7 +79,9 @@ def read_register(root: Path) -> str:
     if not index.is_file():
         return ""
     text = index.read_text(encoding="utf-8")
-    topics = dict.fromkeys(re.findall(r"\]\(\s*(decisions/[\w-]+\.md)\s*\)", text))
+    heading = re.compile(r"^ {0,3}##[ \t]+\[[^\]\n]+\]\([ \t]*(decisions/[\w-]+\.md)[ \t]*\)(?:[ \t]+#+)?[ \t]*$")
+    visible = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
+    topics = (match[1] for line in prose_lines(visible) if (match := heading.fullmatch(line.text)))
     return "\n".join((index.parent / topic).read_text(encoding="utf-8") for topic in topics)
 
 
