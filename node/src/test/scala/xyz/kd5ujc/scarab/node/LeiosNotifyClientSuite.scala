@@ -700,7 +700,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     for
       atBound <- TestControl.executeEmbed(
         IO.monotonic.flatMap(t0 =>
-          votedAt(dir, 1.second, Vector(vote(0)))().flatMap(r => IO.monotonic.map(t1 => (r, t1 - t0)))
+          votedAt(dir, 1.second, Vector(vote(0)))().flatMap(r =>
+            IO.monotonic.map(t1 => (r, t1 - t0))
+          )
         )
       )
       early <- votedAt(dir, 1.second - 1.nano, Vector(vote(0)))()

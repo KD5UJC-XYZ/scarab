@@ -440,11 +440,6 @@ class LeiosVotesSuite extends FailsOnUncaught:
       }
   }
 
-object LeiosVotesSuite:
-  /** A vote subscription that never yields: a LeiosNotify server with no vote to relay. */
-  val noVotes: cats.effect.Resource[IO, cats.effect.std.Queue[IO, Vote]] =
-    cats.effect.Resource.eval(cats.effect.std.Queue.unbounded[IO, Vote])
-
   // --- a vote a LeiosNotify client accepted (`addVote`, ouroboros-consensus a65b396b
   // `Ouroboros/Consensus/Leios/VoteState.hs:225-337`) ---
 
@@ -494,7 +489,12 @@ object LeiosVotesSuite:
       known <- added(votes, accepted(forged))
       invalidElsewhere <- added(
         votes,
-        AcceptedVote(forged, xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(78L), committee, window)
+        AcceptedVote(
+          forged,
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(78L),
+          committee,
+          window
+        )
       )
     yield
       assertEquals(late, AddVoteResult.ArrivedTooLate)
@@ -507,18 +507,26 @@ object LeiosVotesSuite:
 
   test("an accepted vote is checked against its election's committee, not the tip's") {
     // the tip's committee has seat 3; the election's, three seats, does not
-    val smaller = TipCommittee(right(Committee.honoured(committee.committee.seats.take(3))), committee.threshold)
+    val smaller = TipCommittee(
+      right(Committee.honoured(committee.committee.seats.take(3))),
+      committee.threshold
+    )
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
       past <- added(votes, accepted(vote(3), smaller))
     yield assertEquals(past, AddVoteResult.Invalid(VoteInvalid.SignerNotInCommittee))
   }
 
-  test("a certificate that cannot be assembled keeps the vote, is told, and the next vote retries") {
+  test(
+    "a certificate that cannot be assembled keeps the vote, is told, and the next vote retries"
+  ) {
     // `TraceLeiosAggregationFailed` (`VoteState.hs:269-278` at ouroboros-consensus a65b396b):
     // seats 0 and 3 counted under the full committee, seat 1's quorum under one that ends at seat
     // 2, so seat 3 is past its end
-    val smaller = TipCommittee(right(Committee.honoured(committee.committee.seats.take(3))), committee.threshold)
+    val smaller = TipCommittee(
+      right(Committee.honoured(committee.committee.seats.take(3))),
+      committee.threshold
+    )
     for
       told <- Ref.of[IO, Vector[VoteAggregationDefect]](Vector.empty)
       votes <- LeiosVotes.create[IO](
@@ -548,3 +556,8 @@ object LeiosVotesSuite:
         case _                               => false)
       assert(cert.isDefined)
   }
+
+object LeiosVotesSuite:
+  /** A vote subscription that never yields: a LeiosNotify server with no vote to relay. */
+  val noVotes: cats.effect.Resource[IO, cats.effect.std.Queue[IO, Vote]] =
+    cats.effect.Resource.eval(cats.effect.std.Queue.unbounded[IO, Vote])

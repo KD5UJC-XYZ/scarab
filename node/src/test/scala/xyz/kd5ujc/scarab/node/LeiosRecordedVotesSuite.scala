@@ -19,15 +19,16 @@ import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** The negative space of `checkLeiosVotes` (ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:449-525`): every vote an rc-2026w49
-  * reference node accepted and counted in a recorded devnet run (`fixtures/leios/votes-w49`,
-  * provenance in its README) passes the node's check, from the same peer in the same order, with the
-  * node's skew of 2 s, at the instant the reference traced it, and arrived by its deadline, so that
-  * the node's `addVote` would not call it late (`VoteState.hs:247`). The trace comes after the
-  * reference's own check and its wait for the window, so its instant is no earlier than the vote's
-  * arrival: a vote the node took at that instant it takes at its arrival too, unless it came more
-  * than the skew before its window opened, which the reference refuses as well. The signatures are
-  * not in the trace; the votes carry a throwaway key's, which the check does not read.
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:449-525`): every vote an
+  * rc-2026w49 reference node accepted and counted in a recorded devnet run
+  * (`fixtures/leios/votes-w49`, provenance in its README) passes the node's check, from the same
+  * peer in the same order, with the node's skew of 2 s, at the instant the reference traced it, and
+  * arrived by its deadline, so that the node's `addVote` would not call it late
+  * (`VoteState.hs:247`). The trace comes after the reference's own check and its wait for the
+  * window, so its instant is no earlier than the vote's arrival: a vote the node took at that
+  * instant it takes at its arrival too, unless it came more than the skew before its window opened,
+  * which the reference refuses as well. The signatures are not in the trace; the votes carry a
+  * throwaway key's, which the check does not read.
   */
 class LeiosRecordedVotesSuite extends FailsOnUncaught:
   private val corpus = Path.of("fixtures", "leios", "votes-w49", "accepted.jsonl")
@@ -47,7 +48,8 @@ class LeiosRecordedVotesSuite extends FailsOnUncaught:
     Word32.wrap(field[Long](cluster, "leiosDiffusionPeriodLength"))
   )
 
-  /** One recorded vote: the counting node, its peer, the vote, its election slot and the instant. */
+  /** One recorded vote: the counting node, its peer, the vote, its election slot and the instant.
+    */
   private final case class Recorded(node: Int, peer: Int, vote: Vote, slot: Word64, at: Instant)
 
   private lazy val signer = key(991)._1
@@ -70,7 +72,9 @@ class LeiosRecordedVotesSuite extends FailsOnUncaught:
 
   /** `slotToWallclock` of the cluster's genesis. */
   private def onsetOf(slot: Word64): BigInt =
-    LeiosNotifyHandling.picos(systemStart) + slot.toBigInt * BigInt(slotMillis) * LeiosVoteCheck.PicosPerMilli
+    LeiosNotifyHandling.picos(systemStart) + slot.toBigInt * BigInt(
+      slotMillis
+    ) * LeiosVoteCheck.PicosPerMilli
 
   /** The immutable tip of a cluster in Dijkstra from its first epoch, at the origin: every slot
     * placed and forecast, with Leios.
@@ -113,7 +117,8 @@ class LeiosRecordedVotesSuite extends FailsOnUncaught:
   }
 
   test("each vote came after its window opened less the skew, and well before the grace ran out") {
-    val ages = recorded.map(r => LeiosVoteCheck.ageOf(LeiosNotifyHandling.picos(r.at), onsetOf(r.slot)))
+    val ages =
+      recorded.map(r => LeiosVoteCheck.ageOf(LeiosNotifyHandling.picos(r.at), onsetOf(r.slot)))
     val opens = 3 * periods.announcementMillis.toLong
     val closes = opens + periods.voteMillis.toLong + periods.diffusionMillis.toLong
     assert(ages.forall(_ >= (opens.millis - HeaderEligibility.DefaultSkew)), ages)

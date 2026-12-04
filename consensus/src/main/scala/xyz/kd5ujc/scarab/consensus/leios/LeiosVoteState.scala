@@ -135,9 +135,9 @@ final case class LeiosVoteState private (
   def seenIn(election: Word64, vote: Vote): Boolean =
     points.valuesIterator.exists(p =>
       p.election.exists(_.toBigInt == election.toBigInt) && p.voters.contains(vote.voter)
-    ) || points.get(vote.announcingRbHash).exists(p =>
-      p.election.isEmpty && p.voters.contains(vote.voter)
-    )
+    ) || points
+      .get(vote.announcingRbHash)
+      .exists(p => p.election.isEmpty && p.voters.contains(vote.voter))
 
   /** `queryCert` (`LeiosVoteState.hs:241-243`, ouroboros-consensus 2416493b). */
   def certificate(rbHash: RbHash): Option[Certificate] = points.get(rbHash).flatMap(_.certificate)
@@ -190,7 +190,11 @@ final case class LeiosVoteState private (
         bounded.updated(rbHash, PointVotes(voters, total, cert, point.election.orElse(election))),
         nextOrder
       )
-      (next, AddVoteResult.Added(VoteTally(weight, total, threshold), cert), assembled.left.toOption)
+      (
+        next,
+        AddVoteResult.Added(VoteTally(weight, total, threshold), cert),
+        assembled.left.toOption
+      )
 
 object LeiosVoteState:
   /** `leiosVoteWindow` (`LeiosVoteState.hs:152-153`, ouroboros-consensus d91b3557): how many of the

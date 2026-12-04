@@ -145,11 +145,12 @@ enum EventKind(val area: Area, val severity: Severity):
   /** What the Leios build's LeiosNotify client received (ouroboros-consensus 2416493b
     * `NodeToNode.hs` 683-765): a peer's announcement taken as new and each offer, as the
     * reference's `TraceLeiosPeer` lines; each vote the vote state counted and the certificate it
-    * completed, as its `TraceLeiosVoteAcquired` and `TraceLeiosCertified`; and each vote it accepted
-    * that the vote state had only after its deadline (`TraceLeiosNotifyClientVoteArrivedTooLate`,
-    * ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Trace.hs:10-14`);
-    * and each certificate the vote state could not assemble at the quorum
-    * (`TraceLeiosAggregationFailed`, `Ouroboros/Consensus/Leios/VoteState.hs:189-191`).
+    * completed, as its `TraceLeiosVoteAcquired` and `TraceLeiosCertified`; and each vote it
+    * accepted that the vote state had only after its deadline
+    * (`TraceLeiosNotifyClientVoteArrivedTooLate`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Trace.hs:10-14`); and each certificate the vote
+    * state could not assemble at the quorum (`TraceLeiosAggregationFailed`,
+    * `Ouroboros/Consensus/Leios/VoteState.hs:189-191`).
     */
   case LeiosNotifyAnnouncement extends EventKind(Area.Chain, Severity.Debug)
   case LeiosNotifyOffer extends EventKind(Area.Chain, Severity.Debug)

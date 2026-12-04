@@ -58,11 +58,11 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     if s.seen(v) then (s, AddVoteResult.AlreadyKnown)
     else
       right(VoteInvalid.validate(committee, v)) match
-        case Left(reason)  => (s, AddVoteResult.Invalid(reason))
+        case Left(reason) => (s, AddVoteResult.Invalid(reason))
         case Right(weight) =>
           s.add(v, weight, committee, quorum) match
-            case (next, result, None)    => (next, result)
-            case (_, _, Some(defect))    => fail(s"no certificate: $defect")
+            case (next, result, None) => (next, result)
+            case (_, _, Some(defect)) => fail(s"no certificate: $defect")
 
   private def addAll(votes: Seq[Vote]): (LeiosVoteState, Vector[AddVoteResult]) =
     votes.foldLeft((LeiosVoteState.empty, Vector.empty[AddVoteResult])) { case ((s, rs), v) =>

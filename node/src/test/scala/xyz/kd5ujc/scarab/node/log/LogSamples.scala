@@ -794,7 +794,8 @@ object LogSamples:
       ),
       LeiosNotifyEvent.AggregationFailed(
         announcing,
-        xyz.kd5ujc.scarab.crypto.bls.BlsError.AggregateIsInfinity(xyz.kd5ujc.scarab.crypto.bls.Operand.Signature)
+        xyz.kd5ujc.scarab.crypto.bls.BlsError
+          .AggregateIsInfinity(xyz.kd5ujc.scarab.crypto.bls.Operand.Signature)
       )
     )
 
