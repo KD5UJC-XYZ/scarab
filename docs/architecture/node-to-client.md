@@ -106,9 +106,12 @@ measure is an integer of any size, so a reply always encodes ([approved deviatio
 `[6, #6.24(tx)]`, and an id is asked for as `[era, id]` in that era's form.
 
 **Local ChainSync** (mini-protocol 5) is the `ChainSyncServer` of node-to-node with the payload
-`#6.24(block)` (`CardanoBlockFetch.payloadCodec`, the block as stored, `[era, block]`) and the node-to-client
-limits (`ChainSync.Limits.NodeToClient`: 2.5 MB messages, 1024 intersection candidates, where node-to-node
-allows 65535 bytes). `ChainServer.blockSource` is the same cursor over the immutable store and the volatile
+`#6.24(block)` (`CardanoBlockFetch.localPayloadCodec`, the block as stored, `[era, block]`, of any size) and the
+node-to-client limits (`ChainSync.Limits.NodeToClient`: messages of any size, 1024 intersection candidates, where
+node-to-node allows 65535 bytes), as the reference runs its local ChainSync with no byte limit. Under the Leios
+build a block that certifies an endorser block is sent with that endorser block's transactions in its body
+(`CertifiedEbTxs`), which can take it past the 2.5 MB of a node-to-node block, so a client reads a block of any
+size. `ChainServer.blockSource` is the same cursor over the immutable store and the volatile
 chain as `source`, projecting blocks instead of headers. As the reference's follower does, the first
 instruction after an intersection is a roll-back to the point found (also on node-to-node); devnet `ntc` found
 this by comparing the two servers.
