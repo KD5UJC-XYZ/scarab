@@ -175,14 +175,15 @@ abstract class EraApplyBlock[E <: EraTag](using stored: StoredTxOut[E]):
     * read it from theirs: the network (`networkId`, the Shelley genesis's) and the build's
     * injection of Shelley's UTXO failures ([[injectShelley]]), with the system start and the epoch
     * information the caller gives (`systemStart`, `epochInfo`), each language's view of the
-    * parameters as `languageViews` gives it, and every check validated, so that no caller runs the
-    * block's rules under another policy or on another network.
+    * parameters as `languageViews` gives it, made after the network and the injection are read, and
+    * every check validated, so that no caller runs the block's rules under another policy or on
+    * another network.
     */
   protected def utxoContext(
       globals: Globals,
       systemStart: SystemStart,
       epochInfo: Horizon,
-      languageViews: LanguageViews[E]
+      languageViews: => LanguageViews[E]
   ): UtxoContext[E] =
     UtxoContext[E](
       globals.networkId,
