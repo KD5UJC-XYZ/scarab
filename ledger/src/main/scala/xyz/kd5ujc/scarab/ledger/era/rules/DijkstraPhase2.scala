@@ -123,13 +123,15 @@ object DijkstraPhase2:
           ShelleyBbodyEvent.LedgersEvent(ShelleyLedgersEvent.LedgerEvent(ledger))
         ) =>
       ledger match
-        case DijkstraLedgerEvent.UtxowEvent(
-              AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo))
-            ) =>
-          utxo match
-            case AlonzoUtxoEvent.UtxosEvent(utxos)   => ScriptsTold.ofUtxos[Dijkstra](utxos)
-            case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(ScriptsTold.Applied)
-            case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
+        case DijkstraLedgerEvent.UtxowEvent(utxow) =>
+          // UTXOW's event matched apart: a pattern nested in LEDGER's leaves the family of the
+          // earlier eras' cases unreduced (`UtxowEvent`)
+          utxow match
+            case AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo)) =>
+              utxo match
+                case AlonzoUtxoEvent.UtxosEvent(utxos)   => ScriptsTold.ofUtxos[Dijkstra](utxos)
+                case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(ScriptsTold.Applied)
+                case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
         case DijkstraLedgerEvent.EntitiesEvent(_) | DijkstraLedgerEvent.GovEvent(_) |
             DijkstraLedgerEvent.SubLedgersEvent(_) =>
           None
