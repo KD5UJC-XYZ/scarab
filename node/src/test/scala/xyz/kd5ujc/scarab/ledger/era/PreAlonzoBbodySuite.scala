@@ -352,23 +352,17 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       decoder = ScarabEvaluator.defaultDecoder
     )
     val stampedNes = EraNes.mapUtxo(from)(_.at(block.flat.header.blockNo.toLong))
+    // the pool parameters read in the build's layout, as the node under the build reads them;
+    // 11.2's, which this build does not implement yet, as the replay's
+    val layout = StateLayout
+      .of(globals.ledger.referenceBuild)
+      .getOrElse(block.before.ext.layout.stateLayout)
     ok(s"$what tick")(EraBlock.ticked(ctx)(stampedNes, block.flat.header, block.flat)) match
       case i: EraNes.InEra[e] =>
         NewEpochState
           .retype(i.era, sbe)(i.nes)
           .fold(fail(s"$what: ticked into ${i.era}"))(n =>
-            Case(
-              what,
-              block.raw,
-              n,
-              globals,
-              transition,
-              // the pool parameters read in the build's layout, as the node under the build reads
-              // them; 11.2's, which this build does not implement yet, as the replay's
-              StateLayout
-                .of(globals.ledger.referenceBuild)
-                .getOrElse(block.before.ext.layout.stateLayout)
-            )
+            Case(what, block.raw, n, globals, transition, layout)
           )
 
   /** The node's state before `block`: its new-epoch state, or, before the first block of Shelley,

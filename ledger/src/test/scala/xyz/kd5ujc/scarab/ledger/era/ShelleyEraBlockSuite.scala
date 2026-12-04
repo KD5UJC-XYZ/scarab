@@ -217,8 +217,11 @@ class ShelleyEraBlockSuite extends FunSuite:
     Bytes(Vector(0x82, r.tag, 0x84).map(_.toByte)) ++ headerOf(r.era) ++ body
 
   test("the reference's recorded Shelley, Allegra and Mary block bodies are read as it read them") {
-    val rows = Vector("recd-detached", "era-decoders").flatMap(c =>
-      lines(s"fixtures/reference/$c/cases.jsonl")
+    val rows = Vector(
+      "fixtures/reference/recd-detached/cases.jsonl",
+      "fixtures/reference/era-decoders/cases.jsonl"
+    ).flatMap(path =>
+      lines(path)
         .filter(j => j.hcursor.get[String]("kind").toOption.contains("blockbody"))
         .flatMap(j =>
           j.hcursor.get[String]("era").toOption.flatMap {
