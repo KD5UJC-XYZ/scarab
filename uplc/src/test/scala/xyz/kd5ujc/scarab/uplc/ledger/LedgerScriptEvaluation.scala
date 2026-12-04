@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.uplc.ledger
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{PlutusLanguage, ProtocolMajor}
 import xyz.kd5ujc.scarab.uplc.cek.BudgetMode

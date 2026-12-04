@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.uplc.flat
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import munit.FunSuite
 import xyz.kd5ujc.scarab.uplc.{
   Constant,

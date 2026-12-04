@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.fuzz
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes

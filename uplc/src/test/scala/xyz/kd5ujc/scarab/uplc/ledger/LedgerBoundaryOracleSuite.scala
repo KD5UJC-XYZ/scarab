@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.uplc.ledger
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import io.circe.{Decoder, Json}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}

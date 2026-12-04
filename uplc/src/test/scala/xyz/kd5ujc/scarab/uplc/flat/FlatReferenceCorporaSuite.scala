@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.flat
 
-import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import io.circe.{Decoder, Json}
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest

@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import munit.FunSuite
 import xyz.kd5ujc.scarab.uplc.{Constant, PlutusLanguage, Program, ProtocolMajor, Term}
 import xyz.kd5ujc.scarab.uplc.cek.{

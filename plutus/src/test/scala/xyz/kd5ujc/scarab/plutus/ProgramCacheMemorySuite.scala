@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.plutus
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import xyz.kd5ujc.scarab.uplc.ProtocolMajor
 import xyz.kd5ujc.scarab.uplc.ledger.LedgerEval
 

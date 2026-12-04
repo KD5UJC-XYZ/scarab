@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.uplc.flat
 
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
-
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Bytes
