@@ -14,7 +14,7 @@
                                                    `gh api --paginate 'repos/{owner}/{repo}/issues?state=all'`
     python3 scripts/status.py --issue 567          what a session needs before it works on issue 567: its state,
                                                    labels and milestone, its roadmap id (or those of the issues it
-                                                   cites), the decisions of docs/decisions.md that cite it, the
+                                                   cites), the register decisions that cite it, the
                                                    playbooks for its areas, a suggested level, and its own triage
                                                    problems
 
@@ -27,7 +27,7 @@ The check reports, grouped by violation: an open issue missing an `area:`, `prio
 `area:` label that names neither an sbt module nor `build`, `scripts` or `docs`; one without a milestone whose
 status is neither `status:idea` nor `status:parked`; one with two `status:` labels; `status:in-progress` not
 updated for 7 days and `status:needs-owner` not updated for 14; and, whatever its state, an `owner-decision` issue
-that no row of `docs/decisions.md` cites — the labelling rules are about open issues, and a decision's issue is
+that no decision register row cites — the labelling rules are about open issues, and a decision's issue is
 usually closed by the time the decision is written down. It exits 0 when clean, 1 on violations and 2 when
 `gh` fails. The areas are read from `docs/data/codemap.json` (one per module, as `build.sbt` defines them) and the
 rest of the vocabulary is the one docs/process.md lists.
@@ -66,15 +66,19 @@ def module_areas(codemap: Path = CODEMAP) -> tuple[str, ...]:
 
 
 def decisions_cited(text: str) -> frozenset[int]:
-    """The issues the issue column of the rows of docs/decisions.md cites."""
+    """The issues cited in the issue column of the register."""
     return frozenset(int(number) for line in text.splitlines() if (row := DECISION_ROW.match(line))
                      for number in ISSUE_LINK.findall(row.group(2)))
 
 
 def read_register(root: Path) -> str:
-    """docs/decisions.md, or the empty text when the file is absent (the check then reports every labelled issue)."""
-    path = root / "docs/decisions.md"
-    return path.read_text(encoding="utf-8") if path.is_file() else ""
+    """Read the register's topic pages in index order. A missing index yields no decisions."""
+    index = root / "docs/decisions.md"
+    if not index.is_file():
+        return ""
+    topics = re.findall(r"^## \[[^\]\n]+\]\((decisions/[\w-]+\.md)\)$",
+                       index.read_text(encoding="utf-8"), re.MULTILINE)
+    return "\n".join((index.parent / topic).read_text(encoding="utf-8") for topic in topics)
 
 
 AREAS = module_areas()
@@ -84,7 +88,7 @@ MILESTONES = ("reference-parity", "mainnet-evidence", "leios-dijkstra")
 WITHOUT_MILESTONE = frozenset({"idea", "parked"})
 CHECK_COMMAND = ["gh", "api", "--paginate", "repos/{owner}/{repo}/issues?state=all&per_page=100"]
 OWNER_DECISION = "owner-decision"
-# A row of docs/decisions.md: the date the decision was taken (or "before" the date it was recorded, when no
+# A decision register row: the date the decision was taken (or "before" the date it was recorded, when no
 # record says when), the issues it came from, then the decision.
 DECISION_ROW = re.compile(r"^\|\s*((?:before )?\d{4}-\d{2}-\d{2})\s*\|([^|]*)\|([^|]*)\|")
 
@@ -192,7 +196,7 @@ def check(raw: list[dict], now: datetime, decisions: str = "") -> list[Violation
     """Every violation, in the order of `Kind`, then by issue number.
 
     The register rule reads every issue of `raw`; the labelling rules read the open ones. With no register text
-    every `owner-decision` issue is reported, so a missing `docs/decisions.md` cannot read as clean.
+    every `owner-decision` issue is reported, so a missing register cannot read as clean.
     """
     cited = decisions_cited(decisions)
     found = []
@@ -300,7 +304,7 @@ LEVELS_LINK = "CONTRIBUTING.md#levels"
 
 
 def decisions_citing(number: int, text: str) -> list[str]:
-    """The rows of docs/decisions.md whose issue column cites `number`: date and the decision's first words."""
+    """The register rows whose issue column cites `number`: date and the decision's first words."""
     rows = []
     for line in text.splitlines():
         row = DECISION_ROW.match(line)

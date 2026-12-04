@@ -19,7 +19,7 @@ NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
 TRIAGED = ("area:network", "priority:P2", "status:backlog")
 
 
-# One row of docs/decisions.md, as the register writes them: date, the issues it came from, the decision.
+# One decision register row, as the register writes them: date, the issues it came from, the decision.
 ROW = ("| 2026-10-25 | [#{number}](https://github.com/KD5UJC-XYZ/scarab/issues/{number}) | A decision. "
        "| An invariant. | none recorded | [ADR 0001 amendment](adr/0001-haskell-node-as-reference.md) |")
 
@@ -204,8 +204,15 @@ class VocabularyCase(unittest.TestCase):
             self.assertIn(f"`{milestone}`", text)
 
     def test_the_register_cites_the_issues_of_its_rows(self):
-        cited = status.decisions_cited((ROOT / "docs/decisions.md").read_text(encoding="utf-8"))
+        cited = status.decisions_cited(status.read_register(ROOT))
         self.assertLessEqual({474, 567, 693}, cited)
+
+    def test_register_reads_each_topic_once_in_index_order(self):
+        index = ROOT / "docs/decisions.md"
+        topics = re.findall(r"^## \[.*?\]\((.*?)\)$", index.read_text(encoding="utf-8"), re.MULTILINE)
+        pages = [index.parent / topic for topic in topics]
+        self.assertCountEqual(pages, index.with_suffix("").glob("*.md"))
+        self.assertEqual(status.read_register(ROOT), "\n".join(page.read_text(encoding="utf-8") for page in pages))
 
     def test_a_row_dated_before_its_record_is_a_row(self):
         row = ("| before 2026-11-18 | [#924](https://github.com/KD5UJC-XYZ/scarab/issues/924) | ~~A decision.~~ "
