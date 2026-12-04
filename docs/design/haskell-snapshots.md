@@ -804,8 +804,11 @@ DRep pulser is written completed, `Conway/Governance/DRepPulser.hs:468-472`); `P
 build reads the earlier one, so a file recorded under `leios-rc-2026w47` or `leios-b004fe0c` is refused by name
 (`ReferenceBuild.renamed` is empty), and a database of the earlier build is imported again. Read from the encoders
 at ouroboros-consensus 34a515b8 (the sources of a65b396b) and cardano-ledger fa5547e6 (the sources of cf400247 but
-for the PlutusV4 cost model's count), and checked on `state` files a node of the build wrote, these records differ
-from the table above:
+for the PlutusV4 cost model's count), these records differ from the table above. All but the voting keys' were
+checked byte for byte on `state` files a node of rc-2026w48 wrote, whose records they are; the voting keys' changed
+at rc-2026w49 (cardano-ledger cf400247), of which no `state` file is captured yet. After a follow of a private
+devnet of the rc-2026w49 image into Dijkstra, the node's new-epoch state and UTxO, as `DebugNewEpochState` and
+`GetUTxOWhole` answer them, were byte-equal to the reference node's:
 
 - the snapshot's outer version is 2 (`snapshotEncodingVersion2`, `Storage/LedgerDB/Snapshots.hs:462-476`);
 - the Shelley ledger state is `[tip, state, transition]`, with no version and no cumulative transaction bytes

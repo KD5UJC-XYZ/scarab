@@ -780,8 +780,8 @@ revisions are in section 1 and `docs/data/reference-pins.json`.
 
 ### 12.1 How the build was identified
 
-- Since 2026-12-04 the reference build is release `rc-2026w49` (tag commit `70af14be` of `ouroboros-leios`,
-  `leios-rc-2026w49`, #1573), the build of the testnet respun from that day. Its image
+- Since 2026-12-04 the reference build is release `rc-2026w49` of `ouroboros-leios` (its tag moved to the re-cut,
+  commit `f29ddfb0`, on 2026-12-04; `leios-rc-2026w49`, #1573), the build of the testnet respun from that day. Its image
   `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49` as re-cut on 2026-12-04 (digest
   `sha256:eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f`, which `scripts/devnet/dijkstra.py`
   pins) reports cardano-node `78843ec2cf0b43fd323387224c60df66acc636c5` (branch `leios-main`): `2570ee81`, which the
@@ -790,10 +790,11 @@ revisions are in section 1 and `docs/data/reference-pins.json`.
   `cf400247eedcc2d442e89bbdd48ac3e79c977f66` but for that count, `Plutus/CostModels.hs`), ouroboros-consensus
   `34a515b82439260f08513b6a4655a32e0caf634b` (the sources of `a65b396bd67e209edaad2ec874e13c6105da85fa`),
   ouroboros-network `7732e7ec55aebe14248b4958fd58050a7d723d71` and cardano-base
-  `3446787a29853c81fab4ae85e24d4beb71607aae`. The build drops the prototype's compatibility formats (its release
-  notes, ouroboros-leios `CHANGELOG.md`, `rc-2026w49`), and its ledger state layout is not `rc-2026w47`'s: Scarab
-  reads no snapshot recorded under a former name of the build, and a database of the earlier build is imported
-  again (section 1, [snapshots](running/snapshots.md)).
+  `3446787a29853c81fab4ae85e24d4beb71607aae`. Its release notes (ouroboros-leios `CHANGELOG.md`, `rc-2026w49`) say
+  that it no longer carries the prototype's wire and certificate formats and requires a respin, and its ledger state
+  layout is not `rc-2026w47`'s: Scarab reads no snapshot recorded under a former name of the build, so a node of it
+  syncs the respun chain from its genesis or imports a database of the new build
+  ([snapshots](running/snapshots.md)).
 - From 2026-11-23 to 2026-12-04 the reference build was release `rc-2026w47` (published 2026-11-20,
   `leios-rc-2026w47`, #1365). Its image `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w47` (digest
   `sha256:9f10c52796370fc5a0aaceb81d7ffe492d9ac371970c8ea33ecfba1bae2c16cd`) reports cardano-node
