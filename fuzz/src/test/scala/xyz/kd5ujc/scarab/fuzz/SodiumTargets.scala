@@ -694,7 +694,7 @@ object SodiumTargets:
   // --- the targets -------------------------------------------------------------------------------
 
   /** A differential target: the share of the run's cases it takes (a case costs it up to two
-    * milliseconds, a decoder's microseconds, and the fuzz gate has one hour for all of them), the
+    * milliseconds, a decoder's microseconds, and the fuzz gate's job limit covers all of them), the
     * kinds its run must count at least once, and the fixed cases it checks first.
     */
   final case class Differential(
