@@ -114,7 +114,9 @@ recovers those bytes, but unsigned notes are never authority: the consumer must 
 reviewed baseline can retain the original bytes in Git. Inventory/licence reports
 are not legal or advisory approval, even when no unresolved declaration is counted.
 A release's licence review counts only the items that are new
-([the register of reviewed licences](release-candidates.md#frozen-transport-contract)).
+([the register of reviewed licences](release-candidates.md#frozen-transport-contract)). The release notes point to the
+corresponding source of the image's GPL components as the register's obligations name it: the exact Temurin source
+archive with its SHA-256, and Ubuntu's archive for the installed package versions the image SBOM lists.
 
 Retries use the original canonical candidate run, artifact ID/digest and manifest
 hash through the explicit retained-candidate inputs. They do not rebuild and replace

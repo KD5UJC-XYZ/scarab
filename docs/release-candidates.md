@@ -127,8 +127,8 @@ already reviewed: each entry names a `component` and records the licence conclus
 `reviewedOn` and `decidedBy: owner`. The report lists an item the register names under `reviewed`,
 with the entry it matched, and every other item under `unresolved`; the manifest's `unresolvedCount`
 counts only those new items, and its status stays `review-required`. An item matches only when its
-component, without the scanner's per-scan `package-id` qualifier, equals an entry's `component`
-exactly, other qualifiers included. An entry names one version and covers no other, so a new version
+component, without the scanner's per-scan `package-id` qualifier (removed only when it occurs once with an
+alphanumeric id), equals an entry's `component` exactly, other qualifiers included. An entry names one version and covers no other, so a new version
 of a component, or the same version with another qualifier (another `repository_url`, say), is new
 again until an entry for it is added. An installed package without a copyright file is reported by
 name alone, and an entry must name a version, so no entry covers it.

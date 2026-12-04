@@ -4,21 +4,21 @@
     {
       "component": "os:ubuntu@24.04",
       "licence": "A collection of packages, each under its own licence (mostly GPL and LGPL, and permissive licences)",
-      "obligations": "Retain each package's copyright file (the image keeps them under /usr/share/doc) and make the corresponding source available (Ubuntu's public archive publishes it).",
+      "obligations": "Retain each package's copyright file (the image keeps them under /usr/share/doc); the corresponding source is the source package of each installed version, listed with its version in the image SBOM, in Ubuntu's archive for noble (https://launchpad.net/ubuntu/noble), which the release notes point to.",
       "reviewedOn": "2026-12-04",
       "decidedBy": "owner"
     },
     {
       "component": "pkg:generic/oracle/openjdk@25.0.4.1%2B1-LTS?repository_url=https%3A%2F%2Fgithub.com%2Fadoptium%2Fjdk25u.git",
       "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
-      "obligations": "Keep the runtime's notices (the image keeps /opt/java/openjdk/legal) and make the corresponding source available (Adoptium publishes the Temurin source; a pointer suffices).",
+      "obligations": "Keep the runtime's notices (the image keeps /opt/java/openjdk/legal); the corresponding source is the upstream archive OpenJDK25U-jdk-sources_25.0.4.1_1.tar.gz (SHA-256 cb9e50d2eb3de72ffd28466d7c511b4039b4bc4bd8f0d276d1e4cf81e30fdf09) of Adoptium's release jdk-25.0.4.1+1, https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.4.1%2B1, which the release notes point to.",
       "reviewedOn": "2026-12-04",
       "decidedBy": "owner"
     },
     {
       "component": "pkg:maven/jrt-fs/jrt-fs@25.0.4.1",
       "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
-      "obligations": "Part of the same Temurin runtime, under the same terms: keep its notices (the image keeps /opt/java/openjdk/legal) and make the corresponding source available (Adoptium publishes the Temurin source; a pointer suffices).",
+      "obligations": "Part of the same Temurin runtime, under the same terms: keep its notices (the image keeps /opt/java/openjdk/legal); the corresponding source is the upstream archive OpenJDK25U-jdk-sources_25.0.4.1_1.tar.gz (SHA-256 cb9e50d2eb3de72ffd28466d7c511b4039b4bc4bd8f0d276d1e4cf81e30fdf09) of Adoptium's release jdk-25.0.4.1+1, https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.4.1%2B1, which the release notes point to.",
       "reviewedOn": "2026-12-04",
       "decidedBy": "owner"
     }

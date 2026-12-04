@@ -89,7 +89,9 @@ class LicenceReviewsTest(unittest.TestCase):
                'pkg:generic/oracle/openjdk@25.0.4.1+1-LTS?package-id=2',
                'pkg:generic/oracle/openjdk@25.0.4.1%2B1-LTS?package-id=3&repository_url=https%3A%2F%2Fexample.org',
                'pkg:deb/ubuntu/jrt-fs@25.0.4.1?package-id=4', 'jrt-fs', 'os:ubuntu@24.04?', 'os:ubuntu@24.04#',
-               'os:ubuntu@24.04?package-id', 'os:ubuntu@24.04?package-id=']
+               'os:ubuntu@24.04?package-id', 'os:ubuntu@24.04?package-id=',
+               'pkg:maven/jrt-fs/jrt-fs@25.0.4.1?package-id=%GG',
+               'pkg:maven/jrt-fs/jrt-fs@25.0.4.1?package-id=1&package-id=2']
         unresolved, reviewed = licence_reviews.split([item(c) for c in new], register)
         self.assertEqual((unresolved, reviewed), ([item(c) for c in new], []))
 

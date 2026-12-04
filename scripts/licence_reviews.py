@@ -13,6 +13,7 @@ from candidate_manifest import loads
 PATH = 'release/licence-reviews.json'
 ENTRY = {'component', 'licence', 'obligations', 'reviewedOn', 'decidedBy'}
 DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
+SCAN_ID = re.compile(r'[0-9A-Za-z]+')
 NO_COPYRIGHT = 'installed package has no retained copyright file'
 UNINTERPRETED = 'component licence interpretation requires review'
 
@@ -33,13 +34,19 @@ def scan_id(segment):
 
 
 def subject(component):
-    """The component without its `package-id=<id>` qualifier; everything else stays as written, a malformed
-    `package-id` and empty segments included."""
+    """The component without its `package-id=<id>` qualifier, removed only when it occurs once with a plain
+    alphanumeric id as the scanner writes it; everything else stays as written, so a malformed or repeated
+    `package-id`, and empty segments, keep a component from matching an entry."""
     rest, mark, subpath = component.partition('#')
     path, question, query = rest.partition('?')
     if question:
-        kept = [q for q in query.split('&') if not scan_id(q)]
-        path += '?' + '&'.join(kept) if kept else ''
+        segments = query.split('&')
+        ids = [i for i, q in enumerate(segments) if q.partition('=')[0] == 'package-id']
+        if len(ids) == 1 and SCAN_ID.fullmatch(segments[ids[0]].partition('=')[2]):
+            kept = segments[:ids[0]] + segments[ids[0] + 1:]
+            path += '?' + '&'.join(kept) if kept else ''
+        else:
+            path += '?' + query
     return path + mark + subpath
 
 
