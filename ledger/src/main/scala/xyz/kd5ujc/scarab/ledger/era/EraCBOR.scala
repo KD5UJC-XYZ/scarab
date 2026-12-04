@@ -80,6 +80,13 @@ object Encoding:
   /** `encodeNull`. */
   val encodeNull: Encoding = Chain.one(0xf6.toByte)
 
+  /** `encodePreEncoded` (`Encoder.hs:274-275`, cardano-ledger f649f975): bytes already encoded,
+    * written as they are, as a memoized value is written (`EncCBOR (MemoBytes t)`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs:166-167`, cardano-ledger
+    * f649f975).
+    */
+  def encodePreEncoded(b: Bytes): Encoding = Chain.fromSeq(b.toArray.toIndexedSeq)
+
   private val listLenIndef: Encoding = Chain.one(0x9f.toByte)
   private val mapLenIndef: Encoding = Chain.one(0xbf.toByte)
   private val break: Encoding = Chain.one(0xff.toByte)

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import cats.Eval
 import cats.syntax.foldable.*
+import cats.syntax.semigroup.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.NativeScript as FlatNativeScript
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyMultiSig
@@ -62,6 +63,18 @@ object ShelleyTx:
   )(using t: EraTx[E], l: t.bodyOf.Level[L]): Boolean =
     val vhks = t.witsOf.addrTxWits(t.wits[L](tx)).map(_.keyHash)
     ShelleyScripts.evalMultiSig(vhks, isMultiSig(multiSig))
+
+  /** `EncCBOR (ShelleyTx l era)` (`Shelley/Tx.hs:247-256`, cardano-ledger f649f975), which
+    * Shelley's, Allegra's and Mary's transactions share: the record of three items, a definite list
+    * of three (`Rec ShelleyTx`), then the body and the witness set, each written as the bytes it
+    * was read from (`To`, a memoized part's `encodePreEncoded`), and the auxiliary data so written
+    * or null (`encodeNullStrictMaybe`). The transaction keeps no bytes of its own, so a list
+    * received in another form (indefinite, or its head long) is written as this one.
+    */
+  def encCBOR(body: Bytes, wits: Bytes, auxData: Option[Bytes]): Encoding =
+    Encoding.encodeListLen(3) |+| Encoding.encodePreEncoded(body) |+|
+      Encoding.encodePreEncoded(wits) |+|
+      Encoding.encodeNullStrictMaybe(Encoding.encodePreEncoded)(auxData)
 
   /** `shelleyMinFeeTx` (`Shelley/Tx.hs:264-267`, cardano-ledger f649f975): the fee per byte of the
     * transaction's size (`sizeTxF`) and the fixed fee.
