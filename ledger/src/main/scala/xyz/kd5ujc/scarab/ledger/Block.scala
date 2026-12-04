@@ -329,8 +329,8 @@ object Block:
     def auxiliary: Either[ChainError, Node] = item(3)
 
     /** The block's list of four items, its header and three segments, as the reference's record of
-      * `1 + numSegComponents` items (`Block.hs:106-111`): a list of another length refused as the
-      * block decoder refuses it.
+      * `1 + numSegComponents` items (`Block.hs:106-111`, cardano-ledger f649f975): a list of
+      * another length refused as the block decoder refuses it.
       */
     def length: Either[ChainError, Unit] = Either.cond(items.sizeIs == 4, (), lengthFailure)
 
