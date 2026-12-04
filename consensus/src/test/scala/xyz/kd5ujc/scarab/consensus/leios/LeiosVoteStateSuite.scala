@@ -337,11 +337,23 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     // reached below the pruned slot records and tells none
     assertEquals(pruned.prunedCertificates(slot5).certificate(announcing), cert)
     assertEquals(pruned.prunedCertificates(slot6).certificate(announcing), None)
-    val late = Seq(0, 1, 2, 3).foldLeft(
+    // the vote that reaches the quorum (the third) records and tells none
+    val late = Seq(0, 1, 2).foldLeft(
       (LeiosVoteState.empty.prunedCertificates(slot6), AddVoteResult.NoCommittee)
     ) { case ((s, _), i) => addIn(s, vote(i, announcing), slot5, 100) }
     assertEquals(late._1.certificate(announcing), None)
-    assert(late._2 match
-      case AddVoteResult.Added(_, None) => true
-      case _                            => false)
+    late._2 match
+      case AddVoteResult.Added(tally, None) => assertEquals(tally.tally, quorum)
+      case other                            => fail(s"not the quorum told of none: $other")
+  }
+
+  test("a tally a vote with a deadline counted for leaves the window, whatever votes follow") {
+    // a seat's vote without a deadline, then another's with one: the tally stays past the window
+    // of votes without a deadline until the pruning passes the deadline
+    val (first, _) = add(LeiosVoteState.empty, vote(0, announcing))
+    val (both, _) = addIn(first, vote(1, announcing), slot5, 100)
+    val crowded =
+      (1 to LeiosVoteState.Window + 1).foldLeft(both)((s, i) => add(s, vote(4, rbHash(300 + i)))._1)
+    assertEquals(crowded.voters(announcing).keySet, Set(seat(0), seat(1)))
+    assertEquals(add(crowded, vote(0, announcing))._2, AddVoteResult.AlreadyKnown)
   }

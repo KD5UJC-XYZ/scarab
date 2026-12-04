@@ -215,9 +215,13 @@ final case class LeiosVoteState private (
       val rbHash = vote.announcingRbHash
       // a vote with a deadline is kept until the pruning passes it, however many other
       // announcements are voted for meanwhile (`recordVote`, `pruneVotes`, `VoteState.hs:346-424`
-      // at a65b396b); only one without, which no pruning forgets, counts against the window
+      // at a65b396b), and takes its block's tally out of the window, as does any later vote for a
+      // block a vote with a deadline counted for; only a tally of votes without one, which no
+      // pruning forgets, counts against the window
       val (bounded, nextOrder) =
-        if validUntil.isDefined then (points, order)
+        if validUntil.isDefined then (points, order.filterNot(_ == rbHash))
+        // a block out of the window with a tally: a vote with a deadline took it out
+        else if points.contains(rbHash) && !order.contains(rbHash) then (points, order)
         else LeiosVoteState.boundPoints(rbHash, points, order)
       val point = bounded.getOrElse(rbHash, PointVotes.empty)
       // `insertLookupWithKey` replaces the seat's earlier entry, so its weight leaves the total;
