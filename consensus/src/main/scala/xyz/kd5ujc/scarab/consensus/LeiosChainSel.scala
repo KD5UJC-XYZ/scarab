@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** Whether a block's body carries a Leios certificate. */
 enum LeiosCert derives CanEqual:
@@ -36,74 +37,44 @@ object LeiosBlockInfo:
       )
     case _: Block.Shelley | _: Block.Byron => Absent
 
-/** The endorser blocks whose closure is acquired, each with the youngest slot it was announced at
-  * (`AcquiredLeiosEbs`, ouroboros-consensus 2416493b `LeiosDemoTypes.hs:213-290`): what the
-  * ChainDB's `cdbAcquiredLeiosEbs` holds. `bySlot` is the reverse index of `youngest`, which the
-  * pruning reads.
+/** The endorser block points whose closure the store holds (`AcquiredEbs`, ouroboros-consensus
+  * a65b396b `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/
+  * Leios.hs:92-123`): each point acquired, its slot and endorser block's hash, and the slot the set
+  * was last pruned to, below which no point is recorded, so that an acquisition that arrives after
+  * a pruning cannot undo it.
   */
-final case class AcquiredLeiosEbs private (
-    youngest: Map[EbHash, BigInt],
-    bySlot: SortedMap[BigInt, Set[EbHash]]
-):
-  /** `acquiredLeiosEbsSetMember`. */
-  def contains(hash: EbHash): Boolean = youngest.contains(hash)
+final case class AcquiredLeiosEbs private (points: SortedSet[EbPoint], prunedSlot: BigInt):
+  /** `isAcquiredEb`. */
+  def contains(point: EbPoint): Boolean = points.contains(point)
 
-  /** `insertAcquiredLeiosEb`: `None` if nothing changed (the hash is held at this slot or a younger
-    * one); else whether the hash is novel, and the set with it at the youngest of its slots.
-    */
-  def inserted(point: EbPoint): Option[(Boolean, AcquiredLeiosEbs)] =
-    val slot = point.slot.toBigInt
-    youngest.get(point.hash) match
-      case None =>
-        Some(
-          (
-            true,
-            AcquiredLeiosEbs(youngest.updated(point.hash, slot), added(bySlot, slot, point.hash))
-          )
-        )
-      case Some(previous) if slot <= previous => None
-      case Some(previous) =>
-        val moved = added(removed(bySlot, previous, point.hash), slot, point.hash)
-        Some((false, AcquiredLeiosEbs(youngest.updated(point.hash, slot), moved)))
+  /** `insertAcquiredEb`: the point recorded, none where it is older than the pruning. */
+  def inserted(point: EbPoint): Option[AcquiredLeiosEbs] =
+    Option.unless(point.slot.toBigInt < prunedSlot)(copy(points = points + point))
 
-  /** `pruneAcquiredLeiosEbs`: without every hash whose youngest announcement is older than the
-    * immutable tip's slot, `None` if there is none (or the tip is the origin).
+  /** `pruneAcquiredEbs`: without every point older than the immutable tip's slot, which the set is
+    * then pruned to; `None` if nothing changed (or the tip is the origin).
     */
   def pruned(immutableTip: Option[BigInt]): Option[AcquiredLeiosEbs] =
     immutableTip.flatMap { tip =>
-      val (gone, kept) = bySlot.span((slot, _) => slot < tip)
-      Option.when(gone.nonEmpty)(
-        AcquiredLeiosEbs(youngest -- gone.valuesIterator.flatten, kept)
-      )
-    }
-
-  private def added(
-      index: SortedMap[BigInt, Set[EbHash]],
-      slot: BigInt,
-      hash: EbHash
-  ): SortedMap[BigInt, Set[EbHash]] =
-    index.updated(slot, index.getOrElse(slot, Set.empty) + hash)
-
-  private def removed(
-      index: SortedMap[BigInt, Set[EbHash]],
-      slot: BigInt,
-      hash: EbHash
-  ): SortedMap[BigInt, Set[EbHash]] =
-    index.get(slot).map(_ - hash).fold(index) { left =>
-      if left.isEmpty then index - slot else index.updated(slot, left)
+      val (gone, kept) = points.partition(_.slot.toBigInt < tip)
+      val at = tip.max(prunedSlot)
+      Option.when(gone.nonEmpty || at != prunedSlot)(AcquiredLeiosEbs(kept, at))
     }
 
 object AcquiredLeiosEbs:
-  val empty: AcquiredLeiosEbs = AcquiredLeiosEbs(Map.empty, SortedMap.empty)
+  private given Ordering[EbPoint] =
+    Ordering.by[EbPoint, (BigInt, String)](p => (p.slot.toBigInt, p.hash.bytes.hex))
 
-  /** `acquiredLeiosEbsFromList`: the completed points of the store's scan at open. */
+  val empty: AcquiredLeiosEbs = AcquiredLeiosEbs(SortedSet.empty, BigInt(0))
+
+  /** `mkAcquiredEbs`: the completed points of the store's scan at open. */
   def of(points: Vector[EbPoint]): AcquiredLeiosEbs =
-    points.foldLeft(empty)((acquired, p) => acquired.inserted(p).fold(acquired)(_._2))
+    points.foldLeft(empty)((acquired, p) => acquired.inserted(p).getOrElse(acquired))
 
-/** What the gate reads of a block of the forest: its predecessor's hash (none: genesis) and its
-  * Leios fields.
+/** What the gate reads of a block of the forest: its slot, its predecessor's hash (none: genesis)
+  * and its Leios fields (`BlockInfo` 's `biSlotNo`, `biPrevHash` and `biLeios`).
   */
-final case class LeiosForestBlock(prevHash: Option[Bytes], info: LeiosBlockInfo)
+final case class LeiosForestBlock(slot: BigInt, prevHash: Option[Bytes], info: LeiosBlockInfo)
 
 /** The acquired-endorser-block gate of chain selection (ouroboros-consensus 2416493b
   * `Storage/ChainDB/Impl/ChainSel.hs:1778-1844`): a ranking block whose certificate references an
@@ -123,11 +94,16 @@ object LeiosCertGate:
       hash: Bytes
   ): Boolean =
     lookup(hash) match
-      case None                                                               => false
-      case Some(LeiosForestBlock(_, LeiosBlockInfo(LeiosCert.Absent, _)))     => false
-      case Some(LeiosForestBlock(None, LeiosBlockInfo(LeiosCert.Carried, _))) => true
-      case Some(LeiosForestBlock(Some(previous), LeiosBlockInfo(LeiosCert.Carried, _))) =>
-        lookup(previous).flatMap(_.info.announced).forall(eb => !acquired.contains(eb))
+      case None                                                                  => false
+      case Some(LeiosForestBlock(_, _, LeiosBlockInfo(LeiosCert.Absent, _)))     => false
+      case Some(LeiosForestBlock(_, None, LeiosBlockInfo(LeiosCert.Carried, _))) => true
+      // the certified point: the predecessor's slot and the endorser block it announced
+      // (`isParkedCertRB`'s `certified`, ouroboros-consensus a65b396b
+      // `Storage/ChainDB/Impl/Leios.hs:147-153`)
+      case Some(LeiosForestBlock(_, Some(previous), LeiosBlockInfo(LeiosCert.Carried, _))) =>
+        lookup(previous)
+          .flatMap(p => p.info.announced.map(eb => EbPoint(Word64.clamped(p.slot), eb)))
+          .forall(point => !acquired.contains(point))
 
   /** The hashes of `forest` the gate hides (`ignoreUnacquiredCertRB`, `ignoreUnacquiredCertRBSuc`,
     * `ChainSel.hs:1828-1844` at ouroboros-consensus 2416493b).
@@ -145,11 +121,11 @@ object LeiosCertGate:
       invalid: Bytes => Boolean
   ): Set[Bytes] =
     val announcers = forest.collect {
-      case (hash, LeiosForestBlock(_, LeiosBlockInfo(_, Some(announced)))) if announced == eb =>
+      case (hash, LeiosForestBlock(_, _, LeiosBlockInfo(_, Some(announced)))) if announced == eb =>
         hash
     }.toSet
     forest.collect {
-      case (hash, LeiosForestBlock(Some(previous), LeiosBlockInfo(LeiosCert.Carried, _)))
+      case (hash, LeiosForestBlock(_, Some(previous), LeiosBlockInfo(LeiosCert.Carried, _)))
           if announcers(previous) && !invalid(hash) =>
         hash
     }.toSet

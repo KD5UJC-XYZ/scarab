@@ -182,7 +182,11 @@ class LeiosEbGateSuite extends FailsOnUncaught:
     announcingAndCertifying.map { (announcing, certifying) =>
       val forest = Map(
         announcing.header.hash ->
-          LeiosForestBlock(announcing.header.prevHash, announcing.metadata.leios)
+          LeiosForestBlock(
+            announcing.header.slot,
+            announcing.header.prevHash,
+            announcing.metadata.leios
+          )
       )
       val acquired = AcquiredLeiosEbs.of(
         Vector(EbPoint(Word64.clamped(announcing.header.slot), eb))
@@ -533,9 +537,9 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       for
         _ <- acquired.acquired(EbPoint(LeiosStoreSuite.slot(3), eb))
         _ <- acquired.pruned(BigInt(3))
-        kept <- acquired.snapshot.map(_.contains(eb))
+        kept <- acquired.snapshot.map(_.contains(EbPoint(LeiosStoreSuite.slot(3), eb)))
         _ <- acquired.pruned(BigInt(4))
-        gone <- acquired.snapshot.map(_.contains(eb))
+        gone <- acquired.snapshot.map(_.contains(EbPoint(LeiosStoreSuite.slot(3), eb)))
       yield assertEquals((kept, gone), (true, false))
     }
   }
