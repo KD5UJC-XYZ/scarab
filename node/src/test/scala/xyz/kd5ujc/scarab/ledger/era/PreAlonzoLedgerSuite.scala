@@ -97,13 +97,15 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   * and to the reference's recorded verdicts, under each reference build and both validation
   * policies:
   *
-  *   - the era-walking captures (`fixtures/eras`, `fixtures/chain-dep`, each replayed from genesis
-  *     by the node's rules): every block of the era whose state before it is of the era, on that
-  *     state ticked to its slot, its transactions applied one after another, the era's LEDGERS on
-  *     each prefix of the block giving the flat LEDGERS's state (so the state after each
-  *     transaction, each judged at its index in the block, the state threaded through the
-  *     certificates), and the whole block the node's state after it; an empty block leaves the
-  *     state as it is; the only block not judged, the era's first, holds no transaction;
+  *   - the era-walking captures (`fixtures/eras`, `fixtures/chain-dep`, the reference's blocks
+  *     replayed from genesis by the node's flat rules, which are the oracle here: no ledger state
+  *     of the reference is recorded): every block of the era whose state before it is of the era,
+  *     the era-typed state threaded from block to block (each block's result, in the node's state
+  *     after it, ticked to the next block's slot), the era's LEDGERS on each prefix of the block
+  *     giving the flat LEDGERS's state and the whole block the node's state after it; an empty
+  *     block leaves the state as it is; the only block not judged, the era's first, holds no
+  *     transaction, and no captured block holds more than one, so the threading within a block
+  *     rests on the crafted two-transaction case below;
   *   - the era's cases of the refusal corpora with their states, LEDGER at the root where a
   *     submitted transaction is judged, every failure recorded: the same verdict, failures whole
   *     and in order, and state as the flat LEDGER, each refusal under 11.1 with every check the
