@@ -1455,6 +1455,23 @@
       "candidateRequired": false
     },
     {
+      "id": "pre-alonzo-refusal-corpus-era-utxo",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The Shelley, Allegra and Mary cases of the reference refusal corpora (their families and bootstrap-attributes corpora, 8 per era), judged by the era-typed UTXO of each era (Shelley's utxoInductive, Allegra's utxoTransition, which Mary runs) with PPUP under it, under every reference build and both validation policies, and the same cases under 32 combinations of changed parameters, network and UTxO set. Not UTXOW, LEDGER or the block rules, and not wired into the node.",
+      "assertion": "Where every failure of the reference's refusal is of UTXO or PPUP, the era-typed rule's failures encode to the reference's refusal bytes exactly; on every case and every changed case the era-typed UTXO gives the flat UTXO's judgment: the same failures in order, or the same UTxO set and totals, deposits, fees, instant stake and governance state after.",
+      "rationale": "The era-typed UTXO of these eras replaces the flat one at the switch (#85 stage 5); the recorded refusals and the flat rule's judgments show it keeps the reference's failures and state changes before then.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "ShelleyEraUtxoSuite, AllegraEraUtxoSuite and MaryEraUtxoSuite (PreAlonzoUtxoSuite.scala) compare the refusal bytes of the three cases per era whose failures are UTXO's or PPUP's, and every case and changed case with the flat rule; predicates the corpora never fail are compared on crafted bodies.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoUtxoSuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "conway-submission-verdicts-era-rules",
       "classification": "native-parity",
       "status": "covered",

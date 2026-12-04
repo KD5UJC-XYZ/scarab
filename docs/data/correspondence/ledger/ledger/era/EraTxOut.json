@@ -148,6 +148,23 @@
     }
    ]
   },
+  "def ledger.era.MinCoinTxOut#getMinCoinTxOut": {
+   "class": "Mirror",
+   "digest": "b4d36745ee6caabe",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs",
+     "lines": [
+      398,
+      399
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
   "given ledger.era.EraTxOut.alonzo": {
    "class": "Mirror",
    "digest": "80f7c86b0fd360f4",
@@ -200,6 +217,57 @@
     }
    ]
   },
+  "given ledger.era.MinCoinTxOut.allegra": {
+   "class": "Mirror",
+   "digest": "2d5ba60087e6a211",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxOut.hs",
+     "lines": [
+      31,
+      31
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
+  "given ledger.era.MinCoinTxOut.mary": {
+   "class": "Mirror",
+   "digest": "1508407355bc3b09",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/TxOut.hs",
+     "lines": [
+      33,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
+  "given ledger.era.MinCoinTxOut.shelley": {
+   "class": "Mirror",
+   "digest": "46a918fed89372ca",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs",
+     "lines": [
+      94,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
   "object ledger.era.AlonzoTxOuts": {
    "class": "Mirror",
    "digest": "b581271e68affced",
@@ -217,6 +285,29 @@
      "symbol": "utxoEntrySize"
     }
    ]
+  },
+  "trait ledger.era.MinCoinTxOut": {
+   "class": "Mirror",
+   "digest": "a1f658a9e4324f87",
+   "evidence": [
+    "ShelleyEraUtxoSuite",
+    "AllegraEraUtxoSuite",
+    "MaryEraUtxoSuite"
+   ],
+   "note": "the member getMinCoinTxOut of EraTxOut as a class of its own, with Shelley's, Allegra's and Mary's instances, until every era's EraTxOut instance has the member (#85); Alonzo's and Babbage's are still functions",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs",
+     "lines": [
+      398,
+      399
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMinCoinTxOut"
+    }
+   ]
   }
  },
  "glue": [
@@ -225,6 +316,12 @@
     "object ledger.era.BabbageTxOuts"
    ],
    "reason": "objects that stand for the reference's modules of functions (`Alonzo/Scripts.hs`, `State/UTxO.hs`, `Shelley/UTxO.hs`, `Mary/UTxO.hs`, `Babbage/UTxO.hs`, `Alonzo/Tx.hs`, the `TxInfo.hs` and `Context.hs` of the script context, the `Indexable` instances of `Alonzo/TxBody.hs`, plutus-ledger-api's `V1` to `V4`, plutus-tx's `Ratio`), which Scala needs to hold top-level functions under a name"
+  },
+  {
+   "definitions": [
+    "object ledger.era.MinCoinTxOut"
+   ],
+   "reason": "the companion of MinCoinTxOut, which holds its instances: a Scala container with no counterpart of its own"
   },
   {
    "definitions": [
