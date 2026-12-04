@@ -39,7 +39,7 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
-     "symbol": "POOLUPDATE"
+     "symbol": "poolUpdateTransition"
     }
    ]
   },
@@ -55,11 +55,11 @@
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
      "lines": [
       46,
-      61
+      146
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
-     "symbol": "POOLUPDATE"
+     "symbol": "poolUpdateTransition"
     }
    ]
   }
