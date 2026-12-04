@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.data.NonEmptyVector
+import cats.data.{NonEmptyChain, NonEmptyVector}
 import cats.effect.Async
 import cats.mtl.Raise
 import cats.syntax.all.*
 import cats.Id
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, VersionWord16}
-import xyz.kd5ujc.scarab.ledger.{StorageError, WitnessCheck}
+import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{
   BothLevels,
   EraTx,
@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraEraPParams, EbReferences}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraClosure,
   DijkstraEb,
+  DijkstraLedgerPredFailure,
   EbPredFailure,
   LeiosClosureDefect,
   ShelleyUtxow
@@ -47,8 +48,9 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, UtxoReadView, UtxoStore}
   * ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
   * Shelley/Leios.hs:178-272`; `EbReBuilderInitError`, `EbReBuilderError`,
   * `EbReBuilderFinalizerError`, `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/
-  * ReBuilder.hs:113-150`, cardano-ledger cf400247). A transaction's own refusal is the mempool's
-  * [[Rejection]].
+  * ReBuilder.hs:113-150`, cardano-ledger cf400247), and a transaction's own refusal by LEDGER
+  * ([[TxInvalid]]). A transaction the node gives no verdict on is its own
+  * [[Rejection.DijkstraUnjudged]].
   */
 enum EbRefusal:
   /** The references against the state's announcement and `maxEndorserBlockReferencesSize`
@@ -63,6 +65,15 @@ enum EbRefusal:
     * (expected).
     */
   case DeclaredTxsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+
+  /** The transaction at `index` does not apply: LEDGER's failures on it, in the order the judgment
+    * reports them (`EbReBuilderTxError txIx (DijkstraEbReBuilderTxError failures)`,
+    * `ReBuilder.hs:144, 187-190, 357-359`, which consensus reports as `EndorsedTxInvalid ix err`,
+    * ouroboros-consensus a65b396b `Shelley/Leios.hs:252, 279-281`). The index is the transaction's
+    * position in the endorser block (`Map.size ebrbsTxs`, `ReBuilder.hs:300-301`), which LEDGER's
+    * environment does not carry (`ledgerIx = minBound`, `:397`).
+    */
+  case TxInvalid(index: Int, failures: NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]])
 
   /** The transaction at `index` is not the one its reference names. */
   case TxHashMismatch(index: Int, mismatch: Mismatch[RelEQ, LeiosTxHash])
@@ -93,6 +104,8 @@ enum EbRefusal:
       s"transaction $i is ${m.supplied.bytes.hex}, its reference ${m.expected.bytes.hex}"
     case TxSizeMismatch(i, m) =>
       s"transaction $i of ${m.supplied} bytes, its reference ${m.expected}"
+    case TxInvalid(i, fs) =>
+      s"transaction $i does not apply: ${fs.toChain.toVector.mkString("; ")}"
     case NoSuchReference(i) => s"no reference for transaction $i"
     case TxsSizeTooBig(m)   => s"transactions of ${m.supplied} bytes, at most ${m.expected}"
     case ExUnitsTooBig(m) =>
@@ -117,13 +130,25 @@ enum EbRefusal:
   */
 object LeiosClosureCheck:
 
-  /** How a closure's transaction is taken (`decide`, `LeiosVoting.hs:495-502` at 2416493b). */
+  /** How a closure's transaction is taken (`decide`, `LeiosVoting.hs:495-502` at 2416493b; the
+    * cached flag of `validateEraEndorserBlock`, ouroboros-consensus a65b396b
+    * `Shelley/Leios.hs:212-214, 264-268`).
+    */
   enum Step derives CanEqual:
-    /** The cache holds it as validated under the state's major version: `reapplyTx`. */
+    /** The cache holds it as validated under the state's major version: supplied as validated,
+      * LEDGER without the static checks.
+      */
     case Reapply
 
-    /** Anything else: `applyTx`, with every check. */
+    /** Anything else: supplied as it is, LEDGER with every check. */
     case Apply
+
+    /** The validation LEDGER runs the transaction with (`ReBuilder.hs:302-312`, cardano-ledger
+      * cf400247).
+      */
+    def validation: TxEnv.Validation = this match
+      case Reapply => TxEnv.Validation.NonStatic
+      case Apply   => TxEnv.Validation.All
 
   object Step:
     /** `decide` of a transaction against the cache's `cached` under `protVer` (`== SJust
@@ -170,12 +195,12 @@ object LeiosClosureCheck:
         param(dp.hkdMaxRefScriptSizePerEndorserBlockL[Id])(pp).value.toLong
       )
 
-  /** `mkInitEbReBuilderStateDijkstra` 's checks (`ReBuilder.hs:203-251`, cardano-ledger cf400247),
+  /** `mkInitEbReBuilderStateDijkstra` 's checks (`ReBuilder.hs:204-252`, cardano-ledger cf400247),
     * the first failure the refusal: an announcement in the state (`EbReBuilderInitNoAnnouncement`),
     * the references' size at most `maxEndorserBlockReferencesSize`, their hash and size the
     * announced ones, the announced endorser block not applied, the announcement's slot the state's
     * last tick (`lastTickSlot`), then the declared sizes' sum, saturated at a `Word32`
-    * (`:246-251`), at most `maxEndorserBlockTxsSize`.
+    * (`:246-252`), at most `maxEndorserBlockTxsSize`.
     */
   def initChecks(
       announced: Option[EbAnnouncement],
@@ -225,12 +250,13 @@ object LeiosClosureCheck:
     VersionWord16.toVersionWord16(state.protocolMajor)
 
   /** `goValidate` (`LeiosVoting.hs:504-542` at 2416493b): each transaction of the closure, in its
-    * order, on the state the ones before it left, at the slot and in the context of `env`: by
-    * [[DijkstraState.reapplyIntervening]] where its step is [[Step.Reapply]], by
-    * [[DijkstraState.applyIntervening]] (`applyTx lcfg Intervene slot`) where it is [[Step.Apply]].
-    * The first that does not apply ends the check, its refusal the verdict (`abandon`, `:555-557`);
-    * a refusal without a verdict of the rules ([[Rejection.DijkstraUnjudged]]) ends it as well, and
-    * no vote is cast for the block. A valid closure counts the transactions reapplied and those
+    * order, on the state the ones before it left, at the slot and in the context of `env`, by
+    * Dijkstra's LEDGER as rc-2026w49's re-builder applies it (`snocTxEbReBuilderDijkstra`,
+    * `ReBuilder.hs:298-315`, cardano-ledger cf400247; [[DijkstraState.rebuild]]) with its step's
+    * validation ([[Step.validation]]). The first that does not apply ends the check, LEDGER's
+    * failures and its position the verdict ([[EbRefusal.TxInvalid]]; `abandon`, `:555-557` at
+    * 2416493b); one the node gives no verdict on ([[Rejection.DijkstraUnjudged]]) ends it as well,
+    * and no vote is cast for the block. A valid closure counts the transactions reapplied and those
     * applied (`EbClosureValid`).
     *
     * With a [[Rebuild]], as rc-2026w49's `go` over `snocTxEbReBuilder` (ouroboros-consensus
@@ -262,10 +288,10 @@ object LeiosClosureCheck:
             refScripts <- rebuild
               .traverse(_ => at.state.batchRefScriptsSize(tx))
               .leftMap(_ -> at.validated)
-            next <- (step match
-              case Step.Reapply => at.state.reapplyIntervening(tx, env)
-              case Step.Apply   => at.state.applyIntervening(tx, env)
-            ).leftMap(_ -> at.validated)
+            next <- at.state
+              .rebuild(tx, env, step.validation)
+              .leftMap[Stop](_ -> at.validated)
+              .flatMap(_.leftMap[Stop](fs => EbRefusal.TxInvalid(index, fs) -> at.validated))
             counted <- rebuild.fold(Right(at)) { r =>
               snoc(
                 r,
@@ -298,11 +324,11 @@ object LeiosClosureCheck:
         at => Checked(EbClosureVerdict.Valid(at.reapplied, at.validated.size), at.validated)
       )
 
-  /** `snocTxEbReBuilderDijkstra` 's checks after a transaction applied (`ReBuilder.hs:322-345`,
+  /** `snocTxEbReBuilderDijkstra` 's checks after a transaction applied (`ReBuilder.hs:317-323`,
     * cardano-ledger cf400247): its reference, the one at its position
     * (`EbReBuilderNoSuchReference`), names its hash and declares its size
-    * (`validateClaimedSizeAndHash`, `:381-403`), then the transactions so far within the endorser
-    * block's limits (`validateBlockLimits`, `:371-379`; `validateEbTxsSize`, `validateEbExUnits`,
+    * (`validateClaimedSizeAndHash`, `:370-391`), then the transactions so far within the endorser
+    * block's limits (`validateBlockLimits`, `:361-369`; `validateEbTxsSize`, `validateEbExUnits`,
     * `validateEbRefScriptsSize`, `Dijkstra/Rules/ EbLedgers.hs:213-245`): their bytes, their
     * execution units (`exUnitsStAnnTx`, each transaction's and its sub-transactions' redeemers) and
     * their batches' reference scripts, `refScripts` with this transaction's added. The totals after
