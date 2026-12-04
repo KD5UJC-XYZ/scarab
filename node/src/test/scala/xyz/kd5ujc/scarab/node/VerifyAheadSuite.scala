@@ -909,6 +909,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       applied(bad, 0).map { run =>
         assertEquals(run.refused.map(_._1), Some(flagged))
         assertEquals(run.asked, 1, s"block $flagged")
+        // asked when the cache warmed the block, before the rules ran
+        assertEquals(run.firstAsked, Some(flagged), s"block $flagged")
       }
     }
   }

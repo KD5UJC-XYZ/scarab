@@ -135,10 +135,10 @@ class ShelleySwitchSuite extends FunSuite:
   test("the era runs' clock is the flat rules' on every recorded Shelley, Allegra and Mary block") {
     val placement = Placement(setup.praos.geometry, setup.byronHistory, setup.praos.forks)
     val start = setup.globals.systemStart
+    // the first block of each era among them, applied on a state of the era before
     val checked = samples.indices.drop(1).count { i =>
-      (samples(i).block, samples(i - 1).era) match
-        case (b: Block.Shelley, before)
-            if Set(Era.Shelley, Era.Allegra, Era.Mary).contains(b.era) && before == b.era =>
+      samples(i).block match
+        case b: Block.Shelley if Set(Era.Shelley, Era.Allegra, Era.Mary).contains(b.era) =>
           val state = samples(i - 1).mirror
           val h = b.header
           assertEquals(
@@ -149,7 +149,7 @@ class ShelleySwitchSuite extends FunSuite:
           true
         case _ => false
     }
-    assert(checked > 0)
+    assertEquals(checked, 298)
   }
 
   // ---- a block the era's reader refuses ------------------------------------------------------
