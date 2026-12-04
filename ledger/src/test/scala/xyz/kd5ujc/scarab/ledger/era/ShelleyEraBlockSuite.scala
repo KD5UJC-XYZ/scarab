@@ -350,6 +350,42 @@ class ShelleyEraBlockSuite extends FunSuite:
         case ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, _)) => ()
         case other => fail(s"${r.era}: the decoder's $other")
       }
+      // every body before any witness set: of a later body refused and an earlier witness set
+      // refused, the body's
+      val twoBodies = Vector(bodies(0), badBody)
+      val bodyFirst = r.read(
+        block(r, header, twoBodies, Vector(badWits, wits(0)), noAux),
+        StateLayout.Node11_1
+      )
+      assertEquals(
+        bodyFirst.map(_ => ()),
+        bodyCause(block(r, header, twoBodies, Vector(wits(0), wits(0)), noAux)).map(_ => ()),
+        s"${r.era}: the later body's, not the earlier witness set's"
+      )
+      assert(bodyFirst.left.exists(_.isInstanceOf[AlonzoBlockError.Era]), s"${r.era}: $bodyFirst")
+      assertNotEquals(
+        bodyFirst.map(_ => ()),
+        bodyCause(
+          block(r, header, Vector(bodies(0), bodies(0)), Vector(badWits, wits(0)), noAux)
+        ).map(_ => ()),
+        s"${r.era}: the two causes differ"
+      )
+      // every witness set before the auxiliary data: of a witness set and an auxiliary value
+      // refused, the witness set's
+      val badAux = map(uint(0) -> bytes(Bytes(Vector(1.toByte))))
+      val witsFirst =
+        r.read(block(r, header, bodies, wits.updated(0, badWits), badAux), StateLayout.Node11_1)
+      assertEquals(
+        witsFirst.map(_ => ()),
+        bodyCause(block(r, header, bodies, wits.updated(0, badWits), noAux)).map(_ => ()),
+        s"${r.era}: the witness set's, not the auxiliary value's"
+      )
+      assert(witsFirst.left.exists(_.isInstanceOf[AlonzoBlockError.Era]), s"${r.era}: $witsFirst")
+      assertNotEquals(
+        witsFirst.map(_ => ()),
+        bodyCause(block(r, header, bodies, wits, badAux)).map(_ => ()),
+        s"${r.era}: the two causes differ"
+      )
       // an index out of range and one witness set too many: the index's
       val (e4, f4) = causes(r, block(r, header, bodies, wits :+ wits(0), map(outOfRange -> map())))
       e4 match
