@@ -74,6 +74,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraLedgerPredFailure,
   DijkstraMempoolPredFailure,
   DijkstraMempoolRun,
+  DijkstraRebuilderRun,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
   InjectMempoolFailure
@@ -650,13 +651,18 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       )
       .leftMap(d => unjudged(id)(DijkstraUnjudged.Rules(d)))
       .flatMap(_.leftMap(refused(id)))
-      .map((after, proposals) =>
-        copy(ls =
-          after.copy[Dijkstra](utxo =
-            after.utxo.copy[Dijkstra](gov = after.utxo.gov.copy(cgsProposals = proposals))
-          )
-        )
+      .map(withProposals)
+
+  /** The state of the ledger state `after` a rule, its governance state's proposals `proposals`. */
+  private def withProposals(
+      after: LedgerState[Dijkstra],
+      proposals: Proposals[Dijkstra]
+  ): DijkstraState =
+    copy(ls =
+      after.copy[Dijkstra](utxo =
+        after.utxo.copy[Dijkstra](gov = after.utxo.gov.copy(cgsProposals = proposals))
       )
+    )
 
   /** `applyTxWithFullValidation` (`Shelley/API/Mempool.hs:406-413`, cardano-ledger 9df9f98c) of `t`
     * as it is (`defaultApplyShelleyBasedTx`, ouroboros-consensus 2416493b
@@ -687,40 +693,48 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       DijkstraValidated(stAnnTx, EraPParams.dijkstra.ppProtocolVersionL.get(r.pp), env.slot)
     )
 
-  /** `applyTx lcfg Intervene slot tx` of a transaction of an endorser block's closure
-    * (`validateEbClosure`, `LeiosVoting.hs:519-542`, ouroboros-consensus 2416493b): the transaction
-    * with the validity flag the block declares, applied as it is with every check ([[applyFull]]);
-    * `Intervene` leaves the flag alone, so a transaction whose flag its scripts contradict is
-    * refused, not applied as a collateral-only one. The ledger after it.
+  /** Dijkstra's LEDGER on `tx`, a transaction of an endorser block's closure, as rc-2026w49's
+    * re-builder resolves it (`snocTxEbReBuilderDijkstra`,
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:298-315`,
+    * cardano-ledger cf400247; [[DijkstraRebuilderRun.ledger]]): annotated against the state's UTxO
+    * set with an empty cache at the state's parameters (`unsafeMakeValidatedTx`,
+    * `Shelley/API/Mempool.hs:140-159`), then LEDGER, with no MEMPOOL check before it, in the
+    * re-builder's environment (`ledgerEnv`, `ReBuilder.hs:393-400`: the slot of the state's last
+    * tick, which the voter ticks the state to, no epoch, the least index;
+    * [[DijkstraClosure.mkMempoolEnv]] of the slot), with `validation`: every check for a
+    * transaction supplied as it is ([[TxEnv.Validation.All]], `ValidateAll`, `:310-312`), the
+    * static ones skipped for one the transaction cache holds validated
+    * ([[TxEnv.Validation.NonStatic]], `ValidateSuchThat (notElem lblStatic)`, `:304-306`, whose
+    * protocol version is the state's own, as `supply` makes its token from this state,
+    * ouroboros-consensus a65b396b `Shelley/Leios.hs:264-268`). The transaction's validity flag is
+    * the block's. No verdict ([[Rejection.DijkstraUnjudged]]), LEDGER's failures, or the state
+    * after.
     */
-  def applyIntervening(
+  def rebuild(
       tx: ETx[TxLevel.Top, Dijkstra],
-      env: DijkstraPoolEnv
-  ): Either[Rejection, DijkstraState] =
-    validatedFull(tx, env).map(_._1)
-
-  /** `reapplyTx lcfg slot (assumeValidatedClosureTx lcfg slot st tx) st` of a transaction of an
-    * endorser block's closure that the node's [[xyz.kd5ujc.scarab.node.LeiosTxCache]] holds as
-    * validated under the major protocol version of this state (`validateEbClosure`,
-    * `LeiosVoting.hs:511-518`, ouroboros-consensus 2416493b): the token is made against this state
-    * (`assumeValidatedClosureTx`, `Shelley/Ledger/Leios.hs:179-191`), the transaction annotated
-    * against its UTxO set with an empty cache at its parameters' protocol version
-    * (`unsafeMakeValidatedTx`, `Shelley/API/Mempool.hs:132-151`, cardano-ledger 9df9f98c); so
-    * `reapplyValidatedTx` (`:420-440`) meets the same major version and runs MEMPOOL without the
-    * static checks (`ValidateSuchThat (notElem lblStatic)`, `defaultReapplyValidatedTx`,
-    * `:298-323`): no witness is checked and no script evaluated, the validity flag taken as the
-    * block declares it. The ledger after it.
-    */
-  def reapplyIntervening(
-      tx: ETx[TxLevel.Top, Dijkstra],
-      env: DijkstraPoolEnv
-  ): Either[Rejection, DijkstraState] =
+      env: DijkstraPoolEnv,
+      validation: TxEnv.Validation
+  ): Either[Rejection, Either[NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]], DijkstraState]] =
     val r = readable
-    for
-      u <- utxoOf(tx)
-      stAnnTx = DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx)
-      next <- judged(tx.id, r, stAnnTx, env, TxEnv.Validation.NonStatic)
-    yield next
+    utxoOf(tx).flatMap { u =>
+      DijkstraRebuilderRun
+        .ledger(
+          env.rules,
+          DijkstraClosure.mkMempoolEnv(env.slot, r.pp, account),
+          DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx),
+          u,
+          env.context(validation),
+          ls,
+          r.proposals,
+          env.evaluator,
+          env.verdicts,
+          env.decoder
+        )
+        .bimap(
+          d => unjudged(tx.id)(DijkstraUnjudged.Rules(d)),
+          _.map((after, proposals) => withProposals(after, proposals))
+        )
+    }
 
   /** The major protocol version of the state's parameters (`pvMajor`, `Shelley/Leios.hs:221-223`,
     * ouroboros-consensus a65b396b).

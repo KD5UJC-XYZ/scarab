@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.IO
 import cats.mtl.{Handle, Raise}
+import cats.data.{NonEmptyList, NonEmptySet}
 import cats.syntax.all.*
 import io.circe.parser
 import java.nio.file.{Files, Path}
@@ -11,14 +12,23 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, WitnessCheck}
+import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, TxEnv, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, IsPhase2Valid, Tx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraCorpus, DijkstraTx}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraContextError, DijkstraCorpus, DijkstraTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoContextError,
+  BabbageContextError,
+  CollectError,
+  Mismatch,
+  MultiAssetValue,
+  Value as EraValue
+}
+import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayUtxosPredFailure,
   DijkstraClosure,
   DijkstraLedgerPredFailure,
-  DijkstraMempoolPredFailure,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
   LeiosClosureDefect,
@@ -179,9 +189,18 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       LeiosClosureCheck.applyClosure(closure.map(entry), state, envOf(s))
     }
 
+  /** UTXO's failure of inputs the UTxO set does not hold, under LEDGER's UTXOW. */
+  private def spendsMissing(failure: DijkstraLedgerPredFailure[Dijkstra]): Boolean = failure match
+    case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+          DijkstraUtxowPredFailure.UtxoFailure(DijkstraUtxoPredFailure.BadInputsUTxO(_))
+        ) =>
+      true
+    case _ => false
+
+  /** LEDGER's refusal of a closure's transaction: its position and the failures in order. */
   private def refused(verdict: EbClosureVerdict[Rejection | EbRefusal, ?]) = verdict match
-    case EbClosureVerdict.Invalid(Rejection.DijkstraRefused(id, failures)) =>
-      (id, failures.toChain.toVector)
+    case EbClosureVerdict.Invalid(EbRefusal.TxInvalid(index, failures)) =>
+      (index, failures.toChain.toVector)
     case other => fail(s"not a refusal of the rules: $other")
 
   test(
@@ -191,12 +210,11 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("a closure that spends its inputs twice is refused at its second transaction") {
-    checked(Vector(tx, tx)).map(v =>
-      assertEquals(
-        refused(v),
-        (tx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
-      )
-    )
+    checked(Vector(tx, tx)).map { v =>
+      val (index, failures) = refused(v)
+      assertEquals(index, 1)
+      assert(failures.exists(spendsMissing), s"$failures")
+    }
   }
 
   test("an altered transaction is refused by the ledger, the closure with it") {
@@ -208,14 +226,12 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .submitted(submitted.take(at) ++ hex("021a0002990e") ++ submitted.drop(at + fee.size))
       .fold(e => fail(e.toString), _.tx)
     checked(Vector(altered)).map { v =>
-      val (id, failures) = refused(v)
-      assertEquals(id, altered.id)
+      val (index, failures) = refused(v)
+      assertEquals(index, 0)
       assert(
         failures.exists {
-          case DijkstraMempoolPredFailure.LedgerFailure(
-                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
-                  DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_)
-                )
+          case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_)
               ) =>
             true
           case _ => false
@@ -232,12 +248,10 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val (_, failures) = refused(v)
       assert(
         failures.exists {
-          case DijkstraMempoolPredFailure.LedgerFailure(
-                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
-                  DijkstraUtxowPredFailure.UtxoFailure(
-                    DijkstraUtxoPredFailure.UtxosFailure(
-                      ConwayUtxosPredFailure.ValidationTagMismatch(_, _)
-                    )
+          case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                DijkstraUtxowPredFailure.UtxoFailure(
+                  DijkstraUtxoPredFailure.UtxosFailure(
+                    ConwayUtxosPredFailure.ValidationTagMismatch(_, _)
                   )
                 )
               ) =>
@@ -373,11 +387,10 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
       yield
         assertEquals(withStore, EbClosureVerdict.Valid(0, 1))
-        // without the store the state holds none of them: MEMPOOL's own refusal
-        assertEquals(
-          refused(without),
-          (tx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
-        )
+        // without the store the state holds none of them: LEDGER's refusal of the missing inputs
+        val (index, failures) = refused(without)
+        assertEquals(index, 0)
+        assert(failures.exists(spendsMissing), s"$failures")
     }
   }
 
@@ -572,16 +585,58 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     // the closure is folded over this step: each transaction applies to the state the one before
     // it left, its governance state's proposals included (`goValidate`, `LeiosVoting.hs:504-542` at ouroboros-consensus 2416493b)
     val after = proposalState
-      .applyIntervening(proposalTx, proposalEnv)
-      .fold(r => fail(r.message), identity)
+      .rebuild(proposalTx, proposalEnv, TxEnv.Validation.All)
+      .fold(r => fail(r.message), _.fold(fs => fail(s"$fs"), identity))
     assert(heldProposal(after), "the proposal is held after")
-    // and a second application on it is MEMPOOL's refusal of spent inputs, not a governance one
+    // and a second application on it is LEDGER's refusal at its position, as the re-builder runs
+    // LEDGER with no MEMPOOL check of spent inputs first (`snocTxEbReBuilderDijkstra`,
+    // `ReBuilder.hs:314-315, 357-359`, cardano-ledger cf400247): its spent input missing from the
+    // UTxO set before it and from the set after the sub-transactions, its value not conserved,
+    // in full and in the legacy mode, and its scripts' context missing that input
+    // (`dijkstraUtxoTransition`, `Dijkstra/Rules/Utxo.hs:350-354, 367-388`), no governance failure
+    val spent = EraTxBody.dijkstra
+      .inputs[TxLevel.Top](proposalTx.body)(using BothLevels.Top)
+      .toVector
+    val in = spent match
+      case Vector(only) => only
+      case other        => fail(s"not one input: $other")
+    def utxo(f: DijkstraUtxoPredFailure[Dijkstra]): DijkstraLedgerPredFailure[Dijkstra] =
+      DijkstraLedgerPredFailure.DijkstraUtxowFailure(DijkstraUtxowPredFailure.UtxoFailure(f))
+    val unbalanced: Mismatch[RelEQ, EraValue[Dijkstra]] =
+      Mismatch(MultiAssetValue.ofAda(0), MultiAssetValue.ofAda(43499999459142L))
+    given cats.Order[xyz.kd5ujc.scarab.ledger.TxIn] = cats.Order.fromOrdering
+    val missing = utxo(DijkstraUtxoPredFailure.BadInputsUTxO(NonEmptySet.one(in)))
     assertEquals(
       refused(
         LeiosClosureCheck
           .applyClosure(Vector(entry(proposalTx), entry(proposalTx)), proposalState, proposalEnv)
       ),
-      (proposalTx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
+      (
+        1,
+        Vector(
+          missing,
+          missing,
+          utxo(DijkstraUtxoPredFailure.ValueNotConservedUTxO(unbalanced)),
+          utxo(DijkstraUtxoPredFailure.ValueNotConservedInLegacyMode(unbalanced)),
+          utxo(
+            DijkstraUtxoPredFailure.UtxosFailure(
+              ConwayUtxosPredFailure.CollectErrors(
+                NonEmptyList.one(
+                  CollectError.BadTranslation[Dijkstra](
+                    DijkstraContextError.ConwayContextError(
+                      ConwayContextError.BabbageContextError(
+                        BabbageContextError.AlonzoContextError(
+                          AlonzoContextError.TranslationLogicMissingInput(in)
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
     )
   }
 
