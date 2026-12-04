@@ -620,6 +620,33 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       case other => fail(s"$other")
   }
 
+  test(s"$name: each version gate at its edge: the pool's network and MIR transfers from 5.0") {
+    val at41 = ppE.copy(protocolMajor = 4, protocolMinor = 1)
+    val at50 = ppE.copy(protocolMajor = 5, protocolMinor = 0)
+    // `hardforkAlonzoValidatePoolAccountAddressNetID` (`Shelley/Era.hs:248-251`, cardano-ledger
+    // f649f975): `pvMajor pv > natVersion @4`, so 4.1 accepts any network and 5.0 checks it
+    val other = if g.networkId.wire == 0 then 1 else 0
+    val wrongNetwork = Vector(t.mkRegPoolTxCert(params(6, network = other)))
+    accepted(judged(empty, wrongNetwork, pp = at41))
+    assertEquals(
+      refused(judged(empty, wrongNetwork, pp = at50)),
+      List(
+        poolF(PoolFailure.WrongNetworkPool(FlatMismatch(other, g.networkId.wire), poolId(6).bytes))
+      )
+    )
+    // `hardforkAlonzoAllowMIRTransfer` (`Shelley/Era.hs:241-244`, cardano-ledger f649f975): the
+    // same bound, so a positive transfer is refused at 4.1 and moves the pots at 5.0
+    val s = withRewards(noRewards)
+    val move = Vector(transfer(MIRPot.ReservesMIR, 10))
+    assertEquals(
+      refused(judged(s, move, pp = at41)),
+      List(delegF(DelegFailure.MIRTransferNotCurrentlyAllowed))
+    )
+    val moved = accepted(judged(s, move, pp = at50))
+    assertEquals(moved.dState.iRewards.deltaReserves, DeltaCoin(-10))
+    assertEquals(moved.dState.iRewards.deltaTreasury, DeltaCoin(10))
+  }
+
   test(s"$name: a MIR certificate from the stability window before the next epoch is too late") {
     val late = right("slot")(SlotNo.fromBigInt(tooLate))
     assertEquals(
