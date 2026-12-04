@@ -295,7 +295,11 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o)))
     case other => other
 
-  private def flatOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
+  private def flatOutcome(
+      j: Judged,
+      validation: TxEnv.Validation,
+      build: ReferenceBuild
+  ): Outcome =
     flatRun(j, validation, build) match
       case RuleT.Outcome.Refused(failures) =>
         Outcome.Refused(failures.toList.map {
@@ -575,6 +579,29 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       )
   }
 
+  test(
+    s"$eraName: every recorded case under every combination of five changes, the same both ways"
+  ) {
+    // the fee's coefficient, the least lovelace, the size limit, the network and the first input
+    // held or not: 32 combinations of each case, each under every build and both policies
+    val changes: Vector[Judged => Judged] = Vector(
+      withParams(_)(_.copy(minFeeA = BigInt(10).pow(9))),
+      withParams(_)(_.copy(minUTxOValue = BigInt(10).pow(15))),
+      withParams(_)(_.copy(maxTxSize = 1)),
+      onMainnet,
+      j => withKnown(j, j.known - j.flat.body.inputs.head)
+    )
+    val judged = for
+      r <- recorded
+      mask <- 0 until (1 << changes.size)
+    yield changes.zipWithIndex.foldLeft(r.judged) { case (j, (change, i)) =>
+      if (mask & (1 << i)) != 0 then change(j) else j
+    }
+    val outcomes = judged.flatMap(everyOutcome(_).map(_._2))
+    assertEquals(outcomes.size, recorded.size * 32 * builds.size * policies.size)
+    assert(outcomes.exists { case Outcome.Accepted(_) => true; case _ => false })
+  }
+
 object PreAlonzoUtxoSuite extends munit.Assertions:
   def right[X, A](what: String)(e: Either[X, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
@@ -801,6 +828,24 @@ class MaryEraUtxoSuite
         )
     leaf(CborValue.Arr(Vector(address, value)))
 
+  /** An output to the first output's address of `coin` and one asset of one policy of quantity
+    * `quantity`.
+    */
+  private def outputOf(base: Judged, coin: BigInt, quantity: BigInt): Node =
+    val address = leaf(CborValue.ByteString(base.flat.body.outputs.head.address.raw))
+    val policy = leaf(CborValue.ByteString(Bytes(Vector.fill(28)(3.toByte))))
+    val assets = leaf(
+      CborValue.Map(Vector(leaf(CborValue.ByteString(Bytes(Vector(1.toByte)))) -> uint(quantity)))
+    )
+    leaf(
+      CborValue.Arr(
+        Vector(
+          address,
+          leaf(CborValue.Arr(Vector(uint(coin), leaf(CborValue.Map(Vector(policy -> assets))))))
+        )
+      )
+    )
+
   /** `base` with `out` added after its outputs. */
   private def withOutput(base: Judged, out: Node): Judged =
     withBody(base) { fields =>
@@ -832,4 +877,19 @@ class MaryEraUtxoSuite
     val names = (0 until 150).toVector.map(i => Bytes(Vector.fill(31)(7.toByte) :+ i.toByte))
     val big = withOutput(base, output(base, BigInt(10).pow(9), names))
     assertEquals(namesEveryBuild(big), List("ValueNotConserved", "OutputTooBig").reverse)
+  }
+
+  /** An output whose only asset has quantity zero. Before protocol 9 the reference's decoder prunes
+    * zero quantities (`decodeWithPrunning`, `Mary/Value.hs:319-334`, cardano-ledger f649f975), so
+    * the value is lovelace alone, and `pointwise (<)` against the least lovelace is the lovelace
+    * below it (`Allegra/Rules/Utxo.hs:260-275`): one lovelace under a least of 2 is too small. The
+    * era rule reads the value as the reference does, and so does the flat rule.
+    */
+  test("Mary: an output whose only asset has quantity zero is lovelace alone, so too small") {
+    val base = withParams(payment)(_.copy(minUTxOValue = 2))
+    // the flat rule agrees, under every build and both policies
+    assertEquals(
+      namesEveryBuild(withOutput(base, outputOf(base, 1, 0))),
+      List("ValueNotConserved", "OutputTooSmall").reverse
+    )
   }
