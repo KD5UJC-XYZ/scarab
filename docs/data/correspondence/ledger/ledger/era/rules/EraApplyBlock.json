@@ -1,0 +1,63 @@
+{
+ "entries": {
+  "def ledger.era.rules.EraApplyBlock#judged": {
+   "class": "Mirror",
+   "digest": "7dc83d8babe2e22c",
+   "evidence": [
+    "AlonzoBbodySuite",
+    "BabbageBbodySuite",
+    "ConwayBbodySuite"
+   ],
+   "note": "applyBlockEither's verdict on applyBlock's result with ValidateAll: no failure, the state after (with what the run holds of the governance state written back into the node's record); failures, the refusal of all of them, every failure accumulated. Scarab's own around it: a defect of this implementation (the reference has none) with no failure before it is no verdict, and after failures a refusal on them (Refusal.Stopped). AlonzoBbodySuite, BabbageBbodySuite and ConwayBbodySuite hold the runs on this base to the flat BBODY and, on the recorded blocks the reference accepted, to the reference; the runs of Shelley, Allegra and Mary have no comparison until their BBODY (#85 stage 5 slice 10b)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Validation.hs",
+     "lines": [
+      147,
+      161
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "applyBlockEither"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.EraApplyBlock#Refusal#failures",
+    "enum ledger.era.rules.EraApplyBlock#Refusal"
+   ],
+   "reason": "the refusal of an era's block run (#85; Conway's, ConwayBlockRun.Refusal, and Shelley's, Allegra's and Mary's, ShelleyBbodyBlockRun), Scarab's own, since the reference's rules raise nothing: every failure the rules recorded (Failed), or the failures recorded before a defect of this implementation stopped the run, with that defect kept to be logged (Stopped), so that a refusal already established is not withheld (the reference records those failures and refuses the block); a defect with nothing recorded before it leaves no verdict"
+  },
+  {
+   "definitions": [
+    "class ledger.era.rules.EraApplyBlock",
+    "def ledger.era.rules.EraApplyBlock#bbodyOf",
+    "def ledger.era.rules.EraApplyBlock#holdingOf",
+    "def ledger.era.rules.EraApplyBlock#injectShelley",
+    "def ledger.era.rules.EraApplyBlock#ledgerDefect",
+    "def ledger.era.rules.EraApplyBlock#readHeld",
+    "def ledger.era.rules.EraApplyBlock#readOf",
+    "def ledger.era.rules.EraApplyBlock#utxoContext",
+    "def ledger.era.rules.EraApplyBlock#utxoStateDefect",
+    "def ledger.era.rules.EraApplyBlock#writeHeld",
+    "enum ledger.era.rules.EraApplyBlock#Holding",
+    "given ledger.era.rules.EraApplyBlock#given_Raise_F_LedgerDefect",
+    "given ledger.era.rules.EraApplyBlock#given_Raise_F_UtxoStateDefect",
+    "given ledger.era.rules.EraApplyBlock#given_Stateful_F_Held",
+    "given ledger.era.rules.EraApplyBlock#given_Stateful_F_ShelleyBbodyState_E",
+    "given ledger.era.rules.EraApplyBlock#given_StoredOutputs_F_E",
+    "type ledger.era.rules.EraApplyBlock#F",
+    "type ledger.era.rules.EraApplyBlock#Header",
+    "type ledger.era.rules.EraApplyBlock#Held",
+    "type ledger.era.rules.EraApplyBlock#RuleDefect",
+    "type ledger.era.rules.EraApplyBlock#State"
+   ],
+   "reason": "what every era's run of its rules on a block as the node applies it has (#85), the reference's applyBlock, the default of class ApplyBlock h era, which knows no phase 2 (Shelley/API/Validation.hs, cardano-ledger f649f975), generic in the era over its stored outputs, with the era's own as members its instance gives (its defects and the injections of the shared ones, the header evidence its BBODY reads, what it holds of the governance state, its injection of Shelley's UTXO failures): BBODY judged with every failure accumulated, a defect after a failure a refusal on it (judged, mapped to applyBlockEither), the context of its transactions' rules made from the judgment's Globals with every check validated (utxoContext: network, the build's injection, the language views the run gives), what it holds of the governance state read from the node's record once a block and written back once (Holding), the stored outputs read into the era once (StoredOutputs), and its state (State, with lenses of what every run holds) and capabilities (F and the givens); the run with the node's phase-2 observations is EraBlockRun, the run with none ShelleyBbodyBlockRun"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/EraApplyBlock.scala"
+}

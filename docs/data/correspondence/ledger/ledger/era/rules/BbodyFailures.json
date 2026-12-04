@@ -737,14 +737,14 @@
   },
   "type ledger.era.rules.BbodyEvent": {
    "class": "Mirror",
-   "digest": "583e6e3a5379c9e2",
+   "digest": "84de995f2b7739da",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite",
     "ConwayBbodySuite",
     "DijkstraBbodySuite"
    ],
-   "note": "the type family EraRuleEvent at the rule BBODY as a match type, Alonzo's at each, Alonzo's and Babbage's the Event of their rule, which has no EraRuleEvent instance at f649f975; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
+   "note": "the type family EraRuleEvent at the rule BBODY as a match type, Alonzo's at each, Alonzo's and Babbage's the Event of their rule, which has no EraRuleEvent instance at f649f975, and Shelley's, Allegra's and Mary's the Event of Shelley's BBODY, which the three run and which has none either; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
    "structure": "differs",
    "upstream": [
     {
@@ -786,19 +786,59 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "type Event (BBODY era) = AlonzoBbodyEvent era"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      202,
+      202
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type Event (BBODY era) = ShelleyBbodyEvent era"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Era.hs",
+     "lines": [
+      191,
+      191
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type instance EraRule \"BBODY\" ShelleyEra = BBODY ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      45,
+      45
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type instance EraRule \"BBODY\" AllegraEra = Shelley.BBODY AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      35,
+      35
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type instance EraRule \"BBODY\" MaryEra = Shelley.BBODY MaryEra"
     }
    ]
   },
   "type ledger.era.rules.BbodyPredFailure": {
    "class": "Mirror",
-   "digest": "5083e9028680f849",
+   "digest": "a34980582e555d5c",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite",
     "ConwayBbodySuite",
     "DijkstraBbodySuite"
    ],
-   "note": "the type family EraRuleFailure at the rule BBODY as a match type, with Alonzo's, Babbage's (Alonzo's), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
+   "note": "the type family EraRuleFailure at the rule BBODY as a match type, with Shelley's, Allegra's and Mary's (Shelley's), Alonzo's, Babbage's (Alonzo's), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted; the Shelley, Allegra and Mary cases are held by no comparison yet: Shelley's BBODY is #85 stage 5 slice 10b's; ShelleyBbodyBlockRunSuite records Shelley's case alone, through a stub BBODY of Shelley's run, and holds Allegra's and Mary's runs at compile level only",
    "structure": "differs",
    "upstream": [
     {
@@ -850,6 +890,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"BBODY\" BabbageEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      107,
+      107
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"BBODY\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Bbody.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"BBODY\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Bbody.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"BBODY\" MaryEra"
     }
    ]
   },
