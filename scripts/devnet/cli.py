@@ -28,6 +28,9 @@
                                    pool, with the credential files moved away and SIGHUP sent (forging stops: no
                                    block in a leader slot, no key written back), then put back and SIGHUP sent again
                                    (forging starts), as cardano-node's dynamic block forging
+    devnet.py solo [--seconds N]   the Scala node forges alone on a fresh one-pool network (create-env, magic 42, no
+                                   peer, no Haskell node); a genesis-funded ADA transfer goes through its local socket
+                                   with cardano-cli and must reach a block it forged (#1630)
     devnet.py ntc [--seconds N]    the Scala node's node-to-client interface against the reference node's:
                                    LocalStateQuery, local ChainSync and LocalTxMonitor byte for byte, `cardano-cli query`, refused transactions
     devnet.py up-eras              reference cluster that walks Byron, Shelley ... Conway
@@ -89,11 +92,12 @@ from .scenarios.peer_sharing import peer_sharing
 from .scenarios.restart import restart
 from .scenarios.v1context import v1_context
 from .scenarios.soak import soak
+from .scenarios.solo import solo
 from .util import GIB, REPO, data_root, free_space_shortfall, human_bytes, tree_size
 
 # the subcommands that start containers and fill a run directory: the free-space check and the size report apply
 RUNS = frozenset({"up", "up-eras", "capture-eras", "up-dijkstra", "capture-dijkstra", "leios-traffic", "e2e", "follow", "soak", "relay", "peer-sharing", "peercut",
-                  "inbound-flood", "governor", "ntc", "pool", "kes-rotate", "dynamic-forging", "faults", "restart",
+                  "inbound-flood", "governor", "ntc", "pool", "solo", "kes-rotate", "dynamic-forging", "faults", "restart",
                   "v1-context"})
 DEFAULT_MIN_FREE_GIB = 5.0
 RUN_MARKER = "SCARAB_DEVNET_RUN"
@@ -125,7 +129,7 @@ def run(args, out=sys.stderr, shortfall=free_space_shortfall, size=tree_size, en
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--name", help="container and run-directory name (default scarab-devnet; scarab-eras for up-eras, capture-eras, e2e; scarab-dijkstra for up-dijkstra, capture-dijkstra; scarab-pool for pool)")
+    p.add_argument("--name", help="container and run-directory name (default scarab-devnet; scarab-eras for up-eras, capture-eras, e2e; scarab-dijkstra for up-dijkstra, capture-dijkstra; scarab-pool for pool; scarab-solo for solo)")
     p.add_argument("--min-free-gib", type=float, default=DEFAULT_MIN_FREE_GIB,
                    help=f"refuse to start a run when the file system of the run directory has less than this many "
                         f"GiB free (default {DEFAULT_MIN_FREE_GIB:g}; 0 skips the check)")
@@ -456,6 +460,26 @@ def main():
     df.add_argument("--disabled-seconds", type=float, default=90,
                     help="seconds forging stays disabled before the files are put back (several KES periods)")
     df.set_defaults(run=dynamic_forging_scenario, seconds=360)
+    so = sub.add_parser("solo", parents=[scala_options],
+                        help="the Scala node forges alone on a fresh one-pool network and a transfer reaches its block")
+    so.add_argument("--seconds", type=int, default=120,
+                    help="seconds of the observation window, in which the tip is watched once the transaction "
+                         "landed or its wait ended")
+    so.add_argument("--every", type=float, default=5, help="seconds between tip readings")
+    so.add_argument("--slot-length", type=float, default=1.0, help="create-env --slot-length (seconds)")
+    so.add_argument("--active-slots-coeff", type=float, default=1.0, help="create-env --active-slots-coeff")
+    so.add_argument("--epoch-length", type=int, default=600, help="create-env --epoch-length (slots)")
+    so.add_argument("--start-delay", type=int, default=15, help="seconds from now to the system start")
+    so.add_argument("--min-blocks", type=int, default=10,
+                    help="blocks the Scala node must have forged on its chain before the transaction is submitted")
+    so.add_argument("--first-blocks-timeout", type=int, default=240,
+                    help="seconds allowed for the first --min-blocks blocks, from the node's start")
+    so.add_argument("--tx-timeout", type=int, default=120, help="seconds allowed for the transaction to reach a block")
+    so.add_argument("--stall-limit", type=float, default=30,
+                    help="the longest time, in seconds, the tip may go without growing in the observation window")
+    so.add_argument("--min-epoch", type=int, default=0, help="the epoch the tip must have reached at the end")
+    so.add_argument("--keep", action="store_true", help="leave the reference container running")
+    so.set_defaults(run=solo)
     fl = sub.add_parser("faults", parents=[scala_options],
                         help="seeded network-fault run: tc netem latency and loss, partitions, crashes; checks convergence and growth (issue 224)")
     fl.add_argument("--seed", type=int, default=1, help="seed of the fault schedule; the same seed over the same genesis gives the same schedule")
@@ -525,5 +549,5 @@ def main():
         scenario.add_argument("--consensus-mode", choices=["PraosMode", "GenesisMode"],
                               help="Scala consensus mode; reference pools retain their original configuration")
     args = p.parse_args()
-    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command == "leios-traffic" else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool" if args.command == "pool" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
+    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command == "leios-traffic" else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
     run(args)
