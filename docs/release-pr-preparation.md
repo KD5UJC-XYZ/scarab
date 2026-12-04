@@ -6,6 +6,11 @@ Tracks [#161](https://github.com/KD5UJC-XYZ/scarab/issues/161). No environment, 
 release tag or publication was configured by this implementation. The broader
 [release design](design/releases.md) and publication acceptance gates still apply.
 
+## Before a preparation
+
+Refresh the official network files built into the node (`follow --network`), in a pull request of its own that lands
+before the preparation: [the playbook](playbooks/refresh-the-official-network-files.md).
+
 ## One proposal path
 
 [The workflow](../.github/workflows/release-pr-preparation.yml) runs an unprivileged

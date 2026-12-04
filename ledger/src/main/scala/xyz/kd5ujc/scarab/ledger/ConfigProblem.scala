@@ -141,6 +141,16 @@ enum ConfigProblem:
   case UnexpectedArgument(value: String)
   case MissingFlag(flag: String)
   case RequiredOneOf(flags: Set[String])
+
+  /** `flag` was given with `others`, which it excludes: `--network` names the official files that
+    * `--config`, `--topology` and `--genesis-dir` would name (#1635).
+    */
+  case ExclusiveFlags(flag: String, others: Set[String])
+
+  /** The node's classes give no location to read the files built in beside them from (`--network`,
+    * #1635): a class loader that names no code source, or one with no location.
+    */
+  case BuiltInFilesUnlocated
   case FlagValue(flag: String, value: String)
   case FlagDependency(flags: Set[String], required: String)
   case LogSink(value: String)
@@ -203,6 +213,10 @@ enum ConfigProblem:
     case FlagValue(flag, value)    => s"--${flag.stripPrefix("--")}: cannot use $value"
     case FlagDependency(flags, required) =>
       s"${flags.toVector.sorted.mkString(", ")} need --$required"
+    case ExclusiveFlags(flag, others) =>
+      s"$flag cannot be given with ${others.toVector.sorted.mkString(", ")}"
+    case BuiltInFilesUnlocated =>
+      "the node's classes name no location to read the built-in configuration files from"
     case LogSink(value)      => s"no sink $value (stdout, stderr, file)"
     case LogNamespace(value) => s"no namespace $value"
     case ConflictingFields(fields) =>
