@@ -166,7 +166,7 @@ object DijkstraLedgerRun:
         verdicts,
         decoder,
         slotToPOSIXTime
-      )
+      ).void
     )
 
   /** LEDGERS's fold over `txs` from `state` with Dijkstra's annotation

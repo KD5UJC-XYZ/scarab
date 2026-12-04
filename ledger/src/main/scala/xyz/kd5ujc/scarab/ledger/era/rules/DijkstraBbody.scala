@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LeiosCertificationDefect,
   Nonce,
   TranslationError,
-  TxIn,
   Verdicts
 }
 import xyz.kd5ujc.scarab.ledger.era.*
@@ -68,7 +67,6 @@ object DijkstraBbody:
     */
   def validatePerasCert(@unused nonce: Nonce, @unused cert: PerasCert): Boolean = false
 
-  private val t = EraTx.dijkstra
   private val bb = EraBlockBody.dijkstra
   private val p = ConwayEraPParams.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
@@ -121,9 +119,16 @@ object DijkstraBbody:
     *     `Slot.hs:93-97`), the parameters and the chain's account, on the ledger state and the
     *     proposals, its failures and events embedded ([[EmbedLedgersInBbody]]);
     *   - the block's execution units within `maxBlockExUnits` (`:454`);
-    *   - the block's reference scripts against the UTxO set before LEDGERS (`ls ^. utxoL`, `:456`):
-    *     the stored outputs of the transactions' inputs and reference inputs, the only ones it
-    *     looks up, read into the era (one the era does not read is raised, [[UtxoStateDefect]]);
+    *   - the block's reference scripts within `maxRefScriptSizePerBlock` (`:456`), counted as
+    *     rc-2026w49 counts them: each transaction's batch, its sub-transactions' included, against
+    *     the UTxO set LEDGER judges it on (cardano-ledger cf400247, 84ffad3686 and 24a556573b,
+    *     [[DijkstraLedgers.ledgersTransition]]), where 2db03976 counted the top levels' against
+    *     the set before LEDGERS and the outputs before each transaction. The reference checks it,
+    *     and the execution units, in LEDGERS after each transaction, which refuses the same blocks
+    *     with its own failures (`TooManyExUnits`, `BodyRefScriptsSizeTooBig` of
+    *     `ConwayLedgersPredFailure`, `Conway/Rules/Ledgers.hs:66-73`), and after the Peras and
+    *     Leios checks (d2f3a10505): those failures, their order and LEDGERS stopping at the first
+    *     failing transaction (e818d77ecb) are not mirrored;
     *   - a Peras certificate, against the header's previous nonce (`:458-462`);
     *   - the Leios certificate (`:464-488`, cardano-ledger 295d9c750, 835d2863b, f332c8262): none
     *     where the header says the body holds none (`LeiosCertMissing`); with one, no transaction
@@ -194,7 +199,7 @@ object DijkstraBbody:
       )
       before <- state.get
       ls = before.ls
-      _ <- judge.nest(
+      refScripts <- judge.nest(
         DijkstraLedgers.ledgersTransition[F](
           LedgersEnv[Dijkstra](bhSlot.toBigInt, curEpoch, pp, env.bbodyAccount),
           txs,
@@ -222,18 +227,16 @@ object DijkstraBbody:
         AlonzoBbody
           .validateExUnits[Dijkstra](txs, AlonzoEraPParams.ppMaxBlockExUnitsL.get(pp).units)
       )
-      utxo <- ShelleyUtxo.readStored[F, Dijkstra](
-        ShelleyUtxo
-          .restrictKeys(
-            ls.utxo.utxo.utxo,
-            txs.foldLeft(Set.empty[TxIn]) { (keys, tx) =>
-              val txBody = t.body[TxLevel.Top](tx)
-              keys ++ t.bodyOf.inputs[TxLevel.Top](txBody) ++
-                t.bodyOf.referenceInputs[TxLevel.Top](txBody)
-            }
+      // the block's reference scripts as rc-2026w49 counts them ([[DijkstraLedgers.ledgersTransition]])
+      maxRefScripts = p.ppMaxRefScriptSizePerBlockG.get(pp).value.toLong
+      _ <- test(
+        Test.failureUnless(
+          refScripts <= maxRefScripts,
+          new DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
+            Mismatch(refScripts, maxRefScripts)
           )
+        )
       )
-      _ <- test(ConwayBbody.validateBodyRefScriptsSizeTooBig[Dijkstra](pp, txs, utxo))
       _ <- bb
         .perasCertBlockBody(blockBody)
         .fold(Monad[F].unit) { cert =>
