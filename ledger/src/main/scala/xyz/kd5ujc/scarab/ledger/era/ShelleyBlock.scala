@@ -285,11 +285,9 @@ object ShelleyEraBlock:
     def inputs: SortedSet[TxIn] = AlonzoBlock.inputs(block)
 
   /** The block encoded as `raw` as a block of `era`: read up to its segments
-    * (`FlatBlock.decodeSegments`), then its header as TPraos's and its body by `body`, in that
-    * order, the two made a block of the era by `block` (the era's body is `ShelleyBlockBody` at its
-    * own type), as the reference reads a block (`decodeRecordNamed "Block"`, `Block.hs:106`,
-    * cardano-ledger f649f975, the header before the body). A block of another era is
-    * [[AlonzoBlockError.OtherEra]].
+    * (`FlatBlock.decodeSegments`), then as [[ofSegmentsAs]] reads them, as the reference reads a
+    * block (`decodeRecordNamed "Block"`, `Block.hs:106`, cardano-ledger f649f975, the header before
+    * the body). A block of another era is [[AlonzoBlockError.OtherEra]].
     */
   private def readAs[E <: EraTag](
       raw: Bytes,
@@ -301,15 +299,74 @@ object ShelleyEraBlock:
       ) => Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[E])],
       block: (TPraosBlockHeader, ShelleyBlockBody[E]) => Block[TPraosBlockHeader, E]
   )(using EraBlockBody[E]): Either[AlonzoBlockError, Read[E]] =
+    FlatBlock
+      .decodeSegments(raw)
+      .leftMap(AlonzoBlockError.Decode(_))
+      .flatMap(_.leftMap(AlonzoBlockError.OtherEra(_)))
+      .flatMap(ofSegmentsAs(_, layout, era, body, block))
+
+  /** A block read up to its segments (`segments`) as a block of `era`: its header as TPraos's and
+    * its body by `body`, in that order, the two made a block of the era by `block` (the era's body
+    * is `ShelleyBlockBody` at its own type), as the reference reads a block (`decodeRecordNamed
+    * "Block"`, `Block.hs:106`, cardano-ledger f649f975, the header before the body). A block of
+    * another era is [[AlonzoBlockError.OtherEra]].
+    */
+  private def ofSegmentsAs[E <: EraTag](
+      segments: FlatBlock.Segments,
+      layout: StateLayout,
+      era: ChainEra,
+      body: (
+          FlatBlock.Segments,
+          StateLayout
+      ) => Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[E])],
+      block: (TPraosBlockHeader, ShelleyBlockBody[E]) => Block[TPraosBlockHeader, E]
+  )(using EraBlockBody[E]): Either[AlonzoBlockError, Read[E]] =
     for
-      segments <- FlatBlock
-        .decodeSegments(raw)
-        .leftMap(AlonzoBlockError.Decode(_))
-        .flatMap(_.leftMap(AlonzoBlockError.OtherEra(_)))
       _ <- Either.cond(segments.era == era, (), AlonzoBlockError.OtherEra(segments.era))
       header <- TPraosBlockHeader.fromHeader(segments.header)
       (envelope, eraBody) <- body(segments, layout)
     yield Read[E](envelope, layout, block(header, eraBody))
+
+  /** A Shelley block read up to its segments (`FlatBlock.decodeByEra`), read as [[readShelley]]
+    * reads it after them.
+    */
+  private[ledger] def shelleyOf(
+      segments: FlatBlock.Segments,
+      layout: StateLayout
+  ): Either[AlonzoBlockError, Read[Shelley]] =
+    ofSegmentsAs[Shelley](
+      segments,
+      layout,
+      ChainEra.Shelley,
+      ShelleyBlockBody.shelleyOfSegments,
+      Block[TPraosBlockHeader, Shelley](_, _)
+    )
+
+  /** An Allegra block read up to its segments, read as [[readAllegra]] reads it after them. */
+  private[ledger] def allegraOf(
+      segments: FlatBlock.Segments,
+      layout: StateLayout
+  ): Either[AlonzoBlockError, Read[Allegra]] =
+    ofSegmentsAs[Allegra](
+      segments,
+      layout,
+      ChainEra.Allegra,
+      ShelleyBlockBody.allegraOfSegments,
+      Block[TPraosBlockHeader, Allegra](_, _)
+    )
+
+  /** A Mary block read up to its segments, read as [[readMary]] reads it after them. */
+  private[ledger] def maryOf(
+      segments: FlatBlock.Segments,
+      layout: StateLayout
+  ): Either[AlonzoBlockError, Read[Mary]] =
+    ofSegmentsAs[Mary](
+      segments,
+      layout,
+      ChainEra.Mary,
+      ShelleyBlockBody.maryOfSegments,
+      Block[TPraosBlockHeader, Mary](_, _)
+    )
 
   /** A Shelley block's bytes read as [[readAs]] reads them, its body Shelley's. */
   def readShelley(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, Read[Shelley]] =

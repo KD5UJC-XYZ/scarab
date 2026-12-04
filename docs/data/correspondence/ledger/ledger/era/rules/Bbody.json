@@ -342,7 +342,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the era's LEDGERS a function the caller gives, nested here as trans nests EraRule \"LEDGERS\"; the signal the block with its header's classes as using clauses; the epoch outside EpochNo a raised defect; only at an era whose BBODY is Shelley's (ShelleyBbodyEra, the reference's EraRule \"BBODY\" era ~ BBODY era), ShelleyBbodyBlockRunSuite refusing it at Alonzo; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the era's LEDGERS a function the caller gives, nested here as trans nests EraRule \"LEDGERS\"; the signal the block with its header's classes as using clauses; the epoch outside EpochNo a raised defect; only at an era whose BBODY is Shelley's (ShelleyBbodyEra, the reference's EraRule \"BBODY\" era ~ BBODY era), ShelleyBbodyBlockRunSuite refusing it at Alonzo; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "differs",
    "upstream": [
     {
@@ -466,7 +466,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "its signal the later builds' (TPraosBbodySignal, 29a7d656 and 9df9f98c), the header with TPraosEraBlockHeader beside EraBlockHeader; bbodyTransition on Shelley's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder) given by the caller; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "its signal the later builds' (TPraosBbodySignal, 29a7d656 and 9df9f98c), the header with TPraosEraBlockHeader beside EraBlockHeader; bbodyTransition on Shelley's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder) given by the caller; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "differs",
    "upstream": [
     {

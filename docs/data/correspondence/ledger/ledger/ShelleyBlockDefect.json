@@ -1,0 +1,12 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.ShelleyBlockDefect#message",
+    "enum ledger.ShelleyBlockDefect"
+   ],
+   "reason": "The switch of Shelley, Allegra and Mary blocks to their era rules (#85, stage 5): why the node reaches no verdict on such a block (a state or a store of its own, which the reference cannot hold), routed as AlonzoBlockDefect is for an Alonzo or Babbage block (issue 567's routing, which the reference has no counterpart of)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ShelleyBlockDefect.scala"
+}
