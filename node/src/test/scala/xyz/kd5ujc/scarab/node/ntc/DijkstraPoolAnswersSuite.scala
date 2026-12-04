@@ -34,12 +34,11 @@ import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
   * `Api/State/Query.hs:919-943`, cardano-ledger cf400247): checked against the ledger's own
   * Dijkstra golden of it, `libs/cardano-ledger-api/golden/dijkstra/cbor/
   * querySetSnapshotStakePoolDistr.cbor` (cardano-ledger cf400247: the key alone, uncompressed),
-  * built here from the fields its
-  * JSON twin lists. `GetStakeDistribution2` is `PoolDistr`, whose entries have the key as a fourth
-  * item only where there is one (`EncCBOR IndividualPoolStake`, `State/PoolDistr.hs:86-98`): the
-  * same distributions, each keyless entry without the golden's `80`. A registered pool's parameters
-  * read back from its state carry no voting key (`sppBlsKey = SNothing`, `State/StakePool.hs:363`,
-  * cardano-ledger cf400247): the node's nine items.
+  * built here from the fields its JSON twin lists. `GetStakeDistribution2` is `PoolDistr`, whose
+  * entries have the key as a fourth item only where there is one (`EncCBOR IndividualPoolStake`,
+  * `State/PoolDistr.hs:86-98`): the same distributions, each keyless entry without the golden's
+  * `80`. A registered pool's parameters read back from its state carry no voting key (`sppBlsKey =
+  * SNothing`, `State/StakePool.hs:363`, cardano-ledger cf400247): the node's nine items.
   */
 class DijkstraPoolAnswersSuite extends FunSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)

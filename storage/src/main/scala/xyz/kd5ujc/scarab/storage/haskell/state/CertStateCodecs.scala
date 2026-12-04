@@ -118,14 +118,13 @@ trait CertStateCodecs extends NodeTypeCodecs:
           sized
             .decode(n)
             .flatMap(b =>
-              valid(b).leftMap(e =>
-                DecodeError.at(n, Kind.Domain(LedgerDecodeError.LeiosCertificate(e)))
-              )
+              valid(b)
+                .leftMap(e => DecodeError.at(n, Kind.Domain(LedgerDecodeError.LeiosCertificate(e))))
             )
       def encode(a: Bytes, out: Writer): Unit = out.bytes(a)
       override def check(a: Bytes): Option[ConstraintViolation] = sized.check(a)
 
-  /** A BLS12-381 MinSig verification key (`LeiosVerificationKey`, `EncCBOR`/`DecCBOR` of
+  /** A BLS12-381 MinSig verification key (`LeiosVerificationKey`, `EncCBOR` and `DecCBOR` of
     * cardano-ledger cf400247 `Binary/Encoding/EncCBOR.hs:487-488`, `Binary/Decoding/DecCBOR.hs:
     * 722-723`): 192 bytes, an uncompressed G2 point on the curve, not the identity, not checked for
     * the subgroup (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/
@@ -355,8 +354,8 @@ trait CertStateCodecs extends NodeTypeCodecs:
     hash(32).validated(BlsVerKeyHash.fromBytes)(h => BlsVerKeyHash.bytes(h))
 
   /** `PState`: the VRF key hashes with their number of registrations, the pools, their future
-    * parameters and their retirements (`CertState.hs:253-255`, cardano-ledger f649f975), and in
-    * the Leios layout the hashes of the pools' BLS keys as a fifth field (`CertState.hs:247-284`,
+    * parameters and their retirements (`CertState.hs:253-255`, cardano-ledger f649f975), and in the
+    * Leios layout the hashes of the pools' BLS keys as a fifth field (`CertState.hs:247-284`,
     * cardano-ledger 2db03976). The 11.1 layout holds no BLS key hash.
     */
   given pState(using ProtVer): Codec[PState] =
@@ -369,7 +368,13 @@ trait CertStateCodecs extends NodeTypeCodecs:
         val record = Record
           .of[PStateFields]((vrf, pools, future, retiring))
           .imap(f =>
-            PState(f.vrfKeyHashes, f.stakePools, f.future, f.retiring, Sorted.emptySet[BlsVerKeyHash])
+            PState(
+              f.vrfKeyHashes,
+              f.stakePools,
+              f.future,
+              f.retiring,
+              Sorted.emptySet[BlsVerKeyHash]
+            )
           )(s => PStateFields(s.vrfKeyHashes, s.stakePools, s.future, s.retiring))
         new Codec[PState]:
           def decode(n: Node): Decoded[PState] = record.decode(n)
@@ -387,8 +392,9 @@ trait CertStateCodecs extends NodeTypeCodecs:
       case StateLayout.Leios =>
         Record
           .of[PStateFieldsLeios]((vrf, pools, future, retiring, setOf(blsVerKeyHash)))
-          .imap(f => PState(f.vrfKeyHashes, f.stakePools, f.future, f.retiring, f.blsKeyHashes))(s =>
-            PStateFieldsLeios(s.vrfKeyHashes, s.stakePools, s.future, s.retiring, s.blsKeyHashes)
+          .imap(f => PState(f.vrfKeyHashes, f.stakePools, f.future, f.retiring, f.blsKeyHashes))(
+            s =>
+              PStateFieldsLeios(s.vrfKeyHashes, s.stakePools, s.future, s.retiring, s.blsKeyHashes)
           )
 
   /** `DRepState` (`DRep.hs:165-198`): `[expiry, anchor, deposit, delegators]`. */

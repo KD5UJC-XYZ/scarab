@@ -7,7 +7,7 @@ import io.circe.syntax.*
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingReport}
 import xyz.kd5ujc.scarab.network.{ConnectionEvent, DiffTime}
 import xyz.kd5ujc.scarab.ledger.{ForgeDefect, ForgeKeyProblem}
-import xyz.kd5ujc.scarab.node.{LeiosPrevalidation, Reports}
+import xyz.kd5ujc.scarab.node.{EbRefusal, LeiosPrevalidation, Reports}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.node.forge.{
   NoExchange,
@@ -753,7 +753,7 @@ object Traced:
     * LeiosNotify client's lines write them, and the reason a vote was not cast as the reference
     * words it (`notVotedReasonText`, `:2177-2184`), each refusal in Scarab's rendering of it.
     */
-  given Traced[LeiosKernelEvent[Rejection, LeiosClosureDefect]] =
+  given Traced[LeiosKernelEvent[Rejection | EbRefusal, LeiosClosureDefect]] =
     case LeiosKernelEvent.VotingDisabled =>
       EventKind.LeiosKernelMsg.line(
         "message" -> "runLeiosVoting: disabled because no topLevelConfigVotingKeys".asJson
@@ -826,7 +826,10 @@ object Traced:
           case LeiosNotVotedReason.ChainTipDoesNotAnnounce => "chainTipDoesNotAnnounce"
           case LeiosNotVotedReason.TooLate                 => "tooLate"
           case LeiosNotVotedReason.NotOnCommittee          => "notOnCommittee"
-          case LeiosNotVotedReason.EbTxsInvalid(cause)     => s"ebTxsInvalid: ${cause.message}"
+          case LeiosNotVotedReason.EbTxsInvalid(cause) =>
+            cause match
+              case r: Rejection => s"ebTxsInvalid: ${r.message}"
+              case e: EbRefusal => s"ebInvalid: ${e.message}"
           case LeiosNotVotedReason.VoteRejected(answers) =>
             s"voteRejected: all ${answers.length} votes rejected"
           case LeiosNotVotedReason.ClosureUnavailable(cause) =>

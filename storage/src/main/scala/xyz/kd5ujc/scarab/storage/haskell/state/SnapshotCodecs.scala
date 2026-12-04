@@ -232,7 +232,8 @@ trait SnapshotCodecs extends GovStateCodecs:
 
   /** `IndividualPoolStake` (`PoolDistr.hs:70-77`, cardano-ledger f649f975): `[ratio of the total,
     * stake, VRF key hash]`; the Leios layout adds a fourth item when the pool has a voting key, its
-    * verification key alone as a `StrictMaybe` (cardano-ledger cf400247 `State/PoolDistr.hs:86-98`).
+    * verification key alone as a `StrictMaybe` (cardano-ledger cf400247
+    * `State/PoolDistr.hs:86-98`).
     */
   given individualPoolStake(using ProtVer): Codec[IndividualPoolStake] =
     val record = Record.of[IndividualPoolStake11]((ratio, compactCoin, vrfVerKeyHash))

@@ -98,8 +98,9 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       closure: Vector[(LeiosTxHash, Bytes)],
       cache: LeiosTxCache[IO],
       witnesses: Option[VerificationCache] = None
-  ): IO[EbClosureVerdict[Rejection, LeiosClosureDefect]] =
+  ): IO[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     LeiosClosureCheck.validateEbClosure[IO](
+      _ => IO.pure(Some(EbReferencesOf(closure))),
       _ => IO.pure(Some(closure)),
       None,
       cache,
@@ -112,7 +113,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def validated(cache: LeiosTxCache[IO], closure: Vector[(LeiosTxHash, Bytes)]) =
     cache.lookup.map(look => closure.map(e => look(e._1)))
 
-  private def refusedWitness(v: EbClosureVerdict[Rejection, ?]): Unit = v match
+  private def refusedWitness(v: EbClosureVerdict[Rejection | EbRefusal, ?]): Unit = v match
     case EbClosureVerdict.Invalid(Rejection.DijkstraRefused(_, failures)) =>
       assert(
         failures.exists {
@@ -256,6 +257,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           cache <- cacheOf(r.stored, Vector.empty, parity)
           running <- LeiosClosureCheck
             .validateEbClosure[IO](
+              _ => IO.pure(Some(EbReferencesOf(r.stored))),
               _ => IO.pure(Some(r.stored)),
               Some(Gated(store, reading, release)),
               cache,
@@ -306,6 +308,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           cacheOf(r.stored, Vector.empty, parity).flatMap(cache =>
             LeiosClosureCheck
               .validateEbClosure[IO](
+                _ => IO.pure(Some(EbReferencesOf(r.stored))),
                 _ => IO.pure(Some(r.stored)),
                 Some(failing),
                 cache,
@@ -515,7 +518,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val runs = 5
     def timed[A](io: IO[A]): IO[(FiniteDuration, A)] =
       IO.monotonic.flatMap(t0 => io.flatMap(a => IO.monotonic.map(t1 => (t1 - t0, a))))
-    def best(io: IO[EbClosureVerdict[Rejection, LeiosClosureDefect]]) =
+    def best(io: IO[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]]) =
       (1 to runs).toVector.traverse(_ => timed(io)).map(rs => (rs.map(_._1).min, rs.map(_._2)))
     for
       (cold, coldVerdicts) <- best(

@@ -171,7 +171,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def checked(
       closure: Vector[Tx[TxLevel.Top, Dijkstra]]
-  ): IO[EbClosureVerdict[Rejection, Nothing]] =
+  ): IO[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     announcing.map { s =>
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
       val state =
@@ -179,7 +179,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       LeiosClosureCheck.applyClosure(closure.map(entry), state, envOf(s))
     }
 
-  private def refused(verdict: EbClosureVerdict[Rejection, ?]) = verdict match
+  private def refused(verdict: EbClosureVerdict[Rejection | EbRefusal, ?]) = verdict match
     case EbClosureVerdict.Invalid(Rejection.DijkstraRefused(id, failures)) =>
       (id, failures.toChain.toVector)
     case other => fail(s"not a refusal of the rules: $other")
@@ -262,6 +262,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .create[IO]
           .flatMap(cache =>
             LeiosClosureCheck.validateEbClosure[IO](
+              h => IO(assertEquals(h, p.hash)).as(answer.map(EbReferencesOf(_))),
               h => IO(assertEquals(h, p.hash)).as(answer),
               None,
               cache,
@@ -344,6 +345,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         _ <- store.write(spent.view.mapValues(Some(_)).toMap, 0L)
         cache <- LeiosTxCache.create[IO]
         withStore <- LeiosClosureCheck.validateEbClosure[IO](
+          _ => IO.pure(Some(EbReferencesOf(stored))),
           _ => IO.pure(Some(stored)),
           Some(store),
           cache,
@@ -354,6 +356,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
         fresh <- LeiosTxCache.create[IO]
         without <- LeiosClosureCheck.validateEbClosure[IO](
+          _ => IO.pure(Some(EbReferencesOf(stored))),
           _ => IO.pure(Some(stored)),
           None,
           fresh,
@@ -574,7 +577,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      env = new LeiosVotingEnv[IO, DijkstraState, Rejection, LeiosClosureDefect]:
+      env = new LeiosVotingEnv[IO, DijkstraState, Rejection | EbRefusal, LeiosClosureDefect]:
         def now: IO[scala.concurrent.duration.FiniteDuration] =
           IO.pure(scala.concurrent.duration.Duration.Zero)
         def selection: IO[Option[SelectionView[DijkstraState]]] =

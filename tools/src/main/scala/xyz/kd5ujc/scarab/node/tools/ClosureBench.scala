@@ -372,6 +372,7 @@ object ClosureBench extends IOApp:
             verdict <- Handle
               .allow[StorageError](
                 LeiosClosureCheck.validateEbClosure[IO](
+                  h => IO.pure(Option.when(h == eb)(body.encoded)),
                   h => IO.pure(Option.when(h == eb)(entries)),
                   None,
                   cache,

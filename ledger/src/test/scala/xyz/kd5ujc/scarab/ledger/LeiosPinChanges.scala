@@ -3,9 +3,10 @@ package xyz.kd5ujc.scarab.ledger
 
 /** The recorded cases whose verdict, recorded from the Leios build at cardano-ledger 9df9f98c
   * (rc-2026w47), the build's new pins (cardano-ledger 2db03976, then cf400247 with cardano-base
-  * 3446787a for rc-2026w49) change, by the case's name, with the commit that changed it. A suite that reads the fixtures holding them (`fixtures/reference/leios-testnet-
-  * blocks`, `fixtures/reference/dijkstra-crossing`) leaves them out until the fixtures are recorded
-  * again at the new pin (#1573); a test names a case it leaves out with its reason.
+  * 3446787a for rc-2026w49) change, by the case's name, with the commit that changed it. A suite
+  * that reads the fixtures holding them (`fixtures/reference/leios-testnet- blocks`,
+  * `fixtures/reference/dijkstra-crossing`) leaves them out until the fixtures are recorded again at
+  * the new pin (#1573); a test names a case it leaves out with its reason.
   */
 object LeiosPinChanges:
   private val emptyGuards =
