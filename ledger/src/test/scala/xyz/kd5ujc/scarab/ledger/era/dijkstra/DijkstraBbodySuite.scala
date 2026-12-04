@@ -41,7 +41,9 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     order, and admits the block at its boundary;
   *   - the block's execution units and reference scripts against the flat rules' sums on the
   *     chain's recorded transactions, the reference scripts at versions 10 and 12, the limits at
-  *     their boundaries, and a block past both refused by BBODY after LEDGERS's failures;
+  *     their boundaries, and, as cardano-ledger cf400247 places them (24a556573b, e818d77ecb), a
+  *     block past both refused by LEDGERS after its first transaction, LEDGER's failures of it
+  *     first, the transactions after it not applied;
   *   - the node's run (`DijkstraBlockRun.bbody`) on the network of its globals with every check;
   *   - no derived `Mirror` for the block's body or header, which only the block decoder makes;
   *   - the block counted for its issuer, and an overlay slot not counted;
@@ -51,8 +53,9 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the Leios certificate on crafted blocks (cardano-ledger 2db03976, `BbodySpec` 's cases): the
   *     announcement recorded, replaced and cleared; `LeiosCertMissing`, `LeiosCertBlockBodyHasTxs`,
   *     `LeiosCertWithoutEbAnnouncement` and `LeiosCertEbNotApplied`, nothing checked after a
-  *     failure; LEIOSCERT's failures embedded and a certificate accepted (`DijkstraLeiosCertSuite`
-  *     has LEIOSCERT's own cases).
+  *     failure, LEDGERS last and none of the block's transactions applied after one (cardano-ledger
+  *     cf400247, d2f3a10505); LEIOSCERT's failures embedded and a certificate accepted
+  *     (`DijkstraLeiosCertSuite` has LEIOSCERT's own cases).
   *
   * The reference's verdicts on whole blocks are `DijkstraRulesOracleSuite` 's (node), on the 15
   * `bbody` cases of `fixtures/reference/dijkstra-rules`, byte for byte through the flat form; the
@@ -481,11 +484,11 @@ class DijkstraBbodySuite extends FunSuite:
   }
 
   test(
-    "BBODY refuses a block past its units and reference-script limits, after LEDGERS's failures"
+    "LEDGERS checks the block's units and reference scripts after each transaction, and stops at the first failing one"
   ) {
-    // the sampled block with the most reference-script bytes, its transactions in a block of the
-    // devnet's header, on a state holding the outputs they spend; the checks that skip the signal's
-    // static checks, so no script is evaluated
+    // the sampled block of several transactions with the most reference-script bytes, its
+    // transactions in a block of the devnet's header, on a state holding the outputs they spend;
+    // the checks that skip the signal's static checks, so no script is evaluated
     val pv = EraPParams.dijkstra.ppProtocolVersionL.get(testnetPParams)
     def refBytes(rs: Vector[Recorded]): Long =
       ConwayBbody.totalRefScriptSizeInBlock[Dijkstra](
@@ -493,22 +496,18 @@ class DijkstraBbodySuite extends FunSuite:
         rs.map(_.era),
         UTxO[Dijkstra](rs.flatMap(_.utxo.unUTxO).toMap)
       )
-    val rs = byBlock.maxBy(refBytes)
-    val total = refBytes(rs)
-    assert(total > 0, s"$total")
-    // the sample's reference scripts are all read through reference inputs, which LEDGERS does not
-    // spend, so the set after LEDGERS would give the same bytes: which set is read is not told apart
-    // here, but by `DijkstraBbodyImpSuite` 's crafted case
-    def afterSpending(rs: Vector[Recorded]): Long =
-      val spent = rs.flatMap(r => bodies.inputs[TxLevel.Top](tx.body(r.era))).toSet
-      ConwayBbody.totalRefScriptSizeInBlock[Dijkstra](
-        pv,
-        rs.map(_.era),
-        UTxO[Dijkstra](rs.flatMap(_.utxo.unUTxO).toMap.filterNot((in, _) => spent.contains(in)))
-      )
-    assert(byBlock.forall(rs => afterSpending(rs) == refBytes(rs)))
-    val units = rs.foldLeft(ExUnits.zero)((a, r) => a + tx.getTotalExUnits[TxLevel.Top](r.era))
-    val utxo = UTxO[Dijkstra](rs.flatMap(_.utxo.unUTxO).toMap)
+    val sampled = byBlock.filter(_.sizeIs > 1).maxBy(refBytes)
+    val utxo = UTxO[Dijkstra](sampled.flatMap(_.utxo.unUTxO).toMap)
+    // its transaction with the most reference-script bytes first, as LEDGER measures them
+    // (`batchNonDistinctRefScriptsSize`, `dsattRefScriptsSize`, `Dijkstra.hs:192`, cardano-ledger
+    // cf400247), against the set the block starts from, which it spends from first
+    def own(r: Recorded): Long = DijkstraUTxO.batchNonDistinctRefScriptsSize(utxo, r.era)
+    val first = sampled.maxBy(own)
+    val rs = first +: sampled.filterNot(_ eq first)
+    assert(rs.size > 1, s"${rs.size}")
+    val refs = own(first)
+    val units = tx.getTotalExUnits[TxLevel.Top](first.era)
+    assert(refs > 0 && units.steps > 0, s"$refs $units")
     val ls = empty.ls
     val seeded = empty.copy(ls =
       ls.copy[Dijkstra](utxo =
@@ -520,9 +519,10 @@ class DijkstraBbodySuite extends FunSuite:
         )
       )
     )
+    // limits the first transaction alone is past
     val fewer = ExUnits(units.mem, units.steps - 1)
     val limited = era(
-      testnetStored.copy(maxRefScriptSizePerBlock = BigInt(total - 1), maxBlockExUnits = fewer)
+      testnetStored.copy(maxRefScriptSizePerBlock = BigInt(refs - 1), maxBlockExUnits = fewer)
     )
     val nonStatic =
       DijkstraUtxoContext(
@@ -531,27 +531,57 @@ class DijkstraBbodySuite extends FunSuite:
         history,
         flat.TxEnv.Validation.NonStatic
       )
-    // the sampled transactions in the devnet block's body, its header committing to that body
-    val withTxs = crafted(plain)(_.updated(0, array(rs.map(_.raw))), committing)
-    val fs = run(withTxs, limited, seeded, nonStatic) match
-      case Right(Left(fs)) => fs.toChain.toVector
-      case other           => fail(s"not refused: $other")
-    // the whole refusal, in the order the reference returns it, at rc-2026w48 the order they are
-    // emitted (cardano-ledger 4aa786fdf, dd6e99648): LEDGERS's failures of the block's
-    // transactions, which the devnet block's slot and the empty certificate state refuse, then the
-    // units, then the reference scripts
+    // the transactions in the devnet block's body, its header committing to that body
+    def refusal(txs: Vector[Recorded]) =
+      run(
+        crafted(plain)(_.updated(0, array(txs.map(_.raw))), committing),
+        limited,
+        seeded,
+        nonStatic
+      ) match
+        case Right(Left(fs)) => fs.toChain.toVector
+        case other           => fail(s"not refused: $other")
+    val fs = refusal(rs)
+    // the whole refusal, in the order the reference returns it, the order they are emitted
+    // (cardano-ledger 4aa786fdf, dd6e99648): LEDGER's failures of the first transaction, which the
+    // devnet block's slot and the empty certificate state refuse, then, inside LEDGERS, the block's
+    // units and reference scripts after it, this transaction's alone
+    // (`Conway/Rules/Ledgers.hs:220-228`, cardano-ledger cf400247)
     assertEquals(
       fs.takeRight(2),
       Vector[DijkstraBbodyPredFailure[Dijkstra]](
-        DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer)),
-        DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](Mismatch(total, total - 1))
+        DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](
+          ConwayLedgersPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer))
+        ),
+        DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](
+          ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](Mismatch(refs, refs - 1))
+        )
       )
     )
     assert(fs.size > 2, s"$fs")
     fs.dropRight(2).foreach {
-      case DijkstraBbodyPredFailure.LedgersFailure(_) => ()
-      case other                                      => fail(s"not LEDGERS's: $other")
+      case DijkstraBbodyPredFailure.LedgersFailure(
+            ConwayLedgersPredFailure.LedgerFailureInLedgers(_)
+          ) =>
+        ()
+      case other => fail(s"not LEDGER's: $other")
     }
+    // and none of the transactions after it is applied (`whenFailureFreeDefault`, `:216`,
+    // e818d77ecb): the block's refusal is that of the first transaction alone
+    assertEquals(fs, refusal(rs.take(1)))
+    // within the limits, the first transaction's LEDGER failures alone, and still none after it
+    val roomy = refusal(rs.take(1)).dropRight(2)
+    assertEquals(
+      run(
+        crafted(plain)(_.updated(0, array(rs.map(_.raw))), committing),
+        testnetPParams,
+        seeded,
+        nonStatic
+      ) match
+        case Right(Left(fs)) => fs.toChain.toVector
+        case other           => fail(s"not refused: $other"),
+      roomy
+    )
   }
 
   // ---- the node's run --------------------------------------------------------------------------------
@@ -782,7 +812,7 @@ class DijkstraBbodySuite extends FunSuite:
     val units = Mismatch[RelLTEQ, ExUnits](ExUnits(1, 2), ExUnits(0, 0))
     val ledger: DijkstraLedgerPredFailure[Dijkstra] =
       DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch(Mismatch(Coin(1), Coin(2)))
-    val ledgers = ShelleyLedgersPredFailure.LedgerFailure[Dijkstra](ledger)
+    val ledgers = ConwayLedgersPredFailure.LedgerFailureInLedgers[Dijkstra](ledger)
     // Dijkstra's own: the identity
     val own: DijkstraBbodyPredFailure[Dijkstra] =
       DijkstraBbodyPredFailure.HeaderProtVerTooLow[Dijkstra](majors)
@@ -812,9 +842,12 @@ class DijkstraBbodySuite extends FunSuite:
           case other                                                       => fail(s"$other")
       )
     )
+    // the units as LEDGERS's (`Conway/Rules/Bbody.hs:225`, cardano-ledger cf400247)
     assertEquals(
       into(AlonzoBbodyPredFailure.TooManyExUnits[Dijkstra](units)),
-      DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](units)
+      DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](
+        ConwayLedgersPredFailure.TooManyExUnits[Dijkstra](units)
+      )
     )
     // Alonzo's Shelley failures, each as Dijkstra's of the same name and payload
     assertEquals(
@@ -841,7 +874,7 @@ class DijkstraBbodySuite extends FunSuite:
       ),
       DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](ledgers)
     )
-    // Conway's, on the five it maps
+    // Conway's, on the three it maps (`Dijkstra/Rules/Bbody.hs:486-492`, cardano-ledger cf400247)
     assertEquals(
       into(new ConwayBbodyPredFailure.WrongBlockBodySizeBBODY[Dijkstra](size)),
       DijkstraBbodyPredFailure.WrongBlockBodySizeBBODY[Dijkstra](size)
@@ -851,20 +884,14 @@ class DijkstraBbodySuite extends FunSuite:
       DijkstraBbodyPredFailure.InvalidBodyHashBBODY[Dijkstra](hashes)
     )
     assertEquals(
-      into(new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](refScripts)),
-      DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](refScripts)
-    )
-    assertEquals(
-      into(new ConwayBbodyPredFailure.TooManyExUnits[Dijkstra](units)),
-      DijkstraBbodyPredFailure.TooManyExUnits[Dijkstra](units)
-    )
-    assertEquals(
       into(new ConwayBbodyPredFailure.LedgersFailure[Dijkstra](ledgers)),
       DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](ledgers)
     )
-    // LEDGERS's and below: `LedgersFailure . injectFailure`
+    // LEDGERS's and below: `LedgersFailure . injectFailure`, LEDGERS's own limits among them
     assertEquals(into(ledgers), DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](ledgers))
     assertEquals(into(ledger), DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](ledgers))
+    val tooBig = ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](refScripts)
+    assertEquals(into(tooBig), DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](tooBig))
     // and the embedding of LEDGERS
     assertEquals(
       EmbedLedgersInBbody.dijkstra.wrapFailed(ledgers),
@@ -873,16 +900,17 @@ class DijkstraBbodySuite extends FunSuite:
   }
 
   test("BBODY has an injection for each failure the reference lists, and the classes resolve") {
-    // the four of BBODY's own (`Dijkstra/Rules/Bbody.hs:150-159`, cardano-ledger 9df9f98c)
+    // the four of BBODY's own (`Dijkstra/Rules/Bbody.hs:193-205`, cardano-ledger cf400247, but
+    // LEIOSCERT's)
     val own = Vector[AnyRef](
       summon[InjectBbodyFailure[DijkstraBbodyPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[ConwayBbodyFailureInDijkstra[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[AlonzoBbodyPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[ShelleyBbodyPredFailure[Dijkstra], Dijkstra]]
     )
-    // the twenty through LEDGERS (`:161-296`)
+    // the twenty through LEDGERS (`:207-342`)
     val throughLedgers = Vector[AnyRef](
-      summon[InjectBbodyFailure[ShelleyLedgersPredFailure[Dijkstra], Dijkstra]],
+      summon[InjectBbodyFailure[ConwayLedgersPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[DijkstraLedgerPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[DijkstraUtxowPredFailure[Dijkstra], Dijkstra]],
       summon[InjectBbodyFailure[BabbageUtxowPredFailure[Dijkstra], Dijkstra]],
@@ -922,12 +950,24 @@ class DijkstraBbodySuite extends FunSuite:
     // the control: a constructor `conwayToDijkstraBbodyPredFailure` maps has one
     assertEquals(
       compileErrors(
-        "summon[InjectBbodyFailure[ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra], Dijkstra]]"
+        "summon[InjectBbodyFailure[ConwayBbodyPredFailure.LedgersFailure[Dijkstra], Dijkstra]]"
       ),
       ""
     )
-    // `error "Impossible: HeaderProtVerTooHigh ..."` (`Dijkstra/Rules/Bbody.hs:413`, cardano-ledger
-    // 9df9f98c)
+    // the block's units and reference scripts, which Conway's BBODY no longer has at cf400247
+    // (`Conway/Rules/Bbody.hs:88-93`, 24a556573b), have none
+    assert(
+      compileErrors(
+        "summon[InjectBbodyFailure[ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra], Dijkstra]]"
+      ).nonEmpty
+    )
+    assert(
+      compileErrors(
+        "summon[InjectBbodyFailure[ConwayBbodyPredFailure.TooManyExUnits[Dijkstra], Dijkstra]]"
+      ).nonEmpty
+    )
+    // `error "Impossible: HeaderProtVerTooHigh ..."` (`Dijkstra/Rules/Bbody.hs:492`, cardano-ledger
+    // cf400247)
     assert(
       compileErrors(
         "summon[InjectBbodyFailure[ConwayBbodyPredFailure.HeaderProtVerTooHigh[Dijkstra], Dijkstra]]"
@@ -1188,13 +1228,13 @@ class DijkstraBbodySuite extends FunSuite:
       parts => parts.updated(1, leiosCertOver(hash(4)).encode),
       (fields, body) => committing(fields, body).updated(10, encoded(Value.Bool(true)))
     )
-    val failures = leiosRefused(raw, None)
-    assert(
-      failures.contains(DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()),
-      failures.toString
-    )
-    assert(
-      !failures.contains(DijkstraBbodyPredFailure.LeiosCertWithoutEbAnnouncement[Dijkstra]()),
-      failures.toString
+    // the Leios checks come before LEDGERS (`Dijkstra/Rules/Bbody.hs:433-467`, cardano-ledger
+    // cf400247, d2f3a10505), and LEDGERS, failing already, applies none of the transactions
+    // (`whenFailureFreeDefault`, `Conway/Rules/Ledgers.hs:216`): the refusal is that alone
+    assertEquals(
+      leiosRefused(raw, None),
+      Vector[DijkstraBbodyPredFailure[Dijkstra]](
+        DijkstraBbodyPredFailure.LeiosCertBlockBodyHasTxs[Dijkstra]()
+      )
     )
   }

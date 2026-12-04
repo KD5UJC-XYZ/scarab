@@ -48,9 +48,13 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     its script's failure, on the script stake credential registered before it (`:49`, which runs
   *     for Dijkstra: `disableInConformanceIt` is an `it`, `Shelley/ImpTest.hs:880-888`); the
   *     block's execution units past `maxBlockExUnits`, each script spend after the transaction
-  *     producing its collateral, as the block records them (`:96`);
-  *   - Conway's (`Conway/Imp/BbodySpec.hs`): the block's reference scripts past
-  *     `maxRefScriptSizePerBlock`, held before the block (`:43`) and created in it (`:86`); the
+  *     producing its collateral, as the block records them (`:96`, as cardano-ledger cf400247
+  *     writes it: the block's limit shrunk to the transaction's, two spends, LEDGERS's
+  *     `TooManyExUnits`);
+  *   - Conway's: the block's reference scripts past `maxRefScriptSizePerBlock`, held before the
+  *     block and created in it, LEDGERS's failure since cardano-ledger cf400247
+  *     (`Conway/Imp/LedgersSpec.hs:32`, `:76`; `BbodySpec.hs:43`, `:86` at 9df9f98c); and, of
+  *     `Conway/Imp/BbodySpec.hs` at 9df9f98c, which cf400247 removes with the function, the
   *     function `totalRefScriptSizeInBlock` on a block's transactions as they are applied, and on
   *     every prefix of them before (`:122`), and with a collateral return holding the script, its
   *     transaction first refused flagged valid with exactly its script's failure (`:195`);
@@ -546,11 +550,18 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
 
   alwaysSucceedsWithDatum.foreach { (lang, _, witnessKey, script, hash) =>
     syncTest(s"$lang: enforces ppMaxBlockExUnits (Alonzo/Imp/BbodySpec.hs:96)") {
-      // `txCount = 1 + max (bMem `div` tMem) (bSteps `div` tSteps)` transactions, each spending an
-      // output of the script with the datum 0 (`PlutusArgs (P.I 0) (Just $ P.I 0)`,
-      // `Alonzo/ImpTest.hs:404`, cardano-ledger 9df9f98c) and the redeemer `(Data (P.I 0), maxTxUnits)`
-      val maxBlockUnits = AlonzoEraPParams.ppMaxBlockExUnitsL.get(pp).units
-      val maxTxUnits = AlonzoEraPParams.ppMaxTxExUnitsL.get(pp).units
+      // at cardano-ledger cf400247 the block's limit shrunk to the transaction's, "so that two
+      // transactions are enough to exceed it" (`:97-100`); then `txCount = 1 + max (bMem `div`
+      // tMem) (bSteps `div` tSteps)` transactions, two, each spending an output of the script with
+      // the datum 0 (`PlutusArgs (P.I 0) (Just $ P.I 0)`, `Alonzo/ImpTest.hs:404`, cardano-ledger
+      // 9df9f98c) and the redeemer `(Data (P.I 0), maxTxUnits)`; LEDGERS refuses the block after
+      // the second (`TooManyExUnits`, `Conway/Rules/Ledgers.hs:223-226`, 24a556573b), through
+      // `alonzoToConwayBbodyPredFailure` (`Conway/Rules/Bbody.hs:225`)
+      val shrunk = AlonzoEraPParams
+        .ppMaxBlockExUnitsL[Dijkstra]
+        .replace(AlonzoEraPParams.ppMaxTxExUnitsL[Dijkstra].get(pp))(pp)
+      val maxBlockUnits = AlonzoEraPParams.ppMaxBlockExUnitsL.get(shrunk).units
+      val maxTxUnits = AlonzoEraPParams.ppMaxTxExUnitsL.get(shrunk).units
       val txCount =
         1 + (maxBlockUnits.mem / maxTxUnits.mem).max(maxBlockUnits.steps / maxTxUnits.steps)
       val mismatch = Mismatch[RelLTEQ, ExUnits](
@@ -609,12 +620,19 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       }
       val txs = pairs.flatMap(_._1)
       val utxo = UTxO[Dijkstra](pairs.flatMap(_._2.unUTxO).toMap)
+      assertEquals(txCount, BigInt(2))
       assertEquals(txs.size, 2 * txCount.toInt)
       // each admitted by LEDGER in turn, as the Imp submits it (`submitTx_`)
       assertEquals(submitted(txs, utxo).size, txs.size)
       assertEquals(
-        refused(blockOf(txs), holding(utxo)),
+        refused(blockOf(txs), holding(utxo), shrunk),
         Vector(into(new AlonzoBbodyPredFailure.TooManyExUnits[Dijkstra](mismatch)))
+      )
+      assertEquals(
+        into(new AlonzoBbodyPredFailure.TooManyExUnits[Dijkstra](mismatch)),
+        DijkstraBbodyPredFailure.LedgersFailure[Dijkstra](
+          ConwayLedgersPredFailure.TooManyExUnits[Dijkstra](mismatch)
+        )
       )
     }
   }
@@ -1237,24 +1255,31 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
             )
           }
         } *> {
-          // at the testnet's units the same block is refused for them alone, past its block's steps
-          val total =
-            txs.foldLeft(ExUnits.zero)((sum, t) => sum + tx.getTotalExUnits[TxLevel.Top](t.era))
+          // at the testnet's units the same block is refused for them alone, past its block's
+          // steps: by LEDGERS, after the first transaction that brings the block's units past them,
+          // the transactions after it not applied (`Conway/Rules/Ledgers.hs:216, 223-226`,
+          // cardano-ledger cf400247)
+          val maxBlock = AlonzoEraPParams.ppMaxBlockExUnitsL.get(pp).units
+          val sums = txs
+            .scanLeft(ExUnits.zero)((sum, t) => sum + tx.getTotalExUnits[TxLevel.Top](t.era))
+            .tail
+          val crossing = sums.indexWhere(!_.fits(maxBlock))
+          assert(crossing >= 0 && crossing < txs.size - 1, s"$crossing of ${txs.size}")
+          val past = sums(crossing)
           assertEquals(
             refused(blockOf(txs), before),
             Vector(
-              into(
-                new AlonzoBbodyPredFailure.TooManyExUnits[Dijkstra](
-                  Mismatch(total, AlonzoEraPParams.ppMaxBlockExUnitsL.get(pp).units)
-                )
-              )
+              into(new AlonzoBbodyPredFailure.TooManyExUnits[Dijkstra](Mismatch(past, maxBlock)))
             )
           )
           // past the block's units, the node's run is never prepared (#85): not worthwhile, and its
           // plan has no job; at every worker count it evaluates exactly the scripts the serial run
-          // evaluates, to the serial run's refusal. With the first transaction flagged invalid flagged
-          // valid instead, the serial run records its scripts' failure and reaches no later script
-          // (`whenFailureFree`), and neither does any worker count
+          // evaluates, to the serial run's refusal: those of the transactions up to the one past
+          // the units, after which LEDGERS stops, fewer than the eight. With the first transaction
+          // flagged invalid flagged valid instead, the serial run records its scripts' failure and
+          // reaches no later script (`whenFailureFree`), and neither does any worker count
+          val upTo = CountingEvaluator()
+          val _ = nodeProgram(blockOf(txs.take(crossing + 1)), before, pp, upTo).serial
           val firstInvalid = txs.indexWhere(t => tx.isValid(t.era) == IsPhase2Valid.Phase2Invalid)
           Vector(txs, txs.updated(firstInvalid, withFlag(txs(firstInvalid), true))).zipWithIndex
             .traverse_ { (block, mismatched) =>
@@ -1264,9 +1289,10 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
               assertEquals(body.prepare.jobs, Vector.empty)
               val serialRuns = CountingEvaluator()
               val _ = nodeProgram(raw, before, pp, serialRuns).serial
-              // the eight scripts, or, after the mismatch, fewer
-              if mismatched == 0 then assertEquals(serialRuns.count, 8)
-              else assert(serialRuns.count < 8, s"${serialRuns.count}")
+              // the scripts up to the transaction past the units, or, after the mismatch, fewer
+              // than the eight
+              if mismatched == 0 then assertEquals(serialRuns.count, upTo.count)
+              assert(serialRuns.count < 8, s"${serialRuns.count}")
               DijkstraPlanned.workers.traverse_ { n =>
                 val runs = CountingEvaluator()
                 runner(nodeProgram(raw, before, pp, runs), n)
@@ -1932,7 +1958,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
 
   private def fundOf(i: Int): B.In = B.In(Blake2b.hash256.hash(B.encode(B.uint(i))))
 
-  syncTest("BodyRefScriptsSizeTooBig (Conway/Imp/BbodySpec.hs:43)") {
+  syncTest("BodyRefScriptsSizeTooBig (Conway/Imp/LedgersSpec.hs:32)") {
     // the reference scripts produced before the block, each transaction of the block spending the
     // 100 ada sent to it before the block (`sendCoinTo addr (Coin 100_000_000)`) and, for the root
     // input `addRootTxIn` adds, an input of its own, and referencing as many of the scripts as its
@@ -1953,7 +1979,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       refused(blockOf(txs), holding(utxo)),
       Vector(
         into(
-          new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
+          new ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
             Mismatch(scriptSize * counts.sum, maxRefScriptSizePerBlock)
           )
         )
@@ -1962,7 +1988,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
   }
 
   syncTest(
-    "BodyRefScriptsSizeTooBig with reference scripts in the same block (Conway/Imp/BbodySpec.hs:86)"
+    "BodyRefScriptsSizeTooBig with reference scripts in the same block (Conway/Imp/LedgersSpec.hs:76)"
   ) {
     // `whenMajorVersionAtLeast @11`: Dijkstra's one version, 12. Each count's reference scripts
     // produced in the block, each by a transaction of its own, then the transaction referencing
@@ -1986,7 +2012,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       refused(blockOf(txs), holding(utxo)),
       Vector(
         into(
-          new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
+          new ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
             Mismatch(scriptSize * counts.sum, maxRefScriptSizePerBlock)
           )
         )
@@ -2069,7 +2095,7 @@ trait DijkstraBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       refused(blockOf(Vector(batch)), holding(utxo), params),
       Vector(
         into(
-          new ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
+          new ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
             Mismatch(scriptSize, limit)
           )
         )
