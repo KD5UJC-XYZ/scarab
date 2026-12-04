@@ -600,7 +600,10 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .flatMap(cache =>
           LeiosClosureCheck.validateEbClosure[IO](
             _ => IO.pure(refs),
-            _ => IO.pure(closure),
+            // without a body the closure is not looked up at all
+            _ =>
+              if refs.isEmpty then IO.raiseError(new AssertionError("closure looked up"))
+              else IO.pure(closure),
             None,
             cache,
             (_: Vector[WitnessCheck]) => IO.unit,
