@@ -7,7 +7,7 @@
  "approval": {
   "question": "Asked 2026-12-03T16:36:53Z: storage format change (FMT-1): may the single Leios reference build value be re-pinned from leios-rc-2026w47 to the rc-2026w49 release as a new ledger state layout, so that snapshots recorded under leios-rc-2026w47 are no longer read, landed as its own storage-format pull request with the playbook's one-off path exception?",
   "asked_at": "2026-12-03T16:36:53Z",
-  "decision": "Approved as asked: the Leios value is re-pinned to rc-2026w49 (leios-rc-2026w49) with that release's ledger state layout in place of rc-2026w47's, as its own storage-format pull request with the playbook's one-off path exception landed first. As landed: no former name is read (ReferenceBuild.renamed is empty), so V10 snapshots recorded under leios-rc-2026w47 or leios-b004fe0c are unknown and deleted at restore; V10 records the new name, with no new version and no migration; the 11.1 layout is unchanged, and the V10 sidecar keeps its schema, the chain-dependent state in the form V10 files are written with (FrozenChainDepStateV10).",
+  "decision": "Approved as asked: the single Leios value is re-pinned from leios-rc-2026w47 to the rc-2026w49 release as a new ledger state layout, so that snapshots recorded under leios-rc-2026w47 are no longer read, as its own storage-format pull request with the playbook's one-off path exception.",
   "decided_at": "2026-12-03T16:49:30Z",
   "surface_sha256": "6422176541e3a0c44c9ec750081489275026dac383cbe2c34ebe70263cfd4746"
  },
