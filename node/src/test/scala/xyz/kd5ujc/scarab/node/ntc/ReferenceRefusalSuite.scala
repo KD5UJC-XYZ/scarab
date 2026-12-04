@@ -732,7 +732,7 @@ object ReferenceRefusalSuite:
     for
       bytes <- read(file)
       manifest <- json[Manifest](file, bytes)
-      read <- manifest.corpora.traverse(e =>
+      outcomes <- manifest.corpora.traverse(e =>
         corpus(root, e) match
           case Left(CorpusProblem.UnknownBuild(_, cause)) if Retired.contains(e.path) =>
             Right(Left(Refused(e.path, cause)))
@@ -740,6 +740,6 @@ object ReferenceRefusalSuite:
       )
     yield Loaded(
       manifest.coverage,
-      read.flatMap(_.toOption),
-      read.flatMap(_.left.toOption)
+      outcomes.flatMap(_.toOption),
+      outcomes.flatMap(_.left.toOption)
     )
