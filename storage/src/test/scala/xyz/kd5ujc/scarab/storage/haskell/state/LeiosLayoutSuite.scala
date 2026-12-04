@@ -474,11 +474,21 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
       items(tree(written))(8).original
     val withAnnouncement = base.copy(certifiable = Praos2.Certifiable.Announced(announced))
     // encodeCertifiable (PolyPraos.hs:436-441, e22007791db8)
-    assertEquals(ninth(withAnnouncement), hex(s"82 02 83 581c${issuer.hex} 5820${hash.hex} 1affffffff"))
+    assertEquals(
+      ninth(withAnnouncement),
+      hex(s"82 02 83 581c${issuer.hex} 5820${hash.hex} 1affffffff")
+    )
     import xyz.kd5ujc.scarab.ledger.WhyNotCertifiable.*
-    List(NothingAnnounced -> "81 00", AnnouncedInPreviousEra -> "81 01", AnnouncedInPreviousEpoch -> "81 03")
+    List(
+      NothingAnnounced -> "81 00",
+      AnnouncedInPreviousEra -> "81 01",
+      AnnouncedInPreviousEpoch -> "81 03"
+    )
       .foreach { (why, bytes) =>
-        assertEquals(ninth(base.copy(certifiable = Praos2.Certifiable.NotCertifiable(why))), hex(bytes))
+        assertEquals(
+          ninth(base.copy(certifiable = Praos2.Certifiable.NotCertifiable(why))),
+          hex(bytes)
+        )
       }
     // a size past a Word32, or a hash of another size, is not written
     def announcing(a: xyz.kd5ujc.scarab.ledger.EbAnnouncement) =

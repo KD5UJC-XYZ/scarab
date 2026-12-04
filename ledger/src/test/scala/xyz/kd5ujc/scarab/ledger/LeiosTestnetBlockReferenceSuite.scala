@@ -164,7 +164,7 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
               .exists(EraDijkstraTx.inBlock(_).isLeft),
             LeiosPinChanges.changed(row.name)
           )
-        case Kind.Tx => transaction(row)
+        case Kind.Tx                                            => transaction(row)
         case Kind.Block if !LeiosPinChanges.unchanged(row.name) =>
           // recorded as refused at decoding at cardano-ledger 9df9f98c; rc-2026w49 reads it and
           // leaves the refusal to verification ([[LeiosPinChanges]])

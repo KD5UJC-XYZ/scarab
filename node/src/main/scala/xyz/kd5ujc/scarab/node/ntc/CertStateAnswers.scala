@@ -280,9 +280,9 @@ object CertStateAnswers:
   /** `stakePoolStateToStakePoolParams` (`State/StakePool.hs:357-374`, cardano-ledger cf400247): a
     * registered pool's parameters read back from its state ([[registered]]) with no voting key
     * (`sppBlsKey = SNothing`, `:363`: the state keeps no proof of possession to give back, ledger
-    * #6226), as Dijkstra's answers write them. Its metadata is read as
-    * Dijkstra's decoder of the Leios build reads it, its URL text definite or chunked
-    * ([[mirror.PoolMetadata.read]] at version 12).
+    * #6226), as Dijkstra's answers write them. Its metadata is read as Dijkstra's decoder of the
+    * Leios build reads it, its URL text definite or chunked ([[mirror.PoolMetadata.read]] at
+    * version 12).
     */
   private[ntc] def withKey(
       network: Int,

@@ -2503,6 +2503,7 @@ object Main extends IOApp:
                 chain.ref.get,
                 committee,
                 LeiosVoter.validateClosure[IO](
+                  store.lookupEbBody(_),
                   store.lookupEbClosure(_),
                   Some(run.store),
                   run.txCache,
@@ -2542,7 +2543,7 @@ object Main extends IOApp:
                 event =>
                   Log[IO].emit(
                     event: LeiosKernelEvent[
-                      xyz.kd5ujc.scarab.node.mempool.Rejection,
+                      xyz.kd5ujc.scarab.node.mempool.Rejection | EbRefusal,
                       xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
                     ]
                   )

@@ -159,14 +159,16 @@ object DijkstraLedgerRun:
     given ScriptEvaluator[ledgersRun.F] = ledgersRun.evaluator(evaluator)
     given Phase2Deferral[ledgersRun.F, Dijkstra] = Phase2Deferral.now
     ledgersRun.run(globals, state, proposals, depth)(
-      DijkstraLedgers.ledgersTransition[ledgersRun.F](
-        env,
-        txs,
-        context,
-        verdicts,
-        decoder,
-        slotToPOSIXTime
-      ).void
+      DijkstraLedgers
+        .ledgersTransition[ledgersRun.F](
+          env,
+          txs,
+          context,
+          verdicts,
+          decoder,
+          slotToPOSIXTime
+        )
+        .void
     )
 
   /** LEDGERS's fold over `txs` from `state` with Dijkstra's annotation

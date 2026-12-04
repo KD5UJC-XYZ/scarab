@@ -48,9 +48,9 @@ object SecretKey:
 /** A voting verification key: a finite point of G2 on the curve (MinSig). Its encoding is the
   * uncompressed ZCash form, 192 bytes ([[bytes]]: the wire, the ledger state and the key hash,
   * `rawEncodeFixedSized`, cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
-  * BLS12381/Internal.hs:464-469`); the proof-of-possession message is its compressed form, 96
-  * bytes ([[compressed]], `verKeyToCompressedByteString`, `:558-565`). A key is not known to be in
-  * the subgroup: decoding does not check it, verification does (`blsCoreVerify`, `:336-358`).
+  * BLS12381/Internal.hs:464-469`); the proof-of-possession message is its compressed form, 96 bytes
+  * ([[compressed]], `verKeyToCompressedByteString`, `:558-565`). A key is not known to be in the
+  * subgroup: decoding does not check it, verification does (`blsCoreVerify`, `:336-358`).
   */
 final class VerificationKey private (
     val bytes: Bytes,
@@ -165,17 +165,17 @@ object MinSig:
     */
   val signatureDst: String = "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
 
-  /** The tag a proof of possession is made and checked under: the IETF `BLS_POP_` tag
-    * (`popDST`, cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/
+  /** The tag a proof of possession is made and checked under: the IETF `BLS_POP_` tag (`popDST`,
+    * cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/
     * Internal.hs:280-284`), over the key's compressed encoding (`createPossessionProofDSIGN` /
     * `verifyPossessionProofDSIGN`, `:630-639`): at pool registration (`verifyLeiosPossessionProof`,
     * `Dijkstra/Rules/Pool.hs:240-250`, cardano-ledger cf400247; cardano-crypto-leios 3446787a
     * `Leios.hs:150-155`) and in the CLI's key generation (cardano-keys 6100179a `Leios.hs`).
     *
-    * The one place of this format. The non-compat reading of 2026-12-03 (cardano-ledger
-    * 16f321e871 against CHaP's cardano-crypto-class 2.6.0.0, 12168e4b32) proved possession under
-    * the signing tag; rc-2026w49 links cardano-base 3446787a (cardano-node 2570ee81
-    * `cabal.project`), whose tag is `BLS_POP_`, as rc-2026w48's c1e1ed8d was.
+    * The one place of this format. The non-compat reading of 2026-12-03 (cardano-ledger 16f321e871
+    * against CHaP's cardano-crypto-class 2.6.0.0, 12168e4b32) proved possession under the signing
+    * tag; rc-2026w49 links cardano-base 3446787a (cardano-node 2570ee81 `cabal.project`), whose tag
+    * is `BLS_POP_`, as rc-2026w48's c1e1ed8d was.
     */
   val possessionDst: String = "BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
 
@@ -215,7 +215,7 @@ object MinSig:
   private[bls] def deserializeG2(operand: Operand, bytes: Bytes): Either[BlsError, P2_Affine] =
     deserialize(operand, bytes, 192)(new P2_Affine(_))
 
-  /** blst's `deserialize` of a `size`-byte buffer, as cardano-base calls it: with the compression
+  /** blst's `deserialize` of a `size` -byte buffer, as cardano-base calls it: with the compression
     * flag set it uncompresses the buffer's first half and ignores the rest
     * (`POINTonE1_Deserialize_Z`, `src/e1.c:328-347`; `POINTonE2_Deserialize_Z`, `src/e2.c:387-406`,
     * blst v0.3.14); otherwise it reads the uncompressed form, the infinity flag only with every
