@@ -547,6 +547,18 @@
    ]
   },
   {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "Leios testnet reference: the ledger of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5, ledger#6310), whose Dijkstra EPOCH runs POOLUPDATE after SNAP (#1573).",
+   "dependents": [
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Epoch.scala",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolReap.scala",
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolUpdate.scala"
+   ]
+  },
+  {
    "name": "jblst",
    "repository": "Consensys-Incorporated/jblst",
    "version": "0.3.18",

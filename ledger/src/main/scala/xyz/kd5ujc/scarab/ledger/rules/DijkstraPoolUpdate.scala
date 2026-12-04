@@ -56,8 +56,9 @@ object DijkstraPoolUpdate:
       blsKeyHashes = DijkstraPoolReap.releaseBls(ps0, Sorted.empty)
     )
 
-  /** POOLUPDATE on the pool state of the ledger state `ls` (`TRC ((), epochState2 ^. esLStateL .
-    * lsCertStateL . certPStateL, eNo)`, `Dijkstra/Rules/Epoch.hs:267-269`).
+  /** POOLUPDATE on a pool state, which Dijkstra's EPOCH gives it from its ledger state (`TRC ((),
+    * epochState2 ^. esLStateL . lsCertStateL . certPStateL, eNo)`,
+    * `Dijkstra/Rules/Epoch.hs:267-269`, cardano-ledger 7e72138b).
     */
   val sts: Sts[Unit, PState, EpochNo, TickFailure] =
     new Sts[Unit, PState, EpochNo, TickFailure]:

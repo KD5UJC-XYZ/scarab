@@ -191,6 +191,12 @@ object DijkstraEpoch:
   private def snapshots: Lens[EpochGovState[Dijkstra], SnapShots] =
     EpochGovState.es[Dijkstra].andThen(EpochState.snapshots[Dijkstra])
 
+  private def pState: Lens[EpochGovState[Dijkstra], PState] =
+    given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
+    Lens[EpochGovState[Dijkstra], PState](s => EraLedger.pState(s.es.ls))(p =>
+      s => s.copy(es = s.es.copy(ls = EraLedger.withPState(s.es.ls, p)))
+    )
+
   private def vocab[F[_]: Monad, A](result: Either[VocabError, A])(using
       Raise[F, TickFailure]
   ): F[A] =
@@ -309,19 +315,24 @@ object DijkstraEpoch:
               TickFailure
             ](DijkstraSnap.sts, (epochState2.ls, govState1.cgsCurPParams), eNo)
           }
-          snapped <- st.get
           // POOLUPDATE after SNAP (`Dijkstra/Rules/Epoch.hs:263-275`, cardano-ledger 7e72138b): the
           // pools that do not retire adopt their future parameters once the mark snapshot is taken,
           // before the fresh pulser takes its copy of the pools
-          pState <- Sts.lift[F, TickFailure, PState](
-            DijkstraPoolUpdate.step(
-              eNo,
-              EraLedger.pState(snapped.es.ls)(using ShelleyBasedEra.SDijkstra)
-            )
-          )
-          epochState3 = snapped.es.copy(ls =
-            EraLedger.withPState(snapped.es.ls, pState)(using ShelleyBasedEra.SDijkstra)
-          )
+          _ <- {
+            given Embed[PState, EpochGovState[Dijkstra], TickFailure, TickFailure] =
+              Embed(pState, identity[TickFailure])
+            Sts.trans[
+              F,
+              Unit,
+              PState,
+              EpochGovState[Dijkstra],
+              EpochNo,
+              TickFailure,
+              TickFailure
+            ](DijkstraPoolUpdate.sts, (), eNo)
+          }
+          updated <- st.get
+          epochState3 = updated.es
           stakePoolDistr = PoolDistr.of(epochState3.snapshots.mark)
           govState2 <- vocab(
             DRepPulser.setFreshDRepPulsingState[Dijkstra](
