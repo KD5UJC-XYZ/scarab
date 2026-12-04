@@ -208,7 +208,8 @@ def main():
     lt.add_argument("--dijkstra-epoch", type=int, default=1, help="TestDijkstraHardForkAtEpoch (at least 1)")
     lt.add_argument("--genesis-protocol-major", type=int, default=12, help="protocol major of the Shelley genesis")
     lt.add_argument("--min-offer-lead", type=int, default=2,
-                    help="LeiosMinOfferLead in slots: below the immutable tip's lag of about k/f slots")
+                    help="LeiosMinOfferLead in slots, written to the cluster's configuration for images before "
+                         "rc-2026w49; the rc-2026w49 nodes and the Scala node read no such key")
     lt.add_argument("--load-txs", type=int, default=400, help="padded load transactions built before the load")
     lt.add_argument("--load-tx-bytes", type=int, default=14000, help="the size of a load transaction, about")
     lt.add_argument("--overflow", type=float, default=1.5,
