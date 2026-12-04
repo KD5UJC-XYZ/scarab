@@ -100,13 +100,14 @@ trait CertStateCodecs extends NodeTypeCodecs:
       )
     )
 
-  // ---- the Leios voting keys (cardano-ledger 9df9f98c `State/StakePool.hs:490-570`)
+  // ---- the Leios voting keys (cardano-ledger cf400247 `State/StakePool.hs:522-617`)
 
   /** A byte string `decodeFixedSized` reads (cardano-ledger 9df9f98c `Binary/Decoding/Decoder.hs:
     * 355-367`): definite below version 12, either form from it (`decodeBytes`), `size` bytes that
-    * `valid` accepts (`rawDecodeFixedSized`); written definite (`encodeFixedSized`).
+    * `valid` accepts (`rawDecodeFixedSized`), kept as `valid` re-encodes them; written definite
+    * (`encodeFixedSized`).
     */
-  private def fixedSized(size: Int, valid: Bytes => Either[BlsError, Unit])(using
+  private def fixedSized(size: Int, valid: Bytes => Either[BlsError, Bytes])(using
       v: ProtVer
   ): Codec[Bytes] =
     new Codec[Bytes]:
@@ -117,32 +118,39 @@ trait CertStateCodecs extends NodeTypeCodecs:
           sized
             .decode(n)
             .flatMap(b =>
-              valid(b).bimap(
-                e => DecodeError.at(n, Kind.Domain(LedgerDecodeError.LeiosCertificate(e))),
-                _ => b
+              valid(b).leftMap(e =>
+                DecodeError.at(n, Kind.Domain(LedgerDecodeError.LeiosCertificate(e)))
               )
             )
       def encode(a: Bytes, out: Writer): Unit = out.bytes(a)
       override def check(a: Bytes): Option[ConstraintViolation] = sized.check(a)
 
-  /** A BLS12-381 MinSig verification key (`VerKeyDSIGN BLS12381MinSigDSIGN`): a compressed G2 point
-    * of the subgroup, not the identity (cardano-base c1e1ed8d `cardano-crypto-class/src/Cardano/
-    * Crypto/DSIGN/BLS12381/Internal.hs:441-458`).
+  /** A BLS12-381 MinSig verification key (`LeiosVerificationKey`, `EncCBOR`/`DecCBOR` of
+    * cardano-ledger cf400247 `Binary/Encoding/EncCBOR.hs:487-488`, `Binary/Decoding/DecCBOR.hs:
+    * 722-723`): 192 bytes, an uncompressed G2 point on the curve, not the identity, not checked for
+    * the subgroup (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/
+    * Internal.hs:464-478`).
     */
   def blsVerificationKey(using ProtVer): Codec[Bytes] =
-    fixedSized(96, b => VerificationKey.fromBytes(b).map(_ => ()))
+    fixedSized(VerificationKey.size, b => VerificationKey.fromBytes(b).map(_.bytes))
 
-  /** `BlsKey` (9df9f98c `State/StakePool.hs:532-542`): `[verification key, proof of possession]`,
-    * the proof a compressed G1 point of the subgroup, not the identity (cardano-base c1e1ed8d
-    * `Internal.hs:605-623`).
+  /** `BlsKey` (cardano-ledger cf400247 `State/StakePool.hs:578-588`): `[verification key, proof of
+    * possession]`, the proof 96 bytes, an uncompressed G1 point on the curve, not the identity
+    * (cardano-base 3446787a `Internal.hs:652-665`). Only registration parameters hold one.
     */
   given blsKey(using ProtVer): Codec[BlsKey] =
     Record.of[BlsKey](
-      (blsVerificationKey, fixedSized(48, b => ProofOfPossession.fromBytes(b).map(_ => ())))
+      (
+        blsVerificationKey,
+        fixedSized(ProofOfPossession.size, b => ProofOfPossession.fromBytes(b).map(_.bytes))
+      )
     )
 
-  /** `BlsKeyState` (9df9f98c `State/StakePool.hs:559-570`): `[key, registration epoch]`. */
-  given blsKeyState(using ProtVer): Codec[BlsKeyState] = Record.of[BlsKeyState]((blsKey, epochNo))
+  /** `BlsKeyState` (cardano-ledger cf400247 `State/StakePool.hs:605-617`): `[verification key,
+    * registration epoch]`, the key alone (ledger#6226).
+    */
+  given blsKeyState(using ProtVer): Codec[BlsKeyState] =
+    Record.of[BlsKeyState]((blsVerificationKey, epochNo))
 
   /** The voting key of a pool in the Leios layout, `StrictMaybe BlsKeyState` (`spsBlsKey`,
     * `spssBlsKey`); a value of the 11.1 layout is not written.

@@ -160,10 +160,11 @@ class DijkstraEpochReferenceSuite extends FunSuite:
           s.relays,
           s.metadata
         )
-        // `sppBlsKey = bksKey <$> spsBlsKey sps`: the pool's own voting key, whose layout is the state's
+        // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247), in the
+        // state's layout
         val blsKey = s.blsKey match
           case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
-          case PoolBlsKey.Leios(k) => PoolParamsBlsKey.Leios(k.map(_.key))
+          case PoolBlsKey.Leios(_) => PoolParamsBlsKey.Leios(None)
         val metadata = right(s.metadata.traverse(PoolMetadata.held))
         p.copy(future =
           p.future.updated(id, right(Convert.stakePoolParams(params, blsKey, metadata)))

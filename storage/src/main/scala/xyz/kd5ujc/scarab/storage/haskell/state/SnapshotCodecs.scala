@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.storage.haskell.state
 
 import scala.collection.immutable.SortedSet
-import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{Arr, Codec, ConstraintViolation, Decoded, Node, Writer, at}
 import xyz.kd5ujc.scarab.protocol.StateLayout
@@ -129,14 +129,14 @@ trait SnapshotCodecs extends GovStateCodecs:
   given snapShot(using ProtVer): Codec[SnapShot] =
     Record.of[SnapShot]((activeStake, mapOf(keyHash[StakePool], stakePoolSnapShot)))
 
-  /** `LeiosSeat` (cardano-ledger 9df9f98c `Binary/Encoding/EncCBOR.hs:487-491`,
-    * `Binary/Decoding/DecCBOR.hs:739-740`): `[weight, verification key]`, the weight a `Rational`,
-    * the key a `StrictMaybe`.
+  /** `LeiosSeat` (cardano-ledger cf400247 `Binary/Encoding/EncCBOR.hs:496-500`,
+    * `Binary/Decoding/DecCBOR.hs:743-744`): `[weight, verification key]`, the weight a `Rational`,
+    * the key a `StrictMaybe`, uncompressed ([[CertStateCodecs.blsVerificationKey]]).
     */
   given leiosSeat(using ProtVer): Codec[LeiosSeat] =
     Record.of[LeiosSeat]((ratio, strictMaybe(blsVerificationKey)))
 
-  /** `LeiosCommittee` (9df9f98c `EncCBOR.hs:493-496`, `DecCBOR.hs:742-745`): the list of the seats,
+  /** `LeiosCommittee` (cf400247 `EncCBOR.hs:502-505`, `DecCBOR.hs:746-747`): the list of the seats,
     * in order (`encodeList`: definite up to 23, indefinite past; either read).
     */
   given leiosCommittee(using ProtVer): Codec[LeiosCommittee] =
@@ -231,12 +231,13 @@ trait SnapshotCodecs extends GovStateCodecs:
       case SnapShots.Layout.Node11_1 => ofThisLayout("SnapShots", a.layout).map(_.at("layout"))
 
   /** `IndividualPoolStake` (`PoolDistr.hs:70-77`, cardano-ledger f649f975): `[ratio of the total,
-    * stake, VRF key hash]`.
+    * stake, VRF key hash]`; the Leios layout adds a fourth item when the pool has a voting key, its
+    * verification key alone as a `StrictMaybe` (cardano-ledger cf400247 `State/PoolDistr.hs:86-98`).
     */
   given individualPoolStake(using ProtVer): Codec[IndividualPoolStake] =
     val record = Record.of[IndividualPoolStake11]((ratio, compactCoin, vrfVerKeyHash))
     new Codec[IndividualPoolStake]:
-      private val key = strictMaybe(blsKey)
+      private val key = strictMaybe(blsVerificationKey)
       def decode(n: Node): Decoded[IndividualPoolStake] = stateLayout match
         case StateLayout.Node11_1 =>
           record.decode(n).map(p => IndividualPoolStake(p.stake, p.totalPoolStake, p.vrf))
@@ -246,7 +247,7 @@ trait SnapshotCodecs extends GovStateCodecs:
               stake <- ratio.decode(xs(0)).at("stake")
               total <- compactCoin.decode(xs(1)).at("totalPoolStake")
               vrf <- vrfVerKeyHash.decode(xs(2)).at("vrf")
-              bls <- xs.lift(3).fold[Decoded[Option[BlsKey]]](Right(None))(key.decode)
+              bls <- xs.lift(3).fold[Decoded[Option[Bytes]]](Right(None))(key.decode)
             yield IndividualPoolStake(stake, total, vrf, bls)
           }
       def encode(a: IndividualPoolStake, out: Writer): Unit =

@@ -210,9 +210,10 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
     val key = LeiosGen.keys.head
     val good = LeiosStateCodecs.blsKey.encodeUnchecked(key)
     assertEquals(readOk(LeiosStateCodecs.blsKey, good), key)
-    // not a compressed point of the subgroup: refused as `rawDecodeFixedSized` refuses it
+    // not an uncompressed point of the curve: refused as `rawDecodeFixedSized` refuses it
+    // (cardano-base 3446787a `BLS12381/Internal.hs:470-478`)
     val zero = bytesOf { w =>
-      w.arrayHead(2); w.bytes(Bytes.wrap(new Array[Byte](96))); w.bytes(key.proofOfPossession)
+      w.arrayHead(2); w.bytes(Bytes.wrap(new Array[Byte](192))); w.bytes(key.proofOfPossession)
     }
     failure(LeiosStateCodecs.blsKey, zero).kind match
       case Kind.Domain(_: xyz.kd5ujc.scarab.ledger.LedgerDecodeError.LeiosCertificate) => ()

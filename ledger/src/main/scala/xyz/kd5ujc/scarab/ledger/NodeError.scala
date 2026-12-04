@@ -488,18 +488,6 @@ final case class ValidationError(point: ChainSync.Point, failure: BlockFailure) 
       Some(VerificationDefect(point, VerificationDefect.Site.Header, defect))
     case BlockFailure.Tx(LedgerFailure.Unverifiable(txId, defect)) =>
       Some(VerificationDefect(point, VerificationDefect.Site.Witness(txId), defect))
-    case BlockFailure.Tick(
-          rules.TickFailure.LeiosCommittee(
-            xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError.PossessionCheckFailed(pool, error)
-          )
-        ) =>
-      Some(
-        VerificationDefect(
-          point,
-          VerificationDefect.Site.LeiosCommittee(pool.bytes),
-          ProviderDefect.Bls(error)
-        )
-      )
     case _ => None
 
   /** Whether the rules refused the block. A script the evaluator could not judge

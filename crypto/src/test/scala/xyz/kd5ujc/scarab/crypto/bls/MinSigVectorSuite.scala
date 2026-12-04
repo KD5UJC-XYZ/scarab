@@ -16,66 +16,59 @@ class MinSigVectorSuite extends munit.FunSuite:
     devnetPools.foreach(p => assertEquals(right(VerificationKey.derive(p.sk)), p.vk, p.name))
   }
 
-  /** The tag the proto-devnet's cardano-cli proved possession under, cardano-base master's IETF
-    * `BLS_POP_` tag, which rc-2026w47 and rc-2026w48 used (cardano-base c1e1ed8d
-    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:266-269`).
-    */
-  private val ietfPossessionDst = "BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
+  /** The signing tag, under which the non-compat reading of 2026-12-03 proved possession. */
+  private val signingTag = "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
 
-  test("devnet pools: the registered proofs were made under BLS_POP_, which the build refuses") {
+  test("devnet pools: the registered proofs were made under BLS_POP_, which the build accepts") {
     devnetPools.foreach { p =>
-      assertEquals(MinSig.verifyUnder(p.vk, p.vk.bytes, p.pop.point, ietfPossessionDst), Right(()))
-      assertEquals(MinSig.verifyPossession(p.vk, p.pop), Left(BlsError.ProofOfPossessionInvalid))
+      assertEquals(MinSig.verifyPossession(p.vk, p.pop), Right(()))
+      assertEquals(
+        MinSig.verifyUnder(p.vk, p.vk.compressed, p.pop.point, signingTag),
+        Left(BlsError.SignatureInvalid)
+      )
     }
   }
 
-  test(
-    "devnet pools: signing the key bytes under BLS_POP_ gives the registered proof byte for byte"
-  ) {
-    devnetPools.foreach { p =>
-      val underPop = right(MinSig.signUnder(p.sk, p.vk.bytes, ietfPossessionDst))
-      assertEquals(Bytes.wrap(underPop.compress()), p.pop.bytes)
-      val ours = right(MinSig.provePossession(p.sk))
-      assertNotEquals(ours.bytes, p.pop.bytes)
-      assertEquals(MinSig.verifyPossession(p.vk, ours), Right(()))
-    }
+  test("devnet pools: proving possession again gives the registered proof byte for byte") {
+    devnetPools.foreach(p => assertEquals(right(MinSig.provePossession(p.sk)), p.pop, p.name))
   }
 
-  /** The BLS key of the Dijkstra golden transaction of cardano-ledger 16f321e871
-    * (`eras/dijkstra/impl/golden/tx.cbor`, bytes 2,759 to 2,854 and 2,857 to 2,904, again from
-    * 9,119), the pool registration's `exampleBlsKey`, whose proof of possession the ledger's test
-    * library made with `createPossessionProofDSIGN minSigPoPDST sk` of the key
-    * `genKeyDSIGNWithContext Nothing` makes of 32 bytes of 42 (`Dijkstra/Examples.hs:411-420` in
-    * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/` at 16f321e871), the form
-    * `Dijkstra/Rules/Pool.hs:243-250` checks there. The golden is the same at 2db03976, where
-    * 8293f3035 left the Dijkstra goldens as they were.
+  /** The BLS key of the Dijkstra golden transaction of cardano-ledger cf400247
+    * (`eras/dijkstra/impl/golden/tx.cbor`, from byte 2,757, twice), the pool registration's
+    * `exampleBlsKey`: the key `genKeyDSIGNWithContext Nothing` makes of 32 bytes of 42 and the
+    * proof `createPossessionProofDSIGN` makes of it (`Dijkstra/Examples.hs:418-432` in
+    * `eras/dijkstra/impl/testlib/Test/Cardano/Ledger/` at cf400247), both uncompressed (cardano-base
+    * 3446787a).
     */
-  private val ledgerGoldenKey = right(
-    VerificationKey.fromBytes(
-      hex(
-        "a57565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc" +
-          "572ebf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb966" +
-          "3de54db288e760a8e14f"
-      )
-    )
+  private val ledgerGoldenKeyBytes = hex(
+    "057565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572e" +
+      "bf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb9663de54db288e7" +
+      "60a8e14f0f465dc9f94edd3ea43442840e4ef6aeb51d1f77e8e5c5a0fadfb46f186f4644899c7cbefd6ead2b138b" +
+      "030b2914b748051cbab5d38fceb8bea84973ac08d1db5436f177dbcb11d9b7bbb39b6dc32047472f573c64be1d28" +
+      "fd848716c2844f88"
   )
-  private val ledgerGoldenProof = right(
-    ProofOfPossession.fromBytes(
-      hex(
-        "8114c1b1ef41b6b826f612f6383989ccefc82fb4df4a49dbd828b8fd94db9d0e86a55e22861b585edf411a48" +
-          "374aa42a"
-      )
-    )
+  private val ledgerGoldenProofBytes = hex(
+    "1408288be1abfd4c34ce9d275b4cc1520aa600158faa4791a74ff474a79223b359193aec1bb3fb2a1aadb3b05484" +
+      "2aac178d6bea5566506ae281c270b7a512a9d15c4681c7e21510f06c75007e7d63fefb1f2e27debd63c27795a4cc" +
+      "45727b02"
   )
+  private val ledgerGoldenKey = right(VerificationKey.fromBytes(ledgerGoldenKeyBytes))
+  private val ledgerGoldenProof = right(ProofOfPossession.fromBytes(ledgerGoldenProofBytes))
 
-  test("the ledger's golden proof of possession verifies under the signing tag, not BLS_POP_") {
+  test("the ledger's golden key and proof decode to themselves, uncompressed") {
+    assertEquals(ledgerGoldenKey.bytes, ledgerGoldenKeyBytes)
+    assertEquals(ledgerGoldenProof.bytes, ledgerGoldenProofBytes)
+    assertEquals(ledgerGoldenKey.compressed.size, 96)
+  }
+
+  test("the ledger's golden proof of possession verifies under BLS_POP_, not the signing tag") {
     assertEquals(MinSig.verifyPossession(ledgerGoldenKey, ledgerGoldenProof), Right(()))
     assertEquals(
       MinSig.verifyUnder(
         ledgerGoldenKey,
-        ledgerGoldenKey.bytes,
+        ledgerGoldenKey.compressed,
         ledgerGoldenProof.point,
-        ietfPossessionDst
+        signingTag
       ),
       Left(BlsError.SignatureInvalid)
     )
@@ -89,19 +82,40 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(right(MinSig.provePossession(sk)), ledgerGoldenProof)
   }
 
+  /** cardano-base 3446787a's golden values of the MinSig scheme (`cardano-crypto-class/testlib/Test/
+    * Crypto/DSIGN.hs:256-285`, commit 35f9ba9): the key of the signing key 0x0102..20 and its proof,
+    * compared in the compressed form.
+    */
+  test("cardano-base's golden key and proof of the signing key 0x0102..20") {
+    val sk = right(SecretKey.fromBytes(Bytes.wrap(Array.tabulate[Byte](32)(i => (i + 1).toByte))))
+    val vk = right(VerificationKey.derive(sk))
+    assertEquals(
+      vk.compressed,
+      hex(
+        "8107aad1d722b74d1955f000f764b907aebc9fd0003cdc0db16ce57028e0417257abc93cdbd29bbeae81d85c29" +
+          "df2c4200c75b6acd7e2ad2ed48092947c7659d3fd7c5dae9340f1ed804b73417aaaf06f6bf985c8ff49c1034" +
+          "82b606bf57042f"
+      )
+    )
+    assertEquals(
+      Bytes.wrap(right(MinSig.provePossession(sk)).point.compress()),
+      hex(
+        "a3330bbb04867decba9314eebd78188b347d290ccc52fec8f4d74d8575e08b4caffdf598ed806d30b6907ec669" +
+          "0f5308"
+      )
+    )
+  }
+
   test("a proof of possession does not verify for another pool's key") {
     val Vector(a, b, _) = devnetPools.map(p => (p.vk, right(MinSig.provePossession(p.sk))))
     assertEquals(MinSig.verifyPossession(a._1, b._2), Left(BlsError.ProofOfPossessionInvalid))
   }
 
-  test("a proof of possession is the key's signature of its own bytes under the signing tag") {
+  test("a proof of possession is not the key's signature of its own bytes under the signing tag") {
     val p = devnetPools.head
     val proof = right(MinSig.provePossession(p.sk))
-    assertEquals(right(MinSig.sign(p.sk, p.vk.bytes)).bytes, proof.bytes)
-    assertEquals(
-      MinSig.verify(p.vk, p.vk.bytes, right(Signature.fromBytes(proof.bytes))),
-      Right(())
-    )
+    val signed = right(MinSig.sign(p.sk, p.vk.compressed))
+    assertNotEquals(Bytes.wrap(signed.point.serialize()), proof.bytes)
   }
 
   test("wrong domain-separation tag fails (the AUG/NUL tag of cardano-base's other vectors)") {
@@ -136,48 +150,74 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(Signature.fromBytes(v(3)), Left(BlsError.WrongLength(Operand.Signature, 48, 96)))
   }
 
-  test("cardano-base serde vectors: G2 (verification key) negatives") {
+  test("cardano-base serde vectors: G2 (verification key) read uncompressed, no subgroup check") {
     val v = serde
     assertEquals(
       VerificationKey.fromBytes(v(4)),
-      Left(BlsError.WrongLength(Operand.VerificationKey, 96, 192))
-    )
-    assertEquals(
-      VerificationKey.fromBytes(v(5)),
       Left(BlsError.MalformedPoint(Operand.VerificationKey))
     )
     assertEquals(
-      VerificationKey.fromBytes(v(6)),
-      Left(BlsError.NotInSubgroup(Operand.VerificationKey))
+      VerificationKey.fromBytes(v(5)),
+      Left(BlsError.WrongLength(Operand.VerificationKey, 192, 96))
     )
     assertEquals(
-      VerificationKey.fromBytes(v(7)),
-      Left(BlsError.WrongLength(Operand.VerificationKey, 96, 192))
+      VerificationKey.fromBytes(v(6)),
+      Left(BlsError.WrongLength(Operand.VerificationKey, 192, 96))
     )
+    // on the curve, outside the subgroup: decoded, refused by verification (cardano-base 3446787a
+    // `testBLSOutsideSubgroup`, `Test/Crypto/DSIGN.hs:287-300`)
+    val outside = right(VerificationKey.fromBytes(v(7)))
+    assertEquals(outside.bytes, v(7))
+    val p = devnetPools.head
+    assert(MinSig.verifyPossession(outside, p.pop).isLeft)
   }
 
-  test("infinity is rejected for keys, signatures and proofs (compressed identity encodings)") {
-    val g2 = Array.fill[Byte](96)(0); g2(0) = 0xc0.toByte
-    val g1 = Array.fill[Byte](48)(0); g1(0) = 0xc0.toByte
+  test("cardano-base serde vectors: G1 (proof of possession) read uncompressed") {
+    val v = serde
+    assertEquals(
+      ProofOfPossession.fromBytes(v(0)),
+      Left(BlsError.MalformedPoint(Operand.ProofOfPossession))
+    )
+    assertEquals(
+      ProofOfPossession.fromBytes(v(1)),
+      Left(BlsError.WrongLength(Operand.ProofOfPossession, 96, 48))
+    )
+    assertEquals(right(ProofOfPossession.fromBytes(v(3))).bytes, v(3))
+  }
+
+  test("a 192-byte key with the compression flag is read from its first 96 bytes, as blst does") {
+    val vk = devnetPools.head.vk
+    val padded = Bytes.wrap(vk.compressed.toArray ++ Array.fill[Byte](96)(7))
+    assertEquals(right(VerificationKey.fromBytes(padded)), vk)
+  }
+
+  test("a certificate's signature is read without the subgroup check") {
+    val v = serde
+    assert(Signature.decoded(v(2)).isRight)
+    assertEquals(Signature.fromBytes(v(2)), Left(BlsError.NotInSubgroup(Operand.Signature)))
+  }
+
+  test("infinity is rejected for keys, signatures and proofs (identity encodings)") {
+    val g2 = Array.fill[Byte](192)(0); g2(0) = 0x40.toByte
+    val g1 = Array.fill[Byte](96)(0); g1(0) = 0x40.toByte
+    val g1c = Array.fill[Byte](48)(0); g1c(0) = 0xc0.toByte
     assertEquals(
       VerificationKey.fromBytes(Bytes.wrap(g2)),
       Left(BlsError.Infinity(Operand.VerificationKey))
     )
-    assertEquals(Signature.fromBytes(Bytes.wrap(g1)), Left(BlsError.Infinity(Operand.Signature)))
+    assertEquals(Signature.fromBytes(Bytes.wrap(g1c)), Left(BlsError.Infinity(Operand.Signature)))
     assertEquals(
       ProofOfPossession.fromBytes(Bytes.wrap(g1)),
       Left(BlsError.Infinity(Operand.ProofOfPossession))
     )
   }
 
-  test(
-    "the compression flag must be set (an uncompressed-form first byte with a compressed length)"
-  ) {
-    val bad = devnetPools.head.vk.bytes.toArray
+  test("a signature's compression flag must be set") {
+    val bad = devnetPools.head.pop.point.compress()
     bad(0) = (bad(0) & 0x7f).toByte
     assertEquals(
-      VerificationKey.fromBytes(Bytes.wrap(bad)),
-      Left(BlsError.NotCompressed(Operand.VerificationKey))
+      Signature.fromBytes(Bytes.wrap(bad)),
+      Left(BlsError.NotCompressed(Operand.Signature))
     )
   }
 

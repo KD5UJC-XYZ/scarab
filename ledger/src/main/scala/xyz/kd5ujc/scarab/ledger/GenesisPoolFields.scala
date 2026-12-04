@@ -63,7 +63,9 @@ object GenesisPoolFields:
     * `StakePoolParams` has no such field and ignores a `blsKey` (cardano-ledger f649f975
     * `State/StakePool.hs:467-483`). The Leios build's reads it with `.:? "blsKey" .!= SNothing`
     * (9df9f98c `State/StakePool.hs:604-619`): absent or `null` is no key; anything else must be the
-    * `BlsKey` object, its two fields hex text that `rawDecodeFixedSized` takes (`:517-530`).
+    * `BlsKey` object, its two fields hex text that `rawDecodeFixedSized` takes (cardano-ledger
+    * cf400247 `State/StakePool.hs:560-575`): the key 192 bytes and the proof 96, uncompressed
+    * (cardano-base 3446787a), each kept as its point's own encoding.
     */
   def blsKey(layout: StateLayout, j: Json): Either[ConfigError, state.PoolParamsBlsKey] =
     layout match
@@ -84,13 +86,15 @@ object GenesisPoolFields:
         .flatMap(Bytes.fromHex(_).leftMap(e => ConfigError(ConfigProblem.Hex(e))))
     for
       _ <- GenesisState.get[JsonObject](Json.obj("blsKey" -> j).hcursor, "blsKey")
-      key <- bytes("blsPubKey")
-      proof <- bytes("blsPossessionProof")
-      _ <- VerificationKey.fromBytes(key).leftMap(e => failure(Error.BlsKey("blsPubKey", e)))
-      _ <- ProofOfPossession
-        .fromBytes(proof)
+      keyBytes <- bytes("blsPubKey")
+      proofBytes <- bytes("blsPossessionProof")
+      key <- VerificationKey
+        .fromBytes(keyBytes)
+        .leftMap(e => failure(Error.BlsKey("blsPubKey", e)))
+      proof <- ProofOfPossession
+        .fromBytes(proofBytes)
         .leftMap(e => failure(Error.BlsKey("blsPossessionProof", e)))
-    yield state.BlsKey(key, proof)
+    yield state.BlsKey(key.bytes, proof.bytes)
 
   private def number[A](c: ACursor, field: String)(
       read: Json => Either[NumberError, A]

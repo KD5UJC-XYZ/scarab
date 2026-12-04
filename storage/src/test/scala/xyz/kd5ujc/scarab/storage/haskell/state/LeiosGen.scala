@@ -33,12 +33,17 @@ object LeiosGen:
       .filter(_.nonEmpty)
       .map { line =>
         val p = line.split("\t", -1)
-        BlsKey(hex(p(2)), hex(p(3)))
+        // the file holds the compressed forms the proto-devnet wrote; the state holds the
+        // uncompressed ones (cardano-base 3446787a)
+        BlsKey(
+          Bytes.wrap(new supranational.blst.P2_Affine(hex(p(2)).toArray).serialize()),
+          Bytes.wrap(new supranational.blst.P1_Affine(hex(p(3)).toArray).serialize())
+        )
       }
       .toVector
 
   val blsKeyState: Gen[BlsKeyState] =
-    Gen.zip(Gen.oneOf(keys), arb[EpochNo]).map(BlsKeyState(_, _))
+    Gen.zip(Gen.oneOf(keys), arb[EpochNo]).map((k, e) => BlsKeyState(k.key, e))
 
   val poolBlsKey: Gen[PoolBlsKey] = Gen.option(blsKeyState).map(PoolBlsKey.Leios(_))
 

@@ -73,7 +73,7 @@ class DijkstraPoolReapSuite extends FunSuite:
         p.stakePools(id).blsKey
       }
 
-  private def held(n: Int) = PoolBlsKey.Leios(Some(BlsKeyState(key(n), registeredIn)))
+  private def held(n: Int) = PoolBlsKey.Leios(Some(BlsKeyState(key(n).key, registeredIn)))
 
   test("a re-registration with the key the pool holds keeps the epoch it was registered in") {
     assertEquals(reap(held(1), PoolParamsBlsKey.Leios(Some(key(1)))), Right(held(1)))
@@ -82,14 +82,14 @@ class DijkstraPoolReapSuite extends FunSuite:
   test("a re-registration with another key registers it at the epoch reaped into") {
     assertEquals(
       reap(held(1), PoolParamsBlsKey.Leios(Some(key(2)))),
-      Right(PoolBlsKey.Leios(Some(BlsKeyState(key(2), reaped))))
+      Right(PoolBlsKey.Leios(Some(BlsKeyState(key(2).key, reaped))))
     )
   }
 
   test("a pool without a key re-registered with one holds it from the epoch reaped into") {
     assertEquals(
       reap(PoolBlsKey.Leios(None), PoolParamsBlsKey.Leios(Some(key(1)))),
-      Right(PoolBlsKey.Leios(Some(BlsKeyState(key(1), reaped))))
+      Right(PoolBlsKey.Leios(Some(BlsKeyState(key(1).key, reaped))))
     )
   }
 
@@ -112,7 +112,7 @@ class DijkstraPoolReapSuite extends FunSuite:
       PoolReap.shelleyAdopt(pool, Build.stakePoolParams(params, future), reaped)
     assertEquals(
       adopted(PoolParamsBlsKey.Leios(Some(key(1)))),
-      Right(PoolBlsKey.Leios(Some(BlsKeyState(key(1), reaped))))
+      Right(PoolBlsKey.Leios(Some(BlsKeyState(key(1).key, reaped))))
     )
     assertEquals(adopted(PoolParamsBlsKey.Leios(None)), Right(PoolBlsKey.Leios(None)))
     assertEquals(adopted(PoolParamsBlsKey.Node11_1), Right(PoolBlsKey.Node11_1))
@@ -136,7 +136,7 @@ class DijkstraPoolReapSuite extends FunSuite:
     def state(n: Int, k: Option[Int]) = right(
       Convert.poolState(
         pool(n),
-        PoolBlsKey.Leios(k.map(i => BlsKeyState(key(i), registeredIn))),
+        PoolBlsKey.Leios(k.map(i => BlsKeyState(key(i).key, registeredIn))),
         CompactCoin.fromUnsigned(5L),
         Sorted.emptySet[Credential[Staking]]
       )

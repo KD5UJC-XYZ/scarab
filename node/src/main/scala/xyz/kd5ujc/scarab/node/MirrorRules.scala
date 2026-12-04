@@ -84,7 +84,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   PreConway,
   TickFailure
 }
-import xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -520,11 +519,6 @@ object MirrorRules:
       failure: BlockFailure
   ): Option[xyz.kd5ujc.scarab.ledger.ChainError] =
     failure match
-      // a failure of the BLS library is a provider defect (`ValidationError.unverifiable`)
-      case BlockFailure.Tick(
-            TickFailure.LeiosCommittee(LeiosCommitteeError.PossessionCheckFailed(_, _))
-          ) =>
-        None
       case BlockFailure.Tick(TickFailure.LeiosCommittee(cause)) =>
         Some(xyz.kd5ujc.scarab.ledger.ChainError.LeiosCommittee(header.slot, cause))
       case BlockFailure.Tick(TickFailure.GovRecord(cause)) =>
