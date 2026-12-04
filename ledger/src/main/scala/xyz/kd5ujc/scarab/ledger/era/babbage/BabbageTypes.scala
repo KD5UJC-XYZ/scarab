@@ -38,6 +38,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TimelockScripts,
   Val
 }
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut
 import xyz.kd5ujc.scarab.ledger.state.{AccountAddress, Babbage}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 
@@ -379,6 +380,27 @@ object BabbageTxOut:
       case AlonzoScriptRep.NativeScript(t) =>
         xyz.kd5ujc.scarab.ledger.Script(ScriptKind.Native, hash, Some(t.script))
       case AlonzoScriptRep.PlutusScript(p) => xyz.kd5ujc.scarab.ledger.Script(p.kind, hash, None)
+
+  /** An Alonzo output carried into Babbage (`upgradeTxOut = upgradeAlonzoTxOut`,
+    * `eras/babbage/impl/src/Cardano/Ledger/Babbage/TxOut.hs:222, 232-237`, cardano-ledger
+    * f649f975): each of Alonzo's four compact constructors becomes Babbage's of the same name with
+    * the same fields, so the address, value and bytes are kept, a datum hash becomes the datum that
+    * names it (`TxOutCompactDH'`, read back as `DatumHash`, `:345-346`), no datum stays none, and
+    * the output has no reference script. Unlike Alonzo's output
+    * ([[xyz.kd5ujc.scarab.ledger.era.AlonzoTxOutRep.compactAddress]]), Babbage's holds no compact
+    * address beside its address, since nothing writes a Babbage output from its fields, so the one
+    * the Alonzo output held is not carried.
+    */
+  def translate(out: AlonzoTxOut): BabbageTxOut =
+    val r = out.rep
+    BabbageTxOutRep(
+      r.raw,
+      r.address,
+      r.value,
+      r.valueSize,
+      r.dataHash.fold(Datum.NoDatum)(Datum.DatumHash(_)),
+      None
+    )
 
   extension (out: BabbageTxOut)
     /** The shared representation, read only: the translation into the next era reads it. */
