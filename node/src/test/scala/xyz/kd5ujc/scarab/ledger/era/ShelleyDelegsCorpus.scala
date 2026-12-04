@@ -97,6 +97,12 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
   protected val refusalCases: Int
   protected val refusedAlone: Int
 
+  /** The refusal corpora's cases of the era that certificates and other rules refuse together, by
+    * their label: the failures DELEGS gives, in the node's flat form and the reference's order, as
+    * the reference's rendering of each case names them.
+    */
+  protected val mixed: Map[String, List[PredicateFailure]]
+
   /** Whether the era runs below version 5 only, where no MIR transfer is allowed, so the deltas of
     * the pots are zero on every state; the flat DELEG counts a delta below version 5, the
     * reference's does not (`Shelley/Rules/Deleg.hs:358-360`, cardano-ledger f649f975), so the two
@@ -317,6 +323,9 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
         val epoch = right("epoch")(EpochNo.fromBigInt(c.globals.epochOf(r.slot.toBigInt)))
         val accountsL = d.c.certDStateL.andThen(DState.accounts[Accounts[E]])
         val after = r.transactions.zipWithIndex.foldLeft(ticked.es.ls.cert) {
+          // a transaction whose scripts fail runs no DELEGS and keeps the certificate state
+          // (`Alonzo/Rules/Ledger.hs:119-130`, cardano-ledger f649f975); none before Alonzo fails
+          case (cert, (tx, _)) if !tx.isValid => cert
           case (cert, (tx, i)) =>
             val envelope = envelopeOf(tx)
             // LEDGER drains the withdrawn accounts before DELEGS (`Shelley/Rules/Ledger.hs:323-329`,
@@ -475,31 +484,51 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
   }
 
   test(
+    s"$name: the cases other rules refuse too: DELEGS's failures, each the reference's constructor and value"
+  ) {
+    val together = recorded.filter(r =>
+      r.families.exists(certificateFamilies) && !r.families.forall(certificateFamilies)
+    )
+    assertEquals(together.map(_.label.split('/').last).toSet, mixed.keySet)
+    together.foreach { r =>
+      // both ways first, then the era's failures one level below LEDGER, which reports them in
+      // that order
+      judge(r.globals, r.ticked, r.slot, r.certificates)
+      assertEquals(belowLedger(r).toChain.toList, mixed(r.label.split('/').last), r.label)
+    }
+  }
+
+  /** The era DELEGS's failures of a refusal case, in the node's flat form, one level below LEDGER,
+    * in the order LEDGER reports them.
+    */
+  private def belowLedger(r: Recorded): cats.data.NonEmptyChain[PredicateFailure] =
+    val epoch = right("epoch")(EpochNo.fromBigInt(r.globals.epochOf(r.slot.toBigInt)))
+    val env = DelegsEnv[E](
+      r.slot,
+      epoch,
+      TxIx.minBound,
+      d.pparams(pparamsOf(r.ticked)),
+      d.tx(),
+      r.ticked.es.chainAccount
+    )
+    EraDelegsRun.era[E](
+      r.globals,
+      env,
+      r.ticked.es.ls.cert,
+      r.certificates,
+      RuleT.Policy.Accumulate,
+      depth = 1
+    ) match
+      case Right(Left(fs)) => fs.map(EraDelegsRun.flatOf[E])
+      case other           => fail(s"${r.label}: $other")
+
+  test(
     s"$name: the cases refused by DELEG and POOL alone are the reference's refusals, byte for byte"
   ) {
     val only = recorded.filter(_.families.forall(certificateFamilies))
     assertEquals(only.size, refusedAlone)
     only.foreach { r =>
-      val epoch = right("epoch")(EpochNo.fromBigInt(r.globals.epochOf(r.slot.toBigInt)))
-      val env = DelegsEnv[E](
-        r.slot,
-        epoch,
-        TxIx.minBound,
-        d.pparams(pparamsOf(r.ticked)),
-        d.tx(),
-        r.ticked.es.chainAccount
-      )
-      // one level below LEDGER, which reports them
-      val failures = EraDelegsRun.era[E](
-        r.globals,
-        env,
-        r.ticked.es.ls.cert,
-        r.certificates,
-        RuleT.Policy.Accumulate,
-        depth = 1
-      ) match
-        case Right(Left(fs)) => fs.map(EraDelegsRun.flatOf[E])
-        case other           => fail(s"${r.label}: $other")
+      val failures = belowLedger(r)
       assertEquals(
         LocalSubmission.reasonItem(
           Rejection.Ledger(LedgerFailure.Rejected(r.id, failures)),
@@ -557,6 +586,18 @@ class BabbageDelegsCorpusSuite
     ).map(f => Left(f.ordinal))
   protected val refusalCases: Int = 9
   protected val refusedAlone: Int = 7
+  // `mir-signed-intermediate-{reserves,treasury}`: beside UTXOW's `MIRInsufficientGenesisSigsUTXOW`,
+  // three MIR certificates too late (`Mismatch (RelLT) {supplied: SlotNo 6997, expected: SlotNo
+  // 6975}`) and two `MIRProducesNegativeUpdate`, in the reference's order
+  protected val mixed: Map[String, List[PredicateFailure]] =
+    val late =
+      PredicateFailure.deleg(DelegFailure.MIRCertificateTooLateinEpoch(node.Mismatch(6997, 6975)))
+    val negative = PredicateFailure.deleg(DelegFailure.MIRProducesNegativeUpdate)
+    val failures = List(late, late, negative, late, negative)
+    Map(
+      "mir-signed-intermediate-reserves" -> failures,
+      "mir-signed-intermediate-treasury" -> failures
+    )
 
 /** Shelley's DELEGS on Alonzo's era types against the flat rule and the reference's verdicts. */
 class AlonzoDelegsCorpusSuite
@@ -604,6 +645,21 @@ class AlonzoDelegsCorpusSuite
     ).map(f => Left(f.ordinal))
   protected val refusalCases: Int = 3
   protected val refusedAlone: Int = 2
+  // `deleg-stake-key-registered`: `StakeKeyAlreadyRegisteredDELEG (KeyHashObj (KeyHash {unKeyHash =
+  // "86e324c222caf456c7ccf8871ee316c0aeb49675022275b024312721"}))` beside a UTXO failure
+  protected val mixed: Map[String, List[PredicateFailure]] = Map(
+    "deleg-stake-key-registered" -> List(
+      PredicateFailure.deleg(
+        DelegFailure.StakeKeyAlreadyRegistered(
+          node.Credential.Key(
+            Bytes
+              .fromHex("86e324c222caf456c7ccf8871ee316c0aeb49675022275b024312721")
+              .fold(e => fail(e.toString), identity)
+          )
+        )
+      )
+    )
+  )
 
 /** Shelley's DELEGS on Shelley's era types against the flat rule and the reference's verdicts. */
 class ShelleyDelegsCorpusSuite
@@ -653,6 +709,21 @@ class ShelleyDelegsCorpusSuite
     ).map(f => Left(f.ordinal))
   protected val refusalCases: Int = 3
   protected val refusedAlone: Int = 2
+  // `deleg-stake-key-registered`: `StakeKeyAlreadyRegisteredDELEG (KeyHashObj (KeyHash {unKeyHash =
+  // "7fdd4701f59b426da5893ef84b3f71fa269d9a7120453a8431d6ad84"}))` beside a UTXO failure
+  protected val mixed: Map[String, List[PredicateFailure]] = Map(
+    "deleg-stake-key-registered" -> List(
+      PredicateFailure.deleg(
+        DelegFailure.StakeKeyAlreadyRegistered(
+          node.Credential.Key(
+            Bytes
+              .fromHex("7fdd4701f59b426da5893ef84b3f71fa269d9a7120453a8431d6ad84")
+              .fold(e => fail(e.toString), identity)
+          )
+        )
+      )
+    )
+  )
   override protected def belowVersion5: Boolean = true
 
 /** Shelley's DELEGS on Allegra's era types against the flat rule and the reference's verdicts. */
@@ -701,6 +772,21 @@ class AllegraDelegsCorpusSuite
     ).map(f => Left(f.ordinal))
   protected val refusalCases: Int = 3
   protected val refusedAlone: Int = 2
+  // `deleg-stake-key-registered`: `StakeKeyAlreadyRegisteredDELEG (KeyHashObj (KeyHash {unKeyHash =
+  // "6b736bf1ef0bcc3851cf956561a823e7b0432e5a708ac6e433fe9166"}))` beside a UTXO failure
+  protected val mixed: Map[String, List[PredicateFailure]] = Map(
+    "deleg-stake-key-registered" -> List(
+      PredicateFailure.deleg(
+        DelegFailure.StakeKeyAlreadyRegistered(
+          node.Credential.Key(
+            Bytes
+              .fromHex("6b736bf1ef0bcc3851cf956561a823e7b0432e5a708ac6e433fe9166")
+              .fold(e => fail(e.toString), identity)
+          )
+        )
+      )
+    )
+  )
   override protected def belowVersion5: Boolean = true
 
 /** Shelley's DELEGS on Mary's era types against the flat rule and the reference's verdicts. */
@@ -749,4 +835,19 @@ class MaryDelegsCorpusSuite
     ).map(f => Left(f.ordinal))
   protected val refusalCases: Int = 3
   protected val refusedAlone: Int = 2
+  // `deleg-stake-key-registered`: `StakeKeyAlreadyRegisteredDELEG (KeyHashObj (KeyHash {unKeyHash =
+  // "d052f87541a31921a32cda462863e27e052fa21a03b7ea94835661c3"}))` beside a UTXO failure
+  protected val mixed: Map[String, List[PredicateFailure]] = Map(
+    "deleg-stake-key-registered" -> List(
+      PredicateFailure.deleg(
+        DelegFailure.StakeKeyAlreadyRegistered(
+          node.Credential.Key(
+            Bytes
+              .fromHex("d052f87541a31921a32cda462863e27e052fa21a03b7ea94835661c3")
+              .fold(e => fail(e.toString), identity)
+          )
+        )
+      )
+    )
+  )
   override protected def belowVersion5: Boolean = true
