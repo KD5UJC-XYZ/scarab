@@ -11,10 +11,12 @@ import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.consensus.leios.{
   EbClosureVerdict,
   LeiosVoteTiming,
+  LeiosVoting,
   LeiosVotingDefect,
   LeiosVotingEnv,
   SelectionView,
-  TipCommittee
+  TipCommittee,
+  WhetherContinue
 }
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
@@ -130,10 +132,10 @@ object LeiosVoter:
   /** The closure check of the endorser block at `point` on the tip `tip` (`validateEbClosure`,
     * [[LeiosClosureCheck]]): the tip's state ticked to the block's slot, then the closure from
     * `lookup` applied to it at that slot, reapplying what `cache` holds validated, with the
-    * mempool's environment and the clock of a transaction of that slot on the tip's state. The
-    * witness signatures of the transactions applied in full are verified in parallel by `witnesses`
-    * first, which then hands the verdicts to the rules as their verifier
-    * ([[VerificationCache.warmWitnesses]]).
+    * mempool's environment and the clock of a transaction of that slot on the tip's state, asking
+    * `whetherContinue` before each transaction. The witness signatures of the transactions applied
+    * in full are verified in parallel by `witnesses` first, which then hands the verdicts to the
+    * rules as their verifier ([[VerificationCache.warmWitnesses]]).
     */
   def validateClosure[F[_]: Async](
       references: EbHash => F[Option[Bytes]],
@@ -143,7 +145,11 @@ object LeiosVoter:
       witnesses: VerificationCache,
       poolEnv: F[MempoolEnv],
       txClock: TxClock[MirrorState]
-  )(point: xyz.kd5ujc.scarab.protocol.EbPoint, tip: VotingTip)(using
+  )(
+      point: xyz.kd5ujc.scarab.protocol.EbPoint,
+      tip: VotingTip,
+      whetherContinue: F[WhetherContinue]
+  )(using
       fault: Raise[F, LeiosVotingFault]
   ): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     val slot = point.slot.toBigInt
@@ -165,21 +171,38 @@ object LeiosVoter:
         at,
         DijkstraPoolEnv
           .of(env, slot)
-          .copy(clock = txClock.at(tip.state, Era.Dijkstra, slot), verdicts = witnesses)
+          .copy(clock = txClock.at(tip.state, Era.Dijkstra, slot), verdicts = witnesses),
+        whetherContinue
       )
     yield verdict
 
-  /** The voter's capabilities: the clock since `systemStart`, the [[selection]], the closure check
-    * `validate`, and the vote state `votes` (`addVote`, whose vote, once counted, its subscribers,
-    * the LeiosNotify servers among them, relay). A valid closure is traced with what was reapplied
-    * and applied and how long the check took, by the monotonic clock from before it began
-    * (`TraceLeiosEbValidated`, `LeiosVoting.hs:353-372` at ouroboros-consensus 2416493b).
+  /** The block that announced the endorser block at `point` if it is the tip of the selected chain
+    * `chain` (`announcedBy`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:
+    * 519-527`): its tip's chain-dependent state and hash alone, as [[selection]] reads them.
+    */
+  def announcedBy[F[_]: Async](
+      chain: F[VolatileChain[MirrorState]]
+  )(point: xyz.kd5ujc.scarab.protocol.EbPoint): F[Option[RbHash]] =
+    chain.map(c =>
+      LeiosVoting.tipAnnouncerFor(
+        c.state.protocol.dep,
+        c.tipRef.flatMap(b => RbHash.fromBytes(b.hash)),
+        point
+      )
+    )
+
+  /** The voter's capabilities: the clock since `systemStart`, the [[selection]], the tip's
+    * announcement ([[announcedBy]]), the closure check `validate`, and the vote state `votes`
+    * (`addVote`, whose vote, once counted, its subscribers, the LeiosNotify servers among them,
+    * relay). A valid closure is traced with what was reapplied and applied and how long the check
+    * took, by the monotonic clock from before it began (`TraceLeiosEbValidated`,
+    * `LeiosVoting.hs:353-372` at ouroboros-consensus 2416493b).
     */
   def env[F[_]: Async](
       systemStart: F[Instant],
       chain: F[VolatileChain[MirrorState]],
       committee: MirrorState => F[Option[TipCommittee]],
-      validate: (xyz.kd5ujc.scarab.protocol.EbPoint, VotingTip) => F[
+      validate: (xyz.kd5ujc.scarab.protocol.EbPoint, VotingTip, F[WhetherContinue]) => F[
         EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]
       ],
       votes: LeiosVotes[F],
@@ -188,17 +211,22 @@ object LeiosVoter:
     new LeiosVotingEnv[F, VotingTip, Rejection | EbRefusal, LeiosClosureDefect]:
       def now: F[FiniteDuration] = sinceStart[F](systemStart)
       def selection: F[Option[SelectionView[VotingTip]]] = LeiosVoter.selection(chain, committee)
+      def announcedBy(point: xyz.kd5ujc.scarab.protocol.EbPoint): F[Option[RbHash]] =
+        LeiosVoter.announcedBy(chain)(point)
       def validateClosure(
           point: xyz.kd5ujc.scarab.protocol.EbPoint,
-          ledger: VotingTip
+          ledger: VotingTip,
+          whetherContinue: F[WhetherContinue]
       ): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
         Clock[F].monotonic.flatMap(start =>
-          validate(point, ledger).flatTap {
+          validate(point, ledger, whetherContinue).flatTap {
             case EbClosureVerdict.Valid(reapplied, applied) =>
               Clock[F].monotonic.flatMap(end =>
                 trace(LeiosKernelEvent.EbValidated(point, reapplied, applied, end - start))
               )
-            case EbClosureVerdict.Invalid(_) | EbClosureVerdict.Unreadable(_) => Async[F].unit
+            case EbClosureVerdict.Invalid(_) | EbClosureVerdict.Unreadable(_) |
+                EbClosureVerdict.Stopped =>
+              Async[F].unit
           }
         )
       def addVote(vote: Vote, election: Word64): F[AddVoteResult] =

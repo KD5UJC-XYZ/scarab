@@ -7,7 +7,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, ProtVerParity}
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, ProtVerParity, WhetherContinue}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash
 import xyz.kd5ujc.scarab.ledger.{StorageError, TxIn, TxOut, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -92,12 +92,14 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield cache
 
   /** The check of `closure` with `cache`; with `witnesses`, its witness signatures verified in
-    * parallel first and handed to the rules by that cache, as the node runs it.
+    * parallel first and handed to the rules by that cache, as the node runs it; asking
+    * `whetherContinue` before each transaction.
     */
   private def check(
       closure: Vector[(LeiosTxHash, Bytes)],
       cache: LeiosTxCache[IO],
-      witnesses: Option[VerificationCache] = None
+      witnesses: Option[VerificationCache] = None,
+      whetherContinue: IO[WhetherContinue] = IO.pure(WhetherContinue.ContinueValidating)
   ): IO[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     LeiosClosureCheck.validateEbClosure[IO](
       _ => IO.pure(Some(EbReferencesOf(closure))),
@@ -107,7 +109,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       witnesses.fold((_: Vector[WitnessCheck]) => IO.unit)(_.warmWitnesses[IO]),
       r.point,
       state,
-      witnesses.fold(r.env)(w => r.env.copy(verdicts = w))
+      witnesses.fold(r.env)(w => r.env.copy(verdicts = w)),
+      whetherContinue
     )
 
   private def validated(cache: LeiosTxCache[IO], closure: Vector[(LeiosTxHash, Bytes)]) =
@@ -175,6 +178,42 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       refusedWitness(verdict)
       assertEquals(held.take(6), Vector.fill(6)(Some(Right(parity))))
       assertEquals(held.drop(6), Vector.fill(317)(None))
+  }
+
+  test(
+    "a check asks before each transaction, and told to stop records what it validated, as rc-2026w49's"
+  ) {
+    // ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
+    // Shelley/Leios.hs:226-258`: `whetherContinue` before each transaction, `finish` on any end
+    def counting(stopAt: Int): IO[(Ref[IO, Int], IO[WhetherContinue])] =
+      Ref
+        .of[IO, Int](0)
+        .map(asked =>
+          asked -> asked
+            .getAndUpdate(_ + 1)
+            .map(n =>
+              if n < stopAt then WhetherContinue.ContinueValidating
+              else WhetherContinue.StopValidating
+            )
+        )
+    for
+      (all, goOn) <- counting(Int.MaxValue)
+      whole <- cacheOf(r.stored, Vector.empty, parity).flatMap(check(r.stored, _, None, goOn))
+      wholeAsked <- all.get
+      (asked, stop) <- counting(10)
+      // the first three held already: reapplied, then seven validated in full before the stop
+      cache <- cacheOf(r.stored, r.stored.take(3).map(_._1), parity)
+      stopped <- check(r.stored, cache, None, stop)
+      stoppedAsked <- asked.get
+      held <- validated(cache, r.stored)
+      again <- check(r.stored, cache)
+    yield
+      assertEquals((whole, wholeAsked), (EbClosureVerdict.Valid(0, 323), 323))
+      assertEquals((stopped, stoppedAsked), (EbClosureVerdict.Stopped, 11))
+      assertEquals(held.take(10), Vector.fill(10)(Some(Right(parity))))
+      assertEquals(held.drop(10), Vector.fill(313)(None))
+      // validating it again reapplies what the stopped check validated
+      assertEquals(again, EbClosureVerdict.Valid(10, 313))
   }
 
   test(
@@ -264,7 +303,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               witnesses.warmWitnesses[IO],
               r.point,
               stripped,
-              r.env.copy(verdicts = witnesses)
+              r.env.copy(verdicts = witnesses),
+              IO.pure(WhetherContinue.ContinueValidating)
             )
             .start
           _ <- reading.get
@@ -315,7 +355,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 witnesses.warmWitnesses[IO],
                 r.point,
                 stripped,
-                r.env.copy(verdicts = witnesses)
+                r.env.copy(verdicts = witnesses),
+                IO.pure(WhetherContinue.ContinueValidating)
               )
               .attempt
           )

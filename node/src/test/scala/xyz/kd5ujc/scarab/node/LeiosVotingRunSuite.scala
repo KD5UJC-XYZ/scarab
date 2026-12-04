@@ -19,7 +19,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVotingEnv,
   SelectionView,
   TipCommittee,
-  VotingKey
+  VotingKey,
+  WhetherContinue
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, StateGen}
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatId, Vote, Weight}
@@ -104,7 +105,13 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       def now: IO[FiniteDuration] = IO.realTime
       def selection: IO[Option[SelectionView[Unit]]] =
         IO.pure(Some(SelectionView(chainDep(announces), Some(announcing), Some(committee), ())))
-      def validateClosure(p: EbPoint, ledger: Unit): IO[EbClosureVerdict[String, Int]] =
+      def announcedBy(p: EbPoint): IO[Option[RbHash]] =
+        IO.pure(Option.when(announces)(announcing))
+      def validateClosure(
+          p: EbPoint,
+          ledger: Unit,
+          whetherContinue: IO[WhetherContinue]
+      ): IO[EbClosureVerdict[String, Int]] =
         run.validated.update(_ + 1).as(EbClosureVerdict.Valid(0, 0))
       def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
         Handle

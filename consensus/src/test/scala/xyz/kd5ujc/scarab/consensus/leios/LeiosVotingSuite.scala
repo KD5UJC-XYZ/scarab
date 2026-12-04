@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import cats.data.{EitherT, NonEmptyVector, State}
+import cats.syntax.all.*
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
@@ -25,8 +26,17 @@ class LeiosVotingSuite extends ScalaCheckSuite:
   override def scalaCheckTestParameters: org.scalacheck.Test.Parameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(10)
 
-  /** What the program did and what is left of the clock's readings. */
-  final case class World(clock: List[FiniteDuration], validated: Int, added: Vector[Vote])
+  /** What the program did and what is left of the clock's readings: the closure checks begun, the
+    * votes added, how often the tip's announcing block was read, and the transactions a check went
+    * on to.
+    */
+  final case class World(
+      clock: List[FiniteDuration],
+      validated: Int,
+      added: Vector[Vote],
+      tipReads: Int = 0,
+      applied: Int = 0
+  )
   type S[A] = State[World, A]
   type F[A] = EitherT[S, LeiosVotingDefect, A]
 
@@ -71,21 +81,42 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       )
     )
 
+  /** The node with the selection `view`, whose closure check of `txs` transactions asks whether to
+    * go on before each and ends with `verdict` unless told to stop, whose vote state answers
+    * `answer`, and whose tip's announcing block is `tipAt` of the number of reads before.
+    */
   private def env(
       view: Option[SelectionView[Unit]],
       verdict: EbClosureVerdict[String, Int],
-      answer: Vote => AddVoteResult
+      answer: Vote => AddVoteResult,
+      txs: Int = 0,
+      tipAt: Int => Option[RbHash] = _ => Some(announcing)
   ): LeiosVotingEnv[F, Unit, String, Int] = new LeiosVotingEnv[F, Unit, String, Int]:
     def now: F[FiniteDuration] = EitherT.liftF(State[World, FiniteDuration] { w =>
       (w.copy(clock = w.clock.drop(1)), w.clock.headOption.getOrElse(Duration.Zero))
     })
     def selection: F[Option[SelectionView[Unit]]] = EitherT.pure[S, LeiosVotingDefect](view)
-    def validateClosure(p: EbPoint, ledger: Unit): F[EbClosureVerdict[String, Int]] =
-      EitherT.liftF(
-        State[World, EbClosureVerdict[String, Int]](w =>
-          (w.copy(validated = w.validated + 1), verdict)
-        )
-      )
+    def announcedBy(p: EbPoint): F[Option[RbHash]] =
+      EitherT.liftF(State[World, Option[RbHash]] { w =>
+        (w.copy(tipReads = w.tipReads + 1), Option.when(p == point)(tipAt(w.tipReads)).flatten)
+      })
+    def validateClosure(
+        p: EbPoint,
+        ledger: Unit,
+        whetherContinue: F[WhetherContinue]
+    ): F[EbClosureVerdict[String, Int]] =
+      val begun: F[Unit] =
+        EitherT.liftF(State.modify[World](w => w.copy(validated = w.validated + 1)))
+      val went: F[Unit] = EitherT.liftF(State.modify[World](w => w.copy(applied = w.applied + 1)))
+      begun *> cats.Monad[F].tailRecM(0) { i =>
+        if i == txs then cats.Monad[F].pure(Right(verdict))
+        else
+          whetherContinue.flatMap {
+            case WhetherContinue.StopValidating =>
+              cats.Monad[F].pure(Right(EbClosureVerdict.Stopped))
+            case WhetherContinue.ContinueValidating => went.as(Left(i + 1))
+          }
+      }
     def addVote(vote: Vote, election: Word64): F[AddVoteResult] =
       EitherT.liftF(
         State[World, AddVoteResult](w => (w.copy(added = w.added :+ vote), answer(vote)))
@@ -140,6 +171,83 @@ class LeiosVotingSuite extends ScalaCheckSuite:
       run(env(view(), EbClosureVerdict.Valid(0, 0), added), List(9.seconds, 10.seconds + 1.milli))
     assertEquals(result, Right(Left(LeiosNotVotedReason.TooLate)))
     assertEquals((world.validated, world.added), (1, Vector.empty))
+  }
+
+  // ---- the vote round's re-checks (`whetherContinue`, `castVotes`, ouroboros-consensus a65b396b
+  // `Ouroboros/Consensus/Leios/Voting.hs:396-402, 449-454, 484-486`) --------------------------------
+
+  private val elsewhere: RbHash = rbHash(5)
+
+  test("the check asks before each transaction and stops once the tip moves on: no vote") {
+    // the first two asks find the announcing block the tip, the third another block, and so on
+    val tipAt = (read: Int) => Some(if read < 2 then announcing else elsewhere)
+    val (world, result) = run(
+      env(view(), EbClosureVerdict.Valid(0, 0), added, txs = 5, tipAt = tipAt),
+      List(1.second, 2.seconds, 3.seconds)
+    )
+    assertEquals(result, Right(Left(LeiosNotVotedReason.ChainTipDoesNotAnnounce)))
+    // two transactions went on; the stop is read again for its reason
+    assertEquals((world.validated, world.applied, world.tipReads), (1, 2, 4))
+    assertEquals(world.added, Vector.empty)
+  }
+
+  test("the check stops once the window shuts during it: TooLate, no vote") {
+    val (world, result) = run(
+      env(view(), EbClosureVerdict.Valid(0, 0), added, txs = 5),
+      List(1.second, 2.seconds, 10.seconds + 1.milli, 11.seconds)
+    )
+    assertEquals(result, Right(Left(LeiosNotVotedReason.TooLate)))
+    assertEquals((world.validated, world.applied), (1, 1))
+    assertEquals(world.added, Vector.empty)
+  }
+
+  test(
+    "the tip moving on, or to another block announcing the same, once the check ends casts no vote"
+  ) {
+    Vector(None, Some(elsewhere)).foreach { tip =>
+      val (world, result) = run(
+        env(
+          view(),
+          EbClosureVerdict.Valid(0, 0),
+          added,
+          txs = 3,
+          tipAt = r => if r < 3 then Some(announcing) else tip
+        ),
+        List.fill(4)(1.second)
+      )
+      assertEquals(result, Right(Left(LeiosNotVotedReason.ChainTipDoesNotAnnounce)))
+      assertEquals((world.validated, world.applied, world.added), (1, 3, Vector.empty))
+    }
+  }
+
+  test("an empty closure asks nothing, and its round is checked once more before the vote") {
+    val (world, result) = run(
+      env(view(), EbClosureVerdict.Valid(0, 0), added, tipAt = _ => Some(elsewhere)),
+      List(1.second)
+    )
+    assertEquals(result, Right(Left(LeiosNotVotedReason.ChainTipDoesNotAnnounce)))
+    assertEquals((world.validated, world.applied, world.tipReads), (1, 0, 1))
+  }
+
+  test("a round the tip made current again after a stop is validated again, then voted in") {
+    // the second ask finds another tip, the next read (the stop's reason) the announcing block again
+    val tipAt = (read: Int) => Some(if read == 1 then elsewhere else announcing)
+    val (world, result) = run(
+      env(view(), EbClosureVerdict.Valid(0, 0), added, txs = 3, tipAt = tipAt),
+      List.fill(10)(1.second)
+    )
+    assert(result.exists(_.isRight), s"$result")
+    // one transaction, then all three again
+    assertEquals((world.validated, world.applied, world.added.size), (2, 4, 2))
+  }
+
+  test("an invalid closure is no vote, the round not read again after the check") {
+    val (world, result) = run(
+      env(view(), EbClosureVerdict.Invalid("spent"), added, txs = 2),
+      List.fill(3)(1.second)
+    )
+    assertEquals(result, Right(Left(LeiosNotVotedReason.EbTxsInvalid("spent"))))
+    assertEquals((world.applied, world.tipReads), (2, 2))
   }
 
   test("a selection whose tip does not announce the block, or none, casts no vote, unvalidated") {
