@@ -254,22 +254,22 @@ object ShelleyUtxow:
     * Allegra's, which Mary's is, `Allegra/Rules/Utxow.hs:43-71`): every native script provided that
     * does not hold, the missing then the extraneous scripts, the signatures, the witnesses needed,
     * the auxiliary data and the MIR quorum, every failure recorded in that order and injected into
-    * the era's own (the identity, [[InjectUtxowFailure.shelley]]); then the era's UTXO as a sub-rule
-    * (`trans @(EraRule "UTXO" era)`, `utxoRule`: [[UtxoRule.shelleyEra]], [[UtxoRule.allegraEra]],
-    * [[UtxoRule.maryEra]]), its failures and events embedded in UTXOW's ([[EmbedUtxoInUtxow]]). The
-    * native scripts, the signatures and the auxiliary data run only when the policy validates the
-    * signal (`runTestOnSignal`). The scripts provided are the witnesses' (`getScriptsProvided`) and
-    * the scripts needed Shelley's form (`ScriptsNeeded era ~ ShelleyScriptsNeeded era`, `needed`).
-    * Shelley's MultiSig and Allegra's and Mary's Timelock are evaluated by the era's
-    * `validateNativeScript` ([[EraTx]]). The reference's `ShelleyEraTxBody` constraint is read only
-    * for the MIR certificates (`getMirTxCert`), which `tc` gives here.
+    * the era's own (the identity, [[InjectUtxowFailure.shelley]]); then the era's UTXO as a
+    * sub-rule (`trans @(EraRule "UTXO" era)`, `utxoRule`: [[UtxoRule.shelleyEra]],
+    * [[UtxoRule.allegraEra]], [[UtxoRule.maryEra]]), its failures and events embedded in UTXOW's
+    * ([[EmbedUtxoInUtxow]]). The native scripts, the signatures and the auxiliary data run only
+    * when the policy validates the signal (`runTestOnSignal`). The scripts provided are the
+    * witnesses' (`getScriptsProvided`) and the scripts needed Shelley's form (`ScriptsNeeded era ~
+    * ShelleyScriptsNeeded era`, `needed`). Shelley's MultiSig and Allegra's and Mary's Timelock are
+    * evaluated by the era's `validateNativeScript` ([[EraTx]]). The reference's `ShelleyEraTxBody`
+    * constraint is read only for the MIR certificates (`getMirTxCert`), which `tc` gives here.
     *
     * The UTxO set the predicates read is the outputs of the body's inputs read from the store, all
     * of what they read of it (`getScriptsNeeded` and `getWitsVKeyNeeded` read the spent outputs
-    * alone; `getScriptsProvided` reads none), where the reference reads the whole set (`utxosUtxo`).
-    * The node's signature checks are `verdicts` and its script decoder `decoder`. A signature check
-    * with no verdict and a script the decoder gives no verdict for are raised as the node's defects
-    * (`LedgerDefect`), as the flat rule raises them; UTXO raises its own.
+    * alone; `getScriptsProvided` reads none), where the reference reads the whole set
+    * (`utxosUtxo`). The node's signature checks are `verdicts` and its script decoder `decoder`. A
+    * signature check with no verdict and a script the decoder gives no verdict for are raised as
+    * the node's defects (`LedgerDefect`), as the flat rule raises them; UTXO raises its own.
     */
   def transitionRulesUTXOW[F[_]: Monad, E <: EraTag](
       env: UtxoEnv[E],
@@ -298,13 +298,16 @@ object ShelleyUtxow:
     val top = t.bodyOf.top
     val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
     val txBody = t.body[TxLevel.Top](tx)(using top)
-    val witsKeyHashes = EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)(using top))(using
-      t.witsOf
-    )
-    def test[A](t: Test[A])(using inject: InjectUtxowFailure[A, E]): F[Unit] =
+    val witsKeyHashes =
+      EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)(using top))(using
+        t.witsOf
+      )
+    // every predicate's condition is evaluated only when the judgment checks predicates
+    // (`ValidateNone`, [[Sts.validating]]): no signature is verified and no script decoded otherwise
+    def test[A](t: => Test[A])(using inject: InjectUtxowFailure[A, E]): F[Unit] =
       Sts.runTest[F, UtxowPredFailure[E]](t.leftMap(_.map(inject.injectFailure)))
-    def checked[A](t: Either[LedgerDefect, Test[A]])(using InjectUtxowFailure[A, E]): F[Unit] =
-      Sts.lift[F, LedgerDefect, Test[A]](t).flatMap(test(_))
+    def checked[A](t: => Either[LedgerDefect, Test[A]])(using InjectUtxowFailure[A, E]): F[Unit] =
+      Sts.validating[F, UtxowPredFailure[E]](Sts.lift[F, LedgerDefect, Test[A]](t).flatMap(test(_)))
     def onSignal(fa: => F[Unit]): F[Unit] = context.validation match
       case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.All       => fa
       case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.NonStatic => Monad[F].unit
@@ -330,7 +333,9 @@ object ShelleyUtxow:
           e.txOf.bodyOf.top
         )
       )
-      _ <- onSignal(checked(validateMetadata[E, TxLevel.Top](decoder, env.pp, stAnnTx)(using t, top)))
+      _ <- onSignal(
+        checked(validateMetadata[E, TxLevel.Top](decoder, env.pp, stAnnTx)(using t, top))
+      )
       globals <- ask.ask
       _ <- test(
         validateMIRInsufficientGenesisSigs[E](

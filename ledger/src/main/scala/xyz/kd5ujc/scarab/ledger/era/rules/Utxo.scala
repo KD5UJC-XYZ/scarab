@@ -2071,9 +2071,9 @@ trait UtxoRule[F[_], E <: EraTag]:
 
 object UtxoRule:
   /** Conway's UTXO ([[ConwayUtxo.conwayUtxoTransition]]) for an era whose UTXO is Conway's, whose
-    * events are Alonzo's (`type Event (UTXO era) = AlonzoUtxoEvent era`, `Conway/Rules/Utxo.hs:278`,
-    * cardano-ledger f649f975): `event` is that equation of the era's UTXO event (`EraRule "UTXO" era
-    * ~ ConwayUTXO era`).
+    * events are Alonzo's (`type Event (UTXO era) = AlonzoUtxoEvent era`,
+    * `Conway/Rules/Utxo.hs:278`, cardano-ledger f649f975): `event` is that equation of the era's
+    * UTXO event (`EraRule "UTXO" era ~ ConwayUTXO era`).
     */
   def conway[F[_]: Monad, E <: EraTag](using
       e: EraUTxO[E],

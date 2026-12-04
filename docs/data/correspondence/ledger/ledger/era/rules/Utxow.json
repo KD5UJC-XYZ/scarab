@@ -351,7 +351,7 @@
   },
   "def ledger.era.rules.ShelleyUtxow.transitionRulesUTXOW": {
    "class": "Mirror",
-   "digest": "0a88fd374d210311",
+   "digest": "3deddbb2fddc9fed",
    "evidence": [
     "ShelleyEraUtxowSuite",
     "AllegraEraUtxowSuite",
