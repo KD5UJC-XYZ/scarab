@@ -149,6 +149,16 @@
    ]
   },
   {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "revision": "2570ee812fa2b9b604d09c09d0b75f2257ea2ae8",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "Leios testnet release rc-2026w49 (#1573), the build of the respun public Leios testnet from 2026-12-04: the node (branch leios-main) its Docker image reports.",
+   "dependents": [
+    "scripts/devnet/dijkstra.py"
+   ]
+  },
+  {
    "name": "cardano-ledger",
    "repository": "IntersectMBO/cardano-ledger",
    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",

@@ -228,7 +228,10 @@ def describe_leios_block(raw):
     ImmutableDB. A Dijkstra header body has 12 fields, the last two `block_body_contains_leios_cert` and
     `eb_references_announcement = [eb_hash, eb_size] / nil`; its block body is
     `[transactions, leios_certificate / nil, peras_certificate / nil]` with `leios_certificate = [signers, signature]`
-    (cardano-ledger 9df9f98c `eras/dijkstra/impl/cddl/data/dijkstra.cddl:59-117, 940-945`). `signers` counts the
+    (cardano-ledger cf400247 `eras/dijkstra/impl/cddl/data/dijkstra.cddl:59-117, 942-947`). A Dijkstra block's hash
+    is the digest of its header body's original bytes and its raw KES signature, not of the whole header
+    (`originalBytes h = originalBytes (headerBody h) <> rawEncodeFixedSized (KES.getSig $ headerSig h)`,
+    cardano-ledger cf400247 `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:238-252`). `signers` counts the
     certificate's set signer bits, and `signerSeats` lists their seats: seat `i` is bit `7 - i mod 8` of byte
     `i / 8` (`bitFieldMembers`, cardano-base c1e1ed8d `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:332-340`)."""
     tag_span, block_span = cborspan.children(raw, 0)
@@ -237,7 +240,8 @@ def describe_leios_block(raw):
     if era is None:
         raise ValueError(f"block tag {tag} is neither Conway nor Dijkstra")
     header, body = cborspan.children(raw, block_span[0])[:2]
-    header_body = cborspan.children(raw, cborspan.children(raw, header[0])[0][0])
+    body_span, signature_span = cborspan.children(raw, header[0])[:2]
+    header_body = cborspan.children(raw, body_span[0])
     prev = None if _is_null(raw, header_body[2]) else cborspan.payload(raw, header_body[2]).hex()
     described = {"era": era, "blockNo": cborspan.head(raw, header_body[0][0])[1],
                  "slot": cborspan.head(raw, header_body[1][0])[1], "hash": blake2b_256(raw[header[0]:header[1]]),
@@ -247,6 +251,7 @@ def describe_leios_block(raw):
         return described
     if len(header_body) != 12:
         raise ValueError(f"a Dijkstra header body of {len(header_body)} fields, not 12")
+    described["hash"] = blake2b_256(raw[body_span[0]:body_span[1]] + cborspan.payload(raw, signature_span))
     claims_cert = _simple(raw, header_body[10])
     if not _is_null(raw, header_body[11]):
         eb_hash, eb_size = cborspan.children(raw, header_body[11][0])
