@@ -24,7 +24,9 @@ private[protocol] object LeiosNotifyDecoder:
   /** `decodeLeiosVote` (`LeiosDemoTypes.hs:1379-1390`, ouroboros-consensus 2416493b): `enforceSize
     * 3`, the announcing ranking block hash (`decodeRbHash`, 32 bytes, `Leios/Types.hs:127-133`),
     * the seat a `Word16` of any head width, and the signature `decodeFixedSized` (48 bytes,
-    * decompressed and checked in the subgroup, the identity included: [[Signature.decoded]]).
+    * decompressed, on the curve, the identity included, its subgroup left to verification:
+    * [[Signature.decoded]], cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
+    * BLS12381/Internal.hs:509-517`).
     */
   private def vote(index: Int): Decoder[(Vote, Bytes)] =
     for
