@@ -153,11 +153,10 @@ object StoredTxOut:
       xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut.fromStored(out)
     def storedValue(value: Value[Dijkstra]): xyz.kd5ujc.scarab.ledger.Value = value.stored
 
-/** `getMinCoinTxOut`, the member of `EraTxOut`
-  * (`libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs: 391-392`, cardano-ledger f649f975), for
+/** `getMinCoinTxOut`, the member of `EraTxOut` (`Core.hs:398-399`, cardano-ledger f649f975), for
   * the eras whose UTXO reaches it through the class: Shelley's, Allegra's and Mary's
-  * (`validateOutputTooSmallUTxO`, `Shelley/Rules/Utxo.hs:521-537`,
-  * `Allegra/Rules/Utxo.hs:260-275`). Apart from [[EraTxOut]] until every era's instance has the
+  * (`validateOutputTooSmallUTxO`, `Shelley/Rules/Utxo.hs:520-537`,
+  * `Allegra/Rules/Utxo.hs:260-278`). Apart from [[EraTxOut]] until every era's instance has the
   * member (#85): Alonzo's and Babbage's are still functions ([[AlonzoTxOuts.getMinCoinTxOut]],
   * [[BabbageTxOuts.babbageMinUTxOValue]]), which their predicates call.
   */

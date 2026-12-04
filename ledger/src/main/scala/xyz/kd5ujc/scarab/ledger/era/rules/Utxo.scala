@@ -305,7 +305,7 @@ object ShelleyUtxo:
       ShelleyUtxoPredFailure.ValueNotConservedUTxO(Mismatch(consumedValue, producedValue))
     )
 
-  /** `validateOutputTooSmallUTxO` (`Shelley/Rules/Utxo.hs:521-537`, cardano-ledger f649f975): the
+  /** `validateOutputTooSmallUTxO` (`Shelley/Rules/Utxo.hs:520-537`, cardano-ledger f649f975): the
     * outputs whose lovelace (`coinTxOutL`) is below their least (`getMinCoinTxOut`,
     * [[MinCoinTxOut]]), compared as coins, in their order.
     */
@@ -745,7 +745,7 @@ object AllegraUtxo:
   /** `maxValSize = 4000 :: Int64` (`Allegra/Rules/Utxo.hs:251`, cardano-ledger f649f975). */
   private val MaxValSize = BigInt(4000)
 
-  /** `validateOutputTooSmallUTxO` (`Allegra/Rules/Utxo.hs:260-275`, cardano-ledger f649f975): the
+  /** `validateOutputTooSmallUTxO` (`Allegra/Rules/Utxo.hs:260-278`, cardano-ledger f649f975): the
     * outputs `txouts` creates whose value is pointwise below `inject` of their least lovelace
     * (`getMinCoinTxOut`, [[MinCoinTxOut]]), in the order of the outputs. Against `inject` of a coin
     * `pointwise (<)` is the lovelace below the least and every quantity below zero
@@ -767,8 +767,8 @@ object AllegraUtxo:
   private def elems[E <: EraTag](utxo: UTxO[E]): Vector[TxOut[E]] =
     utxo.unUTxO.toVector.sortBy(_._1).map(_._2)
 
-  /** `utxoTransition` (`Allegra/Rules/Utxo.hs:148-226`, cardano-ledger f649f975; the same at
-    * 9df9f98c, `:155-233`), Allegra's UTXO, which Mary runs (`EraRule "UTXO" MaryEra = Allegra.UTXO
+  /** `utxoTransition` (`Allegra/Rules/Utxo.hs:148-225`, cardano-ledger f649f975; the same at
+    * 9df9f98c, `:155-232`), Allegra's UTXO, which Mary runs (`EraRule "UTXO" MaryEra = Allegra.UTXO
     * MaryEra`, `Mary/Era.hs:71`): its predicates in the reference's order, each with `runTest`, so
     * under either validation policy, every failure recorded, Shelley's injected as the era's by
     * build (`context.injectShelley`, [[injectShelleyFailure]], [[MaryUtxo.injectShelleyFailure]]);

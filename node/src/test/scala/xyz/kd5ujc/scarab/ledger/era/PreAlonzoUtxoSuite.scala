@@ -87,7 +87,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Shelley's UTXO (`ShelleyUtxo.utxoInductive`, cardano-ledger f649f975
   * `Shelley/Rules/Utxo.hs:336-408`) and Allegra's, which Mary runs (`AllegraUtxo.utxoTransition`,
-  * `Allegra/Rules/Utxo.hs:148-226`), on the era types whole: their predicates in the reference's
+  * `Allegra/Rules/Utxo.hs:148-225`), on the era types whole: their predicates in the reference's
   * order with PPUP between them, the change of the UTxO state, and their failure families with the
   * injections of each build, held to the flat UTXO (`ShelleyUtxo.sts` at the era, with PPUP under
   * it) and to the reference's recorded refusals. Both rules run two levels below the root, where a
@@ -882,7 +882,7 @@ class MaryEraUtxoSuite
   /** An output whose only asset has quantity zero. Before protocol 9 the reference's decoder prunes
     * zero quantities (`decodeWithPrunning`, `Mary/Value.hs:319-334`, cardano-ledger f649f975), so
     * the value is lovelace alone, and `pointwise (<)` against the least lovelace is the lovelace
-    * below it (`Allegra/Rules/Utxo.hs:260-275`): one lovelace under a least of 2 is too small. The
+    * below it (`Allegra/Rules/Utxo.hs:260-278`): one lovelace under a least of 2 is too small. The
     * era rule reads the value as the reference does, and so does the flat rule.
     */
   test("Mary: an output whose only asset has quantity zero is lovelace alone, so too small") {
