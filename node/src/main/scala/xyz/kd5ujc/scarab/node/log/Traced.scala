@@ -827,11 +827,12 @@ object Traced:
           case LeiosNotVotedReason.TooLate                 => "tooLate"
           case LeiosNotVotedReason.NotOnCommittee          => "notOnCommittee"
           case LeiosNotVotedReason.EbTxsInvalid(cause)     =>
-            // a transaction's refusal, by LEDGER or the node's own no verdict, and the block's
+            // the block's refusal, a transaction's by LEDGER among them (`EbInvalid` of
+            // `InvalidEndorserBlock`, ouroboros-consensus a65b396b `Leios/Voting.hs:446`,
+            // `Shelley/Leios.hs:252, 271`), or a transaction the node gave no verdict on
             cause match
-              case r: Rejection                  => s"ebTxsInvalid: ${r.message}"
-              case e @ EbRefusal.TxInvalid(_, _) => s"ebTxsInvalid: ${e.message}"
-              case e: EbRefusal                  => s"ebInvalid: ${e.message}"
+              case r: Rejection => s"ebTxsInvalid: ${r.message}"
+              case e: EbRefusal => s"ebInvalid: ${e.message}"
           case LeiosNotVotedReason.VoteRejected(answers) =>
             s"voteRejected: all ${answers.length} votes rejected"
           case LeiosNotVotedReason.ClosureUnavailable(cause) =>
