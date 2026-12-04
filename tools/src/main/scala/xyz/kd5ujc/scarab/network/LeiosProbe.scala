@@ -55,9 +55,11 @@ object LeiosProbe extends IOApp:
         yield mux).use { mux =>
           for
             hs <- mux.channel(Protocols.Handshake, Mux.Role.Initiator)
+            // the Leios build's versions (rc-2026w49: 14 to 17, the Peras flag from 17)
             agreed <- HandshakeClient.run(
               hs,
-              Vector(14, 15, 16).map(_ -> Handshake.Data(magic, initiatorOnly = false))
+              Vector(14, 15, 16, 17).map(_ -> Handshake.Data(magic, initiatorOnly = false)),
+              suite = Handshake.Suite.LeiosNodeToNode
             )
             _ <- IO.println(s"duplex handshake: version ${agreed.version} data ${agreed.data}")
             ka <- mux.channel(Protocols.KeepAlive, Mux.Role.Initiator)
@@ -114,10 +116,10 @@ object LeiosProbe extends IOApp:
                 ).void
               }
             hs <- mux.channel(Protocols.Handshake)
-            offers = (if peras then Vector(16) else Vector(14, 15, 16)).map(
+            offers = (if peras then Vector(17) else Vector(14, 15, 16, 17)).map(
               _ -> Handshake.Data(magic, initiatorOnly = true, peras = peras)
             )
-            agreed <- HandshakeClient.run(hs, offers)
+            agreed <- HandshakeClient.run(hs, offers, suite = Handshake.Suite.LeiosNodeToNode)
             _ <- IO.println(s"handshake: version ${agreed.version}")
             ka <- mux.channel(Protocols.KeepAlive)
             tally <- Ref.of[IO, Tally](Tally(Map.empty, 0))
