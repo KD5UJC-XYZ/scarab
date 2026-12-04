@@ -5,7 +5,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
+import xyz.kd5ujc.scarab.ledger.dijkstra.{DijkstraGenesis, RecordedDijkstraGenesis}
 import xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack
 import xyz.kd5ujc.scarab.ledger.rules.{RewardPulserFixture, Translate}
 import xyz.kd5ujc.scarab.ledger.state.*
@@ -55,9 +55,7 @@ class DijkstraStateTranslationSuite extends FunSuite:
     val json = parser
       .parse(Files.readString(Path.of("fixtures/leios/state/genesis/dijkstra-genesis.json")))
       .fold(e => fail(e.message), identity)
-    DijkstraGenesis
-      .read(json)(using xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
-      .fold(e => fail(e.message), identity)
+    RecordedDijkstraGenesis.read(json).fold(e => fail(e.message), identity)
 
   private val globals = RewardPulserFixture.globals.copy(ledger =
     RewardPulserFixture.globals.ledger.copy(dijkstra = Some(genesis))
