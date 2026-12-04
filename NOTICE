@@ -141,9 +141,10 @@ from a node of the testnet's own build that followed it; fixtures/reference/leio
 node's answers to local UTxO queries about outputs of that chain. These captures are public chain data, under no
 licence of their own. fixtures/eras, fixtures/haskell-state (ledger snapshots written by the reference
 node 11.1.3 tooling) and fixtures/kes-gen are produced from a throwaway local cluster
-and carry no third-party data. fixtures/dijkstra-devnet is produced from a throwaway local cluster of the
-Leios testnet image of input-output-hk/ouroboros-leios (Apache-2.0); its Alonzo, Conway and Dijkstra
-genesis files are derived from that testnet's (provenance in fixtures/dijkstra-devnet/README.md).
+and carry no third-party data. fixtures/dijkstra-devnet and fixtures/dijkstra-devnet-w49 are produced from
+throwaway local clusters of the Leios testnet images of input-output-hk/ouroboros-leios (Apache-2.0), rc-2026w44
+and rc-2026w49; their Alonzo, Conway and Dijkstra genesis files are derived from that testnet's (provenance in
+their README.md files).
 fixtures/reference/dijkstra-state-translation holds what the unchanged cardano-ledger (Apache-2.0) of the
 Leios testnet build computes from the throwaway local-cluster snapshot in fixtures/leios/state (provenance
 in fixtures/reference/dijkstra-state-translation/README.md), and fixtures/reference/leios-ntc-queries what it answers

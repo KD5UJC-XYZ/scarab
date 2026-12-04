@@ -1,6 +1,10 @@
 # Conway to Dijkstra devnet chain (reference only)
 
-Status: Current — original native chain input for the Dijkstra codec and rule work (#54).
+Status: Kept — the rc-2026w44 chain, original native chain input for the Dijkstra codec and rule work (#54).
+Its Dijkstra headers' hashes are those of rc-2026w44 (the Blake2b-256 of a header's original bytes); the suites
+that follow the Leios build as re-pinned to rc-2026w49 read [`../dijkstra-devnet-w49`](../dijkstra-devnet-w49/README.md)
+instead (#1573). This directory stays as it is, the input of the suites that read it as they should: among them the
+network identity's committed V6 file and the decoders' corpora.
 
 A capture of the `devnet.py up-dijkstra` reference cluster: a 3-pool network of the build the public
 Leios testnet runs, which starts in Conway and forks into Dijkstra at epoch 1, with one Dijkstra
