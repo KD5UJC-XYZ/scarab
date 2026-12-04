@@ -531,6 +531,12 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
   def withUtxo(u: Utxo): DijkstraState =
     copy(ls = ls.copy[Dijkstra](utxo = ls.utxo.copy[Dijkstra](utxo = UtxoTables(u))))
 
+  /** The state with `ebA` the last announcement (`lsLastEbAnnouncement`), as a block announcing it
+    * leaves the ledger state.
+    */
+  def withAnnouncement(ebA: xyz.kd5ujc.scarab.ledger.state.EbAnnouncement): DijkstraState =
+    copy(ls = ls.copy[Dijkstra](lastEbAnnouncement = Some(ebA)))
+
   private def unjudged(id: Bytes)(cause: DijkstraUnjudged): Rejection =
     Rejection.DijkstraUnjudged(Some(id), cause)
 

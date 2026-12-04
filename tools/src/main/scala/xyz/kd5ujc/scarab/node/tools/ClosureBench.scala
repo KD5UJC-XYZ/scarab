@@ -360,6 +360,18 @@ object ClosureBench extends IOApp:
         .fromBytes(eb.bytes)
         .toRight(Problem.Transactions("an endorser block hash is not 32 bytes"))
         .liftTo[IO]
+      // the state as the announcing block leaves it: its announcement of the endorser block, which
+      // the voter's re-build checks first (`LeiosClosureCheck.initChecks`)
+      announcedIn <- xyz.kd5ujc.scarab.ledger.state.Hash32
+        .fromBytes(eb.bytes)
+        .leftMap(v => Problem.Tick(v.toString))
+        .liftTo[IO]
+      announcement = xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+        xyz.kd5ujc.scarab.ledger.EbAnnouncement(eb, body.encoded.size.toLong),
+        at,
+        announcedIn,
+        isApplied = false
+      )
       runs <- (1 to options.runs).toVector.traverse { run =>
         VerificationCache.resource[IO](setup.layout).use { witnesses =>
           for
@@ -378,7 +390,7 @@ object ClosureBench extends IOApp:
                   cache,
                   witnesses.warmWitnesses[IO],
                   point,
-                  ticked,
+                  ticked.withAnnouncement(announcement),
                   DijkstraPoolEnv
                     .of(env, slot)
                     .copy(
