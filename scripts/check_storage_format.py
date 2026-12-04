@@ -303,6 +303,7 @@ REQUIRED_BY_OTHER_GATES = (
     'docs/compatibility.md',
     'docs/compatibility/persistence*.md',
     'docs/decisions.md',
+    'docs/decisions/*.md',
     'fuzz/src/test/scala/xyz/kd5ujc/scarab/fuzz/Targets.scala',
     'docs/data/correspondence/**.json',
 )
