@@ -6,6 +6,7 @@ import io.circe.{Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.json.FromJson
 import xyz.kd5ujc.scarab.plutus.ParamNames
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A Plutus language of the ledger (`Language`, `Cardano/Ledger/Plutus/Language.hs`), with the
   * number of parameters its cost model had when it was added (`costModelInitParamCount`,
@@ -185,12 +186,32 @@ object GenesisCostModels:
     yield values
 
   /** The PlutusV4 cost model of a Dijkstra genesis file, the value of its `plutusV4CostModel`
-    * (`parseCostModelAsArray False PlutusV4`, cardano-ledger 9df9f98c `Dijkstra/PParams.hs:450`).
+    * (`parseCostModelAsArray False PlutusV4`, cardano-ledger 9df9f98c `Dijkstra/PParams.hs:450`,
+    * fa5547e6 `:451`): an array of exactly the build's initial number of PlutusV4 parameters
+    * ([[plutusV4InitialCount]]).
     */
-  def plutusV4(value: Json): Either[CostModelProblem, Vector[Long]] =
-    value.asArray
-      .toRight(CostModelProblem.NotArray(value))
-      .flatMap(parseAsArray(lenient = false, CostModelLanguage.PlutusV4, _))
+  def plutusV4(value: Json)(using build: ReferenceBuild): Either[CostModelProblem, Vector[Long]] =
+    val language = CostModelLanguage.PlutusV4
+    for
+      array <- value.asArray.toRight(CostModelProblem.NotArray(value))
+      values <- array.traverse(int64(Some(language), _))
+      expected = plutusV4InitialCount(build)
+      _ <- Either.cond(
+        values.sizeIs == expected,
+        (),
+        CostModelProblem.ParameterCount(language, values.size, expected)
+      )
+    yield values
+
+  /** `costModelInitParamCount PlutusV4` of the build's ledger: 251 up to cardano-ledger cf400247
+    * (`CostModels.hs:233-241` at f649f975), and 369 under the Leios build rc-2026w49, whose
+    * cardano-ledger fa5547e6 takes all of plutus 1.73.0.0's PlutusV4 parameters (`CostModels.hs:
+    * 234-242`).
+    */
+  def plutusV4InitialCount(build: ReferenceBuild): Int = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+      CostModelLanguage.PlutusV4.initialCount
+    case ReferenceBuild.Leios => 369
 
   /** `parseCostModels` (`CostModels.hs` lines 141-165, cardano-ledger f649f975).
     *
