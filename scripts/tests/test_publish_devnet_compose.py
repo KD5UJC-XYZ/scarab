@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import publish_devnet_compose as p  # noqa: E402
@@ -209,6 +210,14 @@ def a_record(single=True, cluster=True, overall=True):
 
 
 class StepCase(unittest.TestCase):
+    def setUp(self):
+        # the publication locks of the tests in a directory of their own, not in /tmp
+        locks = tempfile.TemporaryDirectory()
+        self.addCleanup(locks.cleanup)
+        patch = mock.patch.object(p, "LOCKS", Path(locks.name))
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_a_version_tag_with_other_content_stops_publication_before_anything_is_published(self):
         other = manifest([("compose.yaml", b"other\n"), (p.PIN, b"other\n")])
         registry = FakeRegistry(tags={"r:0.2.0-alpha.5": other})
@@ -242,7 +251,6 @@ class StepCase(unittest.TestCase):
                 p.fcntl.flock(held, p.fcntl.LOCK_EX | p.fcntl.LOCK_NB)
                 with self.assertRaisesRegex(p.Stop, "another run publishes"):
                     p.publish(publish_args(d), p.Docker(False, Path(d), run=FakeRegistry()))
-            lock.unlink()
 
     def test_an_absence_is_only_the_references_own_not_found(self):
         def answering(text):
