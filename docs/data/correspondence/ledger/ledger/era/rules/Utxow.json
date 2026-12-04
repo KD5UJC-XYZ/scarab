@@ -351,13 +351,13 @@
   },
   "def ledger.era.rules.ShelleyUtxow.transitionRulesUTXOW": {
    "class": "Mirror",
-   "digest": "3deddbb2fddc9fed",
+   "digest": "2060d8388dffe23d",
    "evidence": [
     "ShelleyEraUtxowSuite",
     "AllegraEraUtxowSuite",
     "MaryEraUtxowSuite"
    ],
-   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, Globals (the quorum) and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era); UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs read from the store; the MIR certificates are read by ShelleyEraTxCertToBabbage where the reference asks for ShelleyEraTxBody; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
+   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, Globals (the quorum) and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era); UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs read from the store; the MIR certificates are read by ShelleyEraTxCertToBabbage where the reference asks for ShelleyEraTxBody; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect; the predicates and what only they read (the spent outputs, the scripts provided and needed, the witnesses' key hashes) run under Sts.validating, as the reference's lazy bindings leave them unevaluated under ValidateNone",
    "structure": "differs",
    "upstream": [
     {

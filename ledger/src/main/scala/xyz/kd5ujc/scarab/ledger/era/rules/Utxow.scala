@@ -267,7 +267,9 @@ object ShelleyUtxow:
     * The UTxO set the predicates read is the outputs of the body's inputs read from the store, all
     * of what they read of it (`getScriptsNeeded` and `getWitsVKeyNeeded` read the spent outputs
     * alone; `getScriptsProvided` reads none), where the reference reads the whole set
-    * (`utxosUtxo`). The node's signature checks are `verdicts` and its script decoder `decoder`. A
+    * (`utxosUtxo`). Under `ValidateNone` the predicates and all they alone read are skipped, the
+    * spent outputs unread and no key hashed, as the reference's lazy bindings leave them; UTXO runs
+    * either way. The node's signature checks are `verdicts` and its script decoder `decoder`. A
     * signature check with no verdict and a script the decoder gives no verdict for are raised as
     * the node's defects (`LedgerDefect`), as the flat rule raises them; UTXO raises its own.
     */
@@ -298,12 +300,14 @@ object ShelleyUtxow:
     val top = t.bodyOf.top
     val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
     val txBody = t.body[TxLevel.Top](tx)(using top)
-    val witsKeyHashes =
+    // what only the predicates read: the hashes of the witnesses' keys, and (in `predicates`) the
+    // spent outputs and the scripts provided and needed, each computed only when the judgment checks
+    // predicates (`ValidateNone`, [[Sts.validating]]), as the reference's lazy bindings are; so is
+    // every predicate's condition: no signature is verified and no script decoded otherwise
+    lazy val witsKeyHashes =
       EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)(using top))(using
         t.witsOf
       )
-    // every predicate's condition is evaluated only when the judgment checks predicates
-    // (`ValidateNone`, [[Sts.validating]]): no signature is verified and no script decoded otherwise
     def test[A](t: => Test[A])(using inject: InjectUtxowFailure[A, E]): F[Unit] =
       Sts.runTest[F, UtxowPredFailure[E]](t.leftMap(_.map(inject.injectFailure)))
     def checked[A](t: => Either[LedgerDefect, Test[A]])(using InjectUtxowFailure[A, E]): F[Unit] =
@@ -315,7 +319,7 @@ object ShelleyUtxow:
     given Tell[F, Chain[UtxoEvent[E]]] = new Tell[F, Chain[UtxoEvent[E]]]:
       val functor: cats.Functor[F] = events.functor
       def tell(l: Chain[UtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
-    for
+    def predicates: F[Unit] = for
       utxoState <- state.get
       utxo <- stored.readAt(utxoState.utxo.utxo, t.bodyOf.allInputs(txBody))
       scriptsProvided = e.getScriptsProvided[TxLevel.Top](utxo, tx)(using e.txOf.bodyOf.top)
@@ -345,8 +349,9 @@ object ShelleyUtxow:
           tx
         )(using t, tc, signers)
       )
-      _ <- judge.nest(utxoRule.utxoTransition(env, stAnnTx, context))
     yield ()
+    Sts.validating[F, UtxowPredFailure[E]](predicates) >>
+      judge.nest(utxoRule.utxoTransition(env, stAnnTx, context))
 
 /** Alonzo's predicates of UTXOW (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs`,
   * cardano-ledger f649f975).
