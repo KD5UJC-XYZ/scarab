@@ -14,9 +14,12 @@ container of the reference image runs `cardano-cli` against the Scala node's soc
 import json
 import shutil
 import subprocess
+import sys
 import time
+import traceback
 from cleanup import container_labels
 from ..cluster import database_mounts, freeze_classes, scala_container, start_reference
+from ..follower import STOP_STATUS
 from ..scenarios.pool import ENDING_EVENTS, FORGE_PROBLEMS, adoption_latency, forging_counters, pool_chain
 from ..scenarios.relay import SCALA_PORT
 from ..util import (ENV, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, put_file, read_final_log,
@@ -32,6 +35,7 @@ CLI_SOCKET = "/sock/node.socket"  # the Scala node's socket, as the CLI containe
 FAUCET_DIR = "/tmp/faucet"  # the keys of the transaction, in the CLI container
 GENESIS_FILES = ("shelley-genesis.json", "byron-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "configuration.yaml")
+STOP_SECONDS = 30  # `docker stop`'s grace: a node still running after it is killed, which fails the run
 FETCH_FORGING = (f"import urllib.request,sys;sys.stdout.write(urllib.request.urlopen("
                  f"'http://127.0.0.1:{QUERY_PORT}/forging',timeout=10).read().decode())")
 
@@ -40,15 +44,22 @@ FETCH_FORGING = (f"import urllib.request,sys;sys.stdout.write(urllib.request.url
 
 def chain_view(events):
     """What the Scala node's own log says of its chain: the final chain (`pool_chain`), the blocks it forged on it
-    in order, and the problems of a chain only it made: a block it did not forge, a block number that does not follow
-    the one before, a `prev` that is not the block before, an era other than Conway."""
+    in order, and the problems of a chain only it made: a block it did not forge, one extended with another block
+    number or slot than it was forged with, a block number that does not follow the one before, a `prev` that is not
+    the block before, a first block that is not block 0 after the genesis, an era other than Conway."""
     forged = {e["hash"]: e for e in events if e["event"] == "forged"}
+    extended = {e["block"]["hash"]: e["block"] for e in events if e["event"] == "extended"}
     chain = pool_chain(events)
     problems = []
     strangers = [h for h in chain if h not in forged]
     if strangers:
         problems.append(f"{len(strangers)} blocks of the chain were not forged by the Scala node: {strangers[:3]}")
     mine = [forged[h] for h in chain if h in forged]
+    unlike = [h for h in chain if h in forged and (extended[h].get("blockNo"), extended[h].get("slot"))
+              != (forged[h]["blockNo"], forged[h]["slot"])]
+    if unlike:
+        problems.append(f"{len(unlike)} blocks of the chain were extended with another block number or slot than "
+                        f"they were forged with: {[extended[h] for h in unlike[:2]]}")
     for before, after in zip(mine, mine[1:]):
         if after["blockNo"] != before["blockNo"] + 1 or after["prev"] != before["hash"]:
             problems.append(f"block {after['blockNo']} ({after['hash'][:12]}) does not follow block "
@@ -63,19 +74,29 @@ def chain_view(events):
     return {"chain": chain, "onChain": mine, "eras": eras, "problems": problems}
 
 
+def block_of(reading):
+    """The block number of a tip reading, or None when it has no tip that names one."""
+    tip = reading.get("tip")
+    block = tip.get("block") if isinstance(tip, dict) else None
+    return block if isinstance(block, int) else None
+
+
 def longest_stall(samples):
     """A bound from above, in seconds, on the longest time the block number stood still over the tip readings
-    (`{"t": seconds, "tip": tip or None}`): the longest time from the first reading, or one at which the block number
-    had grown, to the next such reading, or to the last reading. A reading without a tip shows no growth, and the
-    first tip answered counts as growth only from the first reading on."""
+    (`{"t": seconds the query was sent, "end": seconds it was answered (`t` when absent), "tip": tip or None}`).
+    A reading shows growth when its block number is above every one before it; a reading without a block number shows
+    none. The block number seen to grow at a reading may have grown just after the reading before it was sent, and
+    the next growth seen was there when that reading was answered: so each stall is bounded by the time from the
+    sending of the reading before one that shows growth (the first reading, for the first) to the answer of the next
+    reading that shows growth, or of the last reading."""
     if not samples:
         return 0.0
     worst, since, last = 0.0, samples[0]["t"], None
-    for s in samples:
-        block = s["tip"]["block"] if s.get("tip") else None
+    for before, s in zip([samples[0]] + samples, samples):
+        block = block_of(s)
         if block is not None and (last is None or block > last):
-            worst, since, last = max(worst, s["t"] - since), s["t"], block
-    return round(max(worst, samples[-1]["t"] - since), 1)
+            worst, since, last = max(worst, s.get("end", s["t"]) - since), before["t"], block
+    return max(worst, samples[-1].get("end", samples[-1]["t"]) - since)
 
 
 # What the forger never logs on a chain it alone makes: `forgeDefect` is its own block failing a structural check.
@@ -84,8 +105,9 @@ SOLO_PROBLEMS = ("rolledBack", "lost", "error", "forgeDefect") + FORGE_PROBLEMS
 
 def solo_failures(events, other, view, samples, window, transaction, min_blocks, stall_limit, min_epoch):
     """Everything that fails the run, from the Scala node's log (`events`, `other` its unparsed lines), its chain
-    (`chain_view`), every tip reading through its socket (`samples`), those of the observation window after the
-    transaction (`window`, from its first reading to its last), and the transaction's record."""
+    (`chain_view`), every tip reading through its socket (`samples`; a reading's `tip` is None when the query failed,
+    else what it answered), those of the observation window after the transaction (`window`, from its first reading
+    to its last), and the transaction's record (`paid` only once `query utxo` was asked)."""
     counts = {}
     for e in events:
         counts[e["event"]] = counts.get(e["event"], 0) + 1
@@ -106,33 +128,55 @@ def solo_failures(events, other, view, samples, window, transaction, min_blocks,
         failures.append(f"the Scala node opened node-to-node connections with no peer configured: {opened[:2]}")
     if other:
         failures.append(f"unexpected Scala output: {other[0][:200]}")
-    tips = [s["tip"] for s in samples if s.get("tip")]
-    if not tips:
+    if not any(e["event"] == "shutdownSnapshot" and e.get("written") for e in events):
+        failures.append("the Scala node stopped without a shutdown snapshot")
+    answers = [s["tip"] for s in samples if s.get("tip") is not None]
+    if not answers:
         failures.append("cardano-cli query tip never answered through the Scala node's socket")
-    if any(t.get("era") != "Conway" for t in tips):
-        failures.append(f"query tip named the eras {sorted({t.get('era') for t in tips})}")
+    eras = {a.get("era") if isinstance(a, dict) else None for a in answers}
+    if eras - {"Conway"}:
+        failures.append(f"query tip named the eras {sorted(eras, key=str)}")
     numbers = {e["hash"]: e["blockNo"] for e in view["onChain"]}
-    astray = [t for t in tips if numbers.get(t["hash"]) != t["block"]]
+    astray = [a for a in answers if block_of({"tip": a}) is None or numbers.get(a.get("hash")) != a["block"]]
     if astray:
         failures.append(f"{len(astray)} tips the socket answered are not blocks of the node's chain: {astray[:2]}")
-    watched = [s["tip"] for s in window if s.get("tip")]
-    if not window or not window[0].get("tip") or not window[-1].get("tip"):
+    first, last = (block_of(window[0]), block_of(window[-1])) if window else (None, None)
+    if first is None or last is None:
         failures.append("the observation window has no tip at its first or its last reading")
     else:
-        if window[-1]["tip"]["block"] <= window[0]["tip"]["block"]:
-            failures.append(f"the tip did not grow over the observation window: block {window[0]['tip']['block']} "
-                            f"at its first reading, {window[-1]['tip']['block']} at its last")
-        if window[-1]["tip"]["epoch"] < min_epoch:
-            failures.append(f"the tip reached epoch {window[-1]['tip']['epoch']}, {min_epoch} required")
+        if last <= first:
+            failures.append(f"the tip did not grow over the observation window: block {first} at its first reading, "
+                            f"{last} at its last")
+        epoch = window[-1]["tip"].get("epoch")
+        if not isinstance(epoch, int) or epoch < min_epoch:
+            failures.append(f"the tip reached epoch {epoch}, {min_epoch} required")
     stall = longest_stall(window)
-    if watched and stall > stall_limit:
-        failures.append(f"the tip did not grow for up to {stall} s of the observation window (limit {stall_limit} s)")
+    if first is not None and stall > stall_limit:
+        failures.append(f"the tip may not have grown for {stall:.2f} s of the observation window "
+                        f"(limit {stall_limit} s)")
     if transaction.get("error"):
         failures.append(f"the transaction: {transaction['error']}")
     elif not tx_block(events, view["chain"], transaction.get("txid")):
         failures.append(f"the transaction {transaction.get('txid')} reached no Scala-forged block on its chain")
-    elif not transaction.get("paid"):
+    elif "paid" not in transaction:
+        failures.append(f"the transaction {transaction['txid']} reached a block only after the wait for it ended, "
+                        f"so query utxo was not asked")
+    elif not transaction["paid"]:
         failures.append(f"query utxo did not show the payee's {AMOUNT} lovelace at {transaction['txid']}#0")
+    return failures
+
+
+def stop_failures(stop):
+    """Why the stop of the Scala node (`stop`: `docker stop`'s exit status as `stopExit`, the seconds it took, and
+    the node's own exit status as `exitCode`, None while it had not ended) was not the end of a SIGTERM."""
+    failures = []
+    if stop["stopExit"] != 0:
+        failures.append(f"docker stop exited with {stop['stopExit']}")
+    if stop["seconds"] >= STOP_SECONDS:
+        failures.append(f"the Scala node did not end within {STOP_SECONDS} s of SIGTERM ({stop['seconds']:.1f} s)")
+    if stop["exitCode"] != STOP_STATUS:
+        failures.append(f"the Scala node ended with {stop['exitCode']} on the run's stop, not {STOP_STATUS}, the end "
+                        f"of a SIGTERM")
     return failures
 
 
@@ -185,12 +229,13 @@ def copy_out(name, path, target, mode=None):
         target.chmod(mode)
 
 
-def start_cli(args, root):
+def start_cli(args, root, created):
     """A container of the reference image with the Scala node's socket mounted and `CARDANO_NODE_SOCKET_PATH` set,
-    to run `cardano-cli` in, and the faucet's and the payee's keys in it."""
+    to run `cardano-cli` in, and the faucet's and the payee's keys in it; its name joins `created` once it runs."""
     docker("run", "-d", "--name", f"{args.name}-cli", "--pull=never", *container_labels("devnet", args.name),
            "--user", USER, "-v", f"{root / 'scala-sock'}:/sock", "-e", f"CARDANO_NODE_SOCKET_PATH={CLI_SOCKET}",
            "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity")
+    created.append(f"{args.name}-cli")
     for who in (FAUCET, PAYEE):
         for key in ("utxo.skey", "utxo.vkey") if who == FAUCET else ("utxo.vkey",):
             text = in_ref(args.name, f"cat {ENV}/utxo-keys/{who}/{key}").stdout
@@ -206,13 +251,16 @@ def cli(args, text, timeout=90):
 
 
 def tip(args):
-    """`query tip` through the Scala node's socket, or None while it cannot answer."""
+    """What `query tip` through the Scala node's socket answered (`{"unreadable": text}` for an answer that is not a
+    JSON object), or None when the query failed: an answer that names no block of the chain is judged, not dropped."""
     code, out, _ = cli(args, f"query tip --testnet-magic {SOLO_MAGIC}", timeout=30)
-    try:
-        answer = json.loads(out) if code == 0 else None
-    except json.JSONDecodeError:
+    if code != 0:
         return None
-    return answer if isinstance(answer, dict) and "hash" in answer else None
+    try:
+        answer = json.loads(out)
+    except json.JSONDecodeError:
+        answer = None
+    return answer if isinstance(answer, dict) else {"unreadable": out[:200]}
 
 
 def submit_transfer(args):
@@ -271,7 +319,17 @@ def paid(args, txid, payee):
         return False
 
 
-STOP_SECONDS = 30  # `docker stop`'s grace: a node still running after it is killed, which fails the run
+def release(names, kept):
+    """Remove the containers `names` but those `kept`, and the reasons any of them is still there afterwards; one
+    already gone, as the Scala node's `--rm` container is once it ended, is not a failure."""
+    gone = [n for n in names if n not in kept]
+    try:
+        if gone:
+            docker("rm", "-f", *gone, check=False, timeout=120)
+        left = [n for n in gone if docker("container", "inspect", n, check=False, timeout=60).returncode == 0]
+    except subprocess.TimeoutExpired as e:
+        return [f"the run could not confirm the removal of its containers {gone}: {e}"]
+    return [f"the run could not remove its containers {left}"] if left else []
 
 
 def solo(args):
@@ -292,155 +350,160 @@ def solo(args):
     began = time.monotonic()
 
     def sample(into=samples):
-        reading = {"t": round(time.monotonic() - began, 1), "tip": tip(args)}
+        sent = round(time.monotonic() - began, 2)
+        reading = {"t": sent, "tip": tip(args)}
+        reading["end"] = round(time.monotonic() - began, 2)
         samples.append(reading)
         if into is not samples:
             into.append(reading)
         return reading["tip"]
-    try:
-        try:
-            created.append(names["ref"])
-            start_reference(args.name)
-            shelley = solo_environment(args)
-            for f in GENESIS_FILES:
-                copy_out(args.name, f"{ENV}/{f}", root / "genesis" / f)
-            # the topology create-env wrote for its one node: no root, no peer
-            copy_out(args.name, f"{ENV}/node-data/node1/topology.json", root / "genesis" / "topology.json")
-            for key in ("vrf.skey", "kes.skey", "opcert.cert"):  # the node writes the evolved KES key back
-                copy_out(args.name, f"{ENV}/pools-keys/pool{POOL}/{key}", root / "keys" / key,
-                         0o600 if key == "kes.skey" else 0o400)
-            classpath = freeze_classes(root)
-            db = root / "scala-db"
-            db.mkdir()
-            db.chmod(0o777)
-            sockets = root / "scala-sock"
-            sockets.mkdir(mode=0o777)
-            sockets.chmod(0o777)
-            program = ["follow", "--genesis-dir", "/genesis", "--topology", "/genesis/topology.json",
-                       "--query-port", str(QUERY_PORT), "--listen", f"127.0.0.1:{SCALA_PORT}", "--db", "/db",
-                       "--local-socket", "/ipc/node.socket", "--forge", "--vrf-skey", "/keys/vrf.skey",
-                       "--kes-skey", "/keys/kes.skey", "--opcert", "/keys/opcert.cert"]
-            command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
-                                      mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db),
-                                              f"{root / 'keys'}:/keys", f"{sockets}:/ipc"], name=names["scala"])
-            command = command[:1] + container_labels("devnet", args.name) + command[1:]
-            created.append(names["scala"])
-            output = log.open("a")
-            scala = subprocess.Popen(["docker", *command], stdout=output, stderr=subprocess.STDOUT, text=True)
-            created.append(names["cli"])
-            start_cli(args, root)
-            print(json.dumps({"started": True, "systemStart": shelley["systemStart"], "magic": SOLO_MAGIC}),
-                  flush=True)
 
-            def blocks_made():
-                if scala.poll() is not None:
-                    raise SystemExit(f"the Scala node exited with {scala.returncode}; see {log}")
-                on_chain = chain_view(read_log(log)[0])["onChain"]
-                return len(on_chain) >= args.min_blocks and on_chain
-            if not wait_until(blocks_made, args.first_blocks_timeout):
-                raise SystemExit(f"the Scala node did not forge {args.min_blocks} blocks on its chain within "
-                                 f"{args.first_blocks_timeout} s")
-            sample()
-            print(json.dumps({"forgedAlone": args.min_blocks, "tip": samples[-1]["tip"]}), flush=True)
-            transaction = submit_transfer(args)
-            print(json.dumps({"transaction": transaction}), flush=True)
-            if "error" not in transaction:
-                def landed():
-                    sample()
-                    events = read_log(log)[0]
-                    return tx_block(events, chain_view(events)["chain"], transaction["txid"])
-                block = wait_until(landed, args.tx_timeout, every=args.every)
-                if block:
-                    transaction["block"] = {k: block[k] for k in ("slot", "blockNo", "hash")}
-                    transaction["paid"] = paid(args, transaction["txid"], transaction["payee"])
-            # the observation window: the tip read through the socket every `--every` seconds, and once at its end
-            stop = time.monotonic() + args.seconds
-            while True:
-                if scala.poll() is not None:
-                    failures.append(f"the Scala node exited with {scala.returncode} during the observation window")
-                    break
-                reading = sample(window)
-                print(json.dumps({"t": window[-1]["t"], "tip": reading and
-                                  (reading["epoch"], reading["slot"], reading["block"])}), flush=True)
-                left = stop - time.monotonic()
-                if left <= 0:
-                    break
-                time.sleep(min(args.every, left))
-            forger, unread = forging_counters(args.name, FETCH_FORGING)
-            summary["forgerStats"] = forger["total"] if forger else unread
-            if scala.poll() is not None:
-                failures.append(f"the Scala node exited with {scala.returncode} before it was stopped")
-            stopping = time.monotonic()
-            docker("stop", "-t", str(STOP_SECONDS), names["scala"], check=False, timeout=STOP_SECONDS + 60)
+    def running():
+        if scala.poll() is not None:
+            raise SystemExit(f"the Scala node exited with {scala.returncode}; see {log}")
+    try:
+        start_reference(args.name)
+        created.append(names["ref"])
+        shelley = solo_environment(args)
+        for f in GENESIS_FILES:
+            copy_out(args.name, f"{ENV}/{f}", root / "genesis" / f)
+        # the topology create-env wrote for its one node: no root, no peer
+        copy_out(args.name, f"{ENV}/node-data/node1/topology.json", root / "genesis" / "topology.json")
+        for key in ("vrf.skey", "kes.skey", "opcert.cert"):  # the node writes the evolved KES key back
+            copy_out(args.name, f"{ENV}/pools-keys/pool{POOL}/{key}", root / "keys" / key,
+                     0o600 if key == "kes.skey" else 0o400)
+        classpath = freeze_classes(root)
+        db = root / "scala-db"
+        db.mkdir()
+        db.chmod(0o777)
+        sockets = root / "scala-sock"
+        sockets.mkdir(mode=0o777)
+        sockets.chmod(0o777)
+        program = ["follow", "--genesis-dir", "/genesis", "--topology", "/genesis/topology.json",
+                   "--query-port", str(QUERY_PORT), "--listen", f"127.0.0.1:{SCALA_PORT}", "--db", "/db",
+                   "--local-socket", "/ipc/node.socket", "--forge", "--vrf-skey", "/keys/vrf.skey",
+                   "--kes-skey", "/keys/kes.skey", "--opcert", "/keys/opcert.cert"]
+        command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
+                                  mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db),
+                                          f"{root / 'keys'}:/keys", f"{sockets}:/ipc"], name=names["scala"])
+        command = command[:1] + container_labels("devnet", args.name) + command[1:]
+        output = log.open("a")
+        created.append(names["scala"])  # `docker run` makes it once started: its name was free a moment ago
+        scala = subprocess.Popen(["docker", *command], stdout=output, stderr=subprocess.STDOUT, text=True)
+        first_blocks_by = time.monotonic() + args.first_blocks_timeout
+        start_cli(args, root, created)
+        print(json.dumps({"started": True, "systemStart": shelley["systemStart"], "magic": SOLO_MAGIC}), flush=True)
+
+        def blocks_made():
+            running()
+            on_chain = chain_view(read_log(log)[0])["onChain"]
+            return len(on_chain) >= args.min_blocks and on_chain
+        if not wait_until(blocks_made, max(0.0, first_blocks_by - time.monotonic())):
+            raise SystemExit(f"the Scala node did not forge {args.min_blocks} blocks on its chain within "
+                             f"{args.first_blocks_timeout} s of its start")
+        sample()
+        print(json.dumps({"forgedAlone": args.min_blocks, "tip": samples[-1]["tip"]}), flush=True)
+        transaction = submit_transfer(args)
+        print(json.dumps({"transaction": transaction}), flush=True)
+        if "error" not in transaction:
+            def landed():
+                running()
+                sample()
+                events = read_log(log)[0]
+                return tx_block(events, chain_view(events)["chain"], transaction["txid"])
+            block = wait_until(landed, args.tx_timeout, every=args.every)
+            if block:
+                transaction["block"] = {k: block[k] for k in ("slot", "blockNo", "hash")}
+                transaction["paid"] = paid(args, transaction["txid"], transaction["payee"])
+        # the observation window: the tip read through the socket every `--every` seconds, and once at its end
+        stop = time.monotonic() + args.seconds
+        while True:
+            running()
+            reading = sample(window)
+            print(json.dumps({"t": window[-1]["t"], "block": block_of(window[-1]),
+                              "epoch": reading.get("epoch") if reading else None}), flush=True)
+            left = stop - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(args.every, left))
+        forger, unread = forging_counters(args.name, FETCH_FORGING)
+        summary["forgerStats"] = forger["total"] if forger else unread
+        running()
+        stopping = time.monotonic()
+        stopped = docker("stop", "-t", str(STOP_SECONDS), names["scala"], check=False, timeout=STOP_SECONDS + 60)
+        try:
+            scala.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            pass
+        stop_record = {"stopExit": stopped.returncode, "seconds": time.monotonic() - stopping,
+                       "exitCode": scala.poll()}
+        failures += stop_failures(stop_record)
+        events, other, cut = read_final_log(log)
+        if cut is not None:
+            failures.append(f"the Scala node's log ends in a cut line: {cut[:200]}")
+        view = chain_view(events)
+        counts = {}
+        for e in events:
+            counts[e["event"]] = counts.get(e["event"], 0) + 1
+        adoption = adoption_latency(events)
+        first = view["onChain"][0] if view["onChain"] else None
+        scheduling = scheduling_summary(events, log, args)
+        summary.update({
+            "network": {"magic": SOLO_MAGIC, "pools": 1, "systemStart": shelley["systemStart"],
+                        **{k: shelley[k] for k in ("slotLength", "activeSlotsCoeff", "epochLength",
+                                                    "securityParam", "slotsPerKESPeriod")},
+                        "protocolVersion": shelley["protocolParams"]["protocolVersion"],
+                        "eras": view["eras"]},
+            "forging": {"forged": counts.get("forged", 0), "adopted": counts.get("adopted", 0),
+                        "lost": counts.get("lost", 0), "onChain": len(view["onChain"]),
+                        "firstBlock": first and {"slot": first["slot"], "blockNo": first["blockNo"],
+                                                 "secondsAfterSystemStart": first["slot"] * shelley["slotLength"]},
+                        "firstAdoptionMs": adoption["first"],
+                        **{k: counts.get(k, 0) for k in ("forgeStarted", "startLeadershipCheck", "kesEvolved")
+                           + ENDING_EVENTS + SOLO_PROBLEMS}},
+            "chain": {"length": len(view["chain"]), "tip": view["chain"][-1][:16] if view["chain"] else None,
+                      "problems": view["problems"]},
+            "tips": {"readings": len(samples), "longestStallSeconds": round(longest_stall(window), 1),
+                     "window": [[s["t"], block_of(s)] for s in window]},
+            "transaction": transaction,
+            "stop": {**stop_record, "seconds": round(stop_record["seconds"], 1),
+                     "shutdownSnapshot": counts.get("shutdownSnapshot", 0)},
+            "scalaEvents": {k: counts.get(k, 0) for k in ("extended", "rolledBack", "error", "connection",
+                                                         "inbound", "mempoolAdded", "mempoolRejected")},
+            "scheduling": scheduling,
+            "unparsedScalaOutput": other[:10],
+        })
+        failures += solo_failures(events, other, view, samples, window, transaction, args.min_blocks,
+                                  args.stall_limit, args.min_epoch)
+        limit = args.max_starvation_warnings
+        if limit is not None and scheduling["cpuStarvationWarnings"] > limit:
+            failures.append(f"{scheduling['cpuStarvationWarnings']} cats-effect CPU-starvation warnings "
+                            f"(allowed {limit}) with the Scala node on {args.scala_cpus} CPUs")
+        completed = True
+    except SystemExit as e:
+        failures.append(str(e))
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError) as e:
+        traceback.print_exc(file=sys.stderr)
+        failures.append(f"the run stopped on {type(e).__name__}: {str(e)[:300]}")
+    finally:
+        # whatever happened above: only the containers this run created, and the verdict once they are gone
+        failures += release(created, [names["ref"]] if args.keep else [])
+        if scala is not None:
             try:
                 scala.wait(timeout=60)
             except subprocess.TimeoutExpired:
-                failures.append("the Scala node's container did not end within 60 s of `docker stop`")
-            stopped = round(time.monotonic() - stopping, 1)
-            if stopped >= STOP_SECONDS:
-                failures.append(f"the Scala node did not end within {STOP_SECONDS} s of SIGTERM ({stopped} s)")
-            events, other, cut = read_final_log(log)
-            if cut is not None:
-                failures.append(f"the Scala node's log ends in a cut line: {cut[:200]}")
-            view = chain_view(events)
-            counts = {}
-            for e in events:
-                counts[e["event"]] = counts.get(e["event"], 0) + 1
-            adoption = adoption_latency(events)
-            first = view["onChain"][0] if view["onChain"] else None
-            scheduling = scheduling_summary(events, log, args)
-            summary.update({
-                "network": {"magic": SOLO_MAGIC, "pools": 1, "systemStart": shelley["systemStart"],
-                            **{k: shelley[k] for k in ("slotLength", "activeSlotsCoeff", "epochLength",
-                                                        "securityParam", "slotsPerKESPeriod")},
-                            "protocolVersion": shelley["protocolParams"]["protocolVersion"],
-                            "eras": view["eras"]},
-                "forging": {"forged": counts.get("forged", 0), "adopted": counts.get("adopted", 0),
-                            "lost": counts.get("lost", 0), "onChain": len(view["onChain"]),
-                            "firstBlock": first and {"slot": first["slot"], "blockNo": first["blockNo"],
-                                                     "secondsAfterSystemStart": first["slot"] * shelley["slotLength"]},
-                            "firstAdoptionMs": adoption["first"],
-                            **{k: counts.get(k, 0) for k in ("forgeStarted", "startLeadershipCheck", "kesEvolved")
-                               + ENDING_EVENTS + SOLO_PROBLEMS}},
-                "chain": {"length": len(view["chain"]), "tip": view["chain"][-1][:16] if view["chain"] else None,
-                          "problems": view["problems"]},
-                "tips": {"readings": len(samples), "longestStallSeconds": longest_stall(window),
-                         "window": [[s["t"]] + ([s["tip"][k] for k in ("epoch", "slot", "block")] if s["tip"] else [])
-                                    for s in window]},
-                "transaction": transaction,
-                "stop": {"seconds": stopped, "exitCode": scala.returncode},
-                "scalaEvents": {k: counts.get(k, 0) for k in ("extended", "rolledBack", "error", "connection",
-                                                             "inbound", "mempoolAdded", "mempoolRejected")},
-                "scheduling": scheduling,
-                "unparsedScalaOutput": other[:10],
-            })
-            failures += solo_failures(events, other, view, samples, window, transaction, args.min_blocks,
-                                      args.stall_limit, args.min_epoch)
-            limit = args.max_starvation_warnings
-            if limit is not None and scheduling["cpuStarvationWarnings"] > limit:
-                failures.append(f"{scheduling['cpuStarvationWarnings']} cats-effect CPU-starvation warnings "
-                                f"(allowed {limit}) with the Scala node on {args.scala_cpus} CPUs")
-            completed = True
-        except SystemExit as e:
-            failures.append(str(e))
-        finally:
-            if not completed and not failures:
-                failures.append("the run ended before its verdict")
-            summary["failures"] = failures
-            summary["passed"] = completed and not failures
-            if root.exists():
-                (root / "solo-summary.json").write_text(json.dumps(summary, indent=2))
-            print(json.dumps(summary, indent=2), flush=True)
-    finally:
-        # released whatever happened above: only what this run created, and the reference container unless --keep
-        mine = [n for n in created if n != names["ref"] or not args.keep]
-        if mine:
-            docker("rm", "-f", *mine, check=False)
-        if scala is not None:
-            scala.wait()
+                scala.kill()
+                failures.append("the Scala node's `docker run` did not end within 60 s of its container's removal")
         if output is not None:
             output.close()
         if not args.keep:
             shutil.rmtree(root / "classes", ignore_errors=True)
             shutil.rmtree(root / "keys", ignore_errors=True)
-    raise SystemExit(0 if completed and not failures else 1)
+        if not completed and not failures:
+            failures.append("the run ended before its verdict")
+        summary["failures"] = failures
+        summary["passed"] = completed and not failures
+        if root.exists():
+            (root / "solo-summary.json").write_text(json.dumps(summary, indent=2))
+        print(json.dumps(summary, indent=2), flush=True)
+    raise SystemExit(0 if summary["passed"] else 1)

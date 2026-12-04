@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The `solo` scenario's verdict: a chain only the Scala node made, a tip that grows, a transfer in its block."""
 import pathlib
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -28,12 +30,16 @@ def forged(n, txs=(), prev="genesis", block_no=None):
             {"event": "extended", "block": block, "era": "Conway"}]
 
 
+SHUTDOWN = {"event": "shutdownSnapshot", "anchor": {"slot": 3, "blockNo": 0}, "written": True}
+
+
 def chain(count, tx_at=4):
-    """A chain of `count` blocks only the node forged, the transfer `TXID` in block `tx_at` (None: in no block)."""
+    """A chain of `count` blocks only the node forged, the transfer `TXID` in block `tx_at` (None: in no block), and
+    the shutdown snapshot the node wrote when it stopped."""
     events = [{"event": "forgeStarted", "pool": "ab"}]
     for n in range(count):
         events += forged(n, (TXID,) if n == tx_at else ())
-    return events
+    return events + [SHUTDOWN]
 
 
 def tip(block, epoch=0, era="Conway"):
@@ -87,6 +93,14 @@ class ChainViewTests(unittest.TestCase):
         self.assertTrue(mentions("is block 1", solo.chain_view(numbered_1)["problems"]))
         self.assertEqual(solo.chain_view(chain(1))["problems"], [])
 
+    def test_a_block_extended_with_another_number_or_slot_than_it_was_forged_with_fails(self):
+        for field, value in (("blockNo", 50), ("slot", 99)):
+            with self.subTest(field):
+                events = chain(8)
+                at = next(n for n, e in enumerate(events) if e["event"] == "extended" and e["block"]["blockNo"] == 4)
+                events[at] = dict(events[at], block=dict(events[at]["block"], **{field: value}))
+                self.assertTrue(mentions("extended with another block number or slot", failures(events)))
+
     def test_a_block_of_another_era_fails(self):
         events = chain(8)
         events[3] = dict(events[3], era="Babbage")
@@ -113,6 +127,11 @@ class VerdictTests(unittest.TestCase):
             with self.subTest(kind):
                 self.assertTrue(mentions(f"1 {kind} events", failures(chain(8) + [{"event": kind}])))
 
+    def test_a_stop_without_a_shutdown_snapshot_fails(self):
+        self.assertTrue(mentions("without a shutdown snapshot", failures(chain(8)[:-1])))
+        unwritten = chain(8)[:-1] + [dict(SHUTDOWN, written=False)]
+        self.assertTrue(mentions("without a shutdown snapshot", failures(unwritten)))
+
     def test_unparsed_output_fails(self):
         self.assertTrue(mentions("unexpected Scala output: boom", failures(chain(8), other=["boom"])))
 
@@ -127,6 +146,16 @@ class VerdictTests(unittest.TestCase):
         babbage = readings(3)
         babbage[0]["tip"]["era"] = "Babbage"
         self.assertTrue(mentions("named the eras ['Babbage', 'Conway']", failures(chain(8), before=babbage)))
+
+    def test_an_answer_that_names_no_block_is_judged(self):
+        for answer in ({"era": "Conway"}, {"unreadable": "garbage"}, {"era": "Conway", "hash": block_hash(6)}):
+            with self.subTest(answer=answer):
+                window = readings(5, 6, 7)
+                window[1]["tip"] = answer
+                self.assertTrue(mentions("not blocks of the node's chain", failures(chain(8), window=window)))
+        unreadable = readings(5, 6, 7)
+        unreadable[1]["tip"] = {"unreadable": "garbage"}
+        self.assertTrue(mentions("named the eras ['Conway', None]", failures(chain(8), window=unreadable)))
 
     def test_every_tip_answered_is_a_block_of_the_chain(self):
         stranger = readings(3)
@@ -156,18 +185,28 @@ class VerdictTests(unittest.TestCase):
                                          failures(chain(8), window=window)))
 
     def test_a_stall_over_the_limit_fails(self):
-        stalled = readings(3, 4, 4, 4, 4, 4, 4, 4, 7)  # growth seen at 5 s, next at 40 s
-        self.assertEqual(solo.longest_stall(stalled), 35)
-        self.assertTrue(mentions("did not grow for up to 35 s", failures(chain(8), window=stalled)))
-        self.assertEqual(failures(chain(8), window=stalled, stall_limit=35), [])
+        stalled = readings(3, 4, 4, 4, 4, 4, 4, 4, 7)  # block 4 may have come just after 0 s, block 5 just before 40 s
+        self.assertEqual(solo.longest_stall(stalled), 40)
+        self.assertTrue(mentions("may not have grown for 40.00 s", failures(chain(8), window=stalled)))
+        self.assertEqual(failures(chain(8), window=stalled, stall_limit=40), [])
 
     def test_a_stall_is_bounded_from_above(self):
         self.assertEqual(solo.longest_stall([]), 0.0)
-        self.assertEqual(solo.longest_stall(readings(3, 4, 5)), 5)
+        self.assertEqual(solo.longest_stall(readings(3, 4, 5)), 10)  # from before one growth to the next
+        self.assertEqual(solo.longest_stall(readings(3, 4, 4, 4, 5, every=10)), 40)
         self.assertEqual(solo.longest_stall(readings(3, None, None, 4)), 15)  # no tip shows no growth
         self.assertEqual(solo.longest_stall(readings(None, None, 3, 4)), 10)  # the first tip, from the first reading
-        self.assertEqual(solo.longest_stall(readings(3, 4, 4, 4)), 10)  # to the last reading
+        self.assertEqual(solo.longest_stall(readings(3, 4, 4, 4)), 15)  # to the last reading
         self.assertEqual(solo.longest_stall(readings(5, 4, 4, 6)), 15)  # a lower block is no growth
+        self.assertEqual(solo.longest_stall([{"t": 0, "tip": {"block": 3}}, {"t": 0, "tip": {"era": "Conway"}},
+                                             {"t": 5, "tip": {"block": 4}}]), 5)  # an answer with no block number
+
+    def test_a_stall_counts_to_the_answer_and_is_not_rounded(self):
+        answered = [{"t": t, "end": t + 1, "tip": tip(b)} for t, b in ((0, 3), (5, 4), (10, 4))]
+        self.assertEqual(solo.longest_stall(answered), 11)  # from the sending of the first to the last answer
+        late = [{"t": 0, "tip": tip(5)}, {"t": 1, "end": 30.04, "tip": tip(6)}]
+        self.assertEqual(solo.longest_stall(late), 30.04)
+        self.assertTrue(mentions("may not have grown for 30.04 s", failures(chain(8), window=late)))
 
     def test_the_transaction_must_land_on_the_chain_and_pay(self):
         self.assertTrue(mentions("the transaction: transaction build: no",
@@ -177,6 +216,57 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(mentions("reached no Scala-forged block",
                                  failures(rolled_back, before=readings(1), window=readings(1, 2, 3))))
         self.assertTrue(mentions("did not show the payee", failures(chain(8), transaction={**LANDED, "paid": False})))
+        unasked = {k: v for k, v in LANDED.items() if k not in ("block", "paid")}
+        self.assertTrue(mentions("query utxo was not asked", failures(chain(8), transaction=unasked)))
+
+
+class StopTests(unittest.TestCase):
+    def test_the_end_of_a_sigterm_passes(self):
+        self.assertEqual(solo.stop_failures({"stopExit": 0, "seconds": 0.7, "exitCode": 143}), [])
+
+    def test_a_failed_slow_or_killed_stop_fails(self):
+        self.assertTrue(mentions("docker stop exited with 1",
+                                 solo.stop_failures({"stopExit": 1, "seconds": 0.7, "exitCode": 143})))
+        self.assertTrue(mentions("did not end within 30 s of SIGTERM (30.0 s)",
+                                 solo.stop_failures({"stopExit": 0, "seconds": 30.0, "exitCode": 143})))
+        self.assertEqual(solo.stop_failures({"stopExit": 0, "seconds": 29.99, "exitCode": 143}), [])
+        for code in (137, 0, 1, None):
+            with self.subTest(code=code):
+                self.assertTrue(mentions(f"ended with {code} on the run's stop",
+                                         solo.stop_failures({"stopExit": 0, "seconds": 0.7, "exitCode": code})))
+
+
+class ReleaseTests(unittest.TestCase):
+    def run_release(self, names, kept, remain):
+        """`release` against a Docker that removes every container but those in `remain`; the commands it ran."""
+        commands = []
+
+        def docker(*args, check=True, timeout=None):
+            commands.append(args)
+            there = args[0] == "container" and args[-1] in remain
+            return subprocess.CompletedProcess(args, 0 if there else 1, "", "")
+        with mock.patch.object(solo, "docker", docker):
+            return solo.release(names, kept), commands
+
+    def test_only_the_runs_containers_but_the_kept_ones_are_removed(self):
+        found, commands = self.run_release(["n-ref", "n-scala", "n-cli"], ["n-ref"], set())
+        self.assertEqual(found, [])
+        self.assertEqual(commands[0], ("rm", "-f", "n-scala", "n-cli"))
+        self.assertNotIn("n-ref", [a for c in commands for a in c])
+
+    def test_a_container_still_there_fails(self):
+        found, _ = self.run_release(["n-ref", "n-cli"], [], {"n-cli"})
+        self.assertEqual(found, ["the run could not remove its containers ['n-cli']"])
+
+    def test_nothing_created_runs_nothing(self):
+        self.assertEqual(self.run_release([], [], set()), ([], []))
+
+    def test_a_docker_that_does_not_answer_fails(self):
+        def docker(*args, check=True, timeout=None):
+            raise subprocess.TimeoutExpired(["docker", *args], timeout)
+        with mock.patch.object(solo, "docker", docker):
+            self.assertTrue(mentions("could not confirm the removal of its containers ['n-cli']",
+                                     solo.release(["n-cli"], [])))
 
 
 class TransactionBlockTests(unittest.TestCase):
