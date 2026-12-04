@@ -463,7 +463,8 @@ object EmbedUtxoInUtxow:
     def wrapEvent(event: UtxoEvent[Allegra]): UtxowEvent[Allegra] =
       ShelleyUtxowEvent.UtxoEvent(event)
 
-  /** Mary's, Allegra's instance (`Allegra/Rules/Utxow.hs:73-81`): `Shelley.UtxoFailure`, and
+  /** Mary's, Allegra's instance (`Allegra/Rules/Utxow.hs:73-81`, cardano-ledger
+    * f649f975): `Shelley.UtxoFailure`, and
     * `Shelley.UtxoEvent`.
     */
   given mary: EmbedUtxoInUtxow[Mary] with
