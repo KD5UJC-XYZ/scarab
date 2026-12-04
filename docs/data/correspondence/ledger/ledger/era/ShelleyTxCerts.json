@@ -1,0 +1,454 @@
+{
+ "entries": {
+  "class ledger.era.ShelleyTxCerts.Instance": {
+   "class": "Mirror",
+   "digest": "513426d07efb74c3",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxCert ShelleyEra"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getDelegStakeTxCert": {
+   "class": "Mirror",
+   "digest": "5fee3ee7aec3f88a",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      153,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getDelegStakeTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getGenesisDelegTxCert": {
+   "class": "Mirror",
+   "digest": "1c13aba5ad15bf0b",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      186,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getGenesisDelegTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getMirTxCert": {
+   "class": "Mirror",
+   "digest": "00d529dd923b777a",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      186,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMirTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getRegPoolTxCert": {
+   "class": "Mirror",
+   "digest": "95817f4bd5b31a28",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getRegPoolTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getRegTxCert": {
+   "class": "Mirror",
+   "digest": "d171ba9bc63a4958",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      153,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getRegTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getRetirePoolTxCert": {
+   "class": "Mirror",
+   "digest": "2ceec2b85772a5e5",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getRetirePoolTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getScriptWitnessTxCert": {
+   "class": "Mirror",
+   "digest": "3b6940ccf8ee9cda",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getScriptWitnessTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getTotalDepositsTxCerts": {
+   "class": "Mirror",
+   "digest": "160ce087c2b4097a",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      149,
+      151
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getTotalDepositsTxCerts"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getTotalRefundsTxCerts": {
+   "class": "Mirror",
+   "digest": "8d9e8c5d1997f30d",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      149,
+      151
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getTotalRefundsTxCerts"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getUnRegTxCert": {
+   "class": "Mirror",
+   "digest": "6b3943fef39993b1",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      153,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getUnRegTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#getVKeyWitnessTxCert": {
+   "class": "Mirror",
+   "digest": "15d7600770cc0018",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getVKeyWitnessTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#lookupRegStakeTxCert": {
+   "class": "Mirror",
+   "digest": "682b6060f16db167",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      142,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "lookupRegStakeTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#lookupUnRegStakeTxCert": {
+   "class": "Mirror",
+   "digest": "4fd5493befa788d3",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      142,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "lookupUnRegStakeTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkDelegStakeTxCert": {
+   "class": "Mirror",
+   "digest": "f976dc26bf8b74b3",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      153,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkDelegStakeTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkGenesisDelegTxCert": {
+   "class": "Mirror",
+   "digest": "880989480d77fa44",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      186,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkGenesisDelegTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkMirTxCert": {
+   "class": "Mirror",
+   "digest": "203e83463c6f4775",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      186,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkMirTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkRegPoolTxCert": {
+   "class": "Mirror",
+   "digest": "777679adcfd96ea8",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkRegPoolTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkRegTxCert": {
+   "class": "Mirror",
+   "digest": "345c92c4fcc88e0b",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      153,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkRegTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkRetirePoolTxCert": {
+   "class": "Mirror",
+   "digest": "84a243f324832d75",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      121,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkRetirePoolTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.Instance#mkUnRegTxCert": {
+   "class": "Mirror",
+   "digest": "724ab424e0764f82",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      153,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkUnRegTxCert"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.fromFlat": {
+   "class": "Mirror",
+   "digest": "989194a1ef807ab9",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "note": "the certificate the flat certificate reader read, made the era's",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      469,
+      488
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (ShelleyTxCert era)"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.ShelleyTxCerts"
+   ],
+   "reason": "Allegra's and Mary's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the shared representations read only in each era's files (rep); and the readers each era gives the shared decoders, with the decoder version they read at (Readers); and the bytes auxiliary data arrived as (originalBytes, the superclass SafeToHash)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyTxCerts.scala"
+}

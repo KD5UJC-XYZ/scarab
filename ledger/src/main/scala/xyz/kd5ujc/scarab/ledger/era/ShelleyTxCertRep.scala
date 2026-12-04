@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Certificate, Pot}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   Coin,
@@ -15,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
   GenesisDelegate,
   KeyHash,
+  Mary,
   Shelley,
   StakePool,
   Staking,
@@ -150,6 +152,12 @@ object IsShelleyTxCert:
 
   given shelley: IsShelleyTxCert[Shelley] =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxCert.isShelleyTxCert
+
+  given allegra: IsShelleyTxCert[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxCert.isShelleyTxCert
+
+  given mary: IsShelleyTxCert[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryTxCert.isShelleyTxCert
 
   given alonzo: IsShelleyTxCert[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxCert.isShelleyTxCert

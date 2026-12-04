@@ -1,0 +1,76 @@
+{
+ "entries": {
+  "def ledger.era.allegra.AllegraTxBody.decode": {
+   "class": "Mirror",
+   "digest": "fa2c4b5967ea4294",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxBody.hs",
+     "lines": [
+      136,
+      153
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (AllegraTxBodyRaw ma l era)"
+    }
+   ]
+  },
+  "type ledger.era.allegra.AllegraTxBody": {
+   "class": "Mirror",
+   "digest": "98a934eb7b5005b0",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxBody.hs",
+     "lines": [
+      336,
+      336
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxBody l AllegraEra"
+    }
+   ]
+  },
+  "val ledger.era.allegra.AllegraTxBody.instance": {
+   "class": "Mirror",
+   "digest": "20bcddde86a27c0a",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxBody.hs",
+     "lines": [
+      335,
+      391
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxBody AllegraEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.allegra.AllegraTxBody.fromItem",
+    "def ledger.era.allegra.AllegraTxBody.rep",
+    "given ledger.era.allegra.AllegraTxBody.given_CanEqual_AllegraTxBody_AllegraTxBody",
+    "object ledger.era.allegra.AllegraTxBody"
+   ],
+   "reason": "Allegra's and Mary's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the shared representations read only in each era's files (rep); and the readers each era gives the shared decoders, with the decoder version they read at (Readers); and the bytes auxiliary data arrived as (originalBytes, the superclass SafeToHash)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraTxBody.scala"
+}

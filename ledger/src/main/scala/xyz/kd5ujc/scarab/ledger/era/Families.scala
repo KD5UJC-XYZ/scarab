@@ -47,6 +47,8 @@ type TxOut[E <: EraTag] = E match
   */
 type TxBody[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTxBody]
+  case Allegra  => AtTop[L, allegra.AllegraTxBody]
+  case Mary     => AtTop[L, mary.MaryTxBody]
   case Alonzo   => AtTop[L, alonzo.AlonzoTxBody]
   case Babbage  => AtTop[L, babbage.BabbageTxBody]
   case Conway   => AtTop[L, conway.ConwayTxBody]
@@ -57,6 +59,8 @@ type TxBody[L <: TxLevel, E <: EraTag] = E match
   */
 type TxCert[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxCert
+  case Allegra  => allegra.AllegraTxCert
+  case Mary     => mary.MaryTxCert
   case Alonzo   => alonzo.AlonzoTxCert
   case Babbage  => babbage.BabbageTxCert
   case Conway   => conway.ConwayTxCert
@@ -110,6 +114,8 @@ type PlutusScript[E <: EraTag] = E match
   */
 type TxWits[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxWits
+  case Allegra  => allegra.AllegraTxWits
+  case Mary     => mary.MaryTxWits
   case Alonzo   => alonzo.AlonzoTxWits
   case Babbage  => babbage.BabbageTxWits
   case Conway   => conway.ConwayTxWits
@@ -144,6 +150,8 @@ type ScriptsNeeded[E <: EraTag] = E match
   */
 type TxAuxData[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxAuxData
+  case Allegra  => allegra.AllegraTxAuxData
+  case Mary     => mary.MaryTxAuxData
   case Alonzo   => alonzo.AlonzoTxAuxData
   case Babbage  => babbage.BabbageTxAuxData
   case Conway   => conway.ConwayTxAuxData
@@ -154,6 +162,8 @@ type TxAuxData[E <: EraTag] = E match
   */
 type Tx[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTx]
+  case Allegra  => AtTop[L, allegra.AllegraTx]
+  case Mary     => AtTop[L, mary.MaryTx]
   case Alonzo   => AtTop[L, alonzo.AlonzoTx]
   case Babbage  => AtTop[L, babbage.BabbageTx]
   case Conway   => AtTop[L, conway.ConwayTx]
@@ -172,6 +182,8 @@ type Tx[L <: TxLevel, E <: EraTag] = E match
   */
 type StAnnTx[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTx]
+  case Allegra  => AtTop[L, allegra.AllegraTx]
+  case Mary     => AtTop[L, mary.MaryTx]
   case Alonzo   => AtTop[L, AlonzoStAnnTx[Alonzo]]
   case Babbage  => AtTop[L, AlonzoStAnnTx[Babbage]]
   case Conway   => AtTop[L, AlonzoStAnnTx[Conway]]
@@ -185,6 +197,8 @@ type StAnnTx[L <: TxLevel, E <: EraTag] = E match
   */
 type StAnnTxCache[E <: EraTag] = E match
   case Shelley  => Unit
+  case Allegra  => Unit
+  case Mary     => Unit
   case Alonzo   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Alonzo]]
   case Babbage  => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Babbage]]
   case Conway   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Conway]]

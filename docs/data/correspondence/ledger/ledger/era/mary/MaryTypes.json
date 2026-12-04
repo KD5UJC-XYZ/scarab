@@ -14,6 +14,26 @@
   "val ledger.era.mary.MaryTxOut.instance": null
  },
  "entries": {
+  "def ledger.era.mary.MaryTimelock.read": {
+   "class": "Mirror",
+   "digest": "d6c79d54e17bddbb",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs",
+     "lines": [
+      266,
+      266
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Timelock era))"
+    }
+   ]
+  },
   "def ledger.era.mary.MaryTxOut.getMinCoinTxOut": {
    "class": "Mirror",
    "digest": "c6bca0034d4590f8",
@@ -32,6 +52,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "getMinCoinTxOut"
+    }
+   ]
+  },
+  "def ledger.era.mary.MaryTxOut.read": {
+   "class": "Mirror",
+   "digest": "03f769aa45175f25",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxOut.hs",
+     "lines": [
+      156,
+      160
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (ShelleyTxOut era)"
     }
    ]
   },

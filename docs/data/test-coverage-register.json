@@ -580,7 +580,7 @@
       "status": "covered",
       "scope": "384 unchanged native active-state observations across eight seeds, both peer trust values and both idle settings, plus seven unsigned Word64 boundaries.",
       "assertion": "Compare every captured deadline using the production client receive-state selector or effective server idle setting, exact binary timeout samples and picoseconds; verify complete retained RNG advancement and random scaling boundaries.",
-      "rationale": "Untrustable MustReply deadlines are freshly randomized601\u2013911seconds. Trustable local-root clients are unbounded, other states do not consume random input, and partial reads retain a single state budget.",
+      "rationale": "Untrustable MustReply deadlines are freshly randomized601–911seconds. Trustable local-root clients are unbounded, other states do not consume random input, and partial reads retain a single state budget.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/35",
       "resolution": "Every native output is retained without masks or exceptions. Native and JVM PRNG seed streams are not equated; actual native Word64 samples drive identical production scaling. Runtime tests independently exercise hook ordering, trust, fresh state draws and fragmented reads.",
@@ -1880,6 +1880,29 @@
       "evidence": [
         "storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecSuite.scala",
         "fixtures/reference/coin-arithmetic/cases.jsonl"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "allegra-mary-era-transaction-decoders",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Every Allegra and Mary transaction and block the repository records (the era walk, the chain-dependent capture, a recorded mainnet Mary block and transaction, and the reference's Allegra and Mary refusal corpora, whose transactions the reference decoded); the Allegra and Mary rows of the typed decoder corpora and of the recd-detached, tx-envelope, bootstrap-duplicates, bootstrap-chain-codes, era-decoders and address-headers corpora, block bodies among them; and the Allegra and Mary rows of the historical auxiliary corpus (145 auxiliary values and 23 whole transactions per era).",
+      "assertion": "The era decoders of Allegra and Mary (body, witness set, auxiliary data, transaction and block body) accept and refuse each input as the flat decoder does and, for the corpus rows, with the reference's recorded verdict; an accepted body projects to the flat body field by field, a transaction has the flat id, fee size, witnesses and auxiliary data and, where the corpus records it, the reference's id, and a block body the flat hash, size, transaction ids, auxiliary data and witness key hashes and, where recorded, the reference's hash and ids. The historical auxiliary rows are decoded exactly where the reference decoded them, with its hash of the original bytes, and a transaction's hash and presence give the failures of its validateMetadata. The refusals that differ from the flat decoder's are only the update's site and key (37 and 2 rows per era); their diagnostics are not compared with the reference's text.",
+      "rationale": "The era decoders read each value with the flat decoder's readers in the reference's key order, which differs in structure from the reference's decoders; the flat decoder's and the reference's recorded verdicts are the comparison.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "AllegraMaryTxDifferentialSuite compares every recorded case and corpus row.",
+      "evidence": [
+        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraMaryTxDifferentialSuite.scala",
+        "fixtures/reference/address-headers/README.md",
+        "fixtures/reference/bootstrap-duplicates/README.md",
+        "fixtures/reference/bootstrap-chain-codes/README.md",
+        "fixtures/reference/auxiliary-historical/README.md",
+        "fixtures/reference/era-decoders/README.md",
+        "fixtures/reference/recd-detached/README.md",
+        "fixtures/reference/tx-envelope/README.md",
+        "fixtures/reference/refusals/README.md"
       ],
       "candidateRequired": false
     }

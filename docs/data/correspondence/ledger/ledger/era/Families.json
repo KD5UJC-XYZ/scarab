@@ -130,12 +130,12 @@
   },
   "type ledger.era.StAnnTx": {
    "class": "Mirror",
-   "digest": "466b2195e36f4321",
+   "digest": "ed68903ee3526761",
    "evidence": [
     "EraPlutusContextSuite",
     "ShelleyTxSuite"
    ],
-   "note": "Shelley's case its transaction, as the reference's `StAnnTx l ShelleyEra = Tx l ShelleyEra`; Alonzo's, Babbage's and Conway's case `AlonzoStAnnTx` at the top level alone, as the reference's only constructor is of a top-level transaction; Dijkstra's `DijkstraStAnnTx` of both levels",
+   "note": "Shelley's, Allegra's and Mary's case their transaction, as the reference's `StAnnTx l ShelleyEra = Tx l ShelleyEra` and Allegra's and Mary's alike; Alonzo's, Babbage's and Conway's case `AlonzoStAnnTx` at the top level alone, as the reference's only constructor is of a top-level transaction; Dijkstra's `DijkstraStAnnTx` of both levels",
    "structure": "same",
    "upstream": [
     {
@@ -187,12 +187,32 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "StAnnTx l ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Tx.hs",
+     "lines": [
+      60,
+      60
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "StAnnTx l AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Tx.hs",
+     "lines": [
+      51,
+      51
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "StAnnTx l MaryEra"
     }
    ]
   },
   "type ledger.era.StAnnTxCache": {
    "class": "Mirror",
-   "digest": "a0f6a3c7ebf6446a",
+   "digest": "010ba15b935cc84b",
    "evidence": [
     "EraPlutusContextSuite"
    ],
@@ -247,6 +267,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "StAnnTxCache ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Tx.hs",
+     "lines": [
+      62,
+      62
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "StAnnTxCache AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Tx.hs",
+     "lines": [
+      53,
+      53
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "StAnnTxCache MaryEra"
     }
    ]
   }
