@@ -111,8 +111,9 @@ final class LeiosVotes[F[_]] private (
       else if seen then F.pure(AddVoteResult.AlreadyKnown)
       else
         validated(verified, vote.committee).flatMap {
-          case Left(reason)  => F.pure(AddVoteResult.Invalid(reason))
-          case Right(weight) => counted(v, weight, vote.committee, Some(vote.slot))
+          case Left(reason) => F.pure(AddVoteResult.Invalid(reason))
+          case Right(weight) =>
+            counted(v, weight, vote.committee, Some(vote.slot), Some(vote.window.untilPicos))
         }
     }
 
@@ -138,13 +139,14 @@ final class LeiosVotes[F[_]] private (
       vote: Vote,
       weight: Weight,
       tip: TipCommittee,
-      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64]
+      election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64],
+      validUntil: Option[BigInt] = None
   ): F[AddVoteResult] =
     F.uncancelable(_ =>
       held
         .modify { h =>
           val (next, result, failed) =
-            h.state.add(vote, weight, tip.committee, tip.threshold, election)
+            h.state.add(vote, weight, tip.committee, tip.threshold, election, validUntil)
           (h.copy(state = next), (result, h.subscribers.values.toVector, failed))
         }
         .flatMap {
@@ -185,6 +187,15 @@ final class LeiosVotes[F[_]] private (
   /** `queryCert` (`LeiosVoteState.hs:241-243`, ouroboros-consensus 2416493b). */
   def certificate(rbHash: RbHash): F[Option[Certificate]] =
     held.get.map(_.state.certificate(rbHash))
+
+  /** `pruneVotes` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:402-424`)
+    * at `now`, in picoseconds since the Unix epoch ([[LeiosVoteState.prunedVotes]]).
+    */
+  def pruneVotes(now: BigInt): F[Unit] = held.update(h => h.copy(state = h.state.prunedVotes(now)))
+
+  /** `pruneCertificates` (`VoteState.hs:454-465` at a65b396b) at the immutable tip's slot. */
+  def pruneCertificates(immutableTip: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64): F[Unit] =
+    held.update(h => h.copy(state = h.state.prunedCertificates(immutableTip)))
 
   /** `queryVoters` (`LeiosVoteState.hs:244-246`, ouroboros-consensus 2416493b). */
   def voters(rbHash: RbHash): F[Map[SeatId, Weight]] = held.get.map(_.state.voters(rbHash))

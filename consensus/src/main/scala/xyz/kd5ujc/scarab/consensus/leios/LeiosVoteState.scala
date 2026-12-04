@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.rbHashOrdering
 import xyz.kd5ujc.scarab.crypto.bls.{
@@ -116,10 +117,22 @@ object PointVotes:
   * block's votes would count as new again, which is safe because the node takes its own votes only
   * for the newest [[LeiosVoteState.VoteWindow]] of its chain (`NotVotable`) and a peer's only until
   * its deadline (`ArrivedTooLate`), long before as many newer blocks were first seen.
+  *
+  * As rc-2026w49 keeps them (ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/VoteState.hs:115-137, 402-465`): the deadline of each election slot's
+  * votes, until which they are relayed (`slotRelayUntil`, in picoseconds since the Unix epoch), and
+  * when the votes were last pruned (`votesPrunedAt`), past which a vote is no longer recorded; and
+  * the certificates apart from the tallies, each with its election slot, kept until the immutable
+  * tip passes that slot (`Certificates`, `:428-465`), however long after its votes were forgotten
+  * or its tally evicted.
   */
 final case class LeiosVoteState private (
     points: SortedMap[RbHash, PointVotes],
-    order: Vector[RbHash]
+    order: Vector[RbHash],
+    deadlines: Map[Word64, BigInt],
+    votesPrunedAt: BigInt,
+    certificates: Map[RbHash, (Option[Word64], Certificate)],
+    certificatesPrunedAt: BigInt
 ):
 
   /** `seenIn` (`LeiosVoteState.hs:113-115`, ouroboros-consensus 2416493b): this seat's vote for
@@ -139,8 +152,39 @@ final case class LeiosVoteState private (
       .get(vote.announcingRbHash)
       .exists(p => p.election.isEmpty && p.voters.contains(vote.voter))
 
-  /** `queryCert` (`LeiosVoteState.hs:241-243`, ouroboros-consensus 2416493b). */
-  def certificate(rbHash: RbHash): Option[Certificate] = points.get(rbHash).flatMap(_.certificate)
+  /** `getCertificate` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:
+    * 446-452`): the certificate of the announcement, kept apart from its tally.
+    */
+  def certificate(rbHash: RbHash): Option[Certificate] = certificates.get(rbHash).map(_._2)
+
+  /** `pruneVotes` (`VoteState.hs:402-424` at a65b396b): the votes of every election slot whose
+    * deadline passed at `now`, in picoseconds since the Unix epoch, forgotten, and `now` the time
+    * the votes were last pruned; nothing at or before the last pruning. The tallies of those slots
+    * go with them; their certificates stay. A vote with no election slot is never pruned so.
+    */
+  def prunedVotes(now: BigInt): LeiosVoteState =
+    if now <= votesPrunedAt then this
+    else
+      val expired = deadlines.collect { case (slot, until) if until < now => slot }.toSet
+      val gone = points.collect {
+        case (rb, p) if p.election.exists(e => expired.exists(_.toBigInt == e.toBigInt)) => rb
+      }.toSet
+      copy(
+        points = points -- gone,
+        order = order.filterNot(gone.contains),
+        deadlines = deadlines -- expired,
+        votesPrunedAt = now
+      )
+
+  /** `pruneCertificates` (`VoteState.hs:454-465` at a65b396b): the certificates of every election
+    * slot before `immutableTip` 's slot forgotten; one of no election slot is kept.
+    */
+  def prunedCertificates(immutableTip: Word64): LeiosVoteState =
+    val at = immutableTip.toBigInt.max(certificatesPrunedAt)
+    copy(
+      certificates = certificates.filter((_, c) => c._1.forall(_.toBigInt >= at)),
+      certificatesPrunedAt = at
+    )
 
   /** `queryVoters` (`LeiosVoteState.hs:244-246`, ouroboros-consensus 2416493b): the weight of each
     * seat counted for the block.
@@ -161,9 +205,13 @@ final case class LeiosVoteState private (
       weight: Weight,
       committee: Committee,
       threshold: Weight,
-      election: Option[Word64] = None
+      election: Option[Word64] = None,
+      validUntil: Option[BigInt] = None
   ): (LeiosVoteState, AddVoteResult, Option[VoteAggregationDefect]) =
-    if election.fold(seen(vote))(seenIn(_, vote)) then (this, AddVoteResult.AlreadyKnown, None)
+    // `recordVote`'s checks (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:
+    // 346-361`): a vote whose deadline the votes were pruned past is too late, then one known
+    if validUntil.exists(_ < votesPrunedAt) then (this, AddVoteResult.ArrivedTooLate, None)
+    else if election.fold(seen(vote))(seenIn(_, vote)) then (this, AddVoteResult.AlreadyKnown, None)
     else
       val rbHash = vote.announcingRbHash
       val (bounded, nextOrder) = LeiosVoteState.boundPoints(rbHash, points, order)
@@ -186,9 +234,19 @@ final case class LeiosVoteState private (
       // the vote is recorded before the certificate is assembled, and a failure to assemble it
       // leaves the point without one, for the next vote to try again
       val cert = assembled.toOption.flatten
-      val next = LeiosVoteState(
-        bounded.updated(rbHash, PointVotes(voters, total, cert, point.election.orElse(election))),
-        nextOrder
+      val slot = point.election.orElse(election)
+      // the certificate kept apart, unless its election slot is below the immutable tip the
+      // certificates were pruned at (`recordCertificate`, `VoteState.hs:283-295` at a65b396b)
+      val kept = cert.filter(_ =>
+        !certificates.contains(rbHash) && slot.forall(_.toBigInt >= certificatesPrunedAt)
+      )
+      val next = copy(
+        points = bounded.updated(rbHash, PointVotes(voters, total, cert, slot)),
+        order = nextOrder,
+        deadlines = (election, validUntil).tupled.fold(deadlines)((e, until) =>
+          deadlines.updatedWith(e)(_.orElse(Some(until)))
+        ),
+        certificates = kept.fold(certificates)(c => certificates.updated(rbHash, (slot, c)))
       )
       (
         next,
@@ -211,7 +269,8 @@ object LeiosVoteState:
   /** `maxAnnouncementCount` (`LeiosTxCache/API.hs:154-155`, ouroboros-consensus 2416493b). */
   val Window: Int = 128
 
-  val empty: LeiosVoteState = LeiosVoteState(SortedMap.empty, Vector.empty)
+  val empty: LeiosVoteState =
+    LeiosVoteState(SortedMap.empty, Vector.empty, Map.empty, BigInt(0), Map.empty, BigInt(0))
 
   /** `boundPoints` (`LeiosVoteState.hs:131-143`, ouroboros-consensus 2416493b): a block already
     * tallied keeps its place; a new one goes last, and the first seen is dropped once more than
