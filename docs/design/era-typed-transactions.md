@@ -4292,13 +4292,11 @@ Conway's rules on the classes follow as the rest of stage 2.
     field adopted or the size check refusing the wide header as it does. A winner whose value the era cannot hold and that passes the flat rule's size
     check is adopted by the flat tick into parameters the era cannot read, after which the node withholds
     every block (`AlonzoBlockDefect.Params`) where the flat rules would go on; the reference never holds
-    such a proposal. A second route reaches the same refusal without a vote: a store whose previous
+    such a proposal. A second route withholds a block without a vote: a store whose previous
     parameter record holds a value too wide for the era's field (a Mary `nOpt` of 65,536 in the snapshot
     sidecar, which `MirrorStep.withParams` installs as `FrozenProtocolParams`) is refused by the era's read
     of the governance record (`GovStateRead(Parameters(Previous, …))`) at the first proposing block,
-    although no BBODY rule reads that record, here or in the reference (which sets it at the epoch
-    boundary, `Shelley/Rules/Epoch.hs:182`, cardano-ledger f649f975, and reads it only in the rules
-    run there). The block is withheld with that typed
+    although no BBODY rule reads that record, here or in the reference. The block is withheld with that typed
     cause and the node never stops. Only a store an earlier build wrote can hold such a value: the body
     decoder refuses one since #670, as the reference's does, and the genesis readers narrow these fields;
     the operator replays from genesis or from an older snapshot. The read stays typed and refusing, not
