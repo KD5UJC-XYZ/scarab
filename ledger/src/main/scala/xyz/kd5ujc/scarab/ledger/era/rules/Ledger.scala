@@ -170,7 +170,7 @@ object ShelleyLedger:
         )
     yield ()
 
-  /** `ledgerTransition` (`Shelley/Rules/Ledger.hs:300-339`, cardano-ledger f649f975, the same at
+  /** `ledgerTransition` (`Shelley/Rules/Ledger.hs:300-339`, cardano-ledger f649f975; `:315-354` at
     * 9df9f98c), the LEDGER of Shelley, Allegra and Mary (`Shelley/Era.hs:201`, `Allegra/Era.hs:55`,
     * `Mary/Era.hs:45`), generic in its era over the reference's classes. The withdrawals' test on
     * the accounts of the certificate state before the transaction
@@ -774,8 +774,8 @@ object ShelleyLedgers:
       ConwayLedger.conwayLedgerTransition[F, E](ledgerEnv, stAnnTx, utxoContext, verdicts, decoder)
     )
 
-  /** Shelley's `ledgersTransition` (`Shelley/Rules/Ledgers.hs:185-211`, cardano-ledger f649f975,
-    * the same at 9df9f98c), the LEDGERS of Shelley, Allegra and Mary (`Shelley/Era.hs:203`,
+  /** Shelley's `ledgersTransition` (`Shelley/Rules/Ledgers.hs:185-211`, cardano-ledger f649f975;
+    * `:196-222` at 9df9f98c), the LEDGERS of Shelley, Allegra and Mary (`Shelley/Era.hs:203`,
     * `Allegra/Era.hs:57`, `Mary/Era.hs:47`), over [[ledgersFold]]: each transaction annotated by
     * the era's `mkStAnnTx`, the identity at the three eras (`Shelley/API/Mempool.hs:330`,
     * `Allegra.hs:43`, `Mary.hs:49`), whose cache is `()` (`StAnnTxCache`, `mempty` at `:205`), and

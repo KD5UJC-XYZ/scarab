@@ -111,7 +111,8 @@ enum ConwayLedgerEvent[E <: EraTag]:
   case GovEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.GovEvent[E])
 
 /** `data ShelleyLedgerEvent era` (`Shelley/Rules/Ledger.hs:172-175`, cardano-ledger f649f975): the
-  * events of UTXOW and DELEGS, those of Alonzo's and Babbage's LEDGER.
+  * events of UTXOW and DELEGS, those of Shelley's, Allegra's, Mary's, Alonzo's and Babbage's
+  * LEDGER.
   */
 enum ShelleyLedgerEvent[E <: EraTag]:
   case UtxowEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.UtxowEvent[E])
@@ -723,10 +724,11 @@ object EmbedInLedger:
     def wrapGovEvent(event: GovEvent[Conway]): LedgerEvent[Conway] =
       ConwayLedgerEvent.GovEvent(event)
 
-/** `Embed (UTXOW era) (LEDGER era)` and `Embed (Shelley.DELEGS era) (LEDGER era)` of Alonzo's and
-  * Babbage's LEDGER (`Alonzo/Rules/Ledger.hs:174-194`, `Babbage/Rules/Ledger.hs:114-134`,
-  * cardano-ledger f649f975), whose failure is Shelley's: how the failures and events of the rules
-  * LEDGER runs sit in LEDGER's. DELEGS's are Shelley's types, its rule's at each of the two eras
+/** `Embed (UTXOW era) (LEDGER era)` and `Embed (DELEGS era) (LEDGER era)` of Shelley's LEDGER,
+  * which Allegra and Mary run (`Shelley/Rules/Ledger.hs:361-380`, cardano-ledger f649f975), and of
+  * Alonzo's and Babbage's (`Alonzo/Rules/Ledger.hs:174-194`, `Babbage/Rules/Ledger.hs:114-134`),
+  * whose failure is Shelley's: how the failures and events of the rules LEDGER runs sit in
+  * LEDGER's. DELEGS's are Shelley's types, its rule's at each of the five eras
   * ([[DelegsPredFailure]], [[DelegsEvent]]).
   */
 trait EmbedInShelleyLedger[E <: EraTag]:
