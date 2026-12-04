@@ -30,13 +30,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
-// BBODY of Dijkstra as the Leios build writes it (cardano-ledger 2db03976,
+// BBODY of Dijkstra as the Leios build writes it (cardano-ledger cf400247,
 // `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs`), with the predicates of
-// Shelley's, Alonzo's and Conway's BBODY it runs (`Bbody.scala`): the body's size and hash against
-// its header's, the header's highest supported major version, LEDGERS, the block's execution units
-// and reference scripts, its Peras certificate, its Leios certificate (LEIOSCERT,
-// `DijkstraLeiosCert.scala`), the announcement its header makes recorded, and the block counted for
-// its issuer.
+// Shelley's BBODY it runs (`Bbody.scala`): the body's size and hash against its header's, the
+// header's highest supported major version, its Peras certificate, its Leios certificate
+// (LEIOSCERT, `DijkstraLeiosCert.scala`), LEDGERS, which checks the block's execution units and
+// reference scripts, the announcement its header makes recorded, and the block counted for its
+// issuer.
 
 /** `BbodyEnv` of Dijkstra (`Dijkstra/Rules/Bbody.hs:103-107`, cardano-ledger 2db03976, bd3b8ec11):
   * the parameters in force, the chain's account and the Leios committee
@@ -69,7 +69,6 @@ object DijkstraBbody:
 
   private val bb = EraBlockBody.dijkstra
   private val p = ConwayEraPParams.dijkstra
-  private given BothLevels[TxLevel.Top] = BothLevels.Top
   private val dp = DijkstraEraPParams.dijkstra
 
   private def param[A](lens: monocle.Lens[PParamsHKD[Identity, Dijkstra], A])(
@@ -110,36 +109,30 @@ object DijkstraBbody:
   def mkDijkstraBlockEnv(nes: NewEpochState[Dijkstra]): DijkstraBbodyEnv =
     DijkstraBbodyEnv.of(nes.es.ls.utxo.gov.cgsCurPParams, nes.es.chainAccount, setCommittee(nes))
 
-  /** `dijkstraBbodyTransition` (`Dijkstra/Rules/Bbody.hs:416-504`, cardano-ledger 2db03976), every
+  /** `dijkstraBbodyTransition` (`Dijkstra/Rules/Bbody.hs:402-483`, cardano-ledger cf400247), every
     * failure recorded and injected into BBODY's ([[InjectBbodyFailure]]), in the reference's order:
-    *   - the body's size and hash against its header's;
+    *   - the body's size and hash against its header's (`:410-412`);
     *   - the header's highest supported major version at least the parameters' major
-    *     (`HeaderProtVerTooLow`, `:428-438`);
-    *   - LEDGERS (`:446-452`), with the header's slot and its epoch (`slotToEpochBoundary`,
-    *     `Slot.hs:93-97`), the parameters and the chain's account, on the ledger state and the
-    *     proposals, its failures and events embedded ([[EmbedLedgersInBbody]]);
-    *   - the block's execution units within `maxBlockExUnits` (`:454`);
-    *   - the block's reference scripts within `maxRefScriptSizePerBlock` (`:456`), counted as
-    *     rc-2026w49 counts them: each transaction's batch, its sub-transactions' included, against
-    *     the UTxO set LEDGER judges it on (cardano-ledger cf400247, 84ffad3686 and 24a556573b,
-    *     [[DijkstraLedgers.ledgersTransition]]), where 2db03976 counted the top levels' against the
-    *     set before LEDGERS and the outputs before each transaction. The reference checks it, and
-    *     the execution units, in LEDGERS after each transaction, which refuses the same blocks with
-    *     its own failures (`TooManyExUnits`, `BodyRefScriptsSizeTooBig` of
-    *     `ConwayLedgersPredFailure`, `Conway/Rules/Ledgers.hs:66-73`), and after the Peras and
-    *     Leios checks (d2f3a10505): those failures, their order and LEDGERS stopping at the first
-    *     failing transaction (e818d77ecb) are not mirrored;
-    *   - a Peras certificate, against the header's previous nonce (`:458-462`);
-    *   - the Leios certificate (`:464-488`, cardano-ledger 295d9c750, 835d2863b, f332c8262): none
+    *     (`HeaderProtVerTooLow`, `:414-424`);
+    *   - a Peras certificate, against the header's previous nonce (`:426-431`);
+    *   - the Leios certificate (`:433-458`, cardano-ledger 295d9c750, 835d2863b, f332c8262): none
     *     where the header says the body holds none (`LeiosCertMissing`); with one, no transaction
     *     beside it (`LeiosCertBlockBodyHasTxs`), then, only if nothing was recorded so far, the
     *     announcement of the ledger state before LEDGERS (`LeiosCertWithoutEbAnnouncement`), its
     *     endorser block applied (`LeiosCertEbNotApplied`) and LEIOSCERT on it
     *     ([[DijkstraLeiosCert.leiosCertTransition]]), its failures embedded (`LeiosCertFailure`);
+    *   - LEDGERS last (`:460-467`, d2f3a10505), with the header's slot and its epoch
+    *     (`slotToEpochBoundary`, `Slot.hs:93-97`), the parameters and the chain's account, on the
+    *     ledger state and the proposals, its failures and events embedded
+    *     ([[EmbedLedgersInBbody]]): it checks the block's execution units and reference scripts
+    *     after each transaction and stops at the first failure
+    *     ([[DijkstraLedgers.ledgersTransition]], 24a556573b and e818d77ecb), and, as a sub-rule
+    *     inherits its caller's failing flag (`Extended.hs:730-732`), applies no transaction of a
+    *     block one of the checks above refused;
     *
     * then, on the state LEDGERS left, the announcement the header makes recorded, unapplied, with
-    * the header's slot and hash, none where it makes none (`lsLastEbAnnouncementL`, `:490-502`,
-    * e30fe1606), and the block counted for its issuer (`incrBlocks`, `:504`).
+    * the header's slot and hash, none where it makes none (`lsLastEbAnnouncementL`, `:469-481`,
+    * e30fe1606), and the block counted for its issuer (`incrBlocks`, `:483`).
     *
     * The signal is the reference's `LeiosBbodySignal`: a block whose header `H` has the two header
     * classes. The epoch of the slot is `Globals` ' geometry's; one outside `EpochNo` is raised
@@ -191,52 +184,6 @@ object DijkstraBbody:
           )
         )
       )
-      globals <- ask.ask[Globals]
-      epoch = globals.epochOf(bhSlot.toBigInt)
-      firstSlot = globals.firstSlot(epoch)
-      curEpoch <- Sts.lift[F, LedgerDefect, EpochNo](
-        EpochNo.fromBigInt(epoch).leftMap(LedgerFailure.Vocab(_))
-      )
-      before <- state.get
-      ls = before.ls
-      refScripts <- judge.nest(
-        DijkstraLedgers.ledgersTransition[F](
-          LedgersEnv[Dijkstra](bhSlot.toBigInt, curEpoch, pp, env.bbodyAccount),
-          txs,
-          context,
-          verdicts,
-          decoder,
-          slotToPOSIXTime
-        )(using
-          summon[Monad[F]],
-          ask,
-          state.focus(ShelleyBbodyState.ls[Dijkstra]),
-          proposals,
-          judge.contramap(embed.wrapFailed),
-          told(events)(embed.wrapEvent),
-          evaluator,
-          unavailable,
-          stateDefect,
-          defect,
-          poolDefect,
-          govDefect,
-          deferral
-        )
-      )
-      _ <- test(
-        AlonzoBbody
-          .validateExUnits[Dijkstra](txs, AlonzoEraPParams.ppMaxBlockExUnitsL.get(pp).units)
-      )
-      // the block's reference scripts as rc-2026w49 counts them ([[DijkstraLedgers.ledgersTransition]])
-      maxRefScripts = p.ppMaxRefScriptSizePerBlockG.get(pp).value.toLong
-      _ <- test(
-        Test.failureUnless(
-          refScripts <= maxRefScripts,
-          new DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
-            Mismatch(refScripts, maxRefScripts)
-          )
-        )
-      )
       _ <- bb
         .perasCertBlockBody(blockBody)
         .fold(Monad[F].unit) { cert =>
@@ -248,6 +195,8 @@ object DijkstraBbody:
             )
           )
         }
+      before <- state.get
+      ls = before.ls
       _ <- bb.leiosCertBlockBody(blockBody) match
         case None =>
           test(
@@ -301,6 +250,36 @@ object DijkstraBbody:
                   yield ()
             )
           yield ()
+      globals <- ask.ask[Globals]
+      epoch = globals.epochOf(bhSlot.toBigInt)
+      firstSlot = globals.firstSlot(epoch)
+      curEpoch <- Sts.lift[F, LedgerDefect, EpochNo](
+        EpochNo.fromBigInt(epoch).leftMap(LedgerFailure.Vocab(_))
+      )
+      _ <- judge.nest(
+        DijkstraLedgers.ledgersTransition[F](
+          LedgersEnv[Dijkstra](bhSlot.toBigInt, curEpoch, pp, env.bbodyAccount),
+          txs,
+          context,
+          verdicts,
+          decoder,
+          slotToPOSIXTime
+        )(using
+          summon[Monad[F]],
+          ask,
+          state.focus(ShelleyBbodyState.ls[Dijkstra]),
+          proposals,
+          judge.contramap(embed.wrapFailed),
+          told(events)(embed.wrapEvent),
+          evaluator,
+          unavailable,
+          stateDefect,
+          defect,
+          poolDefect,
+          govDefect,
+          deferral
+        )
+      )
       // a block that announces nothing removes any announcement before it
       recorded = l
         .ebReferencesAnnouncementBlockHeader(block)

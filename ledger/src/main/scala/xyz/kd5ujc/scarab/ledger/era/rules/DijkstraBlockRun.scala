@@ -601,8 +601,10 @@ object DijkstraBlockRun:
           RuleT.Policy.Accumulate
         )(globals, S(state, proposals, Chain.empty, None, None, answers))
         .map(_.map { case (after, _) => (after.bbody, after.proposals, after.told) })
-    // BBODY's own check of the block's units (`validateExUnits`, after LEDGERS): a body past
-    // them is never prepared
+    // the block's units, which LEDGERS checks after each transaction (`TooManyExUnits`,
+    // `Conway/Rules/Ledgers.hs:223-226`, cardano-ledger cf400247): the units only add up, so a
+    // body within them in total is within them after every transaction, and a body past them is
+    // never prepared
     given BothLevels[TxLevel.Top] = BothLevels.Top
     val withinUnits = AlonzoBbody
       .validateExUnits[Dijkstra](txs, AlonzoEraPParams.ppMaxBlockExUnitsL.get(env.bbodyPp).units)
@@ -618,11 +620,15 @@ object DijkstraBlockRun:
     * ([[DijkstraPhase2.redeeming]]).
     *
     * A body whose transactions declare more execution units than the block may hold (`withinUnits`
-    * false: BBODY's `validateExUnits`, `TooManyExUnits`, which it checks only after LEDGERS) is
-    * never prepared: it is not [[worthwhile]], and its plan has no job, its result the serial
-    * run's. A prepared body evaluates its recorded scripts before the first verdict lands, some of
-    * which the serial run may never reach (`whenFailureFree` after a verdict that is not its
-    * flag's), so what it can evaluate ahead stays within the units an admissible block declares.
+    * false: LEDGERS's `TooManyExUnits` after some transaction, `Conway/Rules/Ledgers.hs:223-226`,
+    * cardano-ledger cf400247) is never prepared: it is not [[worthwhile]], and its plan has no job,
+    * its result the serial run's. A prepared body evaluates its recorded scripts before the first
+    * verdict lands, some of which the serial run may never reach (`whenFailureFree` after a verdict
+    * that is not its flag's, LEDGERS skipping the transactions after it among them), so what it can
+    * evaluate ahead stays within the units an admissible block declares. Within them, every
+    * transaction's units are within them too, so LEDGERS's units check fails in neither run, and
+    * every other check that stops LEDGERS reads what the preparation computes as the serial run
+    * does: the preparation goes as the serial run goes while every verdict is its flag's.
     *
     * Nor is a body whose redeemers declare fewer CPU steps, summed ([[declared]]), than preparing
     * needs to pay (`Phase2.pays`, #85): it is not [[worthwhile]] and runs serially, though it may

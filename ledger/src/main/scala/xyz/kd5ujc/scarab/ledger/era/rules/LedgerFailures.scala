@@ -123,16 +123,33 @@ type LedgerEvent[E <: EraTag] = E match
 enum ShelleyLedgersPredFailure[E <: EraTag]:
   case LedgerFailure(failure: LedgerPredFailure[E])
 
+/** `data ConwayLedgersPredFailure era` (`Conway/Rules/Ledgers.hs:65-71`, cardano-ledger cf400247,
+  * e2fc929733 and 24a556573b), its constructors in the order of their tags (0 to 2, `:93-97`):
+  * LEDGER's failure, and the block's limits, which LEDGERS checks after each transaction.
+  */
+enum ConwayLedgersPredFailure[E <: EraTag]:
+  case LedgerFailureInLedgers(failure: LedgerPredFailure[E])
+
+  /** The execution units of the block's transactions so far (supplied) past `maxBlockExUnits`
+    * (expected), point-wise.
+    */
+  case TooManyExUnits(mismatch: Mismatch[RelLTEQ, xyz.kd5ujc.scarab.plutus.ExUnits])
+
+  /** The reference scripts of the block's transactions so far (supplied) past
+    * `maxRefScriptSizePerBlock` (expected), as the reference's 64-bit `Int`.
+    */
+  case BodyRefScriptsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+
 /** `EraRuleFailure "LEDGERS" era`: Alonzo's, Babbage's and Conway's are Shelley's
   * (`Alonzo/Rules/Ledgers.hs:46`, `Babbage/Rules/Ledgers.hs:44`, `Conway/Rules/Ledgers.hs:24`,
-  * cardano-ledger f649f975), and Dijkstra's (`Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger
-  * 9df9f98c).
+  * cardano-ledger f649f975), and Dijkstra's Conway's own of the Leios build, the only build with
+  * Dijkstra blocks (`Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger cf400247).
   */
 type LedgersPredFailure[E <: EraTag] = E match
   case Alonzo   => ShelleyLedgersPredFailure[Alonzo]
   case Babbage  => ShelleyLedgersPredFailure[Babbage]
   case Conway   => ShelleyLedgersPredFailure[Conway]
-  case Dijkstra => ShelleyLedgersPredFailure[Dijkstra]
+  case Dijkstra => ConwayLedgersPredFailure[Dijkstra]
 
 /** `newtype ShelleyLedgersEvent era` (`Shelley/Rules/Ledgers.hs:127-129`, cardano-ledger f649f975).
   */
@@ -557,12 +574,13 @@ object EmbedLedgerInLedgers:
     def wrapEvent(event: LedgerEvent[Conway]): LedgersEvent[Conway] =
       ShelleyLedgersEvent.LedgerEvent(event)
 
-  /** `Embed (LEDGER era) (Babbage.LEDGERS era)` (`Dijkstra/Rules/Ledger.hs:510-518`, cardano-ledger
-    * 9df9f98c): Shelley's `LedgerFailure` and `LedgerEvent`.
+  /** `Embed (LEDGER era) (LEDGERS era)` of Conway's LEDGERS, which Dijkstra runs
+    * (`Conway/Rules/Ledgers.hs:236-244`, cardano-ledger cf400247): `LedgerFailureInLedgers` and
+    * Shelley's `LedgerEvent`.
     */
   given dijkstra: EmbedLedgerInLedgers[Dijkstra] with
     def wrapFailed(failure: LedgerPredFailure[Dijkstra]): LedgersPredFailure[Dijkstra] =
-      ShelleyLedgersPredFailure.LedgerFailure(failure)
+      ConwayLedgersPredFailure.LedgerFailureInLedgers(failure)
     def wrapEvent(event: LedgerEvent[Dijkstra]): LedgersEvent[Dijkstra] =
       ShelleyLedgersEvent.LedgerEvent(event)
 
@@ -798,38 +816,40 @@ object InjectLedgersFailure:
   ): InjectLedgersFailure[F, Dijkstra] =
     new InjectLedgersFailure[F, Dijkstra]:
       def injectFailure(failure: F): LedgersPredFailure[Dijkstra] =
-        ShelleyLedgersPredFailure.LedgerFailure(inject.injectFailure(failure))
+        ConwayLedgersPredFailure.LedgerFailureInLedgers(inject.injectFailure(failure))
 
-  /** `Dijkstra/Rules/Ledgers.hs:25`, cardano-ledger 9df9f98c: the identity. */
-  given dijkstra: InjectLedgersFailure[ShelleyLedgersPredFailure[Dijkstra], Dijkstra] with
-    def injectFailure(failure: ShelleyLedgersPredFailure[Dijkstra]): LedgersPredFailure[Dijkstra] =
+  /** `Dijkstra/Rules/Ledgers.hs:25`, cardano-ledger cf400247: the identity on Conway's LEDGERS
+    * failure.
+    */
+  given dijkstra: InjectLedgersFailure[ConwayLedgersPredFailure[Dijkstra], Dijkstra] with
+    def injectFailure(failure: ConwayLedgersPredFailure[Dijkstra]): LedgersPredFailure[Dijkstra] =
       failure
 
-  /** `Dijkstra/Rules/Ledgers.hs:27-28`, cardano-ledger 9df9f98c: `LedgerFailure`. */
+  /** `Dijkstra/Rules/Ledgers.hs:27-28`, cardano-ledger cf400247: `LedgerFailureInLedgers`. */
   given dijkstraLedger: InjectLedgersFailure[DijkstraLedgerPredFailure[Dijkstra], Dijkstra] =
     through(using InjectLedgerFailure.dijkstra)
 
-  /** `Dijkstra/Rules/Ledgers.hs:30-31`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:30-31`, cardano-ledger cf400247. */
   given dijkstraUtxow: InjectLedgersFailure[DijkstraUtxowPredFailure[Dijkstra], Dijkstra] =
     through[DijkstraUtxowPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:33-34`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:33-34`, cardano-ledger cf400247. */
   given dijkstraBabbageUtxow: InjectLedgersFailure[BabbageUtxowPredFailure[Dijkstra], Dijkstra] =
     through[BabbageUtxowPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:36-37`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:36-37`, cardano-ledger cf400247. */
   given dijkstraAlonzoUtxow: InjectLedgersFailure[AlonzoUtxowPredFailure[Dijkstra], Dijkstra] =
     through[AlonzoUtxowPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:39-40`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:39-40`, cardano-ledger cf400247. */
   given dijkstraShelleyUtxow: InjectLedgersFailure[ShelleyUtxowPredFailure[Dijkstra], Dijkstra] =
     through[ShelleyUtxowPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:42-43`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:42-43`, cardano-ledger cf400247. */
   given dijkstraUtxo: InjectLedgersFailure[DijkstraUtxoPredFailure[Dijkstra], Dijkstra] =
     through[DijkstraUtxoPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:45-46`, cardano-ledger 9df9f98c, on the constructors Dijkstra's
+  /** `Dijkstra/Rules/Ledgers.hs:45-46`, cardano-ledger cf400247, on the constructors Dijkstra's
     * UTXO reaches.
     */
   given dijkstraBabbageUtxo: InjectLedgersFailure[DijkstraUtxo.BabbageFailure[Dijkstra], Dijkstra] =
@@ -841,7 +861,7 @@ object InjectLedgersFailure:
       )
     )
 
-  /** `Dijkstra/Rules/Ledgers.hs:48-49`, cardano-ledger 9df9f98c, on the constructors Dijkstra's
+  /** `Dijkstra/Rules/Ledgers.hs:48-49`, cardano-ledger cf400247, on the constructors Dijkstra's
     * UTXO reaches.
     */
   given dijkstraAlonzoUtxo: InjectLedgersFailure[DijkstraUtxo.AlonzoFailure[Dijkstra], Dijkstra] =
@@ -853,15 +873,15 @@ object InjectLedgersFailure:
       )
     )
 
-  /** `Dijkstra/Rules/Ledgers.hs:51-52`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:51-52`, cardano-ledger cf400247. */
   given dijkstraAlonzoUtxos: InjectLedgersFailure[AlonzoUtxosPredFailure[Dijkstra], Dijkstra] =
     through[AlonzoUtxosPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:54-55`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:54-55`, cardano-ledger cf400247. */
   given dijkstraUtxos: InjectLedgersFailure[ConwayUtxosPredFailure[Dijkstra], Dijkstra] =
     through[ConwayUtxosPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:57-58`, cardano-ledger 9df9f98c, on the constructors Dijkstra's
+  /** `Dijkstra/Rules/Ledgers.hs:57-58`, cardano-ledger cf400247, on the constructors Dijkstra's
     * UTXO reaches.
     */
   given dijkstraShelleyUtxo: InjectLedgersFailure[DijkstraUtxo.ShelleyFailure[Dijkstra], Dijkstra] =
@@ -873,7 +893,7 @@ object InjectLedgersFailure:
       )
     )
 
-  /** `Dijkstra/Rules/Ledgers.hs:60-61`, cardano-ledger 9df9f98c, on the constructors Dijkstra's
+  /** `Dijkstra/Rules/Ledgers.hs:60-61`, cardano-ledger cf400247, on the constructors Dijkstra's
     * UTXO reaches.
     */
   given dijkstraAllegraUtxo: InjectLedgersFailure[DijkstraUtxo.AllegraFailure[Dijkstra], Dijkstra] =
@@ -885,32 +905,32 @@ object InjectLedgersFailure:
       )
     )
 
-  /** `Dijkstra/Rules/Ledgers.hs:63-64`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:63-64`, cardano-ledger cf400247. */
   given dijkstraCerts: InjectLedgersFailure[ConwayCertsPredFailure[Dijkstra], Dijkstra] =
     through[ConwayCertsPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:66-67`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:66-67`, cardano-ledger cf400247. */
   given dijkstraCert: InjectLedgersFailure[ConwayCertPredFailure[Dijkstra], Dijkstra] =
     through[ConwayCertPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:69-70`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:69-70`, cardano-ledger cf400247. */
   given dijkstraDeleg: InjectLedgersFailure[ConwayDelegPredFailure[Dijkstra], Dijkstra] =
     through[ConwayDelegPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:72-73`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:72-73`, cardano-ledger cf400247. */
   given dijkstraShelleyPool
       : InjectLedgersFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra] =
     through[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:75-76`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:75-76`, cardano-ledger cf400247. */
   given dijkstraGovCert: InjectLedgersFailure[DijkstraGovCertPredFailure[Dijkstra], Dijkstra] =
     through[DijkstraGovCertPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:78-79`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:78-79`, cardano-ledger cf400247. */
   given dijkstraConwayGov: InjectLedgersFailure[ConwayGovPredFailure[Dijkstra], Dijkstra] =
     through[ConwayGovPredFailure[Dijkstra]]
 
-  /** `Dijkstra/Rules/Ledgers.hs:81-82`, cardano-ledger 9df9f98c. */
+  /** `Dijkstra/Rules/Ledgers.hs:81-82`, cardano-ledger cf400247. */
   given dijkstraGov: InjectLedgersFailure[DijkstraGovPredFailure[Dijkstra], Dijkstra] =
     through[DijkstraGovPredFailure[Dijkstra]]
 
@@ -920,6 +940,10 @@ object ConwayLedgerPredFailure:
 
 object ShelleyLedgerPredFailure:
   given [E <: EraTag]: CanEqual[ShelleyLedgerPredFailure[E], ShelleyLedgerPredFailure[E]] =
+    CanEqual.derived
+
+object ConwayLedgersPredFailure:
+  given [E <: EraTag]: CanEqual[ConwayLedgersPredFailure[E], ConwayLedgersPredFailure[E]] =
     CanEqual.derived
 
 object ShelleyLedgersPredFailure:
