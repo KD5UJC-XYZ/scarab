@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.rules
 import xyz.kd5ujc.scarab.ledger.era.{MIRPot, Mismatch}
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   Coin,
@@ -13,6 +14,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Genesis,
   GenesisDelegate,
   KeyHash,
+  Mary,
+  Shelley,
   SlotNo,
   StakePool,
   Staking,
@@ -22,14 +25,15 @@ import xyz.kd5ujc.scarab.ledger.state.{
 // The failures and events of Shelley's certificate rules, which the eras up to Babbage run, as the
 // reference declares them (cardano-ledger f649f975,
 // `eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/{Delegs,Delpl,Deleg}.hs`), with each era's
-// injections (`eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/{Delegs,Delpl,Deleg}.hs`) and the
-// embeddings of each rule in the rule that runs it. POOL's are in `CertsFailures.scala`, and the
-// family of DELEGS's failures (`DelegsPredFailure`) in `LedgerFailures.scala`. At
-// 9df9f98c the types derive `Ord` too, and `StakeKeyAlreadyRegisteredDELEG` is
-// `DelegAccountAlreadyRegistered`, over Shelley's `AccountAlreadyRegistered`, a newtype of the same
-// credential with the same tag and bytes (`Shelley/Rules/Deleg.hs:84-87, 126-127`,
-// `Babbage/Rules/Deleg.hs:16-17`, cardano-ledger 9df9f98c); the era types of Alonzo and Babbage
-// follow the 11.1 build's ledger, which has neither.
+// injections (Shelley's in those files, each later era's in its own
+// `eras/<era>/impl/src/Cardano/Ledger/<Era>/Rules/{Delegs,Delpl,Deleg}.hs`) and the embeddings of
+// each rule in the rule that runs it. POOL's are in `CertsFailures.scala`, and the family of
+// DELEGS's failures (`DelegsPredFailure`) in `LedgerFailures.scala`. At 9df9f98c the types derive
+// `Ord` too, and `StakeKeyAlreadyRegisteredDELEG` is `DelegAccountAlreadyRegistered`, over
+// Shelley's `AccountAlreadyRegistered`, a newtype of the same credential with the same tag and
+// bytes (`Shelley/Rules/Deleg.hs:84-87, 126-127`, `Allegra/Rules/Deleg.hs:16-17`,
+// `Mary/Rules/Deleg.hs:16-17`, `Babbage/Rules/Deleg.hs:16-17`, cardano-ledger 9df9f98c); the era
+// types of Shelley to Babbage follow the 11.1 build's ledger, which has neither.
 
 /** `data ShelleyDelegPredFailure era` (`Shelley/Rules/Deleg.hs:89-122`, cardano-ledger f649f975),
   * its constructors in their order (tags 0 to 9, then 11 to 16, `:153-195`: tag 10 is unused).
@@ -95,32 +99,44 @@ enum ShelleyDelegsPredFailure[E <: EraTag]:
 enum ShelleyDelegsEvent[E <: EraTag]:
   case DelplEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.DelplEvent[E])
 
-/** `EraRuleFailure "DELPL" era`: Alonzo's and Babbage's are Shelley's (`Alonzo/Rules/Delpl.hs:14`,
-  * `Babbage/Rules/Delpl.hs:14`, cardano-ledger f649f975). DELPL is a rule of the eras up to Babbage
-  * only.
+/** `EraRuleFailure "DELPL" era`: Shelley's own (`Shelley/Rules/Delpl.hs:65`), and Allegra's,
+  * Mary's, Alonzo's and Babbage's are Shelley's (`Allegra/Rules/Delpl.hs:14`,
+  * `Mary/Rules/Delpl.hs:14`, `Alonzo/Rules/Delpl.hs:14`, `Babbage/Rules/Delpl.hs:14`,
+  * cardano-ledger f649f975). DELPL is a rule of the eras up to Babbage only.
   */
 type DelplPredFailure[E <: EraTag] = E match
+  case Shelley => ShelleyDelplPredFailure[Shelley]
+  case Allegra => ShelleyDelplPredFailure[Allegra]
+  case Mary    => ShelleyDelplPredFailure[Mary]
   case Alonzo  => ShelleyDelplPredFailure[Alonzo]
   case Babbage => ShelleyDelplPredFailure[Babbage]
 
-/** `Event (EraRule "DELPL" era)`: Alonzo's and Babbage's DELPL are Shelley's (`type instance
-  * EraRule "DELPL" AlonzoEra = Shelley.DELPL AlonzoEra`, `Alonzo/Era.hs:95`, and
+/** `Event (EraRule "DELPL" era)`: every era's DELPL is Shelley's (`type instance EraRule "DELPL"
+  * ShelleyEra = DELPL ShelleyEra`, `Shelley/Era.hs:197`; `type instance EraRule "DELPL" AlonzoEra =
+  * Shelley.DELPL AlonzoEra`, `Alonzo/Era.hs:95`; `Allegra/Era.hs:51`, `Mary/Era.hs:41` and
   * `Babbage/Era.hs:92`, cardano-ledger f649f975), whose event is `ShelleyDelplEvent`
   * (`Shelley/Rules/Delpl.hs:132`).
   */
 type DelplEvent[E <: EraTag] = E match
+  case Shelley => ShelleyDelplEvent[Shelley]
+  case Allegra => ShelleyDelplEvent[Allegra]
+  case Mary    => ShelleyDelplEvent[Mary]
   case Alonzo  => ShelleyDelplEvent[Alonzo]
   case Babbage => ShelleyDelplEvent[Babbage]
 
-/** `Event (EraRule "DELEGS" era)`: Alonzo's and Babbage's DELEGS are Shelley's (`Alonzo/Era.hs:93`,
-  * `Babbage/Era.hs:90`, cardano-ledger f649f975), whose event is `ShelleyDelegsEvent`
-  * (`Shelley/Rules/Delegs.hs:138`).
+/** `Event (EraRule "DELEGS" era)`: every era's DELEGS is Shelley's (`Shelley/Era.hs:195`,
+  * `Allegra/Era.hs:49`, `Mary/Era.hs:39`, `Alonzo/Era.hs:93`, `Babbage/Era.hs:90`, cardano-ledger
+  * f649f975), whose event is `ShelleyDelegsEvent` (`Shelley/Rules/Delegs.hs:138`).
   */
 type DelegsEvent[E <: EraTag] = E match
+  case Shelley => ShelleyDelegsEvent[Shelley]
+  case Allegra => ShelleyDelegsEvent[Allegra]
+  case Mary    => ShelleyDelegsEvent[Mary]
   case Alonzo  => ShelleyDelegsEvent[Alonzo]
   case Babbage => ShelleyDelegsEvent[Babbage]
 
-/** `InjectRuleFailure "DELPL" f era` (`Alonzo/Rules/Delpl.hs:16-22`,
+/** `InjectRuleFailure "DELPL" f era` (`Shelley/Rules/Delpl.hs:67-73`,
+  * `Allegra/Rules/Delpl.hs:16-22`, `Mary/Rules/Delpl.hs:16-22`, `Alonzo/Rules/Delpl.hs:16-22`,
   * `Babbage/Rules/Delpl.hs:16-22`, cardano-ledger f649f975): how era `E` 's DELPL reports a failure
   * `F` of its own or of a rule it runs. One instance per era and failure type, in the companion.
   */
@@ -128,6 +144,51 @@ trait InjectDelplFailure[F, E <: EraTag]:
   def injectFailure(failure: F): DelplPredFailure[E]
 
 object InjectDelplFailure:
+  /** `Shelley/Rules/Delpl.hs:67` (cardano-ledger f649f975): the identity. */
+  given shelley: InjectDelplFailure[ShelleyDelplPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyDelplPredFailure[Shelley]): DelplPredFailure[Shelley] =
+      failure
+
+  /** `Shelley/Rules/Delpl.hs:69-70` (cardano-ledger f649f975): `PoolFailure`. */
+  given shelleyPool: InjectDelplFailure[ShelleyPoolPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Shelley]): DelplPredFailure[Shelley] =
+      ShelleyDelplPredFailure.PoolFailure(failure)
+
+  /** `Shelley/Rules/Delpl.hs:72-73` (cardano-ledger f649f975): `DelegFailure`. */
+  given shelleyDeleg: InjectDelplFailure[ShelleyDelegPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Shelley]): DelplPredFailure[Shelley] =
+      ShelleyDelplPredFailure.DelegFailure(failure)
+
+  /** `Allegra/Rules/Delpl.hs:16` (cardano-ledger f649f975): the identity. */
+  given allegra: InjectDelplFailure[ShelleyDelplPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyDelplPredFailure[Allegra]): DelplPredFailure[Allegra] =
+      failure
+
+  /** `Allegra/Rules/Delpl.hs:18-19` (cardano-ledger f649f975): `PoolFailure`. */
+  given allegraPool: InjectDelplFailure[ShelleyPoolPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Allegra]): DelplPredFailure[Allegra] =
+      ShelleyDelplPredFailure.PoolFailure(failure)
+
+  /** `Allegra/Rules/Delpl.hs:21-22` (cardano-ledger f649f975): `DelegFailure`. */
+  given allegraDeleg: InjectDelplFailure[ShelleyDelegPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Allegra]): DelplPredFailure[Allegra] =
+      ShelleyDelplPredFailure.DelegFailure(failure)
+
+  /** `Mary/Rules/Delpl.hs:16` (cardano-ledger f649f975): the identity. */
+  given mary: InjectDelplFailure[ShelleyDelplPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyDelplPredFailure[Mary]): DelplPredFailure[Mary] =
+      failure
+
+  /** `Mary/Rules/Delpl.hs:18-19` (cardano-ledger f649f975): `PoolFailure`. */
+  given maryPool: InjectDelplFailure[ShelleyPoolPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Mary]): DelplPredFailure[Mary] =
+      ShelleyDelplPredFailure.PoolFailure(failure)
+
+  /** `Mary/Rules/Delpl.hs:21-22` (cardano-ledger f649f975): `DelegFailure`. */
+  given maryDeleg: InjectDelplFailure[ShelleyDelegPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Mary]): DelplPredFailure[Mary] =
+      ShelleyDelplPredFailure.DelegFailure(failure)
+
   /** `Alonzo/Rules/Delpl.hs:16` (cardano-ledger f649f975): the identity. */
   given alonzo: InjectDelplFailure[ShelleyDelplPredFailure[Alonzo], Alonzo] with
     def injectFailure(failure: ShelleyDelplPredFailure[Alonzo]): DelplPredFailure[Alonzo] =
@@ -158,7 +219,8 @@ object InjectDelplFailure:
     def injectFailure(failure: ShelleyDelegPredFailure[Babbage]): DelplPredFailure[Babbage] =
       ShelleyDelplPredFailure.DelegFailure(failure)
 
-/** `InjectRuleFailure "DELEGS" f era` (`Babbage/Rules/Delegs.hs:15-24`, cardano-ledger f649f975):
+/** `InjectRuleFailure "DELEGS" f era` (`Shelley/Rules/Delegs.hs:89-98`, and each later era's
+  * `Rules/Delegs.hs:15-24`, `Babbage/Rules/Delegs.hs:15-24` among them, cardano-ledger f649f975):
   * how era `E` 's DELEGS reports a failure `F` of its own or of a rule below it, DELPL's
   * `DelplFailure . injectFailure`.
   */
@@ -166,6 +228,78 @@ trait InjectDelegsFailure[F, E <: EraTag]:
   def injectFailure(failure: F): DelegsPredFailure[E]
 
 object InjectDelegsFailure:
+  /** `Shelley/Rules/Delegs.hs:89` (cardano-ledger f649f975): the identity. */
+  given shelley: InjectDelegsFailure[ShelleyDelegsPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyDelegsPredFailure[Shelley]): DelegsPredFailure[Shelley] =
+      failure
+
+  /** `Shelley/Rules/Delegs.hs:91-92` (cardano-ledger f649f975): DELPL's failure, `DelplFailure`. */
+  given shelleyDelpl: InjectDelegsFailure[ShelleyDelplPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyDelplPredFailure[Shelley]): DelegsPredFailure[Shelley] =
+      ShelleyDelegsPredFailure.DelplFailure(failure)
+
+  /** `Shelley/Rules/Delegs.hs:94-95` (cardano-ledger f649f975): POOL's failure,
+    * `DelplFailure . injectFailure`.
+    */
+  given shelleyPool: InjectDelegsFailure[ShelleyPoolPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Shelley]): DelegsPredFailure[Shelley] =
+      ShelleyDelegsPredFailure.DelplFailure(InjectDelplFailure.shelleyPool.injectFailure(failure))
+
+  /** `Shelley/Rules/Delegs.hs:97-98` (cardano-ledger f649f975): DELEG's failure,
+    * `DelplFailure . injectFailure`.
+    */
+  given shelleyDeleg: InjectDelegsFailure[ShelleyDelegPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Shelley]): DelegsPredFailure[Shelley] =
+      ShelleyDelegsPredFailure.DelplFailure(InjectDelplFailure.shelleyDeleg.injectFailure(failure))
+
+  /** `Allegra/Rules/Delegs.hs:15` (cardano-ledger f649f975): the identity. */
+  given allegra: InjectDelegsFailure[ShelleyDelegsPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyDelegsPredFailure[Allegra]): DelegsPredFailure[Allegra] =
+      failure
+
+  /** `Allegra/Rules/Delegs.hs:17-18` (cardano-ledger f649f975): DELPL's failure, `DelplFailure`. */
+  given allegraDelpl: InjectDelegsFailure[ShelleyDelplPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyDelplPredFailure[Allegra]): DelegsPredFailure[Allegra] =
+      ShelleyDelegsPredFailure.DelplFailure(failure)
+
+  /** `Allegra/Rules/Delegs.hs:20-21` (cardano-ledger f649f975): POOL's failure,
+    * `DelplFailure . injectFailure`.
+    */
+  given allegraPool: InjectDelegsFailure[ShelleyPoolPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Allegra]): DelegsPredFailure[Allegra] =
+      ShelleyDelegsPredFailure.DelplFailure(InjectDelplFailure.allegraPool.injectFailure(failure))
+
+  /** `Allegra/Rules/Delegs.hs:23-24` (cardano-ledger f649f975): DELEG's failure,
+    * `DelplFailure . injectFailure`.
+    */
+  given allegraDeleg: InjectDelegsFailure[ShelleyDelegPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Allegra]): DelegsPredFailure[Allegra] =
+      ShelleyDelegsPredFailure.DelplFailure(InjectDelplFailure.allegraDeleg.injectFailure(failure))
+
+  /** `Mary/Rules/Delegs.hs:15` (cardano-ledger f649f975): the identity. */
+  given mary: InjectDelegsFailure[ShelleyDelegsPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyDelegsPredFailure[Mary]): DelegsPredFailure[Mary] =
+      failure
+
+  /** `Mary/Rules/Delegs.hs:17-18` (cardano-ledger f649f975): DELPL's failure, `DelplFailure`. */
+  given maryDelpl: InjectDelegsFailure[ShelleyDelplPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyDelplPredFailure[Mary]): DelegsPredFailure[Mary] =
+      ShelleyDelegsPredFailure.DelplFailure(failure)
+
+  /** `Mary/Rules/Delegs.hs:20-21` (cardano-ledger f649f975): POOL's failure,
+    * `DelplFailure . injectFailure`.
+    */
+  given maryPool: InjectDelegsFailure[ShelleyPoolPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Mary]): DelegsPredFailure[Mary] =
+      ShelleyDelegsPredFailure.DelplFailure(InjectDelplFailure.maryPool.injectFailure(failure))
+
+  /** `Mary/Rules/Delegs.hs:23-24` (cardano-ledger f649f975): DELEG's failure,
+    * `DelplFailure . injectFailure`.
+    */
+  given maryDeleg: InjectDelegsFailure[ShelleyDelegPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Mary]): DelegsPredFailure[Mary] =
+      ShelleyDelegsPredFailure.DelplFailure(InjectDelplFailure.maryDeleg.injectFailure(failure))
+
   /** `Alonzo/Rules/Delegs.hs:15` (cardano-ledger f649f975): the identity. */
   given alonzo: InjectDelegsFailure[ShelleyDelegsPredFailure[Alonzo], Alonzo] with
     def injectFailure(failure: ShelleyDelegsPredFailure[Alonzo]): DelegsPredFailure[Alonzo] =
@@ -226,6 +360,39 @@ trait EmbedInDelpl[E <: EraTag]:
   def wrapDelegEvent(event: ShelleyDelegEvent[E]): ShelleyDelplEvent[E]
 
 object EmbedInDelpl:
+  given shelley: EmbedInDelpl[Shelley] with
+    def wrapPoolFailed(failure: PoolPredFailure[Shelley]): ShelleyDelplPredFailure[Shelley] =
+      ShelleyDelplPredFailure.PoolFailure(failure)
+    def wrapPoolEvent(event: PoolRuleEvent[Shelley]): ShelleyDelplEvent[Shelley] =
+      ShelleyDelplEvent.PoolEvent(event)
+    def wrapDelegFailed(
+        failure: ShelleyDelegPredFailure[Shelley]
+    ): ShelleyDelplPredFailure[Shelley] = ShelleyDelplPredFailure.DelegFailure(failure)
+    def wrapDelegEvent(event: ShelleyDelegEvent[Shelley]): ShelleyDelplEvent[Shelley] =
+      ShelleyDelplEvent.DelegEvent(event)
+
+  given allegra: EmbedInDelpl[Allegra] with
+    def wrapPoolFailed(failure: PoolPredFailure[Allegra]): ShelleyDelplPredFailure[Allegra] =
+      ShelleyDelplPredFailure.PoolFailure(failure)
+    def wrapPoolEvent(event: PoolRuleEvent[Allegra]): ShelleyDelplEvent[Allegra] =
+      ShelleyDelplEvent.PoolEvent(event)
+    def wrapDelegFailed(
+        failure: ShelleyDelegPredFailure[Allegra]
+    ): ShelleyDelplPredFailure[Allegra] = ShelleyDelplPredFailure.DelegFailure(failure)
+    def wrapDelegEvent(event: ShelleyDelegEvent[Allegra]): ShelleyDelplEvent[Allegra] =
+      ShelleyDelplEvent.DelegEvent(event)
+
+  given mary: EmbedInDelpl[Mary] with
+    def wrapPoolFailed(failure: PoolPredFailure[Mary]): ShelleyDelplPredFailure[Mary] =
+      ShelleyDelplPredFailure.PoolFailure(failure)
+    def wrapPoolEvent(event: PoolRuleEvent[Mary]): ShelleyDelplEvent[Mary] =
+      ShelleyDelplEvent.PoolEvent(event)
+    def wrapDelegFailed(
+        failure: ShelleyDelegPredFailure[Mary]
+    ): ShelleyDelplPredFailure[Mary] = ShelleyDelplPredFailure.DelegFailure(failure)
+    def wrapDelegEvent(event: ShelleyDelegEvent[Mary]): ShelleyDelplEvent[Mary] =
+      ShelleyDelplEvent.DelegEvent(event)
+
   given alonzo: EmbedInDelpl[Alonzo] with
     def wrapPoolFailed(failure: PoolPredFailure[Alonzo]): ShelleyDelplPredFailure[Alonzo] =
       ShelleyDelplPredFailure.PoolFailure(failure)
@@ -256,6 +423,24 @@ trait EmbedDelplInDelegs[E <: EraTag]:
   def wrapEvent(event: ShelleyDelplEvent[E]): ShelleyDelegsEvent[E]
 
 object EmbedDelplInDelegs:
+  given shelley: EmbedDelplInDelegs[Shelley] with
+    def wrapFailed(failure: ShelleyDelplPredFailure[Shelley]): ShelleyDelegsPredFailure[Shelley] =
+      ShelleyDelegsPredFailure.DelplFailure(failure)
+    def wrapEvent(event: ShelleyDelplEvent[Shelley]): ShelleyDelegsEvent[Shelley] =
+      ShelleyDelegsEvent.DelplEvent(event)
+
+  given allegra: EmbedDelplInDelegs[Allegra] with
+    def wrapFailed(failure: ShelleyDelplPredFailure[Allegra]): ShelleyDelegsPredFailure[Allegra] =
+      ShelleyDelegsPredFailure.DelplFailure(failure)
+    def wrapEvent(event: ShelleyDelplEvent[Allegra]): ShelleyDelegsEvent[Allegra] =
+      ShelleyDelegsEvent.DelplEvent(event)
+
+  given mary: EmbedDelplInDelegs[Mary] with
+    def wrapFailed(failure: ShelleyDelplPredFailure[Mary]): ShelleyDelegsPredFailure[Mary] =
+      ShelleyDelegsPredFailure.DelplFailure(failure)
+    def wrapEvent(event: ShelleyDelplEvent[Mary]): ShelleyDelegsEvent[Mary] =
+      ShelleyDelegsEvent.DelplEvent(event)
+
   given alonzo: EmbedDelplInDelegs[Alonzo] with
     def wrapFailed(failure: ShelleyDelplPredFailure[Alonzo]): ShelleyDelegsPredFailure[Alonzo] =
       ShelleyDelegsPredFailure.DelplFailure(failure)
