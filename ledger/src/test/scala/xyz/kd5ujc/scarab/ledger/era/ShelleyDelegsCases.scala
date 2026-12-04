@@ -627,15 +627,11 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       List(delegF(DelegFailure.MIRCertificateTooLateinEpoch(FlatMismatch(tooLate, tooLate))))
     )
     val early = right("slot")(SlotNo.fromBigInt(tooLate - 1))
-    accepted(
-      judged(
-        populated,
-        // a transfer from version 5 only
-        mir(MIRPot.ReservesMIR, 1 -> 1) +:
-          Vector(transfer(MIRPot.TreasuryMIR, 1)).filter(_ => major > 4),
-        at = early
-      )
-    )
+    // a transfer from version 5 only
+    val inTime =
+      mir(MIRPot.ReservesMIR, 1 -> 1) +:
+        Vector(transfer(MIRPot.TreasuryMIR, 1)).filter(_ => major > 4)
+    accepted(judged(populated, inTime, at = early))
     // a window longer than the epoch: the first slot less the window is slot 0 (`*-`, monus), so
     // every slot is too late
     val short = Globals(
