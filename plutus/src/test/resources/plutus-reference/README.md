@@ -4,7 +4,7 @@ archive, and the file count and digest of its view.
 
 The top-level directories hold the base release (`base` in `releases.json`) whole. An older release
 keeps only the files that differ from the base, under `overlays/<tag>/` in the same layout, and lists
-the base files it lacks as `absent`. Tests read a view through `PlutusReference` (Scala) or
+the base files it lacks as `absent`: a directory entry (`dir/`) covers every base file under it. Tests read a view through `PlutusReference` (Scala) or
 `release_view` in `scripts/plutus_reference.py`, never a path of their own.
 
 What a view holds, unmodified unless noted:

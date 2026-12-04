@@ -13,8 +13,9 @@ import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 
 /** The vendored plutus reference data (`plutus-reference`, a test resource of `plutus` that this
   * module reads without depending on it) as the view of one release: the base release's files, less
-  * those the release lists as `absent`, with its `overlays/<tag>/` files in their place. This is
-  * the rule of `PlutusReference` in the `plutus` tests.
+  * those the release lists as `absent` (a directory entry, `dir/`, covers every base file under
+  * it), with its `overlays/<tag>/` files in their place. This is the rule of `PlutusReference` in
+  * the `plutus` tests.
   */
 object ReferenceCorpus:
   /** The resource directory, also when the resources come in a jar (a `tools` program's class
@@ -55,7 +56,10 @@ object ReferenceCorpus:
       .map(_.hcursor.get[Vector[String]]("absent").getOrElse(Vector.empty))
     assert(absent.isDefined, s"plutus reference: no release $tag")
     val base = filesBelow(root).filterNot((name, _) => name.startsWith("overlays/"))
-    base -- absent.getOrElse(Vector.empty) ++ filesBelow(root.resolve("overlays").resolve(tag))
+    val lacks = absent.getOrElse(Vector.empty)
+    base.filterNot((name, _) =>
+      lacks.exists(entry => if entry.endsWith("/") then name.startsWith(entry) else name == entry)
+    ) ++ filesBelow(root.resolve("overlays").resolve(tag))
 
   /** Plutus 1.70.0.0 (`507cab8c`), the release of the reference node 11.1.3. */
   val Plutus170: String = "1.70.0.0"
