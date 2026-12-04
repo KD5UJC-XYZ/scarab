@@ -9,6 +9,7 @@ import java.nio.file.{Files, Path}
 import java.security.MessageDigest
 import java.util.zip.{ZipEntry, ZipOutputStream}
 import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.selection.LedgerPeerSnapshot
@@ -43,7 +44,7 @@ class OfficialNetworkSuite extends FailsOnUncaught:
       .mkString
 
   private def names(directory: Path): Set[String] =
-    Files.list(directory).iterator.asScala.map(_.getFileName.toString).toSet
+    Using.resource(Files.list(directory))(_.iterator.asScala.map(_.getFileName.toString).toSet)
 
   private val magic = Map(
     OfficialNetwork.Preview -> 2L,
@@ -129,7 +130,12 @@ class OfficialNetworkSuite extends FailsOnUncaught:
           val (completed, setup, topology) =
             Main.configured(options).fold(e => fail(s"${network.label}: ${e.message}"), identity)
           assertEquals(setup.identity.magic, magic(network), network.label)
-          assertEquals(topology.flatMap(_.peerSnapshotFile), Some("peer-snapshot.json"))
+          // the snapshot the topology names is one of the pinned files
+          val snapshotFile = topology.flatMap(_.peerSnapshotFile).getOrElse(fail("no snapshot"))
+          assert(
+            OfficialNetwork.pinned(network).exists(_.name == snapshotFile),
+            s"${network.label}: $snapshotFile"
+          )
           // the official files run in GenesisMode, where a snapshot that cannot be read stops the
           // start: it is the one the topology names, of this network
           completed.snapshot match
@@ -176,64 +182,92 @@ class OfficialNetworkSuite extends FailsOnUncaught:
     val root = classes.resolve("xyz/kd5ujc/scarab/node/networks")
     Resource.fromAutoCloseable(IO.blocking(ZipOutputStream(Files.newOutputStream(jar)))).use {
       out =>
-        IO.blocking(Files.walk(root).iterator.asScala.filter(Files.isRegularFile(_)).toList)
-          .flatMap(_.traverse_ { file =>
-            IO.blocking {
-              out.putNextEntry(ZipEntry(classes.relativize(file).toString))
-              out.write(Files.readAllBytes(file))
-              out.closeEntry()
-            }
-          })
+        IO.blocking(
+          Using.resource(Files.walk(root))(
+            _.iterator.asScala.filter(Files.isRegularFile(_)).toList
+          )
+        ).flatMap(_.traverse_ { file =>
+          IO.blocking {
+            out.putNextEntry(ZipEntry(classes.relativize(file).toString))
+            out.write(Files.readAllBytes(file))
+            out.closeEntry()
+          }
+        })
     }
 
   private def collecting(lines: Ref[IO, Vector[Line]]): Log[IO] = new Tell[IO, Line]:
     def functor = Applicative[IO]
     def tell(line: Line) = lines.update(_ :+ line)
 
-  test("in a JAR, the same files are read, and a SIGHUP reads the topology and snapshot again") {
+  test(
+    "in a JAR, the same files are read through a read-only file system that stays open for the run, a SIGHUP's reload included, and closes after it"
+  ) {
     temporary.use { scratch =>
       val classes =
         Path.of(classOf[OfficialFiles].getProtectionDomain.getCodeSource.getLocation.toURI)
+      // a JAR the node could write: the file system is read-only all the same
       val jar = scratch.resolve("node.jar")
-      packed(jar, classes) *>
-        admitted(OfficialNetwork.at[IO](jar, OfficialNetwork.Preview).use { files =>
-          for
-            _ <- IO(assertNotEquals(files.directory.getFileSystem, classes.getFileSystem))
-            _ <- IO.blocking(
-              OfficialNetwork
-                .pinned(OfficialNetwork.Preview)
-                .toList
-                .foreach(pin =>
-                  assertEquals(sha256(files.directory.resolve(pin.name)), pin.sha256, pin.name)
+      for
+        _ <- packed(jar, classes)
+        _ <- IO(assert(Files.isWritable(jar)))
+        opened <- Ref.of[IO, Option[java.nio.file.FileSystem]](None)
+        // the scope `runFollow` runs the node in: `official`'s, with the files in this JAR
+        _ <- admitted(
+          Main
+            .officialWith(parsed("--network", "preview"), OfficialNetwork.at[IO](jar, _))
+            .use { requested =>
+              val system = requested.configFile.getOrElse(fail("no configuration")).getFileSystem
+              for
+                _ <- opened.set(Some(system))
+                _ <- IO {
+                  assertNotEquals(system, classes.getFileSystem)
+                  assert(system.isReadOnly)
+                }
+                _ <- IO.blocking(
+                  OfficialNetwork
+                    .pinned(OfficialNetwork.Preview)
+                    .toList
+                    .foreach(pin =>
+                      assertEquals(
+                        sha256(
+                          requested.configFile
+                            .getOrElse(fail("no configuration"))
+                            .resolveSibling(pin.name)
+                        ),
+                        pin.sha256,
+                        pin.name
+                      )
+                    )
                 )
-            )
-            requested = parsed("--network", "preview")
-              .copy(configFile = Some(files.config), topologyFile = Some(files.topology))
-            started <- IO.blocking(
-              Main.configured(requested).fold(e => fail(e.message), identity)
-            )
-            (completed, setup, _) = started
-            roots = completed.roots.getOrElse(fail("no roots"))
-            _ <- IO(assert(completed.snapshot.snapshot.isDefined, "the snapshot was loaded"))
-            network <- Ref.of[IO, Main.NetworkConfig](
-              Main.NetworkConfig(roots, completed.snapshot.snapshot)
-            )
-            installed <- Ref.of[IO, Vector[PeerNetwork.Roots]](Vector.empty)
-            written <- Ref.of[IO, Vector[Boolean]](Vector.empty)
-            lines <- Ref.of[IO, Vector[Line]](Vector.empty)
-            outcome <- Main.reloadNetwork(
-              requested,
-              Nil,
-              setup,
-              SnapshotPhase.Runtime,
-              network,
-              r => installed.update(_ :+ r),
-              w => written.update(_ :+ w.isDefined)
-            )(using collecting(lines))
-            _ <- IO(assertEquals(outcome, Main.NetworkReload.Completed))
-            _ <- installed.get.map(r => assertEquals(r, Vector(roots)))
-            _ <- written.get.map(assertEquals(_, Vector(true)))
-          yield ()
-        })
+                started <- IO.blocking(
+                  Main.configured(requested).fold(e => fail(e.message), identity)
+                )
+                (completed, setup, _) = started
+                roots = completed.roots.getOrElse(fail("no roots"))
+                _ <- IO(assert(completed.snapshot.snapshot.isDefined, "the snapshot was loaded"))
+                network <- Ref.of[IO, Main.NetworkConfig](
+                  Main.NetworkConfig(roots, completed.snapshot.snapshot)
+                )
+                installed <- Ref.of[IO, Vector[PeerNetwork.Roots]](Vector.empty)
+                written <- Ref.of[IO, Vector[Boolean]](Vector.empty)
+                lines <- Ref.of[IO, Vector[Line]](Vector.empty)
+                outcome <- Main.reloadNetwork(
+                  requested,
+                  Nil,
+                  setup,
+                  SnapshotPhase.Runtime,
+                  network,
+                  r => installed.update(_ :+ r),
+                  w => written.update(_ :+ w.isDefined)
+                )(using collecting(lines))
+                _ <- IO(assertEquals(outcome, Main.NetworkReload.Completed))
+                _ <- installed.get.map(r => assertEquals(r, Vector(roots)))
+                _ <- written.get.map(assertEquals(_, Vector(true)))
+                _ <- IO(assert(system.isOpen, "open while the run reads it"))
+              yield ()
+            }
+        )
+        closed <- opened.get
+      yield assertEquals(closed.map(_.isOpen), Some(false), "closed once the run is over")
     }
   }

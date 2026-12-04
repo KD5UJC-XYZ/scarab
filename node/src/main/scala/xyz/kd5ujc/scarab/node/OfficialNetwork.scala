@@ -44,7 +44,7 @@ object OfficialNetwork:
   val byName: Map[String, OfficialNetwork] = values.toList.map(n => n.label -> n).toMap
 
   /** The repository the environment pages publish the official files from
-    * (https://book.play.dev.cardano.org/environments/).
+    * (https://book.play.dev.cardano.org/environments.html).
     */
   val Repository: URI = URI.create("https://github.com/input-output-hk/cardano-playground")
 
@@ -56,9 +56,11 @@ object OfficialNetwork:
   val Revision: String = "219434e5926731a4d41ee1a5939842e496ad82ad"
   val Retrieved: LocalDate = LocalDate.of(2026, 12, 4)
 
-  /** The page the network's official files are published on. */
+  /** The page the network's official files are published on, which links each of them (they are
+    * served from `environments/<network>/`, a directory with no page of its own).
+    */
   def page(network: OfficialNetwork): URI =
-    URI.create(s"https://book.play.dev.cardano.org/environments/${network.label}/")
+    URI.create(s"https://book.play.dev.cardano.org/env-${network.label}.html")
 
   /** Where the sets are, under the root of the node's JAR or classes, one directory per network. */
   private val Directory = "xyz/kd5ujc/scarab/node/networks"
@@ -196,25 +198,33 @@ object OfficialNetwork:
       )
       .map(root => OfficialFiles(network, root.resolve(Directory).resolve(network.label)))
 
-  /** The JAR at `file` as a file system, read only: the `Path` form of `newFileSystem`, which opens
-    * one of its own each time, where the `URI` form keeps one per JAR for the whole process.
+  /** The JAR at `file` as a file system, read only (`accessMode` `readOnly`, whether or not the
+    * file could be written): the `Path` form of `newFileSystem`, which opens one of its own each
+    * time, where the `URI` form keeps one per JAR for the whole process.
     */
   private def jar[F[_]](file: Path)(using
       F: Sync[F],
       raise: Raise[F, ConfigError]
   ): Resource[F, FileSystem] =
-    Resource.make(read(file.toString, F.blocking(FileSystems.newFileSystem(file))))(system =>
-      F.blocking(system.close())
-    )
-
-  /** Where the node's classes are: its JAR, or the directory of its classes. */
-  private def location[F[_]](using F: Sync[F], raise: Raise[F, ConfigError]): F[Path] =
-    F.delay(Option(classOf[OfficialFiles].getProtectionDomain.getCodeSource))
-      .flatMap(
-        _.fold(raise.raise[ConfigError, Path](ConfigError(ConfigProblem.BuiltInFilesUnlocated)))(
-          source => read(source.getLocation.toString, F.delay(Path.of(source.getLocation.toURI)))
-        )
+    Resource.make(
+      read(
+        file.toString,
+        F.blocking(FileSystems.newFileSystem(file, java.util.Map.of("accessMode", "readOnly")))
       )
+    )(system => F.blocking(system.close()))
+
+  /** Where the node's classes are: its JAR, or the directory of its classes. A class loader that
+    * names no code source, or one without a location, is [[ConfigProblem.BuiltInFilesUnlocated]].
+    */
+  private def location[F[_]](using F: Sync[F], raise: Raise[F, ConfigError]): F[Path] =
+    F.delay(
+      Option(classOf[OfficialFiles].getProtectionDomain.getCodeSource)
+        .flatMap(source => Option(source.getLocation))
+    ).flatMap(
+      _.fold(raise.raise[ConfigError, Path](ConfigError(ConfigProblem.BuiltInFilesUnlocated)))(
+        url => read(url.toString, F.delay(Path.of(url.toURI)))
+      )
+    )
 
   /** `action` on `where`, what it throws (an `IOException`, a location the JDK cannot make a path
     * of) a [[ConfigProblem.FileRead]] of it.

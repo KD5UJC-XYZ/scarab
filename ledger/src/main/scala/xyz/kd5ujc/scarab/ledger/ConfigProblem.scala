@@ -148,7 +148,7 @@ enum ConfigProblem:
   case ExclusiveFlags(flag: String, others: Set[String])
 
   /** The node's classes give no location to read the files built in beside them from (`--network`,
-    * #1635): a class loader that names no code source.
+    * #1635): a class loader that names no code source, or one with no location.
     */
   case BuiltInFilesUnlocated
   case FlagValue(flag: String, value: String)

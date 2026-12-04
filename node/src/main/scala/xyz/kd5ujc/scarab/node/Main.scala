@@ -989,12 +989,17 @@ object Main extends IOApp:
   private[node] def official(
       options: Options
   )(using Raise[IO, ConfigError]): Resource[IO, Options] =
+    officialWith(options, OfficialNetwork.files[IO](_))
+
+  /** [[official]], with the official files of a network opened by `open`. */
+  private[node] def officialWith(
+      options: Options,
+      open: OfficialNetwork => Resource[IO, OfficialFiles]
+  ): Resource[IO, Options] =
     options.network.fold(Resource.pure[IO, Options](options))(network =>
-      OfficialNetwork
-        .files[IO](network)
-        .map(files =>
-          options.copy(configFile = Some(files.config), topologyFile = Some(files.topology))
-        )
+      open(network).map(files =>
+        options.copy(configFile = Some(files.config), topologyFile = Some(files.topology))
+      )
     )
 
   /** The node configuration and topology the options point to, and the options completed from them:

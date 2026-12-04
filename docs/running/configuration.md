@@ -171,7 +171,7 @@ or written for it, in `--db` or anywhere else. `--network` excludes `--config`, 
 `officialConfiguration` with the network, the page the files are published on and the revision and date of the copies
 ([logging](logging.md)).
 
-The copies are the files the [environment pages](https://book.play.dev.cardano.org/environments/) publish,
+The copies are the files the [environment pages](https://book.play.dev.cardano.org/environments.html) publish,
 unchanged. The pages publish them from `static/book.play.dev.cardano.org/environments/<network>/` of
 [input-output-hk/cardano-playground](https://github.com/input-output-hk/cardano-playground) (Apache-2.0); the
 copies are byte for byte the files of the revision that `OfficialNetwork.Revision`
@@ -180,7 +180,7 @@ and `OfficialNetwork.pinned` holds the SHA-256 of every file, which `OfficialNet
 against. Each release refreshes them ([the playbook](../playbooks/refresh-the-official-network-files.md)).
 
 The published files change between releases: a new peer snapshot, a configuration a network starts to need, as
-Preview's started to name `checkpoints.json` in late 2026. To run on the files as they are published now, fetch them
+Preview's configuration started to name `checkpoints.json`. To run on the files as they are published now, fetch them
 (the [Preview](#preview) and [Preprod](#preprod) sections show how; for mainnet use `mainnet` in the URL and add
 `checkpoints.json`) and give them with `--config` and `--topology` instead of `--network`. cardano-node always takes
 its files this way; `--network` is an Improvement of Scarab's ([#1635](https://github.com/KD5UJC-XYZ/scarab/issues/1635)),

@@ -36,10 +36,13 @@ Third-party dependencies retain their own licenses.
 
 node/src/main/resources/xyz/kd5ujc/scarab/node/networks holds the official configuration files of the public
 Preview, preprod and mainnet networks (configuration, topology, peer snapshot, checkpoints and genesis files),
-unchanged, as https://book.play.dev.cardano.org/environments/ publishes them from
+unchanged, as https://book.play.dev.cardano.org/environments.html publishes them from
 https://github.com/input-output-hk/cardano-playground (static/book.play.dev.cardano.org/environments): Copyright
-2023-2025 Input Output Global Inc (IOG), Apache-2.0, as that repository's NOTICE states. The node's JAR and image carry
-them for `follow --network`; node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala names the revision they
+2023-2025 Input Output Global Inc (IOG), Apache-2.0, as that repository's NOTICE states. That NOTICE also says that the
+repository includes materials from the upstream cardano-parts repository (https://github.com/input-output-hk/cardano-parts),
+whose attribution is maintained in the cardano-parts repository's NOTICE file, under the same licence terms and possibly
+modified, with no endorsement by the original authors implied. The node's JAR and image carry them for
+`follow --network`; node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala names the revision they
 were taken from, the date they were fetched and the SHA-256 of each file.
 
 fixtures/fuzz/early-era-transactions contains synthetic Shelley, Allegra and Mary decoder seeds
