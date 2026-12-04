@@ -7,20 +7,16 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
 /** The Leios lines of the forger, the cases of `TraceLeiosKernel` the reference's forge loop and
   * `forgeShelleyBlock` trace (ouroboros-consensus 2416493b
   * `ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs:1621-1720`), with their `kind` s
-  * (`:1980-2140`).
+  * (`:1980-2140`), and the forge's `TraceForgeNoLeiosCert` of rc-2026w49.
   */
 enum LeiosForgeTrace:
-  /** The closure of the endorser block the parent announced is not in the store
-    * (`MkTraceLeiosKernel "EB not yet downloaded: …"`, `NodeKernel/Forge.hs:356-360`,
-    * ouroboros-consensus 2416493b).
+  /** The node aggregated no certificate for the endorser block the block of `slot` and hash
+    * `announcing` announced, whether it holds its closure or not (`TraceForgeNoLeiosCert`,
+    * ouroboros-consensus a65b396b
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1081`;
+    * its rendering, `tracing/Ouroboros/Consensus/Tracing/Consensus.hs:1628-1632, 1915-1916, 1948`).
     */
-  case NotDownloaded(point: EbPoint)
-
-  /** The closure is held but no certificate was assembled for the parent (`MkTraceLeiosKernel "EB
-    * downloaded but no certificate: …"`, `NodeKernel/Forge.hs:373-377`, ouroboros-consensus
-    * 2416493b).
-    */
-  case NoCertificate(point: EbPoint)
+  case NoLeiosCert(slot: BigInt, announcing: Bytes)
 
   /** The block forged in `atSlot` certifies the endorser block at `point`
     * (`TraceLeiosBlockCertified`, `NodeKernel/Forge.hs:379-383`, ouroboros-consensus 2416493b).

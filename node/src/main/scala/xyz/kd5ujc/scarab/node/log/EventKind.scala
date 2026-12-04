@@ -253,6 +253,11 @@ enum EventKind(val area: Area, val severity: Severity):
   case ForgedInvalidBlock extends EventKind(Area.Forge, Severity.Error)
   case AdoptedBlock extends EventKind(Area.Forge, Severity.Info)
 
+  /** No certificate to certify the endorser block the parent announced (`TraceForgeNoLeiosCert`,
+    * ouroboros-consensus a65b396b `tracing/Ouroboros/Consensus/Tracing/Consensus.hs:1948`, Info).
+    */
+  case ForgeNoLeiosCert extends EventKind(Area.Forge, Severity.Info)
+
   /** The blockchain time's traces (cardano-node 11.1.3 `BlockchainTime.*`, `Tracers/Consensus.hs`
     * 1841-1846).
     */

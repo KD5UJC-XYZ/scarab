@@ -1193,10 +1193,8 @@ final class Forger[F[_]: Async, S](
     */
   private def certifiesNow(prepared: Prepared[S])(using Handle[F, NodeError]): F[Boolean] =
     prepared.certify match
-      case Some(CertifyDecision.NoCertificate(_)) =>
-        prepared.context.base.tipRef
-          .flatMap(ref => xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(ref.hash))
-          .fold(F.pure(false))(certifying.certificate(_).map(_.isDefined))
+      case Some(CertifyDecision.NoCertificate(_, announcing)) =>
+        certifying.certificate(announcing).map(_.isDefined)
       case Some(CertifyDecision.CertifyWithoutClosure(_, point)) =>
         certifying.closureHeld(point.hash)
       case Some(

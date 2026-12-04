@@ -250,14 +250,17 @@ class LeiosVotingSuite extends ScalaCheckSuite:
   }
 
   test("decideLeiosCertify: no certificate for the parent certifies nothing, closure or not") {
-    assertEquals(decide(slot + 20, certs = Map.empty), Right(CertifyDecision.NoCertificate(point)))
+    assertEquals(
+      decide(slot + 20, certs = Map.empty),
+      Right(CertifyDecision.NoCertificate(point, announcing))
+    )
     assertEquals(
       decide(slot + 20, certs = Map.empty, held = false),
-      Right(CertifyDecision.NoCertificate(point))
+      Right(CertifyDecision.NoCertificate(point, announcing))
     )
     assertEquals(
       decide(slot + 20, certs = Map(rbHash(77) -> cert)),
-      Right(CertifyDecision.NoCertificate(point))
+      Right(CertifyDecision.NoCertificate(point, announcing))
     )
     assertEquals(decide(slot + 20, tipHash = None), Left(CertifyDefect.OnGenesis))
   }

@@ -592,8 +592,7 @@ object LogSamples:
     import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
     val point = EbPoint(Word64.fromUnsigned(4200L), EbHash.fromBytes(hash))
     List(
-      LeiosForgeTrace.NotDownloaded(point),
-      LeiosForgeTrace.NoCertificate(point),
+      LeiosForgeTrace.NoLeiosCert(BigInt(4200), hash),
       LeiosForgeTrace.BlockCertified(BigInt(4214), point),
       LeiosForgeTrace.BlockForged(BigInt(4214), point, 3, 120L, 42000L),
       LeiosForgeTrace.BlockAnnounced(hash, point),

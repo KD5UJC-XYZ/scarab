@@ -176,7 +176,7 @@ object DijkstraForge:
           )
         )
       case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-          CertifyDecision.NoCertificate(_) =>
+          CertifyDecision.NoCertificate(_, _) =>
         snapshots
           .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
           .map { snapshot =>
@@ -195,8 +195,9 @@ object DijkstraForge:
     * at 2416493b).
     */
   def decided(slot: BigInt, decision: CertifyDecision): Vector[LeiosForgeTrace] = decision match
-    case CertifyDecision.NoCertificate(point) => Vector(LeiosForgeTrace.NoCertificate(point))
-    case CertifyDecision.Certify(_, point)    => Vector(LeiosForgeTrace.BlockCertified(slot, point))
+    case CertifyDecision.NoCertificate(point, announcing) =>
+      Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
+    case CertifyDecision.Certify(_, point) => Vector(LeiosForgeTrace.BlockCertified(slot, point))
     case CertifyDecision.CertifyWithoutClosure(_, point) =>
       Vector(LeiosForgeTrace.BlockCertified(slot, point))
     case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) => Vector.empty

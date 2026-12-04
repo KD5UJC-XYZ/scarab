@@ -191,8 +191,7 @@
 {"event":"forgeDiscarded","at":"2026-10-16T12:00:00Z","slot":4210,"reason":"refused","hash":null}
 {"event":"forgeDiscarded","at":"2026-10-16T12:00:00Z","slot":4211,"reason":"notLeader","hash":null}
 {"event":"forgeDiscarded","at":"2026-10-16T12:00:00Z","slot":4212,"reason":"certificate","hash":"abababababababababababababababababababababababababababababababab"}
-{"event":"leiosKernelMsg","at":"2026-10-16T12:00:00Z","message":"EB not yet downloaded: 4200@abababababababababababababababababababababababababababababababab"}
-{"event":"leiosKernelMsg","at":"2026-10-16T12:00:00Z","message":"EB downloaded but no certificate: 4200@abababababababababababababababababababababababababababababababab"}
+{"event":"forgeNoLeiosCert","at":"2026-10-16T12:00:00Z","announcingBlock":"abababababababababababababababababababababababababababababababab@4200"}
 {"event":"leiosBlockCertified","at":"2026-10-16T12:00:00Z","atSlot":4214,"ebSlot":4200,"ebHash":"abababababababababababababababababababababababababababababababab"}
 {"event":"leiosBlockForged","at":"2026-10-16T12:00:00Z","slot":4214,"hash":"abababababababababababababababababababababababababababababababab","numTxs":3,"ebSize":120,"closureSize":42000,"mempoolRestSize":0}
 {"event":"leiosBlockAnnounced","at":"2026-10-16T12:00:00Z","rbHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"ebHash":"abababababababababababababababababababababababababababababababab"}
