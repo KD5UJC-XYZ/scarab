@@ -1340,7 +1340,7 @@ object Targets:
     // one of a signature (`AllegraMaryTxDifferentialSuite`'s crafted witness sets)
     private val timelocks: Vector[Array[Byte]] =
       val sig = "8200581c" + "22" * 28
-      val scripts = Vector(sig, "820401", "82051864", s"820181$sig", s"820281$sig", s"830301$sig")
+      val scripts = Vector(sig, "820401", "82051864", s"820181$sig", s"820281$sig", s"83030181$sig")
       Vector(s"a10186${scripts.mkString}", s"a10181$sig")
         .map(h => EarlyEras.hexBytes(h).toArray)
     def bodies: Vector[Array[Byte]] =
