@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import scala.annotation.tailrec
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Certificate,
   NativeScript as FlatNativeScript,
@@ -100,22 +100,20 @@ object EarlyEraTestKit:
       )
     ).flatten
 
-  /** The items a native script's bytes hold as its children, read as plain CBOR: the list of all
-    * (1), any (2) and at least (3, after its count) of `[tag, ...]`, none for a signature or a time
-    * lock.
+  /** The items a native script's item holds as its children: the list of all (1), any (2) and at
+    * least (3, after its count) of `[tag, ...]`, none for a signature or a time lock.
     */
-  private def childItems(raw: Bytes): Option[Vector[Bytes]] =
-    Cbor.decode(raw).toOption.map(_.value).flatMap {
+  private def childItems(n: Node): Option[Vector[Node]] =
+    n.value match
       case Value.Arr(xs) =>
         xs.headOption.map(_.value) match
           case Some(Value.UInt(t)) if t == 1 || t == 2 =>
-            xs.lift(1).map(_.value).collect { case Value.Arr(cs) => cs.map(_.original) }
+            xs.lift(1).map(_.value).collect { case Value.Arr(cs) => cs }
           case Some(Value.UInt(t)) if t == 3 =>
-            xs.lift(2).map(_.value).collect { case Value.Arr(cs) => cs.map(_.original) }
+            xs.lift(2).map(_.value).collect { case Value.Arr(cs) => cs }
           case Some(_) => Some(Vector.empty)
           case None    => None
       case _ => None
-    }
 
   private def flatChildren(s: FlatNativeScript): Vector[FlatNativeScript] = s match
     case FlatNativeScript.AllOf(ss)   => ss
@@ -125,27 +123,45 @@ object EarlyEraTestKit:
         FlatNativeScript.InvalidHereafter(_) =>
       Vector.empty
 
-  /** Where the era's native script differs from the flat tree `flat` below its root: at each node,
-    * walked with a list of the nodes left (stack safe whatever the nesting), the era's children
-    * ([[NativeScriptRep.children]], what `getRequireAllOf` and its kind return) are the flat tree's
-    * children in count and order, and the items the node's own bytes hold, each child's bytes the
-    * item's and its tree the flat child.
+  /** A native script's own node, without its children: its form and what it holds itself. */
+  private def head(s: FlatNativeScript): (Int, Option[Bytes], Option[BigInt]) = s match
+    case FlatNativeScript.Sig(h)                               => (s.ordinal, Some(h), None)
+    case FlatNativeScript.NOfK(n, _)                           => (s.ordinal, None, Some(n))
+    case FlatNativeScript.InvalidBefore(t)                     => (s.ordinal, None, Some(t))
+    case FlatNativeScript.InvalidHereafter(t)                  => (s.ordinal, None, Some(t))
+    case FlatNativeScript.AllOf(_) | FlatNativeScript.AnyOf(_) => (s.ordinal, None, None)
+
+  /** Where the era's native script differs from the flat tree `flat` below its root, each read
+    * once: at each node, walked with a list of the nodes left (stack safe whatever the nesting),
+    * the era's node holds the flat node's form and values, and its children
+    * ([[NativeScriptRep.children]], what `getRequireAllOf` and its kind return) are the flat node's
+    * children and the items of the script's bytes, read as plain CBOR, in count and order, each
+    * child's bytes its item's.
     */
   def childrenDifferences[F <: NativeForm](
       era: NativeScriptRep[F],
       flat: FlatNativeScript
   ): Vector[String] =
     @tailrec def go(
-        left: List[(NativeScriptRep[F], FlatNativeScript)],
+        left: List[(NativeScriptRep[F], FlatNativeScript, Node)],
         found: Vector[String]
     ): Vector[String] =
       left match
         case Nil => found
-        case (e, f) :: rest =>
+        case (e, f, n) :: rest =>
           val fs = flatChildren(f)
-          val items = childItems(e.raw)
-          val here = check("native script tree", e.script, f) ++
-            check("native script children's count", e.children.size, fs.size) ++
-            check("native script children's bytes", Some(e.children.map(_.raw)), items)
-          go(e.children.zip(fs).toList ++ rest, found ++ here)
-    go(List(era -> flat), Vector.empty)
+          val items = childItems(n).getOrElse(Vector.empty)
+          val here = check("native script node", head(e.script), head(f)) ++
+            check("native script bytes", e.raw, n.original) ++
+            check(
+              "native script children's count",
+              (e.children.size, fs.size),
+              (items.size, items.size)
+            )
+          go(
+            e.children.lazyZip(fs).lazyZip(items).map((c, g, i) => (c, g, i)).toList ++ rest,
+            found ++ here
+          )
+    Cbor.decode(era.raw).toOption match
+      case Some(root) => go(List((era, flat, root)), Vector.empty)
+      case None       => Vector("the native script's bytes are not read")
