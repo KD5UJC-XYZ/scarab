@@ -351,6 +351,14 @@ class ForgingTest(unittest.TestCase):
         self.assertIn("none of the follower's 1 endorser blocks on the chain was certifiable: each next block came "
                       "inside the certification gap", verdict["problems"])
 
+    def test_a_certifiable_endorser_block_before_the_committee_is_seated_is_incomplete(self):
+        # every voter has no seat yet (NotOnCommittee): a next block late enough makes no certificate
+        chains, events = self.uncertified()
+        verdict = lt.forging_verdict(chains, {1: set(), 2: set()}, events,
+                                     self.outcomes(voted=False, not_voted=["NotOnCommittee"], certifiable=True))
+        self.assertEqual(verdict["verdict"], "incomplete", verdict)
+        self.assertEqual(verdict["endorserBlocksCertifiable"], 0)
+
     def test_a_certifiable_endorser_block_left_uncertified_fails(self):
         chains, events = self.uncertified()
         verdict = lt.forging_verdict(chains, {1: set(), 2: set()}, events, self.outcomes(certifiable=True))
