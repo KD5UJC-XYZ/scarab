@@ -1,0 +1,41 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.ShelleyBbodyEra#injectShelley",
+    "given ledger.era.rules.ShelleyBbodyEra.allegra",
+    "given ledger.era.rules.ShelleyBbodyEra.mary",
+    "given ledger.era.rules.ShelleyBbodyEra.shelley",
+    "object ledger.era.rules.ShelleyBbodyEra",
+    "trait ledger.era.rules.ShelleyBbodyEra"
+   ],
+   "reason": "the evidence that an era's BBODY is Shelley's (type instance EraRule \"BBODY\" era = Shelley.BBODY era: Shelley/Era.hs:191, Allegra/Era.hs:45, Mary/Era.hs:35, cardano-ledger f649f975), one instance each for Shelley, Allegra and Mary and none for an era from Alonzo on, so that only those eras get a block run with no phase 2 (ShelleyBbodyBlockRun); it carries the era's injection of Shelley's UTXO failures under each build, InjectRuleFailure \"UTXO\" ShelleyUtxoPredFailure era, whose entries are ShelleyUtxo.injectShelleyFailure, AllegraUtxo.injectShelleyFailure and MaryUtxo.injectShelleyFailure (#85)"
+  },
+  {
+   "definitions": [
+    "class ledger.era.rules.ShelleyBbodyBlockRun",
+    "class ledger.era.rules.ShelleyBbodyBlockRun#Applied",
+    "class ledger.era.rules.ShelleyBbodyBlockRun#S",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#bbody",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#bbodyOf",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#eraBbody",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#holdingOf",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#injectShelley",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#ledgerDefect",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#readHeld",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#readOf",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#utxoStateDefect",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#writeHeld",
+    "enum ledger.era.rules.ShelleyRuleDefect",
+    "given ledger.era.rules.ShelleyBbodyBlockRun#given_Tell_F_Chain_BbodyEvent_E",
+    "type ledger.era.rules.ShelleyBbodyBlockRun#Header",
+    "type ledger.era.rules.ShelleyBbodyBlockRun#Held",
+    "type ledger.era.rules.ShelleyBbodyBlockRun#Result",
+    "type ledger.era.rules.ShelleyBbodyBlockRun#RuleDefect",
+    "type ledger.era.rules.ShelleyBbodyBlockRun#State"
+   ],
+   "reason": "the run of the rules on a block of an era whose BBODY is Shelley's (Shelley, Allegra, Mary, #85), which has no phase 2 (Shelley/Rules/Bbody.hs bbodyTransition, cardano-ledger f649f975): what every era's run has (EraApplyBlock, the reference's applyBlock) and nothing of the node's phase-2 observations, counters or body program, its events discarded (ComputeLedgerEvents off), what an admitted block comes to (Applied, the BBODY state), its state (S), the governance state held of the node's record through ShelleyGovStateRecord as Alonzo's and Babbage's runs hold theirs, the header evidence the 9df9f98c instances of ApplyBlock ask for (TPraosEraBlockHeader), the era's injection of Shelley's UTXO failures (ShelleyBbodyEra) and its defects (ShelleyRuleDefect), each typed as its rule raises it, the governance state the node's record cannot give among them and no script without a verdict; its BBODY (eraBbody) is Shelley's bbodyTransition, #85 stage 5 slice 10b's"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ShelleyBbodyBlockRun.scala"
+}
