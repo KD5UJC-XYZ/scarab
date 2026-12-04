@@ -679,9 +679,10 @@ object CurveTargets:
     operation.run(bytes, operation.offsets, new Check(operation.name))
 
   // The first call of each operation loads the oracles' and the vendored classes and builds their
-  // tables, more than the allocation bound of one input allows and not what it is for. The corpus is
-  // read before any input is probed, so it runs each operation once on its first seed, outside the
-  // probe and outside the tally of decoded inputs; the outcome is the probed runs' to report.
+  // tables, more than the allocation bound of one input allows and not what it is for. Reading the
+  // corpus, or the first check before its probe (a guard may probe before reading the corpus), runs
+  // each operation once on its first seed, outside the probe and outside the tally of decoded
+  // inputs; the outcome is the probed runs' to report.
   private lazy val arithmeticWarmed: Vector[Array[Byte]] =
     operations
       .flatMap(o => arithmeticSeedList.find(s => slots(unsigned(s, 0) % slots.size) == o))
@@ -694,7 +695,9 @@ object CurveTargets:
   private val arithmetic: Target = Target(
     arithmeticName,
     () => arithmeticWarmed,
-    in => Probe.run(arithmeticName, in)(if runArithmetic(in.bytes) then hit(arithmeticName))
+    in =>
+      val _ = arithmeticWarmed
+      Probe.run(arithmeticName, in)(if runArithmetic(in.bytes) then hit(arithmeticName))
   )
 
   // --- Ed25519 verification ---------------------------------------------------------------------
@@ -1020,7 +1023,8 @@ object CurveTargets:
     verdicts(triple(bytes), new Check("Ed25519 verification"))
 
   // As the arithmetic's: one seed of each construction run outside the probe and the tally, when
-  // the corpus is read, loads the verifiers' and the oracles' classes.
+  // the corpus is read or before the first check's probe, loads the verifiers' and the oracles'
+  // classes.
   private lazy val verificationWarmed: Vector[Array[Byte]] =
     val seeds = verificationSeeds()
     (0 until 3)
@@ -1036,7 +1040,10 @@ object CurveTargets:
   private val verification: Target = Target(
     verificationName,
     () => verificationWarmed,
-    in => Probe.run(verificationName, in)(if runVerification(in.bytes) then hit(verificationName)),
+    in =>
+      val _ = verificationWarmed
+      Probe.run(verificationName, in)(if runVerification(in.bytes) then hit(verificationName))
+    ,
     share = 4
   )
 

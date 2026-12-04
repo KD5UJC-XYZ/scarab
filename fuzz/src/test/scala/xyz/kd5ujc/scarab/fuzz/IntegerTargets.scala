@@ -250,8 +250,8 @@ object IntegerTargets:
     small ++ large :+ halfSplit
 
   // The first case of each route loads the classes it runs, more than an input's allocation bound
-  // allows: each route runs once on a seed outside the probe, as `CurveTargets` warms its
-  // operations.
+  // allows: each route runs once on a seed outside the probe, when the corpus is read or before the
+  // first check's probe, as `CurveTargets` warms its operations.
   private lazy val warmed: Vector[Array[Byte]] =
     val all = seeds()
     (0 until 3)
@@ -269,7 +269,10 @@ object IntegerTargets:
     Target(
       name,
       () => warmed,
-      in => Probe.run(name, in, perByte = 4000)(if run(in.bytes) then hit()),
+      in =>
+        val _ = warmed
+        Probe.run(name, in, perByte = 4000)(if run(in.bytes) then hit())
+      ,
       share = 10
     )
   )
