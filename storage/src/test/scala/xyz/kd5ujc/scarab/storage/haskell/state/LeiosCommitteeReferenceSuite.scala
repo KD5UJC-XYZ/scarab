@@ -142,23 +142,26 @@ class LeiosCommitteeReferenceSuite extends FunSuite:
 
   test("a seated key is seated as the state holds it, neither decoded nor its possession checked") {
     // `selectLeiosCommittee` seats `bksKey` straight (`State/Leios.hs:101, 116-120`,
-    // cardano-ledger cf400247): the key's possession was proven at registration (ledger#6226)
-    val (s, layout) = decoded("keys-seated-by-stake")
-    val first = byStake(s).head
+    // cardano-ledger cf400247): the key's possession was proven at registration (ledger#6226). A
+    // key no decoder admits (192 bytes of 1, off the curve) is seated as it is held
     val held = Bytes.fromArray(Array.fill[Byte](192)(1))
-    val replaced = withKeys(
-      s,
-      (id, k) =>
-        k match
-          case PoolBlsKey.Leios(Some(state)) if id == first =>
-            PoolBlsKey.Leios(Some(state.copy(key = held)))
-          case other => other
-    )
+    val epoch = EpochNo.fromUnsigned(7L)
+    val pool = LeiosGen.stakePoolSnapShot
+      .pureApply(org.scalacheck.Gen.Parameters.default, org.scalacheck.rng.Seed(1573L))
+      .copy(blsKey = PoolBlsKey.Leios(Some(BlsKeyState(held, epoch))))
+    val id = KeyHash
+      .fromBytes[StakePool](Bytes.fromArray(Array.fill[Byte](28)(2)))
+      .fold(e => fail(e.toString), identity)
     assertEquals(
       LeiosCommitteeSelection
-        .ofMark(replaced.mark, layout)
-        .map(_.seats.headOption.flatMap(_.verificationKey)),
-      Right(Some(held))
+        .select(
+          epoch,
+          EpochInterval.one,
+          LeiosCommitteeSize.fromBigInt(1).fold(e => fail(e.toString), identity),
+          Sorted.map(Vector(id -> pool))
+        )
+        .map(_.seats.map(_.verificationKey)),
+      Right(Vector(Some(held)))
     )
   }
 
