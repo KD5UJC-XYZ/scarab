@@ -114,9 +114,22 @@ object CekConformance:
       CaserBuiltin.forProtocol(ProtocolMajor.Dijkstra, _)
     )(using PlutusRelease.Plutus1_72)
 
+  /** The runner of plutus 1.73.0.0 (`CekEvaluator.hs:47-62`, `88917934`): 1.72.0.0's, with the
+    * release's default cost models and its policy filters; its corpus adds the cases of batch 7
+    * (`builtin/semantics` of `multiIndexArray`, `policies`, `assetCount`, `keepPolicies` and
+    * `dropPolicies`, plutus #8006, #8013) and records the refitted `unionValue` costs (#8052).
+    */
+  val Plutus173: CekConformance =
+    new CekConformance(
+      ReferenceCorpus.Plutus173,
+      SemanticsVariant.G,
+      DefaultCostModels.Plutus173.costs(SemanticsVariant.G),
+      CaserBuiltin.forProtocol(ProtocolMajor.Dijkstra, _)
+    )(using PlutusRelease.Plutus1_73)
+
   /** The runner of each release. */
   def of(tag: String): Option[CekConformance] =
-    Vector(Plutus170, Plutus171, Plutus172).find(_.tag == tag)
+    Vector(Plutus170, Plutus171, Plutus172, Plutus173).find(_.tag == tag)
 
   /** The denotations of `variant` in the release: the core ones and the others. */
   def denotations(variant: SemanticsVariant)(using PlutusRelease): Map[DefaultFun, Denotation] =
@@ -196,3 +209,6 @@ final class CekConformance171Suite extends CekConformanceGate(CekConformance.Plu
 
 /** The 1,011 cases of plutus 1.72.0.0 in its runner's profile, 1.71.0.0's. */
 final class CekConformance172Suite extends CekConformanceGate(CekConformance.Plutus172, 1011)
+
+/** The 1,102 cases of plutus 1.73.0.0 in its runner's profile, batch 7's among them. */
+final class CekConformance173Suite extends CekConformanceGate(CekConformance.Plutus173, 1102)

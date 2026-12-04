@@ -13,6 +13,7 @@ enum ReferenceRelease(val tag: String):
   case Plutus1_70 extends ReferenceRelease("1.70.0.0")
   case Plutus1_71 extends ReferenceRelease("1.71.0.0")
   case Plutus1_72 extends ReferenceRelease("1.72.0.0")
+  case Plutus1_73 extends ReferenceRelease("1.73.0.0")
 
 /** The test resources `plutus-reference`: one copy of the plutus data, read per release.
   *

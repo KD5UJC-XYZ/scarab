@@ -71,3 +71,14 @@ final class Conformance172Suite
       Some(CekConformance.Plutus172.backend),
       1011
     )
+
+/** The conformance gate of the own evaluator at plutus 1.73.0.0, in that release's runner profile
+  * ([[CekConformance.Plutus173]]): 1.72.0.0's cases, with `unionValue` 's refitted costs, and the
+  * 91 cases of batch 7.
+  */
+final class Conformance173Suite
+    extends ConformanceGate(
+      ReferenceCorpus.Plutus173,
+      Some(CekConformance.Plutus173.backend),
+      1102
+    )

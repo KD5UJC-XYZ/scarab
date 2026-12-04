@@ -101,3 +101,6 @@ final class FlatConformance171Suite extends FlatConformanceGate(CekConformance.P
   * of free variables, which the Flat decoder refuses wherever the variable is.
   */
 final class FlatConformance172Suite extends FlatConformanceGate(CekConformance.Plutus172, 908)
+
+/** The Flat forms of plutus 1.73.0.0's cases in its runner's profile, batch 7's among them. */
+final class FlatConformance173Suite extends FlatConformanceGate(CekConformance.Plutus173, 999)
