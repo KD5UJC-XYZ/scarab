@@ -26,6 +26,11 @@
   {
    "definitions": [
     "class ledger.Block.Segments",
+    "def ledger.Block.Segments#auxiliary",
+    "def ledger.Block.Segments#block",
+    "def ledger.Block.Segments#bodies",
+    "def ledger.Block.Segments#length",
+    "def ledger.Block.Segments#witnesses",
     "def ledger.Block.Segments.auxiliaryMap",
     "def ledger.Block.Segments.block",
     "def ledger.Block.Segments.counts",
@@ -34,9 +39,12 @@
     "def ledger.Block.Segments.list",
     "def ledger.Block.decodeSegments",
     "object ledger.Block.Segments",
+    "val ledger.Block.Segments#era",
+    "val ledger.Block.Segments#header",
+    "val ledger.Block.Segments#version",
     "val ledger.Block.Segments.duplicate"
    ],
-   "reason": "a Shelley-based block read up to its body's segments through the envelope and header code Block.decode uses, and the block decoder's own checks of the segments (an array, a map, an index, the counts, a duplicate index) and its reading of the block once they are read, for the era readers that read the segments in the reference's order (ShelleyEraBlock, #85); the reference's reading is the readers' entries' counterpart"
+   "reason": "a Shelley-based block read up to its body's segments through the envelope and header code Block.decode uses, and the block decoder's own checks of the segments (an array, a map, a key decodeInt reads, an index, the counts, a duplicate index, the block's list length checked after its header and body as decodeRecordNamed \"Block\" checks it), each segment given only where the list holds it and its reading of the block once they are read, for the era readers that read the segments in the reference's order (ShelleyEraBlock, #85); the reference's reading is the readers' entries' counterpart"
   },
   {
    "definitions": [

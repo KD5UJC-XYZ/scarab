@@ -336,13 +336,13 @@
   },
   "def ledger.era.rules.ShelleyBbody.bbodyTransition": {
    "class": "Mirror",
-   "digest": "64bb77887622c09a",
+   "digest": "b6ca5ef596b40368",
    "evidence": [
     "ShelleyEraBbodySuite",
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the era's LEDGERS a function the caller gives, nested here as trans nests EraRule \"LEDGERS\"; the signal the block with its header's classes as using clauses; the epoch outside EpochNo a raised defect; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the era's LEDGERS a function the caller gives, nested here as trans nests EraRule \"LEDGERS\"; the signal the block with its header's classes as using clauses; the epoch outside EpochNo a raised defect; only at an era whose BBODY is Shelley's (ShelleyBbodyEra, the reference's EraRule \"BBODY\" era ~ BBODY era), ShelleyBbodyBlockRunSuite refusing it at Alonzo; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "differs",
    "upstream": [
     {
@@ -460,7 +460,7 @@
   },
   "def ledger.era.rules.ShelleyEraBbody.shelleyEraBbody": {
    "class": "Mirror",
-   "digest": "2a725cf3367f7741",
+   "digest": "5cf6e7a6bb2a54e5",
    "evidence": [
     "ShelleyEraBbodySuite",
     "AllegraEraBbodySuite",
