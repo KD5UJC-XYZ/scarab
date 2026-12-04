@@ -78,12 +78,17 @@ object ShelleyBlockBody:
     *     all the same; from 9 an index named twice is refused once the map is read;
     *   - the indices kept within the bodies (`auxDataSeqDecoder`, `Internal.hs:231-244`);
     *   - the counts of bodies and witness sets equal (`:266-274`);
+    *   - and, the body read, the block's list of its header and three segments, as
+    *     `decodeRecordNamed "Block"` checks its length after the header's and the body's decoders
+    *     (`Block.hs:99-111`, `Decoding/Decoder.hs:691-709`; a segment the list does not hold is
+    *     refused where it is read);
     *
     * and then the transactions put together from their parts by `tx` (`segWitAnnTx`), with the
     * block's size and hash, of the bytes the segments were read from, which the block decoder reads
     * them into (`FlatBlock.Segments.block`). The block decoder's own reading
-    * (`FlatBlock.decodeShelley`) checks the counts and the indices before any part is read
-    * ([[ofDecoded]]); this reading does not. The CBOR of the whole block is parsed before any of it
+    * (`FlatBlock.decodeShelley`) checks the list's length, the counts and the indices before any
+    * part is read ([[ofDecoded]]); this reading does not. An auxiliary key `decodeInt` does not
+    * read is refused as such, where its entry is read, apart from an index the bodies do not have. The CBOR of the whole block is parsed before any of it
     * is read, as for every era: a block whose bytes are not CBOR is refused for that, wherever the
     * fault is.
     */
@@ -95,19 +100,18 @@ object ShelleyBlockBody:
   )(
       tx: (B, W, Option[A]) => Tx[TxLevel.Top, E]
   ): Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[E])] =
-    val parts = segments.parts
     def decoder[X](r: Either[xyz.kd5ujc.scarab.ledger.ChainError, X]) =
       r.leftMap(AlonzoBlockError.Decode(_))
     def era[X](r: Either[EraTxError, X]) = r.leftMap(AlonzoBlockError.of)
     for
-      bodyNodes <- decoder(FlatBlock.Segments.list(parts(1)))
+      bodyNodes <- decoder(segments.bodies.flatMap(FlatBlock.Segments.list))
       bodies <- era(bodyNodes.traverse(n => body(n.original)))
-      witNodes <- decoder(FlatBlock.Segments.list(parts(2)))
+      witNodes <- decoder(segments.witnesses.flatMap(FlatBlock.Segments.list))
       witnesses <- era(witNodes.traverse(n => wits(n.original)))
-      entries <- decoder(FlatBlock.Segments.auxiliaryMap(parts(3)))
+      entries <- decoder(segments.auxiliary.flatMap(FlatBlock.Segments.auxiliaryMap))
       read <- entries.traverse { (k, v) =>
         for
-          key <- decoder(FlatBlock.Segments.key(k, bodies.size))
+          key <- decoder(FlatBlock.Segments.key(k))
           value <- era(aux(v.original))
         yield (key, (k, value))
       }
@@ -124,6 +128,8 @@ object ShelleyBlockBody:
         FlatBlock.Segments.index(k, key, bodies.size).map(_ -> value)
       }).map(_.toMap)
       _ <- decoder(FlatBlock.Segments.counts(bodies.size, witnesses.size))
+      // the block's list of four items, checked after its header and body are read
+      _ <- decoder(segments.length)
       envelope <- decoder(FlatBlock.Segments.block(segments))
       hash <- Hash32
         .fromBytes(envelope.bodyHash)
@@ -131,7 +137,7 @@ object ShelleyBlockBody:
     yield (
       envelope,
       new ShelleyBlockBody[E](
-        bodies.indices.toVector.map(i => tx(bodies(i), witnesses(i), auxData.get(i))),
+        bodies.lazyZip(witnesses).lazyZip(bodies.indices).map((b, w, i) => tx(b, w, auxData.get(i))),
         envelope.bodySize,
         hash
       )

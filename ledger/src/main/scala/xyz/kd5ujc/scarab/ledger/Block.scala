@@ -305,33 +305,75 @@ object Block:
     )
 
   /** A block of a Shelley-based era read up to its body's segments, none of them read: the era its
-    * envelope names, its header, the decoder version of the era, and the block's parts (`[header,
-    * bodies, witnesses, auxiliary data, ...]`), as [[segregated]] takes them. Made only by
-    * [[decodeSegments]], for a reader that reads the segments itself, in the reference's order
-    * (`era.ShelleyEraBlock`).
+    * envelope names, its header, the decoder version of the era, and the items of the block's list
+    * after the header, each segment ([[bodies]], [[witnesses]], [[auxiliary]]) given only if the
+    * list holds it, and the list's declared length ([[length]]) checked apart, after the reader of
+    * the segments has read them, as `decodeRecordNamed "Block"` checks it after the header's and
+    * the body's decoders (`Block.hs:99-111`, `Decoding/Decoder.hs:691-709`, cardano-ledger
+    * f649f975). Made only by [[decodeSegments]], for a reader that reads the segments itself, in
+    * the reference's order (`era.ShelleyEraBlock`).
     */
-  private[ledger] final case class Segments(
-      era: Era,
-      header: Header.Shelley,
-      version: DecoderVersion,
-      parts: Vector[Node]
-  )
+  private[ledger] final class Segments private[Block] (
+      val era: Era,
+      val header: Header.Shelley,
+      val version: DecoderVersion,
+      items: Vector[Node]
+  ):
+    /** The segment of the transactions' bodies. */
+    def bodies: Either[ChainError, Node] = item(1)
 
-  /** A block of a Shelley-based era read as [[decodeShelley]] reads it, up to its header: the whole
-    * block parsed as CBOR, the envelope and the header of the era its tag names, with the same
-    * refusals; its body's segments not read ([[Segments]]). A Dijkstra block is read whole, as
-    * [[decodeShelley]] reads it (the `Left`). The checks of [[segregated]] (the counts of bodies
-    * and witness sets, the auxiliary data's indices) are left to the reader of the segments
-    * ([[Segments.read]]).
+    /** The segment of the transactions' witness sets. */
+    def witnesses: Either[ChainError, Node] = item(2)
+
+    /** The segment of the auxiliary data. */
+    def auxiliary: Either[ChainError, Node] = item(3)
+
+    /** The block's list of four items, its header and three segments, as the reference's record
+      * of `1 + numSegComponents` items (`Block.hs:106-111`): a list of another length refused as
+      * the block decoder refuses it.
+      */
+    def length: Either[ChainError, Unit] = Either.cond(items.sizeIs == 4, (), lengthFailure)
+
+    // a list too short for the item: refused where the reference's decoder meets its absence
+    private def item(i: Int): Either[ChainError, Node] = items.lift(i).toRight(lengthFailure)
+
+    private def lengthFailure: ChainError =
+      fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, items.size))
+
+    /** The block of these segments, read by [[segregated]] once its length is checked: its
+      * transactions' parts, and the size and the hash of its body, of the bytes they were read
+      * from.
+      */
+    private[Block] def block: Either[ChainError, Shelley] =
+      length
+        .flatMap(_ => segregated(items, era, version))
+        .map(body =>
+          Shelley(era, header, body.transactions, body.size, body.hash, body.segments)
+        )
+
+  /** A block of a Shelley, Allegra or Mary block read as [[decodeShelley]] reads it, up to its
+    * header: the whole block parsed as CBOR and the envelope, with the same refusals; then the
+    * block's list, of any length, and the header of the era its tag names, its body's segments not
+    * read and the list's length not checked ([[Segments]]). A block of another era is read whole,
+    * as [[decodeShelley]] reads it (the `Left`). The checks of [[segregated]] (the counts of bodies
+    * and witness sets, the auxiliary data's indices) and of the list's length are left to the
+    * reader of the segments.
     */
   private[ledger] def decodeSegments(raw: Bytes): Either[ChainError, Either[Block, Segments]] =
     decodeWith(raw, DetachedRecords.Shapes.block)(root =>
       envelope(root, None).flatMap {
-        case Enveloped.Shelley(era, n) =>
+        case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
           val version = DecoderVersion.of(era)
-          shelley(era, version, n).map((header, parts) =>
-            Right(Segments(era, header, version, parts))
-          )
+          for
+            items <- CborRead.array(n, DecodeField.Block).leftMap(fail)
+            first <- items.headOption.toRight(
+              fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, items.size))
+            )
+            header <- Header.fromRaw(era, first.original, version)
+          yield Right(new Segments(era, header, version, items))
+        // a block of an era with invalid transactions, read as the block decoder reads it
+        case Enveloped.Shelley(_, _) =>
+          read(root, None, DecoderVersion.of).map(Left(_))
         case Enveloped.Dijkstra => LeiosBlock.read(root).map(b => Left(Dijkstra(b)))
         // no epoch slots are given, so the envelope refuses a Byron block before this
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
@@ -343,7 +385,7 @@ object Block:
       * that is an array ([[list]]), the auxiliary data a map ([[auxiliaryMap]]), a key of it of the
       * shape `decodeInt` reads ([[key]]), an index within the bodies ([[index]]), the counts of
       * bodies and witness sets equal ([[counts]]), a duplicate index ([[duplicate]]), and the block
-      * once its segments are read ([[block]]).
+      * once its segments are read and its length checked ([[block]]).
       */
     def list(n: Node): Either[ChainError, Vector[Node]] = Block.list(n)
 
@@ -360,11 +402,20 @@ object Block:
           )
         )
 
-    /** The key `n` as `decodeInt` reads it; another shape refused as an index the bodies do not
-      * have, as [[segregated]] refuses it.
+    /** The key `n` as `decodeInt` reads it (an integer item in the range of `Int64`), refused as
+      * the key it is not, where the entry is read; the block decoder's own reading refuses it as an
+      * index the bodies do not have, after the map ([[segregated]]).
       */
-    def key(n: Node, bound: Int): Either[ChainError, BigInt] =
-      integer(n).toRight(fail(LedgerDecodeError.TransactionIndex(n.value, bound)))
+    def key(n: Node): Either[ChainError, BigInt] =
+      integer(n).toRight(
+        fail(
+          LedgerDecodeError.Expected(
+            DecodeField.AuxiliaryData,
+            LedgerDecodeError.Shape.Integer,
+            n.value
+          )
+        )
+      )
 
     /** The index `key` of the key `n` within `bound` bodies. */
     def index(n: Node, key: BigInt, bound: Int): Either[ChainError, Int] =
@@ -383,21 +434,9 @@ object Block:
 
     val duplicate: ChainError = fail(LedgerDecodeError.DuplicateKey(DecodeField.AuxiliaryData))
 
-    /** The block of `segments`, read by [[segregated]] after the reader of the segments read them:
-      * its transactions' parts, and the size and the hash of its body, of the bytes they were read
-      * from.
+    /** The block of `segments` once the reader of the segments has read them ([[Segments.block]]).
       */
-    def block(segments: Segments): Either[ChainError, Shelley] =
-      segregated(segments.parts, segments.era, segments.version).map(body =>
-        Shelley(
-          segments.era,
-          segments.header,
-          body.transactions,
-          body.size,
-          body.hash,
-          body.segments
-        )
-      )
+    def block(segments: Segments): Either[ChainError, Shelley] = segments.block
 
   /** The entries of a block body's auxiliary data map, keyed by its transactions' indices, read by
     * `decodeIntMap` (`libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs:
