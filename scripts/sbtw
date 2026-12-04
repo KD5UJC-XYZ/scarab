@@ -15,7 +15,17 @@ fi
 mkdir -p "$cache"
 jar="$cache/sbt-launch-$version.jar"
 if [ ! -f "$jar" ]; then
-  curl --fail --location --proto '=https' "https://repo.maven.apache.org/maven2/org/scala-sbt/sbt-launch/$version/sbt-launch-$version.jar" -o "$jar"
+  # Maven Central answers a burst of downloads from one address with 429 (a fresh CI runner, a release candidate):
+  # curl's --retry waits out that answer and the other transient ones. The launcher is written under a temporary name
+  # and renamed only once its digest matches, so an interrupted or concurrent download never leaves a bad jar here.
+  part="$(mktemp "$cache/sbt-launch-$version.XXXXXX")"
+  trap 'rm -f "$part"' EXIT
+  curl --fail --location --proto '=https' --retry 8 --retry-connrefused \
+    "https://repo.maven.apache.org/maven2/org/scala-sbt/sbt-launch/$version/sbt-launch-$version.jar" -o "$part"
+  printf '%s  %s\n' "$sha" "$part" | sha256sum --check --status
+  chmod 644 "$part"
+  mv "$part" "$jar"
+  trap - EXIT
 fi
 printf '%s  %s\n' "$sha" "$jar" | sha256sum --check --status
 # sbt has two sockets, each named from a hash of the build's path: the boot socket under XDG_RUNTIME_DIR, and the
