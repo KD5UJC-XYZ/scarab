@@ -6,7 +6,7 @@ import cats.effect.std.AtomicCell
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, LeiosAnnouncements}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, ElState, LeiosAnnouncements}
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -39,6 +39,13 @@ final case class LeiosValidAnnouncement(
       onsetPicos + BigInt(LeiosNotifyHandling.MaxAnnouncementAgeSend.toNanos) * 1000
     )
 
+/** Whether a new announcement is the second of its election, which proves that the election's
+  * electee equivocated (`WhetherEquivocationProof`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/AnnounceState.hs:93-98`).
+  */
+enum WhetherEquivocationProof derives CanEqual:
+  case EquivocationProof, NotEquivocationProof
+
 /** The announcements the node has accepted, from whichever peer (`AnnounceState`'s `announced` and
   * `prunedTo`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:71-79`):
   * `selfPeer`, at most two per election, and `prunedTo`, the slot every election before which is
@@ -47,14 +54,21 @@ final case class LeiosValidAnnouncement(
 final case class LeiosCentral(selfPeer: LeiosAnnouncements[AnnouncingHeader], prunedTo: Word64):
   /** The part of `onValidAnnouncement` (`AnnounceState.hs:112-126` at a65b396b) that decides
     * whether `anc` is new: of an election before `prunedTo` it is not, nor a repeat or a third of
-    * its election; a new one is accepted. An announcement of a stale counter never reaches here:
-    * its validation ignores it ([[LeiosNotifyHandling]]), and a header the node validated or forged
-    * is fresh.
+    * its election; a new one is accepted, and is an equivocation's proof where it is the second of
+    * its election (`AnnounceState.hs:132-134` at a65b396b). An announcement of a stale counter
+    * never reaches here: its validation ignores it ([[LeiosNotifyHandling]]), and a header the node
+    * validated or forged is fresh.
     */
-  def accepted(anc: AnnouncingHeader): Option[LeiosCentral] =
+  def accepted(anc: AnnouncingHeader): Option[(WhetherEquivocationProof, LeiosCentral)] =
     val el = anc.fields.election
     if el.slot.toBigInt < prunedTo.toBigInt then None
-    else selfPeer.extendLive(el, anc).toOption.map((_, self) => copy(selfPeer = self))
+    else
+      selfPeer.extendLive(el, anc).toOption.map { (st, self) =>
+        val proof = st match
+          case ElState.OneAnnouncement(_)     => WhetherEquivocationProof.NotEquivocationProof
+          case ElState.TwoAnnouncements(_, _) => WhetherEquivocationProof.EquivocationProof
+        (proof, copy(selfPeer = self))
+      }
 
   /** `pruneAnnounceState` (`AnnounceState.hs:193-201` at a65b396b): every election before the
     * immutable tip's slot forgotten, and that slot the floor below which an announcement is
@@ -83,21 +97,25 @@ final class LeiosAnnounceState[F[_]] private (
 
   /** `onValidAnnouncement` (`AnnounceState.hs:100-134` at a65b396b): a new announcement accepted,
     * appended to the relay log until `maxAnnouncementAgeSend` after its onset where it is no older
-    * than that ([[LeiosValidAnnouncement.relayedUntil]]), and acted on (`publishLocally`), all in
-    * one step that no cancellation splits, as the reference accepts it and its caller acts on it in
-    * one transaction; an announcement that is not new changes nothing. The append comes before the
-    * announcement counts as accepted ([[hasAnnouncement]]), so a vote for it, which only an
-    * accepted announcement admits, is appended after it.
+    * than that ([[LeiosValidAnnouncement.relayedUntil]]), and acted on by `onNew`, told whether it
+    * proves an equivocation (`WhetherNewAnnouncement`), all in one step that no cancellation
+    * splits, as the reference accepts it and its caller acts on it in one transaction; an
+    * announcement that is not new changes nothing. The append comes before the announcement counts
+    * as accepted ([[hasAnnouncement]]), so a vote for it, which only an accepted announcement
+    * admits, is appended after it.
     */
-  def onValidAnnouncement(valid: LeiosValidAnnouncement, publishLocally: F[Unit]): F[Unit] =
+  def onValidAnnouncement(
+      valid: LeiosValidAnnouncement,
+      onNew: WhetherEquivocationProof => F[Unit]
+  ): F[Unit] =
     F.uncancelable(_ =>
       cell.evalUpdate(st =>
         st.accepted(valid.anc) match
           case None => F.pure(st)
-          case Some(next) =>
+          case Some((proof, next)) =>
             valid.relayedUntil.traverse_(
               relayLog.append(NotifyLog.Notification.Announcement(valid.anc), _)
-            ) *> publishLocally.as(next)
+            ) *> onNew(proof).as(next)
       )
     )
 

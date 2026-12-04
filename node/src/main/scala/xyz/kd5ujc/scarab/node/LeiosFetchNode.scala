@@ -206,7 +206,12 @@ final class LeiosFetchNode[F[_]] private (
     * ([[LeiosAnnounceState.onValidAnnouncement]]).
     */
   def announcedCentrally(anc: AnnouncingHeader, publishLocally: F[Unit]): F[Unit] =
-    central.validHeaderAnnouncement(anc).flatMap(central.onValidAnnouncement(_, publishLocally))
+    // a forged one is acted on whether or not it proves an equivocation, as the reference's forge
+    // queues its endorser block (`onForgedEb`, ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:670-677`)
+    central
+      .validHeaderAnnouncement(anc)
+      .flatMap(central.onValidAnnouncement(_, _ => publishLocally))
 
   /** The decision loop and its pruning for the life of the resource ([[LeiosFetchKernel.run]]). */
   def kernel[E](

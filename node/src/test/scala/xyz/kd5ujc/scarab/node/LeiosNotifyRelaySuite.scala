@@ -330,18 +330,57 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     LeiosValidAnnouncement(a, secs(1), 0.seconds)
 
   test("the node relays both announcements of an election, but no third, and no repeat") {
+    // "the node relays both announcements of an election, but no third" (Relay.hs:244-251 at
+    // a65b396b): the second is new and proves the equivocation, a repeat and a third are not new
     val third = rival.copy(header = rival.header.copy(hash = Bytes(Vector.fill(32)(8.toByte))))
     for
       st <- announceState()
-      published <- SignallingRef.of[IO, Int](0)
+      told <- SignallingRef.of[IO, Vector[WhetherEquivocationProof]](Vector.empty)
       _ <- Vector(first, rival, first, third).traverse_(a =>
-        st.onValidAnnouncement(valid(a), published.update(_ + 1))
+        st.onValidAnnouncement(valid(a), proof => told.update(_ :+ proof))
       )
-      (log, count, accepted) <- (st.relayLog.current, published.get, st.get).tupled
+      (log, proofs, accepted) <- (st.relayLog.current, told.get, st.get).tupled
     yield
       assertEquals(readAll(log), List(announcementOf(first), announcementOf(rival)))
-      assertEquals(count, 2)
+      assertEquals(
+        proofs,
+        Vector(
+          WhetherEquivocationProof.NotEquivocationProof,
+          WhetherEquivocationProof.EquivocationProof
+        )
+      )
       assertEquals(accepted.selfPeer.live.size, 1)
+  }
+
+  dirs.test(
+    "an equivocation a peer relays is relayed on, and not acted on: its point is not written"
+  ) {
+    // ChainSync's callback and the LeiosNotify client act only on an announcement that proves no
+    // equivocation (`NodeToNode.hs:484-490`, `Network/NodeToNode/LeiosNotify.hs:97-99` at a65b396b)
+    dir =>
+      (store(dir), Resource.eval(LeiosAcquired.create[IO])).tupled.use { (rocks, acquired) =>
+        val notifying = acquired.notifying(rocks)
+        relaying(acquired).use { central =>
+          for
+            shared <- LeiosFetchShared.create[IO, Int](
+              LeiosOutstanding.empty[Int](StdGen.mk(4), Word64.clamped(0))
+            )
+            processed = (a: AnnouncingHeader) =>
+              LeiosChainSync.processCentrally(
+                shared,
+                central,
+                notifying,
+                e => IO.raiseError(new AssertionError(e.toString))
+              )(valid(a), None)
+            _ <- processed(first) *> processed(rival)
+            points <- ok(notifying.scanEbPoints)
+            log <- central.relayLog.current
+          yield
+            assertEquals(readAll(log), List(announcementOf(first), announcementOf(rival)))
+            assert(points.contains(first.fields.point))
+            assert(!points.contains(rival.fields.point))
+        }
+      }
   }
 
   test("an announcement of an election the node pruned is not new, and is not relayed") {
@@ -350,11 +389,11 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       st <- announceState()
       published <- SignallingRef.of[IO, Int](0)
       _ <- st.prunedToImmTip(w64(first.fields.election.slot.toBigInt + 1))
-      _ <- st.onValidAnnouncement(valid(first), published.update(_ + 1))
+      _ <- st.onValidAnnouncement(valid(first), _ => published.update(_ + 1))
       (log, count) <- (st.relayLog.current, published.get).tupled
       // the immutable tip's own election is kept, and taken
       _ <- st.prunedToImmTip(w64(next.fields.election.slot.toBigInt))
-      _ <- st.onValidAnnouncement(valid(next), published.update(_ + 1))
+      _ <- st.onValidAnnouncement(valid(next), _ => published.update(_ + 1))
       later <- st.relayLog.current
     yield
       assertEquals(readAll(log), Nil)
@@ -368,7 +407,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       published <- SignallingRef.of[IO, Int](0)
       _ <- st.onValidAnnouncement(
         LeiosValidAnnouncement(first, secs(1), 300.seconds + 1.nanosecond),
-        published.update(_ + 1)
+        _ => published.update(_ + 1)
       )
       (log, count, has) <- (
         st.relayLog.current,
@@ -388,7 +427,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         st <- announceState(onset = secs(100))
         _ <- IO.sleep(400.seconds)
         aged <- st.validHeaderAnnouncement(first)
-        _ <- st.onValidAnnouncement(aged, IO.unit)
+        _ <- st.onValidAnnouncement(aged, _ => IO.unit)
         log <- st.relayLog.current
       yield
         assertEquals(aged, LeiosValidAnnouncement(first, secs(100), 300.seconds))

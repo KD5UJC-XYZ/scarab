@@ -38,9 +38,9 @@ final case class NotifyLog(
 ):
   import NotifyLog.{Cursor, Entry, Notification}
 
-  /** `appendNotifyLog` (`NotifyLog.hs:121-142`): `n`, worth relaying until `expires`, appended at
-    * the end, unless the log was pruned past that time already; an announcement's point is recorded
-    * with the latest expiry of the announcements at it.
+  /** `appendNotifyLog` (`NotifyLog.hs:121-142` at a65b396b): `n`, worth relaying until `expires`,
+    * appended at the end, unless the log was pruned past that time already; an announcement's point
+    * is recorded with the latest expiry of the announcements at it.
     */
   def appended(n: Notification, expires: BigInt): Option[NotifyLog] =
     Option.unless(expires < prunedAt)(
@@ -60,15 +60,15 @@ final case class NotifyLog(
       )
     )
 
-  /** `nextNotifyLog` (`NotifyLog.hs:144-157`): the first notification at or after `cursor`, and the
-    * cursor just past it; none where the log holds none there yet.
+  /** `nextNotifyLog` (`NotifyLog.hs:144-157` at a65b396b): the first notification at or after
+    * `cursor`, and the cursor just past it; none where the log holds none there yet.
     */
   def next(cursor: Cursor): Option[(Entry, Cursor)] =
     entries.minAfter(cursor).map((at, entry) => (entry, at.next))
 
-  /** `pruneNotifyLog` (`NotifyLog.hs:159-170`): every notification no longer worth relaying at
-    * `now` dropped, and the time recorded, which only advances; the notifications untouched where
-    * none expired.
+  /** `pruneNotifyLog` (`NotifyLog.hs:159-170` at a65b396b): every notification no longer worth
+    * relaying at `now` dropped, and the time recorded, which only advances; the notifications
+    * untouched where none expired.
     */
   def pruned(now: BigInt): NotifyLog =
     val at = prunedAt.max(now)
@@ -83,9 +83,10 @@ final case class NotifyLog(
         announcedUntil.filter((_, until) => until >= now)
       )
 
-  /** One step of `leiosOfferRelay` (`NotifyLog.hs:180-217`): what the store `acquired` offered at
-    * its point, worth relaying exactly as long as the announcement there, where the log still holds
-    * one, and only then, so that a peer reading the log was sent the announcement first.
+  /** One step of `leiosOfferRelay` (`NotifyLog.hs:180-217` at a65b396b): what the store `acquired`
+    * offered at its point, worth relaying exactly as long as the announcement there, where the log
+    * still holds one, and only then, so that a peer reading the log was sent the announcement
+    * first.
     */
   def offered(acquired: LeiosEbNotification): Option[NotifyLog] =
     val (point, offer) = acquired match
@@ -95,8 +96,8 @@ final case class NotifyLog(
     announcedUntil.get(point).flatMap(appended(offer, _))
 
 object NotifyLog:
-  /** `NotifyCursor` (`NotifyLog.hs:102-110`): a position in the log, which only ever grows, one per
-    * notification appended.
+  /** `NotifyCursor` (`NotifyLog.hs:102-110` at a65b396b): a position in the log, which only ever
+    * grows, one per notification appended.
     */
   opaque type Cursor = BigInt
 
@@ -108,8 +109,8 @@ object NotifyLog:
 
   extension (cursor: Cursor) private def next: Cursor = cursor + 1
 
-  /** `Notification` (`NotifyLog.hs:73-82`): an announcement, by the header that announces it, a
-    * vote, an offer of an endorser block's body at its size, or of its closure.
+  /** `Notification` (`NotifyLog.hs:73-82` at a65b396b): an announcement, by the header that
+    * announces it, a vote, an offer of an endorser block's body at its size, or of its closure.
     */
   enum Notification:
     case Announcement(anc: AnnouncingHeader)
@@ -131,7 +132,7 @@ object NotifyLog:
     */
   final case class Entry(notification: Notification, expires: BigInt)
 
-  /** `newNotifyLog` (`NotifyLog.hs:112-119`): empty, last pruned at the epoch. */
+  /** `newNotifyLog` (`NotifyLog.hs:112-119` at a65b396b): empty, last pruned at the epoch. */
   val empty: NotifyLog =
     NotifyLog(SortedMap.empty, Cursor.Start, SortedMap.empty, BigInt(0), Map.empty)
 
@@ -152,17 +153,17 @@ final case class NotifyReader(
     requests: Int,
     announced: Map[Bytes, BigInt]
 ):
-  /** `incr` (`LeiosNotify.hs:204-210`): one request more, none where the peer already holds
-    * `depth`.
+  /** `incr` (`LeiosNotify.hs:204-210` at a65b396b): one request more, none where the peer already
+    * holds `depth`.
     */
   def requested(depth: Int): Option[NotifyReader] =
     Option.unless(requests >= depth)(copy(requests = requests + 1))
 
-  /** `serveNext` (`LeiosNotify.hs:212-223`) on `log`: the first notification at or after the cursor
-    * that this peer may be sent, as its reply, the cursor just past it and one request fewer; none
-    * where the log holds none yet, the cursor then past every vote passed over. The announcements
-    * this peer was sent are kept while the log could still hold a vote of theirs, until it is
-    * pruned past their expiry.
+  /** `serveNext` (`LeiosNotify.hs:212-223` at a65b396b) on `log`: the first notification at or
+    * after the cursor that this peer may be sent, as its reply, the cursor just past it and one
+    * request fewer; none where the log holds none yet, the cursor then past every vote passed over.
+    * The announcements this peer was sent are kept while the log could still hold a vote of theirs,
+    * until it is pruned past their expiry.
     */
   def taken(log: NotifyLog): (NotifyReader, Option[Reply]) =
     val kept = announced.filter((_, until) => until >= log.prunedAt)
@@ -191,8 +192,8 @@ object NotifyReader:
 
 /** The node's [[NotifyLog]] as its LeiosNotify servers share it: each append that adds a
   * notification wakes the servers waiting for one ([[next]]), in the same step, which no
-  * cancellation splits; pruning adds none, and wakes none (`pruneNotifyLog`,
-  * `NotifyLog.hs:159-162`).
+  * cancellation splits; pruning adds none, and wakes none (`pruneNotifyLog`, `NotifyLog.hs:159-162`
+  * at a65b396b).
   */
 final class LeiosNotifyLog[F[_]] private (state: Ref[F, LeiosNotifyLog.Held[F]])(using
     F: Concurrent[F]
@@ -208,8 +209,9 @@ final class LeiosNotifyLog[F[_]] private (state: Ref[F, LeiosNotifyLog.Held[F]])
   /** `pruneNotifyLog` at `now`, in picoseconds since the Unix epoch ([[NotifyLog.pruned]]). */
   def prune(now: BigInt): F[Unit] = state.update(h => h.copy(log = h.log.pruned(now)))
 
-  /** `leiosOfferRelay` (`NotifyLog.hs:200-217`): each acquisition of `acquisitions`, a subscription
-    * made before the node could acquire anything, offered in its turn, for as long as it runs.
+  /** `leiosOfferRelay` (`NotifyLog.hs:200-217` at a65b396b): each acquisition of `acquisitions`, a
+    * subscription made before the node could acquire anything, offered in its turn, for as long as
+    * it runs.
     */
   def relayOffers(acquisitions: Queue[F, LeiosEbNotification]): F[Nothing] =
     acquisitions.take.flatMap(offer).foreverM

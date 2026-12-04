@@ -152,10 +152,10 @@ object LeiosChainSync:
     * election the node pruned, and appended to the relay log its LeiosNotify servers read where it
     * is young enough (`onValidAnnouncement`, ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Leios/AnnounceState.hs:100-134`;
-    * [[LeiosAnnounceState.onValidAnnouncement]]); a new one then records its endorser block as
-    * awaited, with the onset `at` of its slot since the system start (`recordAnnouncedEb`), in the
-    * transaction cache (`recordAnnouncementInTxCache`), and its point in the store
-    * (`writeEbPoint`), whose failure goes to `fatal`.
+    * [[LeiosAnnounceState.onValidAnnouncement]]); a new one that proves no equivocation then
+    * records its endorser block as awaited, with the onset `at` of its slot since the system start
+    * (`recordAnnouncedEb`), in the transaction cache (`recordAnnouncementInTxCache`), and its point
+    * in the store (`writeEbPoint`), whose failure goes to `fatal`.
     */
   def processCentrally[F[_], P](
       shared: LeiosFetchShared[F, P],
@@ -180,9 +180,17 @@ object LeiosChainSync:
         )
         .rescue(e => F.pure(e.asLeft[Unit]))
         .flatMap(_.fold(fatal, F.pure))
+    // only an announcement that proves no equivocation is acted on, as the reference's ChainSync
+    // callback enqueues it and its LeiosNotify client hands it on (ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:484-490`,
+    // `Network/NodeToNode/LeiosNotify.hs:97-99`)
     central.onValidAnnouncement(
       valid,
-      recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+      {
+        case WhetherEquivocationProof.NotEquivocationProof =>
+          recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+        case WhetherEquivocationProof.EquivocationProof => F.unit
+      }
     )
 
   /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers

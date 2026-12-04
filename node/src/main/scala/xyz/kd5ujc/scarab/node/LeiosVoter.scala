@@ -127,6 +127,27 @@ object LeiosVoter:
             .fold(e => Raise[F, LeiosVotingFault].raise(LeiosVotingFault.Timing(e)), Async[F].pure)
     )
 
+  /** The diffusion period of the selection's Dijkstra parameters (`leiosDiffusionPeriodLength`),
+    * none in another era: how much longer a vote is relayed than it may be cast, the vote window
+    * ending `3 L_hdr + L_vote + L_diff` after its slot's onset (`leiosVoteWindow`,
+    * ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:434-447`).
+    */
+  def diffusion[F[_]: Async](chain: F[VolatileChain[MirrorState]])(using
+      Raise[F, LeiosVotingFault]
+  ): F[FiniteDuration] =
+    chain.flatMap(c =>
+      dijkstraOf(c.state) match
+        case None => Async[F].pure(Duration.Zero)
+        case Some(nes) =>
+          Word32
+            .from(EraLedger.curPParams(nes.es.ls.utxo.gov).leiosDiffusionPeriodLength)
+            .fold(
+              e => Raise[F, LeiosVotingFault].raise(LeiosVotingFault.Timing(e)),
+              period => Async[F].pure(period.toLong.millis)
+            )
+    )
+
   /** The closure check of the endorser block at `point` on the tip `tip` (`validateEbClosure`,
     * [[LeiosClosureCheck]]): the tip's state ticked to the block's slot, then the closure from
     * `lookup` applied to it at that slot, reapplying what `cache` holds validated, with the
@@ -201,15 +222,17 @@ object LeiosVoter:
             case EbClosureVerdict.Invalid(_) | EbClosureVerdict.Unreadable(_) => Async[F].unit
           }
         )
-      // relayed until the deadline of its window, in picoseconds since the Unix epoch, as every
-      // vote the vote state counts is (`recordVote`, ouroboros-consensus a65b396b
-      // `Ouroboros/Consensus/Leios/VoteState.hs:345-366`)
+      // relayed until its vote window ends, the deadline to cast it and the diffusion period after
+      // it, in picoseconds since the Unix epoch, as every vote the vote state records is
+      // (`recordVote` with `voteValidUntil`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/Leios/VoteState.hs:345-366`, of `castVotes` ' `electionWindow`,
+      // `Ouroboros/Consensus/Leios/Voting.hs:490-500`)
       def addVote(vote: Vote, election: Word64, deadline: FiniteDuration): F[AddVoteResult] =
-        systemStart.flatMap(start =>
+        (systemStart, LeiosVoter.diffusion(chain)).flatMapN((start, diffusion) =>
           votes.add(
             vote,
             Some(election),
-            Some(LeiosNotifyHandling.picos(start) + BigInt(deadline.toNanos) * 1000)
+            Some(LeiosNotifyHandling.picos(start) + BigInt((deadline + diffusion).toNanos) * 1000)
           )(using fault.contramap(LeiosVotingFault.Votes(_)))
         )
 

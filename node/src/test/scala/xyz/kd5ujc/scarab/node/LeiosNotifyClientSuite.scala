@@ -911,7 +911,17 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
 
   dirs.test(
     "a hot activation's LeiosNotify client receives the server's announcement and vote, then quits"
-  ) { dir =>
+  )(roundTrip(_, late = false))
+
+  dirs.test(
+    "a client that connects after the server announced and voted receives both from the server's log"
+  )(roundTrip(_, late = true))
+
+  /** The node's client against the node's server: the server announces and its vote state counts a
+    * vote, once the client's requests are held, or, `late`, before the client connects, which then
+    * reads them from the server's log; the client is told of the announcement and counts the vote.
+    */
+  private def roundTrip(dir: Path, late: Boolean) =
     (node(dir / "a"), node(dir / "b")).tupled.use { case ((server, served), (client, _)) =>
       for
         // the server's vote state relays into the server's log, as the node's does
@@ -952,6 +962,16 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           e => events.update(_ :+ e),
           AnnouncedHeaders(BigInt(21600))
         )
+        announceAndVote = server.announcedCentrally(first, IO.unit) *>
+          Handle
+            .allow[LeiosVotesDefect](
+              IO.realTimeInstant
+                .map(LeiosNotifyHandling.picos(_) + BigInt(60) * 1000000000000L)
+                .flatMap(until => serverVotes.add(vote(0), None, Some(until)))
+                .void
+            )
+            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+        _ <- announceAndVote.whenA(late)
         (a, b) <- Bearer.inMemory[IO](64)
         result <- typed(
           Served
@@ -979,17 +999,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         leiosNotify = Some(client.notifyInitiator(connection, context))
                       )
                       .use(connection =>
-                        // the client's requests are held before the announcement and the vote
-                        requests.waitUntil(_ >= 2) *>
-                          server.announcedCentrally(first, IO.unit) *>
-                          Handle
-                            .allow[LeiosVotesDefect](
-                              IO.realTimeInstant
-                                .map(LeiosNotifyHandling.picos(_) + BigInt(60) * 1000000000000L)
-                                .flatMap(until => serverVotes.add(vote(0), None, Some(until)))
-                                .void
-                            )
-                            .rescue(e => IO.raiseError(new AssertionError(e.toString))) *>
+                        // the client's requests are held before the announcement and the vote,
+                        // or the server's log holds both already
+                        requests.waitUntil(_ >= 2) *> announceAndVote.unlessA(late) *>
                           events.waitUntil(_.size >= 2) *>
                           // the clean end: the client quits, drains and has the server's MsgDone
                           connection.finishGracefully(false)
@@ -1024,7 +1036,6 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         assertEquals(counted.keySet.map(_.index), Set(0))
         assert(left.isEmpty)
     }
-  }
 
   dirs.test(
     "a refused reply ends the activation's LeiosNotify client as the peer's fault, tried again later"
