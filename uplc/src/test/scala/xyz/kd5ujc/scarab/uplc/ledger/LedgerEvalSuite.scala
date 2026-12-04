@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.ledger
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{
   Availability,
@@ -45,6 +46,9 @@ import xyz.kd5ujc.scarab.uplc.flat.{FlatWriter, ScriptDecodeError}
   * own: its defects give no verdict.
   */
 final class LedgerEvalSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val V1 = PlutusLanguage.V1
   private val V2 = PlutusLanguage.V2
   private val V3 = PlutusLanguage.V3
@@ -150,28 +154,33 @@ final class LedgerEvalSuite extends munit.FunSuite:
     assertEquals(failure(restricting(V1, open, protocol = pv11)).stage, Stage.Scope)
   }
 
-  // `UntypedPlutusCore/Check/Scope.hs:37-55` of plutus 1.70.0.0
+  // `UntypedPlutusCore/Check/Scope.hs:37-55` of plutus 1.70.0.0, `:44-61` of 1.72.0.0 in both modes
   test("the scope check: an index must be at least 1 and at most the number of lam around it") {
     def free(i: Long) = Left(FreeVariableError.FreeIndex(Word64.fromBits(i)))
-    assertEquals(Scope.check(v(1)), free(1))
-    assertEquals(Scope.check(lam(v(0))), free(0))
-    assertEquals(Scope.check(lam(v(1))), Right(()))
-    assertEquals(Scope.check(lam(v(2))), free(2))
-    assertEquals(Scope.check(lam(lam(v(2)))), Right(()))
-    assertEquals(Scope.check(lam(lam(v(-1)))), free(-1))
-    // pre-order, the function before the argument
-    assertEquals(Scope.check(app(v(5), v(7))), free(5))
-    assertEquals(Scope.check(app(lam(v(1)), v(3))), free(3))
-    // into delay and force, evaluated or not
-    assertEquals(Scope.check(lam(delay(v(2)))), free(2))
-    assertEquals(Scope.check(force(delay(v(1)))), free(1))
+    ScopeCheckMode.values.foreach { mode =>
+      assertEquals(Scope.check(mode, v(1)), free(1))
+      assertEquals(Scope.check(mode, lam(v(0))), free(0))
+      assertEquals(Scope.check(mode, lam(v(1))), Right(()))
+      assertEquals(Scope.check(mode, lam(v(2))), free(2))
+      assertEquals(Scope.check(mode, lam(lam(v(2)))), Right(()))
+      assertEquals(Scope.check(mode, lam(lam(v(-1)))), free(-1))
+      // pre-order, the function before the argument
+      assertEquals(Scope.check(mode, app(v(5), v(7))), free(5))
+      assertEquals(Scope.check(mode, app(lam(v(1)), v(3))), free(3))
+      // into delay and force, evaluated or not
+      assertEquals(Scope.check(mode, lam(delay(v(2)))), free(2))
+      assertEquals(Scope.check(mode, force(delay(v(1)))), free(1))
+    }
   }
 
-  test("the scope check does not look into constr fields, nor into any part of case") {
-    assertEquals(Scope.check(constr(0, v(1))), Right(()))
-    assertEquals(Scope.check(caseOf(v(1), unit)), Right(()))
-    assertEquals(Scope.check(caseOf(constr(0), unit, v(9))), Right(()))
-    assertEquals(Scope.check(lam(caseOf(v(2), v(0)))), Right(()))
+  test(
+    "the scope check of plutus 1.71.0.0 does not look into constr fields, nor into any part of case"
+  ) {
+    val mode = ScopeCheckMode.NoCaseConstr
+    assertEquals(Scope.check(mode, constr(0, v(1))), Right(()))
+    assertEquals(Scope.check(mode, caseOf(v(1), unit)), Right(()))
+    assertEquals(Scope.check(mode, caseOf(constr(0), unit, v(9))), Right(()))
+    assertEquals(Scope.check(mode, lam(caseOf(v(2), v(0)))), Right(()))
     // the machine finds the free variable only if it is evaluated
     val unevaluated = v110(lam(caseOf(constr(0), unit, v(9))))
     assertSucceeds(restricting(V3, unevaluated, Vector(one)))
@@ -644,7 +653,7 @@ final class LedgerEvalSuite extends munit.FunSuite:
     // a script as deep as its arguments: the scope check and the machine
     val nested = nest(depth, v(1))(t => app(lam(t), unit))
     SmallStack.run {
-      assertEquals(Scope.check(lam(nested)), Right(()))
+      ScopeCheckMode.values.foreach(mode => assertEquals(Scope.check(mode, lam(nested)), Right(())))
       val script = v100(lam(lam(lam(nested))))
       assertSucceeds(restricting(V1, script, Vector(one, one, one), budget = large))
       assertEquals(

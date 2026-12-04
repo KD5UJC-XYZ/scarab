@@ -40,7 +40,7 @@ class DefaultLocaleSuite extends FunSuite with DefaultLocaleFixture:
     */
   private def referenceNames(language: PlutusLanguage): Vector[String] =
     PlutusReference
-      .view(PlutusRelease.Plutus1_71)
+      .view(ReferenceRelease.Plutus1_71)
       .read(s"ledger-api/V${language.evaluatedAs.id + 1}-param-names.txt")
       .linesIterator
       .map(_.trim)

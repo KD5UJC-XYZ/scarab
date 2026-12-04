@@ -95,3 +95,9 @@ final class ConformanceCosting171Suite
       ReferenceCorpus.Plutus171,
       DefaultCostModels.costs(SemanticsVariant.G)
     )
+
+final class ConformanceCosting172Suite
+    extends ConformanceCostingGate(
+      ReferenceCorpus.Plutus172,
+      DefaultCostModels.Plutus172.costs(SemanticsVariant.G)
+    )

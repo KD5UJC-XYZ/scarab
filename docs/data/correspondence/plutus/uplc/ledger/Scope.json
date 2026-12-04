@@ -26,6 +26,26 @@
    }
   ]
  },
+ "entries": {
+  "enum uplc.ledger.ScopeCheckMode": {
+   "class": "Mirror",
+   "digest": "84a20334b8d4aad7",
+   "note": "the two modes of plutus 1.72.0.0's checkScope; 1.70.0.0 and 1.71.0.0 have the first only, as their one check",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "plutus-core/untyped-plutus-core/src/UntypedPlutusCore/Check/Scope.hs",
+     "lines": [
+      17,
+      19
+     ],
+     "repository": "IntersectMBO/plutus",
+     "revision": "152220ae3da8cd6ceaf2688094af541ac1245f58",
+     "symbol": "ScopeCheckMode"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

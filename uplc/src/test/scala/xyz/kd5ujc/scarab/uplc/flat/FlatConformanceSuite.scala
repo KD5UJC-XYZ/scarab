@@ -18,17 +18,17 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * `PlutusConformance/Common.hs:149-153`, `507cab8c`; the same at `261766ad`), which the runner
   * skips in this format and the text gate runs.
   */
-abstract class FlatConformanceGate(runner: CekConformance) extends munit.FunSuite:
+abstract class FlatConformanceGate(runner: CekConformance, size: Int = 906) extends munit.FunSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")
 
   private lazy val corpus =
     ReferenceCorpus.flatConformance(runner.tag).fold(p => fail(p.toString), identity)
 
   test(
-    s"plutus ${runner.tag}: the 906 cases with a Flat form, through the Flat decoder and the " +
+    s"plutus ${runner.tag}: the $size cases with a Flat form, through the Flat decoder and the " +
       "machine: results, budgets"
   ) {
-    assertEquals(corpus.cases.size, 906)
+    assertEquals(corpus.cases.size, size)
     assertEquals(corpus.textOnly.size, 103)
     val report = FlatConformance.run(corpus.cases, runner.backend.evaluate)
     println(
@@ -96,3 +96,8 @@ final class FlatConformanceSuite extends FlatConformanceGate(CekConformance.Plut
 
 /** The Flat forms of plutus 1.71.0.0's cases in its runner's profile. */
 final class FlatConformance171Suite extends FlatConformanceGate(CekConformance.Plutus171)
+
+/** The Flat forms of plutus 1.72.0.0's cases in its runner's profile: 1.71.0.0's and the two cases
+  * of free variables, which the Flat decoder refuses wherever the variable is.
+  */
+final class FlatConformance172Suite extends FlatConformanceGate(CekConformance.Plutus172, 908)

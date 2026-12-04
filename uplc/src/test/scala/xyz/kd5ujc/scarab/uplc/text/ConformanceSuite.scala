@@ -4,8 +4,9 @@ package xyz.kd5ujc.scarab.uplc.text
 import xyz.kd5ujc.scarab.uplc.ReferenceCorpus
 import xyz.kd5ujc.scarab.uplc.cost.CekConformance
 
-/** The 1,009 conformance cases of a plutus release through an evaluator of this module, with no
-  * exclusion: each result equal up to names and each budget exact.
+/** The conformance cases of a plutus release (1,009 up to 1.71.0.0, 1,011 in 1.72.0.0) through an
+  * evaluator of this module, with no exclusion: each result equal up to names and each budget
+  * exact.
   *
   * The evaluator runs the release's runner profile ([[CekConformance]]): for plutus 1.70.0.0
   * (`PlutusConformance/CekEvaluator.hs:46-61`, `Common.hs:509-542`, `507cab8c`) the default
@@ -24,20 +25,25 @@ import xyz.kd5ujc.scarab.uplc.cost.CekConformance
   *   the release whose cases run
   * @param backend
   *   the evaluator under test, none until there is one
+  * @param size
+  *   the number of cases of the release's corpus
   */
-abstract class ConformanceGate(tag: String, backend: Option[Conformance.Backend[?]])
-    extends munit.FunSuite:
+abstract class ConformanceGate(
+    tag: String,
+    backend: Option[Conformance.Backend[?]],
+    size: Int = 1009
+) extends munit.FunSuite:
 
   private def conforms[R](b: Conformance.Backend[R]): Unit =
     val cases = ReferenceCorpus.conformance(tag).fold(p => fail(p.toString), identity)
-    assertEquals(cases.size, 1009)
+    assertEquals(cases.size, size)
     val report = Conformance.run(cases, b.evaluate)
     println(s"plutus $tag conformance: ${report.conforming} of ${cases.size} cases conform")
     assert(report.mismatches.isEmpty, report.render(b.show))
 
-  test(s"the 1,009 cases of plutus $tag through the evaluator: results and budgets") {
+  test(s"the $size cases of plutus $tag through the evaluator: results and budgets") {
     backend.fold(
-      assume(false, s"incomplete: no evaluator; none of the 1,009 cases of $tag is evaluated")
+      assume(false, s"incomplete: no evaluator; none of the $size cases of $tag is evaluated")
     )(conforms(_))
   }
 
@@ -53,3 +59,15 @@ final class ConformanceSuite
   */
 final class Conformance171Suite
     extends ConformanceGate(ReferenceCorpus.Plutus171, Some(CekConformance.Plutus171.backend))
+
+/** The conformance gate of the own evaluator at plutus 1.72.0.0, in that release's runner profile
+  * ([[CekConformance.Plutus172]]): 1.71.0.0's cases and two more of free variables, one in a
+  * `constr` field and one in a `lam` body never applied, which the runner refuses before it
+  * evaluates (`PlutusConformance/CekEvaluator.hs:57-58`).
+  */
+final class Conformance172Suite
+    extends ConformanceGate(
+      ReferenceCorpus.Plutus172,
+      Some(CekConformance.Plutus172.backend),
+      1011
+    )

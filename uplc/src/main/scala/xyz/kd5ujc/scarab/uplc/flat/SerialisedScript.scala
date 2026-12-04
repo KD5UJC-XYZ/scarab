@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.uplc.flat
 
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.{Availability, PlutusLanguage, Program, ProtocolMajor}
+import xyz.kd5ujc.scarab.uplc.{Availability, PlutusLanguage, PlutusRelease, Program, ProtocolMajor}
 
 /** Why the ledger refuses to deserialise a script: the reference's `ScriptDecodeError`
   * (`PlutusLedgerApi/Common/SerialisedScript.hs:55-79`, plutus 1.70.0.0 `507cab8c`) with the
@@ -58,13 +58,14 @@ object SerialisedScript:
     * language is V1 or V2 (`SerialisedScript.hs:262-264`).
     *
     * The program's version is not checked here: it is a failure of the evaluation, not of the
-    * decoding ([[forEvaluation]]).
+    * decoding ([[forEvaluation]]). The release decides the decoder's bounds
+    * ([[Availability.maxBounds]]); nothing else here differs between the releases.
     */
   def deserialiseScript(
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[ScriptDecodeError, Program] =
+  )(using PlutusRelease): Either[ScriptDecodeError, Program] =
     val introduced = Availability.languageIntroducedIn(language)
     for
       _ <- Either.cond(
@@ -88,7 +89,7 @@ object SerialisedScript:
     * (`Eval.hs:124-127`, plutus 1.70.0.0): its version must be one the language has at `protocol`
     * (`plcVersionsAvailableIn`, [[Availability.programVersions]]); otherwise
     * `PlutusCoreLanguageNotAvailableError`, a failure of phase 2. The scope check that follows it
-    * (`Eval.hs:129-130`) is [[xyz.kd5ujc.scarab.uplc.ledger.Scope.check]].
+    * (`Eval.hs:129-130`; `:130-134` at 1.72.0.0) is [[xyz.kd5ujc.scarab.uplc.ledger.Scope.check]].
     */
   def forEvaluation(
       language: PlutusLanguage,

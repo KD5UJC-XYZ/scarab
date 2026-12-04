@@ -5,12 +5,14 @@ import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path, Paths}
 import scala.jdk.CollectionConverters.*
 
-/** A plutus release whose reference data the tests read. Each is recorded in
-  * `plutus-reference/releases.json`; [[PlutusReferenceSuite]] keeps the two lists equal.
+/** A plutus release whose reference data the tests read (the evaluator's own release is
+  * [[xyz.kd5ujc.scarab.uplc.PlutusRelease]]). Each is recorded in `plutus-reference/releases.json`;
+  * [[PlutusReferenceSuite]] keeps the two lists equal.
   */
-enum PlutusRelease(val tag: String):
-  case Plutus1_70 extends PlutusRelease("1.70.0.0")
-  case Plutus1_71 extends PlutusRelease("1.71.0.0")
+enum ReferenceRelease(val tag: String):
+  case Plutus1_70 extends ReferenceRelease("1.70.0.0")
+  case Plutus1_71 extends ReferenceRelease("1.71.0.0")
+  case Plutus1_72 extends ReferenceRelease("1.72.0.0")
 
 /** The test resources `plutus-reference`: one copy of the plutus data, read per release.
   *
@@ -83,7 +85,7 @@ object PlutusReference:
       .fold(throw _, identity)
       .map(_.tag)
 
-  private lazy val views: Map[PlutusRelease, View] =
-    PlutusRelease.values.map(release => release -> viewOf(root, release.tag)).toMap
+  private lazy val views: Map[ReferenceRelease, View] =
+    ReferenceRelease.values.map(release => release -> viewOf(root, release.tag)).toMap
 
-  def view(release: PlutusRelease): View = views(release)
+  def view(release: ReferenceRelease): View = views(release)

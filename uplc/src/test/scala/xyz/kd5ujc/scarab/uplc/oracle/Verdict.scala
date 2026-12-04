@@ -86,6 +86,8 @@ final case class ProfileContext(
 )
 
 object Verdict:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
 
   /** The reference's name of a machine error (`MachineError`, `PlutusCore/Evaluation/Machine/
     * Exception.hs:43-63`; `CekUserError`, `Cek/Internal.hs:497-505`, plutus 1.70.0.0), as the error

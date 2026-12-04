@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import munit.FunSuite
 import xyz.kd5ujc.scarab.uplc.{Constant, PlutusLanguage, Program, ProtocolMajor, Term}
 import xyz.kd5ujc.scarab.uplc.cek.{
@@ -37,6 +38,9 @@ import xyz.kd5ujc.scarab.uplc.ledger.{
   * which reads the kept check, must report that budget and those logs.
   */
 class EvaluatorPathsSuite extends FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
 
   private lazy val requests = RecordedRequests.sources.flatMap(_.requests)
@@ -97,8 +101,9 @@ class EvaluatorPathsSuite extends FunSuite:
         .fold(e => fail(s"$id: $e"), identity)
       val applied =
         r.args.foldLeft(program.term)((t, a) => Term.app(t, Term.constant(Constant.Data(a))))
-      val walked: Either[FreeVariableError, Unit] = Scope.check(applied)
-      assertEquals(Scope.applied(program), walked, id)
+      val mode = LedgerEval.scopeMode(protocol)
+      val walked: Either[FreeVariableError, Unit] = Scope.check(mode, applied)
+      assertEquals(Scope.applied(mode, program), walked, id)
       val term = LedgerEval
         .mkTermToEvaluate(r.language, protocol, program, r.args)
         .fold(e => fail(s"$id: $e"), identity)

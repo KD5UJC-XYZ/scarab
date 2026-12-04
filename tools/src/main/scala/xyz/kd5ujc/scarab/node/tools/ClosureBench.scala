@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
 import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorExtras, ProtocolExtras}
-import xyz.kd5ujc.scarab.ledger.{Nonce, StorageError, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.{Nonce, PlutusReleases, StorageError, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   NewEpochState,
@@ -24,7 +24,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.{LeiosClosureCheck, LeiosTxCache, NodeSetup, VerificationCache}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, MempoolEnv}
-import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTableStream}
@@ -328,7 +327,7 @@ object ClosureBench extends IOApp:
       closure <- closureOf(options.txs)
       _ <- log("closure", "transactions" -> Json.fromInt(closure.length))
       slot = snapshotSlot + 1
-      plutus = PlutusBackend.default
+      plutus = PlutusReleases.unsized(setup.globals.referenceBuild)
       env = MempoolEnv(setup.globals, setup.geometry, plutus.interruptible, plutus.decoder)
       at <- SlotNo.fromBigInt(slot).leftMap(v => Problem.Tick(v.toString)).liftTo[IO]
       tick = IO

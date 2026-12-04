@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.{
   NativeLibraryError,
   NativeLibraryProblem,
   NodeError,
+  PlutusReleases,
   StorageError
 }
 import cats.data.EitherT
@@ -1726,8 +1727,12 @@ object Main extends IOApp:
     val setup = loaded.copy(praos = loaded.praos.copy(verdicts = cache))
     // the node's LeiosTxCache, before the chain database whose collections evict it
     // (`newHashTableLeiosTxCache`, `Node.hs:560-581` at ouroboros-consensus 2416493b)
-    // the Plutus backend of the run, its program cache bounded by the heap
-    (LeiosTxCache.create[IO], IO(Runtime.getRuntime.maxMemory).map(PlutusBackend.forHeap))
+    // the Plutus backend of the run, of the plutus release the build whose rules the ledger follows
+    // links, its program cache bounded by the heap
+    (
+      LeiosTxCache.create[IO],
+      IO(Runtime.getRuntime.maxMemory).map(PlutusReleases.backend(setup.globals.referenceBuild, _))
+    )
       .flatMapN { (txCache, plutus) =>
         val run =
           Startup(
