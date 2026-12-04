@@ -703,7 +703,8 @@ class LeiosCodecSuite extends ScalaCheckSuite:
       Left(LeiosWireError.BitmapWindowsNotAscending(3, 2))
     )
     // an out-of-range window is reported before a zero bitmap of the same entry, as in the
-    // reference (`decodeChunkIndex` before `decodeBitmap`, `Util/SparseBitmap.hs:207-219`)
+    // reference (`decodeChunkIndex` before `decodeBitmap`, `Util/SparseBitmap.hs:207-219`,
+    // ouroboros-consensus a65b396b)
     assertEquals(
       decodePrefix(State.Idle, request(windowEntry(1000, 0), pairs = 1)),
       Left(LeiosWireError.BitmapWindowOutOfRange(3, 1000, 268))
