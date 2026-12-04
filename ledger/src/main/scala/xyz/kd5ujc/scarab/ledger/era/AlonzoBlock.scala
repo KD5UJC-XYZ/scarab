@@ -9,12 +9,15 @@ import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, Header, HeaderV
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   BlockIssuer,
   EraTag,
   Hash32,
   KeyHash,
+  Mary,
+  Shelley,
   SlotNo,
   VocabError
 }
@@ -146,7 +149,8 @@ private object HeaderFields:
 /** TPraos's header as the ledger reads it (`BHeader c`, `TPraos/BlockHeader.hs`, cardano-ledger
   * f649f975): the header the block decoder read, with two VRF certificates (`bheaderEta`,
   * `bheaderL`), and the fields the classes give in their types ([[HeaderFields]]), read once by
-  * [[fromHeader]]. Its era's instances are Alonzo's, the one TPraos era on the era types.
+  * [[fromHeader]]. Its eras' instances are those of the TPraos eras: Shelley's, Allegra's, Mary's
+  * and Alonzo's ([[instanceAt]]).
   */
 final class TPraosBlockHeader private (val header: Header.Shelley, fields: HeaderFields):
   val issuer: KeyHash[BlockIssuer] = fields.issuer
@@ -175,22 +179,52 @@ object TPraosBlockHeader:
 
   /** `instance EraBlockHeader (BHeader c) era` (`TPraos/BlockHeader.hs:478-496`, cardano-ledger
     * f649f975, the protocol version left to `TPraosEraBlockHeader` 's split at 9df9f98c, which has
-    * no member, `TPraos/BlockHeader.hs:497`) at Alonzo.
+    * no member, `TPraos/BlockHeader.hs:497`) at era `E`: generic in its era, as the reference's is.
     */
+  private def instanceAt[E <: EraTag]
+      : EraBlockHeader[TPraosBlockHeader, E] & TPraosEraBlockHeader[TPraosBlockHeader, E] =
+    new EraBlockHeader[TPraosBlockHeader, E] with TPraosEraBlockHeader[TPraosBlockHeader, E]:
+      def blockIssuerBlockHeader(block: Block[TPraosBlockHeader, E]): KeyHash[BlockIssuer] =
+        block.blockHeader.issuer
+      def blockBodySizeBlockHeader(block: Block[TPraosBlockHeader, E]): Long =
+        block.blockHeader.bodySize
+      def blockBodyHashBlockHeader(block: Block[TPraosBlockHeader, E]): Hash32 =
+        block.blockHeader.bodyHash
+      def slotNoBlockHeader(block: Block[TPraosBlockHeader, E]): SlotNo =
+        block.blockHeader.slot
+
+  /** TPraos's header classes at Alonzo ([[instanceAt]]). */
   val alonzo: EraBlockHeader[TPraosBlockHeader, Alonzo] & TPraosEraBlockHeader[
     TPraosBlockHeader,
     Alonzo
-  ] =
-    new EraBlockHeader[TPraosBlockHeader, Alonzo]
-      with TPraosEraBlockHeader[TPraosBlockHeader, Alonzo]:
-      def blockIssuerBlockHeader(block: Block[TPraosBlockHeader, Alonzo]): KeyHash[BlockIssuer] =
-        block.blockHeader.issuer
-      def blockBodySizeBlockHeader(block: Block[TPraosBlockHeader, Alonzo]): Long =
-        block.blockHeader.bodySize
-      def blockBodyHashBlockHeader(block: Block[TPraosBlockHeader, Alonzo]): Hash32 =
-        block.blockHeader.bodyHash
-      def slotNoBlockHeader(block: Block[TPraosBlockHeader, Alonzo]): SlotNo =
-        block.blockHeader.slot
+  ] = instanceAt[Alonzo]
+
+  /** TPraos's header classes at Shelley ([[instanceAt]]), which Shelley's `ApplyBlock` asks for
+    * (`Shelley/API/Validation.hs:197`, cardano-ledger 29a7d656 and 9df9f98c; `:201` at f649f975,
+    * `EraBlockHeader` alone).
+    */
+  val shelley: EraBlockHeader[TPraosBlockHeader, Shelley] & TPraosEraBlockHeader[
+    TPraosBlockHeader,
+    Shelley
+  ] = instanceAt[Shelley]
+
+  /** TPraos's header classes at Allegra ([[instanceAt]]), which Allegra's `ApplyBlock` asks for
+    * (`Allegra.hs:51`, cardano-ledger 29a7d656 and 9df9f98c; the same line at f649f975,
+    * `EraBlockHeader` alone).
+    */
+  val allegra: EraBlockHeader[TPraosBlockHeader, Allegra] & TPraosEraBlockHeader[
+    TPraosBlockHeader,
+    Allegra
+  ] = instanceAt[Allegra]
+
+  /** TPraos's header classes at Mary ([[instanceAt]]), which Mary's `ApplyBlock` asks for
+    * (`Mary.hs:57`, cardano-ledger 29a7d656 and 9df9f98c; the same line at f649f975,
+    * `EraBlockHeader` alone).
+    */
+  val mary: EraBlockHeader[TPraosBlockHeader, Mary] & TPraosEraBlockHeader[
+    TPraosBlockHeader,
+    Mary
+  ] = instanceAt[Mary]
 
 /** Praos's header as the ledger reads it (`Header c`, `Praos/BlockHeader.hs`, cardano-ledger
   * f649f975): the header the block decoder read, with one VRF certificate (`hbVrfRes`), and the
