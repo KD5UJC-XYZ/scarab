@@ -31,15 +31,15 @@ import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
   *
   * `GetPoolDistr2` is `QueryResultPoolDistr`, whose entries are four items from version 12 with the
   * voting key a `StrictMaybe` (`EncCBOR QueryResultIndividualPoolStake`,
-  * `Api/State/Query.hs:919-943`, cardano-ledger 2db03976): checked against the ledger's own
+  * `Api/State/Query.hs:919-943`, cardano-ledger cf400247): checked against the ledger's own
   * Dijkstra golden of it, `libs/cardano-ledger-api/golden/dijkstra/cbor/
-  * querySetSnapshotStakePoolDistr.cbor` (cardano-ledger 2db03976), built here from the fields its
+  * querySetSnapshotStakePoolDistr.cbor` (cardano-ledger cf400247: the key alone, uncompressed),
+  * built here from the fields its
   * JSON twin lists. `GetStakeDistribution2` is `PoolDistr`, whose entries have the key as a fourth
   * item only where there is one (`EncCBOR IndividualPoolStake`, `State/PoolDistr.hs:86-98`): the
   * same distributions, each keyless entry without the golden's `80`. A registered pool's parameters
-  * read back from its state carry its voting key, ten items with the key third
-  * (`withStakePoolParamsFlatEncoding`, `State/StakePool.hs:753-777`), and are the node's nine items
-  * without one.
+  * read back from its state carry no voting key (`sppBlsKey = SNothing`, `State/StakePool.hs:363`,
+  * cardano-ledger cf400247): the node's nine items.
   */
 class DijkstraPoolAnswersSuite extends FunSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
@@ -48,13 +48,18 @@ class DijkstraPoolAnswersSuite extends FunSuite:
   private val a = "a646474b8f5431261506b6c273d307c7569a4eb6c96b42dd4a29520a"
   private val e = "e0a714319812c3f773ba04ec5d6b3ffcd5aad85006805b047b082541"
   private val vrfHex = "c5e21ab1c9f6022d81c3b25e3436cb7f1df77f9652ae3e1310c28e621dd87b4c"
+  // the Dijkstra golden's `exampleBlsKey` (cardano-ledger cf400247 `eras/dijkstra/impl/golden/
+  // tx.cbor`), uncompressed
   private val publicKey =
-    "a57565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572e" +
-      "bf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb9663de54db288" +
-      "e760a8e14f"
+    "057565542eaa01ef2b910bf0eaba4d98a1e5b8b79cc425db08f8780732d0ea9bc85fc6175f272b2344bb27bc572e" +
+      "bf14022e52689dcedfccf44a00e5bd1aa59db44517217d6b0f21b372169ee761938c28914ddcb9663de54db288e7" +
+      "60a8e14f0f465dc9f94edd3ea43442840e4ef6aeb51d1f77e8e5c5a0fadfb46f186f4644899c7cbefd6ead2b138b" +
+      "030b2914b748051cbab5d38fceb8bea84973ac08d1db5436f177dbcb11d9b7bbb39b6dc32047472f573c64be1d28" +
+      "fd848716c2844f88"
   private val proof =
-    "8114c1b1ef41b6b826f612f6383989ccefc82fb4df4a49dbd828b8fd94db9d0e86a55e22861b585edf411a48374a" +
-      "a42a"
+    "1408288be1abfd4c34ce9d275b4cc1520aa600158faa4791a74ff474a79223b359193aec1bb3fb2a1aadb3b05484" +
+      "2aac178d6bea5566506ae281c270b7a512a9d15c4681c7e21510f06c75007e7d63fefb1f2e27debd63c27795a4cc" +
+      "45727b02"
   private val key = BlsKey(hex(publicKey), hex(proof))
   private val vrf = ok(VRFVerKeyHash.fromBytes(hex(vrfHex)))
 
@@ -81,15 +86,17 @@ class DijkstraPoolAnswersSuite extends FunSuite:
         Rational(3, 8),
         CompactCoin.fromUnsigned(5000000000L),
         vrf,
-        Some(key)
+        Some(key.key)
       ),
       e -> IndividualPoolStake(Rational(1, 4), CompactCoin.fromUnsigned(1000000000L), vrf)
     )
   )
 
-  private val keyItem = "81825860" + publicKey + "5830" + proof
+  // `StrictMaybe (LeiosVerificationKey ProvenPossession)`: the key alone (cardano-ledger cf400247
+  // `State/PoolDistr.hs:73, 86-98`)
+  private val keyItem = "8158c0" + publicKey
 
-  /** `querySetSnapshotStakePoolDistr.cbor` (cardano-ledger 2db03976), the three answers in a list.
+  /** `querySetSnapshotStakePoolDistr.cbor` (cardano-ledger cf400247), the three answers in a list.
     */
   private val golden =
     "83" +
@@ -158,13 +165,12 @@ class DijkstraPoolAnswersSuite extends FunSuite:
     "0105d81e82010a581de0" + owner + "d9010281581c" + owner + "80f6"
 
   test(
-    "a pool's parameters read back from its state carry its voting key, ten items, the key third"
+    "a pool's parameters read back from its state carry no voting key, the node's nine items"
   ) {
-    val registered = PoolBlsKey.Leios(Some(BlsKeyState(key, EpochNo.fromUnsigned(3))))
-    assertEquals(
-      params(registered).hex,
-      "8a581c" + a + "5820" + vrfHex + "825860" + publicKey + "5830" + proof + rest
-    )
+    // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247): the state keeps
+    // no proof of possession to give back
+    val registered = PoolBlsKey.Leios(Some(BlsKeyState(key.key, EpochNo.fromUnsigned(3))))
+    assertEquals(params(registered).hex, "89581c" + a + "5820" + vrfHex + rest)
   }
 
   test("without a voting key they are the node's nine items") {

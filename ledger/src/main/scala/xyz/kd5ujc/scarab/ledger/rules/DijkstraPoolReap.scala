@@ -35,7 +35,7 @@ object DijkstraPoolReap:
     */
   val releaseBls: PoolReap.ReleaseBls = (ps0, retiring) =>
     def active(s: StakePoolState): Option[BlsVerKeyHash] = s.blsKey match
-      case PoolBlsKey.Leios(key) => key.map(k => BlsKey.hash(k.key))
+      case PoolBlsKey.Leios(key) => key.map(k => BlsKey.hashKey(k.key))
       case PoolBlsKey.Node11_1   => None
     def future(p: StakePoolParams): Option[BlsVerKeyHash] = p.blsKey match
       case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)

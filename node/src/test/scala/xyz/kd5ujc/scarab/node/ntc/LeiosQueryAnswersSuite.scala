@@ -128,10 +128,11 @@ class LeiosQueryAnswersSuite extends FunSuite:
         s.relays,
         s.metadata
       )
-      // `sppBlsKey = bksKey <$> spsBlsKey sps`, in the state's layout
+      // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247), in the state's
+      // layout
       val blsKey = s.blsKey match
         case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
-        case PoolBlsKey.Leios(k) => PoolParamsBlsKey.Leios(k.map(_.key))
+        case PoolBlsKey.Leios(_) => PoolParamsBlsKey.Leios(None)
       val held = p.copy(
         retiring = p.retiring + (id -> nes.epoch.addInterval(EpochInterval.one)),
         future = p.future + (id -> Build.stakePoolParams(params, blsKey))

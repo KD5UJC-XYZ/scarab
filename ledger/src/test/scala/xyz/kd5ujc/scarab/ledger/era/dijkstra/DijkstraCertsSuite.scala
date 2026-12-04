@@ -112,19 +112,25 @@ class DijkstraCertsSuite extends FunSuite:
     }.toMap
 
   /** The key of a pool of the Leios devnet, pool1 of `fixtures/leios/bls/devnet-pools.tsv`, whose
-    * secret key that fixture holds, with its proof of possession made again here: the devnet's own
-    * (`bls-key-of-a-devnet-pool`) was made under rc-2026w48's `BLS_POP_` tag, which the build no
-    * longer takes ([[xyz.kd5ujc.scarab.crypto.bls.MinSig.possessionDst]]).
+    * secret key that fixture holds, in the uncompressed forms rc-2026w49 writes (cardano-base
+    * 3446787a), its proof of possession made again here under `BLS_POP_`
+    * ([[xyz.kd5ujc.scarab.crypto.bls.MinSig.possessionDst]]): the recording
+    * (`bls-key-of-a-devnet-pool`) holds the compressed forms of rc-2026w48.
     */
   private lazy val devnetKey =
     val recorded = genesisKeys("bls-key-of-a-devnet-pool")
     val owner = BlsFixtures.devnetPools
-      .find(_.vk.bytes == recorded.key)
+      .find(_.vk.compressed == recorded.key)
       .getOrElse(fail("the devnet pool's key is not one of devnet-pools.tsv"))
-    BlsKey(recorded.key, ok(MinSig.provePossession(owner.sk)).bytes)
+    BlsKey(owner.vk.bytes, ok(MinSig.provePossession(owner.sk)).bytes)
 
-  /** The devnet pool's key with the proof of another key. */
-  private lazy val otherProof = genesisKeys("bls-key-proof-of-another-key")
+  /** The devnet pool's key with the proof of another key, uncompressed. */
+  private lazy val otherProof =
+    val recorded = genesisKeys("bls-key-proof-of-another-key")
+    BlsKey(
+      BlsFixtures.compressedKey(recorded.key).bytes,
+      BlsFixtures.compressedProof(recorded.proofOfPossession).bytes
+    )
 
   private def flatParams(operator: Int, vrf: Int) = flat.PoolParams(
     Bytes(Vector.fill(28)(operator.toByte)),
@@ -162,7 +168,7 @@ class DijkstraCertsSuite extends FunSuite:
       case Right((ps, events)) =>
         assertEquals(
           ps.stakePools.get(p.id).map(_.blsKey),
-          Some(PoolBlsKey.Leios(Some(BlsKeyState(devnetKey, epoch5))))
+          Some(PoolBlsKey.Leios(Some(BlsKeyState(devnetKey.key, epoch5))))
         )
         assertEquals(events.toVector, Vector(PoolEvent.RegisterPool[Dijkstra](p.id)))
         assertEquals(ps.vrfKeyHashes.get(p.vrf).map(n => Word64.toBigInt(n.value)), Some(BigInt(1)))
@@ -182,6 +188,28 @@ class DijkstraCertsSuite extends FunSuite:
     assert(pool(Empty.pState, p, TxEnv.Validation.NonStatic).isRight)
     // a registration without a key has nothing to check
     assert(pool(Empty.pState, params(9, 8)).isRight)
+  }
+
+  test("a re-registration with its waiting parameters' key is not checked again, another one is") {
+    // `checkBlsKeyPoP [futureBlsKey]` (`Dijkstra/Rules/Pool.hs:240-250, 283, 289`, cardano-ledger
+    // cf400247): the waiting key was checked when it was registered; under NonStatic it was not,
+    // so only a key the policy let through shows the skip
+    val first = params(9, 8)
+    val registered = pool(Empty.pState, first) match
+      case Right((ps, _)) => ps
+      case Left(failures) => fail(s"refused: $failures")
+    val waiting = pool(registered, params(9, 8, Some(otherProof)), TxEnv.Validation.NonStatic) match
+      case Right((ps, _)) => ps
+      case Left(failures) => fail(s"refused: $failures")
+    assert(pool(waiting, params(9, 8, Some(otherProof))).isRight)
+    assertEquals(
+      pool(registered, params(9, 8, Some(otherProof))).left.map(_.toChain.toVector),
+      Left(
+        Vector(
+          DijkstraPoolPredFailure.BlsKeyInvalidProofOfPossession[Dijkstra](first.id, otherProof)
+        )
+      )
+    )
   }
 
   test("the VRF key hash counts follow the reference's invariant over re-registrations") {
@@ -440,7 +468,7 @@ class DijkstraCertsSuite extends FunSuite:
           p.id -> ok(
             Convert.poolState(
               p,
-              PoolBlsKey.Leios(Some(BlsKeyState(votingKey(7), epoch5))),
+              PoolBlsKey.Leios(Some(BlsKeyState(votingKey(7).key, epoch5))),
               CompactCoin.fromUnsigned(5L),
               Sorted.emptySet[Credential[Staking]]
             )

@@ -113,6 +113,21 @@ object DijkstraPOOL:
         // `trackNewBlsKeyHash` (`:261`)
         def trackNewBlsKeyHash(used: SortedSet[BlsVerKeyHash]): SortedSet[BlsVerKeyHash] =
           newBlsKeyHash.fold(used)(used + _)
+        // `checkBlsKeyPoP` (`Dijkstra/Rules/Pool.hs:240-250`, cardano-ledger cf400247, ledger#6226):
+        // under a policy that runs the static checks (`checkFailOnLeftStatic`), the proof of
+        // possession of the voting key, unless the key is, proof and all, one of `own`, the pool's
+        // waiting parameters' key, which was checked when it was registered
+        def checkBlsKeyPoP(own: List[Option[BlsKey]]): F[Unit] =
+          for
+            invalidBlsKey <- validation match
+              case TxEnv.Validation.All if !own.contains(newBlsKey) =>
+                Sts.lift[F, PoolDefect, Option[BlsKey]](invalid(stakePoolParams))
+              case TxEnv.Validation.All | TxEnv.Validation.NonStatic =>
+                Monad[F].pure(Option.empty[BlsKey])
+            _ <- Sts.failOnJust[F, BlsKey, PoolPredFailure[E]](invalidBlsKey)(blsKey =>
+              fail(DijkstraPoolPredFailure.BlsKeyInvalidProofOfPossession(sppId, blsKey))
+            )
+          yield ()
         for
           globals <- ask.ask[Globals]
           actualNetID = globals.networkId
@@ -129,18 +144,12 @@ object DijkstraPOOL:
               fail(DijkstraPoolPredFailure.PoolMedataHashTooBig(sppId, pmd.hash.size))
             )
           )
-          // `checkFailOnJustStatic`: skipped unless the policy runs the static checks
-          invalidBlsKey <- validation match
-            case TxEnv.Validation.All =>
-              Sts.lift[F, PoolDefect, Option[BlsKey]](invalid(stakePoolParams))
-            case TxEnv.Validation.NonStatic => Monad[F].pure(Option.empty[BlsKey])
-          _ <- Sts.failOnJust[F, BlsKey, PoolPredFailure[E]](invalidBlsKey)(blsKey =>
-            fail(DijkstraPoolPredFailure.BlsKeyInvalidProofOfPossession(sppId, blsKey))
-          )
           ps <- st.get
           next <- ps.stakePools.get(sppId) match
             case None =>
               for
+                // `checkBlsKeyPoP []` (`:265`)
+                _ <- checkBlsKeyPoP(Nil)
                 _ <- Sts.predicate[F, PoolPredFailure[E]](
                   !ps.vrfKeyHashes.contains(sppVrf),
                   fail(DijkstraPoolPredFailure.VRFKeyHashAlreadyRegistered(sppId, sppVrf))
@@ -191,11 +200,13 @@ object DijkstraPOOL:
               // `activeBlsKeyHash` and `newFutureBlsKeyHash` (`:306-308`): the hashes of the pool's
               // active key and of its waiting parameters' key, if any
               val activeBlsKeyHash = stakePoolState.blsKey match
-                case PoolBlsKey.Leios(state) => state.map(s => BlsKey.hash(s.key))
+                case PoolBlsKey.Leios(state) => state.map(s => BlsKey.hashKey(s.key))
                 case PoolBlsKey.Node11_1     => None
-              val futureBlsKeyHash = mbFutureParams.flatMap(_.blsKey match
-                case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
+              // `futureBlsKey` (`:283`)
+              val futureBlsKey = mbFutureParams.flatMap(_.blsKey match
+                case PoolParamsBlsKey.Leios(key) => key
                 case PoolParamsBlsKey.Node11_1   => None)
+              val futureBlsKeyHash = futureBlsKey.map(BlsKey.hash)
               // `releaseFutureBlsKeyHash` (`:309-315`): the re-registration replaces the waiting
               // parameters, which release their key unless the active parameters use it too
               def releaseFutureBlsKeyHash(
@@ -205,6 +216,8 @@ object DijkstraPOOL:
                   .filter(_ => futureBlsKeyHash != activeBlsKeyHash)
                   .fold(used)(used - _)
               for
+                // `checkBlsKeyPoP [futureBlsKey]` (`:289`)
+                _ <- checkBlsKeyPoP(List(futureBlsKey))
                 _ <- Sts.predicate[F, PoolPredFailure[E]](
                   ps.vrfKeyHashes.get(sppVrf).map(n => Word64.toBigInt(n.value)) ==
                     expectedOccurrences,
@@ -244,9 +257,9 @@ object DijkstraPOOL:
           _ <- st.set(ps.copy(retiring = ps.retiring.updated(sppId, e)))
         yield ()
 
-  /** `invalidBlsKey` (`Dijkstra/Rules/Pool.hs:239-247`, cardano-ledger 9df9f98c): the voting key of
-    * `params` if its proof of possession does not verify (`verifyPossessionProofDSIGN`), none if it
-    * does or there is no key. A key or proof that is not a point the decoder admits, and a failure
+  /** The voting key of `params` if its proof of possession does not verify
+    * (`verifyLeiosPossessionProof`, `Dijkstra/Rules/Pool.hs:240-250`, cardano-ledger cf400247),
+    * none if it does or there is no key. A key or proof that is not a point the decoder admits, and a failure
     * of the library, are POOL's defects ([[PoolDefect.BlsKeyUnverifiable]]), as the Leios
     * committee's selection treats them.
     */

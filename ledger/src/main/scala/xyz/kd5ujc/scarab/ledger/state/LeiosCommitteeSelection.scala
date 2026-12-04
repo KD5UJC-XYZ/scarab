@@ -5,13 +5,12 @@ import cats.Order
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.crypto.bls.{BlsError, MinSig, ProofOfPossession, VerificationKey}
 
 // The selection of the Leios voting committee of an epoch (CIP-0164), as the Leios testnet's
-// build seats it: cardano-ledger 9df9f98c `State/LeiosCommittee.hs:58-93` (`selectLeiosCommittee`),
-// `State/SnapShots.hs:444-467` (`mkMarkSnapShot`), `:542-550` (`mkSetSnapShot`) and `:630-636`
-// (`leiosCandidates`), with cardano-base c1e1ed8d `cardano-crypto-leios/src/Cardano/Crypto/
-// Leios.hs:146-169` (`mkLeiosCommittee`). The 11.1 layout has no committee.
+// build seats it: cardano-ledger cf400247 `State/Leios.hs:85-120` (`selectLeiosCommittee`),
+// cardano-ledger 9df9f98c `State/SnapShots.hs:444-467` (`mkMarkSnapShot`), `:542-550`
+// (`mkSetSnapShot`) and `:630-636` (`leiosCandidates`). The seats take the registered keys as they
+// are, their possession proven at registration (ledger#6226); the 11.1 layout has no committee.
 
 /** `EpochInterval` (cardano-base c1e1ed8d `cardano-slotting/src/Cardano/Slotting/Slot.hs:145-147`):
   * a count of epochs, a `Word32`.
@@ -93,8 +92,8 @@ object LeiosCommitteeSize:
   extension (s: LeiosCommitteeSize) def toInt: Int = s
 
 /** Why Scarab gives no committee for a snapshot. None of these is a case of the reference, whose
-  * selection is total: each names a state the reference cannot hold or a failure of the native BLS
-  * library, and is a defect, never a keyless seat.
+  * selection is total: each names a state the reference cannot hold, and is a defect, never a
+  * keyless seat.
   */
 enum LeiosCommitteeError extends DomainError:
   /** A selection parameter outside its word; the Leios snapshot codec refuses such a state. */
@@ -103,29 +102,20 @@ enum LeiosCommitteeError extends DomainError:
   /** A seated pool whose snapshot is of the 11.1 layout, which has no voting key. */
   case LayoutMismatch(pool: KeyHash[StakePool])
 
-  /** A seated pool's voting key or proof that the reference's strict decoder refuses
-    * (`rawDecodeFixedSized`, cardano-base c1e1ed8d `BLS12381/Internal.hs:441-458, 605-623`), so no
-    * state of the reference holds it.
-    */
-  case UndecodableKey(pool: KeyHash[StakePool], cause: BlsError)
-
-  /** The native library failed while checking a seated pool's proof of possession. */
-  case PossessionCheckFailed(pool: KeyHash[StakePool], cause: BlsError)
-
 object LeiosCommitteeError:
   enum Parameter:
     case CommitteeSize, MaxKeyAge
 
 object LeiosCommitteeSelection:
 
-  /** `selectLeiosCommittee` (9df9f98c `State/LeiosCommittee.hs:65-93`) over `leiosCandidates` of
-    * the snapshot's pools (`State/SnapShots.hs:630-636`): the `size` pools with the most stake,
-    * largest first, pools of equal stake by ascending id, each seat weighted by the pool's stored
-    * stake ratio. A size of zero is the empty committee, the pools not inspected. A seated pool's
-    * key is offered while `epoch < registeredIn + maxKeyAge` (both `Word64`, the sum wrapping); a
-    * pool with no key, an aged-out key or a proof of possession that does not verify is seated
-    * keyless (`mkLeiosCommittee`, cardano-base c1e1ed8d `Leios.hs:154-169`). Only the keys of
-    * seated pools are read or checked.
+  /** `selectLeiosCommittee` (cardano-ledger cf400247 `State/Leios.hs:92-120`) over
+    * `leiosCandidates` of the snapshot's pools (9df9f98c `State/SnapShots.hs:630-636`): the `size`
+    * pools with the most stake, largest first, pools of equal stake by ascending id, each seat
+    * weighted by the pool's stored stake ratio. A size of zero is the empty committee, the pools not
+    * inspected. A seated pool's key is offered while `epoch < registeredIn + maxKeyAge` (both
+    * `Word64`, the sum wrapping); a pool with no key or an aged-out key is seated keyless. No proof
+    * of possession is checked here: the key's was checked when it was registered (`LeiosCommittee`
+    * straight, `:101`, where 16f321e871 had `mkLeiosCommittee`).
     *
     * @param epoch
     *   the epoch the committee governs, against which a key's age is judged
@@ -198,17 +188,15 @@ object LeiosCommitteeSelection:
       pool: KeyHash[StakePool],
       p: StakePoolSnapShot
   ): Either[LeiosCommitteeError, LeiosSeat] =
-    honoured(epoch, maxKeyAge, pool, p.blsKey)
-      .flatMap(_.flatTraverse(verified(pool, _)))
-      .map(LeiosSeat(p.stakeRatio, _))
+    honoured(epoch, maxKeyAge, pool, p.blsKey).map(LeiosSeat(p.stakeRatio, _))
 
-  /** `honouredKey` (`State/LeiosCommittee.hs:89-93`, cardano-ledger 9df9f98c). */
+  /** `honouredKey` (`State/Leios.hs:116-120`, cardano-ledger cf400247). */
   private def honoured(
       epoch: EpochNo,
       maxKeyAge: EpochInterval,
       pool: KeyHash[StakePool],
       key: PoolBlsKey
-  ): Either[LeiosCommitteeError, Option[BlsKey]] = key match
+  ): Either[LeiosCommitteeError, Option[Bytes]] = key match
     case PoolBlsKey.Node11_1 => Left(LeiosCommitteeError.LayoutMismatch(pool))
     case PoolBlsKey.Leios(state) =>
       Right(
@@ -216,23 +204,3 @@ object LeiosCommitteeSelection:
           .filter(s => Order[EpochNo].lt(epoch, s.registeredIn.addInterval(maxKeyAge)))
           .map(_.key)
       )
-
-  /** `mkLeiosCommittee` 's check of one seat (cardano-base c1e1ed8d `Leios.hs:158-169`): the key
-    * when its proof of possession verifies, none when it does not.
-    */
-  private def verified(
-      pool: KeyHash[StakePool],
-      key: BlsKey
-  ): Either[LeiosCommitteeError, Option[Bytes]] =
-    for
-      vk <- VerificationKey
-        .fromBytes(key.key)
-        .leftMap(LeiosCommitteeError.UndecodableKey(pool, _))
-      pop <- ProofOfPossession
-        .fromBytes(key.proofOfPossession)
-        .leftMap(LeiosCommitteeError.UndecodableKey(pool, _))
-      held <- MinSig.verifyPossession(vk, pop) match
-        case Right(())                               => Right(Some(key.key))
-        case Left(BlsError.ProofOfPossessionInvalid) => Right(None)
-        case Left(other) => Left(LeiosCommitteeError.PossessionCheckFailed(pool, other))
-    yield held

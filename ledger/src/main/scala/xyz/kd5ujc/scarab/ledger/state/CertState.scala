@@ -150,7 +150,7 @@ object PState:
     */
   def populateBlsKeyHashes(ps: PState): PState =
     val active = ps.stakePools.valuesIterator.flatMap(_.blsKey match
-      case PoolBlsKey.Leios(key) => key.map(s => BlsKey.hash(s.key))
+      case PoolBlsKey.Leios(key) => key.map(s => BlsKey.hashKey(s.key))
       case PoolBlsKey.Node11_1   => None)
     val future = ps.future.valuesIterator.flatMap(_.blsKey match
       case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
