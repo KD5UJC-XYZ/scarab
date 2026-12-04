@@ -62,7 +62,7 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   the child of the follower's announcing block certifies must be in every reference node's LeiosDB, which drops an
   uncertified endorser block's closure. None of them certified is
   incomplete (CNF-2) where no reference node found any certifiable (`LeiosAdaptiveEb`'s `certifiable`: the next
-  block came inside the certification gap), and fails where one was.
+  block came inside the certification gap) or no voter held a seat yet, and fails where one was.
   The certifying blocks `--certificates` asks for are counted in the reference nodes' own logs
   (`reference_certifying`), so the follower's on the chain never stand in for them; fewer is incomplete.
 
@@ -123,6 +123,10 @@ EB_TRACE_KINDS = ("LeiosBlockAcquired", "LeiosBlockTxsAcquired", "LeiosEbValidat
 # closure did not reach the node in time to vote).
 REFERENCE_REASONS = ("NoLeiosLedgerView", "NotOnCommittee", "NotAccepted", "AnnouncedLate", "TipDoesNotAnnounce",
                      "TooLate", "VoteNotAdded", "Superseded")
+
+# The reasons for no vote that say no committee was seated to vote at all: before the committee's epoch, a next block
+# late enough to certify an endorser block still makes no certificate.
+NO_COMMITTEE_REASONS = ("NoLeiosLedgerView", "NotOnCommittee")
 
 
 def dijkstra_spec(image_dijkstra, image_slot_length, slot_length):
@@ -623,8 +627,8 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
     {node: eb_outcomes}; `eb_problems`), the vote by `voters`, the nodes with a BLS key, every node by default; the
     closure of each of them a certifying block of the chain certifies, as the child of its announcing block, must be
     in every reference node's LeiosDB (`closures`, {node: EB hashes}), which keeps no uncertified one's. None of them
-    certified is incomplete where no reference node found one certifiable, and fails where one did. Its votes are
-    judged by `voting_verdict`."""
+    certified is incomplete where no reference node found one certifiable, or where no voter held a seat to vote
+    for it (`NO_COMMITTEE_REASONS`), and fails where one was. Its votes are judged by `voting_verdict`."""
     voters = set(outcomes) if voters is None else set(voters)
     common = common_chain(chains)
     ours = {e["hash"]: e["slot"] for e in events if e.get("event") == "forged" and "hash" in e}
@@ -639,9 +643,15 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
     parents = {b["prevHash"] for b in common if b["certifies"]}
     certified = {b["announces"] for b in announcing if b["hash"] in parents}
     everywhere = [eb for eb in sorted(certified) if all(eb in closures.get(n, set()) for n in chains)]
+    def seated(point):
+        """Whether a voter could vote at `point`: one that voted, or gave a reason other than having no seat."""
+        return any(o.get(point) is not None and (o[point]["votedFor"] or
+                                                 any(r not in NO_COMMITTEE_REASONS for r in o[point]["notVoted"]))
+                   for n, o in outcomes.items() if n in voters)
+    # certifiable where a sample found the next block late enough, and a committee could vote
     certifiable = sorted({b["announces"] for b in announcing
-                          if any(o.get((b["slot"], b["announces"]), {}).get("certifiable")
-                                 for o in outcomes.values())})
+                          if any(o.get((b["slot"], b["announces"]), {}).get("certifiable") for o in outcomes.values())
+                          and seated((b["slot"], b["announces"]))})
     certifying = [b for b in on_chain if b["certifies"]]
     first = min((b["slot"] for b in common if b["era"] == "dijkstra"), default=None)
     forged_dijkstra = [h for h, slot in ours.items() if first is not None and slot >= first]
