@@ -24,10 +24,10 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   */
 enum Prepared:
   /** A block an Alonzo, Babbage or Conway reader gives back as of another era than its own
-    * (`AlonzoBlock.alonzoOf`'s, `babbageOf`'s or `conway.ConwayBlock.of`'s `Left`), its transactions
-    * decoded by the flat decoder. [[of]] asks each reader only for a block of its era, so since the
-    * switch of Shelley, Allegra and Mary (#85, stage 5) no block is prepared so; the case goes with
-    * the flat rules. No rule takes one (`NodeRules.prepare`'s `fits`).
+    * (`AlonzoBlock.alonzoOf`'s, `babbageOf` 's or `conway.ConwayBlock.of` 's `Left`), its
+    * transactions decoded by the flat decoder. [[of]] asks each reader only for a block of its era,
+    * so since the switch of Shelley, Allegra and Mary (#85, stage 5) no block is prepared so; the
+    * case goes with the flat rules. No rule takes one (`NodeRules.prepare`'s `fits`).
     */
   case Flat(block: Block.Shelley, txs: Vector[Either[LedgerDecodeError, Tx]])
 
