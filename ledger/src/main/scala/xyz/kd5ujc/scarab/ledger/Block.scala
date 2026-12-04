@@ -328,9 +328,9 @@ object Block:
     /** The segment of the auxiliary data. */
     def auxiliary: Either[ChainError, Node] = item(3)
 
-    /** The block's list of four items, its header and three segments, as the reference's record
-      * of `1 + numSegComponents` items (`Block.hs:106-111`): a list of another length refused as
-      * the block decoder refuses it.
+    /** The block's list of four items, its header and three segments, as the reference's record of
+      * `1 + numSegComponents` items (`Block.hs:106-111`): a list of another length refused as the
+      * block decoder refuses it.
       */
     def length: Either[ChainError, Unit] = Either.cond(items.sizeIs == 4, (), lengthFailure)
 
@@ -347,9 +347,7 @@ object Block:
     private[Block] def block: Either[ChainError, Shelley] =
       length
         .flatMap(_ => segregated(items, era, version))
-        .map(body =>
-          Shelley(era, header, body.transactions, body.size, body.hash, body.segments)
-        )
+        .map(body => Shelley(era, header, body.transactions, body.size, body.hash, body.segments))
 
   /** A block of a Shelley, Allegra or Mary block read as [[decodeShelley]] reads it, up to its
     * header: the whole block parsed as CBOR and the envelope, with the same refusals; then the
