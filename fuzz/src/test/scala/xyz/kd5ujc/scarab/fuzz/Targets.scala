@@ -1117,6 +1117,191 @@ object Targets:
       )
     )
 
+  /** Shelley's era decoders (#85) against the flat decoder at Shelley, the path the node runs for
+    * Shelley, at every layout: its body, its certificates in a body, its witness set, its auxiliary
+    * data, its transaction in its submitted and its block form, and its block body. The two give
+    * the same verdict, a refusal of the era's decoder is a decoder's, and an accepted value is the
+    * flat value field by field (`ShelleyTestKit`'s differences). The refusal's case is not
+    * compared: the era's update decoder names its own site (`ShelleyTxDifferentialSuite`). Each
+    * reads its input once in the flat decoder and once in the era's at each layout.
+    */
+  private val shelley: Vector[Target] =
+    import xyz.kd5ujc.scarab.codec.Value
+    import xyz.kd5ujc.scarab.ledger.era.{DecodedBlock, EraTxError}
+    import xyz.kd5ujc.scarab.ledger.era.shelley.{
+      ShelleyTestKit,
+      ShelleyTx,
+      ShelleyTxAuxData,
+      ShelleyTxBody,
+      ShelleyTxWits
+    }
+    val layouts = StateLayout.values.toVector
+    val perByte = 2500L * (1 + layouts.length)
+    def hexBytes(h: String): Bytes = Bytes.fromHex(h).fold(e => sys.error(e.toString), identity)
+    def tag(rule: String) = s"shelley:$rule"
+    // the reference's body of one input, one output, a fee and a time to live, with key 4 added:
+    // a certificate list read as a body's (`ShelleyTxDifferentialSuite`)
+    val base = hexBytes(
+      "a50081825820111111111111111111111111111111111111111111111111111111111111111100018182581d61" +
+        "222222222222222222222222222222222222222222222222222222221a001e8480021a00030d40031903e804"
+    )
+    def certLists: Vector[Array[Byte]] =
+      Corpus
+        .txBodies(Era.Shelley)
+        .flatMap(b =>
+          Cbor
+            .decode(Bytes.fromArray(b))
+            .toOption
+            .toVector
+            .flatMap(_.value match
+              case Value.Map(kvs) =>
+                kvs.collect { case (k, v) if k.value == Value.UInt(4) => v.original.toArray }
+              case _ => Vector.empty)
+        )
+
+    /** The verdicts both ways: alike, a refusal of the era's a decoder's, and an accepted value the
+      * flat one. Whether the era's decoder accepted.
+      */
+    def alike[A, F](name: String)(
+        flat: Either[?, F],
+        era: StateLayout => Either[EraTxError, A]
+    )(differences: (A, F, StateLayout) => Vector[String]): Boolean =
+      layouts
+        .map { l =>
+          val e = era(l)
+          req(e.isRight == flat.isRight, s"$name: the flat decoder says $flat, the era's $e")
+          e.left.foreach {
+            case EraTxError.Decode(_) => ()
+            case other                => req(false, s"$name: refused by no decoder: $other")
+          }
+          for a <- e; f <- flat do
+            val d = differences(a, f, l)
+            req(d.isEmpty, s"$name at $l: ${d.mkString("; ")}")
+          e.isRight
+        }
+        .forall(identity)
+    def target(name: String, seeds: () => Vector[Array[Byte]])(check: Bytes => Boolean): Target =
+      Target(name, seeds, in => Probe.run(name, in, perByte = perByte)(seen(name, check(raw(in)))))
+    // A whole transaction is read twice, as submitted and as a block carries it: two targets
+    // (`shelley-tx-whole` and `shelley-tx-whole-in-block`) share these seeds, so each pass has the
+    // allocation bound of the decoders it runs (`perByte`)
+    def wholeTxSeeds: Vector[Array[Byte]] =
+      Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
+        Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
+    Vector(
+      target(
+        "shelley-tx-body",
+        () =>
+          Corpus.txBodies(Era.Shelley) ++ Corpus.sampled(tag("transaction_body"), 60) ++
+            Corpus.tricky
+      )(b =>
+        alike("shelley-tx-body")(TxBody.decode(b, Era.Shelley), ShelleyTxBody.decode(b, _))(
+          ShelleyTestKit.bodyDifferences
+        )
+      ),
+      target(
+        "shelley-tx-certs",
+        () =>
+          certLists ++
+            Corpus.sampled(tag("certificate"), 60).map(c => Array(0x81.toByte) ++ c) ++
+            Corpus.tricky
+      ) { b =>
+        val body = base ++ b
+        alike("shelley-tx-certs")(TxBody.decode(body, Era.Shelley), ShelleyTxBody.decode(body, _))(
+          ShelleyTestKit.bodyDifferences
+        )
+      },
+      target(
+        "shelley-tx-witnesses",
+        () =>
+          Corpus.txWitnesses(Era.Shelley) ++ Corpus.sampled(tag("transaction_witness_set"), 60) ++
+            Corpus.tricky
+      )(b =>
+        alike("shelley-tx-witnesses")(
+          Witnesses.decode(b, Era.Shelley),
+          _ => ShelleyTxWits.decode(b)
+        )((w, f, _) => ShelleyTestKit.witsDifferences(w, f))
+      ),
+      target(
+        "shelley-tx-aux",
+        () => Corpus.txAux(Era.Shelley) ++ Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
+      )(b =>
+        // the production flat reader's verdict; once both accept, the flat readers' projection
+        // must read it too and hold the era's fields (`auxDifferences` names its refusal)
+        alike("shelley-tx-aux")(
+          ShelleyTestKit.flatAuxVerdict(b),
+          _ => ShelleyTxAuxData.decode(b)
+        )((a, _, _) => ShelleyTestKit.auxDifferences(a, b))
+      ),
+      target("shelley-tx-whole", () => wholeTxSeeds)(b =>
+        alike("shelley-tx-whole")(Tx.fromEnvelope(b, Era.Shelley), ShelleyTx.fromEnvelope(b, _))(
+          ShelleyTestKit.txDifferences
+        )
+      ),
+      target("shelley-tx-whole-in-block", () => wholeTxSeeds)(b =>
+        Corpus
+          .asTransaction(b, Era.Shelley)
+          .exists(t =>
+            alike("shelley-tx-whole-in-block")(
+              Tx.fromBlock(t, Era.Shelley),
+              ShelleyTx.decode(t, _)
+            )(ShelleyTestKit.txDifferences)
+          )
+      ),
+      target(
+        "shelley-block-body",
+        () =>
+          Corpus.blocksOf(Era.Shelley) ++
+            Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, 0x02.toByte) ++ b) ++
+            Corpus.tricky
+      )(b =>
+        DecodedBlock.decode(b) match
+          case Right(Right(d)) if d.block.era == Era.Shelley =>
+            val flat = d.block.transactions.traverse(Tx.fromBlock(_, Era.Shelley))
+            // the three segments after the header, from the input's own bytes: the body's hash is
+            // the Blake2b-256 digest of their digests (`hashShelleySegWits`,
+            // `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:211-229`,
+            // cardano-ledger f649f975), and its size their bytes' length, computed here apart from
+            // both decoders
+            val segments = Cbor
+              .decode(b)
+              .toOption
+              .flatMap(_.value match
+                case Value.Arr(Vector(_, block)) =>
+                  block.value match
+                    case Value.Arr(Vector(_, bodies, wits, aux)) =>
+                      Some(Vector(bodies, wits, aux).map(_.original))
+                    case _ => None
+                case _ => None)
+            alike("shelley-block-body")(flat, ShelleyTestKit.blockBody(d, _)) { (body, txs, l) =>
+              val hash = segments.fold(Vector("the block's segments are not read"))(segs =>
+                Option
+                  .when(
+                    body.hash.bytes != Blake2b.hash256.hash(
+                      segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
+                    )
+                  )("the body's hash is not its segments'")
+                  .toVector
+              )
+              val size = segments.fold(Vector.empty[String])(segs =>
+                Option
+                  .when(body.size != segs.map(_.size.toLong).sum)(
+                    "the body's size is not its segments'"
+                  )
+                  .toVector
+              ) ++ Option
+                .when(body.size != d.block.bodySize)("the body's size is not the flat block's")
+                .toVector
+              val count = Option
+                .when(body.txs.size != txs.size)("the transactions' count differs")
+                .toVector
+              hash ++ size ++ count ++
+                body.txs.zip(txs).flatMap(ShelleyTestKit.txDifferences(_, _, l))
+            }
+          case _ => false
+      )
+    )
+
   private def eraSeeds(
       fixtures: Era => Vector[Array[Byte]],
       rule: String
@@ -2660,7 +2845,7 @@ object Targets:
     )
 
   val all: Vector[Target] =
-    network ++ node ++ dijkstra ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
+    network ++ node ++ dijkstra ++ shelley ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
       snapshotTables ++
       leiosState ++ sclsFraming ++
       Vector(
