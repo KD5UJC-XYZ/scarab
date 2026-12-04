@@ -140,25 +140,26 @@ class LeiosCommitteeReferenceSuite extends FunSuite:
     )
   }
 
-  test("a seated key the reference could not decode is a defect; an unseated one is not read") {
+  test("a seated key is seated as the state holds it, neither decoded nor its possession checked") {
+    // `selectLeiosCommittee` seats `bksKey` straight (`State/Leios.hs:101, 116-120`,
+    // cardano-ledger cf400247): the key's possession was proven at registration (ledger#6226)
     val (s, layout) = decoded("keys-seated-by-stake")
-    val last = byStake(s).last
-    val broken = withKeys(
+    val first = byStake(s).head
+    val held = Bytes.fromArray(Array.fill[Byte](192)(1))
+    val replaced = withKeys(
       s,
       (id, k) =>
         k match
-          case PoolBlsKey.Leios(Some(state)) if id == last =>
-            PoolBlsKey.Leios(
-              Some(state.copy(key = state.key.copy(key = Bytes.fromArray(new Array[Byte](96)))))
-            )
+          case PoolBlsKey.Leios(Some(state)) if id == first =>
+            PoolBlsKey.Leios(Some(state.copy(key = held)))
           case other => other
     )
-    assert(
-      LeiosCommitteeSelection.ofMark(broken.mark, layout) match
-        case Left(LeiosCommitteeError.UndecodableKey(pool, _)) => pool == last
-        case _                                                 => false
+    assertEquals(
+      LeiosCommitteeSelection
+        .ofMark(replaced.mark, layout)
+        .map(_.seats.headOption.flatMap(_.verificationKey)),
+      Right(Some(held))
     )
-    assert(LeiosCommitteeSelection.ofMark(broken.mark, layout.copy(markCommitteeSize = 2)).isRight)
   }
 
   test("a selection parameter outside its word is a defect") {

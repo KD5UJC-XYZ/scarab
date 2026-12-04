@@ -89,7 +89,7 @@ class PoolDistributionReferenceSuite extends FunSuite:
       VRFVerKeyHash
         .fromBytes(Bytes.fromArray(Array.fill[Byte](32)(1)))
         .fold(e => fail(e.toString), identity),
-      LeiosGen.keys.headOption
+      LeiosGen.keys.headOption.map(_.key)
     )
     assert(stake.blsKey.nonEmpty)
     assert(HaskellStateCodecs.individualPoolStake.check(stake).nonEmpty)

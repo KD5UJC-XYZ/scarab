@@ -277,9 +277,10 @@ object CertStateAnswers:
       p.metadata
     )
 
-  /** `stakePoolStateToStakePoolParams` (`State/StakePool.hs:335-353`, cardano-ledger 2db03976): a
-    * registered pool's parameters read back from its state ([[registered]]) with the voting key of
-    * its state (`bksKey <$> spsBlsKey`), as Dijkstra's answers write them. Its metadata is read as
+  /** `stakePoolStateToStakePoolParams` (`State/StakePool.hs:357-374`, cardano-ledger cf400247): a
+    * registered pool's parameters read back from its state ([[registered]]) with no voting key
+    * (`sppBlsKey = SNothing`, `:363`: the state keeps no proof of possession to give back, ledger
+    * #6226), as Dijkstra's answers write them. Its metadata is read as
     * Dijkstra's decoder of the Leios build reads it, its URL text definite or chunked
     * ([[mirror.PoolMetadata.read]] at version 12).
     */
@@ -289,7 +290,7 @@ object CertStateAnswers:
       p: mirror.StakePoolState
   ): Either[Unanswered, mirror.StakePoolParams] =
     val key = p.blsKey match
-      case mirror.PoolBlsKey.Leios(k) => mirror.PoolParamsBlsKey.Leios(k.map(_.key))
+      case mirror.PoolBlsKey.Leios(_) => mirror.PoolParamsBlsKey.Leios(None)
       case mirror.PoolBlsKey.Node11_1 => mirror.PoolParamsBlsKey.Node11_1
     p.metadata
       .traverse(mirror.PoolMetadata.read(_, DecoderVersion.of(Era.Dijkstra), StateLayout.Leios))
