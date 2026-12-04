@@ -36,6 +36,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   InjectShelleyUtxoFailure,
   MaryUtxo,
   PpupPredFailure,
+  ShelleyPpupEvent,
   ShelleyPpupPredFailure,
   ShelleyUtxo,
   ShelleyUtxoEvent,
@@ -53,6 +54,7 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   Judgment,
   PreConway,
   RuleT,
+  ShelleyCertLens,
   ShelleyUtxo as FlatUtxo,
   StAnnTx as FlatStAnnTx,
   Sts,
@@ -67,6 +69,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Coin,
   EraTag,
   FlatView,
+  FuturePParams,
+  Genesis,
+  KeyHash,
   GovState as StateGovState,
   Mary,
   NewEpochState,
@@ -103,7 +108,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     refuses alone, and all at once, under each build and policy, the same both ways;
   *   - crafted bodies for the predicates of the body (the time to live and the validity interval,
   *     an empty input set, a withdrawal on another network, Mary's outputs with assets);
-  *   - `ValidateNone`: no predicate checked, the state changed as when checked.
+  *   - authorized proposals on each side of the point of no return, accepted: the proposals, the
+  *     future parameters and the events, both ways and as the reference's PPUP gives them;
+  *   - `ValidateNone`: no predicate checked, none of the predicates after PPUP computed, and the
+  *     state changed as when checked.
   */
 abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     refusalEra: RefusalEra,
@@ -114,7 +122,8 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     pre: PreConway[E],
     record: ShelleyGovStateRecord[E],
     govOf: StateGovState[E] =:= StoredShelleyGovState,
-    certOf: CertState[E] =:= ShelleyCertState
+    certOf: CertState[E] =:= ShelleyCertState,
+    minCoinOf: MinCoinTxOut[E]
 ) extends FunSuite:
   import PreAlonzoUtxoSuite.*
 
@@ -134,7 +143,8 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
 
   /** The era's UTXO on `tx`. */
   protected def eraRule(env: UtxoEnv[E], tx: Tx[TxLevel.Top, E], context: UtxoContext[E])(using
-      Judge[F, Rec]
+      Judge[F, Rec],
+      MinCoinTxOut[E]
   ): F[Unit]
 
   /** An era failure of UTXO as the flat failure it projects to. */
@@ -245,9 +255,11 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       j: Judged,
       validation: TxEnv.Validation,
       build: ReferenceBuild,
-      checked: Boolean
+      checked: Boolean,
+      minCoin: MinCoinTxOut[E]
   ): Either[Defect, Either[NonEmptyChain[Rec], S]] =
     import RuleT.given
+    given MinCoinTxOut[E] = minCoin
     val gov = right(s"${j.name} governance state")(
       ShelleyGovStateRecord.fromStored[E](govOf(j.state.gov))
     )
@@ -313,9 +325,10 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       j: Judged,
       validation: TxEnv.Validation,
       build: ReferenceBuild,
-      checked: Boolean = true
+      checked: Boolean = true,
+      minCoin: MinCoinTxOut[E] = minCoinOf
   ): Either[NonEmptyChain[Rec], S] =
-    eraRun(j, validation, build, checked) match
+    eraRun(j, validation, build, checked, minCoin) match
       case Left(defect)  => fail(s"${j.name}: era defect $defect")
       case Right(judged) => judged
 
@@ -402,13 +415,13 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
         build -> os.head._2
       }
 
-  /** The names of the failures, in their order. */
-  protected def names(o: Outcome): List[String] = o match
-    case Outcome.Refused(fs) => fs.map(_.productPrefix)
+  /** The kinds of the failures, in their order. */
+  protected def names(o: Outcome): List[Kind] = o match
+    case Outcome.Refused(fs) => fs.map(kindOf)
     case Outcome.Accepted(_) => Nil
 
-  /** The names under 11.1, the same under every build. */
-  protected def namesEveryBuild(j: Judged): List[String] =
+  /** The kinds under 11.1, the same under every build. */
+  protected def namesEveryBuild(j: Judged): List[Kind] =
     val os = everyWay(j)
     assertEquals(os.values.map(names).toSet.size, 1, s"${j.name}: the builds differ")
     names(os(ReferenceBuild.Release11_1))
@@ -526,19 +539,19 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     assertEquals(namesEveryBuild(base), Nil)
     assertEquals(
       namesEveryBuild(withParams(base)(_.copy(minFeeA = BigInt(10).pow(9)))),
-      List("FeeTooSmall")
+      List(Kind.FeeTooSmall)
     )
     assertEquals(
       namesEveryBuild(withParams(base)(_.copy(minUTxOValue = BigInt(10).pow(15)))),
-      List("OutputTooSmall")
+      List(Kind.OutputTooSmall)
     )
-    assertEquals(namesEveryBuild(withParams(base)(_.copy(maxTxSize = 1))), List("MaxTxSize"))
-    assertEquals(namesEveryBuild(onMainnet(base)), List("WrongNetwork"))
+    assertEquals(namesEveryBuild(withParams(base)(_.copy(maxTxSize = 1))), List(Kind.MaxTxSize))
+    assertEquals(namesEveryBuild(onMainnet(base)), List(Kind.WrongNetwork))
     // an input the set does not hold: what it held is no longer consumed
     val spent = base.flat.body.inputs.head
     assertEquals(
       namesEveryBuild(withKnown(base, base.known - spent)),
-      List("BadInputs", "ValueNotConserved").reverse
+      List(Kind.BadInputs, Kind.ValueNotConserved).reverse
     )
   }
 
@@ -552,12 +565,12 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     )
     val os = everyWay(j)
     val ppupNames = names(everyWay(ppup)(ReferenceBuild.Release11_1))
-    assert(ppupNames.nonEmpty && ppupNames.forall(_ == "Update"), ppupNames.toString)
+    assert(ppupNames.nonEmpty && ppupNames.forall(_ == Kind.Update), ppupNames.toString)
     // before PPUP: the fee, the inputs, the network, the value; PPUP's; after it: the outputs, the
     // size. At LEDGER's depth the reference reports UTXO's failures last first, and PPUP's, one
     // level further down, in their order where PPUP's run sits among them
-    val before = List("FeeTooSmall", "BadInputs", "WrongNetwork", "ValueNotConserved")
-    val after = List("OutputTooSmall", "MaxTxSize")
+    val before = List(Kind.FeeTooSmall, Kind.BadInputs, Kind.WrongNetwork, Kind.ValueNotConserved)
+    val after = List(Kind.OutputTooSmall, Kind.MaxTxSize)
     os.foreach((build, o) =>
       assertEquals(names(o), after.reverse ++ ppupNames ++ before.reverse, s"$build")
     )
@@ -577,6 +590,121 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
         ,
         s"$build $validation"
       )
+  }
+
+  test(s"$eraName: an empty input set, and a withdrawal from an account on another network") {
+    val base = payment
+    // no input: nothing is consumed, so the value is not conserved either
+    assertEquals(
+      namesEveryBuild(withBody(base)(put(0, leaf(CborValue.Arr(Vector.empty))))),
+      List(Kind.InputSetEmpty, Kind.ValueNotConserved).reverse
+    )
+    // a withdrawal of nothing from a testnet account: accepted on the testnet; judged on mainnet,
+    // the outputs' network and the account's
+    val account = leaf(CborValue.ByteString(Bytes(0xe0.toByte +: Vector.fill(28)(4.toByte))))
+    val withdrawn = withBody(base)(put(5, leaf(CborValue.Map(Vector(account -> uint(0))))))
+    assertEquals(namesEveryBuild(withdrawn), Nil)
+    assertEquals(
+      namesEveryBuild(onMainnet(withdrawn)),
+      List(Kind.WrongNetwork, Kind.WrongNetworkWithdrawal).reverse
+    )
+  }
+
+  /** Under `ValidateNone` the predicates after PPUP are not computed, as the reference skips a test
+    * it does not run (`validateTrans`, `Rules/ValidationMode.hs:85`, cardano-ledger f649f975): the
+    * least lovelace is not asked for any output, where with every check it is asked for each.
+    */
+  test(s"$eraName: under ValidateNone the least lovelace of no output is computed") {
+    val base = payment
+    for build <- builds; validation <- policies do
+      val unchecked = CountingMinCoin[E](minCoinOf)
+      assert(eraJudgment(base, validation, build, checked = false, minCoin = unchecked).isRight)
+      assertEquals(unchecked.calls.get, 0, s"$build $validation unchecked")
+      val checked = CountingMinCoin[E](minCoinOf)
+      assert(eraJudgment(base, validation, build, minCoin = checked).isRight)
+      assertEquals(checked.calls.get, base.flat.body.outputs.size, s"$build $validation checked")
+  }
+
+  /** `j` with the update proposal `update` from each of `proposers` for `epoch`, judged at `slot`,
+    * its time to live the slot after and no validity start.
+    */
+  private def proposing(
+      j: Judged,
+      slot: BigInt,
+      epoch: BigInt,
+      proposers: Vector[KeyHash[Genesis]],
+      update: Vector[(Node, Node)]
+  ): Judged =
+    val proposals = leaf(
+      CborValue.Map(
+        proposers.map(k => leaf(CborValue.ByteString(k.bytes)) -> leaf(CborValue.Map(update)))
+      )
+    )
+    withBody(j)(f =>
+      put(6, leaf(CborValue.Arr(Vector(proposals, uint(epoch)))))(
+        put(3, uint(slot + 1))(drop(8)(f))
+      )
+    ).copy(slot = slot)
+
+  /** PPUP's state change of an authorized proposal (`ppupTransitionNonEmpty`,
+    * `Shelley/Rules/Ppup.hs:146-200`, cardano-ledger f649f975): before the point of no return
+    * (`getTheSlotOfNoReturn`, two stability windows before the next epoch's first slot,
+    * `Slot.hs:107-115`) an update for this epoch joins the current proposals and the quorum's
+    * update is applied to the current parameters as the prediction (`votedFuturePParams`,
+    * `:205-239`); from it on, an update for the next epoch joins the future proposals and the
+    * prediction stays. Either way PPUP tells the next epoch (`PpupNewEpoch`) before UTXO tells its
+    * deposits and its outputs.
+    */
+  test(s"$eraName: authorized proposals on each side of the point of no return, both ways") {
+    val base = payment
+    val g = base.globals
+    val epoch = g.epochOf(base.slot)
+    val noReturn = g.firstSlot(epoch + 1) - 2 * g.stabilityWindow
+    assert(noReturn - 1 >= g.firstSlot(epoch), s"no slot of epoch $epoch before $noReturn")
+    val quorum = g.quorum.toBigInt.toInt
+    val delegates = ShelleyCertLens.genDelegs.get(base.cert).keys.toVector
+    assert(quorum >= 1 && delegates.size >= quorum, s"quorum $quorum of ${delegates.size}")
+    val proposers = delegates.take(quorum)
+    val before = govOf(base.state.gov)
+    val cur = before.curPParams
+    // the prediction is kept: the new parameters' transaction and header sizes are below the body's
+    assert(cur.maxTxSize + cur.maxBlockHeaderSize < cur.maxBlockBodySize)
+    // `minfee_a` (key 0) one more
+    val update = Vector(uint(0) -> uint(cur.minFeeA + 1))
+    def judged(j: Judged): (StoredShelleyGovState, List[Told]) =
+      // accepted under every build and policy, with the flat rule's state
+      everyWay(j).foreach((build, o) => assertEquals(names(o), Nil, s"${j.name} $build"))
+      eraJudgment(j, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
+        case Right((_, gov, events)) =>
+          (ShelleyGovStateRecord.toStored[E](gov, before, g.quorum), events.toList.map(told))
+        case Left(fs) => fail(s"${j.name}: refused: $fs")
+    def tells(j: Judged): List[Told] =
+      val id = j.flat.body.id
+      List(
+        Told.Update(epoch + 1),
+        Told.Deposits(id, Coin(0)),
+        Told.Diff(
+          j.flat.body.inputs.toSet,
+          j.flat.body.outputs.indices.map(i => TxIn(id, BigInt(i))).toSet
+        )
+      )
+    // the last slot before the point of no return: a vote for this epoch
+    val thisEpoch = proposing(base, noReturn - 1, epoch, proposers, update)
+    val (voted, votedTold) = judged(thisEpoch)
+    assertEquals(voted.curProposals.keySet, before.curProposals.keySet ++ proposers)
+    assertEquals(voted.futureProposals, before.futureProposals)
+    assertEquals(
+      voted.futurePParams,
+      FuturePParams.PotentialPParamsUpdate(Some(cur.copy(minFeeA = cur.minFeeA + 1)))
+    )
+    assertEquals(votedTold, tells(thisEpoch))
+    // the point of no return itself: a proposal for the next epoch
+    val nextEpoch = proposing(base, noReturn, epoch + 1, proposers, update)
+    val (proposed, proposedTold) = judged(nextEpoch)
+    assertEquals(proposed.curProposals, before.curProposals)
+    assertEquals(proposed.futureProposals.keySet, before.futureProposals.keySet ++ proposers)
+    assertEquals(proposed.futurePParams, before.futurePParams)
+    assertEquals(proposedTold, tells(nextEpoch))
   }
 
   test(
@@ -606,11 +734,48 @@ object PreAlonzoUtxoSuite extends munit.Assertions:
   def right[X, A](what: String)(e: Either[X, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
-  /** What an event of UTXO tells, whatever its era's type. */
+  /** What an event of UTXO tells, whatever its era's type: PPUP's the epoch after the slot's. */
   enum Told:
     case Deposits(txBodyHash: Bytes, change: Coin)
     case Diff(consumed: Set[TxIn], created: Set[TxIn])
-    case Update
+    case Update(nextEpoch: BigInt)
+
+  /** The kind of a flat failure of UTXO, of the constructors Shelley's, Allegra's and Mary's UTXO
+    * report.
+    */
+  enum Kind:
+    case ExpiredUTxO, Update, BadInputs, OutsideValidityInterval, MaxTxSize, InputSetEmpty,
+      FeeTooSmall, ValueNotConserved, WrongNetwork, WrongNetworkWithdrawal, OutputTooSmall,
+      OutputBootAddrAttrsTooBig, OutputTooBig
+
+  def kindOf(f: UtxoFailure): Kind = f match
+    case UtxoFailure.ExpiredUTxO(_)                   => Kind.ExpiredUTxO
+    case UtxoFailure.Update(_)                        => Kind.Update
+    case UtxoFailure.BadInputs(_)                     => Kind.BadInputs
+    case UtxoFailure.OutsideValidityInterval(_, _, _) => Kind.OutsideValidityInterval
+    case UtxoFailure.MaxTxSize(_)                     => Kind.MaxTxSize
+    case UtxoFailure.InputSetEmpty                    => Kind.InputSetEmpty
+    case UtxoFailure.FeeTooSmall(_)                   => Kind.FeeTooSmall
+    case UtxoFailure.ValueNotConserved(_)             => Kind.ValueNotConserved
+    case UtxoFailure.WrongNetwork(_, _)               => Kind.WrongNetwork
+    case UtxoFailure.WrongNetworkWithdrawal(_, _)     => Kind.WrongNetworkWithdrawal
+    case UtxoFailure.OutputTooSmall(_)                => Kind.OutputTooSmall
+    case UtxoFailure.OutputBootAddrAttrsTooBig(_)     => Kind.OutputBootAddrAttrsTooBig
+    case UtxoFailure.OutputTooBig(_)                  => Kind.OutputTooBig
+    case UtxoFailure.Utxos(_) | UtxoFailure.InsufficientCollateral(_, _) |
+        UtxoFailure.ScriptsNotPaid(_) | UtxoFailure.ExUnitsTooBig(_) |
+        UtxoFailure.CollateralContainsNonAda(_) | UtxoFailure.WrongNetworkInTxBody(_) |
+        UtxoFailure.OutsideForecast(_) | UtxoFailure.TooManyCollateralInputs(_) |
+        UtxoFailure.NoCollateralInputs | UtxoFailure.IncorrectTotalCollateralField(_, _) |
+        UtxoFailure.BabbageOutputTooSmall(_) | UtxoFailure.BabbageNonDisjointRefInputs(_) =>
+      fail(s"not a failure of Shelley's, Allegra's or Mary's UTXO: $f")
+
+  /** A `MinCoinTxOut` that counts the outputs it is asked about. */
+  final class CountingMinCoin[E <: EraTag](underlying: MinCoinTxOut[E]) extends MinCoinTxOut[E]:
+    val calls = new java.util.concurrent.atomic.AtomicInteger(0)
+    def getMinCoinTxOut(pp: PParams[E], txOut: TxOut[E]): Coin =
+      calls.incrementAndGet()
+      underlying.getMinCoinTxOut(pp, txOut)
 
   /** `fa` two levels below the root, where a submitted transaction's UTXO runs: the mempool applies
     * LEDGER (`applyShelleyTx`, `Shelley/API/Mempool.hs:245-254`, cardano-ledger f649f975), whose
@@ -714,14 +879,14 @@ class ShelleyEraUtxoSuite
       env: UtxoEnv[Shelley],
       tx: Tx[TxLevel.Top, Shelley],
       context: UtxoContext[Shelley]
-  )(using Judge[F, Rec]): F[Unit] =
+  )(using Judge[F, Rec], MinCoinTxOut[Shelley]): F[Unit] =
     import RuleT.given
     import Caps.given
     ShelleyUtxo.utxoInductive[F, Shelley](env, tx, context)
   protected def project(f: Rec): UtxoFailure = flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
   protected def told(e: ShelleyUtxoEvent[Shelley]): Told = e match
-    case ShelleyUtxoEvent.TotalDeposits(id, c) => Told.Deposits(id, c)
-    case ShelleyUtxoEvent.UpdateEvent(_)       => Told.Update
+    case ShelleyUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
+    case ShelleyUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
     case ShelleyUtxoEvent.TxUTxODiff(consumed, created) =>
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
@@ -730,7 +895,7 @@ class ShelleyEraUtxoSuite
     assertEquals(namesEveryBuild(withBody(base)(put(3, uint(base.slot)))), Nil)
     assertEquals(
       namesEveryBuild(withBody(base)(put(3, uint(base.slot - 1)))),
-      List("ExpiredUTxO")
+      List(Kind.ExpiredUTxO)
     )
   }
 
@@ -751,14 +916,14 @@ class AllegraEraUtxoSuite
       env: UtxoEnv[Allegra],
       tx: Tx[TxLevel.Top, Allegra],
       context: UtxoContext[Allegra]
-  )(using Judge[F, Rec]): F[Unit] =
+  )(using Judge[F, Rec], MinCoinTxOut[Allegra]): F[Unit] =
     import RuleT.given
     import Caps.given
     AllegraUtxo.utxoTransition[F, Allegra](env, tx, context)
   protected def project(f: Rec): UtxoFailure = flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
   protected def told(e: AllegraUtxoEvent[Allegra]): Told = e match
-    case AllegraUtxoEvent.TotalDeposits(id, c) => Told.Deposits(id, c)
-    case AllegraUtxoEvent.UpdateEvent(_)       => Told.Update
+    case AllegraUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
+    case AllegraUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
     case AllegraUtxoEvent.TxUTxODiff(consumed, created) =>
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
@@ -768,11 +933,11 @@ class AllegraEraUtxoSuite
     assertEquals(namesEveryBuild(withBody(base)(put(8, uint(slot)))), Nil)
     assertEquals(
       namesEveryBuild(withBody(base)(put(8, uint(slot + 1)))),
-      List("OutsideValidityInterval")
+      List(Kind.OutsideValidityInterval)
     )
     assertEquals(
       namesEveryBuild(withBody(base)(put(3, uint(slot)))),
-      List("OutsideValidityInterval")
+      List(Kind.OutsideValidityInterval)
     )
     assertEquals(namesEveryBuild(withBody(base)(drop(3))), Nil)
   }
@@ -794,14 +959,14 @@ class MaryEraUtxoSuite
       env: UtxoEnv[Mary],
       tx: Tx[TxLevel.Top, Mary],
       context: UtxoContext[Mary]
-  )(using Judge[F, Rec]): F[Unit] =
+  )(using Judge[F, Rec], MinCoinTxOut[Mary]): F[Unit] =
     import RuleT.given
     import Caps.given
     AllegraUtxo.utxoTransition[F, Mary](env, tx, context)
   protected def project(f: Rec): UtxoFailure = flatAllegraOf[Mary](f)(flatPpupOf[Mary])
   protected def told(e: AllegraUtxoEvent[Mary]): Told = e match
-    case AllegraUtxoEvent.TotalDeposits(id, c) => Told.Deposits(id, c)
-    case AllegraUtxoEvent.UpdateEvent(_)       => Told.Update
+    case AllegraUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
+    case AllegraUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
     case AllegraUtxoEvent.TxUTxODiff(consumed, created) =>
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
@@ -863,12 +1028,12 @@ class MaryEraUtxoSuite
     // the asset comes from nowhere
     assertEquals(
       namesEveryBuild(withOutput(base, output(base, 1, Vector(Bytes(Vector(1.toByte)))))),
-      List("ValueNotConserved")
+      List(Kind.ValueNotConserved)
     )
     // one lovelace alone: too small, after PPUP, so first at LEDGER's depth
     assertEquals(
       namesEveryBuild(withOutput(base, output(base, 1, Vector.empty))),
-      List("ValueNotConserved", "OutputTooSmall").reverse
+      List(Kind.ValueNotConserved, Kind.OutputTooSmall).reverse
     )
   }
 
@@ -876,7 +1041,7 @@ class MaryEraUtxoSuite
     val base = payment
     val names = (0 until 150).toVector.map(i => Bytes(Vector.fill(31)(7.toByte) :+ i.toByte))
     val big = withOutput(base, output(base, BigInt(10).pow(9), names))
-    assertEquals(namesEveryBuild(big), List("ValueNotConserved", "OutputTooBig").reverse)
+    assertEquals(namesEveryBuild(big), List(Kind.ValueNotConserved, Kind.OutputTooBig).reverse)
   }
 
   /** An output whose only asset has quantity zero. Before protocol 9 the reference's decoder prunes
@@ -890,6 +1055,6 @@ class MaryEraUtxoSuite
     // the flat rule agrees, under every build and both policies
     assertEquals(
       namesEveryBuild(withOutput(base, outputOf(base, 1, 0))),
-      List("ValueNotConserved", "OutputTooSmall").reverse
+      List(Kind.ValueNotConserved, Kind.OutputTooSmall).reverse
     )
   }
