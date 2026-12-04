@@ -7,6 +7,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import java.net.URI
 import java.nio.file.{FileSystem, FileSystems, Files, Path}
+import java.security.CodeSource
 import java.time.LocalDate
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 
@@ -183,7 +184,7 @@ object OfficialNetwork:
       F: Sync[F],
       raise: Raise[F, ConfigError]
   ): Resource[F, OfficialFiles] =
-    Resource.eval(location[F]).flatMap(at[F](_, network))
+    Resource.eval(codeSource[F].flatMap(location[F](_))).flatMap(at[F](_, network))
 
   /** The official files of `network` built into `location`: a JAR, or a directory of classes. */
   private[node] def at[F[_]](location: Path, network: OfficialNetwork)(using
@@ -213,18 +214,25 @@ object OfficialNetwork:
       )
     )(system => F.blocking(system.close()))
 
-  /** Where the node's classes are: its JAR, or the directory of its classes. A class loader that
-    * names no code source, or one without a location, is [[ConfigProblem.BuiltInFilesUnlocated]].
+  /** The code source of the node's classes, as their class loader names it: none for a loader that
+    * names none.
     */
-  private def location[F[_]](using F: Sync[F], raise: Raise[F, ConfigError]): F[Path] =
-    F.delay(
-      Option(classOf[OfficialFiles].getProtectionDomain.getCodeSource)
-        .flatMap(source => Option(source.getLocation))
-    ).flatMap(
-      _.fold(raise.raise[ConfigError, Path](ConfigError(ConfigProblem.BuiltInFilesUnlocated)))(
-        url => read(url.toString, F.delay(Path.of(url.toURI)))
+  private def codeSource[F[_]](using F: Sync[F]): F[Option[CodeSource]] =
+    F.delay(Option(classOf[OfficialFiles].getProtectionDomain.getCodeSource))
+
+  /** Where the classes of `source` are: a JAR, or a directory of classes. No code source, or one
+    * without a location, is [[ConfigProblem.BuiltInFilesUnlocated]]; a location the JDK cannot make
+    * a path of is a [[ConfigProblem.FileRead]] of it.
+    */
+  private[node] def location[F[_]](source: Option[CodeSource])(using
+      F: Sync[F],
+      raise: Raise[F, ConfigError]
+  ): F[Path] =
+    source
+      .flatMap(found => Option(found.getLocation))
+      .fold(raise.raise[ConfigError, Path](ConfigError(ConfigProblem.BuiltInFilesUnlocated)))(url =>
+        read(url.toString, F.delay(Path.of(url.toURI)))
       )
-    )
 
   /** `action` on `where`, what it throws (an `IOException`, a location the JDK cannot make a path
     * of) a [[ConfigProblem.FileRead]] of it.
