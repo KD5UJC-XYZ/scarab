@@ -85,17 +85,27 @@ object LeiosGen:
       )
     )
 
+  /** A pending reward update in the Leios layout: its pools' snapshots the Leios layout's, and its
+    * free variables with the minimum pool cost and margin between the version and the pools
+    * (cardano-ledger 2db03976, [[RewardFreeVars.Minimums.Leios]]).
+    */
   private def rewardUpdate(ru: PulsingRewUpdate): Gen[PulsingRewUpdate] = ru match
     case PulsingRewUpdate.Pulsing(snapshot, pulser) =>
-      each(pulser.free.pools.toVector)((k, info) =>
-        poolSnapShot(info.snapshot).map(s => k -> info.copy(snapshot = s))
-      )
-        .map(pools =>
-          PulsingRewUpdate.Pulsing(
-            snapshot,
-            pulser.copy(free = pulser.free.copy(pools = Sorted.map(pools)))
+      for
+        pools <- each(pulser.free.pools.toVector)((k, info) =>
+          poolSnapShot(info.snapshot).map(s => k -> info.copy(snapshot = s))
+        )
+        cost <- arb[Coin]
+        margin <- StateGen.unit
+      yield PulsingRewUpdate.Pulsing(
+        snapshot,
+        pulser.copy(free =
+          pulser.free.copy(
+            pools = Sorted.map(pools),
+            minimums = RewardFreeVars.Minimums.Leios(cost, margin)
           )
         )
+      )
     case complete => Gen.const(complete)
 
   /** A state of `E` in the Leios layout: no pool distribution, the Leios snapshots, the pools of
