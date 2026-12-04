@@ -5,7 +5,9 @@ import cats.Id
 import cats.data.{Chain, NonEmptyChain, NonEmptyList}
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
+import monocle.{Getter, Lens}
 import munit.FunSuite
+import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
@@ -47,7 +49,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, PreConway, RuleT, Sts, Tick}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Judge, PreConway, RuleT, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   CertState,
@@ -68,6 +70,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyCertState,
   ShelleyGovState as StoredShelleyGovState,
   SlotNo,
+  StakePool,
   Staking,
   TxIx,
   UtxoTables
@@ -235,7 +238,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
 
   // ---- the era rules
 
-  private def contextOf(j: At, validation: TxEnv.Validation, build: ReferenceBuild) =
+  protected def contextOf(j: At, validation: TxEnv.Validation, build: ReferenceBuild) =
     UtxoContext[E](
       j.globals.networkId,
       j.globals.systemStart,
@@ -244,7 +247,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       injectShelley(build)
     )
 
-  private def govOf(state: LedgerState[E]): ShelleyGovState[E] =
+  protected def govOf(state: LedgerState[E]): ShelleyGovState[E] =
     right("governance state")(ShelleyGovStateRecord.fromStored[E](govOf(state.utxo.gov)))
 
   /** The state after `ls`, its governance state `gov` written back to the record `base` holds. */
@@ -261,7 +264,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       )
     )
 
-  private def paramsOf(state: LedgerState[E]): PParams[E] =
+  protected def paramsOf(state: LedgerState[E]): PParams[E] =
     right("parameters")(record.pparams(govOf(state.utxo.gov).curPParams))
 
   private def ledgersEnv(
@@ -636,14 +639,11 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         base.state.copy[E](utxo = base.state.utxo.copy[E](utxo = UtxoTables(Utxo.fromMap(known))))
     )
 
-  test(s"$eraName: the payment signed is accepted, and a withdrawal that drains its account") {
-    assertEquals(
-      everyOutcome(signed).map(_._2).collect { case Outcome.Refused(fs) => fs },
-      Vector.empty
-    )
-    // the always-true script's account registered with 7, all of it withdrawn, the fee raised by
-    // as much, the script witnessing the withdrawal: accepted where the signature is not checked
-    // (the body edited), the account drained and the fee taken
+  /** The always-true script's account registered with 7 on the signed payment's state, and the
+    * payment withdrawing all of it, its fee raised by as much, the script witnessing the
+    * withdrawal: the account's credential, the state it is registered in, the script, and the case.
+    */
+  protected def drainedCase: (Credential[Staking], Judged, Node, Judged) =
     val network = signed.globals.networkId.wire
     val credential: Credential[Staking] = Credential.ScriptHashObj(
       right("script hash")(xyz.kd5ujc.scarab.ledger.state.ScriptHash.fromBytes(alwaysHash))
@@ -674,6 +674,18 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         .andThen(put(2, uint(base.flat.body.fee + 7))),
       wits = put(1, arr(script))
     )
+    (credential, base, script, drained)
+
+  test(s"$eraName: the payment signed is accepted, and a withdrawal that drains its account") {
+    assertEquals(
+      everyOutcome(signed).map(_._2).collect { case Outcome.Refused(fs) => fs },
+      Vector.empty
+    )
+    // the always-true script's account registered with 7, all of it withdrawn, the fee raised by
+    // as much, the script witnessing the withdrawal: accepted where the signature is not checked
+    // (the body edited), the account drained and the fee taken
+    val (credential, base, script, drained) = drainedCase
+    val network = signed.globals.networkId.wire
     everyOutcome(drained).foreach {
       case ((_, TxEnv.Validation.NonStatic), Outcome.Accepted(after)) =>
         val account = certOf(after.cert).dState.accounts.states.get(credential)
@@ -835,19 +847,26 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         s"$dir: blocks of the era, judged, and their transactions"
       )
       assertEquals(unjudged, 0, s"$dir: the transactions of the era's blocks not judged")
-      judged.foreach { c =>
-        val ls = c.ticked.es.ls
+      // the era-typed state threaded from block to block: each block's typed result, in the node's
+      // state after it, ticked to the next block's slot by the node's TICK
+      val _ = judged.foldLeft(Option.empty[NewEpochState[E]]) { (typedBefore, c) =>
+        val ticked = typedBefore.fold(c.ticked)(nes =>
+          right(s"$dir block ${c.block} tick")(
+            Sts(Tick.sts[E])(globals, (), nes, right("slot")(SlotNo.fromBigInt(c.slot)))
+          )
+        )
+        val ls = ticked.es.ls
         val txs = c.txs.zipWithIndex.map { (t, i) =>
           (
             right(s"$dir block ${c.block} tx $i flat")(FlatTx.fromBlock(t, protocolEra)),
             right(s"$dir block ${c.block} tx $i typed")(decode(t))
           )
         }
-        val j = At(s"$dir block ${c.block}", ls, c.ticked.es.chainAccount, globals, c.slot)
+        val j = At(s"$dir block ${c.block}", ls, ticked.es.chainAccount, globals, c.slot)
         // the state after each transaction: LEDGERS on each prefix, both ways
-        (0 to txs.size).foreach { n =>
+        val afterBlock = (0 to txs.size).map { n =>
           everySeq(j.copy(name = s"${j.name} first $n"), txs.take(n), RuleT.Policy.Accumulate)
-            .foreach {
+            .map {
               case Outcome.Accepted(after) =>
                 if n == 0 then sameLedgerState(s"${j.name}: the empty block", after, ls)
                 if n == txs.size then
@@ -855,9 +874,11 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
                   val node = c.after.es.ls
                   assertEquals(after.utxo.utxo.utxo.toMap, node.utxo.utxo.utxo.toMap, j.name)
                   assertEquals(after.copy[E](utxo = after.utxo.copy(utxo = node.utxo.utxo)), node)
+                after
               case refused => fail(s"${j.name} first $n: refused $refused")
             }
-        }
+        }.last
+        afterBlock.headOption.map(after => NewEpochState.ledger[E].replace(after)(c.after))
       }
     }
   }
@@ -913,6 +934,85 @@ class ShelleyEraLedgerSuite
     r.judge(globals, start, policy)(
       ShelleyLedgers.shelleyLedgersTransition[r.F, Shelley](env, txs, context, verdicts, decoder)
     )
+
+  /** Under `ValidateNone` no predicate is checked (`Extended.hs:703-709`, cardano-ledger f649f975),
+    * the withdrawals' test among them (`failOnNonEmptyMap`), while the withdrawn accounts are
+    * drained all the same: the balances the test reads, counted through the accounts' class, are
+    * read when checked and not otherwise.
+    */
+  test(
+    "Shelley: under ValidateNone the withdrawals' test reads no balance, and the account drains"
+  ) {
+    val (credential, _, _, drained) = drainedCase
+    val reads = new java.util.concurrent.atomic.AtomicInteger(0)
+    val underlying = EraAccounts.shelley
+    val counting: ShelleyEraAccounts[Shelley] = new ShelleyEraAccounts[Shelley]:
+      override def addAccountState(
+          c: Credential[Staking],
+          state: ShelleyAccountState,
+          accounts: ShelleyAccounts
+      ): ShelleyAccounts = underlying.addAccountState(c, state, accounts)
+      override val accountsMapL
+          : Lens[ShelleyAccounts, SortedMap[Credential[Staking], ShelleyAccountState]] =
+        underlying.accountsMapL
+      override val balanceAccountStateL: Lens[ShelleyAccountState, CompactCoin] =
+        Lens[ShelleyAccountState, CompactCoin] { s =>
+          reads.incrementAndGet()
+          underlying.balanceAccountStateL.get(s)
+        }(b => underlying.balanceAccountStateL.replace(b))
+      override val depositAccountStateL: Lens[ShelleyAccountState, CompactCoin] =
+        underlying.depositAccountStateL
+      override val stakePoolDelegationAccountStateL
+          : Lens[ShelleyAccountState, Option[KeyHash[StakePool]]] =
+        underlying.stakePoolDelegationAccountStateL
+      override def unregisterAccount(
+          c: Credential[Staking],
+          accounts: ShelleyAccounts
+      ): (Option[ShelleyAccountState], ShelleyAccounts) = underlying.unregisterAccount(c, accounts)
+      override def mkShelleyAccountState(ptr: Ptr, deposit: CompactCoin): ShelleyAccountState =
+        underlying.mkShelleyAccountState(ptr, deposit)
+      override private[era] val accountsPtrsMapL
+          : Lens[ShelleyAccounts, SortedMap[Ptr, Credential[Staking]]] =
+        underlying.accountsPtrsMapL
+      override val ptrAccountStateG: Getter[ShelleyAccountState, Ptr] = underlying.ptrAccountStateG
+    val ctx = drained.ctx(TxEnv.Validation.All, ReferenceBuild.Release11_1)
+    val env = LedgerEnv[Shelley](
+      drained.slot,
+      None,
+      TxIx.minBound,
+      paramsOf(drained.state),
+      drained.account
+    )
+    val context = contextOf(drained.at, TxEnv.Validation.All, ReferenceBuild.Release11_1)
+    val start: LS = (drained.state, govOf(drained.state), Chain.empty)
+    val r = ledgerRun
+    import RuleT.given
+    import r.given
+    given ShelleyEraAccounts[Shelley] = counting
+    // checked: the test reads the withdrawn account's balance (and the edited body's signature
+    // fails)
+    val checked = r.judge(drained.globals, start, RuleT.Policy.Accumulate)(
+      ShelleyLedger
+        .ledgerTransition[r.F, Shelley](env, drained.typed, context, ctx.verdicts, ctx.decoder)
+    )
+    assert(checked.exists(_.isLeft), checked.toString)
+    assert(reads.get > 0, "the balances read when checked")
+    reads.set(0)
+    val unchecked =
+      given Judge[r.F, Rec] = Judge.validateNone[r.F, Rec]
+      r.judge(drained.globals, start, RuleT.Policy.Accumulate)(
+        ShelleyLedger
+          .ledgerTransition[r.F, Shelley](env, drained.typed, context, ctx.verdicts, ctx.decoder)
+      )
+    assertEquals(reads.get, 0, "the balances read under ValidateNone")
+    unchecked match
+      case Right(Right((after, _, _))) =>
+        assertEquals(
+          after.cert.dState.accounts.states.get(credential).map(_.balance.toBigInt),
+          Some(BigInt(0))
+        )
+      case other => fail(s"not accepted under ValidateNone: $other")
+  }
 
 /** Shelley's LEDGER and LEDGERS at Allegra. */
 class AllegraEraLedgerSuite
@@ -1596,5 +1696,42 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
     assertEquals(
       EmbedLedgerInLedgers.mary.wrapEvent(EmbedInShelleyLedger.mary.wrapDelegsEvent(maryD)),
       ShelleyLedgersEvent.LedgerEvent[Mary](ShelleyLedgerEvent.DelegsEvent(maryD))
+    )
+  }
+
+  /** Shelley's LEDGER takes the evidence that the era's annotated transaction is the transaction
+    * (`type StAnnTx l era = Tx l era`, `Shelley/Tx.hs:204`, `Allegra/Tx.hs:60`, `Mary/Tx.hs:51`,
+    * cardano-ledger f649f975), which Alonzo's and Babbage's, annotated by `mkAlonzoStAnnTx`, do not
+    * have: their LEDGER is Alonzo's, as `EraRule "LEDGER" era ~ LEDGER era`
+    * (`Shelley/Rules/Ledger.hs:313`, cardano-ledger f649f975) selects it in the reference.
+    */
+  test(
+    "Shelley's LEDGER: its evidence holds at Shelley, Allegra and Mary, not at Alonzo or Babbage"
+  ) {
+    val _ = (
+      summon[Tx[TxLevel.Top, Shelley] =:= StAnnTx[TxLevel.Top, Shelley]],
+      summon[Tx[TxLevel.Top, Allegra] =:= StAnnTx[TxLevel.Top, Allegra]],
+      summon[Tx[TxLevel.Top, Mary] =:= StAnnTx[TxLevel.Top, Mary]]
+    )
+    assert(
+      !scala.compiletime.testing.typeChecks(
+        "summon[Tx[TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Alonzo] =:= StAnnTx[TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Alonzo]]"
+      )
+    )
+    assert(
+      !scala.compiletime.testing.typeChecks(
+        "summon[Tx[TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Babbage] =:= StAnnTx[TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Babbage]]"
+      )
+    )
+    // controls: the same expression at Mary, and the eras' names, resolve
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "summon[Tx[TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Mary] =:= StAnnTx[TxLevel.Top, xyz.kd5ujc.scarab.ledger.state.Mary]]"
+      )
+    )
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "summon[(xyz.kd5ujc.scarab.ledger.state.Alonzo, xyz.kd5ujc.scarab.ledger.state.Babbage) <:< (EraTag, EraTag)]"
+      )
     )
   }
