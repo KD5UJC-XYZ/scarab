@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
+import cats.syntax.all.*
 import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
@@ -216,6 +217,102 @@ class ShelleyEraBlockSuite extends FunSuite:
       ).map(Bytes(_))
     }
 
+  private def refusal(e: LedgerDecodeError): AlonzoBlockError =
+    AlonzoBlockError.Decode(decodeFailure(e))
+
+  /** The first cause, in the reference's order, of a block the CBOR parser reads, found apart from
+    * the reader from the reference's decoders (`DecCBOR (Annotator (Block h era))`,
+    * `Block.hs:99-111`; `DecCBOR (Annotator (ShelleyBlockBody era))`, `Internal.hs:257-290`;
+    * `decodeIntMap`, `Decoder.hs:858-878`; `decodeListLikeT` and `matchSize`, `Decoder.hs:700-708,
+    * 1407-1416`, cardano-ledger f649f975) with the era's part decoders: the header; every body;
+    * every witness set; each auxiliary key then its value; the indices kept; the counts; the
+    * block's length. An item the list lacks is met at the end of the input after a definite list
+    * and at the break of an indefinite one. None where none is met.
+    */
+  private def referenceOrder[E <: EraTag](r: EraReader[E], raw: Bytes): Option[AlonzoBlockError] =
+    def of(e: Either[EraTxError, ?]) = e.left.map(AlonzoBlockError.of)
+    def list(n: Node): Either[AlonzoBlockError, Vector[Node]] = n.value match
+      case Value.Arr(xs) => Right(xs)
+      case other =>
+        Left(
+          refusal(
+            LedgerDecodeError.Expected(DecodeField.Block, LedgerDecodeError.Shape.Array, other)
+          )
+        )
+    val result = for
+      root <- list(ok("CBOR")(Cbor.decode(raw, Cbor.Limits.Unbounded)))
+      node = root(1)
+      xs <- list(node)
+      at = (i: Int, site: DecodeField, shape: LedgerDecodeError.Shape) =>
+        xs.lift(i)
+          .toRight(
+            refusal(
+              if node.isIndefinite then LedgerDecodeError.Expected(site, shape, Value.Simple(31))
+              else LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd)
+            )
+          )
+      headerItem <- at(0, DecodeField.Header, LedgerDecodeError.Shape.Array)
+      header <- xyz.kd5ujc.scarab.ledger.Header
+        .fromRaw(r.era, headerItem.original)
+        .left
+        .map(AlonzoBlockError.Decode(_))
+      _ <- TPraosBlockHeader.fromHeader(header)
+      bodies <- at(1, DecodeField.Block, LedgerDecodeError.Shape.Array).flatMap(list)
+      _ <- bodies.traverse(b => of(r.bodyOf(b.original)))
+      wits <- at(2, DecodeField.Block, LedgerDecodeError.Shape.Array).flatMap(list)
+      _ <- wits.traverse(w => of(r.witsOf(w.original)))
+      auxNode <- at(3, DecodeField.AuxiliaryData, LedgerDecodeError.Shape.Map)
+      entries <- auxNode.value match
+        case Value.Map(es) => Right(es)
+        case other =>
+          Left(
+            refusal(
+              LedgerDecodeError.Expected(
+                DecodeField.AuxiliaryData,
+                LedgerDecodeError.Shape.Map,
+                other
+              )
+            )
+          )
+      keyed <- entries.traverse { (k, v) =>
+        val key = k.value match
+          case Value.UInt(i) if i.isValidLong => Right(i)
+          case Value.NInt(i) if i.isValidLong => Right(i)
+          case other =>
+            Left(
+              refusal(
+                LedgerDecodeError.Expected(
+                  DecodeField.AuxiliaryData,
+                  LedgerDecodeError.Shape.Integer,
+                  other
+                )
+              )
+            )
+        key.flatMap(i => of(r.auxOf(v.original)).map(_ => i -> k))
+      }
+      _ <- scala.collection.immutable.SortedMap.from(keyed).toVector.traverse { (i, k) =>
+        Either.cond(
+          i >= 0 && i < bodies.size,
+          (),
+          refusal(LedgerDecodeError.TransactionIndex(k.value, bodies.size))
+        )
+      }
+      _ <- Either.cond(
+        bodies.sizeIs == wits.size,
+        (),
+        refusal(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size))
+      )
+      _ <- Either.cond(
+        xs.sizeIs == 4,
+        (),
+        refusal(
+          if node.isIndefinite then LedgerDecodeError.IndefiniteLength(DecodeField.Block)
+          else LedgerDecodeError.ArrayLength(DecodeField.Block, xs.size, 4)
+        )
+      )
+    yield ()
+    result.left.toOption
+
   test(
     "byte mutants of captured blocks of each era are refused by the era reader as by the decoder"
   ) {
@@ -234,7 +331,8 @@ class ShelleyEraBlockSuite extends FunSuite:
           val what = s"$at mutant $i"
           val read = alike(r, what, m)
           // a refusal's cause: the block decoder's, but where it checks the block's length, the
-          // counts or the indices, which the reference checks after the parts it reads
+          // counts or the indices, which the reference checks after the parts it reads: there the
+          // cause the reference's order meets first, found apart from the reader
           val later = (read, r.flatCause(m, StateLayout.Node11_1)) match
             case (true, _) => false
             case (false, Some(flat)) =>
@@ -248,6 +346,7 @@ class ShelleyEraBlockSuite extends FunSuite:
                         LedgerDecodeError.TransactionIndex(_, _)
                       )
                     ) if era != flat =>
+                  assertEquals(Some(era), referenceOrder(r, m), s"$what: the reference's cause")
                   true
                 case _ =>
                   assertEquals(era, flat, s"$what: the cause")
@@ -378,9 +477,13 @@ class ShelleyEraBlockSuite extends FunSuite:
   private def count(bodies: Int, witnesses: Int): AlonzoBlockError =
     AlonzoBlockError.Decode(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies, witnesses)))
 
-  private def length(items: Int): AlonzoBlockError =
-    AlonzoBlockError.Decode(
-      decodeFailure(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, items))
+  /** The block `[tag, [_ header, segments... ]]` of the era of `r`, its list indefinite. */
+  private def indefinite(r: EraReader[?], header: Bytes, segments: Bytes*): Bytes =
+    Cb.arr(
+      Cb.uint(r.tag),
+      Bytes(Vector(0x9f.toByte)) ++ (header +: segments).reduce(_ ++ _) ++ Bytes(
+        Vector(0xff.toByte)
+      )
     )
 
   test("a block refused for two causes is refused for the first the reference's order meets") {
@@ -421,12 +524,10 @@ class ShelleyEraBlockSuite extends FunSuite:
       val outOfRange = uint(BigInt(bodies.size + 5))
       val c5 = block(r, header, bodies, wits, map(uint(0) -> badAuxValue, outOfRange -> map()))
       assertEquals(eraCause(r, c5), auxRefused, s"${r.era}: auxiliary value and index")
-      flatCause(r, c5) match
-        case AlonzoBlockError.Decode(
-              ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, n))
-            ) =>
-          assertEquals(n, bodies.size, r.era.toString)
-        case other => fail(s"${r.era}: the decoder's $other")
+      val index = refusal(
+        LedgerDecodeError.TransactionIndex(ok("index")(Cbor.decode(outOfRange)).value, bodies.size)
+      )
+      assertEquals(flatCause(r, c5), index, s"${r.era}: the decoder's")
       // an auxiliary key `decodeInt` does not read: refused as such where its entry is read, even
       // after an entry of no index of the block, which is checked after the map; the decoder
       // refuses either as an index
@@ -446,15 +547,10 @@ class ShelleyEraBlockSuite extends FunSuite:
       assertEquals(eraCause(r, c7), keyRefused, s"${r.era}: a key before its value")
       // an index out of range alone: refused as an index, after the map
       val c8 = block(r, header, bodies, wits, map(outOfRange -> map()))
-      eraCause(r, c8) match
-        case AlonzoBlockError.Decode(
-              ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, n))
-            ) =>
-          assertEquals(n, bodies.size, r.era.toString)
-        case other => fail(s"${r.era}: $other")
+      assertEquals(eraCause(r, c8), index, s"${r.era}: the index")
       // an index out of range and one witness set too many: the index's
       val c9 = block(r, header, bodies, wits :+ wits(0), map(outOfRange -> map()))
-      assertEquals(eraCause(r, c9), eraCause(r, c8), s"${r.era}: index and count")
+      assertEquals(eraCause(r, c9), index, s"${r.era}: index and count")
       assertEquals(flatCause(r, c9), count(bodies.size, wits.size + 1), s"${r.era}: the decoder's")
       // the counts alone: refused for them both ways
       val c10 = block(r, header, bodies, wits :+ wits(0), noAux)
@@ -484,16 +580,50 @@ class ShelleyEraBlockSuite extends FunSuite:
       )
       val c11 = listed(r, header, arr(bodies.updated(0, feeless)*), arr(wits*), aux, uint(0))
       assertEquals(eraCause(r, c11), feeRefused, s"${r.era}: the body before the length")
-      assertEquals(flatCause(r, c11), length(5), s"${r.era}: the decoder's")
-      // five items whose body is read: the length's
+      // the block decoder's own check: four asked, five read
+      assertEquals(
+        flatCause(r, c11),
+        refusal(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, 5)),
+        s"${r.era}: the decoder's"
+      )
+      // five items whose four are read: `matchSize` of the declared five against the record's four
       val c12 = listed(r, header, arr(bodies*), arr(wits*), aux, uint(0))
-      assertEquals(eraCause(r, c12), length(5), s"${r.era}: the length")
-      // three items: the segments the list holds read, then the length's; a witness set refused
-      // among them the witness set's
+      assertEquals(
+        eraCause(r, c12),
+        refusal(LedgerDecodeError.ArrayLength(DecodeField.Block, 5, 4)),
+        s"${r.era}: the definite list's length"
+      )
+      // as an indefinite list: the item where the break is looked for ("Excess terms in array")
+      val c12i = indefinite(r, header, arr(bodies*), arr(wits*), aux, uint(0))
+      assertEquals(
+        eraCause(r, c12i),
+        refusal(LedgerDecodeError.IndefiniteLength(DecodeField.Block)),
+        s"${r.era}: the indefinite list's length"
+      )
+      // three items, the header, bodies and witness sets read: the auxiliary map is looked for at
+      // the end of the input after a definite list, and at the break of an indefinite one
       assertEquals(
         eraCause(r, listed(r, header, arr(bodies*), arr(wits*))),
-        length(3),
-        s"${r.era}: no auxiliary data"
+        refusal(LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd)),
+        s"${r.era}: no auxiliary data, definite"
+      )
+      assertEquals(
+        eraCause(r, indefinite(r, header, arr(bodies*), arr(wits*))),
+        refusal(
+          LedgerDecodeError.Expected(
+            DecodeField.AuxiliaryData,
+            LedgerDecodeError.Shape.Map,
+            Value.Simple(31)
+          )
+        ),
+        s"${r.era}: no auxiliary data, indefinite"
+      )
+      // each refused as the reference's order finds it apart from the reader
+      Vector(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c12i).foreach(raw =>
+        assertEquals(Some(eraCause(r, raw)), referenceOrder(r, raw), s"${r.era}: the order")
+      )
+      Vector(listed(r, header, arr(bodies*), arr(wits*))).foreach(raw =>
+        assertEquals(Some(eraCause(r, raw)), referenceOrder(r, raw), s"${r.era}: the order")
       )
       assertEquals(
         eraCause(r, listed(r, header, arr(bodies*), arr(wits.updated(0, badWits)*))),
@@ -502,5 +632,45 @@ class ShelleyEraBlockSuite extends FunSuite:
       )
       // and the template itself is read
       assert(alike(r, s"${r.era} template", block(r, header, bodies, wits, aux)))
+    }
+  }
+
+  test("a block of a later era is of another era to each reader, after its header") {
+    import Cb.*
+    val raw = Files
+      .readString(Path.of("fixtures/eras/blocks.hex"))
+      .linesIterator
+      .map(_.trim.split("\\s+").last)
+      .find(_.startsWith("8205"))
+      .map(hex)
+      .getOrElse(fail("no captured Alonzo block"))
+    val parts = items(items(raw)(1).original)
+    val wits = items(parts(2).original).map(_.original)
+    // its header read, one witness set too many: the block decoder refuses the body
+    val counted = arr(
+      uint(5),
+      arr(
+        parts(0).original,
+        parts(1).original,
+        arr((wits :+ map())*),
+        parts(3).original,
+        parts(4).original
+      )
+    )
+    assert(
+      FlatBlock.decodeShelley(counted).left.exists {
+        case ChainError.Decode(_, LedgerDecodeError.BodyWitnessCount(_, _)) => true
+        case _                                                              => false
+      },
+      "the block decoder's"
+    )
+    readers.foreach { r =>
+      Vector(raw, counted).foreach(b =>
+        assertEquals(
+          r.read(b, StateLayout.Node11_1).map(_ => ()),
+          Left(AlonzoBlockError.OtherEra(Era.Alonzo)),
+          r.era.toString
+        )
+      )
     }
   }
