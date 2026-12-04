@@ -7,7 +7,10 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTxAuxData, AllegraTxBody, AllegraTxWits}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxAuxData, MaryTxBody, MaryTxWits}
+import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyTxAuxData, ShelleyTxBody, ShelleyTxWits}
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, EraTag, Mary, Shelley}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
@@ -17,16 +20,22 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * set, the auxiliary data's entries in wire order, then the indices and the counts. Held to:
   *   - the block decoder and the era's body reader that reads through it
   *     (`FlatBlock.decodeShelley`, `ShelleyBlockBody.shelleyOf` and the others): every block of the
-  *     three eras the repository's captures hold (`fixtures/eras`, `fixtures/chain-dep`, the
-  *     recorded mainnet Shelley block) is read with the same envelope, header fields, transactions,
-  *     size and hash; and byte mutants of them are refused by the one exactly when by the other;
-  *   - the reference's recorded block bodies of the three eras (`recd-detached`, `era-decoders`),
-  *     each after a captured header of its era: accepted, as the reference accepted them, with the
-  *     body hash and transaction ids it recorded;
-  *   - bodies crafted to be refused for two causes at once: the cause is the one the reference's
-  *     order meets first (a body before a witness set before the auxiliary data's values before
-  *     their indices before the counts), where the block decoder's reading checks the counts and
-  *     the indices first (#85 comment 7259823157, the Alonzo and Babbage precedent).
+  *     three eras the repository's captures hold, blocks the reference's nodes made
+  *     (`fixtures/eras`, `fixtures/chain-dep`, the mainnet Shelley and Mary blocks of
+  *     `fixtures/mainnet`, Preprod's first Shelley blocks of `fixtures/preprod`) is read with the
+  *     same envelope, header fields, transactions and hash; and byte mutants of them are refused by
+  *     the one exactly when by the other, for the same cause but where the block decoder checks the
+  *     block's length, the counts or the indices before the parts;
+  *   - the reference's recorded block bodies of the three eras (`recd-detached`, `era-decoders`,
+  *     `bootstrap-chain-codes`), each after a captured header of its era: accepted, as the
+  *     reference accepted them, with the body hash and transaction ids it recorded where it
+  *     recorded them;
+  *   - blocks crafted to be refused for two causes at once: the cause is the one the reference's
+  *     order meets first (a body before a witness set before an auxiliary key before its value
+  *     before the indices before the counts before the block's length), each expected cause the
+  *     era's part decoder's own or the block decoder's named failure, where the block decoder's
+  *     reading checks the length, the counts and the indices first (#85 comment 7259823157, the
+  *     Alonzo and Babbage precedent).
   */
 class ShelleyEraBlockSuite extends FunSuite:
   private def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
@@ -43,8 +52,28 @@ class ShelleyEraBlockSuite extends FunSuite:
       era: Era,
       tag: Int,
       read: (Bytes, StateLayout) => Either[AlonzoBlockError, ShelleyEraBlock.Read[E]],
-      decoded: (DecodedBlock, StateLayout) => Either[EraTxError, ShelleyBlockBody[E]]
+      decoded: (DecodedBlock, StateLayout) => Either[EraTxError, ShelleyBlockBody[E]],
+      bodyOf: Bytes => Either[EraTxError, ?],
+      witsOf: Bytes => Either[EraTxError, ?],
+      auxOf: Bytes => Either[EraTxError, ?]
   )(using val bb: EraBlockBody[E]):
+    /** The refusal of a part by the era's own decoder of it, as a block's refusal. */
+    def partCause(r: Either[EraTxError, ?]): AlonzoBlockError =
+      r.fold(AlonzoBlockError.of, _ => fail(s"$era: the part is read"))
+
+    /** The block through the block decoder and the era's body reader: its refusal, or none. */
+    def flatCause(raw: Bytes, layout: StateLayout): Option[AlonzoBlockError] =
+      DecodedBlock.decode(raw) match
+        case Left(e)                               => Some(AlonzoBlockError.Decode(e))
+        case Right(Left(other))                    => Some(AlonzoBlockError.OtherEra(other.era))
+        case Right(Right(d)) if d.block.era != era => Some(AlonzoBlockError.OtherEra(d.block.era))
+        case Right(Right(d)) =>
+          TPraosBlockHeader
+            .fromHeader(d.block.header)
+            .left
+            .toOption
+            .orElse(decoded(d, layout).left.toOption.map(AlonzoBlockError.of))
+
     def ids(txs: Vector[Tx[TxLevel.Top, E]]): Vector[Bytes] =
       val t = bb.txOf
       given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -69,23 +98,38 @@ class ShelleyEraBlockSuite extends FunSuite:
     Era.Shelley,
     2,
     ShelleyEraBlock.readShelley,
-    ShelleyBlockBody.shelleyOf
+    ShelleyBlockBody.shelleyOf,
+    ShelleyTxBody.decode(_, StateLayout.Node11_1),
+    ShelleyTxWits.decode,
+    ShelleyTxAuxData.decode
   )
   private val allegra = EraReader[Allegra](
     Era.Allegra,
     3,
     ShelleyEraBlock.readAllegra,
-    ShelleyBlockBody.allegraOf
+    ShelleyBlockBody.allegraOf,
+    AllegraTxBody.decode(_, StateLayout.Node11_1),
+    AllegraTxWits.decode,
+    AllegraTxAuxData.decode
   )
-  private val mary =
-    EraReader[Mary](Era.Mary, 4, ShelleyEraBlock.readMary, ShelleyBlockBody.maryOf)
+  private val mary = EraReader[Mary](
+    Era.Mary,
+    4,
+    ShelleyEraBlock.readMary,
+    ShelleyBlockBody.maryOf,
+    MaryTxBody.decode(_, StateLayout.Node11_1),
+    MaryTxWits.decode,
+    MaryTxAuxData.decode
+  )
   private val readers: Vector[EraReader[?]] = Vector(shelley, allegra, mary)
   private val layouts: Vector[StateLayout] = StateLayout.values.toVector
 
   private val blockFiles: Vector[String] = Vector(
     "fixtures/eras/blocks.hex",
     "fixtures/chain-dep/blocks.hex",
-    "fixtures/mainnet/shelley-pool-network-block.hex"
+    "fixtures/mainnet/shelley-pool-network-block.hex",
+    "fixtures/mainnet/mary-garbage-address-block.hex",
+    "fixtures/preprod/blocks.hex"
   )
 
   /** Every block of the block files of the three eras, with where it is and its bytes. */
@@ -143,7 +187,7 @@ class ShelleyEraBlockSuite extends FunSuite:
 
   test("every captured Shelley, Allegra and Mary block is read as the block decoder reads it") {
     val counts = captured.groupBy(_._2).view.mapValues(_.size).toMap
-    assertEquals(counts, Map(Era.Shelley -> 201, Era.Allegra -> 200, Era.Mary -> 194))
+    assertEquals(counts, Map(Era.Shelley -> 225, Era.Allegra -> 200, Era.Mary -> 195))
     captured.foreach((at, era, raw) => assert(alike(readerOf(era), at, raw), at))
     // another era's reader refuses it, as of another era
     captured.foreach { (at, era, raw) =>
@@ -186,12 +230,38 @@ class ShelleyEraBlockSuite extends FunSuite:
         .take(2)
       assert(withTxs.nonEmpty, s"${r.era}: a captured block with a transaction")
       val judged = withTxs.flatMap((at, _, raw) =>
-        mutants(raw).zipWithIndex.map((m, i) => alike(r, s"$at mutant $i", m))
+        mutants(raw).zipWithIndex.map { (m, i) =>
+          val what = s"$at mutant $i"
+          val read = alike(r, what, m)
+          // a refusal's cause: the block decoder's, but where it checks the block's length, the
+          // counts or the indices, which the reference checks after the parts it reads
+          val later = (read, r.flatCause(m, StateLayout.Node11_1)) match
+            case (true, _) => false
+            case (false, Some(flat)) =>
+              val era = r.read(m, StateLayout.Node11_1).fold(identity, _ => fail(what))
+              flat match
+                case AlonzoBlockError.Decode(
+                      ChainError.Decode(
+                        _,
+                        LedgerDecodeError.ArrayLength(DecodeField.Block, 4, _) |
+                        LedgerDecodeError.BodyWitnessCount(_, _) |
+                        LedgerDecodeError.TransactionIndex(_, _)
+                      )
+                    ) if era != flat =>
+                  true
+                case _ =>
+                  assertEquals(era, flat, s"$what: the cause")
+                  false
+            case (false, None) => fail(s"$what: read through the decoder")
+          (read, later)
+        }
       )
-      (judged.size, judged.count(identity))
+      (judged.size, judged.count(_._1), judged.count(_._2))
     }
-    // the mutants, and those both ways read
-    outcomes.foreach((n, read) => assert(n > 0 && read > 0 && read < n, outcomes.toString))
+    // the mutants, those both ways read, and those whose cause the order of the checks decides
+    outcomes.foreach((n, read, later) =>
+      assert(n > 0 && read > 0 && read < n && later < n - read, outcomes.toString)
+    )
   }
 
   // ---- the reference's recorded block bodies
@@ -219,7 +289,8 @@ class ShelleyEraBlockSuite extends FunSuite:
   test("the reference's recorded Shelley, Allegra and Mary block bodies are read as it read them") {
     val rows = Vector(
       "fixtures/reference/recd-detached/cases.jsonl",
-      "fixtures/reference/era-decoders/cases.jsonl"
+      "fixtures/reference/era-decoders/cases.jsonl",
+      "fixtures/reference/bootstrap-chain-codes/cases.jsonl"
     ).flatMap(path =>
       lines(path)
         .filter(j => j.hcursor.get[String]("kind").toOption.contains("blockbody"))
@@ -232,7 +303,14 @@ class ShelleyEraBlockSuite extends FunSuite:
           }
         )
     )
-    assertEquals(rows.size, 16)
+    assertEquals(rows.size, 31)
+    // the rows that record the body's hash and its transactions' ids
+    assertEquals(
+      rows.count((_, j) =>
+        j.hcursor.get[String]("bodyHash").isRight && j.hcursor.get[Vector[String]]("txids").isRight
+      ),
+      13
+    )
     rows.foreach { (r, j) =>
       val what = str(j, "name")
       assertEquals(j.hcursor.get[Boolean]("accepted").toOption, Some(true), what)
@@ -285,131 +363,142 @@ class ShelleyEraBlockSuite extends FunSuite:
   ) =
     Cb.arr(Cb.uint(r.tag), Cb.arr(header, Cb.arr(bodies*), Cb.arr(wits*), aux))
 
-  /** The era reader's cause and the block decoder's, each a refusal. */
-  private def causes(r: EraReader[?], raw: Bytes): (AlonzoBlockError, Either[ChainError, Unit]) =
-    val era = r.read(raw, StateLayout.Node11_1) match
-      case Left(e)  => e
-      case Right(_) => fail(s"${r.era}: read")
-    // the block decoder's reading, which checks the counts and the indices first
-    val flat = FlatBlock.decodeShelley(raw).map(_ => ())
-    assert(r.throughDecoder(raw, StateLayout.Node11_1).isLeft, s"${r.era}: through the decoder")
-    (era, flat)
+  /** The block `[tag, [header, segments...]]` of the era of `r`, its list's items as given. */
+  private def listed(r: EraReader[?], header: Bytes, segments: Bytes*): Bytes =
+    Cb.arr(Cb.uint(r.tag), Cb.arr((header +: segments)*))
 
-  test("a body refused for two causes is refused for the first the reference's order meets") {
+  /** The era reader's refusal of `raw`. */
+  private def eraCause(r: EraReader[?], raw: Bytes): AlonzoBlockError =
+    r.read(raw, StateLayout.Node11_1).fold(identity, _ => fail(s"${r.era}: read"))
+
+  /** The block decoder's refusal of `raw`, the refusal of the decoder's own checks. */
+  private def flatCause(r: EraReader[?], raw: Bytes): AlonzoBlockError =
+    r.flatCause(raw, StateLayout.Node11_1).getOrElse(fail(s"${r.era}: read through the decoder"))
+
+  private def count(bodies: Int, witnesses: Int): AlonzoBlockError =
+    AlonzoBlockError.Decode(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies, witnesses)))
+
+  private def length(items: Int): AlonzoBlockError =
+    AlonzoBlockError.Decode(
+      decodeFailure(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, items))
+    )
+
+  test("a block refused for two causes is refused for the first the reference's order meets") {
     import Cb.*
     readers.foreach { r =>
       val (header, bodies, wits, aux) = template(r)
       val badBody = map()
       // a witness set of a key no era knows
       val badWits = map(uint(7) -> arr())
+      val badAuxValue = bytes(Bytes(Vector(1.toByte)))
       val noAux = map()
-      def bodyCause(raw: Bytes) = r.read(raw, StateLayout.Node11_1)
+      // each part's refusal by the era's own decoder of it
+      val bodyRefused = r.partCause(r.bodyOf(badBody))
+      val witsRefused = r.partCause(r.witsOf(badWits))
+      val auxRefused = r.partCause(r.auxOf(badAuxValue))
+      assert(
+        Vector(bodyRefused, witsRefused, auxRefused).forall(_.isInstanceOf[AlonzoBlockError.Era]),
+        r.era.toString
+      )
+      assertEquals(Vector(bodyRefused, witsRefused, auxRefused).distinct.size, 3, r.era.toString)
       // an ill-typed body and one witness set too many: the body's, where the decoder counts first
-      val (e1, f1) = causes(r, block(r, header, bodies.updated(0, badBody), wits :+ wits(0), aux))
-      assert(e1.isInstanceOf[AlonzoBlockError.Era], s"${r.era}: $e1")
-      assertEquals(
-        f1,
-        Left(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1))),
-        s"${r.era}: the decoder's"
-      )
-      // the same body alone is refused for the same cause
-      assertEquals(
-        bodyCause(block(r, header, bodies.updated(0, badBody), wits, aux)).map(_ => ()),
-        Left(e1),
-        s"${r.era}: the body alone"
-      )
-      // a body read, a witness set refused and one body too many: the witness set's
-      val (e2, f2) = causes(r, block(r, header, bodies :+ bodies(0), wits.updated(0, badWits), aux))
-      assert(e2.isInstanceOf[AlonzoBlockError.Era], s"${r.era}: $e2")
-      assertNotEquals(e2, e1, s"${r.era}: the witness set's cause, not the body's")
-      assertEquals(
-        f2,
-        Left(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size + 1, wits.size))),
-        s"${r.era}: the decoder's"
-      )
-      // the auxiliary data: an entry of no index of the block after one refused: the value's,
-      // where the decoder checks the indices first
+      val c1 = block(r, header, bodies.updated(0, badBody), wits :+ wits(0), aux)
+      assertEquals(eraCause(r, c1), bodyRefused, s"${r.era}: body and count")
+      assertEquals(flatCause(r, c1), count(bodies.size, wits.size + 1), s"${r.era}: the decoder's")
+      // a witness set refused and one body too many: the witness set's
+      val c2 = block(r, header, bodies :+ bodies(0), wits.updated(0, badWits), aux)
+      assertEquals(eraCause(r, c2), witsRefused, s"${r.era}: witness set and count")
+      assertEquals(flatCause(r, c2), count(bodies.size + 1, wits.size), s"${r.era}: the decoder's")
+      // a later body refused and an earlier witness set refused: the body's
+      val c3 =
+        block(r, header, Vector(bodies(0), badBody), Vector(badWits, wits(0)), noAux)
+      assertEquals(eraCause(r, c3), bodyRefused, s"${r.era}: later body, earlier witness set")
+      // a witness set and an auxiliary value refused: the witness set's
+      val c4 = block(r, header, bodies, wits.updated(0, badWits), map(uint(0) -> badAuxValue))
+      assertEquals(eraCause(r, c4), witsRefused, s"${r.era}: witness set and auxiliary value")
+      // an auxiliary value refused before an entry of no index of the block: the value's, where
+      // the decoder checks the indices first
       val outOfRange = uint(BigInt(bodies.size + 5))
-      val (e3, f3) = causes(
-        r,
-        block(
-          r,
-          header,
-          bodies,
-          wits,
-          map(uint(0) -> bytes(Bytes(Vector(1.toByte))), outOfRange -> map())
+      val c5 = block(r, header, bodies, wits, map(uint(0) -> badAuxValue, outOfRange -> map()))
+      assertEquals(eraCause(r, c5), auxRefused, s"${r.era}: auxiliary value and index")
+      flatCause(r, c5) match
+        case AlonzoBlockError.Decode(
+              ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, n))
+            ) =>
+          assertEquals(n, bodies.size, r.era.toString)
+        case other => fail(s"${r.era}: the decoder's $other")
+      // an auxiliary key `decodeInt` does not read: refused as such where its entry is read, even
+      // after an entry of no index of the block, which is checked after the map; the decoder
+      // refuses either as an index
+      val textKey = text("a")
+      val keyRefused = AlonzoBlockError.Decode(
+        decodeFailure(
+          LedgerDecodeError.Expected(
+            DecodeField.AuxiliaryData,
+            LedgerDecodeError.Shape.Integer,
+            ok("text")(Cbor.decode(textKey)).value
+          )
         )
       )
-      assert(e3.isInstanceOf[AlonzoBlockError.Era], s"${r.era}: $e3")
-      assertEquals(
-        f3.left.map(_ => ()),
-        Left(()),
-        s"${r.era}: the decoder refuses it"
-      )
-      f3.left.foreach {
-        case ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, _)) => ()
-        case other => fail(s"${r.era}: the decoder's $other")
-      }
-      // every body before any witness set: of a later body refused and an earlier witness set
-      // refused, the body's
-      val twoBodies = Vector(bodies(0), badBody)
-      val bodyFirst = r.read(
-        block(r, header, twoBodies, Vector(badWits, wits(0)), noAux),
-        StateLayout.Node11_1
-      )
-      assertEquals(
-        bodyFirst.map(_ => ()),
-        bodyCause(block(r, header, twoBodies, Vector(wits(0), wits(0)), noAux)).map(_ => ()),
-        s"${r.era}: the later body's, not the earlier witness set's"
-      )
-      assert(bodyFirst.left.exists(_.isInstanceOf[AlonzoBlockError.Era]), s"${r.era}: $bodyFirst")
-      assertNotEquals(
-        bodyFirst.map(_ => ()),
-        bodyCause(
-          block(r, header, Vector(bodies(0), bodies(0)), Vector(badWits, wits(0)), noAux)
-        ).map(_ => ()),
-        s"${r.era}: the two causes differ"
-      )
-      // every witness set before the auxiliary data: of a witness set and an auxiliary value
-      // refused, the witness set's
-      val badAux = map(uint(0) -> bytes(Bytes(Vector(1.toByte))))
-      val witsFirst =
-        r.read(block(r, header, bodies, wits.updated(0, badWits), badAux), StateLayout.Node11_1)
-      assertEquals(
-        witsFirst.map(_ => ()),
-        bodyCause(block(r, header, bodies, wits.updated(0, badWits), noAux)).map(_ => ()),
-        s"${r.era}: the witness set's, not the auxiliary value's"
-      )
-      assert(witsFirst.left.exists(_.isInstanceOf[AlonzoBlockError.Era]), s"${r.era}: $witsFirst")
-      assertNotEquals(
-        witsFirst.map(_ => ()),
-        bodyCause(block(r, header, bodies, wits, badAux)).map(_ => ()),
-        s"${r.era}: the two causes differ"
-      )
-      // an index out of range and one witness set too many: the index's
-      val (e4, f4) = causes(r, block(r, header, bodies, wits :+ wits(0), map(outOfRange -> map())))
-      e4 match
+      val c6 = block(r, header, bodies, wits, map(outOfRange -> map(), textKey -> map()))
+      assertEquals(eraCause(r, c6), keyRefused, s"${r.era}: an index, then a key")
+      val c7 = block(r, header, bodies, wits, map(textKey -> badAuxValue))
+      assertEquals(eraCause(r, c7), keyRefused, s"${r.era}: a key before its value")
+      // an index out of range alone: refused as an index, after the map
+      val c8 = block(r, header, bodies, wits, map(outOfRange -> map()))
+      eraCause(r, c8) match
         case AlonzoBlockError.Decode(
               ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, n))
             ) =>
           assertEquals(n, bodies.size, r.era.toString)
         case other => fail(s"${r.era}: $other")
-      assertEquals(
-        f4,
-        Left(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1))),
-        s"${r.era}: the decoder's"
-      )
+      // an index out of range and one witness set too many: the index's
+      val c9 = block(r, header, bodies, wits :+ wits(0), map(outOfRange -> map()))
+      assertEquals(eraCause(r, c9), eraCause(r, c8), s"${r.era}: index and count")
+      assertEquals(flatCause(r, c9), count(bodies.size, wits.size + 1), s"${r.era}: the decoder's")
       // the counts alone: refused for them both ways
-      val (e5, f5) = causes(r, block(r, header, bodies, wits :+ wits(0), noAux))
+      val c10 = block(r, header, bodies, wits :+ wits(0), noAux)
+      assertEquals(eraCause(r, c10), count(bodies.size, wits.size + 1), r.era.toString)
+      assertEquals(flatCause(r, c10), count(bodies.size, wits.size + 1), r.era.toString)
+      // the block's list of five items, its body missing its fee: the body's, the list's length
+      // checked after the header and the body (`decodeRecordNamed "Block"`); the decoder checks
+      // the length first
+      val feeless = ok("body")(Cbor.decode(bodies(0))).value match
+        case Value.Map(fields) =>
+          ok("re-encode")(
+            Cbor.encode(
+              Value.Map(fields.filterNot((k, _) => k.value == Value.UInt(BigInt(2)))),
+              Cbor.Limits.Unbounded
+            )
+          )
+        case other => fail(s"${r.era}: a body that is no map: $other")
+      val feeRefused = r.partCause(r.bodyOf(feeless))
       assertEquals(
-        e5,
-        AlonzoBlockError.Decode(
-          decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1))
-        )
+        feeRefused,
+        AlonzoBlockError.Era(
+          EraTxError.Decode(
+            LedgerDecodeError.MissingField(DecodeField.TransactionBody, DecodeField.Fee)
+          )
+        ),
+        r.era.toString
+      )
+      val c11 = listed(r, header, arr(bodies.updated(0, feeless)*), arr(wits*), aux, uint(0))
+      assertEquals(eraCause(r, c11), feeRefused, s"${r.era}: the body before the length")
+      assertEquals(flatCause(r, c11), length(5), s"${r.era}: the decoder's")
+      // five items whose body is read: the length's
+      val c12 = listed(r, header, arr(bodies*), arr(wits*), aux, uint(0))
+      assertEquals(eraCause(r, c12), length(5), s"${r.era}: the length")
+      // three items: the segments the list holds read, then the length's; a witness set refused
+      // among them the witness set's
+      assertEquals(
+        eraCause(r, listed(r, header, arr(bodies*), arr(wits*))),
+        length(3),
+        s"${r.era}: no auxiliary data"
       )
       assertEquals(
-        f5,
-        Left(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1)))
+        eraCause(r, listed(r, header, arr(bodies*), arr(wits.updated(0, badWits)*))),
+        witsRefused,
+        s"${r.era}: a witness set refused, no auxiliary data"
       )
       // and the template itself is read
       assert(alike(r, s"${r.era} template", block(r, header, bodies, wits, aux)))
