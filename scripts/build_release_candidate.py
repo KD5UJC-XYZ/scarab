@@ -83,7 +83,7 @@ def build(args):
     native_receipt = candidate_manifest.read_json(native / 'receipt.json')
     if native_receipt != check_native_identity.verify(artifact, repo):
         raise ValueError('native identity receipt differs from a check of the candidate JAR')
-    jvm_bom, reviews = candidate_sbom.jvm(artifact, first, identity, native_receipt)
+    jvm_bom, jvm_reviews = candidate_sbom.jvm(artifact, first, identity, native_receipt)
     candidate_sbom.write(sboms / 'jvm.cdx.json', jvm_bom)
     schema_validate(root, sboms / 'jvm.cdx.json', evidence / 'jvm-schema.log')
     # the launcher of the commit built, not of the working tree, so that the image and its verification agree
@@ -142,7 +142,7 @@ def build(args):
         subprocess.run(['docker', 'create', '--name', container, image_id], check=True, stdout=subprocess.DEVNULL)
         rootfs = root / 'rootfs.tar'
         subprocess.run(['docker', 'export', '-o', str(rootfs), container], check=True)
-        os_inventory, os_reviews = candidate_image_inventory.inspect(rootfs, evidence / 'legal')
+        os_inventory = candidate_image_inventory.inspect(rootfs, evidence / 'legal')
         rootfs.unlink()
         subprocess.run(['docker', 'rm', container], check=True, stdout=subprocess.DEVNULL)
         raw_bom = subprocess.check_output(['docker', 'run', '--rm', '--network', 'none',
@@ -154,13 +154,10 @@ def build(args):
         candidate_sbom.write(sboms / 'image.cdx.json', image_bom)
         schema_validate(root, sboms / 'image.cdx.json', evidence / 'image-schema.log')
         docker_archive.unlink()
-        reviews += os_reviews
-        for component in image_bom['components']:
-            if component['type'] != 'file' and not component.get('licenses'):
-                reviews.append(dict(component=component['bom-ref'], reason='component licence interpretation requires review'))
         # items the committed register of reviewed licences names are listed apart; only new ones are counted
         with tarfile.open(repro / 'source.tar') as source:
-            unresolved, reviewed = licence_reviews.split(reviews, licence_reviews.register(source))
+            unresolved, reviewed = licence_reviews.split(licence_reviews.items(jvm_reviews, os_inventory['packages'], image_bom),
+                                                         licence_reviews.register(source))
         candidate_sbom.write(evidence / 'licence-review.json', dict(status='review-required', unresolved=unresolved,
                             reviewed=reviewed, scope='Inventory evidence only; legal and vulnerability/advisory approval are separate.'))
         candidate_sbom.write(evidence / 'image-inventory.json', dict(oci=inspected, os=os_inventory,

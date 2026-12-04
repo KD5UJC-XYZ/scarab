@@ -132,9 +132,10 @@ exactly, other qualifiers included. An entry names one version and covers no oth
 of a component, or the same version with another qualifier (another `repository_url`, say), is new
 again until an entry for it is added. An installed package without a copyright file is reported by
 name alone, and an entry must name a version, so no entry covers it.
-The validator reads the register from the candidate's source archive and splits the report again, so
-an item cannot be listed or counted as reviewed unless that source's register names it; a source with
-no register leaves every item new.
+The validator derives the rows again from the candidate's JVM, OS and image evidence, splits them by
+the register in the candidate's source archive, and requires the report to hold exactly those rows, in
+any order. No item can be left out, and none can be listed or counted as reviewed unless that source's
+register names it; a source with no register leaves every item new.
 
 Pinned tooling: [Syft 1.55.0](https://github.com/anchore/syft/releases/tag/v1.55.0),
 [CycloneDX CLI 0.30.0](https://github.com/CycloneDX/cyclonedx-cli/releases/tag/v0.30.0),

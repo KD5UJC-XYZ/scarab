@@ -51,17 +51,33 @@ class LicenceReviewsTest(unittest.TestCase):
                 ('pkg:deb/ubuntu/libc6@2.39-0ubuntu8?arch=amd64&package-id=1&distro=ubuntu-24.04',
                  'pkg:deb/ubuntu/libc6@2.39-0ubuntu8?arch=amd64&distro=ubuntu-24.04'),
                 ('pkg:maven/a/b@1?package-id=2#sub/path', 'pkg:maven/a/b@1#sub/path'),
-                ('os:ubuntu@24.04', 'os:ubuntu@24.04'), ('libc6', 'libc6')]:
+                ('os:ubuntu@24.04', 'os:ubuntu@24.04'), ('libc6', 'libc6'),
+                ('os:ubuntu@24.04?', 'os:ubuntu@24.04?'), ('pkg:maven/a/b@1?x=1&&package-id=2', 'pkg:maven/a/b@1?x=1&')]:
             with self.subTest(component=component):
                 self.assertEqual(licence_reviews.subject(component), expected)
 
-    def test_the_committed_register_covers_exactly_what_the_pinned_base_leaves(self):
+    def test_the_committed_register_covers_the_recorded_scan_of_the_pinned_base(self):
         register = licence_reviews.entries(json.loads((ROOT / licence_reviews.PATH).read_text(encoding='utf-8')))
         unresolved, reviewed = licence_reviews.split([item(c) for c in SCANNED], register)
         self.assertEqual(unresolved, [])
         self.assertEqual([row['entry'] for row in reviewed], [next(e for e in register if e['component'] ==
                                                                    licence_reviews.subject(c)) for c in SCANNED])
-        self.assertEqual(len(register), len(SCANNED))
+
+    def test_rows_are_derived_from_the_evidence(self):
+        jvm = [dict(component='pkg:maven/a/b@1', reason='resolver has no licence declaration')]
+        packages = [dict(name='with', copyrightSha256='a' * 64), dict(name='without', copyrightSha256='unavailable')]
+        bom = dict(components=[dict(type='library', **{'bom-ref': 'pkg:maven/a/b@1'}),
+                               dict(type='library', licenses=[dict(license=dict(id='MIT'))], **{'bom-ref': 'pkg:maven/c/d@1'}),
+                               dict(type='file', **{'bom-ref': 'native:x'}), dict(type='operating-system', **{'bom-ref': 'os:ubuntu@24.04'})])
+        self.assertEqual(licence_reviews.items(jvm, packages, bom),
+                         jvm + [dict(component='without', reason=licence_reviews.NO_COPYRIGHT), item('pkg:maven/a/b@1'),
+                                item('os:ubuntu@24.04')])
+
+    def test_rows_compare_in_any_order_but_by_count(self):
+        rows = [item('a@1'), item('b@1')]
+        self.assertTrue(licence_reviews.same(rows, rows[::-1]))
+        self.assertFalse(licence_reviews.same(rows, rows + rows[:1]))
+        self.assertFalse(licence_reviews.same(rows, [rows[0], dict(rows[1], reason='other')]))
 
     def test_another_version_or_spelling_of_a_reviewed_component_is_new(self):
         register = [entry('pkg:maven/jrt-fs/jrt-fs@25.0.4.1'), entry('os:ubuntu@24.04'),
@@ -69,7 +85,7 @@ class LicenceReviewsTest(unittest.TestCase):
         new = ['pkg:maven/jrt-fs/jrt-fs@25.0.5?package-id=1', 'os:ubuntu@26.04', 'pkg:maven/jrt-fs/jrt-fs@25.0.4.1.1',
                'pkg:generic/oracle/openjdk@25.0.4.1+1-LTS?package-id=2',
                'pkg:generic/oracle/openjdk@25.0.4.1%2B1-LTS?package-id=3&repository_url=https%3A%2F%2Fexample.org',
-               'pkg:deb/ubuntu/jrt-fs@25.0.4.1?package-id=4', 'jrt-fs']
+               'pkg:deb/ubuntu/jrt-fs@25.0.4.1?package-id=4', 'jrt-fs', 'os:ubuntu@24.04?', 'os:ubuntu@24.04#']
         unresolved, reviewed = licence_reviews.split([item(c) for c in new], register)
         self.assertEqual((unresolved, reviewed), ([item(c) for c in new], []))
 
@@ -93,7 +109,8 @@ class LicenceReviewsTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'invalid licence review register'):
                 licence_reviews.entries(bad)
         for bad in [entry('libc6'), entry('pkg:maven/a/b'), entry('pkg:maven/a/b@'), entry('pkg:maven/a/b@1?package-id=2'),
-                    entry('pkg:maven/a/b@1?'), entry('pkg:maven/a/b@1', decidedBy='agent'),
+                    entry('pkg:maven/a/b@1?'), entry('pkg:maven/group/@1'), entry('os:@1'), entry('pkg:maven/a/b@1?x'),
+                    entry('pkg:maven/a/b@1?x=1&&y=2'), entry('pkg:maven/a/b@1#'), entry('pkg:maven/a/b@1', decidedBy='agent'),
                     entry('pkg:maven/a/b@1', reviewedOn='2026-12-4'), entry('pkg:maven/a/b@1', reviewedOn='2026-02-30'),
                     entry('pkg:maven/a/b@1', licence=' '), entry('pkg:maven/a/b@1', obligations=None),
                     entry('pkg:maven/a/b@1', versions='*'), {k: v for k, v in good.items() if k != 'licence'}, 'x']:

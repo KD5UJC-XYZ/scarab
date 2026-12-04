@@ -113,9 +113,8 @@ recovers those bytes, but unsigned notes are never authority: the consumer must 
 `published_receipt.authenticate` against the canonical workflow/source/tag. A later
 reviewed baseline can retain the original bytes in Git. Inventory/licence reports
 are not legal or advisory approval, even when no unresolved declaration is counted.
-A release's licence review lists as new only the items the register of reviewed licences
-does not name; the others appear apart, with the review each matched
-([verified local release candidates](release-candidates.md#frozen-transport-contract)).
+A release's licence review counts only the items that are new
+([the register of reviewed licences](release-candidates.md#frozen-transport-contract)).
 
 Retries use the original canonical candidate run, artifact ID/digest and manifest
 hash through the explicit retained-candidate inputs. They do not rebuild and replace

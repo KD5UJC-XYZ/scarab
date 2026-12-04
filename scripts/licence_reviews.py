@@ -5,6 +5,7 @@ licence review into those items and new ones (docs/release-candidates.md). An it
 component, without the scanner's per-scan `package-id` qualifier, is an entry's component exactly. Every entry names
 one version, so another version of a component is new again."""
 import datetime
+import json
 import re
 
 from candidate_manifest import loads
@@ -12,19 +13,39 @@ from candidate_manifest import loads
 PATH = 'release/licence-reviews.json'
 ENTRY = {'component', 'licence', 'obligations', 'reviewedOn', 'decidedBy'}
 DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
+NO_COPYRIGHT = 'installed package has no retained copyright file'
+UNINTERPRETED = 'component licence interpretation requires review'
+
+
+def items(jvm_reviews, packages, image_bom):
+    """The rows a candidate's evidence puts up for review, in the builder's order: the JVM components the resolver
+    declares no licence for (`candidate_sbom.jvm`), the installed packages without a copyright file, by name alone,
+    and every image component other than a file that carries no licence, the JVM ones among them again."""
+    return (list(jvm_reviews)
+            + [dict(component=p['name'], reason=NO_COPYRIGHT) for p in packages if p['copyrightSha256'] == 'unavailable']
+            + [dict(component=c['bom-ref'], reason=UNINTERPRETED) for c in image_bom['components']
+               if c.get('type') != 'file' and not c.get('licenses')])
 
 
 def subject(component):
-    """The component without its `package-id` qualifier; any other qualifier and the subpath stay as written."""
+    """The component without its `package-id` qualifier; everything else stays as written, empty segments included."""
     rest, mark, subpath = component.partition('#')
-    path, _, query = rest.partition('?')
-    kept = [q for q in query.split('&') if q and q.split('=', 1)[0] != 'package-id']
-    return path + ('?' + '&'.join(kept) if kept else '') + mark + subpath
+    path, question, query = rest.partition('?')
+    if question:
+        kept = [q for q in query.split('&') if q.partition('=')[0] != 'package-id']
+        path += '?' + '&'.join(kept) if kept else ''
+    return path + mark + subpath
 
 
-def versioned(component):
-    name, _, version = component.partition('#')[0].partition('?')[0].rpartition('@')
-    return bool(name) and bool(version)
+def well_formed(component):
+    """`name@version` with neither empty, then `key=value` qualifiers after `?` and a subpath after `#`, if any, none
+    of them empty."""
+    rest, mark, subpath = component.partition('#')
+    path, question, query = rest.partition('?')
+    name, at, version = path.rpartition('@')
+    return (bool(at) and bool(name) and name[-1] not in '/:' and bool(version)
+            and (not question or all(key and value for key, _, value in (q.partition('=') for q in query.split('&'))))
+            and (not mark or bool(subpath)))
 
 
 def dated(text):
@@ -35,7 +56,7 @@ def dated(text):
 
 
 def entries(register):
-    """The register's entries, refusing any other shape, an unversioned or duplicated component, or a
+    """The register's entries, refusing any other shape, an unversioned, malformed or duplicated component, or a
     component that still carries a `package-id`."""
     if (not isinstance(register, dict) or set(register) != {'schemaVersion', 'entries'}
             or type(register['schemaVersion']) is not int or register['schemaVersion'] != 1
@@ -46,7 +67,7 @@ def entries(register):
         if (not isinstance(entry, dict) or set(entry) != ENTRY
                 or any(not isinstance(entry[k], str) or not entry[k].strip() for k in ENTRY)
                 or entry['decidedBy'] != 'owner' or not dated(entry['reviewedOn'])
-                or subject(entry['component']) != entry['component'] or not versioned(entry['component'])
+                or not well_formed(entry['component']) or subject(entry['component']) != entry['component']
                 or entry['component'] in seen):
             raise ValueError('invalid licence review register entry')
         seen.add(entry['component'])
@@ -78,3 +99,10 @@ def split(items, reviews):
         else:
             reviewed.append(dict(item, entry=entry))
     return unresolved, reviewed
+
+
+def same(rows, others):
+    """The same rows the same number of times, in any order."""
+    def key(row):
+        return json.dumps(row, sort_keys=True)
+    return sorted(map(key, rows)) == sorted(map(key, others))

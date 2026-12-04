@@ -167,19 +167,16 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
     if resolution != {k: v for k, v in coverage.items() if k != 'entries'}:
         raise ValueError('JVM resolution and assembly coverage differ')
     import candidate_sbom
-    expected_jvm_bom, _ = candidate_sbom.jvm(jar, coverage, identity, native)
+    expected_jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity, native)
     actual_jvm_bom = read_json(checked_file(root, jar_subject['bom']['file']))
     if actual_jvm_bom != expected_jvm_bom:
         raise ValueError('JVM SBOM differs from resolved/packaged component evidence')
     review = read_json(records['licence-review'])
-    unresolved, reviewed = review.get('unresolved', []), review.get('reviewed', [])
-    if (review.get('status') != 'review-required' or not isinstance(unresolved, list) or not isinstance(reviewed, list)
-            or len(unresolved) != assurance['licenceReview']['unresolvedCount']):
+    # a report written before the register has no `reviewed` list
+    if (not isinstance(review, dict) or review.get('status') != 'review-required'
+            or not isinstance(review.get('unresolved'), list) or not isinstance(review.get('reviewed', []), list)
+            or len(review['unresolved']) != assurance['licenceReview']['unresolvedCount']):
         raise ValueError('licence review report is missing or contradicts manifest')
-    # split again from the source's register, so that no new item can be listed, or counted, as reviewed
-    items = unresolved + [{k: v for k, v in row.items() if k != 'entry'} if isinstance(row, dict) else row for row in reviewed]
-    if licence_reviews.split(items, reviewed_licences) != (unresolved, reviewed):
-        raise ValueError('licence review report differs from the reviewed licences its source records')
     import candidate_oci
     oci_subject = next(s for s in subjects if s['kind'] == 'oci-archive')
     inspected = candidate_oci.verify(checked_file(root, oci_subject['file']), jar, identity, image['manifest']['digest'],
@@ -207,6 +204,12 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
     actual_image_bom = read_json(checked_file(root, oci_subject['bom']['file']))
     if actual_image_bom != expected_image_bom:
         raise ValueError('image SBOM differs from actual OS/JVM inventory')
+    # the rows derived again from the evidence and split by the source's register, so that no item can be left
+    # out, nor a new one listed or counted as reviewed
+    unresolved, reviewed = licence_reviews.split(licence_reviews.items(jvm_reviews, image_inventory['os']['packages'],
+                                                                       expected_image_bom), reviewed_licences)
+    if not (licence_reviews.same(unresolved, review['unresolved']) and licence_reviews.same(reviewed, review.get('reviewed', []))):
+        raise ValueError('licence review report differs from the evidence and the reviewed licences its source records')
     toolchain = read_json(records['toolchain'])
     if (toolchain.get('jdk', {}).get('buildIdentity') != identity
             or toolchain.get('jdk', {}).get('jdkImage') != repro.get('jdkImage')
