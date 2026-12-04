@@ -101,6 +101,24 @@
     }
    ]
   },
+  "def ledger.era.allegra.AllegraTx.translate": {
+   "class": "Mirror",
+   "digest": "fb56dafbe3ae89e2",
+   "note": "the whole Shelley transaction written (EncCBOR (ShelleyTx l era)) and read by Allegra's decoder of a transaction at Allegra's lowest version (translateEraThroughCBOR \"ShelleyTx\"), its refusal the translation's. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Translation.hs",
+     "lines": [
+      74,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra AllegraEra (Tx TopTx)"
+    }
+   ]
+  },
   "val ledger.era.allegra.AllegraTx#auxData": {
    "class": "Mirror",
    "digest": "b95e6880b165d51f",

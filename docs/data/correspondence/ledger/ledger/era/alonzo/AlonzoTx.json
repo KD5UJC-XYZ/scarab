@@ -102,6 +102,24 @@
     }
    ]
   },
+  "def ledger.era.alonzo.AlonzoTx.translate": {
+   "class": "Mirror",
+   "digest": "4848f448bb2ca48c",
+   "note": "each part's memoised bytes read by Alonzo's decoder of the part at Alonzo's lowest version (translateEraThroughCBOR), in the reference's order, the first part refused named, the transaction Phase2Valid; the translation context (AlonzoGenesis) is not read, as the reference's is not. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
+     "lines": [
+      73,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra AlonzoEra (Tx TopTx)"
+    }
+   ]
+  },
   "val ledger.era.alonzo.AlonzoTx#auxData": {
    "class": "Mirror",
    "digest": "78abdb4bea72f3fe",
