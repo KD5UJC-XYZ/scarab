@@ -60,24 +60,30 @@ enum ShelleyRuleDefect:
   * 2, and what its block run ([[ShelleyBbodyBlockRun]]) reads of it: the era's injection of the
   * failures of Shelley's UTXO predicates under each build (`InjectRuleFailure "UTXO"
   * ShelleyUtxoPredFailure era`), which the context of its transactions' rules holds
-  * ([[UtxoContext]]). One instance per era; an era from Alonzo on, whose BBODY is Alonzo's,
-  * Conway's or Dijkstra's, has none.
+  * ([[UtxoContext]]). One instance per era, and sealed: an era from Alonzo on, whose BBODY is
+  * Alonzo's, Conway's or Dijkstra's, has none.
   */
-trait ShelleyBbodyEra[E <: EraTag]:
+sealed trait ShelleyBbodyEra[E <: EraTag]:
   /** The era's injection of the failures of Shelley's UTXO predicates under `build`. */
   def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[E]
 
 object ShelleyBbodyEra:
   /** Shelley's: the identity ([[ShelleyUtxo.injectShelleyFailure]]). */
-  given shelley: ShelleyBbodyEra[Shelley] = ShelleyUtxo.injectShelleyFailure(_)
+  given shelley: ShelleyBbodyEra[Shelley] with
+    def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Shelley] =
+      ShelleyUtxo.injectShelleyFailure(build)
 
   /** Allegra's: `shelleyToAllegraUtxoPredFailure` of the build
     * ([[AllegraUtxo.injectShelleyFailure]]).
     */
-  given allegra: ShelleyBbodyEra[Allegra] = AllegraUtxo.injectShelleyFailure(_)
+  given allegra: ShelleyBbodyEra[Allegra] with
+    def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Allegra] =
+      AllegraUtxo.injectShelleyFailure(build)
 
   /** Mary's: Allegra's of the build ([[MaryUtxo.injectShelleyFailure]]). */
-  given mary: ShelleyBbodyEra[Mary] = MaryUtxo.injectShelleyFailure(_)
+  given mary: ShelleyBbodyEra[Mary] with
+    def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =
+      MaryUtxo.injectShelleyFailure(build)
 
 /** The rules of an era whose BBODY is Shelley's ([[ShelleyBbodyEra]]) on a block, run as the node
   * would apply the block: the reference's `applyBlock` ([[EraApplyBlock]]), `instance

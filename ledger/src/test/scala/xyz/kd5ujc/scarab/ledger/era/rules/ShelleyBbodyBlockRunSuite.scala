@@ -52,7 +52,7 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * holds: Shelley, Allegra and Mary each get a run, and one with nothing of phase 2 (no observer,
   * no evaluator, no counters, no body program), while no era from Alonzo on gets one; and the run
   * on a block holds the governance state of the node's record as the eras from Alonzo on do, read
-  * once and written back, every failure accumulated, a defect after a failure a refusal.
+  * and written back over it, every failure accumulated, a defect after a failure a refusal.
   */
 class ShelleyBbodyBlockRunSuite extends FunSuite:
   import ShelleyBbodyBlockRunSuite.*
@@ -71,6 +71,13 @@ class ShelleyBbodyBlockRunSuite extends FunSuite:
     assert(scala.compiletime.testing.typeChecks("(??? : ConwayBlockRun.Applied).plutus"))
     assert(scala.compiletime.testing.typeChecks("(??? : ConwayBlockRun.Body).prepare"))
     assert(scala.compiletime.testing.typeChecks("(??? : shelley.Applied).state"))
+    assert(scala.compiletime.testing.typeChecks("(??? : allegra.Applied).state"))
+    assert(scala.compiletime.testing.typeChecks("(??? : mary.Applied).state"))
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "ConwayBlockRun.program[Unit](???, ???, ???, ???, ???, ???, ???, ???, ???, ???, ???, ???)(using ???, ???)"
+      )
+    )
     assert(
       scala.compiletime.testing.typeChecks(
         "summon[EraBlockBody[xyz.kd5ujc.scarab.ledger.state.Alonzo]]"
@@ -96,7 +103,11 @@ class ShelleyBbodyBlockRunSuite extends FunSuite:
     // nothing of phase 2 at any of the three: no observations, no counters, no body program
     assert(!scala.compiletime.testing.typeChecks("shelley.phase2"))
     assert(!scala.compiletime.testing.typeChecks("allegra.Observing"))
-    assert(!scala.compiletime.testing.typeChecks("mary.program"))
+    assert(
+      !scala.compiletime.testing.typeChecks(
+        "mary.program[Unit](???, ???, ???, ???, ???, ???, ???, ???, ???, ???, ???, ???)(using ???, ???)"
+      )
+    )
     assert(!scala.compiletime.testing.typeChecks("(??? : shelley.Applied).plutus"))
     assert(!scala.compiletime.testing.typeChecks("(??? : mary.Body)"))
     // and their defects hold no script with no verdict
