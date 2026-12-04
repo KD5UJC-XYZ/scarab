@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.flat
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
+
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -13,6 +15,9 @@ import xyz.kd5ujc.scarab.uplc.{Availability, DefaultFun, DefaultUni, PlutusLangu
   * them and every refusal are the same, on any input.
   */
 final class FlatShortcutsSuite extends ScalaCheckSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val plain = Vector(
     DefaultUni.Integer,
     DefaultUni.ByteString,

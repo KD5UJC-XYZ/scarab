@@ -276,15 +276,26 @@ object Availability:
       .flatten
       .toSet
 
-  /** The bounds of `maxBoundsByPV` (`Versions.hs:389-399`, plutus 1.70.0.0): the number of tags of
-    * a constant's type ([[DefaultUni.size]]) and of fields of a `constr`. Before protocol 11
-    * neither is bounded (the reference's `maxBound`, which no script reaches).
+  /** The bounds of the ledger's decoder on the number of tags of a constant's type
+    * ([[DefaultUni.size]]) and of fields of a `constr`: `maxBoundsByPV` (`Versions.hs:389-399`,
+    * plutus 1.70.0.0, the same in 1.71.0.0), or none where a release does not bound them at the
+    * protocol (the reference's `maxBound`, which no script reaches).
     */
   final case class MaxBounds(typeTags: Option[Int], constrFields: Option[Int])
 
-  def maxBounds(protocol: ProtocolMajor): MaxBounds =
-    if protocol.value >= ProtocolMajor.VanRossem.value then MaxBounds(Some(32), Some(1024))
-    else MaxBounds(None, None)
+  /** The bounds a release applies at `protocol`. Up to 1.71.0.0 they hold from protocol 11 only
+    * (`maxBoundsByPV`, `Versions.hs:389-399` at `507cab8c` and `261766ad`); 1.72.0.0 makes them
+    * constants that hold at every protocol (`maxHeaderSize`, `maxConstrFields`,
+    * `Versions.hs:391-395`, `SerialisedScript.hs:204-231`, plutus `152220ae`, #7973).
+    */
+  def maxBounds(protocol: ProtocolMajor)(using release: PlutusRelease): MaxBounds =
+    release match
+      case PlutusRelease.Plutus1_71 =>
+        if protocol.value >= ProtocolMajor.VanRossem.value then Bounded else MaxBounds(None, None)
+      case PlutusRelease.Plutus1_72 => Bounded
+
+  /** 32 tags of a type and 1,024 fields of a `constr`. */
+  private val Bounded: MaxBounds = MaxBounds(Some(32), Some(1024))
 
   /** Why a script is refused before it runs. */
   enum Refusal:
@@ -298,12 +309,15 @@ object Availability:
     /** `checkBuiltin` (`SerialisedScript.hs:216-225`, plutus 1.70.0.0). */
     case BuiltinNotAvailable(fun: DefaultFun, language: PlutusLanguage, protocol: ProtocolMajor)
 
-    /** `checkConstant` (`SerialisedScript.hs:207-214`, plutus 1.70.0.0): a constant's type has more
-      * tags than allowed.
+    /** `checkConstant` (`SerialisedScript.hs:207-214`, plutus 1.70.0.0; `:204-211` at 1.72.0.0,
+      * whose text names the bound and not the protocol): a constant's type has more tags than
+      * allowed.
       */
     case ConstantTypeTooLarge(typeTags: Int, bound: Int, protocol: ProtocolMajor)
 
-    /** `checkConstr` (`SerialisedScript.hs:227-234`, plutus 1.70.0.0). */
+    /** `checkConstr` (`SerialisedScript.hs:227-234`, plutus 1.70.0.0; `:224-231` at 1.72.0.0, whose
+      * text names the bound and not the protocol).
+      */
     case ConstrTooManyFields(fields: Int, bound: Int, protocol: ProtocolMajor)
 
     /** `constr` in a program older than 1.1.0 (`Flat.hs:167-171`, plutus 1.70.0.0). */
@@ -340,12 +354,16 @@ object Availability:
       Refusal.BuiltinNotAvailable(fun, language, protocol)
     )
 
-  def checkConstantType(protocol: ProtocolMajor, uni: DefaultUni): Either[Refusal, Unit] =
+  def checkConstantType(protocol: ProtocolMajor, uni: DefaultUni)(using
+      PlutusRelease
+  ): Either[Refusal, Unit] =
     maxBounds(protocol).typeTags.filter(bound => uni.size > bound) match
       case Some(bound) => Left(Refusal.ConstantTypeTooLarge(uni.size, bound, protocol))
       case None        => Right(())
 
-  def checkConstrFields(protocol: ProtocolMajor, fields: Int): Either[Refusal, Unit] =
+  def checkConstrFields(protocol: ProtocolMajor, fields: Int)(using
+      PlutusRelease
+  ): Either[Refusal, Unit] =
     maxBounds(protocol).constrFields.filter(bound => fields > bound) match
       case Some(bound) => Left(Refusal.ConstrTooManyFields(fields, bound, protocol))
       case None        => Right(())

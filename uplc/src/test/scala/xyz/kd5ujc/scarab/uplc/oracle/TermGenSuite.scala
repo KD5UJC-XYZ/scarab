@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.oracle
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
+
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.uplc.SmallStack
@@ -12,6 +14,9 @@ import xyz.kd5ujc.scarab.uplc.flat.SerialisedScript
   * profile.
   */
 final class TermGenSuite extends ScalaCheckSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(300)
 

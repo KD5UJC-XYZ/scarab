@@ -9,7 +9,7 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.RecordedRequests
 import xyz.kd5ujc.scarab.plutus.ndc.UplcTurboMain
-import xyz.kd5ujc.scarab.uplc.{Program, ProgramVersion, ProtocolMajor, Term}
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, Program, ProgramVersion, ProtocolMajor, Term}
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 import xyz.kd5ujc.scarab.uplc.flat.FlatEncoder
 import xyz.kd5ujc.scarab.uplc.ledger.{
@@ -40,6 +40,9 @@ import xyz.kd5ujc.scarab.uplc.ledger.{
   * and each request's result is written to the results file when one is given. Not a gate.
   */
 object EvaluatorSpeedMain:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage this tool measures. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private final case class Corpus(name: String, requests: Vector[(String, EvalRequest)])
 
   private def recorded: Corpus =

@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.plutus
 
 import cats.Id
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 
 /** The evaluator and the script decoder, which share their caches: what the node's rules, its
   * mempool and its forger evaluate and admit scripts with. Every one of them takes it explicitly.
@@ -18,9 +19,9 @@ final case class PlutusBackend(
 )
 
 object PlutusBackend:
-  /** The shared interpreter of Scarab's own evaluator ([[ScarabEvaluator]]), its program cache not
-    * sized for a heap: the tools' and the suites' backend. Lazy, so that a node, which builds its
-    * own ([[forHeap]]), never makes it.
+  /** The shared interpreter of Scarab's own evaluator ([[ScarabEvaluator]]), of plutus 1.71.0.0
+    * (the mainnet lineage's release), its program cache not sized for a heap: the tools' and the
+    * suites' backend. Lazy, so that a node, which builds its own ([[forHeap]]), never makes it.
     */
   lazy val default: PlutusBackend =
     PlutusBackend(
@@ -29,10 +30,21 @@ object PlutusBackend:
       ScarabEvaluator.interruptible
     )
 
-  /** The node's backend for a maximum heap of `maxHeap` bytes: an interpreter of Scarab's own
-    * evaluator of its own, whose program cache is bounded by the heap
-    * ([[ScarabEvaluator.programs]]), as evaluator, decoder and interruptible evaluator.
+  /** A backend of `release` whose program cache is not sized for a heap: [[default]] for plutus
+    * 1.71.0.0, a fresh interpreter for another release. For the tools and the suites of a build
+    * that links another release.
     */
-  def forHeap(maxHeap: Long): PlutusBackend =
-    val interpreter = ScarabEvaluator.Interpreter(ScarabEvaluator.programs(maxHeap))
+  def forRelease(release: PlutusRelease): PlutusBackend = release match
+    case PlutusRelease.Plutus1_71 => default
+    case PlutusRelease.Plutus1_72 => of(ScarabEvaluator.Interpreter()(using release))
+
+  /** The node's backend for a maximum heap of `maxHeap` bytes, of the plutus release of the build
+    * it mirrors: an interpreter of Scarab's own evaluator of its own, whose program cache is
+    * bounded by the heap ([[ScarabEvaluator.programs]]), as evaluator, decoder and interruptible
+    * evaluator.
+    */
+  def forHeap(maxHeap: Long, release: PlutusRelease): PlutusBackend =
+    of(ScarabEvaluator.Interpreter(ScarabEvaluator.programs(maxHeap))(using release))
+
+  private def of(interpreter: ScarabEvaluator.Interpreter): PlutusBackend =
     PlutusBackend(interpreter, interpreter, ScarabEvaluator.interruptible(interpreter))

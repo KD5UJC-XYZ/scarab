@@ -9,6 +9,9 @@ import xyz.kd5ujc.scarab.uplc.SemanticsVariant.*
   * evaluation contexts of plutus 1.70.0.0, and against the tables of `docs/plutus-conformance.md`.
   */
 final class AvailabilitySuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private def pv(n: Int): ProtocolMajor = ProtocolMajor(n)
   private val Protocols = (0 to 14).map(pv)
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.plutus
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
+
 import java.nio.file.Path
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{
@@ -21,6 +23,9 @@ import xyz.kd5ujc.scarab.uplc.flat.ScriptDecodeError
   * ([[ProgramWeight]]). The heap bound itself is [[ProgramCacheMemorySuite]]'s.
   */
 class ProgramCacheSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")
 
   private def request(script: Bytes): EvalRequest =

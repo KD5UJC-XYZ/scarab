@@ -7,7 +7,7 @@ import java.lang.management.ManagementFactory
 import java.nio.file.Path
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.{Program, ProtocolMajor, Schemes, TermF}
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, Program, ProtocolMajor, Schemes, TermF}
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 import xyz.kd5ujc.scarab.uplc.ledger.LedgerEval
 import xyz.kd5ujc.scarab.uplc.oracle.GeneratedReplay
@@ -41,6 +41,9 @@ import xyz.kd5ujc.scarab.uplc.oracle.GeneratedReplay.{field, hex}
   * chain's requests, and to decode and evaluate them.
   */
 object ProgramCacheHeapMain extends IOApp:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage this tool measures. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val heap = ManagementFactory.getMemoryMXBean
 
   /** The heap in use once three full collections have run. */

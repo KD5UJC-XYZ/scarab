@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.flat
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
+
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.*
 
@@ -8,6 +10,9 @@ import xyz.kd5ujc.scarab.uplc.*
   * `507cab8c`) and the version check of `mkTermToEvaluate` (`Common/Eval.hs:124-127`).
   */
 final class SerialisedScriptSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val unit = Term.constant(Constant.Unit)
   private val program = Program(ProgramVersion.V1_0_0, Term.app(Term.lam(unit), unit))
   private val flat = FlatWriter.flat(program).toArray

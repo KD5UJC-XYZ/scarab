@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.fuzz
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
+
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -16,6 +18,9 @@ import xyz.kd5ujc.scarab.uplc.oracle.ScriptWriter
   * back ([[ScriptWriter]]) to bytes it admits as the same program.
   */
 object UplcTargets:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val name = "uplc-deserialise-script"
 
   private val profiles: Vector[(PlutusLanguage, ProtocolMajor)] = Vector(

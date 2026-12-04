@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.plutus.ndc
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.plutus.{PlutusLanguage, UplcText}
-import xyz.kd5ujc.scarab.uplc.{Program, ProgramVersion, ProtocolMajor, Term}
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, Program, ProgramVersion, ProtocolMajor, Term}
 import xyz.kd5ujc.scarab.uplc.cek.{BudgetMode, CekError, CekResult}
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 import xyz.kd5ujc.scarab.uplc.flat.{FlatEncodeError, FlatEncoder}
@@ -107,6 +107,9 @@ enum Route:
 /** Scarab's own evaluator, the `uplc` module (ADR 0027): `LedgerEval` as `ScarabEvaluator` runs it.
   */
 object OwnBackend extends UplcBackend:
+  /** Plutus 1.71.0.0, the release the reports are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   final case class Context(
       language: PlutusLanguage,
       protocol: ProtocolMajor,
