@@ -437,10 +437,10 @@
    "class": "Mirror",
    "digest": "19470c8d6cd51a18",
    "evidence": [
-    "AlonzoDelegsCorpusSuite",
-    "AlonzoDelegsSuite"
+    "AlonzoDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Delpl.hs",
@@ -458,10 +458,10 @@
    "class": "Mirror",
    "digest": "1fa8650d69e2f696",
    "evidence": [
-    "BabbageDelegsSuite",
     "BabbageDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Delpl.hs",

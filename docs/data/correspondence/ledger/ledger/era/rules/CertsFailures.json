@@ -1100,10 +1100,10 @@
    "class": "Mirror",
    "digest": "408cd7a487b3142f",
    "evidence": [
-    "AlonzoDelegsCorpusSuite",
-    "AlonzoDelegsSuite"
+    "AlonzoDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Pool.hs",
@@ -1131,10 +1131,10 @@
    "class": "Mirror",
    "digest": "8918018c3918aab5",
    "evidence": [
-    "BabbageDelegsSuite",
     "BabbageDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Pool.hs",
