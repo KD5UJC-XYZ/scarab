@@ -839,14 +839,14 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
      "lines": [
-      236,
-      244
+      525,
+      533
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
-     "symbol": "Embed (LEDGER era) (LEDGERS era)"
+     "symbol": "Embed (LEDGER era) (Conway.LEDGERS era)"
     }
    ]
   },

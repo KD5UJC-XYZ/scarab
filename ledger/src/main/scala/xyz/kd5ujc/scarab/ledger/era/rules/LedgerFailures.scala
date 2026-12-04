@@ -574,9 +574,9 @@ object EmbedLedgerInLedgers:
     def wrapEvent(event: LedgerEvent[Conway]): LedgersEvent[Conway] =
       ShelleyLedgersEvent.LedgerEvent(event)
 
-  /** `Embed (LEDGER era) (LEDGERS era)` of Conway's LEDGERS, which Dijkstra runs
-    * (`Conway/Rules/Ledgers.hs:236-244`, cardano-ledger cf400247): `LedgerFailureInLedgers` and
-    * Shelley's `LedgerEvent`.
+  /** `Embed (LEDGER era) (Conway.LEDGERS era)` of Dijkstra's LEDGER in Conway's LEDGERS, which
+    * Dijkstra runs (`Dijkstra/Rules/Ledger.hs:525-533`, cardano-ledger cf400247):
+    * `LedgerFailureInLedgers` and Shelley's `LedgerEvent`.
     */
   given dijkstra: EmbedLedgerInLedgers[Dijkstra] with
     def wrapFailed(failure: LedgerPredFailure[Dijkstra]): LedgersPredFailure[Dijkstra] =
