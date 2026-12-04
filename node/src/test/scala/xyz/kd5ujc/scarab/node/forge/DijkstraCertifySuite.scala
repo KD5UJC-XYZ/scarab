@@ -2,7 +2,8 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
 import cats.mtl.{Handle, Raise}
@@ -299,7 +300,11 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private lazy val announcing: IO[(Forged, BlockBuilder.Endorsing, MirrorState)] =
     (injected, slots).tupled.map { (s, picked) =>
       val (a, cert, _) = picked
-      val endorsing = BlockBuilder.Endorsing(a, ProtVerParity.Even, NonEmptyVector.one(tx))
+      val endorsing = BlockBuilder.Endorsing(
+        a,
+        VersionWord16.toVersionWord16(Version.lit(12)),
+        NonEmptyVector.one(tx)
+      )
       val forged =
         forge(tip36, a, cert, BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)))
       MirrorRules.applyBlock(

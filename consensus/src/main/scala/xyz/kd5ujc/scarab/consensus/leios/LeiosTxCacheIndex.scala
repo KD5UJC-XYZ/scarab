@@ -3,19 +3,29 @@ package xyz.kd5ujc.scarab.consensus.leios
 
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
 
-/** The protocol version a transaction was validated under, modulo 2 (`ProtVerParity`,
-  * `LeiosDemoTypes.hs:1248-1258`, ouroboros-consensus 2416493b): a transaction stays cached for
-  * less than an epoch, so it sees at most one version change, and the parity tells whether its
-  * validation still holds.
+/** The major protocol version a transaction was validated under, as the LeiosTxCache records it
+  * (`VersionWord16`, `newtype VersionWord16 = MkVersionWord16 Word16`,
+  * `Ouroboros/Consensus/Ledger/SupportsMempool.hs:329-331`, ouroboros-consensus a65b396b; the
+  * `TxValidated` of `Leios/TxCache/API.hs:155-162`): the mempool's ledger's
+  * (`tickedLedgerMajorProtocolVersionWord16`, `Mempool/Init.hs:123-128`), the forge's ticked
+  * state's (`validatedUnder`, `Shelley/Ledger/Forge.hs:112-115`) and the voter's state's
+  * (`Shelley/Leios.hs:221-223`). A closure's transaction is reapplied only when the cache holds it
+  * validated under that very version (`Leios/Voting.hs:472-474`).
   */
-enum ProtVerParity derives CanEqual:
-  case Even, Odd
+opaque type VersionWord16 = Int
 
-object ProtVerParity:
-  /** `protVerParity` of a major protocol version. */
-  def of(major: BigInt): ProtVerParity = if major.testBit(0) then Odd else Even
+object VersionWord16:
+  /** `toVersionWord16` (`SupportsMempool.hs:333-338`, ouroboros-consensus a65b396b): a major
+    * version's word, total as the ledger's versions are below 2^16 ([[Version.Max]]).
+    */
+  def toVersionWord16(major: Version): VersionWord16 = major.value
+
+  extension (v: VersionWord16) def value: Int = v
+
+  given CanEqual[VersionWord16, VersionWord16] = CanEqual.derived
 
 /** A body from which the transactions it references can be enumerated, by hash, in body order, each
   * at most once (`ReferencesTxsByHash`, `LeiosTxCache/API.hs:133-139` at ouroboros-consensus

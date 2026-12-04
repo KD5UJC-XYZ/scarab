@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.consensus.leios
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
 
 /** The LeiosTxCache's index (`LeiosTxCache/Reference.hs` at ouroboros-consensus 2416493b): what a
@@ -15,7 +16,7 @@ class LeiosTxCacheIndexSuite extends FunSuite:
   private final case class Body(txs: Vector[LeiosTxHash])
   private given ReferencesTxsByHash[Body] = _.txs
 
-  private type Index = LeiosTxCacheIndex[Unit, ProtVerParity, Body]
+  private type Index = LeiosTxCacheIndex[Unit, VersionWord16, Body]
 
   private def bytes(tag: Int, n: Int): Bytes = Bytes(
     Vector.fill(32)(((tag * 31 + n) & 0xff).toByte)
@@ -29,15 +30,30 @@ class LeiosTxCacheIndexSuite extends FunSuite:
   private def announced(i: Index, slot: Int, n: Int): Index =
     i.insertAnnouncement(BigInt(slot), rb(n), eb(n))._1
 
-  test("protVerParity: the major version modulo 2") {
-    assertEquals(ProtVerParity.of(12), ProtVerParity.Even)
-    assertEquals(ProtVerParity.of(11), ProtVerParity.Odd)
+  private val v10 = VersionWord16.toVersionWord16(Version.lit(10))
+  private val v11 = VersionWord16.toVersionWord16(Version.lit(11))
+  private val v12 = VersionWord16.toVersionWord16(Version.lit(12))
+
+  test("toVersionWord16: the major version itself, not its parity (ouroboros-consensus a65b396b)") {
+    assertEquals(v12.value, 12)
+    assertEquals(v11.value, 11)
+    // 10 and 12, of one parity, are two keys: a transaction validated under the one is not under
+    // the other (`== SJust (TxValidated protocolVersion)`, `Leios/Voting.hs:472-474`, a65b396b)
+    assertNotEquals(v10, v12)
+    val i = empty
+      .insertAnnouncement(BigInt(10), rb(1), eb(1))
+      ._1
+      .insertBody(eb(1), Body(Vector(tx(1))))
+      ._1
+      .insertAppliedTx(tx(1), v10)
+    assertEquals(i.lookupTx(tx(1)), Some(Right(v10)))
+    assert(!i.lookupTx(tx(1)).contains(Right(v12)))
   }
 
   test("a transaction is tracked only once a held body references it, and answers by its state") {
     val i0 = announced(empty, 10, 1)
     // no body yet: an applied insert is a no-op, and the lookup misses
-    assertEquals(i0.insertAppliedTx(tx(1), ProtVerParity.Even).lookupTx(tx(1)), None)
+    assertEquals(i0.insertAppliedTx(tx(1), v12).lookupTx(tx(1)), None)
     val (i1, summary) = i0.insertBody(eb(1), Body(Vector(tx(1), tx(2))))
     assertEquals(summary, Some(InsertBodySummary(2, 0, 0, 0, 2)))
     // referenced but not inserted: a miss
@@ -45,9 +61,9 @@ class LeiosTxCacheIndexSuite extends FunSuite:
     val (i2, prior) = i1.insertUnappliedTx(tx(1), ())
     assertEquals(prior, TxArrivalPrior.WasNotYetInserted)
     assertEquals(i2.lookupTx(tx(1)), Some(Left(())))
-    val i3 = i2.insertAppliedTx(tx(1), ProtVerParity.Even).insertAppliedTx(tx(2), ProtVerParity.Odd)
-    assertEquals(i3.lookupTx(tx(1)), Some(Right(ProtVerParity.Even)))
-    assertEquals(i3.lookupTx(tx(2)), Some(Right(ProtVerParity.Odd)))
+    val i3 = i2.insertAppliedTx(tx(1), v12).insertAppliedTx(tx(2), v11)
+    assertEquals(i3.lookupTx(tx(1)), Some(Right(v12)))
+    assertEquals(i3.lookupTx(tx(2)), Some(Right(v11)))
     assertEquals(i3.insertUnappliedTx(tx(1), ())._2, TxArrivalPrior.WasAlreadyHeld)
     assertEquals(empty.insertUnappliedTx(tx(9), ())._2, TxArrivalPrior.WasUntracked)
     // a body without an announcement, or held already, is not inserted
@@ -70,11 +86,11 @@ class LeiosTxCacheIndexSuite extends FunSuite:
       announced(i, k, k)
         .insertBody(eb(k), Body(Vector(tx(k + 1), tx(0))))
         ._1
-        .insertAppliedTx(tx(k + 1), ProtVerParity.Even)
-        .insertAppliedTx(tx(0), ProtVerParity.Even)
+        .insertAppliedTx(tx(k + 1), v12)
+        .insertAppliedTx(tx(0), v12)
     }
     assertEquals(full.announcementCount, n)
-    assertEquals(full.lookupTx(tx(1)), Some(Right(ProtVerParity.Even)))
+    assertEquals(full.lookupTx(tx(1)), Some(Right(v12)))
     val (next, ebs, txs) = full.insertAnnouncement(BigInt(n), rb(n), eb(n))
     assertEquals(next.announcementCount, n)
     // the least slot's announcement went, its body and its own transaction with it
@@ -83,8 +99,8 @@ class LeiosTxCacheIndexSuite extends FunSuite:
     assertEquals(next.lookupTx(tx(1)), None)
     assertEquals(next.lookupBody(eb(0)), None)
     // the shared transaction is still referenced by the other bodies
-    assertEquals(next.lookupTx(tx(0)), Some(Right(ProtVerParity.Even)))
-    assertEquals(next.lookupTx(tx(2)), Some(Right(ProtVerParity.Even)))
+    assertEquals(next.lookupTx(tx(0)), Some(Right(v12)))
+    assertEquals(next.lookupTx(tx(2)), Some(Right(v12)))
   }
 
   test("evictOlderThan prunes the announcements strictly older, and refuses older ones after") {
@@ -106,10 +122,10 @@ class LeiosTxCacheIndexSuite extends FunSuite:
     val i = announced(announced(empty, 10, 1), 11, 1)
       .insertBody(eb(1), Body(Vector(tx(1))))
       ._1
-      .insertAppliedTx(tx(1), ProtVerParity.Odd)
+      .insertAppliedTx(tx(1), v11)
     val (once, ebs1, _) = i.evictOlderThan(BigInt(11))
     assertEquals(ebs1, Set.empty)
-    assertEquals(once.lookupTx(tx(1)), Some(Right(ProtVerParity.Odd)))
+    assertEquals(once.lookupTx(tx(1)), Some(Right(v11)))
     val (twice, ebs2, txs2) = once.evictOlderThan(BigInt(12))
     assertEquals((ebs2, txs2), (Set(eb(1)), Set(tx(1))))
     assertEquals(twice.lookupTx(tx(1)), None)
@@ -148,8 +164,8 @@ class LeiosTxCacheIndexSuite extends FunSuite:
       LeiosTxCacheIndex.ordered(counting(comparisons, _.bytes), counting(comparisons, _.bytes))
     val (held, summary) = announced(start, 10, 1).insertBody(eb(1), Body(refs))
     assertEquals(summary.map(_.cacheTxCount), Some(n))
-    val tagged = refs.foldLeft(held)(_.insertAppliedTx(_, ProtVerParity.Even))
-    assertEquals(refs.map(tagged.lookupTx).distinct, Vector(Some(Right(ProtVerParity.Even))))
+    val tagged = refs.foldLeft(held)(_.insertAppliedTx(_, v12))
+    assertEquals(refs.map(tagged.lookupTx).distinct, Vector(Some(Right(v12))))
     val (evicted, ebs, txs) = tagged.evictOlderThan(BigInt(11))
     assertEquals(ebs.toVector, Vector(eb(1)))
     assertEquals(txs.size, n)

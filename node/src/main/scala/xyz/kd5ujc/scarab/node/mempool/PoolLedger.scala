@@ -57,7 +57,8 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Proposals,
   StAnnTx,
   TxLevel,
-  UTxO
+  UTxO,
+  Version
 }
 import xyz.kd5ujc.scarab.ledger.era.Tx as ETx
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayUTxO}
@@ -700,7 +701,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
 
   /** `reapplyTx lcfg slot (assumeValidatedClosureTx lcfg slot st tx) st` of a transaction of an
     * endorser block's closure that the node's [[xyz.kd5ujc.scarab.node.LeiosTxCache]] holds as
-    * validated under the protocol version's parity of this state (`validateEbClosure`,
+    * validated under the major protocol version of this state (`validateEbClosure`,
     * `LeiosVoting.hs:511-518`, ouroboros-consensus 2416493b): the token is made against this state
     * (`assumeValidatedClosureTx`, `Shelley/Ledger/Leios.hs:179-191`), the transaction annotated
     * against its UTxO set with an empty cache at its parameters' protocol version
@@ -721,11 +722,11 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       next <- judged(tx.id, r, stAnnTx, env, TxEnv.Validation.NonStatic)
     yield next
 
-  /** The major protocol version of the state's parameters (`leiosCurrentProtVer`,
-    * `Shelley/Ledger/Leios.hs:193-194`, ouroboros-consensus 2416493b).
+  /** The major protocol version of the state's parameters (`pvMajor`, `Shelley/Leios.hs:221-223`,
+    * ouroboros-consensus a65b396b).
     */
-  def protocolMajor: Int =
-    EraPParams.dijkstra.ppProtocolVersionL.get(readable.pp).pvMajor.value
+  def protocolMajor: Version =
+    EraPParams.dijkstra.ppProtocolVersionL.get(readable.pp).pvMajor
 
   /** `applyTx` of Dijkstra (`applyShelleyTx`, `Shelley/Ledger/Mempool.hs:331-366`, through
     * `applyAlonzoBasedTx`, `Shelley/Eras.hs:291-342`, ouroboros-consensus 2416493b): a local
