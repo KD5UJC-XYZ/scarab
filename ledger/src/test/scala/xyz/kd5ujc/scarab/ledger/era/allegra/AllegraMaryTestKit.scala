@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Certificate,
   DecoderVersion,
   LedgerDecodeError,
+  ReferenceCorpus,
   Tx,
   TxBody as FlatTxBody,
   TxOut as FlatTxOut,
@@ -45,7 +46,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * and the whole transactions'), and the era's block body readers, which only the era's package
   * reaches: for `AllegraMaryTxDifferentialSuite` and the fuzz module's differential targets.
   */
-object AllegraMaryTestKit:
+object AllegraMaryTestKit extends munit.Assertions:
   /** One field of the era's value against the flat value's, a difference named by the field. */
   private def check[A](field: String, era: A, flat: A): Vector[String] =
     if era == flat then Vector.empty else Vector(s"$field: era $era, flat $flat")
@@ -261,3 +262,24 @@ object AllegraMaryTestKit:
       layout: StateLayout
   ): Either[EraTxError, ShelleyBlockBody[Mary]] =
     ShelleyBlockBody.maryOf(decoded, layout)
+
+  /** The rows of the reference's decoder corpora ([[ReferenceCorpus]], which only the ledger's
+    * package reaches) of one era, accepted and refused, by what each is read as.
+    */
+  final case class ReferenceRows(
+      bodies: Vector[Array[Byte]],
+      witnesses: Vector[Array[Byte]],
+      transactions: Vector[Array[Byte]]
+  )
+
+  /** The rows of the reference's decoder corpora at `era`: for the fuzz module's seeds. */
+  def referenceRows(era: Era): ReferenceRows =
+    val rows = ReferenceCorpus.Corpus.values.toVector.flatMap(c =>
+      ReferenceCorpus.load(c).fold(e => fail(s"${c.directory}: $e"), _.filter(_.era == era))
+    )
+    def of(kind: ReferenceCorpus.Kind) = rows.filter(_.kind == kind).map(_.raw.toArray)
+    ReferenceRows(
+      of(ReferenceCorpus.Kind.Body),
+      of(ReferenceCorpus.Kind.Witnesses),
+      of(ReferenceCorpus.Kind.Transaction)
+    )

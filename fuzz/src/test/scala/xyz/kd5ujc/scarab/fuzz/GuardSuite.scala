@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.fuzz
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Certificate, Tx, TxBody}
+import xyz.kd5ujc.scarab.ledger.{Certificate, Credential, Tx, TxBody}
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -159,6 +159,81 @@ class GuardSuite extends ScalaCheckSuite:
         }
         .toSet
       assert(sizes.contains(32) && sizes.contains(33), s"$era pool metadata fuzz seeds: $sizes")
+  }
+
+  test(
+    "the certificate targets' seeds hold the recorded unregistrations of a key's and a script's credential"
+  ) {
+    def hash(h: String) = Bytes.fromHex(h).fold(e => fail(e.toString), identity)
+    val unregistered = Corpus.recordedUnregistrations.flatMap(list =>
+      TxBody
+        .decode(Targets.EarlyEras.base ++ Bytes.fromArray(list), Era.Mary)
+        .fold(e => fail(e.toString), _.certificates)
+        .collect { case Certificate.Unregister(c, None) => c }
+    )
+    // block 7,547,634's two, and the Preview transaction's of a script
+    assertEquals(
+      unregistered.toSet,
+      Set(
+        Credential.Key(hash("aa435a0bfc18164001791d78c56af1a6e15848b9e6d59bd9cb9a8c3a")),
+        Credential.Key(hash("a3f0bddda4666031388ce8dddda3f75125c1e3f1762c9283db62e58d")),
+        Credential.Script(hash("ae6ec5b9ded8ddbe1d0c1aaef68853e42ef8eb270b16df8be4874731"))
+      )
+    )
+    for name <- Vector("shelley-tx-certs", "allegra-tx-certs", "mary-tx-certs") do
+      val seeds = Targets.all.find(_.name == name).getOrElse(fail(s"missing $name")).corpus()
+      Corpus.recordedUnregistrations.foreach(u =>
+        assert(seeds.exists(_.sameElements(u)), s"$name lacks a recorded unregistration")
+      )
+  }
+
+  test("Allegra's and Mary's targets have accepted seeds of the forms they name") {
+    import xyz.kd5ujc.scarab.ledger.Witnesses
+    import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxAuxData
+    import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxAuxData
+    def seeds(name: String) =
+      Targets.all
+        .find(_.name == name)
+        .getOrElse(fail(s"missing $name"))
+        .corpus()
+        .map(Bytes.fromArray)
+    val early = Targets.EarlyEras
+    // a multi-asset value in an output, and a mint
+    assert(
+      seeds("mary-tx-value").exists(v =>
+        TxBody
+          .decode(early.beforeValue ++ v ++ early.afterValue, Era.Mary)
+          .exists(_.outputs.exists(_.value.assets.nonEmpty))
+      ),
+      "no accepted multi-asset value"
+    )
+    assert(
+      seeds("mary-tx-mint").exists(m =>
+        TxBody.decode(early.mintBase ++ m, Era.Mary).exists(_.mint.nonEmpty)
+      ),
+      "no accepted mint"
+    )
+    // time-lock scripts in a witness set, and native scripts in the array form of auxiliary data
+    for era <- Vector(Era.Allegra, Era.Mary) do
+      val prefix = era.toString.toLowerCase
+      assert(
+        seeds(s"$prefix-tx-witnesses").exists(w =>
+          Witnesses.decode(w, era).exists(_.scripts.exists(_.native.isDefined))
+        ),
+        s"$era: no accepted witness set with a native script"
+      )
+    assert(
+      seeds("allegra-tx-aux").exists(a =>
+        AllegraTxAuxData.decode(a).exists(_.rep.nativeScripts.nonEmpty)
+      ),
+      "Allegra: no accepted auxiliary data with a native script"
+    )
+    assert(
+      seeds("mary-tx-aux").exists(a =>
+        MaryTxAuxData.decode(a).exists(_.rep.nativeScripts.nonEmpty)
+      ),
+      "Mary: no accepted auxiliary data with a native script"
+    )
   }
 
   test("every target accepts a seed from its corpus in this run") {

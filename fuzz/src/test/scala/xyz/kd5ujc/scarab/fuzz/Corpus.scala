@@ -422,3 +422,123 @@ object Corpus extends munit.Assertions:
     val top = (0 to 4).map(t => Array(0x81.toByte, t.toByte)).toVector
     val hard = (0 to 2).map(t => Array(0x82, 0x00, 0x82, 0x02, 0x81, t).map(_.toByte)).toVector
     ledger.toVector ++ top ++ hard
+
+  // --- the eras before Alonzo: recorded transactions, reference rows and body fields (#85) -------
+
+  /** The committed blocks holding Allegra's and Mary's recorded transactions, read whole rather
+    * than sampled: the era walk, the chain-dependent capture and the recorded Mary block.
+    */
+  private val earlyEraBlockFiles = Vector(
+    "fixtures/eras/blocks.hex",
+    "fixtures/chain-dep/blocks.hex",
+    "fixtures/mainnet/mary-garbage-address-block.hex"
+  )
+
+  /** Every block of `era` the recorded block files above hold, `[era tag, block]`. */
+  def recordedBlocks(era: Era): Vector[Array[Byte]] =
+    earlyEraBlockFiles
+      .flatMap(lines)
+      .filter(b => Block.decodeShelley(Bytes.fromArray(b)).toOption.exists(_.era == era))
+
+  /** Every whole transaction of `era` the recorded blocks above hold, and Mary's recorded mainnet
+    * transaction with a pointer address, as a client submits them.
+    */
+  def recordedTransactions(era: Era): Vector[Array[Byte]] =
+    val inBlocks = recordedBlocks(era)
+      .flatMap(b => Block.decodeShelley(Bytes.fromArray(b)).toOption)
+      .collect { case b: Block.Shelley => b }
+      .flatMap(_.transactions.map(wholeTx(_, era)))
+    val pointer =
+      if era == Era.Mary then lines("fixtures/mainnet/mary-pointer-tx-9a47e091.hex")
+      else Vector.empty
+    inBlocks ++ pointer
+
+  /** The reference's historical auxiliary data of `era`
+    * (`fixtures/reference/auxiliary-historical`), each as the bytes the reference read, accepted
+    * and refused.
+    */
+  def auxiliaryData(era: Era): Vector[Array[Byte]] =
+    io.circe.parser
+      .parse(Files.readString(Path.of("fixtures/reference/auxiliary-historical/auxiliary.json")))
+      .fold(error => fail(error.message), identity)
+      .asArray
+      .getOrElse(fail("not an array"))
+      .filter(_.hcursor.get[String]("era").toOption.contains(era.toString))
+      .filter(_.hcursor.get[String]("mode").toOption.contains("aux"))
+      .map(row =>
+        Bytes
+          .fromHex(
+            row.hcursor.get[String]("auxiliary").fold(error => fail(error.message), identity)
+          )
+          .fold(error => fail(error.toString), _.toArray)
+      )
+
+  /** The items of a transaction's parts, `index` 0 its body and 1 its witness set. */
+  def transactionParts(txs: Vector[Array[Byte]], index: Int): Vector[Array[Byte]] =
+    txs.flatMap(t =>
+      Cbor
+        .decode(Bytes.fromArray(t))
+        .toOption
+        .flatMap(_.value match
+          case Value.Arr(xs) => xs.lift(index).map(_.original.toArray)
+          case _             => None)
+    )
+
+  /** The value of `key` in each body that holds it, as its bytes. */
+  def bodyField(bodies: Vector[Array[Byte]], key: Int): Vector[Array[Byte]] =
+    bodies.flatMap(b =>
+      Cbor
+        .decode(Bytes.fromArray(b))
+        .toOption
+        .toVector
+        .flatMap(_.value match
+          case Value.Map(kvs) =>
+            kvs.collect { case (k, v) if k.value == Value.UInt(key) => v.original.toArray }
+          case _ => Vector.empty)
+    )
+
+  /** The value of each output of the bodies (an output's second item), as its bytes. */
+  def outputValues(bodies: Vector[Array[Byte]]): Vector[Array[Byte]] =
+    bodyField(bodies, 1).flatMap(outs =>
+      Cbor
+        .decode(Bytes.fromArray(outs))
+        .toOption
+        .toVector
+        .flatMap(_.value match
+          case Value.Arr(xs) =>
+            xs.flatMap(_.value match
+              case Value.Arr(out) => out.lift(1).map(_.original.toArray)
+              case _              => None)
+          case _ => Vector.empty)
+    )
+
+  /** The recorded certificate lists that unregister a stake credential (a certificate of tag 1,
+    * which every era from Shelley to Babbage writes alike): the two of mainnet block 7,547,634, the
+    * Alonzo block of cardano-node issue 4228 (`fixtures/reference/alonzo-min-fee`, the reference's
+    * golden file, with its provenance), each a key hash's, and the one of the recorded Preview
+    * transaction at slot 1,528,828 (`fixtures/preview/plutus`), a script's. Each list is taken from
+    * a body whose flat reading holds the unregistration.
+    */
+  lazy val recordedUnregistrations: Vector[Array[Byte]] =
+    val block = lines("fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor")
+      .flatMap(b =>
+        Block.decodeShelley(Bytes.fromArray(Array(0x82.toByte, 0x05.toByte) ++ b)).toOption
+      )
+      .collect { case b: Block.Shelley => b.transactions.map(t => (t.body, Era.Alonzo)) }
+      .flatten
+    val preview = io.circe.parser
+      .parse(Files.readString(Path.of("fixtures/preview/plutus/slot1528828-ec8834c3.json")))
+      .flatMap(_.hcursor.get[String]("body"))
+      .fold(error => fail(error.getMessage), identity)
+    val previewBody = Bytes.fromHex(preview).fold(error => fail(error.toString), identity)
+    (block :+ (previewBody, Era.Babbage))
+      .filter((body, era) =>
+        TxBody
+          .decode(body, era)
+          .toOption
+          .exists(_.certificates.exists {
+            case xyz.kd5ujc.scarab.ledger.Certificate.Unregister(_, None) => true
+            case _                                                        => false
+          })
+      )
+      .flatMap((body, _) => bodyField(Vector(body.toArray), 4))
