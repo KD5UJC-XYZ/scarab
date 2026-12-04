@@ -168,22 +168,24 @@ final class LeiosFetchShared[F[_], P] private (
   /** `tryPutMVar readyVar ()`: wake the decision loop, unless it is woken already. */
   def wake: F[Unit] = ready.tryOffer(()).void
 
-  /** The announcement `anc`, new to the node, accepted now (`onValidAnnouncement`'s write,
-    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:122-126`, whose
-    * `announcementAge` is its distance from its election slot's onset).
+  /** The announcement `anc`, new to the node, accepted as validated at `validatedAt`, in
+    * picoseconds since the Unix epoch (`onValidAnnouncement`'s write, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:122-126`, whose `announcementAge` is the distance
+    * from its election slot's onset to its validation).
     */
-  def accepted(anc: AnnouncingHeader): F[Unit] =
+  def accepted(anc: AnnouncingHeader, validatedAt: BigInt): F[Unit] =
     RbHash
       .fromBytes(anc.headerHash)
       .traverse_(rbHash =>
-        Clock[F].realTimeInstant.flatMap(now =>
-          announcements.update(
-            _.accept(
-              AcceptedAnnouncement(anc.fields.election, rbHash, LeiosNotifyHandling.picos(now))
-            )
-          )
+        announcements.update(
+          _.accept(AcceptedAnnouncement(anc.fields.election, rbHash, validatedAt))
         )
       )
+
+  /** The time a validation of an announcement is stamped with, before the central state is asked:
+    * the wall clock in picoseconds since the Unix epoch.
+    */
+  def validatedNow: F[BigInt] = Clock[F].realTimeInstant.map(LeiosNotifyHandling.picos)
 
   /** `bracketLeiosPeer` (`Ouroboros/Consensus/Network/NodeToNode.hs` 1812-1870 at 2416493b): the
     * peer's vars for the life of `use`, created by whichever of its mini-protocols comes first and

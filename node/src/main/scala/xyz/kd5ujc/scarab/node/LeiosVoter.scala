@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.Eq
 import cats.effect.{Async, Clock}
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -203,8 +202,9 @@ object LeiosVoter:
       def election(slot: Word64): F[Option[VoterElection]] =
         LeiosVoter.election(immutable, elections)(slot)
       def tipAnnouncement: F[Option[(EbPoint, RbHash)]] = chains.get.map(LeiosVoter.tipAnnouncement)
-      def tipChanges: Stream[F, Unit] =
-        chains.discrete.map(_.tipRef.map(_.hash)).changes(using Eq.fromUniversalEquals).void
+      // every committed change wakes the keeper, which reads the tip itself: a change away and back
+      // that the signal coalesces still wakes it
+      def tipChanges: Stream[F, Unit] = chains.discrete.void
       def announcements: Signal[F, LeiosAnnounceState] = announcementsAccepted
       def validate(
           point: EbPoint,

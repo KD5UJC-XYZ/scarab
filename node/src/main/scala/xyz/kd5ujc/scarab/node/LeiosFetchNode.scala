@@ -183,15 +183,18 @@ final class LeiosFetchNode[F[_]] private (
     */
   private def announcedLocally(anc: AnnouncingHeader)(using Raise[F, LeiosStoreError]): F[Unit] =
     val fields = anc.fields
-    announcedCentrally(
-      anc,
-      ShouldRelay.DoRelay,
-      // accepted as a peer's is (`onForgedEb`, ouroboros-consensus a65b396b
-      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:672-676`)
-      shared.accepted(anc) *>
-        shared.outstanding.update(_.markBodyImminent(fields.ebHash, fields.election.slot)) *>
-        shared.txCache.announced(anc) *>
-        store.writeEbPoint(fields.point, Word32.wrap(fields.ebBodySize.toLong)).void
+    // accepted as a peer's is, stamped before the central state (`onForgedEb`, ouroboros-consensus
+    // a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:672-676`)
+    shared.validatedNow.flatMap(at =>
+      announcedCentrally(
+        anc,
+        ShouldRelay.DoRelay,
+        shared.accepted(anc, at) *>
+          shared.outstanding.update(_.markBodyImminent(fields.ebHash, fields.election.slot)) *>
+          shared.txCache.announced(anc) *>
+          store.writeEbPoint(fields.point, Word32.wrap(fields.ebBodySize.toLong)).void
+      )
     )
 
   /** The LeiosFetch server's answers (`hLeiosFetchServer`, `NodeToNode.hs` 957-961 at

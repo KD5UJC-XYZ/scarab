@@ -458,27 +458,39 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(unreadableReasons, Vector(point -> LeiosNotVotedReason.ClosureUnavailable(7)))
   }
 
-  test("every seat's vote known already is VoteRejected; the round's window then ends quietly") {
+  /** Our votes of the seats `seats` counted already, before the round. */
+  private def known(run: Run, seats: Vector[Int]): IO[Unit] =
+    seats.traverse_ { i =>
+      val v = right(Vote.sign(ours(i).secret, right(SeatId.fromInt(i)), announcing))
+      Handle
+        .allow[LeiosVotesDefect](
+          run.votes.accepted(
+            AcceptedVote(v, point.slot, committee, VoterElection(committee, periods, 0).window),
+            LeiosVotes.Verified.unread(v),
+            0,
+            IO.pure(true)
+          )
+        )
+        .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+    }
+
+  test("every seat's vote known already is one VoteNotAdded; one seat's alone, the other's vote") {
     for
       run <- created
-      _ <- ours.zipWithIndex.traverse_ { (k, i) =>
-        val v = right(Vote.sign(k.secret, right(SeatId.fromInt(i)), announcing))
-        Handle
-          .allow[LeiosVotesDefect](
-            run.votes.accepted(
-              AcceptedVote(v, point.slot, committee, VoterElection(committee, periods, 0).window),
-              LeiosVotes.Verified.unread(v),
-              0,
-              IO.pure(true)
-            )
-          )
-          .rescue(e => IO.raiseError(new AssertionError(e.toString)))
-      }
+      _ <- known(run, Vector(0, 1))
       control <- TestControl.execute(thread(run, ours))
       _ <- control.tick *> advance(control, 100500.millis)
       _ <- usual(run) *> control.tick *> advance(control, 10.seconds)
       reasons <- run.notVoted
       traces <- run.traces.get
+      partial <- created
+      _ <- known(partial, Vector(0))
+      control2 <- TestControl.execute(thread(partial, ours))
+      _ <- control2.tick *> advance(control2, 100500.millis)
+      _ <- usual(partial) *> control2.tick *> advance(control2, 10.seconds)
+      partialReasons <- partial.notVoted
+      partialVoted <- partial.voted
+      partialTraces <- partial.traces.get
     yield
       reasons match
         case Vector((p, LeiosNotVotedReason.VoteRejected(answers))) =>
@@ -487,13 +499,17 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             (point, Vector.fill(2)(AddVoteResult.AlreadyKnown))
           )
         case other => fail(s"not the refusal of known votes: $other")
-      assertEquals(
-        traces.count {
-          case LeiosKernelEvent.SeatNotVoted(_, _, AddVoteResult.AlreadyKnown) => true
-          case _                                                               => false
-        },
-        2
-      )
+      // the refusal is told once, not seat by seat (`castVotes`, `Voting.hs:504-508` at a65b396b)
+      val seatLines = (ts: Vector[Event]) =>
+        ts.count {
+          case LeiosKernelEvent.SeatNotVoted(_, _, _) => true
+          case _                                      => false
+        }
+      assertEquals(seatLines(traces), 0)
+      // one vote added: only it is told, and the round is no refusal
+      assertEquals(partialReasons, Vector.empty)
+      assertEquals(partialVoted.map(_.voter.index), Vector(1))
+      assertEquals(seatLines(partialTraces), 0)
   }
 
   test("without voting keys the thread says it is disabled and ends, and nothing is voted") {

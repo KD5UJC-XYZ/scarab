@@ -181,11 +181,16 @@ object LeiosChainSync:
         )
         .rescue(e => F.pure(e.asLeft[Unit]))
         .flatMap(_.fold(fatal, F.pure))
-    LeiosCentral.announced(
-      central,
-      relay,
-      anc,
-      shared.accepted(anc) *> recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+    // stamped before the central state and its relaying, as the reference's age is the
+    // validation's (`announcementAge`, ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:335-346`)
+    shared.validatedNow.flatMap(at =>
+      LeiosCentral.announced(
+        central,
+        relay,
+        anc,
+        shared.accepted(anc, at) *> recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+      )
     )
 
   /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers
