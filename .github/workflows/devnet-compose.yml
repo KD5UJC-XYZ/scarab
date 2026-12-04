@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Devnet Compose
 
-# The newcomer devnet's Compose file (docker/devnet/compose.yaml, #1630) run end to end by
-# scripts/devnet_compose_check.py with an image of the commit's Scarab, built by the release image's recipe
-# (docker/candidate.Dockerfile over node/assembly). A pull request runs it only when it changes the file, the image
-# recipe, the launcher or the check; every night's run catches a change to the node that breaks the devnet. It also
-# runs by hand and on version tags.
+# The newcomer devnet's Compose files (#1630) run end to end by scripts/devnet_compose_check.py with an image of the
+# commit's Scarab, built once by the release image's recipe (docker/candidate.Dockerfile over node/assembly):
+# docker/devnet/compose.yaml, Scarab forging alone, then docker/devnet/cluster.yaml, Scarab as one pool of three
+# beside two cardano-node pools. A pull request runs it only when it changes the files, the image recipe, the
+# launcher or the check; every night's run catches a change to the node that breaks either devnet. It also runs by
+# hand and on version tags.
 on:
   pull_request:
     branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
@@ -31,8 +32,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  single:
-    name: Devnet Compose file, Scarab alone
+  devnets:
+    name: Devnet Compose files, Scarab alone and in a cluster
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -63,7 +64,7 @@ jobs:
       - name: Build the JDK image (digest-pinned Temurin)
         run: docker build -f docker/jdk.Dockerfile -t scarab-jdk:local .
 
-      - name: Build an image of the commit and run the devnet through every phase
+      - name: Build an image of the commit and run each devnet through every phase
         run: python3 scripts/devnet_compose_check.py --build --logs "$RUNNER_TEMP/devnet-compose"
 
       - name: Upload the services' logs and the summary

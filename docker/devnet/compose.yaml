@@ -155,10 +155,22 @@ configs:
         banner
         exit 0
       fi
+      # What the volume holds: no finished devnet, one of this file (an empty mark is one made before the marks named
+      # their file, when this was the only one), or one of the cluster's file, under a project name both share. That
+      # one is never remade from here: its pools may still run on it.
+      mark=none
+      if [[ -f $$root/made ]]; then
+        mark=$$(<"$$root/made")
+        mark=$${mark:-single}
+      fi
+      if [[ $$mark == cluster ]]; then
+        say "the volume holds a devnet of docker/devnet/cluster.yaml: run that file, or remove the volume with 'down -v'"
+        exit 2
+      fi
       case $${SCARAB_DEVNET_KEEP:-} in
         '' | 0) ;;
         1)
-          if [[ -f $$root/made ]]; then
+          if [[ $$mark == single ]]; then
             say "SCARAB_DEVNET_KEEP=1: the node resumes the devnet in the volume"
             banner
             exit 0
@@ -198,8 +210,9 @@ configs:
       chmod 0755 "$$root"
       chmod 0400 "$$root/keys/vrf.skey" "$$root/keys/opcert.cert"
       chmod 0600 "$$root/keys/kes.skey"
-      # last: a devnet without this file was not finished, and is never resumed
-      touch "$$root/made"
+      # last: a devnet without this file was not finished, and is never resumed; it names the file's variant, so a
+      # volume of the cluster's file is not resumed as a single node
+      echo single >"$$root/made"
       say "made a new devnet"
       banner
   # The specification files cardano-testnet 11.1.3 hands create-testnet-data (`cardano-testnet create-env

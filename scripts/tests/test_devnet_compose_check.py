@@ -18,31 +18,59 @@ import devnet_compose_check as c  # noqa: E402
 
 
 class ComposeFileCase(unittest.TestCase):
-    """The file runs as it is published: `docker compose -f oci://... up` asks about every variable it interpolates,
-    and the images are pinned."""
+    """Each file runs as it is published: `docker compose -f oci://... up` asks about every variable it interpolates,
+    and the images are pinned. The cluster file stands alone: it is published as an artifact of its own."""
 
-    text = c.COMPOSE.read_text()
+    texts = {name: f.path.read_text() for name, f in c.FILES.items()}
+    services = {"single": 3, "cluster": 5}  # the services that run an image
 
-    def test_it_interpolates_nothing(self):
-        # `$$` is a literal `$`; any other `$` is a variable, also inside a config's content
-        self.assertNotIn("$", self.text.replace("$$", ""))
+    def test_they_interpolate_nothing(self):
+        for name, text in self.texts.items():
+            with self.subTest(file=name):
+                # `$$` is a literal `$`; any other `$` is a variable, also inside a config's content
+                self.assertNotIn("$", text.replace("$$", ""))
 
     def test_every_image_is_pinned_by_digest(self):
-        images = re.findall(r"^\s+image:\s*(\S+)\s*$", self.text, re.MULTILINE)
-        self.assertEqual(len(images), 3)
-        for image in images:
-            with self.subTest(image=image):
-                self.assertRegex(image, r"^[a-z0-9./-]+@sha256:[0-9a-f]{64}$")
+        for name, text in self.texts.items():
+            images = re.findall(r"^\s+image:\s*(\S+)\s*$", text, re.MULTILINE)
+            self.assertEqual(len(images), self.services[name])
+            for image in images:
+                with self.subTest(file=name, image=image):
+                    self.assertRegex(image, r"^[a-z0-9./-]+@sha256:[0-9a-f]{64}$")
+
+    def test_the_files_pin_the_same_images(self):
+        pins = {name: sorted(set(re.findall(r"^\s+image:\s*(\S+)\s*$", text, re.MULTILINE)))
+                for name, text in self.texts.items()}
+        self.assertEqual(pins["single"], pins["cluster"])
 
     def test_every_service_mounts_the_volume_and_nothing_else(self):
-        # the items of each service's `volumes:` block, in any form (the check resolves the file with Compose too)
-        lines = self.text.splitlines()
-        mounts = []
-        for i, line in enumerate(lines):
-            if line == "    volumes:":
-                mounts += [item.strip() for item in itertools.takewhile(lambda l: l.startswith("      "), lines[i + 1:])]
-        self.assertEqual(mounts, ["- devnet:/devnet"] * 3)
-        self.assertNotIn("volumes_from", self.text)
+        for name, text in self.texts.items():
+            # the items of each service's `volumes:` block, in any form (the check resolves the files with Compose too)
+            lines = text.splitlines()
+            mounts = []
+            for i, line in enumerate(lines):
+                if line == "    volumes:":
+                    mounts += [item.strip() for item in itertools.takewhile(lambda l: l.startswith("      "),
+                                                                            lines[i + 1:])]
+            with self.subTest(file=name):
+                self.assertEqual(mounts, ["- devnet:/devnet"] * self.services[name])
+                self.assertNotIn("volumes_from", text)
+
+    def test_the_specification_files_differ_only_where_the_modes_do(self):
+        # the Alonzo, Conway and Dijkstra specifications and the node configuration are the same in both files
+        def config(text, key):
+            return re.search(rf"  {re.escape(key)}:\n    content: \|\n((?:      .*\n)+)", text).group(1)
+        for key in ("alonzo.json", "conway.json", "dijkstra.json", "configuration.json"):
+            with self.subTest(config=key):
+                self.assertEqual(config(self.texts["single"], key), config(self.texts["cluster"], key))
+        shelley = {name: json.loads("\n".join(line[6:] for line in config(text, "shelley.json").splitlines()))
+                   for name, text in self.texts.items()}
+        differing = {k for k in shelley["single"] if shelley["single"][k] != shelley["cluster"].get(k)}
+        self.assertEqual(differing, {"activeSlotsCoeff", "securityParam"})
+        for name, spec in shelley.items():
+            with self.subTest(file=name):
+                # k = epoch length * f / 10, cardano-testnet's rule
+                self.assertEqual(spec["securityParam"], spec["epochLength"] * spec["activeSlotsCoeff"] / 10)
 
     def test_resolved_mounts_other_than_the_volume_are_found(self):
         model = {"services": {
@@ -55,7 +83,9 @@ class ComposeFileCase(unittest.TestCase):
         self.assertEqual(c.host_mounts({"services": {"a": model["services"]["a"]}}), [])
 
     def test_the_volume_is_named_in_the_file(self):
-        self.assertRegex(self.text, r"\nvolumes:\n  devnet: \{\}\n")
+        for name, text in self.texts.items():
+            with self.subTest(file=name):
+                self.assertRegex(text, r"\nvolumes:\n  devnet: \{\}\n")
 
 
 class OverrideCase(unittest.TestCase):
@@ -85,7 +115,17 @@ class ReadingCase(unittest.TestCase):
 
     def test_said_keeps_the_genesis_service_lines_in_order(self):
         log = "scarab-devnet: made a new devnet\n\nScarab devnet ...\nscarab-devnet: the node is running: left\n"
-        self.assertEqual(c.said(log), ["made a new devnet", "the node is running: left"])
+        self.assertEqual(c.said(log, "scarab-devnet: "), ["made a new devnet", "the node is running: left"])
+        cluster = "scarab-devnet-cluster: made a new devnet\n  x scarab-devnet: not at the start\n"
+        self.assertEqual(c.said(cluster, "scarab-devnet-cluster: "), ["made a new devnet"])
+        self.assertEqual(c.said(cluster, "scarab-devnet: "), [])
+
+    def test_issuers_of_a_protocol_state(self):
+        state = json.dumps({"lastSlot": 9, "oCertCounters": {"aa": 0, "bb": 1}})
+        self.assertEqual(c.issuers(state), {"aa", "bb"})
+        for answer in ("{}", "[]", "oops", json.dumps({"oCertCounters": []})):
+            with self.subTest(answer=answer):
+                self.assertEqual(c.issuers(answer), set())
 
     def test_events_skip_lines_that_are_not_json_objects(self):
         log = '{"event":"forged","slot":0}\nnot json\n[1]\n{"event":"adopted"}\n{"event":"forged","slot":1}\n'
@@ -202,7 +242,7 @@ class UsageCase(unittest.TestCase):
 
     def test_a_project_another_check_holds_is_refused(self):
         project = f"held-{os.getpid()}"
-        path = Path(tempfile.gettempdir()) / f"scarab-devnet-check-{project}.lock"
+        path = Path(tempfile.gettempdir()) / f"scarab-devnet-check-{project}-single.lock"
         with path.open("w") as held, mock.patch.object(c, "remains") as listed, \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             c.fcntl.flock(held, c.fcntl.LOCK_EX | c.fcntl.LOCK_NB)
