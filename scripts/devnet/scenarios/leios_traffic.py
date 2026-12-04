@@ -56,10 +56,11 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   certifying block, as well as the reference's. The judge (`forging_verdict`) requires, on the chain every reference
   node holds, one of its Dijkstra ranking blocks, one that announces an endorser block it forged, and one of its
   certifying blocks, besides a vote acquired; none forged of a kind is incomplete, forged and not there fails. Each
-  endorser block it forged that the chain announces must be acquired, body and closure, by every reference node,
-  and either validated and voted for there or not voted for for a reason of the reference node's own
-  (`eb_outcomes`, `REFERENCE_REASONS`); the closure of each of them a certificate on the chain certifies must be in
-  every reference node's LeiosDB, which drops an uncertified endorser block's closure. None of them certified is
+  endorser block it forged that the chain announces must be acquired, body and closure, by every reference node at
+  its point, and by each one with a BLS key either validated and voted for, as announced by the follower's block,
+  or not voted for for a reason of the node's own (`eb_outcomes`, `REFERENCE_REASONS`); the closure of each of them
+  the child of the follower's announcing block certifies must be in every reference node's LeiosDB, which drops an
+  uncertified endorser block's closure. None of them certified is
   incomplete (CNF-2) where no reference node found any certifiable (`LeiosAdaptiveEb`'s `certifiable`: the next
   block came inside the certification gap), and fails where one was.
   The certifying blocks `--certificates` asks for are counted in the reference nodes' own logs
@@ -380,11 +381,12 @@ CERTIFIED_COMMAND = "grep -h '\"LeiosBlockCertified\"' /work/node*.log || true"
 
 
 def eb_outcomes(lines):
-    """{ebHash: outcome} of a reference node's traces of each endorser block (`EB_TRACE_KINDS`): `acquired` and
-    `txsAcquired`, its body and its closure acquired; `validated`, its closure validated; `voted`; `notVoted`, the
-    constructors of the reasons it gave for no vote (`REFERENCE_REASONS`); and `certifiable`, whether a sample of the
-    adaptive endorsements found the next block late enough to certify it. Lines that are not JSON objects are
-    skipped."""
+    """{(ebSlot, ebHash): outcome} of a reference node's traces of each endorser block, by its point
+    (`EB_TRACE_KINDS`), as the same body may be announced again at another slot: `acquired` and `txsAcquired`, its
+    body and its closure acquired; `validated`, its closure validated; `votedFor`, the announcing blocks it voted for
+    the endorser block of (`vote.rbHash`); `notVoted`, the constructors of the reasons it gave for no vote
+    (`REFERENCE_REASONS`); and `certifiable`, whether a sample of the adaptive endorsements found the next block late
+    enough to certify it. Lines that are not JSON objects are skipped."""
     outcomes = {}
     for line in lines:
         try:
@@ -393,8 +395,9 @@ def eb_outcomes(lines):
             continue
         if not isinstance(data, dict) or data.get("kind") not in EB_TRACE_KINDS or "ebHash" not in data:
             continue
-        o = outcomes.setdefault(data["ebHash"], {"acquired": False, "txsAcquired": False, "validated": False,
-                                                 "voted": False, "notVoted": [], "certifiable": False})
+        o = outcomes.setdefault((data.get("ebSlot"), data["ebHash"]),
+                                {"acquired": False, "txsAcquired": False, "validated": False, "votedFor": set(),
+                                 "notVoted": [], "certifiable": False})
         kind = data["kind"]
         if kind == "LeiosBlockAcquired":
             o["acquired"] = True
@@ -402,8 +405,8 @@ def eb_outcomes(lines):
             o["txsAcquired"] = True
         elif kind == "LeiosEbValidated":
             o["validated"] = True
-        elif kind == "LeiosVoted":
-            o["voted"] = True
+        elif kind == "LeiosVoted" and isinstance(data.get("vote"), dict):
+            o["votedFor"].add(data["vote"].get("rbHash"))
         elif kind == "LeiosNotVoted":
             o["notVoted"].append(str(data.get("reason")).split(" ")[0])
         elif kind == "LeiosAdaptiveEb":
@@ -411,20 +414,30 @@ def eb_outcomes(lines):
     return outcomes
 
 
-def eb_problems(eb, outcomes):
-    """Why the reference nodes' traces of the follower's endorser block `eb` ({node: eb_outcomes}) fail it: a node
-    that did not acquire its body or its closure, or that neither validated it and voted for it nor gave a reason of
-    its own for no vote (`REFERENCE_REASONS`)."""
+def eb_problems(block, outcomes, voters):
+    """Why the reference nodes' traces ({node: eb_outcomes}) fail the endorser block the follower's ranking block
+    `block` announces, at its point (the block's slot, its election's): a node that did not acquire its body or its
+    closure; or one of `voters`, the nodes that hold a BLS key, that gave a reason for no vote that indicts the
+    endorser block, or that neither validated it and voted for it, for this announcing block, nor gave a reason of
+    its own for no vote (`REFERENCE_REASONS`). A node with no key runs no voter, and traces neither."""
+    eb, point = block["announces"], (block["slot"], block["announces"])
     problems = []
     for n in sorted(outcomes):
-        o = outcomes[n].get(eb)
+        o = outcomes[n].get(point)
         if o is None or not (o["acquired"] and o["txsAcquired"]):
             problems.append(f"reference node {n} did not acquire the body and the closure of the follower's endorser "
                             f"block {eb[:16]}")
-        elif not (o["voted"] and o["validated"]) and not (
-                o["notVoted"] and all(r in REFERENCE_REASONS for r in o["notVoted"])):
+            continue
+        if n not in voters:
+            continue
+        indicting = [r for r in o["notVoted"] if r not in REFERENCE_REASONS]
+        voted = o["validated"] and block["hash"] in o["votedFor"]
+        if indicting:
+            problems.append(f"reference node {n} did not vote for the follower's endorser block {eb[:16]}: "
+                            f"{indicting}")
+        elif not voted and not o["notVoted"]:
             problems.append(f"reference node {n} neither validated and voted for the follower's endorser block "
-                            f"{eb[:16]} nor gave a reason of its own for no vote (not voted: {o['notVoted']})")
+                            f"{eb[:16]} nor gave a reason of its own for no vote")
     return problems
 
 
@@ -602,15 +615,17 @@ def forging_severities(kinds):
     return {**kinds, "didntAdoptBlock": "Warning"}
 
 
-def forging_verdict(chains, closures, events, outcomes):
+def forging_verdict(chains, closures, events, outcomes, voters=None):
     """The verdict on a forging follower: its ranking blocks (`forged` lines, by hash), the endorser blocks it forged
     (`leiosBlockForged`, by hash) and its certifying blocks, on the chain every reference node holds
     (`common_chain`). None forged of a kind is incomplete (CNF-2); forged and none on every node's chain fails. Each
     of its endorser blocks the chain announces is judged by every reference node's traces of it (`outcomes`,
-    {node: eb_outcomes}; `eb_problems`); the closure of each of them a certifying block of the chain certifies must
-    be in every reference node's LeiosDB (`closures`, {node: EB hashes}), which keeps no uncertified one's. None of
-    them certified is incomplete where no reference node found one certifiable, and fails where one did. Its votes
-    are judged by `voting_verdict`."""
+    {node: eb_outcomes}; `eb_problems`), the vote by `voters`, the nodes with a BLS key, every node by default; the
+    closure of each of them a certifying block of the chain certifies, as the child of its announcing block, must be
+    in every reference node's LeiosDB (`closures`, {node: EB hashes}), which keeps no uncertified one's. None of them
+    certified is incomplete where no reference node found one certifiable, and fails where one did. Its votes are
+    judged by `voting_verdict`."""
+    voters = set(outcomes) if voters is None else set(voters)
     common = common_chain(chains)
     ours = {e["hash"]: e["slot"] for e in events if e.get("event") == "forged" and "hash" in e}
     ebs = {e["hash"] for e in events if e.get("event") == "leiosBlockForged" and "hash" in e}
@@ -618,13 +633,14 @@ def forging_verdict(chains, closures, events, outcomes):
     on_chain = [b for b in common if b["hash"] in ours]
     dijkstra = [b for b in on_chain if b["era"] == "dijkstra"]
     announcing = [b for b in on_chain if b["announces"] in ebs]
-    # a certifying block certifies the endorser block its parent announces
-    by_hash = {b["hash"]: b for b in common}
-    certified = {by_hash[b["prevHash"]]["announces"] for b in common
-                 if b["certifies"] and b["prevHash"] in by_hash} & {b["announces"] for b in announcing}
+    # a certifying block certifies the endorser block its parent announces: the follower's announcing blocks with a
+    # certifying child, each EB by the block that announced it, as the same body may be announced again
+    parents = {b["prevHash"] for b in common if b["certifies"]}
+    certified = {b["announces"] for b in announcing if b["hash"] in parents}
     everywhere = [eb for eb in sorted(certified) if all(eb in closures.get(n, set()) for n in chains)]
     certifiable = sorted({b["announces"] for b in announcing
-                          if any(o.get(b["announces"], {}).get("certifiable") for o in outcomes.values())})
+                          if any(o.get((b["slot"], b["announces"]), {}).get("certifiable")
+                                 for o in outcomes.values())})
     certifying = [b for b in on_chain if b["certifies"]]
     first = min((b["slot"] for b in common if b["era"] == "dijkstra"), default=None)
     forged_dijkstra = [h for h, slot in ours.items() if first is not None and slot >= first]
@@ -637,7 +653,7 @@ def forging_verdict(chains, closures, events, outcomes):
         elif not held:
             problems.append(f"none of the follower's {len(made)} {kind}s is on every reference node's chain")
     for b in announcing:
-        problems += eb_problems(b["announces"], outcomes)
+        problems += eb_problems(b, outcomes, voters)
     for eb in sorted(certified - set(everywhere)):
         missing = [n for n in sorted(chains) if eb not in closures.get(n, set())]
         problems.append(f"the closure of the follower's certified endorser block {eb[:16]} is not in the LeiosDB of "
@@ -986,7 +1002,7 @@ def _drive(args, root, started):
                                 "acquiredByNode": acquired, "certificatesWithSeat": with_seat,
                                 "certificates": certificates, **voted}
             if forging is not None:
-                forged = forging_verdict(chains, closures, events, outcomes)
+                forged = forging_verdict(chains, closures, events, outcomes, sorted(set(ports) - quiet))
                 follow["forging"] = {"pool": forging, **forged}
                 if forged["verdict"] == "failed":
                     voted = {"verdict": "failed", "problems": voted["problems"] + forged["problems"]}

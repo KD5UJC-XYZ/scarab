@@ -235,10 +235,12 @@ class EbOutcomeTest(unittest.TestCase):
     def test_each_endorser_blocks_traces_are_gathered(self):
         lines = [json.dumps({"ns": "Consensus.LeiosKernel", "data": d}) for d in self.LINES] + ["not json", "[]"]
         out = lt.eb_outcomes(lines)
-        self.assertEqual(out["aa"], {"acquired": True, "txsAcquired": True, "validated": True, "voted": False,
-                                     "notVoted": ["TipDoesNotAnnounce"], "certifiable": False})
-        self.assertEqual((out["bb"]["voted"], out["bb"]["certifiable"], out["bb"]["acquired"]), (True, True, False))
-        self.assertEqual(out["dd"]["notVoted"], ["Superseded"])
+        self.assertEqual(out[(3209, "aa")], {"acquired": True, "txsAcquired": True, "validated": True,
+                                             "votedFor": set(), "notVoted": ["TipDoesNotAnnounce"],
+                                             "certifiable": False})
+        self.assertEqual((out[(3224, "bb")]["votedFor"], out[(3224, "bb")]["certifiable"],
+                          out[(3224, "bb")]["acquired"]), ({"cc"}, True, False))
+        self.assertEqual(out[(2458, "dd")]["notVoted"], ["Superseded"])
 
 
 class ProgressTest(unittest.TestCase):
@@ -312,13 +314,14 @@ class ForgingTest(unittest.TestCase):
               {"event": "leiosVoted", "vote": {"rbHash": "h2", "voterId": 4}}]
 
     @staticmethod
-    def outcome(voted=True, not_voted=(), acquired=True, certifiable=True):
-        """One reference node's `eb_outcomes` entry for an endorser block."""
-        return {"acquired": acquired, "txsAcquired": acquired, "validated": voted, "voted": voted,
-                "notVoted": list(not_voted), "certifiable": certifiable}
+    def outcome(voted=True, not_voted=(), acquired=True, certifiable=True, block="h2"):
+        """One reference node's `eb_outcomes` entry for an endorser block, voted for as announced by `block`."""
+        return {"acquired": acquired, "txsAcquired": acquired, "validated": voted,
+                "votedFor": {block} if voted else set(), "notVoted": list(not_voted), "certifiable": certifiable}
 
     def outcomes(self, **outcome):
-        return {1: {"e2": self.outcome(**outcome)}, 2: {"e2": self.outcome(**outcome)}}
+        """Both nodes' traces of the follower's endorser block e2, at its point: block 2's slot, 20."""
+        return {1: {(20, "e2"): self.outcome(**outcome)}, 2: {(20, "e2"): self.outcome(**outcome)}}
 
     def test_the_followers_blocks_on_every_chain_with_the_closure_everywhere_pass(self):
         verdict = lt.forging_verdict(self.chains(), {1: {"e2"}, 2: {"e2"}}, self.events, self.outcomes())
@@ -364,7 +367,7 @@ class ForgingTest(unittest.TestCase):
             verdict = lt.forging_verdict(self.chains(), closures, self.events,
                                          self.outcomes(voted=False, not_voted=[reason]))
             self.assertEqual(verdict["verdict"], "failed", reason)
-            self.assertIn("nor gave a reason of its own for no vote", verdict["problems"][0])
+            self.assertIn(f"did not vote for the follower's endorser block e2: ['{reason}']", verdict["problems"][0])
         not_acquired = lt.forging_verdict(self.chains(), closures, self.events, self.outcomes(acquired=False))
         self.assertIn("did not acquire the body and the closure", not_acquired["problems"][0])
         # a node with no trace of the endorser block at all, and one that voted without validating it
@@ -372,7 +375,40 @@ class ForgingTest(unittest.TestCase):
         self.assertEqual(silent["verdict"], "failed")
         unvalidated = dict(self.outcome(), validated=False)
         self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events,
-                                            {1: {"e2": unvalidated}, 2: self.outcomes()[2]})["verdict"], "failed")
+                                            {1: {(20, "e2"): unvalidated}, 2: self.outcomes()[2]})["verdict"],
+                         "failed")
+        # a vote for another announcing block of the same endorser block is not one for the follower's
+        elsewhere = {1: {(20, "e2"): self.outcome(block="h9")}, 2: self.outcomes()[2]}
+        self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, elsewhere)["verdict"], "failed")
+
+    def test_a_vote_does_not_mask_a_reason_that_indicts_the_endorser_block(self):
+        for reason in ("EbInvalid", "Equivocated", "BodyUnavailable", "TxsUnavailable"):
+            mixed = self.outcomes(not_voted=[reason])
+            verdict = lt.forging_verdict(self.chains(), {1: {"e2"}, 2: {"e2"}}, self.events, mixed)
+            self.assertEqual(verdict["verdict"], "failed", reason)
+
+    def test_a_node_with_no_bls_key_needs_only_to_acquire(self):
+        quiet = {1: {(20, "e2"): self.outcome(voted=False)}, 2: self.outcomes()[2]}
+        closures = {1: {"e2"}, 2: {"e2"}}
+        self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, quiet, voters=[2])["verdict"],
+                         "passed")
+        self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, quiet)["verdict"], "failed")
+        unacquired = {1: {(20, "e2"): self.outcome(voted=False, acquired=False)}, 2: self.outcomes()[2]}
+        self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, unacquired,
+                                            voters=[2])["verdict"], "failed")
+
+    def test_the_same_endorser_block_announced_again_later_does_not_stand_in_for_the_followers(self):
+        # the follower's block 2 announces e2 at slot 20, uncertified; a reference block 4 announces the same body at
+        # slot 40, and block 5 certifies it; only the later announcement has traces
+        chain = [self.block(1, era="conway"), self.block(2, announces="e2"), self.block(3, prev="h2"),
+                 self.block(4, announces="e2", prev="h3"), self.block(5, certifies=True, prev="h4")]
+        later = {(40, "e2"): self.outcome(block="h4")}
+        verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {"e2"}, 2: {"e2"}},
+                                     [e for e in self.events if e["event"] != "leiosBlockCertified"],
+                                     {1: dict(later), 2: dict(later)})
+        self.assertEqual(verdict["verdict"], "failed", verdict)
+        self.assertEqual(verdict["endorserBlocksCertified"], 0)
+        self.assertIn("did not acquire the body and the closure", verdict["problems"][0])
 
     def test_no_certifying_block_forged_is_incomplete_and_one_off_the_chain_fails(self):
         uncertified = [e for e in self.events if e["event"] != "leiosBlockCertified"]
