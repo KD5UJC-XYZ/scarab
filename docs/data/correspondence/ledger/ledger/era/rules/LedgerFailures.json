@@ -582,6 +582,28 @@
     }
    ]
   },
+  "enum ledger.era.rules.ConwayLedgersPredFailure": {
+   "class": "Mirror",
+   "digest": "3ee2715dc92f0744",
+   "evidence": [
+    "DijkstraBbodySuite",
+    "DijkstraLedgerSuite"
+   ],
+   "note": "its constructors in the order of their tags (0 to 2, :93-97); the units the node's, the reference scripts' size a Long for the reference's Int; Dijkstra's alone, the only era whose LEDGERS is Conway's at the pin under the node's builds",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      65,
+      71
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "ConwayLedgersPredFailure"
+    }
+   ]
+  },
   "enum ledger.era.rules.ShelleyLedgerEvent": {
    "class": "Mirror",
    "digest": "1c18cc7b801276d0",
@@ -810,21 +832,21 @@
   },
   "given ledger.era.rules.EmbedLedgerInLedgers.dijkstra": {
    "class": "Mirror",
-   "digest": "1f4357ccd74248f7",
+   "digest": "33898a1acd5ef997",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
      "lines": [
-      510,
-      518
+      236,
+      244
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "Embed (LEDGER era) (Babbage.LEDGERS era)"
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "Embed (LEDGER era) (LEDGERS era)"
     }
    ]
   },
@@ -1917,7 +1939,7 @@
   },
   "given ledger.era.rules.InjectLedgersFailure.dijkstra": {
    "class": "Mirror",
-   "digest": "00621c470e871ca1",
+   "digest": "86acd7a9d33e6cad",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
@@ -1930,8 +1952,8 @@
       25
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyLedgersPredFailure DijkstraEra"
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Conway.ConwayLedgersPredFailure DijkstraEra"
     }
    ]
   },
@@ -2717,14 +2739,14 @@
   },
   "type ledger.era.rules.LedgersPredFailure": {
    "class": "Mirror",
-   "digest": "87c5059f2b6338cc",
+   "digest": "bd687592eddac185",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
     "ConwayLedgerChecksSuite",
     "DijkstraLedgerSuite"
    ],
-   "note": "the type family EraRuleFailure at the rule LEDGERS as a match type, Conway's Shelley's, with Alonzo's, Babbage's, Conway's and Dijkstra's cases",
+   "note": "the type family EraRuleFailure at the rule LEDGERS as a match type, Conway's Shelley's, Dijkstra's Conway's own of the Leios build, with Alonzo's, Babbage's, Conway's and Dijkstra's cases",
    "structure": "differs",
    "upstream": [
     {
@@ -2754,7 +2776,7 @@
       21
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "EraRuleFailure \"LEDGERS\" DijkstraEra"
     },
     {
@@ -2784,9 +2806,11 @@
   {
    "definitions": [
     "given ledger.era.rules.ConwayLedgerPredFailure.given_CanEqual_ConwayLedgerPredFailure_E_ConwayLedgerPredFailure_E",
+    "given ledger.era.rules.ConwayLedgersPredFailure.given_CanEqual_ConwayLedgersPredFailure_E_ConwayLedgersPredFailure_E",
     "given ledger.era.rules.ShelleyLedgerPredFailure.given_CanEqual_ShelleyLedgerPredFailure_E_ShelleyLedgerPredFailure_E",
     "given ledger.era.rules.ShelleyLedgersPredFailure.given_CanEqual_ShelleyLedgersPredFailure_E_ShelleyLedgersPredFailure_E",
     "object ledger.era.rules.ConwayLedgerPredFailure",
+    "object ledger.era.rules.ConwayLedgersPredFailure",
     "object ledger.era.rules.EmbedInLedger",
     "object ledger.era.rules.EmbedInShelleyLedger",
     "object ledger.era.rules.EmbedLedgerInLedgers",
