@@ -41,7 +41,7 @@ SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "di
 BLOCK_TAG_ERA = {7: "conway", 8: "dijkstra"}
 TX_DIR = "/work/tx"
 BASE_PORT = 3001
-DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet"
+DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w49"
 # the Conway blocks `up-dijkstra --conway-only` waits for: the pools forge and node 1 answers queries
 CONWAY_ONLY_BLOCKS = 3
 
@@ -343,12 +343,26 @@ def split_chunk(data):
     return items
 
 
+def header_hashed_bytes(raw, header, era):
+    """The bytes a header's hash is the Blake2b-256 of. A Conway (Praos) header's are its original bytes. A
+    Dijkstra (Leios) header's are its body's original bytes followed by the raw KES signature, without the
+    signature's CBOR head, so the encoding of the enclosing list does not matter (`instance SafeToHash (Header
+    crypto)` and `headerHash = extractHash . hashAnnotated`,
+    `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:237-252`, cardano-ledger fa5547e6, which
+    rc-2026w49 pins; rc-2026w47 hashed the original header bytes, cardano-ledger 9df9f98c `:239-249`)."""
+    if era == "conway":
+        return raw[header[0]:header[1]]
+    body, signature = cborspan.children(raw, header[0])
+    return raw[body[0]:body[1]] + cborspan.payload(raw, signature)
+
+
 def describe_block(raw):
     """{tag, era, blockNo, slot, headerHash, header (hex), txIds} of one `[tag, block]`. The header is the first
-    element of the block and its hash the Blake2b-256 of its original bytes; a transaction id is the hash of its
-    body's original bytes. Conway's block is `[header, bodies, witnesses, auxiliary, invalid]`, Dijkstra's
-    `[header, [txs, leios_cert, peras_cert]]` with each transaction `[body, witnesses, auxiliary, is_valid]`
-    (cardano-ledger 9df9f98c `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs:185-189`)."""
+    element of the block and its hash the Blake2b-256 of its hashed bytes (`header_hashed_bytes`); a transaction
+    id is the hash of its body's original bytes. Conway's block is `[header, bodies, witnesses, auxiliary,
+    invalid]`, Dijkstra's `[header, [txs, leios_cert, peras_cert]]` with each transaction `[body, witnesses,
+    auxiliary, is_valid]` (cardano-ledger 9df9f98c
+    `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs:185-189`)."""
     (tag_span, block_span) = cborspan.children(raw, 0)
     _, tag, _ = cborspan.head(raw, tag_span[0])
     era = BLOCK_TAG_ERA.get(tag)
@@ -361,8 +375,8 @@ def describe_block(raw):
     bodies = (cborspan.resolve(raw, [1, "*"], block_span) if era == "conway"
               else cborspan.resolve(raw, [1, 0, "*", 0], block_span))
     return {"tag": tag, "era": era, "blockNo": block_no, "slot": slot,
-            "headerHash": blake2b_256(raw[header[0]:header[1]]), "header": raw[header[0]:header[1]].hex(),
-            "txIds": [blake2b_256(raw[s:e]) for s, e in bodies]}
+            "headerHash": blake2b_256(header_hashed_bytes(raw, header, era)),
+            "header": raw[header[0]:header[1]].hex(), "txIds": [blake2b_256(raw[s:e]) for s, e in bodies]}
 
 
 def cut_chain(blocks, txid, blocks_after):

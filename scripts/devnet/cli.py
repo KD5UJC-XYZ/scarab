@@ -39,7 +39,7 @@
     devnet.py assemble-chain-dep   write answers.json of the sampled points that are in the captured chain
     devnet.py up-dijkstra          REFERENCE ONLY: a cluster of the Leios testnet build (rc-2026w44) that starts in
                                    Conway, forks into Dijkstra and includes one Dijkstra transaction; no Scala node
-    devnet.py capture-dijkstra     REFERENCE ONLY: capture the up-dijkstra chain as fixtures (fixtures/dijkstra-devnet)
+    devnet.py capture-dijkstra     REFERENCE ONLY: capture the up-dijkstra chain as fixtures (fixtures/dijkstra-devnet-w49)
     devnet.py leios-traffic        the up-dijkstra cluster with BLS-registered pools and a load past the ranking block;
                                    requires an endorser block announced, votes and a certifying block on every node's
                                    chain; reference only, unless --follow: then the Scala node follows the cluster too,

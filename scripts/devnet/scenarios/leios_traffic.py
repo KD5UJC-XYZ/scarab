@@ -76,8 +76,9 @@ import subprocess
 import tempfile
 import time
 from .. import cborspan
-from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan, make_network,
-                        socket, split_chunk, start_nodes, start_reference, tip, tx_spent)
+from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan,
+                        header_hashed_bytes, make_network, socket, split_chunk, start_nodes, start_reference, tip,
+                        tx_spent)
 from ..load import submission_outcomes, submit_all_script
 from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
 from . import leios_follow
@@ -230,8 +231,7 @@ def describe_leios_block(raw):
     `[transactions, leios_certificate / nil, peras_certificate / nil]` with `leios_certificate = [signers, signature]`
     (cardano-ledger cf400247 `eras/dijkstra/impl/cddl/data/dijkstra.cddl:59-117, 942-947`). A Dijkstra block's hash
     is the digest of its header body's original bytes and its raw KES signature, not of the whole header
-    (`originalBytes h = originalBytes (headerBody h) <> rawEncodeFixedSized (KES.getSig $ headerSig h)`,
-    cardano-ledger cf400247 `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:238-252`). `signers` counts the
+    (`header_hashed_bytes` of `devnet/dijkstra.py`, the capture's rule). `signers` counts the
     certificate's set signer bits, and `signerSeats` lists their seats: seat `i` is bit `7 - i mod 8` of byte
     `i / 8` (`bitFieldMembers`, cardano-base c1e1ed8d `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:332-340`)."""
     tag_span, block_span = cborspan.children(raw, 0)
@@ -240,7 +240,7 @@ def describe_leios_block(raw):
     if era is None:
         raise ValueError(f"block tag {tag} is neither Conway nor Dijkstra")
     header, body = cborspan.children(raw, block_span[0])[:2]
-    body_span, signature_span = cborspan.children(raw, header[0])[:2]
+    body_span = cborspan.children(raw, header[0])[0]
     header_body = cborspan.children(raw, body_span[0])
     prev = None if _is_null(raw, header_body[2]) else cborspan.payload(raw, header_body[2]).hex()
     described = {"era": era, "blockNo": cborspan.head(raw, header_body[0][0])[1],
@@ -251,7 +251,7 @@ def describe_leios_block(raw):
         return described
     if len(header_body) != 12:
         raise ValueError(f"a Dijkstra header body of {len(header_body)} fields, not 12")
-    described["hash"] = blake2b_256(raw[body_span[0]:body_span[1]] + cborspan.payload(raw, signature_span))
+    described["hash"] = blake2b_256(header_hashed_bytes(raw, header, era))
     claims_cert = _simple(raw, header_body[10])
     if not _is_null(raw, header_body[11]):
         eb_hash, eb_size = cborspan.children(raw, header_body[11][0])
