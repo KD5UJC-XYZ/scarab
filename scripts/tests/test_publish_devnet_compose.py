@@ -64,12 +64,15 @@ class ComposeVersionCase(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertLess(p.compose_version(text), p.PUBLISH_FIXED)
 
-    def test_a_5_x_compose_publishes(self):
-        registry = FakeRegistry(compose="v5.8.1")  # nothing comes back: the read-back stops the run, after publishing
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(p, "LOCKS", Path(d)):
-            with self.assertRaisesRegex(p.Stop, "not in the registry after docker compose publish"):
-                p.publish(publish_args(d), p.Docker(False, Path(d), run=registry))
-        self.assertTrue(any("publish" in c for c in registry.asked))
+    def test_compose_2_40_1_and_5_x_publish_and_2_40_0_does_not(self):
+        for compose, publishes in (("2.40.1", True), ("v5.8.1", True), ("Docker Compose version v5.8.1", True),
+                                   ("2.40.0-desktop.1", False), ("v2.38.2", False)):
+            registry = FakeRegistry(compose=compose)  # nothing comes back: a publication's read-back stops the run
+            with self.subTest(compose=compose), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(p, "LOCKS", Path(d)):
+                with self.assertRaisesRegex(p.Stop, "not in the registry after" if publishes else "older than 2.40.1"):
+                    p.publish(publish_args(d), p.Docker(False, Path(d), run=registry))
+                self.assertEqual(any("publish" in c for c in registry.asked), publishes)
 
 
 class PinCase(unittest.TestCase):
