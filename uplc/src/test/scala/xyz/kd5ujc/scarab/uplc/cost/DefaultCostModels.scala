@@ -93,9 +93,12 @@ class DefaultCostModelsOf(val tag: String):
       .costsOf(variant, parameters)
       .fold(e => throw new IllegalStateException(e.toString), identity)
 
-/** The defaults of the evaluator's release, plutus 1.71.0.0, and of 1.70.0.0. */
+/** The defaults of the evaluator's release, plutus 1.71.0.0, and of 1.70.0.0 and 1.72.0.0 (whose
+  * files are 1.71.0.0's).
+  */
 object DefaultCostModels extends DefaultCostModelsOf("1.71.0.0"):
   val Plutus170: DefaultCostModelsOf = new DefaultCostModelsOf("1.70.0.0")
+  val Plutus172: DefaultCostModelsOf = new DefaultCostModelsOf("1.72.0.0")
 
   /** The leaves of a JSON object with their flattened names. */
   def flatten(json: Json, prefix: String = ""): Vector[(String, Json)] =

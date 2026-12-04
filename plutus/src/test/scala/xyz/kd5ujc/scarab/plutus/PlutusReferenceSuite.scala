@@ -5,15 +5,15 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 
 class PlutusReferenceSuite extends FunSuite:
-  test("every release releases.json records has a PlutusRelease, and no other") {
+  test("every release releases.json records has a ReferenceRelease, and no other") {
     assertEquals(
-      PlutusRelease.values.map(_.tag).toVector.sorted,
+      ReferenceRelease.values.map(_.tag).toVector.sorted,
       PlutusReference.recordedTags.sorted
     )
   }
 
   test("each release's view has its conformance cases, cost models and parameter names") {
-    PlutusRelease.values.foreach { release =>
+    ReferenceRelease.values.foreach { release =>
       val view = PlutusReference.view(release)
       assert(view.under("conformance").exists(_._1.endsWith(".uplc")), release.tag)
       assert(view.contains("cost-model/builtinCostModelE.json"), release.tag)

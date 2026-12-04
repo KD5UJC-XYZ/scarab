@@ -65,7 +65,11 @@ object ReferenceCorpus:
     */
   val Plutus171: String = "1.71.0.0"
 
-  val Releases: Vector[String] = Vector(Plutus170, Plutus171)
+  /** Plutus 1.72.0.0 (`152220ae`, CHaP's revision), the release the Leios build rc-2026w49 links.
+    */
+  val Plutus172: String = "1.72.0.0"
+
+  val Releases: Vector[String] = Vector(Plutus170, Plutus171, Plutus172)
 
   /** The directory of the conformance cases in a view: upstream's
     * `plutus-conformance/test-cases/uplc/evaluation`.

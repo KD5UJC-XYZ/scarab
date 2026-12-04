@@ -101,9 +101,21 @@ object CekConformance:
       CaserBuiltin.forProtocol(ProtocolMajor.Dijkstra, _)
     )
 
+  /** The runner of plutus 1.72.0.0 (`CekEvaluator.hs:47-62`, `152220ae`): 1.71.0.0's, whose runner
+    * and default cost models the release leaves as they were; its corpus adds two cases of free
+    * variables (`term/free-vars`, plutus #7968).
+    */
+  val Plutus172: CekConformance =
+    new CekConformance(
+      ReferenceCorpus.Plutus172,
+      SemanticsVariant.G,
+      DefaultCostModels.Plutus172.costs(SemanticsVariant.G),
+      CaserBuiltin.forProtocol(ProtocolMajor.Dijkstra, _)
+    )
+
   /** The runner of each release. */
-  def of(tag: String): CekConformance =
-    if tag == ReferenceCorpus.Plutus171 then Plutus171 else Plutus170
+  def of(tag: String): Option[CekConformance] =
+    Vector(Plutus170, Plutus171, Plutus172).find(_.tag == tag)
 
   /** The denotations of `variant`: the core ones and the others. */
   def denotations(variant: SemanticsVariant): Map[DefaultFun, Denotation] =
@@ -180,3 +192,6 @@ final class CekConformanceSuite extends CekConformanceGate(CekConformance.Plutus
   * for each program's version.
   */
 final class CekConformance171Suite extends CekConformanceGate(CekConformance.Plutus171, 1009)
+
+/** The 1,011 cases of plutus 1.72.0.0 in its runner's profile, 1.71.0.0's. */
+final class CekConformance172Suite extends CekConformanceGate(CekConformance.Plutus172, 1011)
