@@ -4447,10 +4447,22 @@ Conway's rules on the classes follow as the rest of stage 2.
       era run equals the flat body's on every block of these eras in `fixtures/eras`, `fixtures/chain-dep` and
       `fixtures/preprod` (611 blocks).
     - Speed (the body and the reading of the block, the median of nine alternating rounds a block, serial, on a
-      host also running a devnet): over those 611 blocks (11 of them with a transaction) the body took 13.5 ms flat
-      and 17.0 ms era (1.26), the reading 9.5 ms and 11.3 ms (1.19), both together 23.0 ms and 28.3 ms (1.23). An
-      empty block costs the era run about 1.3 µs more than the flat body (stage 4 measured about 2.5 µs on Alonzo's),
-      fixed per block; the blocks with a transaction 1.21 for the body.
+      quiet host): over those 611 blocks the body took 13.1 ms flat and 16.9 ms era (1.29) and the reading 9.4 ms
+      and 10.5 ms (1.11), both together 22.6 ms and 27.4 ms (1.22). An empty block costs the era run about 1.2 µs
+      more than the flat body, fixed per block (stage 4 measured about 2.5 µs on Alonzo's). The 11 blocks with a
+      transaction (one each: the captures' first transfers, pool registrations and delegations, about 1 ms of body
+      each) took 12.3 ms and 15.4 ms for the body (1.25, about 0.28 ms more a block, no one block dominating) and
+      17.8 ms and 20.9 ms with the reading (1.18). The sample of transactions is small; no window of these eras with
+      many transactions is replayed (the mainnet window is the owner's optional gate).
+    - The jump gate (`devnet.py e2e --oracle`, then `devnet.py oracle`; a reference cluster from Byron through every
+      boundary, the follower's ledger digests compared with db-analyser's at every epoch boundary): on the base, before
+      the switch, and on the switch, each passed. On the switch: every projected comparison (Shelley 12, Allegra 4,
+      Mary 4, Alonzo 8, Babbage 8, Conway 28) and same-point `DebugNewEpochState` and `GetUTxOWhole` matched byte for
+      byte, the node-to-client battery had no difference, and the oracle compared 16 epoch-boundary digests (epochs 2
+      to 17: the boundaries into Allegra, Mary and Alonzo among them) and matched all 16, one digest of a fork the
+      follower left excluded; the follower withheld and refused no block. `restart` (a cluster that starts in Conway,
+      so its stored tail holds no block of these eras; `ChainStorageSuite` holds those routes): stops 0.7 s and
+      0.6 s, no failure.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
