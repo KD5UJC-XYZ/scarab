@@ -155,15 +155,27 @@ configs:
         banner
         exit 0
       fi
+      # What the volume holds: no finished devnet, one of this file (an empty mark is one made before the marks named
+      # their file, when this was the only one), or one of the cluster's file, under a project name both share. That
+      # one is never remade from here: its pools may still run on it.
+      mark=none
+      if [[ -f $$root/made ]]; then
+        mark=$$(<"$$root/made")
+        mark=$${mark:-single}
+      fi
+      if [[ $$mark == cluster ]]; then
+        say "the volume holds a devnet of docker/devnet/cluster.yaml: run that file, or remove the volume with 'down -v'"
+        exit 2
+      fi
       case $${SCARAB_DEVNET_KEEP:-} in
         '' | 0) ;;
         1)
-          if [[ -f $$root/made && $$(<"$$root/made") == single ]]; then
+          if [[ $$mark == single ]]; then
             say "SCARAB_DEVNET_KEEP=1: the node resumes the devnet in the volume"
             banner
             exit 0
           fi
-          say "SCARAB_DEVNET_KEEP=1, but the volume holds no finished devnet of this file: making one"
+          say "SCARAB_DEVNET_KEEP=1, but the volume holds no finished devnet: making one"
           ;;
         *)
           say "SCARAB_DEVNET_KEEP must be 1, 0 or unset, not '$$SCARAB_DEVNET_KEEP'"

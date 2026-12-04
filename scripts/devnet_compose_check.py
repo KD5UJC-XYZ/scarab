@@ -26,12 +26,12 @@ every mount of its services must be its volume. The phases of a file, each judge
    the node's `query protocol-state`, which only a block of the pool on the node's chain puts there. Then the
    faucet's address holds a UTxO, and a 5 ADA transfer from the faucet's key to a new key, built, signed and
    submitted with `cardano-cli` through Scarab's socket, pays its payee, through every node's socket. A transfer
-   not paid within `RESUBMIT_AFTER` seconds is submitted again, as a wallet does, at most `SUBMISSIONS` times in
-   all: its block may lose a slot battle in the cluster, and the transaction is then dropped.
+   not paid so within `RESUBMIT_AFTER` seconds is submitted again, as a wallet does, at most `SUBMISSIONS` times in
+   all: its block may lose a slot battle in the cluster, and the transaction may then be dropped.
 2. Another `up -d`, with the nodes forging, leaves the devnet as it is: the same start time, and a tip no lower.
 3. `docker compose stop`, as Ctrl-C stops the devnet, ends Scarab with status 143 (the end of a SIGTERM) within its
    grace, and the cardano-node pools with status 0; `up -d` with `SCARAB_DEVNET_KEEP=1` resumes the same devnet:
-   the same start time, and every node's tip grows past the one read before the stop and still holds the
+   the same start time, and every node's tip grows past its own, read before the stop, and still holds the
    transfer's output.
 4. Stopped again, a plain `up -d` makes a new devnet: another start time, and Scarab's tip grows on it.
 
@@ -379,10 +379,13 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     def paid(socket_path: str = "/devnet/node.socket") -> bool:
         return pays(devnet.cli(f"cardano-cli conway query utxo --tx-in {txid}#0 --output-json "
                                f"--socket-path {socket_path}", timeout=30, check=False).stdout or "{}", payee)
+    def paid_everywhere() -> bool:
+        return all(paid(socket_path) for socket_path in devnet.sockets().values())
     submissions = 1
     while True:
         try:
-            wait_for(f"the transfer {txid} paying {payee}", paid, timeout=RESUBMIT_AFTER)
+            wait_for(f"the transfer {txid} paying {payee}, through every node's socket", paid_everywhere,
+                     timeout=RESUBMIT_AFTER)
             break
         except Failed:
             if submissions == SUBMISSIONS:
@@ -390,9 +393,6 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
         # the same signed transaction again; refused when its input is spent already, and then the wait shows why
         devnet.cli(f"cardano-cli conway transaction submit --tx-file {signed}", check=False)
         submissions += 1
-    for node, socket_path in devnet.sockets().items():
-        wait_for(f"the transfer {txid} paying {payee}, through {node}'s socket", lambda s=socket_path: paid(s),
-                 timeout=90)
     summary["new"] = {"systemStart": start, "tip": tip, "forgedEvents": len(forged), "firstForged": forged[0],
                       "pools": pools, "faucetLovelace": funds, "transfer": txid, "submissions": submissions}
 
@@ -404,16 +404,19 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
                      f"tip {after} (was {before})")
     summary["again"] = {"tipBefore": before, "tipAfter": after}
 
-    last = devnet.tip()
+    last = {node: devnet.tip(socket_path) for node, socket_path in devnet.sockets().items()}
+    unread = [node for node, tip_before in last.items() if tip_before is None]
+    if unread:
+        raise Failed(f"no tip was read before the stop through the sockets of {unread}")
     stop(devnet, summary, "stop")
     up(devnet, devnet.file.resumed, keep=True)
     if devnet.start_time() != start:
         raise Failed(f"SCARAB_DEVNET_KEEP=1 made a new devnet ({devnet.start_time()}, was {start})")
-    # every node resumes the chain: its tip grows past the one before the stop, and it still holds the transfer's
+    # every node resumes the chain: its tip grows past its own before the stop, and it still holds the transfer's
     # output, so the chain itself was kept, not only the genesis and the keys
     deadline = time.monotonic() + args.first_block_timeout
-    summary["keep"] = {"tipBeforeStop": last,
-                       **{f"{node}Tip": forges(devnet, last or 0, left(deadline), node) for node in devnet.sockets()}}
+    summary["keep"] = {"tipsBeforeStop": last,
+                       **{f"{node}Tip": forges(devnet, last[node], left(deadline), node) for node in last}}
     for node, socket_path in devnet.sockets().items():
         if not paid(socket_path):
             raise Failed(f"the resumed devnet does not hold the transfer's output {txid}#0, through {node}'s socket")
