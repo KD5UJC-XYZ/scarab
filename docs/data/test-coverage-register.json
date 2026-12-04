@@ -1906,6 +1906,25 @@
         "fixtures/reference/refusals/README.md"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-era-delegs",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's certificate rules (DELEGS, DELPL, DELEG and POOL) on the era types of Shelley, Allegra and Mary (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/{Delegs,Delpl,Deleg,Pool}.hs), by ShelleyDelegsCorpusSuite, AllegraDelegsCorpusSuite and MaryDelegsCorpusSuite: the refusal corpora's cases of each era with certificates (shelley-, allegra- and mary-families), each on the reference's state ticked to its slot, and the certificates the era-walking captures' Shelley blocks hold, on the state before each block.",
+      "assertion": "A case refused by DELEG and POOL alone encodes, through LocalSubmission's ApplyTxErr writer, to the reference's complete refusal bytes; in a case other rules refuse too, DELEGS's failures are the reference's constructors and values in its order; every captured certificate is accepted by the era and flat rules alike and leaves the node's certificate state after its block.",
+      "rationale": "The era rules' injections and embeddings of POOL and DELEG into DELPL and DELEGS nest each failure as the reference does only if the bytes a client receives are the reference's; crafted cases compare only with the flat rule.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded cases and captures compare equal; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "fixtures/reference/refusals/shelley-families/cases/cases.jsonl",
+        "fixtures/reference/refusals/allegra-families/cases/cases.jsonl",
+        "fixtures/reference/refusals/mary-families/cases/cases.jsonl",
+        "fixtures/eras/README.md",
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyDelegsCorpus.scala"
+      ],
+      "candidateRequired": true
     }
   ]
 }

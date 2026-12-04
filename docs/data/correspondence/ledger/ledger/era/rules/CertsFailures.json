@@ -902,8 +902,7 @@
    "class": "Mirror",
    "digest": "b29918e7fdc65574",
    "evidence": [
-    "AllegraDelegsSuite",
-    "AllegraDelegsCorpusSuite"
+    "AllegraDelegsSuite"
    ],
    "note": "Shelley's failure, the identity; 9df9f98c's injection of AccountAlreadyRegistered (Allegra/Rules/Deleg.hs:16-17) is not the 11.1 build's",
    "structure": "same",
@@ -988,8 +987,7 @@
    "class": "Mirror",
    "digest": "260a2bb3b6c3077b",
    "evidence": [
-    "MaryDelegsSuite",
-    "MaryDelegsCorpusSuite"
+    "MaryDelegsSuite"
    ],
    "note": "Shelley's failure, the identity; 9df9f98c's injection of AccountAlreadyRegistered (Mary/Rules/Deleg.hs:16-17) is not the 11.1 build's",
    "structure": "same",
@@ -1010,8 +1008,7 @@
    "class": "Mirror",
    "digest": "dee1d33072cb51e7",
    "evidence": [
-    "ShelleyDelegsSuite",
-    "ShelleyDelegsCorpusSuite"
+    "ShelleyDelegsSuite"
    ],
    "note": "Shelley's failure, the identity; 9df9f98c's injection of AccountAlreadyRegistered (Shelley/Rules/Deleg.hs:89-90) is not the 11.1 build's",
    "structure": "same",
@@ -1072,10 +1069,10 @@
    "class": "Mirror",
    "digest": "fdf73fc0e9830e45",
    "evidence": [
-    "AllegraDelegsSuite",
     "AllegraDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Pool.hs",
@@ -1216,10 +1213,10 @@
    "class": "Mirror",
    "digest": "0e2ad917ee7220e8",
    "evidence": [
-    "MaryDelegsSuite",
     "MaryDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Pool.hs",
@@ -1247,10 +1244,10 @@
    "class": "Mirror",
    "digest": "063da6f1fdcb8b8d",
    "evidence": [
-    "ShelleyDelegsSuite",
     "ShelleyDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Pool.hs",
@@ -1676,11 +1673,14 @@
    "class": "Mirror",
    "digest": "add2871d571f0edc",
    "evidence": [
+    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraCertsSuite"
+    "DijkstraCertsSuite",
+    "MaryDelegsCorpusSuite",
+    "ShelleyDelegsCorpusSuite"
    ],
    "note": "Event (EraRule \"DELEG\" era) as a match type: Alonzo's and Babbage's ShelleyDelegEvent, Nothing at Conway for the reference's VoidEraRule, with Dijkstra's case",
    "structure": "differs",
@@ -1771,11 +1771,14 @@
    "class": "Mirror",
    "digest": "582215dcbfd8f244",
    "evidence": [
+    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraRulesOracleSuite"
+    "DijkstraRulesOracleSuite",
+    "MaryDelegsCorpusSuite",
+    "ShelleyDelegsCorpusSuite"
    ],
    "note": "the type family EraRuleFailure at the rule DELEG as a match type with the eras whose DELEG is typed: Alonzo's and Babbage's Shelley's, Conway's its own, with Dijkstra's case",
    "structure": "differs",
@@ -1950,11 +1953,14 @@
    "class": "Mirror",
    "digest": "bcd3971b5d574c1b",
    "evidence": [
+    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraRulesOracleSuite"
+    "DijkstraRulesOracleSuite",
+    "MaryDelegsCorpusSuite",
+    "ShelleyDelegsCorpusSuite"
    ],
    "note": "the type family EraRuleFailure at the rule POOL as a match type: Alonzo's, Babbage's and Conway's Shelley's POOL, with Dijkstra's case",
    "structure": "differs",
@@ -2045,11 +2051,14 @@
    "class": "Mirror",
    "digest": "1008560b7e2e8880",
    "evidence": [
+    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraCertsSuite"
+    "DijkstraCertsSuite",
+    "MaryDelegsCorpusSuite",
+    "ShelleyDelegsCorpusSuite"
    ],
    "note": "the type family EraRuleEvent at the rule POOL as a match type, named apart from the data type PoolEvent it reduces to, with Dijkstra's case",
    "structure": "differs",
