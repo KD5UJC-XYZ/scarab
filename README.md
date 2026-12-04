@@ -33,15 +33,15 @@ node:
 
 ```sh
 mkdir scarab-preview && cd scarab-preview
-docker run -it --rm -v "$PWD:/data" --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g ghcr.io/kd5ujc-xyz/scarab:alpha \
-  follow --network preview --db /data/db
+docker run -it --rm --pull=always -v "$PWD:/data" --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g \
+  ghcr.io/kd5ujc-xyz/scarab:alpha follow --network preview --db /data/db
 ```
 
-`alpha` is the latest alpha [release](https://github.com/KD5UJC-XYZ/scarab/releases). Ctrl-C stops the node, which
-writes a snapshot first and resumes from it on the next start. `--network` also takes `preprod` and `mainnet`; to use
-your own configuration files instead, see [configuration](docs/running/configuration.md). Disk and memory:
-[running the node](docs/running.md) and [the tester's runbook](docs/running/tester-runbook.md).
-With Nix on x86-64 Linux, `nix run .#preview` in a Scarab checkout does the same ([docs/nix.md](docs/nix.md)); to
+`alpha` is the latest alpha [release](https://github.com/KD5UJC-XYZ/scarab/releases) (`--pull=always` fetches it
+again when it has moved). Ctrl-C stops the node, which writes a snapshot first and resumes from it on the next start.
+`--network` also takes `preprod` and `mainnet`; to use your own configuration files instead, see
+[configuration](docs/running/configuration.md). Disk and memory: [running the node](docs/running.md) and
+[the tester's runbook](docs/running/tester-runbook.md). With Nix on x86-64 Linux, `nix run .#preview` in a Scarab checkout does the same ([docs/nix.md](docs/nix.md)); to
 build from source, see [CONTRIBUTING.md](CONTRIBUTING.md#build-docker-or-the-nix-shell).
 
 ### A local devnet
@@ -55,8 +55,8 @@ docker compose -f oci://ghcr.io/kd5ujc-xyz/scarab-devnet:alpha up
 
 The official `cardano-node` image's tools make a fresh genesis (network magic 42) and a funded faucet address, which
 the devnet prints when it starts; `cardano-cli` runs beside it (`docker exec scarab-devnet-cli-1 cardano-cli conway
-query tip`). `scarab-devnet:alpha-cluster` runs Scarab as one pool of three beside two `cardano-node` pools. Each
-`up` starts a new chain; see [the devnet page](docs/running/devnet-compose.md).
+query tip`). `scarab-devnet:alpha-cluster` runs Scarab as one pool of three beside two `cardano-node` pools. Once the
+devnet has stopped, the next `up` starts a new chain; see [the devnet page](docs/running/devnet-compose.md).
 
 ## Features
 
