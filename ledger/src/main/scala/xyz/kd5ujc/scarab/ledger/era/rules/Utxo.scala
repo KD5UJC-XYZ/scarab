@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.rules
 
-import cats.Monad
+import cats.{Eval, Monad}
 import cats.data.{Chain, NonEmptyList, NonEmptyMap, NonEmptySet}
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
@@ -505,7 +505,10 @@ object ShelleyUtxo:
           validateValueNotConservedUTxO(env.pp, utxo, env.certState, txBody)
         )
       )
-    val afterPpup: Test[UtxoPredFailure[E]] =
+    // the predicates after PPUP, a value that is computed only when forced: `runTest`, which takes
+    // its test by name, forces it only where the judgment checks predicates (`ValidateNone` skips
+    // them, `Rules/ValidationMode.hs:85`, cardano-ledger f649f975)
+    val afterPpup: Eval[Test[UtxoPredFailure[E]]] = Eval.later(
       context.shelley(
         Test.all[ShelleyUtxoPredFailure[E]](
           validateOutputTooSmallUTxO(env.pp, outputs),
@@ -513,6 +516,7 @@ object ShelleyUtxo:
           validateMaxTxSizeUTxO[E, TxLevel.Top](env.pp, tx)(using t, t.bodyOf.top, p)
         )
       )
+    )
     for
       slot <- vocab[F, SlotNo](SlotNo.fromBigInt(env.slot))
       utxoState <- state.get
@@ -522,7 +526,7 @@ object ShelleyUtxo:
           .flatMap(utxo => Sts.runTest[F, UtxoPredFailure[E]](beforePpup(utxo)))
       )
       _ <- transPpup[F, E, ShelleyUtxoEvent[E]](slot, env, txBody)
-      _ <- Sts.runTest[F, UtxoPredFailure[E]](afterPpup)
+      _ <- Sts.runTest[F, UtxoPredFailure[E]](afterPpup.value)
       next <- updateUTxOState[F, E](
         env.pp,
         txBody,
@@ -834,8 +838,10 @@ object AllegraUtxo:
           )
         )
       )
-    val outputs = UTxOs.txouts[E, TxLevel.Top](txBody)(using b, top)
-    val afterPpup: Test[UtxoPredFailure[E]] =
+    // the predicates after PPUP and the outputs they read (`txouts`), a value that is computed only
+    // when forced, as in Shelley's ([[ShelleyUtxo.utxoInductive]])
+    val afterPpup: Eval[Test[UtxoPredFailure[E]]] = Eval.later {
+      val outputs = UTxOs.txouts[E, TxLevel.Top](txBody)(using b, top)
       Test.all(
         injected(validateOutputTooSmallUTxO(env.pp, outputs)),
         injected(validateOutputTooBigUTxO(env.pp, outputs)),
@@ -846,6 +852,7 @@ object AllegraUtxo:
           )
         )
       )
+    }
     for
       slot <- ShelleyUtxo.vocab[F, SlotNo](SlotNo.fromBigInt(env.slot))
       utxoState <- state.get
@@ -855,7 +862,7 @@ object AllegraUtxo:
           .flatMap(utxo => Sts.runTest[F, UtxoPredFailure[E]](beforePpup(utxo)))
       )
       _ <- ShelleyUtxo.transPpup[F, E, AllegraUtxoEvent[E]](slot, env, txBody)
-      _ <- Sts.runTest[F, UtxoPredFailure[E]](afterPpup)
+      _ <- Sts.runTest[F, UtxoPredFailure[E]](afterPpup.value)
       next <- ShelleyUtxo.updateUTxOState[F, E](
         env.pp,
         txBody,

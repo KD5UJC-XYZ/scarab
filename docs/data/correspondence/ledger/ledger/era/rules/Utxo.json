@@ -82,12 +82,12 @@
   },
   "def ledger.era.rules.AllegraUtxo.utxoTransition": {
    "class": "Mirror",
-   "digest": "b125b0e1bb58f9c9",
+   "digest": "de48f54ed89e0d63",
    "evidence": [
     "AllegraEraUtxoSuite",
     "MaryEraUtxoSuite"
    ],
-   "note": "as ShelleyUtxo.utxoInductive: arguments and capabilities, the stored outputs read inside the predicates' validating part, the slot converted first; Mary runs it with Mary's injections; held to the flat UTXO and the reference's refusals",
+   "note": "as ShelleyUtxo.utxoInductive: arguments and capabilities, the stored outputs read inside the predicates' validating part, the slot converted first; the predicates after PPUP an Eval that runTest forces only where predicates are checked; Mary runs it with Mary's injections; held to the flat UTXO and the reference's refusals",
    "structure": "differs",
    "upstream": [
     {
@@ -1019,11 +1019,11 @@
   },
   "def ledger.era.rules.ShelleyUtxo.utxoInductive": {
    "class": "Mirror",
-   "digest": "5d147fbc722bb177",
+   "digest": "08efc13113818e69",
    "evidence": [
     "ShelleyEraUtxoSuite"
    ],
-   "note": "the environment, the transaction and UtxoContext are arguments; the UTxO state, the governance state PPUP runs on (held by the caller beside the stored form, which UTXO leaves as it was), the judgment, the events and the defects are capabilities; the predicates before PPUP read the outputs of the inputs from the store into the era inside their validating part (design §3.6), the slot is converted to a SlotNo before any predicate; held to the flat UTXO and the reference's refusals",
+   "note": "the environment, the transaction and UtxoContext are arguments; the UTxO state, the governance state PPUP runs on (held by the caller beside the stored form, which UTXO leaves as it was), the judgment, the events and the defects are capabilities; the predicates before PPUP read the outputs of the inputs from the store into the era inside their validating part (design §3.6), the slot is converted to a SlotNo before any predicate, and the predicates after PPUP are an Eval that runTest forces only where predicates are checked (ValidateNone computes none of them); held to the flat UTXO and the reference's refusals",
    "structure": "differs",
    "upstream": [
     {
