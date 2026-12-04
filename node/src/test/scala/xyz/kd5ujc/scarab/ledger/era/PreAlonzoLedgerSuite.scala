@@ -31,19 +31,26 @@ import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraUtxo,
+  AllegraUtxoPredFailure,
+  InjectLedgerFailure,
   InjectShelleyUtxoFailure,
   LedgerEnv,
   LedgersEnv,
   MaryUtxo,
   MirSigners,
+  ShelleyDelegPredFailure,
   ShelleyDelegsPredFailure,
+  ShelleyDelplPredFailure,
   ShelleyLedger,
   ShelleyLedgerEvent,
   ShelleyLedgerPredFailure,
   ShelleyLedgers,
   ShelleyLedgersEvent,
   ShelleyLedgersPredFailure,
+  ShelleyPoolPredFailure,
+  ShelleyPpupPredFailure,
   ShelleyUtxo,
+  ShelleyUtxoPredFailure,
   ShelleyUtxowPredFailure,
   UtxoContext,
   UtxoPredFailure
@@ -163,6 +170,12 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id]
   ): Either[Defect, Either[NonEmptyChain[Rec], LS]]
+
+  /** A failure of the era's LEDGER, and each failure of the types below it in it, injected into
+    * LEDGER by the era's instance of that type (`InjectRuleFailure "LEDGER"`), named by the type;
+    * the types whose injection is a function of the build are left out.
+    */
+  protected def reinjected(f: Rec): Vector[(String, Rec)]
 
   /** The era's LEDGERS (`ShelleyLedgers.shelleyLedgersTransition`) on `txs` under `policy`. */
   protected def eraLedgers(
@@ -538,6 +551,30 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     }
   }
 
+  /** The era's injections into LEDGER held to the recorded refusals: each failure of the corpora's
+    * refusals, and each failure inside it of a type LEDGER injects, injected anew is the failure
+    * the rule reported, whose encoding is the reference's bytes (above).
+    */
+  test(s"$eraName: the injections into LEDGER give the recorded refusals' failures") {
+    val injected = recorded.flatMap { r =>
+      eraFailures(r.judged, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
+        case Left(failures) =>
+          failures.toList.flatMap(f =>
+            reinjected(f).map((name, g) =>
+              assertEquals(g, f, s"${r.judged.name} $name")
+              name
+            )
+          )
+        case Right(_) => fail(s"${r.judged.name}: not refused")
+    }
+    assertEquals(
+      Set("ShelleyUtxowPredFailure", "ShelleyDelegsPredFailure", "ShelleyDelplPredFailure")
+        .diff(injected.toSet),
+      Set.empty[String],
+      s"the types the corpora reach: ${injected.groupMapReduce(identity)(_ => 1)(_ + _)}"
+    )
+  }
+
   // ---- crafted cases
 
   /** A key hash of `b` repeated, as a staking credential. */
@@ -899,6 +936,44 @@ class ShelleyEraLedgerSuite
     ShelleyUtxo.injectShelleyFailure(build)
   protected def projectUtxo(f: UtxoPredFailure[Shelley]): UtxoFailure =
     flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
+  protected def reinjected(f: Rec): Vector[(String, Rec)] =
+    def inj[A](x: A)(using i: InjectLedgerFailure[A, Shelley]): Rec = i.injectFailure(x)
+    f match
+      case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+        val utxow = ("ShelleyUtxowPredFailure", inj[ShelleyUtxowPredFailure[Shelley]](w))
+        w match
+          case ShelleyUtxowPredFailure.UtxoFailure(u) =>
+            val utxo = ("ShelleyUtxoPredFailure", inj[ShelleyUtxoPredFailure[Shelley]](u))
+            u match
+              case ShelleyUtxoPredFailure.UpdateFailure(p) =>
+                Vector(
+                  utxow,
+                  utxo,
+                  ("ShelleyPpupPredFailure", inj[ShelleyPpupPredFailure[Shelley]](p))
+                )
+              case _ => Vector(utxow, utxo)
+          case _ => Vector(utxow)
+      case ShelleyLedgerPredFailure.DelegsFailure(d) =>
+        val delegs = ("ShelleyDelegsPredFailure", inj[ShelleyDelegsPredFailure[Shelley]](d))
+        d match
+          case ShelleyDelegsPredFailure.DelplFailure(p) =>
+            val delpl = ("ShelleyDelplPredFailure", inj[ShelleyDelplPredFailure[Shelley]](p))
+            p match
+              case ShelleyDelplPredFailure.DelegFailure(g) =>
+                Vector(
+                  delegs,
+                  delpl,
+                  ("ShelleyDelegPredFailure", inj[ShelleyDelegPredFailure[Shelley]](g))
+                )
+              case ShelleyDelplPredFailure.PoolFailure(pl) =>
+                Vector(
+                  delegs,
+                  delpl,
+                  ("ShelleyPoolPredFailure", inj[ShelleyPoolPredFailure[Shelley]](pl))
+                )
+      case other =>
+        Vector(("ShelleyLedgerPredFailure", inj[ShelleyLedgerPredFailure[Shelley]](other)))
+
   protected def ledgerEvidence: xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[Shelley] =:=
     Rec = summon
 
@@ -1030,6 +1105,40 @@ class AllegraEraLedgerSuite
     AllegraUtxo.injectShelleyFailure(build)
   protected def projectUtxo(f: UtxoPredFailure[Allegra]): UtxoFailure =
     flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
+  protected def reinjected(f: Rec): Vector[(String, Rec)] =
+    def inj[A](x: A)(using i: InjectLedgerFailure[A, Allegra]): Rec = i.injectFailure(x)
+    f match
+      case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+        val utxow = ("ShelleyUtxowPredFailure", inj[ShelleyUtxowPredFailure[Allegra]](w))
+        w match
+          case ShelleyUtxowPredFailure.UtxoFailure(u) =>
+            // Allegra's UTXO failure is injected into LEDGER under the later builds alone
+            u match
+              case AllegraUtxoPredFailure.UpdateFailure(p) =>
+                Vector(utxow, ("ShelleyPpupPredFailure", inj[ShelleyPpupPredFailure[Allegra]](p)))
+              case _ => Vector(utxow)
+          case _ => Vector(utxow)
+      case ShelleyLedgerPredFailure.DelegsFailure(d) =>
+        val delegs = ("ShelleyDelegsPredFailure", inj[ShelleyDelegsPredFailure[Allegra]](d))
+        d match
+          case ShelleyDelegsPredFailure.DelplFailure(p) =>
+            val delpl = ("ShelleyDelplPredFailure", inj[ShelleyDelplPredFailure[Allegra]](p))
+            p match
+              case ShelleyDelplPredFailure.DelegFailure(g) =>
+                Vector(
+                  delegs,
+                  delpl,
+                  ("ShelleyDelegPredFailure", inj[ShelleyDelegPredFailure[Allegra]](g))
+                )
+              case ShelleyDelplPredFailure.PoolFailure(pl) =>
+                Vector(
+                  delegs,
+                  delpl,
+                  ("ShelleyPoolPredFailure", inj[ShelleyPoolPredFailure[Allegra]](pl))
+                )
+      case other =>
+        Vector(("ShelleyLedgerPredFailure", inj[ShelleyLedgerPredFailure[Allegra]](other)))
+
   protected def ledgerEvidence: xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[Allegra] =:=
     Rec = summon
 
@@ -1082,6 +1191,39 @@ class MaryEraLedgerSuite
     MaryUtxo.injectShelleyFailure(build)
   protected def projectUtxo(f: UtxoPredFailure[Mary]): UtxoFailure =
     flatAllegraOf[Mary](f)(flatPpupOf[Mary])
+  protected def reinjected(f: Rec): Vector[(String, Rec)] =
+    def inj[A](x: A)(using i: InjectLedgerFailure[A, Mary]): Rec = i.injectFailure(x)
+    f match
+      case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+        val utxow = ("ShelleyUtxowPredFailure", inj[ShelleyUtxowPredFailure[Mary]](w))
+        w match
+          case ShelleyUtxowPredFailure.UtxoFailure(u) =>
+            // Allegra's UTXO failure is injected into LEDGER under the later builds alone
+            u match
+              case AllegraUtxoPredFailure.UpdateFailure(p) =>
+                Vector(utxow, ("ShelleyPpupPredFailure", inj[ShelleyPpupPredFailure[Mary]](p)))
+              case _ => Vector(utxow)
+          case _ => Vector(utxow)
+      case ShelleyLedgerPredFailure.DelegsFailure(d) =>
+        val delegs = ("ShelleyDelegsPredFailure", inj[ShelleyDelegsPredFailure[Mary]](d))
+        d match
+          case ShelleyDelegsPredFailure.DelplFailure(p) =>
+            val delpl = ("ShelleyDelplPredFailure", inj[ShelleyDelplPredFailure[Mary]](p))
+            p match
+              case ShelleyDelplPredFailure.DelegFailure(g) =>
+                Vector(
+                  delegs,
+                  delpl,
+                  ("ShelleyDelegPredFailure", inj[ShelleyDelegPredFailure[Mary]](g))
+                )
+              case ShelleyDelplPredFailure.PoolFailure(pl) =>
+                Vector(
+                  delegs,
+                  delpl,
+                  ("ShelleyPoolPredFailure", inj[ShelleyPoolPredFailure[Mary]](pl))
+                )
+      case other => Vector(("ShelleyLedgerPredFailure", inj[ShelleyLedgerPredFailure[Mary]](other)))
+
   protected def ledgerEvidence: xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[Mary] =:= Rec =
     summon
 
