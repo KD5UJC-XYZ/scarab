@@ -19,6 +19,9 @@ class LeiosFetchDecoderSuite extends FunSuite:
   private val point = bs(0x82, 0x00, 0x58, 0x20) ++ ebHash
   private val transaction = bs(0xd8, 0x18, 0x41, 0xa0)
 
+  /** A window's bitmap on the wire, its 8 bytes, the last `bits`. */
+  private def chunk(bits: Int): Bytes = bs(0x48, 0, 0, 0, 0, 0, 0, 0, bits)
+
   /** `#6.24(bytes)` of `inner`: an endorser block as `MsgLeiosBlock` carries it, its byte string's
     * head in its shortest form.
     */
@@ -66,7 +69,7 @@ class LeiosFetchDecoderSuite extends FunSuite:
   test("every valid framing prefix asks for more; complete message leaves trailing bytes") {
     val messages = Vector(
       State.Idle -> (bs(0x82, 1) ++ point),
-      State.Idle -> (bs(0x83, 3) ++ point ++ bs(0xbf, 0, 1, 0xff)),
+      State.Idle -> (bs(0x83, 3) ++ point ++ bs(0xbf, 0) ++ chunk(1) ++ bs(0xff)),
       State.Block -> (bs(0x82, 2) ++
         embedded(bs(0xa1, 0x58, 0x20) ++ ebHash ++ bs(0x1a, 0xff, 0xff, 0xff, 0xff))),
       State.BlockTxs -> (bs(0x82, 4, 0x9f) ++ transaction ++ bs(0xff))
@@ -115,21 +118,27 @@ class LeiosFetchDecoderSuite extends FunSuite:
   test("bitmap entry errors precede later truncated fields") {
     val prefix = bs(0x83, 3) ++ point
     assertEquals(
-      decodePrefix(State.Idle, prefix ++ bs(0xa2, 0, 0)),
+      decodePrefix(State.Idle, prefix ++ bs(0xa2, 0) ++ chunk(0)),
       Left(LeiosWireError.ZeroBitmap(3, 0))
     )
     assertEquals(
-      decodePrefix(State.Idle, prefix ++ bs(0xbf, 0x19, 1, 0x0c, 1)),
+      decodePrefix(State.Idle, prefix ++ bs(0xbf, 0x19, 1, 0x0c)),
       Left(LeiosWireError.BitmapWindowOutOfRange(3, 268, 268))
     )
     assertEquals(
-      decodePrefix(State.Idle, prefix ++ bs(0xa3, 1, 1, 1, 1)),
+      decodePrefix(State.Idle, prefix ++ bs(0xa3, 1) ++ chunk(1) ++ bs(1)),
       Left(LeiosWireError.BitmapWindowsNotAscending(3, 1))
     )
-    // A zero bitmap wins over an out-of-range window, exactly as decodeBitmaps does.
+    // An out-of-range window wins over a zero bitmap, as `decodeSizedNEIntMap` reads the window
+    // first (ouroboros-consensus a65b396b `Util/SparseBitmap.hs:207-219, 295-306`).
     assertEquals(
-      decodePrefix(State.Idle, prefix ++ bs(0xa1, 0x19, 1, 0x0c, 0)),
-      Left(LeiosWireError.ZeroBitmap(3, 268))
+      decodePrefix(State.Idle, prefix ++ bs(0xa1, 0x19, 1, 0x0c) ++ chunk(0)),
+      Left(LeiosWireError.BitmapWindowOutOfRange(3, 268, 268))
+    )
+    // A bitmap of another length is refused once its bytes are in.
+    assertEquals(
+      decodePrefix(State.Idle, prefix ++ bs(0xa1, 0, 0x41, 1)),
+      Left(LeiosWireError.BitmapNotEightBytes(3, 0, 1))
     )
   }
 
@@ -270,11 +279,11 @@ class LeiosFetchDecoderSuite extends FunSuite:
     val zero = TxBitmaps(Vector(ok(LeiosWord.Word16.from(5)) -> slot))
     assertEquals(
       LeiosFetch.encode(Message.BlockTxsRequest(p, zero)),
-      Right(bs(0x83, 3, 0x82, 0, 0x40, 0xbf, 5, 0, 0xff))
+      Right(bs(0x83, 3, 0x82, 0, 0x40, 0xbf, 5) ++ chunk(0) ++ bs(0xff))
     )
     Vector(
-      Vector(268 -> 1) -> bs(0xbf, 0x19, 1, 0x0c, 1, 0xff),
-      Vector(3 -> 1, 2 -> 1) -> bs(0xbf, 3, 1, 2, 1, 0xff)
+      Vector(268 -> 1) -> (bs(0xbf, 0x19, 1, 0x0c) ++ chunk(1) ++ bs(0xff)),
+      Vector(3 -> 1, 2 -> 1) -> (bs(0xbf, 3) ++ chunk(1) ++ bs(2) ++ chunk(1) ++ bs(0xff))
     ).foreach { (pairs, native) =>
       val bitmaps = TxBitmaps(pairs.map { (window, bitmap) =>
         ok(LeiosWord.Word16.from(window)) -> ok(LeiosWord.Word64.from(bitmap))

@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable, StateLayout}
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 import xyz.kd5ujc.scarab.storage.haskell.state.StateNotWritable
 
@@ -49,9 +49,9 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(config.requiresNetworkMagic, Some(true))
   }
 
-  test("the testnet enables experimental protocols, so the node offers version 16 to its relay") {
+  test("the testnet enables experimental protocols, so the node offers version 17 to its relay") {
     assertEquals(config.settings.experimentalProtocolsEnabled, true)
-    assertEquals(config.settings.maxNtnVersion, NtnVersion.V16)
+    assertEquals(config.settings.maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V17)
   }
 
   test("the live configuration retains the Leios and LedgerDB settings, the store's used") {

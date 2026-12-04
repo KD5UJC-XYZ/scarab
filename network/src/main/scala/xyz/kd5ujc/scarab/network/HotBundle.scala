@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.Resource
 import cats.mtl.Raise
+import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersionTable}
 
 /** The hot mini-protocols a build adds to the node-to-node bundle. A release build adds none, so
   * its connections carry the protocols they always did and an SDU of another one ends them. The
@@ -19,6 +20,16 @@ enum HotBundle derives CanEqual:
   def protocols: Set[Int] = this match
     case Release => Set.empty
     case Leios   => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+
+  /** The node-to-node versions this build's network knows ([[NtnVersionTable]]). */
+  def versions: NtnVersionTable = this match
+    case Release => NtnVersionTable.Release
+    case Leios   => NtnVersionTable.Leios
+
+  /** The handshake of this build's node-to-node connections: its version table's suite. */
+  def suite: Handshake.Suite = this match
+    case Release => Handshake.Suite.NodeToNode
+    case Leios   => Handshake.Suite.LeiosNodeToNode
 
 /** The LeiosFetch client of one hot activation (`aLeiosFetchClient`, `NodeToNode.hs` 1911-1935 at
   * 2416493b): it runs over its channel until the governor tells the hot protocols to stop, which it

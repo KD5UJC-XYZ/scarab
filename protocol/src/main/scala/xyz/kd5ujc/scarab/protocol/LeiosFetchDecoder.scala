@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 
 import LeiosFetch.{Message, State}
+import LeiosWire.bitmapWord
 import LeiosWord.{Word16, Word64}
 
 /** The concrete LeiosFetch decoder, as the build the Leios testnet runs reads every message
@@ -42,13 +43,21 @@ private[protocol] object LeiosFetchDecoder:
   /** A message read from its start, before any step. */
   val start: (Checkpoint, Int) = (Checkpoint.Frame, 0)
 
+  /** One entry of the bitmaps of `MsgLeiosBlockTxsRequest`, read as `decodeSizedNEIntMap` reads an
+    * entry (`decodeIncreasingEntry`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Util/SparseBitmap.hs:295-306`): the window, a `Word16`
+    * (`decodeTxsBitmap`, `MiniProtocol/LeiosFetch/Type.hs:422-430`), refused past the last window
+    * (`decodeChunkIndex`, `SparseBitmap.hs:207-215`); then refused unless strictly after the window
+    * before it; then its bitmap, a definite byte string (`decodeByteArray`, `:217-219`) of exactly
+    * the 8 bytes of 64 bits with a bit set (`mkNonEmptyBitmap`, `Util/NonEmptyBitmap.hs:71-98`).
+    * Every window is 64 transactions wide: the width of the bitmaps is [[LeiosFetch.MaxTxsPerEb]]
+    * rounded up to whole windows (`txsBitmapTotalWidth`, `Type.hs:150-159`), so no bit of the last
+    * window is refused here.
+    */
   private def bitmap(tag: Int)(previous: Option[(Word16, Word64)]): Decoder[(Word16, Word64)] =
     for
       window <- unsigned(0, Word16.Max, LeiosWireError.BadField(tag, LeiosField.Word16))
         .flatMap(n => StateT.liftF(Word16.from(n)))
-      bitmap <- unsigned(0, Word64.Max, LeiosWireError.BadField(tag, LeiosField.Word64))
-        .flatMap(n => StateT.liftF(Word64.from(n)))
-      _ <- check(bitmap.toBigInt != 0, LeiosWireError.ZeroBitmap(tag, window.toInt))
       _ <- check(
         window.toInt < LeiosFetch.MaxBitmapEntries,
         LeiosWireError.BitmapWindowOutOfRange(tag, window.toInt, LeiosFetch.MaxBitmapEntries)
@@ -57,7 +66,28 @@ private[protocol] object LeiosFetchDecoder:
         previous.forall(_._1.toInt < window.toInt),
         LeiosWireError.BitmapWindowsNotAscending(tag, window.toInt)
       )
-    yield window -> bitmap
+      raw <- bytes(LeiosWireError.BadField(tag, LeiosField.Bitmaps))
+      _ <- check(
+        raw.size == 8,
+        LeiosWireError.BitmapNotEightBytes(tag, window.toInt, raw.size.toLong)
+      )
+      bits = bitmapWord(raw)
+      _ <- check(bits.toBigInt != 0, LeiosWireError.ZeroBitmap(tag, window.toInt))
+    yield window -> bits
+
+  /** A collection that must hold at least one entry: refused with `none` when it ends empty, as
+    * `decodeSizedNEIntMap` refuses a map of no entry (ouroboros-consensus a65b396b
+    * `Util/SparseBitmap.hs:261-284`) and `decodeLeiosFetch` a `MsgLeiosBlockTxs` of no transaction
+    * (`MiniProtocol/LeiosFetch/Type.hs:350-355`).
+    */
+  private def nonEmpty[S, A](
+      step: Decoder[Either[S, Vector[A]]],
+      none: LeiosWireError
+  ): Decoder[Either[S, Vector[A]]] =
+    step.flatMap {
+      case Right(entries) if entries.isEmpty => fail(none)
+      case other                             => pure(other)
+    }
 
   /** The head of the endorser block of `MsgLeiosBlock`: `decodeSerialisedEndorserBlock`
     * (ouroboros-consensus 3d046fb64e `Leios/Types.hs:472-480`), `decodeNestedCborBytes`, the tag 24
@@ -128,15 +158,21 @@ private[protocol] object LeiosFetchDecoder:
     stage match
       case Checkpoint.Frame => frame(state)
       case Checkpoint.Bitmaps(p, size, read) =>
-        collectionStep(3, LeiosField.Bitmaps, LeiosFetch.MaxBitmapEntries, size, read)(
-          (_, previous) => bitmap(3)(previous)
+        nonEmpty(
+          collectionStep(3, LeiosField.Bitmaps, LeiosFetch.MaxBitmapEntries, size, read)(
+            (_, previous) => bitmap(3)(previous)
+          ),
+          LeiosWireError.NoBitmaps(3)
         ).map(
           _.bimap(Checkpoint.Bitmaps(p, size, _), b => Message.BlockTxsRequest(p, TxBitmaps(b)))
         )
       case Checkpoint.EndorserBlock(length) => endorserBlock(length)
       case Checkpoint.Transactions(size, read) =>
-        collectionStep(4, LeiosField.Transactions, LeiosFetch.MaxTxsPerEb, size, read)((index, _) =>
-          transaction(index)
+        nonEmpty(
+          collectionStep(4, LeiosField.Transactions, LeiosFetch.MaxTxsPerEb, size, read)(
+            (index, _) => transaction(index)
+          ),
+          LeiosWireError.NoTransactions
         ).map(_.bimap(Checkpoint.Transactions(size, _), Message.BlockTxs(_)))
 
   /** A message of `state` read on from the checkpoint `at` of a shorter prefix of `input`. */

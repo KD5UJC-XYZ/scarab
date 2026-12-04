@@ -446,7 +446,7 @@ object NodeToNode:
       agreed <- Resource.eval(
         mux
           .channel(Protocols.Handshake)
-          .flatMap(HandshakeClient.run(_, offers, settings.handshakeTimeout))
+          .flatMap(HandshakeClient.run(_, offers, settings.handshakeTimeout, settings.bundle.suite))
       )
       _ <- serve
         .filter(_ => !agreed.data.initiatorOnly)
@@ -517,7 +517,7 @@ object NodeToNode:
         mux
           .channel(Protocols.Handshake)
           .flatMap(
-            HandshakeClient.run(_, offers, settings.handshakeTimeout)(using
+            HandshakeClient.run(_, offers, settings.handshakeTimeout, settings.bundle.suite)(using
               summon,
               ConnectionManager.recordingRefusal(connection)
             )

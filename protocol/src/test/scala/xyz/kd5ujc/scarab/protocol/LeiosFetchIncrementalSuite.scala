@@ -94,17 +94,18 @@ class LeiosFetchIncrementalSuite extends ScalaCheckSuite:
     def word16(n: Int) = Word16.from(BigInt(n)).fold(e => fail(e.toString), identity)
     def word64(n: Long) = Word64.from(BigInt(n)).fold(e => fail(e.toString), identity)
     val point = EbPoint(word64(5), EbHash.fromBytes(Bytes(Vector.fill(32)(3))))
-    // a request whose second window is not above the first: refused on that window's bitmap, with
-    // more windows and the map's break still to come
+    // a request whose second window is not above the first: refused on that window, before its
+    // bitmap (`decodeIncreasingEntry`, ouroboros-consensus a65b396b `Util/SparseBitmap.hs:295-301`),
+    // with more windows and the map's break still to come
     val request = encoded(
       LeiosFetch.Message.BlockTxsRequest(
         point,
         TxBitmaps(Vector(word16(4) -> word64(1), word16(4) -> word64(2), word16(9) -> word64(1)))
       )
     )
-    // the second window's bitmap ends where the third window (two bytes) and the break are all
-    // that is left
-    val second = request.size - 3
+    // the second window ends where its bitmap (9 bytes), the third window (10 bytes) and the
+    // break are all that is left
+    val second = request.size - 20
     assertEquals(
       verdicts(LeiosFetch.State.Idle, request, Vector(second - 1, second)),
       Vector(DecodeResult.NeedMore, refused(LeiosWireError.BitmapWindowsNotAscending(3, 4)))

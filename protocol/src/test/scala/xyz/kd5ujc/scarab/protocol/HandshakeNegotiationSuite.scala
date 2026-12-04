@@ -35,14 +35,20 @@ class HandshakeNegotiationSuite extends munit.FunSuite:
   private def offers(vs: Vector[NtnVersion], f: Flags, magic: Long = 164): Vector[(Int, Data)] =
     // the Peras flag exists from version 16 only: an offer of 14 or 15 cannot set it
     vs.map(v =>
-      v.number -> Data(magic, f.initiatorOnly, f.peerSharing, f.query, f.peras && v.carriesPeras)
+      v.number -> Data(
+        magic,
+        f.initiatorOnly,
+        f.peerSharing,
+        f.query,
+        f.peras && NtnVersionTable.Release.carriesPeras(v)
+      )
     )
 
   private def right[E, A](e: Either[E, A]): A = e.fold(e => fail(e.toString), identity)
 
   private def expected(client: Vector[NtnVersion], server: Vector[NtnVersion], c: Flags, s: Flags) =
     client.intersect(server).lastOption.map { v =>
-      val peras = c.peras && s.peras && v.carriesPeras
+      val peras = c.peras && s.peras && NtnVersionTable.Release.carriesPeras(v)
       v -> Data(
         164,
         c.initiatorOnly || s.initiatorOnly,
@@ -103,7 +109,7 @@ class HandshakeNegotiationSuite extends munit.FunSuite:
     val on = Data(164, peras = true)
     all.foreach { v =>
       val term = dataTerm(ntn, v.number, on)
-      if v.carriesPeras then
+      if NtnVersionTable.Release.carriesPeras(v) then
         assertEquals(decodeData(ntn, v.number, right(term)), Right(on))
         assertEquals(right(term), right(dataTerm(ntn, v.number, on)))
       else
@@ -146,7 +152,7 @@ class HandshakeNegotiationSuite extends munit.FunSuite:
     assertEquals(NtnVersion.fromNumber(17), None)
     assertEquals(NtnVersion.maximum(experimentalProtocols = false), NtnVersion.V15)
     assertEquals(NtnVersion.maximum(experimentalProtocols = true), NtnVersion.V16)
-    assertEquals(NtnVersion.Latest, NtnVersion.values.last)
+    assertEquals(NtnVersion.Latest, NtnVersion.All.last)
     assertEquals(NtnVersion.upTo(NtnVersion.V14), Vector(NtnVersion.V14))
     assertEquals(NtcVersion.All.map(_.number), (16 to 23).toVector)
     assertEquals(NtcVersion.LatestReleased.number, 23)

@@ -2637,7 +2637,7 @@ object Main extends IOApp:
           genesis.networkMagic,
           NodeToNodeServer.Settings(
             offerPeerSharing = peerSharing,
-            maxVersion = setup.config.settings.maxNtnVersion,
+            maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
         ),
@@ -2666,7 +2666,7 @@ object Main extends IOApp:
         network = NodeToNode
           .Settings(
             offerPeerSharing = peerSharing,
-            maxVersion = setup.config.settings.maxNtnVersion,
+            maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
           .pipelining(options.chainSyncWindow.high),
