@@ -51,7 +51,7 @@ private[scarab] object ScriptsAheadEras:
       raw: xyz.kd5ujc.scarab.codec.Bytes
   ): Option[ScriptsAhead.Scripts] =
     xyz.kd5ujc.scarab.consensus.state.MirrorStep.nesOf(state).flatMap {
-      case i: EraNes.InEra[e] if EraNes.eraOf(i.era) == header.era =>
+      case i: EraNes.InEra[e] if EraNes.eraOf(i.era) == header.era && scripted(header.era) =>
         val horizon = MirrorClock.horizon(state, placement, header.era, header.slot)
         Prepared.decode(raw, state.ext.layout.stateLayout).flatMap { prepared =>
           (i.era, prepared) match
@@ -85,6 +85,19 @@ private[scarab] object ScriptsAheadEras:
         }
       case _ => None
     }
+
+  /** Whether a block of `era` can hold a script this speculates: Alonzo's, Babbage's and Conway's.
+    * Shelley, Allegra and Mary run none, and a Dijkstra block is not speculated, so their blocks
+    * are not decoded here.
+    */
+  private def scripted(era: xyz.kd5ujc.scarab.protocol.Era): Boolean = era match
+    case xyz.kd5ujc.scarab.protocol.Era.Alonzo | xyz.kd5ujc.scarab.protocol.Era.Babbage |
+        xyz.kd5ujc.scarab.protocol.Era.Conway =>
+      true
+    case xyz.kd5ujc.scarab.protocol.Era.Byron | xyz.kd5ujc.scarab.protocol.Era.Shelley |
+        xyz.kd5ujc.scarab.protocol.Era.Allegra | xyz.kd5ujc.scarab.protocol.Era.Mary |
+        xyz.kd5ujc.scarab.protocol.Era.Dijkstra =>
+      false
 
   /** Whether the units the transactions `txs` declare fit the block's limit of `pp`. */
   private def fits(pp: ProtocolParams, txs: Vector[FlatTx]): Boolean =
