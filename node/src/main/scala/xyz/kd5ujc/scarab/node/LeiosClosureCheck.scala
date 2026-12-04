@@ -21,13 +21,26 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.Relation.{RelEQ, RelLTEQ}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraEraPParams, EbReferences}
-import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraClosure, LeiosClosureDefect, ShelleyUtxow}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  DijkstraClosure,
+  DijkstraEb,
+  EbPredFailure,
+  LeiosClosureDefect,
+  ShelleyUtxow
+}
+import xyz.kd5ujc.scarab.ledger.rules.Test
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, Tick, TickFailure}
-import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Dijkstra,
+  EbAnnouncement,
+  NewEpochState,
+  ShelleyBasedEra,
+  SlotNo
+}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraState, Rejection}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
-import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, UtxoReadView, UtxoStore}
 
 /** Why rc-2026w49's voter refuses an endorser block whose transactions apply: the checks of the
   * ledger's re-builder that consensus validates it with (`validateEraEndorserBlock`,
@@ -38,8 +51,13 @@ import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
   * [[Rejection]].
   */
 enum EbRefusal:
-  /** The references' size (supplied) past `maxEndorserBlockReferencesSize` (expected). */
-  case ReferencesSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
+  /** The references against the state's announcement and `maxEndorserBlockReferencesSize`
+    * (`EbReBuilderInitNoAnnouncement`, `EbReBuilderInitEbReferencesSizeTooBig`,
+    * `EbReBuilderInitEbAnnouncementHashMismatch`, `...SizeMismatch`,
+    * `EbReBuilderInitEbAlreadyApplied`, `EbReBuilderInitEbAnnouncementSlotMismatch`), the EB rule's
+    * own failure.
+    */
+  case Announcement(failure: EbPredFailure[Dijkstra])
 
   /** The declared sizes' sum, saturated at a `Word32` (supplied), past `maxEndorserBlockTxsSize`
     * (expected).
@@ -68,7 +86,7 @@ enum EbRefusal:
   case MissingTxs(hashes: NonEmptyVector[LeiosTxHash])
 
   def message: String = this match
-    case ReferencesSizeTooBig(m) => s"references of ${m.supplied} bytes, at most ${m.expected}"
+    case Announcement(f) => s"not the announced endorser block: $f"
     case DeclaredTxsSizeTooBig(m) =>
       s"declared transactions of ${m.supplied} bytes, at most ${m.expected}"
     case TxHashMismatch(i, m) =>
@@ -125,7 +143,7 @@ object LeiosClosureCheck:
     */
   final case class Rebuild(
       references: Vector[(LeiosTxHash, Long)],
-      sizes: Vector[Long],
+      stored: Vector[(LeiosTxHash, Long)],
       limits: EbLimits
   )
 
@@ -148,23 +166,34 @@ object LeiosClosureCheck:
         param(dp.hkdMaxRefScriptSizePerEndorserBlockL[Id])(pp).value.toLong
       )
 
-  /** `mkInitEbReBuilderStateDijkstra` 's checks of the references alone (`ReBuilder.hs:203-251`,
-    * cardano-ledger cf400247): their size at most `maxEndorserBlockReferencesSize`, then the sum of
-    * the declared sizes, saturated at a `Word32` (`:246-251`), at most `maxEndorserBlockTxsSize`.
-    * The checks against the announcement (its hash, its size, not applied, its slot, `:217-229`)
-    * hold by the voter's construction: it validates the endorser block its tip announces, acquired
-    * by the announced hash and size, which nothing applied yet.
+  /** `mkInitEbReBuilderStateDijkstra` 's checks (`ReBuilder.hs:203-251`, cardano-ledger cf400247),
+    * the first failure the refusal: an announcement in the state (`EbReBuilderInitNoAnnouncement`),
+    * the references' size at most `maxEndorserBlockReferencesSize`, their hash and size the
+    * announced ones, the announced endorser block not applied, the announcement's slot the state's
+    * last tick (`lastTickSlot`), then the declared sizes' sum, saturated at a `Word32`
+    * (`:246-251`), at most `maxEndorserBlockTxsSize`.
     */
-  def initChecks(references: EbReferences, limits: EbLimits): Either[EbRefusal, Unit] =
+  def initChecks(
+      announced: Option[EbAnnouncement],
+      lastTickSlot: SlotNo,
+      references: EbReferences,
+      pp: PParams[Dijkstra],
+      limits: EbLimits
+  ): Either[EbRefusal, Unit] =
     val word32 = (BigInt(1) << 32) - 1
     val declared =
       references.txRefs.toVector.foldLeft(BigInt(0))((sum, ref) => sum + ref._2.value).min(word32)
+    def first(check: Test[EbPredFailure[Dijkstra]]): Either[EbRefusal, Unit] =
+      Test.failures(check).fold(Right(()))(fs => Left(EbRefusal.Announcement(fs.head)))
     for
-      _ <- Either.cond(
-        references.originalBytesSize <= limits.references,
-        (),
-        EbRefusal.ReferencesSizeTooBig(Mismatch(references.originalBytesSize, limits.references))
+      ebA <- announced.toRight(
+        EbRefusal.Announcement(EbPredFailure.EbWasNotAnnouncedInEB(references.hash))
       )
+      _ <- first(DijkstraEb.validateEbReferencesSize(pp, references))
+      _ <- first(DijkstraEb.validateEbAnnouncementHash(ebA.announcement, references))
+      _ <- first(DijkstraEb.validateEbAnnouncementSize(ebA.announcement, references))
+      _ <- first(DijkstraEb.validateEbNotApplied(ebA))
+      _ <- first(DijkstraEb.validateEbAnnouncementSlot(ebA, lastTickSlot))
       _ <- Either.cond(
         declared <= BigInt(limits.txs),
         (),
@@ -284,12 +313,12 @@ object LeiosClosureCheck:
     for
       reference <- r.references.lift(index).toRight(EbRefusal.NoSuchReference(index))
       (claimedHash, claimedSize) = reference
+      (hash, size) = r.stored.lift(index).getOrElse((txh, 0L))
       _ <- Either.cond(
-        txh.bytes == claimedHash.bytes,
+        hash.bytes == claimedHash.bytes,
         (),
-        EbRefusal.TxHashMismatch(index, Mismatch(txh, claimedHash))
+        EbRefusal.TxHashMismatch(index, Mismatch(hash, claimedHash))
       )
-      size = r.sizes.lift(index).getOrElse(0L)
       _ <- Either.cond(
         size == claimedSize,
         (),
@@ -372,14 +401,23 @@ object LeiosClosureCheck:
           .decode(bytes)
           .leftMap(LeiosClosureDefect.ReferencesUndecodable(point.hash, _))
         closure <- DijkstraClosure.resolveLeiosClosure(point.hash, stored)
-      yield (refs, closure, stored.fold(Vector.empty[Long])(_.map(_._2.size.toLong)))
+      yield (
+        refs,
+        closure,
+        // each stored transaction's own hash and size, not the label it is stored under
+        stored.fold(Vector.empty[(LeiosTxHash, Long)])(
+          _.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong))
+        )
+      )
       read match
         case Left(unreadable) =>
           Async[F].pure(EbClosureVerdict.Unreadable(unreadable))
-        case Right((refs, closure, sizes)) =>
-          initChecks(refs, limits).fold(
+        case Right((refs, closure, stored)) =>
+          // the state's last tick: the announcing block's, ticked to the endorser block's slot, its own
+          val lastTick = SlotNo.fromUnsigned(point.slot.toBigInt.longValue)
+          initChecks(state.ls.lastEbAnnouncement, lastTick, refs, state.parameters, limits).fold(
             refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
-            _ => rebuilt(refs, closure, sizes, limits, utxoStore, cache, warm, state, env)
+            _ => rebuilt(refs, closure, stored, limits, utxoStore, cache, warm, state, env)
           )
     }
 
@@ -389,7 +427,7 @@ object LeiosClosureCheck:
   private def rebuilt[F[_]: Async](
       refs: EbReferences,
       closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
-      sizes: Vector[Long],
+      stored: Vector[(LeiosTxHash, Long)],
       limits: EbLimits,
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
@@ -398,7 +436,7 @@ object LeiosClosureCheck:
       env: DijkstraPoolEnv
   )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
     val parity = parityOf(state)
-    val rebuild = Rebuild(refs.txRefs.toVector.map((h, n) => (h, n.value.toLong)), sizes, limits)
+    val rebuild = Rebuild(refs.txRefs.toVector.map((h, n) => (h, n.value.toLong)), stored, limits)
     for
       // only which signatures to verify ahead: the steps are decided on the read after the
       // outputs, as the reference reads its cache (`LeiosVoting.hs:483-489`,

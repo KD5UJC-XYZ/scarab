@@ -6,8 +6,10 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Mismatch, Tx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.EbAnnouncement as LedgerEbAnnouncement
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
-import xyz.kd5ujc.scarab.ledger.state.Dijkstra
+import xyz.kd5ujc.scarab.ledger.era.rules.EbPredFailure
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, SlotNo}
 import xyz.kd5ujc.scarab.node.LeiosClosureCheck.{EbLimits, Rebuild}
 import xyz.kd5ujc.scarab.node.mempool.DijkstraRead
 import xyz.kd5ujc.scarab.plutus.ExUnits
@@ -39,13 +41,63 @@ class EbRebuildSuite extends FunSuite:
     val head = f"${0xa0 + entries.size}%02x"
     EbReferences.decode(hex(head + entries.mkString)).fold(e => fail(e.toString), identity)
 
-  test("the references' size at most maxEndorserBlockReferencesSize") {
+  private val pp = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.testnetPParams
+  private val slot = SlotNo.fromUnsigned(7L)
+  private val header =
+    Hash32.fromBytes(Bytes(Vector.fill(32)(9.toByte))).fold(e => fail(e.toString), identity)
+
+  /** The state's announcement of `refs`, made at `slot`, not applied. */
+  private def announcing(refs: EbReferences): EbAnnouncement =
+    EbAnnouncement(LedgerEbAnnouncement(refs.hash, refs.originalBytesSize), slot, header, false)
+
+  private def init(announced: Option[EbAnnouncement], refs: EbReferences, limits: EbLimits) =
+    LeiosClosureCheck.initChecks(announced, slot, refs, pp, limits)
+
+  test("the references are the state's announcement's, in the re-builder's order") {
     val refs = declaring(10, 20)
-    assertEquals(LeiosClosureCheck.initChecks(refs, roomy), Right(()))
-    val tight = roomy.copy(references = refs.originalBytesSize - 1)
+    val ebA = announcing(refs)
+    assertEquals(init(Some(ebA), refs, roomy), Right(()))
     assertEquals(
-      LeiosClosureCheck.initChecks(refs, tight),
-      Left(EbRefusal.ReferencesSizeTooBig(Mismatch(refs.originalBytesSize, tight.references)))
+      init(None, refs, roomy),
+      Left(EbRefusal.Announcement(EbPredFailure.EbWasNotAnnouncedInEB(refs.hash)))
+    )
+    val other = declaring(10, 21)
+    assertEquals(
+      init(
+        Some(ebA.copy(announcement = LedgerEbAnnouncement(other.hash, refs.originalBytesSize))),
+        refs,
+        roomy
+      ),
+      Left(
+        EbRefusal.Announcement(
+          EbPredFailure.EbAnnouncementHashMismatchInEB(Mismatch(refs.hash, other.hash))
+        )
+      )
+    )
+    assertEquals(
+      init(
+        Some(ebA.copy(announcement = LedgerEbAnnouncement(refs.hash, refs.originalBytesSize + 1))),
+        refs,
+        roomy
+      ),
+      Left(
+        EbRefusal.Announcement(
+          EbPredFailure.EbAnnouncementSizeMismatchInEB(
+            Mismatch(refs.originalBytesSize, refs.originalBytesSize + 1)
+          )
+        )
+      )
+    )
+    assertEquals(
+      init(Some(ebA.copy(isApplied = true)), refs, roomy),
+      Left(EbRefusal.Announcement(EbPredFailure.EbAlreadyAppliedInEB(refs.hash)))
+    )
+    val later = SlotNo.fromUnsigned(8L)
+    assertEquals(
+      init(Some(ebA.copy(slotNo = later)), refs, roomy),
+      Left(
+        EbRefusal.Announcement(EbPredFailure.EbAnnouncementSlotMismatchInEB(Mismatch(slot, later)))
+      )
     )
   }
 
@@ -54,10 +106,10 @@ class EbRebuildSuite extends FunSuite:
     // cf400247)
     val refs = declaring(word32, word32)
     assertEquals(
-      LeiosClosureCheck.initChecks(refs, roomy.copy(txs = word32 - 1)),
+      init(Some(announcing(refs)), refs, roomy.copy(txs = word32 - 1)),
       Left(EbRefusal.DeclaredTxsSizeTooBig(Mismatch(word32, word32 - 1)))
     )
-    assertEquals(LeiosClosureCheck.initChecks(refs, roomy.copy(txs = word32)), Right(()))
+    assertEquals(init(Some(announcing(refs)), refs, roomy.copy(txs = word32)), Right(()))
   }
 
   /** The devnet wallet's transaction, the only one these checks need a value of. */
@@ -71,8 +123,9 @@ class EbRebuildSuite extends FunSuite:
 
   private val units: ExUnits = EraTx.dijkstra.getTotalExUnits[TxLevel.Top](tx)(using BothLevels.Top)
 
+  /** The stored transaction at position 0: its bytes' hash is `hashOf(1)`, and it is 100 bytes. */
   private def rebuild(limits: EbLimits, refs: (LeiosTxHash, Long)*): Rebuild =
-    Rebuild(refs.toVector, Vector(100L), limits)
+    Rebuild(refs.toVector, Vector(hashOf(1) -> 100L), limits)
 
   test("a transaction is its reference's: the hash, then the size, at its position") {
     val ok = rebuild(roomy, hashOf(1) -> 100L)
@@ -80,10 +133,20 @@ class EbRebuildSuite extends FunSuite:
       LeiosClosureCheck.snoc(ok, 0, hashOf(1), tx, 0L, ExUnits.zero, 7L),
       Right((100L, units, 7L))
     )
+    // the stored bytes' own hash against the reference, whatever label they are stored under
     assertEquals(
-      LeiosClosureCheck.snoc(ok, 0, hashOf(2), tx, 0L, ExUnits.zero, 0L),
-      Left(EbRefusal.TxHashMismatch(0, Mismatch(hashOf(2), hashOf(1))))
+      LeiosClosureCheck.snoc(
+        rebuild(roomy, hashOf(2) -> 100L),
+        0,
+        hashOf(2),
+        tx,
+        0L,
+        ExUnits.zero,
+        0L
+      ),
+      Left(EbRefusal.TxHashMismatch(0, Mismatch(hashOf(1), hashOf(2))))
     )
+
     assertEquals(
       LeiosClosureCheck
         .snoc(rebuild(roomy, hashOf(1) -> 99L), 0, hashOf(1), tx, 0L, ExUnits.zero, 0L),
@@ -115,10 +178,33 @@ class EbRebuildSuite extends FunSuite:
       at(roomy.copy(refScripts = 9L), 0L, 10L),
       Left(EbRefusal.RefScriptsSizeTooBig(Mismatch(10L, 9L)))
     )
-    val fewer = ExUnits(units.mem - 1, units.steps)
-    if units.mem > 0 then
-      assertEquals(
-        at(roomy.copy(units = fewer), 0L, 0L),
-        Left(EbRefusal.ExUnitsTooBig(Mismatch(units, fewer)))
-      )
+    // the units so far count: ten of each before the transaction's own
+    val so = ExUnits(10, 10)
+    val fewer = ExUnits(so.mem + units.mem - 1, so.steps + units.steps)
+    assertEquals(
+      LeiosClosureCheck.snoc(
+        rebuild(roomy.copy(units = fewer), hashOf(1) -> 100L),
+        0,
+        hashOf(1),
+        tx,
+        0L,
+        so,
+        0L
+      ),
+      Left(EbRefusal.ExUnitsTooBig(Mismatch(so + units, fewer)))
+    )
+    assertEquals(
+      LeiosClosureCheck
+        .snoc(
+          rebuild(roomy.copy(units = so + units), hashOf(1) -> 100L),
+          0,
+          hashOf(1),
+          tx,
+          0L,
+          so,
+          0L
+        )
+        .map(_._2),
+      Right(so + units)
+    )
   }
