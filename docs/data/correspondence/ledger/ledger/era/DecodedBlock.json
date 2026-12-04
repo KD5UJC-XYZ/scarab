@@ -5,9 +5,10 @@
     "class ledger.era.DecodedBlock",
     "def ledger.era.DecodedBlock#toString",
     "def ledger.era.DecodedBlock.decode",
+    "def ledger.era.DecodedBlock.decodeByEra",
     "object ledger.era.DecodedBlock"
    ],
-   "reason": "the evidence that a flat block is one the block decoder read from bytes, shared by the readers of Alonzo's, Babbage's and Conway's blocks so that a block is decoded once whichever era's reader takes it (#85, stage 4's switch); the reference's annotated decoder keeps the bytes it read, which this node's readers read from the block decoder's reading"
+   "reason": "the evidence that a flat block is one the block decoder read from bytes, shared by the readers of Alonzo's, Babbage's and Conway's blocks so that a block is decoded once whichever era's reader takes it (#85, stage 4's switch); the reference's annotated decoder keeps the bytes it read, which this node's readers read from the block decoder's reading; decodeByEra gives a Shelley, Allegra or Mary block up to its segments instead, for their era readers, from the same one parse (#85, stage 5's switch)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/DecodedBlock.scala"
