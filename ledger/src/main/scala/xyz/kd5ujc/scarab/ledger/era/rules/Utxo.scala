@@ -2046,14 +2046,17 @@ object ConwayUtxo:
     yield ()
 
 /** `EraRule "UTXO" era` as UTXOW runs it (`trans @(EraRule "UTXO" era)`,
-  * `Babbage/Rules/Utxow.hs:391`, `Alonzo/Rules/Utxow.hs:374`, cardano-ledger f649f975; `:406` and
-  * `:386` at 9df9f98c): the UTXO transition of era `E`, for a UTXOW written once over the eras
-  * (Babbage's, which Conway's runs too, [[BabbageUtxow.babbageUtxowTransition]]). What one era's
-  * UTXO alone reads is given where the rule is made: Alonzo's and Babbage's governance state, which
-  * their UTXOS's PPUP changes, and `Globals`. What UTXOW embeds UTXO through is given by UTXOW at
-  * the call (`Embed (EraRule "UTXO" era) (EraRule "UTXOW" era)`): the UTxO state, the judgment of
-  * UTXO's failures and the record of its events, each wrapped in UTXOW's. The effect is fixed when
-  * the rule is made, as the capabilities it is made with are of that effect.
+  * `Shelley/Rules/Utxow.hs:326`, `Babbage/Rules/Utxow.hs:391`, `Alonzo/Rules/Utxow.hs:374`,
+  * cardano-ledger f649f975; `:406` and `:386` at 9df9f98c): the UTXO transition of era `E`, for a
+  * UTXOW written once over the eras (Shelley's, which Allegra's and Mary's run too,
+  * [[ShelleyUtxow.transitionRulesUTXOW]]; Babbage's, which Conway's runs too,
+  * [[BabbageUtxow.babbageUtxowTransition]]). What one era's UTXO alone reads is given where the
+  * rule is made: the governance state of the eras before Conway, which their PPUP changes, and
+  * `Globals`. What UTXOW embeds UTXO through is given by UTXOW at the call (`Embed (EraRule "UTXO"
+  * era) (EraRule "UTXOW" era)`): the UTxO state, the judgment of UTXO's failures and the record of
+  * its events, each wrapped in UTXOW's. The events are the era's (`Event (EraRule "UTXO" era)`,
+  * [[UtxoEvent]]): Shelley's own, Allegra's in Allegra and Mary, Alonzo's from Alonzo. The effect
+  * is fixed when the rule is made, as the capabilities it is made with are of that effect.
   */
 trait UtxoRule[F[_], E <: EraTag]:
   def utxoTransition(
@@ -2063,11 +2066,15 @@ trait UtxoRule[F[_], E <: EraTag]:
   )(using
       state: Stateful[F, UTxOState[E]],
       judge: Judge[F, UtxoPredFailure[E]],
-      events: Tell[F, Chain[AlonzoUtxoEvent[E]]]
+      events: Tell[F, Chain[UtxoEvent[E]]]
   ): F[Unit]
 
 object UtxoRule:
-  /** Conway's UTXO ([[ConwayUtxo.conwayUtxoTransition]]) for an era whose UTXO is Conway's. */
+  /** Conway's UTXO ([[ConwayUtxo.conwayUtxoTransition]]) for an era whose UTXO is Conway's, whose
+    * events are Alonzo's (`type Event (UTXO era) = AlonzoUtxoEvent era`,
+    * `Conway/Rules/Utxo.hs:278`, cardano-ledger f649f975): `event` is that equation of the era's
+    * UTXO event (`EraRule "UTXO" era ~ ConwayUTXO era`).
+    */
   def conway[F[_]: Monad, E <: EraTag](using
       e: EraUTxO[E],
       t: AlonzoEraTx[E],
@@ -2089,7 +2096,8 @@ object UtxoRule:
       unavailable: Raise[F, ScriptVerdictUnavailable],
       deferral: Phase2Deferral[F, E],
       defect: Raise[F, UtxoStateDefect],
-      stored: StoredOutputs[F, E]
+      stored: StoredOutputs[F, E],
+      event: UtxoEvent[E] =:= AlonzoUtxoEvent[E]
   ): UtxoRule[F, E] = new UtxoRule[F, E]:
     override def utxoTransition(
         env: UtxoEnv[E],
@@ -2098,8 +2106,11 @@ object UtxoRule:
     )(using
         state: Stateful[F, UTxOState[E]],
         judge: Judge[F, UtxoPredFailure[E]],
-        events: Tell[F, Chain[AlonzoUtxoEvent[E]]]
-    ): F[Unit] = ConwayUtxo.conwayUtxoTransition[F, E](env, stAnnTx, context)
+        events: Tell[F, Chain[UtxoEvent[E]]]
+    ): F[Unit] =
+      given Tell[F, Chain[AlonzoUtxoEvent[E]]] =
+        event.liftCo[[ev] =>> Tell[F, Chain[ev]]](events)
+      ConwayUtxo.conwayUtxoTransition[F, E](env, stAnnTx, context)
 
   /** `type instance EraRule "UTXO" ConwayEra = UTXO ConwayEra` (`Conway/Era.hs:216`, cardano-ledger
     * f649f975).
@@ -2133,7 +2144,7 @@ object UtxoRule:
     )(using
         state: Stateful[F, UTxOState[Babbage]],
         judge: Judge[F, UtxoPredFailure[Babbage]],
-        events: Tell[F, Chain[AlonzoUtxoEvent[Babbage]]]
+        events: Tell[F, Chain[UtxoEvent[Babbage]]]
     ): F[Unit] = BabbageUtxo.utxoTransition[F, Babbage](env, stAnnTx, context)
 
   /** `type instance EraRule "UTXO" AlonzoEra = UTXO AlonzoEra` (`Alonzo/Era.hs:63`, cardano-ledger
@@ -2156,5 +2167,68 @@ object UtxoRule:
     )(using
         state: Stateful[F, UTxOState[Alonzo]],
         judge: Judge[F, UtxoPredFailure[Alonzo]],
-        events: Tell[F, Chain[AlonzoUtxoEvent[Alonzo]]]
+        events: Tell[F, Chain[UtxoEvent[Alonzo]]]
     ): F[Unit] = AlonzoUtxo.utxoTransition[F, Alonzo](env, stAnnTx, context)
+
+  /** `type instance EraRule "UTXO" ShelleyEra = UTXO ShelleyEra` (`Shelley/Era.hs:227`,
+    * cardano-ledger f649f975): Shelley's UTXO ([[ShelleyUtxo.utxoInductive]]) on the governance
+    * state `gov`.
+    */
+  given shelleyEra[F[_]: Monad](using
+      Ask[F, Globals],
+      Stateful[F, ShelleyGovState[Shelley]],
+      Raise[F, LedgerDefect],
+      Raise[F, UtxoStateDefect],
+      StoredOutputs[F, Shelley]
+  ): UtxoRule[F, Shelley] = new UtxoRule[F, Shelley]:
+    override def utxoTransition(
+        env: UtxoEnv[Shelley],
+        stAnnTx: StAnnTx[TxLevel.Top, Shelley],
+        context: UtxoContext[Shelley]
+    )(using
+        state: Stateful[F, UTxOState[Shelley]],
+        judge: Judge[F, UtxoPredFailure[Shelley]],
+        events: Tell[F, Chain[UtxoEvent[Shelley]]]
+    ): F[Unit] = ShelleyUtxo.utxoInductive[F, Shelley](env, stAnnTx, context)
+
+  /** `type instance EraRule "UTXO" AllegraEra = UTXO AllegraEra` (`Allegra/Era.hs:89`,
+    * cardano-ledger f649f975): Allegra's UTXO ([[AllegraUtxo.utxoTransition]]) on the governance
+    * state `gov`.
+    */
+  given allegraEra[F[_]: Monad](using
+      Ask[F, Globals],
+      Stateful[F, ShelleyGovState[Allegra]],
+      Raise[F, LedgerDefect],
+      Raise[F, UtxoStateDefect],
+      StoredOutputs[F, Allegra]
+  ): UtxoRule[F, Allegra] = new UtxoRule[F, Allegra]:
+    override def utxoTransition(
+        env: UtxoEnv[Allegra],
+        stAnnTx: StAnnTx[TxLevel.Top, Allegra],
+        context: UtxoContext[Allegra]
+    )(using
+        state: Stateful[F, UTxOState[Allegra]],
+        judge: Judge[F, UtxoPredFailure[Allegra]],
+        events: Tell[F, Chain[UtxoEvent[Allegra]]]
+    ): F[Unit] = AllegraUtxo.utxoTransition[F, Allegra](env, stAnnTx, context)
+
+  /** `type instance EraRule "UTXO" MaryEra = Allegra.UTXO MaryEra` (`Mary/Era.hs:71`,
+    * cardano-ledger f649f975): Allegra's UTXO ([[AllegraUtxo.utxoTransition]]) at Mary on the
+    * governance state `gov`.
+    */
+  given maryEra[F[_]: Monad](using
+      Ask[F, Globals],
+      Stateful[F, ShelleyGovState[Mary]],
+      Raise[F, LedgerDefect],
+      Raise[F, UtxoStateDefect],
+      StoredOutputs[F, Mary]
+  ): UtxoRule[F, Mary] = new UtxoRule[F, Mary]:
+    override def utxoTransition(
+        env: UtxoEnv[Mary],
+        stAnnTx: StAnnTx[TxLevel.Top, Mary],
+        context: UtxoContext[Mary]
+    )(using
+        state: Stateful[F, UTxOState[Mary]],
+        judge: Judge[F, UtxoPredFailure[Mary]],
+        events: Tell[F, Chain[UtxoEvent[Mary]]]
+    ): F[Unit] = AllegraUtxo.utxoTransition[F, Mary](env, stAnnTx, context)

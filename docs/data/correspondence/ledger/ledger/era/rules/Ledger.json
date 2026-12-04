@@ -174,7 +174,7 @@
   },
   "def ledger.era.rules.ConwayLedger.conwayLedgerTransition": {
    "class": "Mirror",
-   "digest": "18f1b2329f9d4d6e",
+   "digest": "59652e975c0af2e7",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
@@ -405,7 +405,7 @@
   },
   "def ledger.era.rules.ShelleyLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "23883bcb603b9199",
+   "digest": "1ef64934183982bd",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],

@@ -264,7 +264,8 @@ object ConwayLedger:
     * the reference's `epochFromSlot` (`Slot.hs:66-69`, cardano-ledger f649f975) reads the epoch
     * information of its `Globals` and fails outside a bounded history: the two agree within the
     * history. UTXOW's arguments are UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]), its UTXO
-    * Conway's ([[UtxoRule.conway]]), made with the capabilities that UTXO alone reads.
+    * Conway's ([[UtxoRule.conway]], whose events are Alonzo's, `utxoEvent`), made with the
+    * capabilities that UTXO alone reads.
     */
   def conwayLedgerTransition[F[_]: Monad, E <: EraTag](
       env: LedgerEnv[E],
@@ -324,7 +325,8 @@ object ConwayLedger:
       defect: Raise[F, LedgerDefect],
       govDefect: Raise[F, GovDefect],
       proposals: Stateful[F, Proposals[E]],
-      stored: StoredOutputs[F, E]
+      stored: StoredOutputs[F, E],
+      utxoEvent: UtxoEvent[E] =:= AlonzoUtxoEvent[E]
   ): F[Unit] =
     given acc: ConwayEraAccounts[E] = c.accountsOf
     val top = t.bodyOf.top
@@ -506,7 +508,8 @@ object ConwayLedger:
             unavailable,
             deferral,
             stateDefect,
-            stored
+            stored,
+            utxoEvent
           ),
           state.focus(utxoL),
           judge.contramap(embed.wrapUtxowFailed),
@@ -640,7 +643,8 @@ object ShelleyLedgers:
       plutusContext: EraPlutusContext[E],
       annotated: AlonzoStAnnTx[E] =:= StAnnTx[TxLevel.Top, E],
       embedLedger: EmbedLedgerInLedgers[E],
-      stored: StoredOutputs[F, E]
+      stored: StoredOutputs[F, E],
+      utxoEvent: UtxoEvent[E] =:= AlonzoUtxoEvent[E]
   ): F[Unit] =
     given Judge[F, LedgerPredFailure[E]] = judge.contramap(embedLedger.wrapFailed)
     given Tell[F, Chain[LedgerEvent[E]]] = toldIn(events)(embedLedger.wrapEvent)

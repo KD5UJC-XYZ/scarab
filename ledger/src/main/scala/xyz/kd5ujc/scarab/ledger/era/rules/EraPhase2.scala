@@ -55,13 +55,15 @@ object ScriptsTold:
           ShelleyBbodyEvent.LedgersEvent(ShelleyLedgersEvent.LedgerEvent(ledger))
         ) =>
       ledger match
-        case ConwayLedgerEvent.UtxowEvent(
-              AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo))
-            ) =>
-          utxo match
-            case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Conway](utxos)
-            case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(Applied)
-            case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
+        case ConwayLedgerEvent.UtxowEvent(utxow) =>
+          // UTXOW's event matched apart: a pattern nested in LEDGER's leaves the family of the
+          // earlier eras' cases unreduced (`UtxowEvent`)
+          utxow match
+            case AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo)) =>
+              utxo match
+                case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Conway](utxos)
+                case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(Applied)
+                case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
         case ConwayLedgerEvent.CertsEvent(_) | ConwayLedgerEvent.GovEvent(_) => None
 
   /** The node's phase-2 counters ([[PlutusStats]]) of the scripts `told`, in BBODY's order, from

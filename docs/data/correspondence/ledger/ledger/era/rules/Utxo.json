@@ -1342,9 +1342,30 @@
     }
    ]
   },
+  "given ledger.era.rules.UtxoRule.given_allegraEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "e848bed908b1daa9",
+   "evidence": [
+    "AllegraEraUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Allegra's UTXO (AllegraUtxo.utxoTransition) with the capabilities it alone reads: Globals, the era's governance state, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      89,
+      89
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
   "given ledger.era.rules.UtxoRule.given_alonzoEra_F___Monad_using": {
    "class": "Mirror",
-   "digest": "504b68db5d41eb55",
+   "digest": "0834afafdd55c397",
    "evidence": [
     "AlonzoUtxowSuite"
    ],
@@ -1365,7 +1386,7 @@
   },
   "given ledger.era.rules.UtxoRule.given_babbageEra_F___Monad_using": {
    "class": "Mirror",
-   "digest": "4283ecd1ce71f8fa",
+   "digest": "26bbc678b6009d48",
    "evidence": [
     "BabbageUtxowSuite"
    ],
@@ -1399,6 +1420,48 @@
      "lines": [
       216,
       216
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxoRule.given_maryEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "836ba50da471f6a0",
+   "evidence": [
+    "MaryEraUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Allegra's UTXO at Mary (AllegraUtxo.utxoTransition) with the capabilities it alone reads: Globals, the era's governance state, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      71,
+      71
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXO"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxoRule.given_shelleyEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "70c5f16b60c95874",
+   "evidence": [
+    "ShelleyEraUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Shelley's UTXO (ShelleyUtxo.utxoInductive) with the capabilities it alone reads: Globals, the era's governance state, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Era.hs",
+     "lines": [
+      227,
+      227
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
