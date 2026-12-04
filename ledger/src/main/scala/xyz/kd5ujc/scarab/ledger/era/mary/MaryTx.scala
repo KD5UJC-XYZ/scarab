@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraTxBody,
   EraTxError,
   EraTxWits,
+  Encoding,
   PParams,
   ShelleyTx as ShelleyTxFunctions,
   TopOnly,
@@ -44,6 +45,13 @@ final class MaryTx private (
     */
   def sizeTxForFeeCalculation: Long =
     1L + body.rep.raw.size + wits.raw.size + auxData.fold(1L)(_.rep.raw.size.toLong)
+
+  /** `EncCBOR (ShelleyTx l era)` (`Shelley/Tx.hs:247-256`, cardano-ledger f649f975) of this
+    * transaction: a definite list of three, its parts as the bytes they were read from
+    * (`era.ShelleyTx.encCBOR`, which the three eras share).
+    */
+  def encCBOR: Encoding =
+    ShelleyTxFunctions.encCBOR(body.rep.raw, wits.raw, auxData.map(_.rep.raw))
 
 object MaryTx:
   given CanEqual[MaryTx, MaryTx] = CanEqual.derived
@@ -124,6 +132,28 @@ object MaryTx:
         case Value.Null => Right(None)
         case _          => aux(xs(2)).map(Some(_))
     yield MaryTx(b, w, a)
+
+  /** `TranslateEra MaryEra (Tx TopTx)`
+    * (`eras/mary/impl/src/Cardano/Ledger/Mary/Translation.hs:63-65`, cardano-ledger f649f975): an
+    * Allegra transaction written whole (`EncCBOR (ShelleyTx l era)`,
+    * [[xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx.encCBOR]]: a definite list of three, each
+    * part the bytes Allegra memoized it from, null for no auxiliary data) and read whole by Mary's
+    * decoder of a transaction at Mary's lowest version, 4 ([[fromEnvelope]]), as
+    * `translateEraThroughCBOR "AllegraTx"` writes and reads it
+    * (`libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs:115-123`, through
+    * `translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,
+    * cardano-ledger f649f975). The one read refused is the translation's refusal. Each part keeps
+    * its bytes, so the id is Allegra's. A pool's parameters are read in `layout`.
+    *
+    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
+    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
+    * `Cardano/CanHardFork.hs:182-224`).
+    */
+  def translate(
+      allegra: xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx,
+      layout: StateLayout
+  ): Either[MaryTxTranslationError, MaryTx] =
+    fromEnvelope(allegra.encCBOR.bytes, layout).leftMap(MaryTxTranslationError.Undecodable(_))
 
   /** `EraTx MaryEra` (`Mary/Tx.hs:46-76`, cardano-ledger f649f975): Mary's transaction, of the top
     * level only, its annotated form the transaction itself with no cache.

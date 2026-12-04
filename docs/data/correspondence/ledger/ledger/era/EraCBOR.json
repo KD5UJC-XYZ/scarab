@@ -262,6 +262,24 @@
     }
    ]
   },
+  "def ledger.era.Encoding.encodePreEncoded": {
+   "class": "Mirror",
+   "digest": "3e3643c873b1466f",
+   "note": "bytes already encoded written as they are, as a memoized value is written (EncCBOR (MemoBytes t))",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Encoding/Encoder.hs",
+     "lines": [
+      274,
+      275
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "encodePreEncoded"
+    }
+   ]
+  },
   "def ledger.era.Encoding.encodeStrictMaybe": {
    "class": "Mirror",
    "digest": "a50a16a1422a1185",

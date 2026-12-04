@@ -1,0 +1,43 @@
+{
+ "entries": {
+  "enum ledger.era.alonzo.AlonzoTxPart": {
+   "class": "Gap",
+   "digest": "ba6b7a7efaf9b35a",
+   "note": "a closed enum of the three parts where the reference passes each read a Text label (TxBody, TxWits, TxAuxData); no reference recording of the translation's refusals exists to compare the label with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
+     "lines": [
+      79,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "translateEraThroughCBOR \"TxBody\""
+    }
+   ]
+  },
+  "enum ledger.era.alonzo.AlonzoTxTranslationError": {
+   "class": "Gap",
+   "digest": "e74ec15a03380c96",
+   "note": "Undecodable(part, cause), the part and the Alonzo decoder's typed refusal, where the reference returns a DecoderError: a labelled deserialisation failure or a labelled leftover-input failure (decodeFullAnnotator); no reference recording of the translation's refusals exists to compare with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
+     "lines": [
+      73,
+      74
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra AlonzoEra (Tx TopTx)"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/alonzo/AlonzoTxTranslationError.scala"
+}
