@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
 /** The node's header rules ([[NodeHeaderRules]], which the header gate runs on every peer's
-  * headers) on Dijkstra headers the reference adopted, under `--reference-build leios-rc-2026w47`:
+  * headers) on Dijkstra headers the reference adopted, under `--reference-build leios-rc-2026w49`:
   * each header read from its ChainSync envelope as the peer path reads it ([[NtNHeader]],
   * [[Header.fromNtN]]) and validated by Praos2 against the ledger view forecast from the anchor, as
   * the reference's ChainSync client validates it (ouroboros-consensus 2416493b

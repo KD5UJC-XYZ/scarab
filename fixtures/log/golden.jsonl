@@ -264,8 +264,8 @@
 {"event":"slf4j","at":"2026-10-16T12:00:00Z","logger":"fs2.io","level":"Error","message":"failed","thrown":"java.io.IOException: x"}
 {"event":"referenceBuild","at":"2026-10-16T12:00:00Z","build":"11.1","stability":"stable","node":"11.1.3","ledger":"f649f9751074d2ab3de033fc3912f29c9862c1f5","ledgerBinary":"048b78d2807ce9644dbe483c605625824f6be88f","consensus":"82ecba329d7d054340bf707d44fe6e9ac27cec40"}
 {"event":"referenceBuild","at":"2026-10-16T12:00:00Z","build":"11.2","stability":"pre-release","node":"11.2.1","ledger":"29a7d65663f476909981d2757da2b07f16d21040","ledgerBinary":"29a7d65663f476909981d2757da2b07f16d21040","consensus":"808e400545729b1246ba4393c69326ec4a04a730"}
-{"event":"referenceBuild","at":"2026-10-16T12:00:00Z","build":"leios-rc-2026w47","stability":"unstable","node":"b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13","ledger":"9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c","ledgerBinary":"9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c","consensus":"d91b355756945df073f0acce83e24c021e7b0d88"}
-{"event":"unstableReferenceBuild","at":"2026-10-16T12:00:00Z","build":"leios-rc-2026w47","experimentalHardForksEnabled":false}
+{"event":"referenceBuild","at":"2026-10-16T12:00:00Z","build":"leios-rc-2026w49","stability":"unstable","node":"78843ec2cf0b43fd323387224c60df66acc636c5","ledger":"fa5547e6f32509839e725f82f8b4e7edd0d1be63","ledgerBinary":"fa5547e6f32509839e725f82f8b4e7edd0d1be63","consensus":"34a515b82439260f08513b6a4655a32e0caf634b"}
+{"event":"unstableReferenceBuild","at":"2026-10-16T12:00:00Z","build":"leios-rc-2026w49","experimentalHardForksEnabled":false}
 {"event":"configKeysIgnored","at":"2026-10-16T12:00:00Z","keys":["MinNodeVersion","TraceOptions"]}
 {"event":"leiosNotifyAnnouncement","at":"2026-10-16T12:00:00Z","connection":3,"slot":2425,"ebHash":"2525252525252525252525252525252525252525252525252525252525252525","relayed":true,"ageMillis":34}
 {"event":"leiosNotifyOffer","at":"2026-10-16T12:00:00Z","connection":3,"slot":2425,"ebHash":"2525252525252525252525252525252525252525252525252525252525252525","part":"body","ebSize":149}

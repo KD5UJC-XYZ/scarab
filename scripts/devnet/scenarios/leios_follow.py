@@ -2,7 +2,7 @@
 """`leios-traffic --follow` (#73, #54): the Scala node follows the reference Leios cluster, and is judged against it.
 
 The follower is the plain `devnet.py follow` of the cluster (`follower.py`), started with the build the cluster runs
-(`--reference-build leios-rc-2026w47`), a chain database (`--db`, under which the Leios build keeps its endorser-block
+(`--reference-build leios-rc-2026w49`), a chain database (`--db`, under which the Leios build keeps its endorser-block
 store, `LeiosStorage.follows`) and a node-to-client socket (`--local-socket`). It reads the genesis directory
 `start_nodes` writes, whose `config.json` is the cluster's own, `LeiosMinOfferLead` included. Its container joins the
 reference container's network namespace (`cluster.scala_container`), so it reaches reference node `--follow-node` at

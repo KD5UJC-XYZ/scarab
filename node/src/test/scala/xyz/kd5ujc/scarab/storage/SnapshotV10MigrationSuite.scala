@@ -120,7 +120,7 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
         sidecar,
         Bytes.wrap(Array(0xff.toByte))
       )
-    assertEquals(SnapshotV10.recordedOf(leios), Right("leios-rc-2026w47"))
+    assertEquals(SnapshotV10.recordedOf(leios), Right("leios-rc-2026w49"))
     assertEquals(
       SnapshotV10.decode(env, ReferenceLayout.Release11_1, leios).map(_.anchor),
       Left(
@@ -162,27 +162,26 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
   }
 
   test(
-    "a V10 file recorded under the Leios build's former name is read as the Leios build, not unknown"
+    "a V10 file recorded under a former name of the Leios build is unknown, under every layout"
   ) {
-    // `leios-b004fe0c` was the Leios value until 2026-11-23 (#1365): its files are the same layout's
+    // `leios-b004fe0c` (the Leios value until 2026-11-23, #1365) and `leios-rc-2026w47` (until
+    // 2026-12-04) name the layout before rc-2026w49's, which changed it (#1573): no build reads
+    // that layout, so their files are refused by name, never read in the new layout
     val v10 = content("fixtures/snapshot-v10", "eras/conway-730.bin")
-    val former = "leios-b004fe0c".getBytes("US-ASCII")
-    val renamed = SnapshotV10.Magic ++ Array(former.length.toByte) ++ former ++
-      v10.drop(SnapshotV10.Magic.length + 5)
-    assertEquals(SnapshotV10.recordedOf(renamed), Right("leios-b004fe0c"))
-    // under 11.1 it is a known build of another layout, as a Leios file is, never an unknown one
-    // that a restore would delete as it deletes a corrupt file
-    assertEquals(
-      SnapshotV10.decode(env, ReferenceLayout.Release11_1, renamed).map(_.anchor),
-      Left(
-        StorageError.ReferenceBuildMismatch(
-          "snapshot",
-          ReferenceBuild.Leios,
-          ReferenceBuild.Release11_1
+    val leiosLayout = ReferenceLayout.of(ReferenceBuild.Leios).fold(e => fail(e.message), identity)
+    Vector("leios-b004fe0c", "leios-rc-2026w47").foreach { name =>
+      val former = name.getBytes("US-ASCII")
+      val renamed = SnapshotV10.Magic ++ Array(former.length.toByte) ++ former ++
+        v10.drop(SnapshotV10.Magic.length + 5)
+      assertEquals(SnapshotV10.recordedOf(renamed), Right(name))
+      Vector(ReferenceLayout.Release11_1, leiosLayout).foreach(layout =>
+        assertEquals(
+          SnapshotV10.decode(env, layout, renamed).map(_.anchor),
+          Left(StorageError.UnknownReferenceBuild("snapshot", name, layout.build)),
+          s"$name under ${layout.build.name}"
         )
       )
-    )
-    // a valid Leios snapshot of that name restores in full: LeiosLayoutImportSuite
+    }
   }
 
   test(

@@ -21,7 +21,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 import DecodeError.{Arity, Kind}
 
 /** Reference snapshots of the Leios build (#826), of a Leios devnet (`fixtures/leios/state`):
-  * imported under `--reference-build leios-rc-2026w47` with their bytes recorded as they are,
+  * imported under `--reference-build leios-rc-2026w49` with their bytes recorded as they are,
   * exported with the same bytes, and refused under `11.1`, whose layout does not read them. The
   * last Conway state, `conway-195`, with the block of its point; the first Dijkstra state,
   * `dijkstra-203`, whose block was not kept, with its header's tip moved to the point of a Dijkstra
@@ -122,7 +122,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
       )
       .rescue(e => IO.pure(Left(e)))
 
-  test("slot 195 imports under leios-rc-2026w47 and exports its state byte for byte") {
+  test("slot 195 imports under leios-rc-2026w49 and exports its state byte for byte") {
     tempDir.use { root =>
       for
         input <- source(root)
@@ -136,7 +136,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
           val content = JFiles
             .readAllBytes((db / "snapshots" / FileLedgerSnapshots.nameOf(anchor)).toNioPath)
             .dropRight(32)
-          assertEquals(SnapshotV10.recordedOf(content), Right("leios-rc-2026w47"))
+          assertEquals(SnapshotV10.recordedOf(content), Right(ReferenceBuild.Leios.name))
           assert(content.takeRight(read("state").size).sameElements(read("state").toArray))
         }
         out <- exported(LedgerSnapshotExport.Config(db, root / "out", layout = leios))
@@ -194,7 +194,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
   }
 
   test(
-    "slot 203, a Dijkstra state with its tip moved, imports under leios-rc-2026w47 and exports byte for byte"
+    "slot 203, a Dijkstra state with its tip moved, imports under leios-rc-2026w49 and exports byte for byte"
   ) {
     val files = LeiosStateFixture.movedFiles
     tempDir.use { root =>
@@ -210,7 +210,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
           val content = JFiles
             .readAllBytes((db / "snapshots" / FileLedgerSnapshots.nameOf(dijkstraPoint)).toNioPath)
             .dropRight(32)
-          assertEquals(SnapshotV10.recordedOf(content), Right("leios-rc-2026w47"))
+          assertEquals(SnapshotV10.recordedOf(content), Right(ReferenceBuild.Leios.name))
           assert(content.takeRight(movedState.size).sameElements(movedState.toArray))
         }
         out <- exported(LedgerSnapshotExport.Config(db, root / "out", layout = leios))
