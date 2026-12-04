@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "IntersectMBO/plutus",
-  "base": "1.71.0.0",
+  "base": "1.73.0.0",
   "releases": [
     {
       "tag": "1.70.0.0",
@@ -9,7 +9,14 @@
       "archiveSha256": "6c28dcb7a36b14a2dd29c9f6320ca8395aff352bdfbf6cf7cfc2f1c79ab0f7ed",
       "files": 4852,
       "digest": "2f74fb501f9384c92c76d8320b497197c4c0540fda9d630b7f68821104479024",
-      "absent": []
+      "absent": [
+        "conformance/builtin/semantics/assetCount/",
+        "conformance/builtin/semantics/dropPolicies/",
+        "conformance/builtin/semantics/keepPolicies/",
+        "conformance/builtin/semantics/multiIndexArray/",
+        "conformance/builtin/semantics/policies/",
+        "conformance/term/free-vars/"
+      ]
     },
     {
       "tag": "1.71.0.0",
@@ -17,6 +24,35 @@
       "archiveSha256": "5235bf2db188f254998808a7338ef921c5743f513754efaf474d848883d060f1",
       "files": 4852,
       "digest": "4355473c4f2836f92b589ca93f0c40b39b63a74ba52ba06094145ae0c118ffad",
+      "absent": [
+        "conformance/builtin/semantics/assetCount/",
+        "conformance/builtin/semantics/dropPolicies/",
+        "conformance/builtin/semantics/keepPolicies/",
+        "conformance/builtin/semantics/multiIndexArray/",
+        "conformance/builtin/semantics/policies/",
+        "conformance/term/free-vars/"
+      ]
+    },
+    {
+      "tag": "1.72.0.0",
+      "commit": "152220ae3da8cd6ceaf2688094af541ac1245f58",
+      "archiveSha256": "4420ba062a638084bf04dc322726f13d74b0c3c17fd36506d2513021cfc6b6ce",
+      "files": 4862,
+      "digest": "cd979eee03502f849362875eb9741e8c597f18157ae2513f1e76ce4ee4070fb2",
+      "absent": [
+        "conformance/builtin/semantics/assetCount/",
+        "conformance/builtin/semantics/dropPolicies/",
+        "conformance/builtin/semantics/keepPolicies/",
+        "conformance/builtin/semantics/multiIndexArray/",
+        "conformance/builtin/semantics/policies/"
+      ]
+    },
+    {
+      "tag": "1.73.0.0",
+      "commit": "889179340895f53f3fbf00502d220fedfbb5b737",
+      "archiveSha256": "6c4d8f928ce5a3ca90332b5cb1922359daa9978f77cd68b05f88aedaa9ba0b22",
+      "files": 5317,
+      "digest": "91872b5e8e1200d3fbc52272ee6237356c60c10ef0a21d3c172c99478509cce2",
       "absent": []
     }
   ],
