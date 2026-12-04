@@ -59,7 +59,10 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     else
       right(VoteInvalid.validate(committee, v)) match
         case Left(reason)  => (s, AddVoteResult.Invalid(reason))
-        case Right(weight) => right(s.add(v, weight, committee, quorum))
+        case Right(weight) =>
+          s.add(v, weight, committee, quorum) match
+            case (next, result, None)    => (next, result)
+            case (_, _, Some(defect))    => fail(s"no certificate: $defect")
 
   private def addAll(votes: Seq[Vote]): (LeiosVoteState, Vector[AddVoteResult]) =
     votes.foldLeft((LeiosVoteState.empty, Vector.empty[AddVoteResult])) { case ((s, rs), v) =>
@@ -181,21 +184,33 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     val v = vote(2, announcing)
     val weight = right(right(VoteInvalid.validate(changed, v)))
     two.add(v, weight, changed, quorum) match
-      case Right((after, AddVoteResult.Added(tally, Some(cert)))) =>
+      case (after, AddVoteResult.Added(tally, Some(cert)), None) =>
         assertEquals(tally.tally, quorum)
         assertEquals(cert.signers.members(seats).map(_.map(_.index)), Some(Vector(0, 1, 2)))
         assertEquals(after.certificate(announcing), Some(cert))
       case other => fail(s"not certified: $other")
   }
 
-  test("a seat counted under one committee and past the end of the next is a defect") {
+  test("a seat counted under one committee and past the end of the next fails the certificate") {
+    // the vote is kept and relayed, the failure told, and the next vote tries again
+    // (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:256-278`)
     val (two, _) = addAll(Seq(0, 4).map(vote(_, announcing)))
     val smaller = right(Committee.honoured(committee.seats.take(4)))
     val v = vote(1, announcing)
-    assert(two.add(v, Weight(Rational(1, 2)), smaller, quorum) match {
-      case Left(VoteAggregationDefect(_, BlsError.SignerNotInCommittee(_))) => true
-      case _                                                                => false
-    })
+    two.add(v, Weight(Rational(1, 2)), smaller, quorum) match
+      case (after, AddVoteResult.Added(tally, None), Some(defect)) =>
+        assert(defect match
+          case VoteAggregationDefect(_, BlsError.SignerNotInCommittee(_)) => true
+          case _                                                          => false)
+        assertEquals(tally.tally, Weight(Rational(13, 16)))
+        assert(after.seen(v))
+        assertEquals(after.certificate(announcing), None)
+        // the next vote at or above the quorum, under the full committee, assembles it
+        val w = right(right(VoteInvalid.validate(committee, vote(2, announcing))))
+        after.add(vote(2, announcing), w, committee, quorum) match
+          case (_, AddVoteResult.Added(_, Some(_)), None) => ()
+          case other                                      => fail(s"not certified: $other")
+      case other => fail(s"expected the vote kept and the certificate failed: $other")
   }
 
   test("a seat's vote counted in an election is known for every announcing block of it") {
@@ -204,8 +219,8 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     val election = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(5L)
     val other = xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(6L)
     val weight = Weight(Rational(1, 4))
-    val (counted, first) =
-      right(LeiosVoteState.empty.add(vote(0, rbHash(1)), weight, committee, quorum, Some(election)))
+    val (counted, first, _) =
+      LeiosVoteState.empty.add(vote(0, rbHash(1)), weight, committee, quorum, Some(election))
     assert(first match
       case AddVoteResult.Added(_, _) => true
       case _                         => false)
@@ -213,11 +228,11 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     assert(!counted.seenIn(other, vote(0, rbHash(2))))
     assert(!counted.seenIn(election, vote(1, rbHash(2))))
     assertEquals(
-      counted.add(vote(0, rbHash(2)), weight, committee, quorum, Some(election)).map(_._2),
-      Right(AddVoteResult.AlreadyKnown)
+      counted.add(vote(0, rbHash(2)), weight, committee, quorum, Some(election))._2,
+      AddVoteResult.AlreadyKnown
     )
-    // the node's own vote names no election: it is known for its own block only
-    val (own, _) = right(LeiosVoteState.empty.add(vote(0, rbHash(1)), weight, committee, quorum))
+    // a vote added without its election is known for its own block only
+    val (own, _, _) = LeiosVoteState.empty.add(vote(0, rbHash(1)), weight, committee, quorum)
     assert(own.seenIn(election, vote(0, rbHash(1))))
     assert(!own.seenIn(election, vote(0, rbHash(2))))
   }

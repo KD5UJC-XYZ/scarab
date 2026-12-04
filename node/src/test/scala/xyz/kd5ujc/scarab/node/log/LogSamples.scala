@@ -786,7 +786,16 @@ object LogSamples:
         vote,
         xyz.kd5ujc.scarab.consensus.leios.VoteTally(quarters(1), quarters(3), quarters(3))
       ),
-      LeiosNotifyEvent.Certified(announcing)
+      LeiosNotifyEvent.Certified(announcing),
+      LeiosNotifyEvent.VoteArrivedTooLate(
+        3L,
+        vote,
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(4214L)
+      ),
+      LeiosNotifyEvent.AggregationFailed(
+        announcing,
+        xyz.kd5ujc.scarab.crypto.bls.BlsError.AggregateIsInfinity(xyz.kd5ujc.scarab.crypto.bls.Operand.Signature)
+      )
     )
 
   /** The voting thread's lines: a vote of a throwaway key made here. */

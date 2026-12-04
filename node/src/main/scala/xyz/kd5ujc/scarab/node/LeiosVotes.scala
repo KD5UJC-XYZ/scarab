@@ -23,9 +23,6 @@ enum LeiosVotesDefect:
   /** The native BLS library failed while the vote's signature was checked. */
   case Verification(cause: BlsError.Backend)
 
-  /** The certificate of validated votes could not be assembled ([[VoteAggregationDefect]]). */
-  case Aggregation(cause: VoteAggregationDefect)
-
   /** The committee of the selection's tip could not be read from its ledger
     * ([[LeiosCertificationDefect]]): a state the reference cannot hold.
     */
@@ -42,7 +39,8 @@ final class LeiosVotes[F[_]] private (
     committee: F[Either[LeiosCertificationDefect, Option[TipCommittee]]],
     votable: F[RbHash => Boolean],
     checks: Semaphore[F],
-    val checksAtOnce: Int
+    val checksAtOnce: Int,
+    aggregationFailed: VoteAggregationDefect => F[Unit]
 )(using F: Concurrent[F]):
   import LeiosVotes.Verified
 
@@ -97,10 +95,8 @@ final class LeiosVotes[F[_]] private (
     * node did not accept `NotAnnounced`; a vote of its seat in its election counted already
     * `AlreadyKnown`; then, last as the costliest, validated against its election's committee
     * (`validateVote`, `:318-335`), `Invalid` for the client to end the peer with; then counted with
-    * its election's quorum. A valid vote whose block is not among the newest of the selection is
-    * `NotVotable`, neither counted nor relayed, after its validation, so that the validation ends
-    * the peer exactly where the reference's does. The signature checked ahead ([[verify]]) is used
-    * where it was checked against this same committee.
+    * its election's quorum, whether or not its block is on the selection. The signature checked
+    * ahead ([[verify]]) is used where it was checked against this same committee.
     */
   def accepted(
       vote: AcceptedVote[TipCommittee],
@@ -115,13 +111,8 @@ final class LeiosVotes[F[_]] private (
       else if seen then F.pure(AddVoteResult.AlreadyKnown)
       else
         validated(verified, vote.committee).flatMap {
-          case Left(reason) => F.pure(AddVoteResult.Invalid(reason))
-          case Right(weight) =>
-            votable.flatMap(isVotable =>
-              if isVotable(v.announcingRbHash) then
-                counted(v, weight, vote.committee, Some(vote.slot))
-              else F.pure(AddVoteResult.NotVotable)
-            )
+          case Left(reason)  => F.pure(AddVoteResult.Invalid(reason))
+          case Right(weight) => counted(v, weight, vote.committee, Some(vote.slot))
         }
     }
 
@@ -139,53 +130,48 @@ final class LeiosVotes[F[_]] private (
       case Right(verdict) => F.pure(verdict)
 
   /** A validated vote counted, in one update, unless a concurrent add counted it first, and given
-    * to each subscriber registered at that update, once ([[commit]]).
+    * to each subscriber registered at that update, once ([[commit]]); a certificate that could not
+    * be assembled is told, the vote counted all the same (`TraceLeiosAggregationFailed`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:269-278`).
     */
   private def counted(
       vote: Vote,
       weight: Weight,
       tip: TipCommittee,
       election: Option[xyz.kd5ujc.scarab.protocol.LeiosWord.Word64]
-  )(using defect: Raise[F, LeiosVotesDefect]): F[AddVoteResult] =
+  ): F[AddVoteResult] =
     F.uncancelable(_ =>
       held
-        .modify(h =>
-          h.state.add(vote, weight, tip.committee, tip.threshold, election) match
-            case Left(failed) => (h, Left(failed))
-            case Right((next, result)) =>
-              (h.copy(state = next), Right((result, h.subscribers.values.toVector)))
-        )
-        .flatMap {
-          case Right((added @ AddVoteResult.Added(_, _), at)) =>
-            at.traverse_(_(vote)).as(Right(added))
-          case Right((other, _)) => F.pure(Right(other))
-          case Left(failed)      => F.pure(Left(failed))
+        .modify { h =>
+          val (next, result, failed) =
+            h.state.add(vote, weight, tip.committee, tip.threshold, election)
+          (h.copy(state = next), (result, h.subscribers.values.toVector, failed))
         }
-    ).flatMap(
-      _.fold(
-        failed =>
-          defect.raise[LeiosVotesDefect, AddVoteResult](LeiosVotesDefect.Aggregation(failed)),
-        F.pure
-      )
+        .flatMap {
+          case (added @ AddVoteResult.Added(_, _), at, failed) =>
+            at.traverse_(_(vote)) *> failed.traverse_(aggregationFailed).as(added)
+          case (other, _, _) => F.pure(other)
+        }
     )
 
   /** `vote` 's signature checked ahead of its turn against the committee in force now, at most as
     * many at once as the node allows, the committee read included, as its first read in an epoch
     * decodes every seat's key: the costly part of [[add]], made where it changes nothing a turn
-    * relies on, since [[commit]] reads everything again at the vote's turn. A vote whose block is
-    * not one we take votes for or that counted already, a committee that cannot be read or none, a
-    * failure of the native library, or a failure of this reading leaves the vote unread, for its
-    * turn to check.
+    * relies on, since [[commit]] and [[accepted]] read everything again at the vote's turn, and use
+    * the check only against this same committee. A vote that counted already, a committee that
+    * cannot be read or none, a failure of the native library, or a failure of this reading leaves
+    * the vote unread, for its turn to check.
     */
   def verify(vote: Vote): F[Verified] =
-    (votable.map(_(vote.announcingRbHash)), held.get.map(_.state.seen(vote))).tupled
+    held.get
+      .map(_.state.seen(vote))
       .flatMap {
-        case (true, false) =>
+        case false =>
           checks.permit.surround(committee.map {
             case Right(Some(tip))      => Verified.against(tip, vote)
             case Left(_) | Right(None) => Verified.unread(vote)
           })
-        case (false, _) | (true, true) => F.pure(Verified.unread(vote))
+        case true => F.pure(Verified.unread(vote))
       }
       .handleError(_ => Verified.unread(vote))
 
@@ -230,22 +216,37 @@ object LeiosVotes:
     * (`NodeKernel.hs:988-991`), or the defect that left it unread.
     */
   /** @param votable
-    *   Whether a block is one we take votes for: among the newest [[LeiosVoteState.VoteWindow]] of
-    *   the selection (`withinVoteWindow`, `NodeKernel.hs:986-998` at ouroboros-consensus d91b3557).
+    *   Whether a block is one the node's own votes are taken for ([[LeiosVotes.add]]): among the
+    *   newest [[LeiosVoteState.VoteWindow]] of the selection (`withinVoteWindow`,
+    *   `NodeKernel.hs:986-998` at ouroboros-consensus d91b3557). A peer's vote is taken for any
+    *   announcement the node accepted ([[LeiosVotes.accepted]]).
     * @param checks
     *   How many votes' signatures may be checked ahead of their turn at once, node-wide; at least
     *   one ([[LeiosVotes.verify]]).
+    * @param aggregationFailed
+    *   Told each certificate the vote state could not assemble at the quorum
+    *   (`TraceLeiosAggregationFailed`); none tells nothing.
     */
   def create[F[_]: Concurrent](
       committee: F[Either[LeiosCertificationDefect, Option[TipCommittee]]],
       votable: F[RbHash => Boolean],
-      checks: Int = 1
+      checks: Int = 1,
+      aggregationFailed: Option[VoteAggregationDefect => F[Unit]] = None
   ): F[LeiosVotes[F]] =
     val atOnce = math.max(1, checks)
     (
       Ref.of[F, Held[F]](Held(LeiosVoteState.empty, Map.empty)),
       Semaphore[F](atOnce.toLong)
-    ).mapN(new LeiosVotes(_, committee, votable, _, atOnce))
+    ).mapN(
+      new LeiosVotes(
+        _,
+        committee,
+        votable,
+        _,
+        atOnce,
+        aggregationFailed.getOrElse(_ => Concurrent[F].unit)
+      )
+    )
 
   /** A vote with its signature checked ahead of its turn against a committee, or with nothing
     * checked ([[Verified.unread]]). The check is `validateLeiosVote` ([[VoteInvalid.validate]])

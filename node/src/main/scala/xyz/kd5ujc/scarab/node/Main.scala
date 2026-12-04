@@ -2446,11 +2446,13 @@ object Main extends IOApp:
           )(using summon, LeiosStorage.lifted[IO])
         }
       }
-      // the vote state of the Leios build, of the committee of the selection's tip, read for each
-      // vote, taking votes only for the newest blocks of the selection (`newLeiosVoteState`,
-      // `withinVoteWindow`, `NodeKernel.hs:986-998` at ouroboros-consensus d91b3557); half the
-      // processors may check votes' signatures ahead of their turn at once, as the closures'
-      // pre-validation is bounded
+      // the vote state of the Leios build, of the committee of the selection's tip for the node's
+      // own votes, read for each vote, taking those only for the newest blocks of the selection
+      // (`newLeiosVoteState`, `withinVoteWindow`, `NodeKernel.hs:986-998` at ouroboros-consensus
+      // d91b3557), and of each election's committee for a peer's (`addVote`, ouroboros-consensus
+      // a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-279`); half the processors may check
+      // votes' signatures ahead of their turn at once, as the closures' pre-validation is bounded;
+      // a certificate it cannot assemble is logged
       leiosVotes <- leiosFetch.traverse(_ =>
         LeiosVotes.create[IO](
           chain.ref.get
@@ -2464,7 +2466,12 @@ object Main extends IOApp:
                 .toVector
             )
           ),
-          math.max(1, VerificationCache.defaultParallelism / 2)
+          math.max(1, VerificationCache.defaultParallelism / 2),
+          Some(failed =>
+            Log[IO].emit(
+              NodeEvent.LeiosNotify(LeiosNotifyEvent.AggregationFailed(failed.rbHash, failed.cause))
+            )
+          )
         )
       )
       // the elections the LeiosNotify clients judge votes by, forecast from the immutable tip, their

@@ -272,6 +272,8 @@
 {"event":"leiosNotifyOffer","at":"2026-10-16T12:00:00Z","connection":3,"slot":2425,"ebHash":"2525252525252525252525252525252525252525252525252525252525252525","part":"closure"}
 {"event":"leiosVoteAcquired","at":"2026-10-16T12:00:00Z","connection":3,"rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","seat":2,"weight":"1/4","tally":"3/4","threshold":"3/4"}
 {"event":"leiosCertified","at":"2026-10-16T12:00:00Z","rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8"}
+{"event":"leiosVoteArrivedTooLate","at":"2026-10-16T12:00:00Z","connection":3,"rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","seat":2,"slot":4214}
+{"event":"leiosAggregationFailed","at":"2026-10-16T12:00:00Z","rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","reason":"AggregateIsInfinity(Signature)"}
 {"event":"leiosKernelMsg","at":"2026-10-16T12:00:00Z","message":"runLeiosVoting: disabled because no topLevelConfigVotingKeys"}
 {"event":"leiosVoteScheduled","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"voteIn":3,"deadlineIn":7}
 {"event":"leiosEbValidated","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reapplied":300,"applied":23,"duration":1.5}

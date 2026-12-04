@@ -73,7 +73,12 @@ trait LeiosImmutableTip:
   * announcement new from that peer and processed, the central state may have counted it already,
   * with whether its age lets it be relayed, and each offer (`TraceLeiosPeer`, `NodeToNode.hs`
   * 683-713 at ouroboros-consensus 2416493b), and each vote the vote state counted, with the
-  * certificate it completed (`TraceLeiosVoteAcquired`, `TraceLeiosCertified`, `:730-765`).
+  * certificate it completed (`TraceLeiosVoteAcquired`, `TraceLeiosCertified`, `:730-765`), and each
+  * vote it accepted that the vote state had only after its deadline
+  * (`TraceLeiosNotifyClientVoteArrivedTooLate`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:168-169`); and each certificate the vote
+  * state could not assemble at the quorum (`TraceLeiosAggregationFailed`, ouroboros-consensus
+  * a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:189-191, 273`).
   */
 enum LeiosNotifyEvent:
   case Announced(connection: Long, point: EbPoint, relay: ShouldRelay, age: FiniteDuration)
@@ -81,6 +86,8 @@ enum LeiosNotifyEvent:
   case BlockTxsOffered(connection: Long, point: EbPoint)
   case VoteAcquired(connection: Long, vote: Vote, tally: VoteTally)
   case Certified(rbHash: RbHash)
+  case VoteArrivedTooLate(connection: Long, vote: Vote, slot: Word64)
+  case AggregationFailed(rbHash: RbHash, cause: xyz.kd5ujc.scarab.crypto.bls.BlsError)
 
 /** A LeiosNotify reply as its handling takes it: votes, each with its signature checked ahead of
   * its turn or not ([[LeiosVotes.Verified]]), or another reply as it came. Votes are never another
@@ -351,8 +358,6 @@ private[node] final class LeiosNotifyHandling[F[_]](
       .flatMap {
         case Left(LeiosVotesDefect.Verification(native)) =>
           PeerError.LeiosVoteUndecided(v.announcingRbHash, native).raise
-        case Left(LeiosVotesDefect.Aggregation(failed)) =>
-          PeerError.LeiosVoteUndecided(failed.rbHash, failed.cause).raise
         case Left(LeiosVotesDefect.Committee(failed)) =>
           PeerError.LeiosVoteUndecided(v.announcingRbHash, failed).raise
         case Right(AddVoteResult.Added(tally, certificate)) =>
@@ -367,9 +372,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
               LeiosNotifyHandling.invalidity(reason)
             )
           )
+        case Right(AddVoteResult.ArrivedTooLate) =>
+          events(LeiosNotifyEvent.VoteArrivedTooLate(connection, v, vote.slot))
         case Right(
               AddVoteResult.NoCommittee | AddVoteResult.AlreadyKnown | AddVoteResult.NotVotable |
-              AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced
+              AddVoteResult.NotAnnounced
             ) =>
           F.unit
       }
