@@ -8,6 +8,13 @@ beside two pools of the official cardano-node image (`cluster`).
     python3 scripts/devnet_compose_check.py --image scarab:local    an image already built
     python3 scripts/devnet_compose_check.py                         the release image the files name
     python3 scripts/devnet_compose_check.py --file cluster ...      one file only (`--file` may be given twice)
+    python3 scripts/devnet_compose_check.py --oci single=oci://ghcr.io/kd5ujc-xyz/scarab-devnet@sha256:...
+                                                                    a published artifact, by digest, instead
+
+With `--oci <file>=oci://<repository>@<digest>` (once per file) the run takes that file from the registry instead of
+the checkout, as a newcomer does, with the Scarab image it pins (so neither `--build` nor `--image`), and runs only
+the files named so; scripts/publish_devnet_compose.py runs it so, as the release's retrieval check. Compose keeps the
+artifacts it fetches in the run's temporary directory (`XDG_CACHE_HOME`), not in the home directory.
 
 Each file runs unchanged, with a second Compose file (written to a temporary directory) that publishes Scarab's
 node-to-node port on `--port` of the loopback address instead of 3001 and, with `--build` or `--image`, names the
@@ -74,13 +81,14 @@ GRACE = 120  # seconds: the scarab service's stop_grace_period
 AMOUNT = 5_000_000  # lovelace the transfer pays
 MADE = "made a new devnet"
 PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]*")  # what Compose takes as a project name
+OCI = re.compile(r"oci://[a-z0-9][a-z0-9.:_/-]*@sha256:[0-9a-f]{64}")  # a published artifact, by digest
 
 
 class File(NamedTuple):
     """A Compose file of the devnet, and what its genesis service says: the prefix of its lines, and what it says
     when it leaves a running devnet alone and when it resumes one."""
     name: str
-    path: Path
+    path: Path | str  # the file in the checkout, or a published artifact (`--oci`)
     said: str
     left: str
     resumed: str
@@ -222,6 +230,25 @@ def wait_for(what: str, condition: Callable[[], object], timeout: float, every: 
             raise Failed(f"{what}: not within {timeout:g} s")
 
 
+def warnings(stderr: str) -> str:
+    """What Compose wrote to standard error but its informational log lines (`level=info`, as when it asks a registry
+    for an artifact's referrers and the registry has no such API)."""
+    return "\n".join(line for line in stderr.splitlines() if line.strip() and "level=info" not in line).strip()
+
+
+def sources(values: list[str] | None) -> dict[str, str]:
+    """`--oci` values (`<file>=oci://<repository>@sha256:<digest>`) as {file: source}; ValueError for a file that is
+    not one, a repeated file, or a source that is not a registry reference by digest."""
+    found: dict[str, str] = {}
+    for value in values or ():
+        name, sep, source = value.partition("=")
+        if not sep or name not in FILES or name in found or not OCI.fullmatch(source):
+            raise ValueError(f"--oci {value!r}: expected <file>=oci://<repository>@sha256:<digest>, <file> one of "
+                             f"{list(FILES)}, each once")
+        found[name] = source
+    return found
+
+
 def host_mounts(model: dict) -> list[str]:
     """Every mount of a `docker compose config --format json` model that is not the named volume `devnet`, and every
     service that mounts another container's volumes."""
@@ -249,15 +276,22 @@ def run(command: list[str], *, env: dict | None = None, timeout: float = 600, ch
 class Devnet:
     """A file's services under its project, through `docker compose` with the file and its second file."""
 
-    def __init__(self, file: File, project: str, second: Path):
+    def __init__(self, file: File, project: str, second: Path, cache: Path):
         self.file = file
         self.base = ["docker", "compose", "-p", project, "-f", str(file.path), "-f", str(second)]
+        self.cache = cache
 
-    def compose(self, *args: str, keep: bool = False, timeout: float = 600, check: bool = True):
+    def env(self, keep: bool = False) -> dict:
+        """The environment of a `docker compose` command: the caller's, without `SCARAB_DEVNET_KEEP` unless `keep`,
+        and with the run's own cache for the artifacts Compose fetches from a registry."""
         env = {k: v for k, v in os.environ.items() if k != "SCARAB_DEVNET_KEEP"}
+        env["XDG_CACHE_HOME"] = str(self.cache)
         if keep:
             env["SCARAB_DEVNET_KEEP"] = "1"
-        return run([*self.base, *args], env=env, timeout=timeout, check=check)
+        return env
+
+    def compose(self, *args: str, keep: bool = False, timeout: float = 600, check: bool = True):
+        return run([*self.base, *args], env=self.env(keep), timeout=timeout, check=check)
 
     def cli(self, script: str, timeout: float = 120, check: bool = True) -> subprocess.CompletedProcess:
         return self.compose("exec", "-T", "cli", "bash", "-c", script, timeout=timeout, check=check)
@@ -348,10 +382,12 @@ def exchanged(devnet: Devnet, deadline: float) -> dict:
 
 def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     config = devnet.compose("config", "--quiet")
-    if config.stderr.strip():
-        raise Failed(f"docker compose config warned: {config.stderr.strip()[:300]}")
+    warned = warnings(config.stderr)
+    if warned:
+        raise Failed(f"docker compose config warned: {warned[:300]}")
     # the file alone, as it is published: its services mount the volume and nothing else
-    model = json.loads(run(["docker", "compose", "-f", str(devnet.file.path), "config", "--format", "json"]).stdout)
+    model = json.loads(run(["docker", "compose", "-f", str(devnet.file.path), "config", "--format", "json"],
+                           env=devnet.env()).stdout)
     strange = host_mounts(model)
     if strange:
         raise Failed(f"the file mounts something other than its volume: {strange}")
@@ -515,6 +551,8 @@ def main(argv: list[str] | None = None) -> int:
     image.add_argument("--image", help="a Scarab image already built (never pulled)")
     parser.add_argument("--file", action="append", choices=list(FILES),
                         help="a file to run (default: both, single first)")
+    parser.add_argument("--oci", action="append", metavar="FILE=oci://REPOSITORY@sha256:DIGEST",
+                        help="take FILE from the registry, as published, instead of the checkout")
     parser.add_argument("--project", default=f"scarab-devnet-check-{os.getpid()}",
                         help="the start of the Compose project names, `<project>-<file>`, which no container or volume "
                              "may have yet (default: one of this run's own)")
@@ -535,7 +573,14 @@ def main(argv: list[str] | None = None) -> int:
                      "starting with a letter or a digit")
     if args.logs is not None and args.logs.exists() and not args.logs.is_dir():
         parser.error(f"--logs {args.logs} is not a directory")
-    files = [FILES[name] for name in dict.fromkeys(args.file or FILES)]
+    try:
+        published = sources(args.oci)
+    except ValueError as e:
+        parser.error(str(e))
+    if published and (args.build or args.image):
+        parser.error("--oci runs the Scarab image the artifact pins: neither --build nor --image")
+    names = dict.fromkeys(args.file or (published or FILES))
+    files = [FILES[name]._replace(path=published[name]) if name in published else FILES[name] for name in names]
 
     # a project is the run's own only if no other run holds it and nothing of it exists yet: the teardown removes
     # everything it has
@@ -612,7 +657,8 @@ def run_file(args: argparse.Namespace, file: File, tag: str | None) -> tuple[dic
     with tempfile.TemporaryDirectory(prefix="devnet-compose-") as scratch:
         second = Path(scratch) / "check.yaml"
         second.write_text(override(port, tag))
-        devnet = Devnet(file, project, second)
+        (Path(scratch) / "cache").mkdir()
+        devnet = Devnet(file, project, second, Path(scratch) / "cache")
         try:
             check(devnet, args, summary)
         except (Failed, subprocess.SubprocessError, OSError, ValueError, KeyError) as e:

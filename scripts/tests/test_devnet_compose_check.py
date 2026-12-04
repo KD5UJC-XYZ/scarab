@@ -219,6 +219,35 @@ class NewestCase(unittest.TestCase):
                 c.newest([old, new], 0)
 
 
+class PublishedCase(unittest.TestCase):
+    """`--oci`: a published artifact, by digest, in place of a file of the checkout."""
+
+    ref = "oci://ghcr.io/kd5ujc-xyz/scarab-devnet@sha256:" + "ab" * 32
+
+    def test_sources_by_file(self):
+        self.assertEqual(c.sources([f"cluster={self.ref}"]), {"cluster": self.ref})
+        self.assertEqual(c.sources(None), {})
+
+    def test_a_tag_another_file_or_a_repeat_is_refused(self):
+        for values in (["single=oci://ghcr.io/kd5ujc-xyz/scarab-devnet:alpha"], [f"other={self.ref}"],
+                       [f"single={self.ref}", f"single={self.ref}"], [self.ref]):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                c.sources(values)
+
+    def test_an_image_of_the_run_with_a_published_artifact_is_refused(self):
+        for extra in (["--build"], ["--image", "scarab:local"]):
+            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    c.main(["--oci", f"single={self.ref}", *extra])
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_informational_lines_are_no_warning(self):
+        stderr = ('time="x" level=info msg="fetch failed after status: 500 Internal Server Error"\n'
+                  'WARN[0000] a real warning\n')
+        self.assertEqual(c.warnings(stderr), "WARN[0000] a real warning")
+        self.assertEqual(c.warnings('time="x" level=info msg="y"\n\n'), "")
+
+
 class UsageCase(unittest.TestCase):
     def test_usage_errors_exit_2(self):
         for argv in (["--build", "--image", "x"], ["--blocks", "0"], ["--port", "70000"]):
