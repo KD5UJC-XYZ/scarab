@@ -742,10 +742,41 @@ class DijkstraRulesOracleSuite extends FunSuite:
   private def caseNamed(name: String): Json =
     cases.find(c => str(c.hcursor.downField("name")) == name).getOrElse(fail(s"no case $name"))
 
-  /** The item after BBODY's tag of a `LedgersFailure`, which is LEDGER's failure itself. */
+  /** The item after BBODY's tag of a `LedgersFailure`: LEDGERS's failure. */
   private def inLedgers(bytes: Bytes): Option[Bytes] = node(bytes).value match
     case Value.Arr(Vector(tag, item)) if tag.value == Value.UInt(2) => Some(item.original)
     case _                                                          => None
+
+  /** The ledger the fixture was recorded at (`provenance.json`): cardano-ledger 9df9f98c, the w47
+    * build's, or the re-cut rc-2026w49's (fa5547e6, whose rules are cf400247's).
+    */
+  private enum RecordedAt:
+    case W47, W49
+
+  private lazy val recordedAt: RecordedAt =
+    val provenance = ok(
+      parser.parse(
+        Files.readString(Path.of("fixtures", "reference", "dijkstra-rules", "provenance.json"))
+      )
+    )
+    str(provenance.hcursor.downField("ledger").downField("revision")) match
+      case "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c" => RecordedAt.W47
+      case "fa5547e6f32509839e725f82f8b4e7edd0d1be63" |
+          "cf400247eedcc2d442e89bbdd48ac3e79c977f66" =>
+        RecordedAt.W49
+      case other => fail(s"a recording at another ledger: $other")
+
+  /** LEDGER's failure inside a recorded LEDGERS failure, as the fixture's ledger encodes LEDGERS's:
+    * at 9df9f98c Dijkstra's LEDGERS is Babbage's, whose failure is LEDGER's itself
+    * (`ShelleyLedgersPredFailure`, a newtype); at cf400247 it is Conway's, LEDGER's failure its tag
+    * 0 (`LedgerFailureInLedgers`, `Conway/Rules/Ledgers.hs:93-97`, cardano-ledger cf400247).
+    */
+  private def ledgerIn(ledgers: Bytes): Bytes = recordedAt match
+    case RecordedAt.W47 => ledgers
+    case RecordedAt.W49 =>
+      node(ledgers).value match
+        case Value.Arr(Vector(tag, item)) if tag.value == Value.UInt(0) => item.original
+        case other => fail(s"not LEDGERS's LedgerFailureInLedgers: $other")
 
   /** Dijkstra's LEDGER on the era types (`era.rules.DijkstraLedger`, #85) on a `utxow` case at the
     * root: from the certificate state the era CERTS leaves after the case's setup, the case's UTxO
@@ -872,7 +903,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
         if name == severalAtRoot then
           reference(caseNamed("bbody/devnet-37")) match
             case Verdict.Refused(bs) =>
-              Verdict.Refused(bs.map(b => payload(inLedgers(b).getOrElse(fail(s"$b")))))
+              Verdict.Refused(bs.map(b => payload(ledgerIn(inLedgers(b).getOrElse(fail(s"$b"))))))
             case other => fail(s"$other")
         else reference(caseNamed(name))
       Option.when(!sameVerdict(name, ours, expected))(s"$name: $ours, the reference $expected")
