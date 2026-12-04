@@ -5,6 +5,7 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{
   Availability,
+  Constant,
   DefaultFun,
   DefaultUni,
   PlutusData,
@@ -19,7 +20,7 @@ import xyz.kd5ujc.scarab.uplc.{
   Value,
   Word64
 }
-import xyz.kd5ujc.scarab.uplc.cek.BudgetMode
+import xyz.kd5ujc.scarab.uplc.cek.{BudgetMode, CekError, CekFailure}
 import xyz.kd5ujc.scarab.uplc.cek.Terms.*
 import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, ExBudget}
 import xyz.kd5ujc.scarab.uplc.builtin.extended.{ValueFailure, Values}
@@ -347,4 +348,42 @@ final class PlutusReleaseSuite extends munit.FunSuite:
         case ScriptResult.Success(_, _) => ()
         case other                      => fail(s"$release: $other")
     }
+  }
+
+  // `tagWithParamNames` (`Common/ParamName.hs:96-112`, plutus 1.73.0.0): a missing parameter costs
+  // `maxBound`, so batch 7 in a cost model that stops before its parameters cannot be afforded
+  test(
+    "batch 7 at protocol 12 under 1.73.0.0: run with a full cost model, out of budget with 251 parameters"
+  ) {
+    given PlutusRelease = PlutusRelease.Plutus1_73
+    // `\ctx -> (\_ -> ()) (assetCount v)`: the builtin runs, the script returns ()
+    val script = FlatWriter.script(
+      v110(
+        lam(app(lam(unit), app(builtin(DefaultFun.AssetCount), con(Constant.Value(valueOf(2))))))
+      )
+    )
+    val full = DefaultCostModels.Plutus173.list(V3, SemanticsVariant.G)
+    assertEquals(full.size, 369)
+    def run(costModel: Vector[Long]): LedgerOutcome =
+      val context = LedgerContext.make(V3, costModel)._2.fold(e => fail(e.toString), identity)
+      LedgerEval.evaluateSerialised(
+        V3,
+        pv12,
+        VerboseMode.Quiet,
+        context,
+        BudgetMode.Restricting(Limit),
+        script,
+        Vector(one)
+      )
+    run(full) match
+      case ScriptResult.Success(_, _) => ()
+      case other                      => fail(s"full: $other")
+    run(full.take(251)) match
+      case ScriptResult.Failure(
+            EvaluationError.Cek(CekFailure(CekError.OutOfBudget(_), _)),
+            _,
+            _
+          ) =>
+        ()
+      case other => fail(s"251 parameters: $other")
   }
