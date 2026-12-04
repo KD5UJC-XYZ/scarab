@@ -25,11 +25,11 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.{W16, W32, W64}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{
   DijkstraChangedParameters,
-  DijkstraGenesis,
   DijkstraParamUpdate,
   DijkstraParamValue,
   DijkstraParams,
-  Params
+  Params,
+  RecordedDijkstraGenesis
 }
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.conway.{
@@ -46,7 +46,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NonZero,
   ShelleyBasedEra
 }
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's protocol parameters (`DijkstraPParams`, cardano-ledger 9df9f98c) against the build
   * the Leios testnet runs: each update of `fixtures/reference/dijkstra-pparams` is decoded as the
@@ -54,8 +53,6 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * and `modifiedPPGroups` are the build's.
   */
 class DijkstraPParamsSuite extends DisciplineSuite:
-  private given ReferenceBuild = ReferenceBuild.Leios
-
   private val instance = summon[DijkstraEraPParams[Dijkstra]]
 
   private final case class Row(id: String, update: Bytes, reference: Json)
@@ -656,7 +653,7 @@ class DijkstraPParamsSuite extends DisciplineSuite:
       .parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
       .left
       .map(_.message)
-      .flatMap(j => DijkstraGenesis.read(j).left.map(_.message))
+      .flatMap(j => RecordedDijkstraGenesis.read(j).left.map(_.message))
       .fold(fail(_), _.upgrade(Params.base))
 
   private def stored(p: ProtocolParams): DijkstraPParams[Identity] =

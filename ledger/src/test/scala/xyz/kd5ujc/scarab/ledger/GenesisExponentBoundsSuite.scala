@@ -5,7 +5,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
+import xyz.kd5ujc.scarab.ledger.dijkstra.{DijkstraGenesis, RecordedDijkstraGenesis}
 import xyz.kd5ujc.scarab.ledger.json.{NumberError, RatioKey, Scientific}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -264,10 +264,10 @@ class GenesisExponentBoundsSuite extends FunSuite:
     assert(plain.isRight)
     assertEquals(DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1024)))(using later), plain)
     assertEquals(DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1025)))(using earlier), plain)
-    assertEquals(
-      DijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1025)))(using ReferenceBuild.Leios),
-      DijkstraGenesis.read(dijkstra)(using ReferenceBuild.Leios)
-    )
+    // the Leios build, with the recorded file's PlutusV4 model ([[RecordedDijkstraGenesis]])
+    val leios = RecordedDijkstraGenesis.read(dijkstra)
+    assert(leios.isRight)
+    assertEquals(RecordedDijkstraGenesis.read(edit(dijkstra, path, spelled(n, 1025))), leios)
     assertEquals(
       DijkstraGenesis
         .read(edit(dijkstra, path, spelled(n, 1025)))(using later)
