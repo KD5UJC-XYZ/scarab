@@ -441,6 +441,38 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       case other   => fail(s"the flat rule held the slot: $other")
   }
 
+  test(
+    s"$name: a retirement against a limit that wraps: epoch 2^64 - 2 and eMax 2 refuse 2^64 - 1"
+  ) {
+    // `addEpochInterval cEpoch maxEpoch` (`Shelley/Rules/Pool.hs:310`, cardano-ledger f649f975)
+    // wraps at 2^64 to epoch 0, so no retirement epoch is within the limit. The flat rule compares
+    // with the unbounded limit (#85's item on the flat rules' epoch sums); no chain reaches it.
+    val top = (BigInt(1) << 64) - 1
+    val current = right("epoch")(EpochNo.fromBigInt(top - 1))
+    val env =
+      DelegsEnv[E](slot, current, TxIx.minBound, d.pparams(ppE.copy(eMax = 2)), d.tx(), account)
+    EraDelegsRun.era[E](
+      g,
+      env,
+      d.certState.flip(populated),
+      Vector(retire(1, top)),
+      RuleT.Policy.Accumulate
+    ) match
+      case Right(Left(fs)) =>
+        assertEquals(
+          fs.toList.map(EraDelegsRun.flatOf[E]),
+          List(
+            poolF(
+              PoolFailure.StakePoolRetirementWrongEpoch(
+                FlatMismatch(top, top - 1),
+                FlatMismatch(top, BigInt(0))
+              )
+            )
+          )
+        )
+      case other => fail(s"$other")
+  }
+
   // ---- MIR
 
   private def withRewards(ir: InstantaneousRewards): ShelleyCertState =

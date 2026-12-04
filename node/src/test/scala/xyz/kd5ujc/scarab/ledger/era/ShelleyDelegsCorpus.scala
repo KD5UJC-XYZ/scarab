@@ -17,26 +17,35 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.{DelegsEra, Outcome}
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTestKit, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
 import xyz.kd5ujc.scarab.ledger.era.rules.DelegsEnv
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals, RuleT, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
+  Accounts,
+  Allegra,
   Alonzo,
   Babbage,
   Build,
   Coin,
   Credential,
+  DState,
   DeltaCoin,
   EpochNo,
   EraTag,
+  Mary,
   NewEpochState,
+  Shelley,
   ShelleyBasedEra,
   SlotNo,
   Sorted,
   Staking,
   TxIx,
-  UtxoTables
+  UtxoTables,
+  Withdrawals
 }
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
@@ -51,12 +60,15 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   * against the flat `ShelleyDelegs` and the reference's recorded verdicts, on the recorded data:
   *
   *   - the era-walking captures (`fixtures/eras` and `fixtures/chain-dep`, each replayed from
-  *     genesis by the node's rules), whose blocks of the era hold no certificate (counted): on
-  *     every state of the era, the certificates its accounts, pools and genesis delegations make
-  *     (each delegated again, registered again, unregistered, each pool registered again and
-  *     retired, a genesis key delegated to its own pair and to another's, a MIR certificate from
-  *     each pot and a transfer), as one transaction and each alone, the two rules giving the same
-  *     failures in order or the same certificate state after;
+  *     genesis by the node's rules): the certificates their blocks of the era hold (counted; only
+  *     Shelley's hold any), each transaction's judged on the state before its block ticked to its
+  *     slot, its withdrawals drained, accepted both ways as the reference accepted them and leaving
+  *     the node's certificate state after the block; and on every state of the era, the
+  *     certificates its accounts, pools and genesis delegations make (each delegated again,
+  *     registered again, unregistered, each pool registered again and retired, a genesis key
+  *     delegated to its own pair and to another's, a MIR certificate from each pot and a transfer),
+  *     as one transaction and each alone, the two rules giving the same failures in order or the
+  *     same certificate state after;
   *   - the refusal corpora's cases of the era with certificates, each on the reference's state
   *     ticked to its slot: the same judgment both ways; a case refused by DELEG and POOL alone is
   *     the reference's refusal, byte for byte, and one they do not refuse is accepted by DELEGS.
@@ -70,16 +82,27 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
   /** The certificates of a transaction of the era, read by the era's decoder at the 11.1 layout. */
   protected def certificatesOf(envelope: Bytes): Vector[TxCert[E]]
 
+  /** The withdrawals of a transaction of the era, read as [[certificatesOf]] reads it. */
+  protected def withdrawalsOf(envelope: Bytes): Withdrawals
+
   /** The parameters in force in `nes`, the node's record. */
   protected def pparamsOf(nes: NewEpochState[E]): node.ProtocolParams
 
   /** The counts the corpora give, asserted so that a loader that loses a case fails. */
   protected val blocks: Map[String, (Int, Int)]
+  protected val certificates: Map[String, Int]
   protected val states: Map[String, Int]
   protected val alone: Map[String, (Int, Int, Int)]
   protected val reached: Set[Either[Int, Int]]
   protected val refusalCases: Int
   protected val refusedAlone: Int
+
+  /** Whether the era runs below version 5 only, where no MIR transfer is allowed, so the deltas of
+    * the pots are zero on every state; the flat DELEG counts a delta below version 5, the
+    * reference's does not (`Shelley/Rules/Deleg.hs:358-360`, cardano-ledger f649f975), so the two
+    * agree only there.
+    */
+  protected def belowVersion5: Boolean = false
 
   private def right[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
   private val t = d.t
@@ -91,8 +114,30 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
       states: Vector[(SlotNo, NewEpochState[E])],
       blocks: Int,
       transactions: Int,
-      certificates: Int
+      certificates: Int,
+      withCertificates: Vector[CertifiedBlock]
   )
+
+  /** A block of the era whose transactions hold certificates: its slot, the node's state before it
+    * and after it, and its transactions.
+    */
+  private final case class CertifiedBlock(
+      slot: SlotNo,
+      before: MirrorState,
+      after: NewEpochState[E],
+      transactions: Vector[Block.Transaction]
+  )
+
+  /** The transaction `tx` of a block as it is sent alone: `[body, witnesses, auxiliary data]`. */
+  private def envelopeOf(tx: Block.Transaction): Bytes =
+    Bytes.fromArray(Array(0x83.toByte)) ++ tx.body ++ tx.witnesses ++
+      tx.auxiliaryData.getOrElse(Bytes.fromArray(Array(0xf6.toByte)))
+
+  private def eraState(what: String, m: MirrorState): NewEpochState[E] =
+    MirrorStep.nesOf(m) match
+      case Some(i: EraNes.InEra[e]) =>
+        NewEpochState.retype(i.era, sbe)(i.nes).getOrElse(fail(s"$what: not $name"))
+      case other => fail(s"$what: $other")
 
   private def lines(path: Path): Vector[Bytes] =
     Files
@@ -109,28 +154,34 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
       right(dir)(NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of(dir, "genesis")))
     val raws = lines(Path.of(dir, "blocks.hex"))
     val (_, kept) =
-      raws.zipWithIndex.foldLeft((setup.mirrorStart, Vector.empty[(Block, MirrorState)])) {
-        case ((state, acc), (raw, i)) =>
-          val block = right(s"$dir block $i")(Block.decode(raw, setup.geometry.byron.epochSlots))
-          val next = right(s"$dir block $i")(MirrorSteps.block(setup, state, block.header, raw))
-          (next, if block.era == protocolEra then acc :+ (block -> next) else acc)
+      raws.zipWithIndex.foldLeft(
+        (setup.mirrorStart, Vector.empty[(Block, MirrorState, MirrorState)])
+      ) { case ((state, acc), (raw, i)) =>
+        val block = right(s"$dir block $i")(Block.decode(raw, setup.geometry.byron.epochSlots))
+        val next = right(s"$dir block $i")(MirrorSteps.block(setup, state, block.header, raw))
+        (next, if block.era == protocolEra then acc :+ (block, state, next) else acc)
       }
     val txs = kept.flatMap {
-      case (b: Block.Shelley, _) =>
+      case (b: Block.Shelley, _, _) =>
         b.transactions.map(parts => right("transaction")(FlatTx.fromBlock(parts, protocolEra)))
       case _ => Vector.empty
     }
     Capture(
       Globals(setup.globals, setup.geometry),
-      kept.map((b, m) =>
-        right("slot")(SlotNo.fromBigInt(b.header.slot)) -> (MirrorStep.nesOf(m) match
-          case Some(i: EraNes.InEra[e]) =>
-            NewEpochState.retype(i.era, sbe)(i.nes).getOrElse(fail(s"$dir: not $name"))
-          case other => fail(s"$dir: $other"))
-      ),
+      kept.map((b, _, m) => right("slot")(SlotNo.fromBigInt(b.header.slot)) -> eraState(dir, m)),
       kept.size,
       txs.size,
-      txs.map(_.body.certificates.size).sum
+      txs.map(_.body.certificates.size).sum,
+      kept.collect {
+        case (b: Block.Shelley, before, after)
+            if b.transactions.exists(tx => certificatesOf(envelopeOf(tx)).nonEmpty) =>
+          CertifiedBlock(
+            right("slot")(SlotNo.fromBigInt(b.header.slot)),
+            before,
+            eraState(dir, after),
+            b.transactions
+          )
+      }
     )
 
   private lazy val captures: Map[String, Capture] =
@@ -231,12 +282,68 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     )
     b.era
 
-  test(s"$name: the captures' blocks of the era hold no certificate") {
+  if belowVersion5 then
+    test(s"$name: every state of the captures has no delta of the pots, which needs a transfer") {
+      captures.toVector.sortBy(_._1).foreach { (dir, c) =>
+        assertEquals(c.states.size, states(dir), dir)
+        c.states.foreach { (slot, nes) =>
+          val ir = d.certState(nes.es.ls.cert).dState.iRewards
+          assertEquals(
+            (ir.deltaReserves, ir.deltaTreasury),
+            (DeltaCoin(0), DeltaCoin(0)),
+            s"$dir $slot"
+          )
+          assert(pparamsOf(nes).protocolMajor < 5, s"$dir $slot")
+        }
+      }
+    }
+
+  test(s"$name: the captures' blocks of the era, their transactions and certificates") {
     assertEquals(
       captures.view.mapValues(c => (c.blocks, c.transactions)).toMap,
       blocks
     )
-    assertEquals(captures.values.map(_.certificates).sum, 0)
+    assertEquals(captures.view.mapValues(_.certificates).toMap, certificates)
+  }
+
+  test(
+    s"$name: the captures' certificates, each transaction's on the state before it: accepted both ways, the state after the block the node's"
+  ) {
+    val judged = captures.toVector.sortBy(_._1).map { (dir, c) =>
+      c.withCertificates.map { r =>
+        val what = s"$dir ${r.slot}"
+        val before = eraState(what, r.before)
+        val ticked = right(s"$what tick")(Sts(Tick.sts[E])(c.globals, (), before, r.slot))
+        val epoch = right("epoch")(EpochNo.fromBigInt(c.globals.epochOf(r.slot.toBigInt)))
+        val accountsL = d.c.certDStateL.andThen(DState.accounts[Accounts[E]])
+        val after = r.transactions.zipWithIndex.foldLeft(ticked.es.ls.cert) {
+          case (cert, (tx, i)) =>
+            val envelope = envelopeOf(tx)
+            // LEDGER drains the withdrawn accounts before DELEGS (`Shelley/Rules/Ledger.hs:323-329`,
+            // cardano-ledger f649f975)
+            val drained = accountsL.modify(
+              EraAccounts.drainAccounts[E](withdrawalsOf(envelope), _)(using d.a)
+            )(cert)
+            val b = EraDelegsRun.both[E](
+              c.globals,
+              r.slot,
+              epoch,
+              right("index")(TxIx.txIxFromIntegral(i).toRight(i)),
+              pparamsOf(ticked),
+              ticked.es.chainAccount,
+              d.certState(drained),
+              certificatesOf(envelope)
+            )
+            assertEquals(b.era, b.flat, what)
+            b.era match
+              case Outcome.Accepted(state) => d.certState.flip(state)
+              case refused                 => fail(s"$what transaction $i: $refused")
+        }
+        assertEquals(d.certState(after), d.certState(r.after.es.ls.cert), what)
+        r.transactions.map(tx => certificatesOf(envelopeOf(tx)).size).sum
+      }.sum
+    }
+    assertEquals(judged.sum, certificates.values.sum)
   }
 
   test(
@@ -418,11 +525,21 @@ class BabbageDelegsCorpusSuite
       .fold(e => fail(s"Babbage's decoder: $e"), identity)
     t.bodyOf.certs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using t.bodyOf.top)
 
+  protected def withdrawalsOf(envelope: Bytes): Withdrawals =
+    val tx = BabbageTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Babbage's decoder: $e"), identity)
+    t.bodyOf.withdrawals[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+      t.bodyOf.top
+    )
+
   protected def pparamsOf(nes: NewEpochState[Babbage]): node.ProtocolParams =
     nes.es.ls.utxo.gov.curPParams
 
   protected val blocks: Map[String, (Int, Int)] =
     Map("fixtures/eras" -> (188, 2), "fixtures/chain-dep" -> (196, 2))
+  protected val certificates: Map[String, Int] =
+    Map("fixtures/eras" -> 0, "fixtures/chain-dep" -> 0)
   protected val states: Map[String, Int] = Map("fixtures/eras" -> 188, "fixtures/chain-dep" -> 196)
   protected val alone: Map[String, (Int, Int, Int)] =
     Map("fixtures/eras" -> (2557, 1767, 188), "fixtures/chain-dep" -> (2645, 1863, 196))
@@ -455,11 +572,21 @@ class AlonzoDelegsCorpusSuite
       .fold(e => fail(s"Alonzo's decoder: $e"), identity)
     t.bodyOf.certs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using t.bodyOf.top)
 
+  protected def withdrawalsOf(envelope: Bytes): Withdrawals =
+    val tx = AlonzoTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Alonzo's decoder: $e"), identity)
+    t.bodyOf.withdrawals[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+      t.bodyOf.top
+    )
+
   protected def pparamsOf(nes: NewEpochState[Alonzo]): node.ProtocolParams =
     nes.es.ls.utxo.gov.curPParams
 
   protected val blocks: Map[String, (Int, Int)] =
     Map("fixtures/eras" -> (192, 2), "fixtures/chain-dep" -> (198, 2))
+  protected val certificates: Map[String, Int] =
+    Map("fixtures/eras" -> 0, "fixtures/chain-dep" -> 0)
   protected val states: Map[String, Int] = Map("fixtures/eras" -> 192, "fixtures/chain-dep" -> 198)
   protected val alone: Map[String, (Int, Int, Int)] =
     Map("fixtures/eras" -> (2892, 1524, 192), "fixtures/chain-dep" -> (2991, 1563, 198))
@@ -477,3 +604,149 @@ class AlonzoDelegsCorpusSuite
     ).map(f => Left(f.ordinal))
   protected val refusalCases: Int = 3
   protected val refusedAlone: Int = 2
+
+/** Shelley's DELEGS on Shelley's era types against the flat rule and the reference's verdicts. */
+class ShelleyDelegsCorpusSuite
+    extends ShelleyDelegsCorpus[Shelley]("Shelley", ProtocolEra.Shelley, RefusalEra.Shelley)(using
+      DelegsEra.shelley,
+      ShelleyBasedEra.SShelley
+    ):
+  private val t = EraTx.shelley
+
+  protected def certificatesOf(envelope: Bytes): Vector[TxCert[Shelley]] =
+    val tx = ShelleyTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Shelley's decoder: $e"), identity)
+    t.bodyOf.certs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using t.bodyOf.top)
+
+  protected def withdrawalsOf(envelope: Bytes): Withdrawals =
+    val tx = ShelleyTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Shelley's decoder: $e"), identity)
+    t.bodyOf.withdrawals[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+      t.bodyOf.top
+    )
+
+  protected def pparamsOf(nes: NewEpochState[Shelley]): node.ProtocolParams =
+    nes.es.ls.utxo.gov.curPParams
+
+  protected val blocks: Map[String, (Int, Int)] =
+    Map("fixtures/eras" -> (100, 2), "fixtures/chain-dep" -> (100, 2))
+  protected val certificates: Map[String, Int] =
+    Map("fixtures/eras" -> 9, "fixtures/chain-dep" -> 9)
+  protected val states: Map[String, Int] = Map("fixtures/eras" -> 100, "fixtures/chain-dep" -> 100)
+  protected val alone: Map[String, (Int, Int, Int)] =
+    Map("fixtures/eras" -> (1420, 785, 100), "fixtures/chain-dep" -> (1420, 785, 100))
+  // a registration again, an unknown account delegated, a genesis key's delegate and VRF key held
+  // by another, a MIR certificate the reserves cannot pay, MIR from the stability window before the
+  // next epoch and a transfer below version 5
+  protected val reached: Set[Either[Int, Int]] =
+    val none = node.Credential.Key(Bytes.empty)
+    Set(
+      DelegFailure.StakeKeyAlreadyRegistered(none),
+      DelegFailure.StakeDelegationImpossible(none),
+      DelegFailure.DuplicateGenesisDelegate(Bytes.empty),
+      DelegFailure.DuplicateGenesisVRF(Bytes.empty),
+      DelegFailure.InsufficientForInstantaneousRewards(node.Pot.Reserves, node.Mismatch(0, 0)),
+      DelegFailure.MIRCertificateTooLateinEpoch(node.Mismatch(0, 0)),
+      DelegFailure.MIRTransferNotCurrentlyAllowed
+    ).map(f => Left(f.ordinal))
+  protected val refusalCases: Int = 3
+  protected val refusedAlone: Int = 2
+  override protected def belowVersion5: Boolean = true
+
+/** Shelley's DELEGS on Allegra's era types against the flat rule and the reference's verdicts. */
+class AllegraDelegsCorpusSuite
+    extends ShelleyDelegsCorpus[Allegra]("Allegra", ProtocolEra.Allegra, RefusalEra.Allegra)(using
+      DelegsEra.allegra,
+      ShelleyBasedEra.SAllegra
+    ):
+  private val t = EraTx.allegra
+
+  protected def certificatesOf(envelope: Bytes): Vector[TxCert[Allegra]] =
+    val tx = AllegraTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Allegra's decoder: $e"), identity)
+    t.bodyOf.certs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using t.bodyOf.top)
+
+  protected def withdrawalsOf(envelope: Bytes): Withdrawals =
+    val tx = AllegraTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Allegra's decoder: $e"), identity)
+    t.bodyOf.withdrawals[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+      t.bodyOf.top
+    )
+
+  protected def pparamsOf(nes: NewEpochState[Allegra]): node.ProtocolParams =
+    nes.es.ls.utxo.gov.curPParams
+
+  protected val blocks: Map[String, (Int, Int)] =
+    Map("fixtures/eras" -> (100, 1), "fixtures/chain-dep" -> (100, 1))
+  protected val certificates: Map[String, Int] =
+    Map("fixtures/eras" -> 0, "fixtures/chain-dep" -> 0)
+  protected val states: Map[String, Int] = Map("fixtures/eras" -> 100, "fixtures/chain-dep" -> 100)
+  protected val alone: Map[String, (Int, Int, Int)] =
+    Map("fixtures/eras" -> (1570, 730, 100), "fixtures/chain-dep" -> (1570, 730, 100))
+  // a registration again, an unknown account delegated, a genesis key's delegate and VRF key held
+  // by another, MIR from the stability window before the next epoch and a transfer below version 5
+  protected val reached: Set[Either[Int, Int]] =
+    val none = node.Credential.Key(Bytes.empty)
+    Set(
+      DelegFailure.StakeKeyAlreadyRegistered(none),
+      DelegFailure.StakeDelegationImpossible(none),
+      DelegFailure.DuplicateGenesisDelegate(Bytes.empty),
+      DelegFailure.DuplicateGenesisVRF(Bytes.empty),
+      DelegFailure.MIRCertificateTooLateinEpoch(node.Mismatch(0, 0)),
+      DelegFailure.MIRTransferNotCurrentlyAllowed
+    ).map(f => Left(f.ordinal))
+  protected val refusalCases: Int = 3
+  protected val refusedAlone: Int = 2
+  override protected def belowVersion5: Boolean = true
+
+/** Shelley's DELEGS on Mary's era types against the flat rule and the reference's verdicts. */
+class MaryDelegsCorpusSuite
+    extends ShelleyDelegsCorpus[Mary]("Mary", ProtocolEra.Mary, RefusalEra.Mary)(using
+      DelegsEra.mary,
+      ShelleyBasedEra.SMary
+    ):
+  private val t = EraTx.mary
+
+  protected def certificatesOf(envelope: Bytes): Vector[TxCert[Mary]] =
+    val tx = MaryTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Mary's decoder: $e"), identity)
+    t.bodyOf.certs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using t.bodyOf.top)
+
+  protected def withdrawalsOf(envelope: Bytes): Withdrawals =
+    val tx = MaryTx
+      .fromEnvelope(envelope, StateLayout.Node11_1)
+      .fold(e => fail(s"Mary's decoder: $e"), identity)
+    t.bodyOf.withdrawals[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+      t.bodyOf.top
+    )
+
+  protected def pparamsOf(nes: NewEpochState[Mary]): node.ProtocolParams =
+    nes.es.ls.utxo.gov.curPParams
+
+  protected val blocks: Map[String, (Int, Int)] =
+    Map("fixtures/eras" -> (98, 1), "fixtures/chain-dep" -> (96, 1))
+  protected val certificates: Map[String, Int] =
+    Map("fixtures/eras" -> 0, "fixtures/chain-dep" -> 0)
+  protected val states: Map[String, Int] = Map("fixtures/eras" -> 98, "fixtures/chain-dep" -> 96)
+  protected val alone: Map[String, (Int, Int, Int)] =
+    Map("fixtures/eras" -> (1550, 704, 98), "fixtures/chain-dep" -> (1510, 698, 96))
+  // a registration again, an unknown account delegated, a genesis key's delegate and VRF key held
+  // by another, MIR from the stability window before the next epoch and a transfer below version 5
+  protected val reached: Set[Either[Int, Int]] =
+    val none = node.Credential.Key(Bytes.empty)
+    Set(
+      DelegFailure.StakeKeyAlreadyRegistered(none),
+      DelegFailure.StakeDelegationImpossible(none),
+      DelegFailure.DuplicateGenesisDelegate(Bytes.empty),
+      DelegFailure.DuplicateGenesisVRF(Bytes.empty),
+      DelegFailure.MIRCertificateTooLateinEpoch(node.Mismatch(0, 0)),
+      DelegFailure.MIRTransferNotCurrentlyAllowed
+    ).map(f => Left(f.ordinal))
+  protected val refusalCases: Int = 3
+  protected val refusedAlone: Int = 2
+  override protected def belowVersion5: Boolean = true
