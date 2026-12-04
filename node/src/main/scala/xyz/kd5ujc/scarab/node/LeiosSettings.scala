@@ -20,11 +20,12 @@ final case class LeiosAdaptiveSettings(
 )
 
 /** Configuration/Leios.hs:24-131 and POM.hs:390,443-445,828,876 at cardano-node b004fe0c.
-  * `LeiosMinOfferLead` is recognised but read no more: the node of rc-2026w49 has no offer lead
+  * `LeiosMinOfferLead` is no key of the node's: the node of rc-2026w49 has no offer lead
   * (cardano-node 78843ec2 `cardano-node/src/Cardano/Node/Configuration/POM.hs` reads no such key,
   * and ouroboros-consensus a65b396b offers by the notify log, `Ouroboros/Consensus/Leios/
-  * NotifyLog.hs:184-217`). `configured` names explicit keys so an unused-setting diagnostic does
-  * not report defaults the operator never requested.
+  * NotifyLog.hs:184-217`), so a configuration that sets it is read as one with any other key the
+  * node does not know (`ignoredKeys`). `configured` names explicit keys so an unused-setting
+  * diagnostic does not report defaults the operator never requested.
   */
 final case class LeiosSettings(
     egressBudgetMbps: Double = 250,
@@ -39,7 +40,6 @@ object LeiosSettings:
     List[NodeConfig.TopLevelKey](
       "EgressBudgetMbps",
       "LeiosDbConfig",
-      "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements"
     )
 
