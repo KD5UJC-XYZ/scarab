@@ -7,7 +7,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import cats.{Id, Monad}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, ProtVerParity, WhetherContinue}
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, VersionWord16, WhetherContinue}
 import xyz.kd5ujc.scarab.ledger.{StorageError, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{
   BothLevels,
@@ -122,26 +122,30 @@ enum EbRefusal:
   * 2416493b): the closure's transactions, read back from the store and decoded as an endorser block
   * holds them, applied in order with `Intervene` to the announcing block's ledger state ticked to
   * the endorser block's slot, which is the state they meet if a later block certifies the endorser
-  * block. A transaction the node's [[LeiosTxCache]] holds as validated under the protocol version's
-  * parity of that state is reapplied, only its state-dependent checks run again (`reapplyTx`,
+  * block. A transaction the node's [[LeiosTxCache]] holds as validated under the major protocol
+  * version of that state is reapplied, only its state-dependent checks run again (`reapplyTx`,
   * `:511-518`); every other one is applied in full (`applyTx`, `:519-542`), and those that apply
-  * are recorded in the cache as validated under that parity, also when a later one sinks the
-  * closure (`recordValidated`, `abandon`, `:544-565`).
+  * are recorded in the cache as validated under that version, also when a later one sinks the
+  * closure (`recordValidated`, `abandon`, `:544-565`). The cache's key is the full major version at
+  * rc-2026w49 (`protocolVersion`, ouroboros-consensus a65b396b `Shelley/Leios.hs:212, 221-223,
+  * 257`), where 2416493b keyed it on the version modulo 2.
   */
 object LeiosClosureCheck:
 
   /** How a closure's transaction is taken (`decide`, `LeiosVoting.hs:495-502` at 2416493b). */
   enum Step derives CanEqual:
-    /** The cache holds it as validated under the state's parity: `reapplyTx`. */
+    /** The cache holds it as validated under the state's major version: `reapplyTx`. */
     case Reapply
 
     /** Anything else: `applyTx`, with every check. */
     case Apply
 
   object Step:
-    /** `decide` of a transaction against the cache's `cached` under `parity`. */
-    def of(cached: Option[Either[Unit, ProtVerParity]], parity: ProtVerParity): Step =
-      if cached.contains(Right(parity)) then Reapply else Apply
+    /** `decide` of a transaction against the cache's `cached` under `protVer` (`== SJust
+      * (TxValidated protocolVersion)`, `Leios/Voting.hs:472-474` at ouroboros-consensus a65b396b).
+      */
+    def of(cached: Option[Either[Unit, VersionWord16]], protVer: VersionWord16): Step =
+      if cached.contains(Right(protVer)) then Reapply else Apply
 
   /** What [[goValidate]] reached: the verdict, and the transactions it validated in full that
     * applied, which the cache records (`newly`).
@@ -229,8 +233,11 @@ object LeiosClosureCheck:
     Sts(Tick.sts[Dijkstra](using ShelleyBasedEra.SDijkstra))(rules, (), nes, slot)
       .map(DijkstraState.of)
 
-  /** `parity = protVerParity (leiosCurrentProtVer lcfg st0)` (`LeiosVoting.hs:486` at 2416493b). */
-  def parityOf(state: DijkstraState): ProtVerParity = ProtVerParity.of(BigInt(state.protocolMajor))
+  /** `protocolVersion = toVersionWord16 . pvMajor` of the state's parameters
+    * (`Shelley/Leios.hs:221-223` at ouroboros-consensus a65b396b).
+    */
+  def protVerOf(state: DijkstraState): VersionWord16 =
+    VersionWord16.toVersionWord16(state.protocolMajor)
 
   /** `goValidate` (`LeiosVoting.hs:504-542` at 2416493b): each transaction of the closure, in its
     * order, on the state the ones before it left, at the slot and in the context of `env`: by
@@ -473,7 +480,7 @@ object LeiosClosureCheck:
     * (`EbClosureUnreadable`, `:475-476`); then the stored outputs every transaction's inputs name
     * read from `utxoStore` (`getTransactionKeySets` of all of them, and `resolveValues`,
     * `:478-485`); then each transaction's step decided against one read of `cache` under the
-    * state's parity, [[goValidate]] asking `whetherContinue` before each transaction
+    * state's major version, [[goValidate]] asking `whetherContinue` before each transaction
     * ([[goValidateWhile]]), and the transactions it validated in full recorded in `cache` in one
     * update, whatever the verdict, also when it stopped.
     *
@@ -570,7 +577,7 @@ object LeiosClosureCheck:
       env: DijkstraPoolEnv,
       whetherContinue: F[WhetherContinue]
   )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
-    val parity = parityOf(state)
+    val protVer = protVerOf(state)
     val rebuild = Rebuild(refs.txRefs.toVector.map((h, n) => (h, n.value.toLong)), stored, limits)
     for
       // only which signatures to verify ahead: the steps are decided on the read after the
@@ -583,11 +590,11 @@ object LeiosClosureCheck:
       (utxo, _) <- Async[F].both(
         UtxoStore.complete(utxoStore, state.utxo, MirrorDijkstra.inputs(closure.map(_._2))),
         warm(closure.collect {
-          case (h, tx) if Step.of(early(h), parity) == Step.Apply => witnessChecks(tx)
+          case (h, tx) if Step.of(early(h), protVer) == Step.Apply => witnessChecks(tx)
         }.flatten)
       )
       cached <- cache.lookup
-      decided = closure.map((h, t) => (h, t, Step.of(cached(h), parity)))
+      decided = closure.map((h, t) => (h, t, Step.of(cached(h), protVer)))
       checked <- goValidateWhile(
         decided,
         state.withUtxo(utxo),
@@ -595,5 +602,5 @@ object LeiosClosureCheck:
         Some(rebuild),
         whetherContinue
       )
-      _ <- cache.insertApplied(checked.validated, parity).whenA(checked.validated.nonEmpty)
+      _ <- cache.insertApplied(checked.validated, protVer).whenA(checked.validated.nonEmpty)
     yield checked.verdict

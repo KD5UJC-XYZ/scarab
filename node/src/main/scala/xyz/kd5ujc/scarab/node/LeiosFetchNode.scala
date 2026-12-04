@@ -163,15 +163,15 @@ final class LeiosFetchNode[F[_]] private (
     * ([[announcedLocally]]), then the body ([[LeiosFetchArrival.forgedBlock]]) and the closure
     * ([[LeiosFetchArrival.forgedTxs]]), each written before the next, whose writes the servers
     * offer, the closure's transactions then recorded in the transaction cache as applied under the
-    * forge's parity. Not mirrored (#54): no egress credit; no traces of the forged and stored
-    * endorser block.
+    * forge's major protocol version. Not mirrored (#54): no egress credit; no traces of the forged
+    * and stored endorser block.
     */
   val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb[F]:
     def forged(announcing: AnnouncingHeader, eb: ForgedLeiosEb)(using
         Raise[F, LeiosStoreError]
     ): F[Unit] =
       announcedLocally(announcing) *> arrival.forgedBlock(eb.point, eb.body) *>
-        arrival.forgedTxs(eb.point, eb.closure, eb.txsProtVerParity)
+        arrival.forgedTxs(eb.point, eb.closure, eb.txsProtVer)
 
   /** `processAnnouncementCentrally` of an announcement the node forged (`ForgedLocally`,
     * `LeiosDemoLogic.hs` 1784-1853 and 2425-2436 at ouroboros-consensus 2416493b): counted once per

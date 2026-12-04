@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.{Header, VrfCert}
 import xyz.kd5ujc.scarab.ledger.{HeaderBodyEncoding, HeaderVersionInfo, HeaderVrf}
 import xyz.kd5ujc.scarab.ledger.{LeiosBlock, LeiosBlockBody, LeiosHeader}
@@ -425,15 +425,15 @@ object BlockBuilder:
   )
 
   object Endorsing:
-    /** The endorser block of `transactions`, forged in `slot` and revalidated under a protocol
-      * version of parity `parity`.
+    /** The endorser block of `transactions`, forged in `slot` and revalidated under the major
+      * protocol version `protVer`.
       */
     def apply(
         slot: BigInt,
-        parity: ProtVerParity,
+        protVer: VersionWord16,
         transactions: NonEmptyVector[Tx[TxLevel.Top, Dijkstra]]
     ): Endorsing =
-      new Endorsing(transactions, ForgedLeiosEb.forge(slot, parity, transactions))
+      new Endorsing(transactions, ForgedLeiosEb.forge(slot, protVer, transactions))
 
   /** What a Dijkstra snapshot is partitioned into: the ranking block's transactions, and the run
     * after them an endorser block takes, oldest first, with what it counts for.
@@ -447,11 +447,12 @@ object BlockBuilder:
 
     /** `mkEb` 's endorser block of the run, forged in `slot` (`Shelley/Ledger/Forge.hs:172-212` of
       * ouroboros-consensus-cardano at 2416493b): none when the run is empty, so that a block with
-      * nothing left for an endorser block announces none. `parity` is that of the protocol version
-      * of the ticked state the pool revalidated the run on (`protVerParity`, `:182-185`).
+      * nothing left for an endorser block announces none. `protVer` is the major protocol version
+      * of the ticked state the pool revalidated the run on (`validatedUnder`,
+      * `Shelley/Ledger/Forge.hs:112-115` at ouroboros-consensus a65b396b).
       */
-    def endorsing(slot: BigInt, parity: ProtVerParity): Option[Endorsing] =
-      NonEmptyVector.fromVector(endorsedTransactions).map(Endorsing(slot, parity, _))
+    def endorsing(slot: BigInt, protVer: VersionWord16): Option[Endorsing] =
+      NonEmptyVector.fromVector(endorsedTransactions).map(Endorsing(slot, protVer, _))
 
   /** `snapshotPartition` (`implSnapshotPartition`, ouroboros-consensus 2416493b
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs:760-773`):
