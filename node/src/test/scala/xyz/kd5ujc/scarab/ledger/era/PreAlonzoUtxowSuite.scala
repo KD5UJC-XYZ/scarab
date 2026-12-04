@@ -53,6 +53,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoEvent,
   UtxoPredFailure,
   UtxoStateDefect,
+  StoredOutputs,
   UtxowRule
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
@@ -130,7 +131,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     certOf: CertState[E] =:= ShelleyCertState,
     mirOf: MirSigners[E] =:= Set[Bytes],
-    utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]
+    utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
+    storedOut: StoredTxOut[E]
 ) extends FunSuite:
   import PreAlonzoUtxowSuite.*
   import PreAlonzoUtxoSuite.{leaf, uint, put, isKey, right}
@@ -156,7 +158,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       context: UtxoContext[E],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id]
-  )(using Judge[F, Rec]): F[Unit]
+  )(using Judge[F, Rec], StoredOutputs[F, E]): F[Unit]
 
   /** An era failure of UTXO as the flat failure it projects to. */
   protected def projectUtxo(f: UtxoPredFailure[E]): UtxoFailure
@@ -184,6 +186,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       def tell(l: Events): F[Unit] = summon[Stateful[F, S]].modify((u, g, e) => (u, g, e ++ l))
     given Raise[F, UtxoStateDefect] = summon[Raise[F, Defect]].contramap(Left(_))
     given Raise[F, LedgerDefect] = summon[Raise[F, Defect]].contramap(Right(_))
+
+    /** Each stored output read where it is asked for. */
+    def direct: StoredOutputs[F, E] = StoredOutputs.direct[F, E]
 
   // ---- a transaction both ways, with the state it is judged on
 
@@ -275,7 +280,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       .judge(
         judge.nest(
           eraRule(env, j.typed, contextOf(j, validation, build), j.ctx.verdicts, j.ctx.decoder)(
-            using judge
+            using
+            judge,
+            Caps.direct
           )
         ),
         RuleT.Policy.Accumulate
@@ -959,15 +966,21 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     * `Rules/ValidationMode.hs:85-89`, cardano-ledger f649f975), and UTXO changes the state as when
     * checked.
     */
-  test(s"$eraName: under ValidateNone no predicate is checked and no signature verified") {
+  test(
+    s"$eraName: under ValidateNone no predicate is checked, no signature verified, no output read"
+  ) {
     import RuleT.given
     val j = withTx(signed)(body = put(3, uint(signed.slot + 7)), wits = withScripts(never))
     val counting = CountingVerdicts(j.ctx.verdicts)
     val asked = counting.asked
+    // the reads of the spent outputs UTXOW's predicates alone make (`readAt`); UTXO's change of the
+    // state reads what it spends through `read`, which UTXOW never calls
+    given stored: CountingStored[F, E] = CountingStored(Caps.direct)
     val gov = right("governance state")(ShelleyGovStateRecord.fromStored[E](govOf(j.state.gov)))
     val env = UtxoEnv[E](j.slot, right("parameters")(record.pparams(j.pp)), certOf.flip(j.cert))
     for build <- builds; validation <- policies do
       asked.set(0)
+      stored.readsAt.set(0)
       given Judge[F, Rec] = Judge.validateNone[F, Rec]
       val result = Judgment
         .judge(
@@ -979,6 +992,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       result match
         case Right(Right(((after, _, _), _))) =>
           assertEquals(asked.get, 0, s"$build $validation: verdicts asked")
+          assertEquals(stored.readsAt.get, 0, s"$build $validation: spent outputs read")
           // UTXO's change of the state: the inputs spent, the outputs made
           val keys = after.utxo.utxo.toMap.keySet
           val id = j.flat.body.id
@@ -988,8 +1002,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
             s"$build $validation"
           )
         case other => fail(s"$build $validation: $other")
-    // and checked, the signatures are asked for
+    // and checked, the signatures are asked for and the spent outputs read, by UTXOW and by UTXO's
+    // predicates
     asked.set(0)
+    stored.readsAt.set(0)
     val checked = Judgment.judge(
       summon[Judge[F, Rec]].nest(
         eraRule(
@@ -1004,6 +1020,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     )(j.globals, (j.state, gov, Chain.empty))
     assert(checked.exists(_.isLeft), checked.toString)
     assertEquals(asked.get, j.flat.witnesses.vkeys.size)
+    assertEquals(stored.readsAt.get, 2)
   }
 
   /** The injections into the era's UTXOW failure (`InjectRuleFailure "UTXOW"`) and the embedding of
@@ -1012,7 +1029,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   protected def injectionsAndEmbedding(
       identity: InjectUtxowFailure[ShelleyUtxowPredFailure[E], E],
       ppup: InjectUtxowFailure[ShelleyPpupPredFailure[E], E],
+      ppupExpected: ShelleyPpupPredFailure[E] => Rec,
       shelleyUtxo: ReferenceBuild => InjectUtxowFailure[ShelleyUtxoPredFailure[E], E],
+      bootAttrs: ShelleyUtxoPredFailure[E],
+      bootAttrsExpected: ReferenceBuild => Rec,
       embed: EmbedUtxoInUtxow[E]
   ): Unit =
     def unwrap(f: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E]): Rec = utxowOf(f)
@@ -1028,9 +1048,13 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
           .getOrElse(fail("no minor"))
       )
     )
-    unwrap(ppup.injectFailure(update)) match
-      case ShelleyUtxowPredFailure.UtxoFailure(_) => ()
-      case other                                  => fail(s"PPUP's not in UTXO's: $other")
+    // PPUP's failure, whole, in UTXO's in UTXOW's
+    assertEquals(unwrap(ppup.injectFailure(update)), ppupExpected(update))
+    // Shelley's UTXO failure through the standalone injection of each build, the bootstrap
+    // attributes' failure, whose form differs by build in Allegra and Mary, whole
+    builds.foreach(b =>
+      assertEquals(unwrap(shelleyUtxo(b).injectFailure(bootAttrs)), bootAttrsExpected(b), s"$b")
+    )
     val empty = ShelleyUtxoPredFailure.InputSetEmptyUTxO[E]()
     builds.foreach(b =>
       assertEquals(
@@ -1048,6 +1072,15 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     }
 
 object PreAlonzoUtxowSuite extends munit.Assertions:
+  /** Stored outputs that count the reads of a set's outputs at given inputs (`readAt`). */
+  final class CountingStored[F[_], E <: EraTag](underlying: StoredOutputs[F, E])
+      extends StoredOutputs[F, E]:
+    val readsAt = new java.util.concurrent.atomic.AtomicInteger(0)
+    def read(stored: Map[TxIn, FlatTxOut]): F[UTxO[E]] = underlying.read(stored)
+    override def readAt(utxo: Utxo, keys: Iterable[TxIn]): F[UTxO[E]] =
+      readsAt.incrementAndGet()
+      underlying.readAt(utxo, keys)
+
   /** Verdicts that count the signature checks asked of them. */
   final class CountingVerdicts(underlying: Verdicts) extends Verdicts:
     val asked = new java.util.concurrent.atomic.AtomicInteger(0)
@@ -1145,7 +1178,7 @@ class ShelleyEraUtxowSuite
       context: UtxoContext[Shelley],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id]
-  )(using Judge[F, Rec]): F[Unit] =
+  )(using Judge[F, Rec], StoredOutputs[F, Shelley]): F[Unit] =
     import RuleT.given
     import Caps.given
     summon[UtxowRule[F, Shelley]].utxowTransition(env, tx, context, verdicts, decoder)
@@ -1198,10 +1231,20 @@ class ShelleyEraUtxowSuite
   }
 
   test("Shelley: each injection into Shelley's UTXOW failure, and UTXO's embedding") {
+    // the outputs whose bootstrap attributes are too big, of the recorded case
+    val outs = eraFailures(recordedNamed("utxo-bootstrap-attributes-too-big")).toList
+      .collect { case ShelleyUtxowPredFailure.UtxoFailure(u) => u }
+      .collectFirst { case ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(os) => os }
+      .getOrElse(fail("no bootstrap attributes' failure"))
     injectionsAndEmbedding(
       InjectUtxowFailure.shelley,
       InjectUtxowFailure.shelleyUtxo(using InjectUtxoFailure.shelleyPpup),
+      p => ShelleyUtxowPredFailure.UtxoFailure(ShelleyUtxoPredFailure.UpdateFailure(p)),
       _ => InjectUtxowFailure.shelleyUtxo(using InjectUtxoFailure.shelley),
+      ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs),
+      // the identity in Shelley, under every build
+      _ =>
+        ShelleyUtxowPredFailure.UtxoFailure(ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)),
       EmbedUtxoInUtxow.shelley
     )
   }
@@ -1218,7 +1261,8 @@ abstract class AllegraStyleUtxowSuite[E <: EraTag](
     StateGovState[E] =:= StoredShelleyGovState,
     CertState[E] =:= ShelleyCertState,
     MirSigners[E] =:= Set[Bytes],
-    xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]
+    xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
+    StoredTxOut[E]
 ) extends PreAlonzoUtxowSuite[E](refusalEra, protocolEra, eraName):
   import PreAlonzoUtxoSuite.{drop, uint, put}
   import PreAlonzoUtxowSuite.*
@@ -1303,7 +1347,7 @@ class AllegraEraUtxowSuite
       context: UtxoContext[Allegra],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id]
-  )(using Judge[F, Rec]): F[Unit] =
+  )(using Judge[F, Rec], StoredOutputs[F, Allegra]): F[Unit] =
     import RuleT.given
     import Caps.given
     summon[UtxowRule[F, Allegra]].utxowTransition(env, tx, context, verdicts, decoder)
@@ -1316,10 +1360,27 @@ class AllegraEraUtxowSuite
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
   test("Allegra: each injection into Allegra's UTXOW failure, and UTXO's embedding") {
+    // the outputs whose bootstrap attributes are too big, of the recorded case under 11.1
+    val outs = eraFailures(recordedNamed("utxo-bootstrap-attributes-too-big")).toList
+      .collect { case ShelleyUtxowPredFailure.UtxoFailure(u) => u }
+      .collectFirst { case AllegraUtxoPredFailure.OutputTooBigUTxO(os) => os }
+      .getOrElse(fail("no bootstrap attributes' failure"))
     injectionsAndEmbedding(
       InjectUtxowFailure.allegra,
       InjectUtxowFailure.allegraUtxo(using InjectUtxoFailure.allegraPpup),
+      p => ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.UpdateFailure(p)),
       b => InjectUtxowFailure.allegraShelleyUtxo(AllegraUtxo.injectShelleyFailure(b)),
+      ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs),
+      // 11.1 makes it Allegra's output too big (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger
+      // f649f975); the later builds keep it (`:381-394` at 9df9f98c)
+      {
+        case ReferenceBuild.Release11_1 =>
+          ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          ShelleyUtxowPredFailure.UtxoFailure(
+            AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+          )
+      },
       EmbedUtxoInUtxow.allegra
     )
     val own = AllegraUtxoPredFailure.InputSetEmptyUTxO[Allegra]()
@@ -1346,7 +1407,7 @@ class MaryEraUtxowSuite
       context: UtxoContext[Mary],
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id]
-  )(using Judge[F, Rec]): F[Unit] =
+  )(using Judge[F, Rec], StoredOutputs[F, Mary]): F[Unit] =
     import RuleT.given
     import Caps.given
     summon[UtxowRule[F, Mary]].utxowTransition(env, tx, context, verdicts, decoder)
@@ -1359,10 +1420,27 @@ class MaryEraUtxowSuite
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
   test("Mary: each injection into Mary's UTXOW failure, and UTXO's embedding") {
+    // the outputs whose bootstrap attributes are too big, of the recorded case under 11.1
+    val outs = eraFailures(recordedNamed("utxo-bootstrap-attributes-too-big")).toList
+      .collect { case ShelleyUtxowPredFailure.UtxoFailure(u) => u }
+      .collectFirst { case AllegraUtxoPredFailure.OutputTooBigUTxO(os) => os }
+      .getOrElse(fail("no bootstrap attributes' failure"))
     injectionsAndEmbedding(
       InjectUtxowFailure.mary,
       InjectUtxowFailure.maryUtxo(using InjectUtxoFailure.maryPpup),
+      p => ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.UpdateFailure(p)),
       b => InjectUtxowFailure.maryShelleyUtxo(MaryUtxo.injectShelleyFailure(b)),
+      ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs),
+      // 11.1 makes it Allegra's output too big (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger
+      // f649f975); the later builds keep it (`:381-394` at 9df9f98c)
+      {
+        case ReferenceBuild.Release11_1 =>
+          ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          ShelleyUtxowPredFailure.UtxoFailure(
+            AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+          )
+      },
       EmbedUtxoInUtxow.mary
     )
   }
