@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals, RuleT}
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   Build,
@@ -46,6 +47,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   GenesisDelegate,
   InstantaneousRewards,
   KeyHash,
+  Mary,
+  Shelley,
   ShelleyBasedEra,
   ShelleyCertState,
   SlotNo,
@@ -278,16 +281,28 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     s"$name: POOL's checks of the network, the metadata hash and, from version 11, the VRF key"
   ) {
     val other = if g.networkId.wire == 0 then 1 else 0
-    assertEquals(
-      refused(judged(empty, Vector(t.mkRegPoolTxCert(params(6, network = other))))),
-      List(
-        poolF(PoolFailure.WrongNetworkPool(FlatMismatch(other, g.networkId.wire), poolId(6).bytes))
+    val wrongNetwork = judged(empty, Vector(t.mkRegPoolTxCert(params(6, network = other))))
+    // `hardforkAlonzoValidatePoolAccountAddressNetID` (`Shelley/Era.hs:248-251`, cardano-ledger
+    // f649f975): from version 5; before it any network is accepted
+    if major > 4 then
+      assertEquals(
+        refused(wrongNetwork),
+        List(
+          poolF(
+            PoolFailure.WrongNetworkPool(FlatMismatch(other, g.networkId.wire), poolId(6).bytes)
+          )
+        )
       )
-    )
+    else accepted(wrongNetwork)
+    // `restrictPoolMetadataHash` (`Shelley/SoftForks.hs:11-14`, cardano-ledger f649f975): above
+    // 4.0, so from Mary's 4.1 on, and a hash of any size at 4.0 and below
+    val tooBig = Vector(t.mkRegPoolTxCert(params(6, metadataHash = Some(33))))
+    val restricted = if major > 4 then ppE else ppE.copy(protocolMajor = 4, protocolMinor = 1)
     assertEquals(
-      refused(judged(empty, Vector(t.mkRegPoolTxCert(params(6, metadataHash = Some(33)))))),
+      refused(judged(empty, tooBig, pp = restricted)),
       List(poolF(PoolFailure.PoolMedataHashTooBig(poolId(6).bytes, 33)))
     )
+    accepted(judged(empty, tooBig, pp = ppE.copy(protocolMajor = 4, protocolMinor = 0)))
     accepted(judged(empty, Vector(t.mkRegPoolTxCert(params(6, metadataHash = Some(32))))))
     // a VRF key a pool registered earlier in the transaction, checked from version 11 only
     val twice = Vector(regPool(7), t.mkRegPoolTxCert(params(8, vrfOf = 57)))
@@ -433,88 +448,95 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
 
   private val noRewards = empty.dState.iRewards
 
-  test(
-    s"$name: MIR to accounts from either pot, added to the epoch's earlier ones from Alonzo on"
-  ) {
-    val ir = noRewards.copy(
-      reserves = Sorted.map(Vector(cred(1) -> Coin(100))),
-      treasury = Sorted.map(Vector(cred(2) -> Coin(10))),
-      deltaReserves = DeltaCoin(-50),
-      deltaTreasury = DeltaCoin(50)
-    )
-    val s = withRewards(ir)
-    val after = accepted(
-      judged(
-        s,
-        Vector(
-          mir(MIRPot.ReservesMIR, 1 -> 30, 2 -> 40),
-          mir(MIRPot.TreasuryMIR, 2 -> -5, 3 -> 1000)
+  // the two below need version 5 (`hardforkAlonzoAllowMIRTransfer`), which the eras before Alonzo
+  // never run; those eras' MIR below version 5 has its own tests further down
+  if major > 4 then
+    test(
+      s"$name: MIR to accounts from either pot, added to the epoch's earlier ones from Alonzo on"
+    ) {
+      val ir = noRewards.copy(
+        reserves = Sorted.map(Vector(cred(1) -> Coin(100))),
+        treasury = Sorted.map(Vector(cred(2) -> Coin(10))),
+        deltaReserves = DeltaCoin(-50),
+        deltaTreasury = DeltaCoin(50)
+      )
+      val s = withRewards(ir)
+      val after = accepted(
+        judged(
+          s,
+          Vector(
+            mir(MIRPot.ReservesMIR, 1 -> 30, 2 -> 40),
+            mir(MIRPot.TreasuryMIR, 2 -> -5, 3 -> 1000)
+          )
         )
       )
-    )
-    assertEquals(
-      after.dState.iRewards.reserves,
-      Sorted.map(Vector(cred(1) -> Coin(130), cred(2) -> Coin(40)))
-    )
-    assertEquals(
-      after.dState.iRewards.treasury,
-      Sorted.map(Vector(cred(2) -> Coin(5), cred(3) -> Coin(1000)))
-    )
-    // the reserves and their delta are what a pot may pay: 5000 - 50
-    assertEquals(
-      refused(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4851)))),
-      List(
-        delegF(
-          DelegFailure.InsufficientForInstantaneousRewards(Pot.Reserves, FlatMismatch(4951, 4950))
+      assertEquals(
+        after.dState.iRewards.reserves,
+        Sorted.map(Vector(cred(1) -> Coin(130), cred(2) -> Coin(40)))
+      )
+      assertEquals(
+        after.dState.iRewards.treasury,
+        Sorted.map(Vector(cred(2) -> Coin(5), cred(3) -> Coin(1000)))
+      )
+      // the reserves and their delta are what a pot may pay: 5000 - 50
+      assertEquals(
+        refused(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4851)))),
+        List(
+          delegF(
+            DelegFailure.InsufficientForInstantaneousRewards(Pot.Reserves, FlatMismatch(4951, 4950))
+          )
         )
       )
-    )
-    assert(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4850))).isInstanceOf[Outcome.Accepted])
-    // an entry made negative; the signed entries stay in the state for the next certificate
-    val negative = refused(
-      judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> -101), mir(MIRPot.ReservesMIR, 1 -> 1)))
-    )
-    assertEquals(negative, List(delegF(DelegFailure.MIRProducesNegativeUpdate)))
-    // the pot's own when more is drawn than it has after a negative entry, both failures recorded
-    assertEquals(
-      refused(judged(s, Vector(mir(MIRPot.TreasuryMIR, 2 -> -20, 4 -> 2000)))).toSet,
-      Set(
-        delegF(DelegFailure.MIRProducesNegativeUpdate),
-        delegF(
-          DelegFailure.InsufficientForInstantaneousRewards(Pot.Treasury, FlatMismatch(1990, 1050))
+      assert(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4850))).isInstanceOf[Outcome.Accepted])
+      // an entry made negative; the signed entries stay in the state for the next certificate
+      val negative = refused(
+        judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> -101), mir(MIRPot.ReservesMIR, 1 -> 1)))
+      )
+      assertEquals(negative, List(delegF(DelegFailure.MIRProducesNegativeUpdate)))
+      // the pot's own when more is drawn than it has after a negative entry, both failures recorded
+      assertEquals(
+        refused(judged(s, Vector(mir(MIRPot.TreasuryMIR, 2 -> -20, 4 -> 2000)))).toSet,
+        Set(
+          delegF(DelegFailure.MIRProducesNegativeUpdate),
+          delegF(
+            DelegFailure.InsufficientForInstantaneousRewards(Pot.Treasury, FlatMismatch(1990, 1050))
+          )
         )
       )
-    )
-  }
+    }
 
-  test(s"$name: MIR transfers between the pots, against what each has after the epoch's rewards") {
-    val ir = noRewards.copy(
-      reserves = Sorted.map(Vector(cred(1) -> Coin(1000))),
-      deltaTreasury = DeltaCoin(7)
-    )
-    val s = withRewards(ir)
-    val moved = accepted(
-      judged(s, Vector(transfer(MIRPot.ReservesMIR, 4000), transfer(MIRPot.TreasuryMIR, 3)))
-    )
-    assertEquals(moved.dState.iRewards.deltaReserves, DeltaCoin(-3997))
-    assertEquals(moved.dState.iRewards.deltaTreasury, DeltaCoin(4004))
-    // the reserves less their rewards: 5000 - 1000
-    assertEquals(
-      refused(judged(s, Vector(transfer(MIRPot.ReservesMIR, 4001)))),
-      List(delegF(DelegFailure.InsufficientForTransfer(Pot.Reserves, FlatMismatch(4001, 4000))))
-    )
-    assertEquals(
-      refused(judged(s, Vector(transfer(MIRPot.TreasuryMIR, 1008)))),
-      List(delegF(DelegFailure.InsufficientForTransfer(Pot.Treasury, FlatMismatch(1008, 1007))))
-    )
-    assertEquals(
-      refused(judged(s, Vector(transfer(MIRPot.TreasuryMIR, -1)))),
-      List(delegF(DelegFailure.MIRNegativeTransfer(Pot.Treasury, -1)))
-    )
-  }
+  if major > 4 then
+    test(
+      s"$name: MIR transfers between the pots, against what each has after the epoch's rewards"
+    ) {
+      val ir = noRewards.copy(
+        reserves = Sorted.map(Vector(cred(1) -> Coin(1000))),
+        deltaTreasury = DeltaCoin(7)
+      )
+      val s = withRewards(ir)
+      val moved = accepted(
+        judged(s, Vector(transfer(MIRPot.ReservesMIR, 4000), transfer(MIRPot.TreasuryMIR, 3)))
+      )
+      assertEquals(moved.dState.iRewards.deltaReserves, DeltaCoin(-3997))
+      assertEquals(moved.dState.iRewards.deltaTreasury, DeltaCoin(4004))
+      // the reserves less their rewards: 5000 - 1000
+      assertEquals(
+        refused(judged(s, Vector(transfer(MIRPot.ReservesMIR, 4001)))),
+        List(delegF(DelegFailure.InsufficientForTransfer(Pot.Reserves, FlatMismatch(4001, 4000))))
+      )
+      assertEquals(
+        refused(judged(s, Vector(transfer(MIRPot.TreasuryMIR, 1008)))),
+        List(delegF(DelegFailure.InsufficientForTransfer(Pot.Treasury, FlatMismatch(1008, 1007))))
+      )
+      assertEquals(
+        refused(judged(s, Vector(transfer(MIRPot.TreasuryMIR, -1)))),
+        List(delegF(DelegFailure.MIRNegativeTransfer(Pot.Treasury, -1)))
+      )
+    }
 
   test(s"$name: MIR below version 5: no transfer, no negative entry, a later entry replacing one") {
-    val pp4 = ppE.copy(protocolMajor = 4)
+    // the era's own version where it is below 5
+    val pp4 = if major > 4 then ppE.copy(protocolMajor = 4) else ppE
     val s = withRewards(noRewards.copy(reserves = Sorted.map(Vector(cred(1) -> Coin(100)))))
     assertEquals(
       refused(judged(s, Vector(transfer(MIRPot.ReservesMIR, 1)), pp = pp4)),
@@ -540,7 +562,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     // `(Map.union credCoinMap' instantaneousRewards, potAmount)` (`Shelley/Rules/Deleg.hs:358-360`,
     // cardano-ledger f649f975): the delta is not counted. The flat rule counts it; no chain has a
     // delta below version 5, where no transfer is allowed and the deltas start each epoch at zero.
-    val pp4 = ppE.copy(protocolMajor = 4)
+    // the era's own version where it is below 5
+    val pp4 = if major > 4 then ppE.copy(protocolMajor = 4) else ppE
     val s = withRewards(noRewards.copy(deltaReserves = DeltaCoin(100)))
     val env = DelegsEnv[E](slot, epoch, TxIx.minBound, d.pparams(pp4), d.tx(), account)
     EraDelegsRun.era[E](
@@ -575,7 +598,9 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     accepted(
       judged(
         populated,
-        Vector(mir(MIRPot.ReservesMIR, 1 -> 1), transfer(MIRPot.TreasuryMIR, 1)),
+        // a transfer from version 5 only
+        mir(MIRPot.ReservesMIR, 1 -> 1) +:
+          Vector(transfer(MIRPot.TreasuryMIR, 1)).filter(_ => major > 4),
         at = early
       )
     )
@@ -727,6 +752,86 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
         )
       )
     )
+
+/** The injections of an era before Alonzo into its DELEG, POOL, DELPL and DELEGS (`Shelley/Rules/
+  * {Deleg,Pool,Delpl,Delegs}.hs` and Allegra's and Mary's `Rules/{Deleg,Pool,Delpl,Delegs}.hs`,
+  * cardano-ledger f649f975), each failure nested as the reference nests it, and the embeddings the
+  * rules wrap their sub-rules' failures and events with. The families reduce to Shelley's types at
+  * the era, which the suite of each era shows by the evidence it passes.
+  */
+abstract class PreAlonzoDelegsInjections[E <: EraTag](name: String, major: Int)(using
+    d: DelegsEra[E],
+    deleg: rules.InjectDelegFailure[ShelleyDelegPredFailure[E], E],
+    pool: rules.InjectPool[E],
+    delpl: rules.InjectDelplFailure[rules.ShelleyDelplPredFailure[E], E],
+    delplPool: rules.InjectDelplFailure[rules.ShelleyPoolPredFailure[E], E],
+    delplDeleg: rules.InjectDelplFailure[ShelleyDelegPredFailure[E], E],
+    delegs: rules.InjectDelegsFailure[rules.ShelleyDelegsPredFailure[E], E],
+    delegsDelpl: rules.InjectDelegsFailure[rules.ShelleyDelplPredFailure[E], E],
+    delegsPool: rules.InjectDelegsFailure[rules.ShelleyPoolPredFailure[E], E],
+    delegsDeleg: rules.InjectDelegsFailure[ShelleyDelegPredFailure[E], E],
+    delegsFamily: rules.DelegsPredFailure[E] =:= rules.ShelleyDelegsPredFailure[E],
+    delegsEvent: rules.DelegsEvent[E] =:= rules.ShelleyDelegsEvent[E]
+) extends ShelleyDelegsCases[E](name, major):
+  import rules.*
+  test(
+    s"$name's injections into DELEG, POOL, DELPL and DELEGS, each failure nested as the reference's"
+  ) {
+    def ok[A](e: Either[?, A]): A = e.fold(x => fail(s"$x"), identity)
+    val cred = Credential.KeyHashObj[Staking](
+      ok(KeyHash.fromBytes[Staking](Bytes.fromArray(Array.fill(28)(1.toByte))))
+    )
+    val poolId = ok(KeyHash.fromBytes[StakePool](Bytes.fromArray(Array.fill(28)(2.toByte))))
+    val delegF = ShelleyDelegPredFailure.StakeKeyNotRegisteredDELEG[E](cred)
+    val poolF = ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[E](poolId)
+    val inDelpl = ShelleyDelplPredFailure.DelegFailure[E](d.deleg.flip(delegF))
+    val poolInDelpl = ShelleyDelplPredFailure.PoolFailure[E](d.pool.flip(poolF))
+    val inDelegs = ShelleyDelegsPredFailure.DelplFailure[E](d.delpl.flip(inDelpl))
+    val registered = PoolEvent.RegisterPool[E](poolId)
+    val newEpoch = ShelleyDelegEvent.DelegNewEpoch[E](EpochNo.fromUnsigned(3L))
+    // DELEG and POOL: the identities, POOL's event too
+    assertEquals(d.deleg(deleg.injectFailure(delegF)), delegF)
+    assertEquals(d.pool(pool.injectFailure(poolF)), poolF)
+    assertEquals(d.poolEvent(pool.injectEvent(registered)), registered)
+    // DELPL: its own, POOL's as `PoolFailure`, DELEG's as `DelegFailure`
+    assertEquals(d.delpl(delpl.injectFailure(inDelpl)), inDelpl)
+    assertEquals(d.delpl(delplPool.injectFailure(poolF)), poolInDelpl)
+    assertEquals(d.delpl(delplDeleg.injectFailure(delegF)), inDelpl)
+    // DELEGS: its own, and DELPL's and the rules' below it wrapped in `DelplFailure`
+    assertEquals(delegsFamily(delegs.injectFailure(inDelegs)), inDelegs)
+    assertEquals(delegsFamily(delegsDelpl.injectFailure(inDelpl)), inDelegs)
+    assertEquals(delegsFamily(delegsDeleg.injectFailure(delegF)), inDelegs)
+    assertEquals(
+      delegsFamily(delegsPool.injectFailure(poolF)),
+      ShelleyDelegsPredFailure.DelplFailure[E](d.delpl.flip(poolInDelpl))
+    )
+    // the embeddings the rules wrap their sub-rules' failures and events with
+    assertEquals(d.embedDelpl.wrapDelegFailed(delegF), inDelpl)
+    assertEquals(d.embedDelpl.wrapPoolFailed(d.pool.flip(poolF)), poolInDelpl)
+    assertEquals(
+      d.embedDelpl.wrapPoolEvent(d.poolEvent.flip(registered)),
+      ShelleyDelplEvent.PoolEvent[E](d.poolEvent.flip(registered))
+    )
+    assertEquals(
+      d.embedDelpl.wrapDelegEvent(newEpoch),
+      ShelleyDelplEvent.DelegEvent[E](d.delegEvent.flip(newEpoch))
+    )
+    assertEquals(d.embed.wrapFailed(inDelpl), inDelegs)
+    val delplEvent = ShelleyDelplEvent.DelegEvent[E](d.delegEvent.flip(newEpoch))
+    assertEquals(
+      d.embed.wrapEvent(delplEvent),
+      ShelleyDelegsEvent.DelplEvent[E](d.delplEvent.flip(delplEvent))
+    )
+  }
+
+/** Shelley's certificate rules on Shelley's era types, at Shelley's version 2. */
+class ShelleyDelegsSuite extends PreAlonzoDelegsInjections[Shelley]("Shelley", 2)
+
+/** Shelley's certificate rules on Allegra's era types, at Allegra's version 3. */
+class AllegraDelegsSuite extends PreAlonzoDelegsInjections[Allegra]("Allegra", 3)
+
+/** Shelley's certificate rules on Mary's era types, at Mary's version 4. */
+class MaryDelegsSuite extends PreAlonzoDelegsInjections[Mary]("Mary", 4)
 
 /** Shelley's certificate rules on Babbage's era types. */
 class BabbageDelegsSuite extends ShelleyDelegsCases[Babbage]("Babbage", 8):

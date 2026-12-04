@@ -18,8 +18,12 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TxEnv
 }
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTestKit}
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTestKit}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyPParams, ShelleyTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DELEGS,
   DelegEnv,
@@ -54,16 +58,20 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   focus
 }
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   CertState,
   ChainAccountState,
   EpochNo,
   EraTag,
+  Mary,
+  Shelley,
   ShelleyCertState,
   SlotNo,
   TxIx
 }
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Shelley's DELEGS on the era types (`DELEGS.delegsTransition`, cardano-ledger f649f975
   * `Shelley/Rules/Delegs.hs`) and the flat `ShelleyDelegs` on the same certificates and state, for
@@ -97,6 +105,71 @@ object EraDelegsRun:
   )
 
   object DelegsEra:
+    /** A transaction of Shelley's form, with one input, no output and a fee of 0, and a time to
+      * live (Shelley) or the start of a validity interval (Allegra, Mary), which DELEGS does not
+      * read; `extra` adds the fields after the fee.
+      */
+    private def preAlonzoTx(fields: Int, extra: Bytes): Bytes =
+      import Cb.*
+      val input = arr(bytes(Bytes.fromArray(Array.fill(32)(1.toByte))), uint(0))
+      arr(
+        Bytes.fromArray(Array((0xa0 + fields).toByte)) ++ uint(0) ++ arr(input) ++ uint(1) ++
+          arr() ++ uint(2) ++ uint(0) ++ extra,
+        map(),
+        `null`
+      )
+
+    private def shelleyPParams(pp: ProtocolParams) =
+      ShelleyPParams.fromStored(pp).fold(e => sys.error(s"$e"), identity)
+
+    given shelley: DelegsEra[Shelley] =
+      DelegsEra[Shelley](
+        pp => PParams[Shelley](shelleyPParams(pp)),
+        () =>
+          ShelleyTx
+            .fromEnvelope(preAlonzoTx(4, Cb.uint(3) ++ Cb.uint(1000)), StateLayout.Node11_1)
+            .fold(e => sys.error(s"$e"), identity),
+        summon,
+        summon,
+        summon,
+        summon,
+        summon,
+        summon,
+        summon
+      )
+
+    given allegra: DelegsEra[Allegra] =
+      DelegsEra[Allegra](
+        pp => PParams[Allegra](shelleyPParams(pp)),
+        () =>
+          AllegraTx
+            .fromEnvelope(preAlonzoTx(4, Cb.uint(8) ++ Cb.uint(100)), StateLayout.Node11_1)
+            .fold(e => sys.error(s"$e"), identity),
+        summon,
+        summon,
+        summon,
+        summon,
+        summon,
+        summon,
+        summon
+      )
+
+    given mary: DelegsEra[Mary] =
+      DelegsEra[Mary](
+        pp => PParams[Mary](shelleyPParams(pp)),
+        () =>
+          MaryTx
+            .fromEnvelope(preAlonzoTx(4, Cb.uint(8) ++ Cb.uint(100)), StateLayout.Node11_1)
+            .fold(e => sys.error(s"$e"), identity),
+        summon,
+        summon,
+        summon,
+        summon,
+        summon,
+        summon,
+        summon
+      )
+
     given alonzo: DelegsEra[Alonzo] =
       DelegsEra[Alonzo](
         pp => PParams[Alonzo](AlonzoPParams.fromStored(pp).fold(e => sys.error(s"$e"), identity)),
