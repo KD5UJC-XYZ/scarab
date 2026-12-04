@@ -238,6 +238,7 @@ the cutoff, and no requirement that a linked review reach the head) is the owner
 | Node-to-client: queries, submission, rejections | `ntc` |
 | A decoder | none beyond `check`; a new entry point gets a fuzz target; a decoder change also runs `scripts/sbtw "fuzz 100000 1 4"`, which `fuzz-gate.yml` now runs in CI on a pull request that touches a decoder, the fuzz project, the CDDL schemas or the fixtures (running it locally first saves a round trip) |
 | `scripts/devnet/**` | `python3 -m unittest discover -s scripts/tests` and the scenario the change touches |
+| `docker/devnet/**`, the release image's recipe or launcher | `python3 scripts/devnet_compose_check.py --build` ([the devnet Compose file](docs/running/devnet-compose.md#the-check)) |
 
 Two areas, two scenarios: run them at the same time (distinct `--name`s), at most two devnets at
 once on a shared machine. Repeats (three relays, two ntc runs) and `soak` are flakiness checks and

@@ -19,6 +19,9 @@ none is rolled back; `--blocks all` records up to 10 blocks behind the tip. The 
 
 ## Devnet scenarios (`scripts/devnet.py`)
 
+For a newcomer's devnet, made from published images with one `docker compose up` and no build, see
+[A local devnet with Docker Compose](devnet-compose.md); the scenarios below are the test harness.
+
 `devnet.py` drives Docker containers: a `cardano-testnet` cluster of three Haskell pools from the
 reference image, and the Scala node running from a frozen copy of the compiled classes in
 `scarab-jdk:local`. The Scala node shares a reference container's network namespace because
