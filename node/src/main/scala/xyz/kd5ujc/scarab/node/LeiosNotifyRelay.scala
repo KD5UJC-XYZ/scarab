@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import scala.collection.immutable.{Queue as Fifo, SortedMap}
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, ElId, ElState, LeiosAnnouncements}
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.bls.Vote
 import xyz.kd5ujc.scarab.ledger.OfferedPart
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer
@@ -42,13 +43,15 @@ object LeiosMinOfferLead:
 /** One downstream peer's LeiosNotify queue, its credits and what it has been announced
   * (`OutgoingLeiosNotify` and the credit counter, `NodeToNode.hs` 408-428 and 769-785 at
   * ouroboros-consensus 2416493b): `credits` the requests no reply is queued for yet, `messages` the
-  * replies queued, served first in first out, and `announced` the points whose announcement was
-  * queued to this peer with the parts since offered, kept to the immutable tip.
+  * replies queued, served first in first out, `announced` the points whose announcement was queued
+  * to this peer with the parts since offered, and `announcingBlocks` the hashes of the announcing
+  * blocks queued to it with their slots, each kept to the immutable tip.
   */
 final case class LeiosNotifyOutgoing(
     credits: Int,
     messages: Fifo[Reply],
-    announced: SortedMap[EbPoint, Set[OfferedPart]]
+    announced: SortedMap[EbPoint, Set[OfferedPart]],
+    announcingBlocks: Map[Bytes, Word64]
 ):
   /** `incr`: one credit more, none where the peer already holds `depth`. */
   def requested(depth: Int): Option[LeiosNotifyOutgoing] =
@@ -63,7 +66,8 @@ final case class LeiosNotifyOutgoing(
       LeiosNotifyOutgoing(
         credits - 1,
         messages.enqueue(Reply.Announcement(HfcHeader.Dijkstra(anc.header.raw))),
-        announced.updatedWith(anc.fields.point)(_.orElse(Some(Set.empty)))
+        announced.updatedWith(anc.fields.point)(_.orElse(Some(Set.empty))),
+        announcingBlocks.updated(anc.headerHash, anc.fields.election.slot)
       )
     )
 
@@ -85,16 +89,23 @@ final case class LeiosNotifyOutgoing(
             LeiosNotifyOutgoing(
               credits - 1,
               messages.enqueue(reply),
-              announced.updated(point, offered + part)
+              announced.updated(point, offered + part),
+              announcingBlocks
             )
           case Some(_) | None => this
 
   /** The pump's enqueue of a vote of the vote state's subscription (`pumpNext`'s `getNextVote`,
-    * `NodeToNode.hs` 859 and 915-933): `MsgLeiosVotes` of the one vote, queued where the peer has a
-    * credit, dropped otherwise.
+    * `NodeToNode.hs` 859 and 915-933): `MsgLeiosVotes` of the one vote, queued where this peer was
+    * sent the vote's announcing block and has a credit, dropped otherwise. The reference relays one
+    * ordered log to each peer, in which a vote comes only after its announcement
+    * (`leiosNotifyServer`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:191-223`), and its client disconnects a
+    * peer that sends a vote for an announcing block it did not send (`checkLeiosVotes`,
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a queue that dropped
+    * the announcement for want of a credit must not send the vote.
     */
   def voting(vote: Vote): LeiosNotifyOutgoing =
-    if credits > 0 then
+    if credits > 0 && announcingBlocks.contains(vote.announcingRbHash.bytes) then
       copy(credits = credits - 1, messages = messages.enqueue(Reply.Votes(Vector(vote))))
     else this
 
@@ -107,11 +118,14 @@ final case class LeiosNotifyOutgoing(
     */
   def prunedTo(immTip: Option[Word64]): LeiosNotifyOutgoing =
     val tip = immTip.fold(BigInt(0))(_.toBigInt)
-    copy(announced = announced.dropWhile((point, _) => point.slot.toBigInt < tip))
+    copy(
+      announced = announced.dropWhile((point, _) => point.slot.toBigInt < tip),
+      announcingBlocks = announcingBlocks.filter((_, slot) => slot.toBigInt >= tip)
+    )
 
 object LeiosNotifyOutgoing:
   /** `emptyOutgoingLeiosNotify`, with no credit. */
-  val empty: LeiosNotifyOutgoing = LeiosNotifyOutgoing(0, Fifo.empty, SortedMap.empty)
+  val empty: LeiosNotifyOutgoing = LeiosNotifyOutgoing(0, Fifo.empty, SortedMap.empty, Map.empty)
 
   /** One peer's queue, the `TVar` of `OutgoingLeiosNotify` (`NodeToNode.hs` 408-428): a reply is
     * queued only through [[modify]], which wakes a [[next]] that waits whenever it leaves a reply

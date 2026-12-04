@@ -121,6 +121,12 @@ enum LeiosNotifyFault extends DomainError:
   /** `MsgCanceled` before the client quit (`LeiosNotifyUnexpectedMsgCancel`). */
   case UnexpectedCancel
 
+  /** A vote for an announcing block this peer never sent, by its hash
+    * (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:345-350, 474-477`).
+    */
+  case VoteWithoutAnnouncement(rbHash: xyz.kd5ujc.scarab.codec.Bytes)
+
   def message: String = this match
     case AnnouncementMissing => "an announcement whose header announces no endorser block"
     case Announcement(slot, hash, error) =>
@@ -129,3 +135,5 @@ enum LeiosNotifyFault extends DomainError:
       s"the announcement of ${hash.hex} at slot $slot is past the era history's horizon"
     case Offer(offer)     => offer.message
     case UnexpectedCancel => "a MsgCanceled before the client quit"
+    case VoteWithoutAnnouncement(rbHash) =>
+      s"a vote for the announcing block ${rbHash.hex}, which the peer never sent"
