@@ -320,8 +320,8 @@ object Block:
   /** A block of a Shelley-based era read as [[decodeShelley]] reads it, up to its header: the whole
     * block parsed as CBOR, the envelope and the header of the era its tag names, with the same
     * refusals; its body's segments not read ([[Segments]]). A Dijkstra block is read whole, as
-    * [[decodeShelley]] reads it (the `Left`). The checks of [[segregated]] (the counts of bodies and
-    * witness sets, the auxiliary data's indices) are left to the reader of the segments
+    * [[decodeShelley]] reads it (the `Left`). The checks of [[segregated]] (the counts of bodies
+    * and witness sets, the auxiliary data's indices) are left to the reader of the segments
     * ([[Segments.read]]).
     */
   private[ledger] def decodeSegments(raw: Bytes): Either[ChainError, Either[Block, Segments]] =
@@ -329,7 +329,9 @@ object Block:
       envelope(root, None).flatMap {
         case Enveloped.Shelley(era, n) =>
           val version = DecoderVersion.of(era)
-          shelley(era, version, n).map((header, parts) => Right(Segments(era, header, version, parts)))
+          shelley(era, version, n).map((header, parts) =>
+            Right(Segments(era, header, version, parts))
+          )
         case Enveloped.Dijkstra => LeiosBlock.read(root).map(b => Left(Dijkstra(b)))
         // no epoch slots are given, so the envelope refuses a Byron block before this
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
@@ -338,10 +340,10 @@ object Block:
 
   private[ledger] object Segments:
     /** What a reader of the segments reads them with, each refusal the block decoder's: a segment
-      * that is an array ([[list]]), the auxiliary data a map ([[auxiliaryMap]]), a key of it of
-      * the shape `decodeInt` reads ([[key]]), an index within the bodies ([[index]]), the counts
-      * of bodies and witness sets equal ([[counts]]), a duplicate index ([[duplicate]]), and the
-      * block once its segments are read ([[block]]).
+      * that is an array ([[list]]), the auxiliary data a map ([[auxiliaryMap]]), a key of it of the
+      * shape `decodeInt` reads ([[key]]), an index within the bodies ([[index]]), the counts of
+      * bodies and witness sets equal ([[counts]]), a duplicate index ([[duplicate]]), and the block
+      * once its segments are read ([[block]]).
       */
     def list(n: Node): Either[ChainError, Vector[Node]] = Block.list(n)
 
@@ -350,7 +352,11 @@ object Block:
       case _ =>
         Left(
           fail(
-            LedgerDecodeError.Expected(DecodeField.AuxiliaryData, LedgerDecodeError.Shape.Map, n.value)
+            LedgerDecodeError.Expected(
+              DecodeField.AuxiliaryData,
+              LedgerDecodeError.Shape.Map,
+              n.value
+            )
           )
         )
 
@@ -369,13 +375,17 @@ object Block:
       )
 
     def counts(bodies: Int, witnesses: Int): Either[ChainError, Unit] =
-      Either.cond(bodies == witnesses, (), fail(LedgerDecodeError.BodyWitnessCount(bodies, witnesses)))
+      Either.cond(
+        bodies == witnesses,
+        (),
+        fail(LedgerDecodeError.BodyWitnessCount(bodies, witnesses))
+      )
 
     val duplicate: ChainError = fail(LedgerDecodeError.DuplicateKey(DecodeField.AuxiliaryData))
 
     /** The block of `segments`, read by [[segregated]] after the reader of the segments read them:
-      * its transactions' parts, and the size and the hash of its body, of the bytes they were
-      * read from.
+      * its transactions' parts, and the size and the hash of its body, of the bytes they were read
+      * from.
       */
     def block(segments: Segments): Either[ChainError, Shelley] =
       segregated(segments.parts, segments.era, segments.version).map(body =>

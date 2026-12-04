@@ -270,11 +270,12 @@ object PraosBlockHeader:
       def protVerBlockHeader(block: Block[PraosBlockHeader, Babbage]): ProtVer =
         block.blockHeader.protVer
 
-/** Why a Shelley, Allegra, Mary, Alonzo or Babbage block's bytes are not a block in the era's
-  * types ([[ShelleyEraBlock]], [[AlonzoBlock]]), by whose the failure is, as for Conway's (`conway.ConwayBlockError`): the block decoder refused them ([[Decode]]) or
-  * read a block of another era ([[OtherEra]]); the era's types refuse what it read ([[Era]]); or
-  * the node's own two readings of the same bytes disagree, or a value the decoder's own bounds rule
-  * out came of them ([[Projection]]), which is no fault of the bytes.
+/** Why a Shelley, Allegra, Mary, Alonzo or Babbage block's bytes are not a block in the era's types
+  * ([[ShelleyEraBlock]], [[AlonzoBlock]]), by whose the failure is, as for Conway's
+  * (`conway.ConwayBlockError`): the block decoder refused them ([[Decode]]) or read a block of
+  * another era ([[OtherEra]]); the era's types refuse what it read ([[Era]]); or the node's own two
+  * readings of the same bytes disagree, or a value the decoder's own bounds rule out came of them
+  * ([[Projection]]), which is no fault of the bytes.
   */
 enum AlonzoBlockError:
   case Decode(cause: ChainError)

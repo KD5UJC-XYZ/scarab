@@ -80,12 +80,12 @@ object ShelleyBlockBody:
     *   - the counts of bodies and witness sets equal (`:266-274`);
     *
     * and then the transactions put together from their parts by `tx` (`segWitAnnTx`), with the
-    * block's size and hash, of the bytes the segments were read from, which the block decoder
-    * reads them into (`FlatBlock.Segments.block`). The block decoder's own reading
+    * block's size and hash, of the bytes the segments were read from, which the block decoder reads
+    * them into (`FlatBlock.Segments.block`). The block decoder's own reading
     * (`FlatBlock.decodeShelley`) checks the counts and the indices before any part is read
-    * ([[ofDecoded]]); this reading does not. The CBOR of the whole block is parsed before any of
-    * it is read, as for every era: a block whose bytes are not CBOR is refused for that, wherever
-    * the fault is.
+    * ([[ofDecoded]]); this reading does not. The CBOR of the whole block is parsed before any of it
+    * is read, as for every era: a block whose bytes are not CBOR is refused for that, wherever the
+    * fault is.
     */
   private def ofSegments[E <: EraTag, B, W, A](
       segments: FlatBlock.Segments,
@@ -257,10 +257,10 @@ object ShelleyBlockBody:
 
 /** The blocks of Shelley, Allegra and Mary in the era's types, read from their bytes: the header
   * TPraos's ([[TPraosBlockHeader]]), the body Shelley's, its segments read in the reference's order
-  * from the start ([[ShelleyBlockBody.ofSegments]]), so that a body the reference refuses is refused
-  * for the cause the reference gives (#85; Alonzo's and Babbage's readers read through the block
-  * decoder's reading first, [[AlonzoBlock]]). A refusal is typed by whose it is, as for Alonzo's
-  * and Babbage's blocks ([[AlonzoBlockError]]).
+  * from the start ([[ShelleyBlockBody.ofSegments]]), so that a body the reference refuses is
+  * refused for the cause the reference gives (#85; Alonzo's and Babbage's readers read through the
+  * block decoder's reading first, [[AlonzoBlock]]). A refusal is typed by whose it is, as for
+  * Alonzo's and Babbage's blocks ([[AlonzoBlockError]]).
   */
 object ShelleyEraBlock:
   /** A block's bytes read once: the block decoder's reading of them (`envelope`, which the node's

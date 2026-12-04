@@ -6,20 +6,15 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{
-  Block as FlatBlock,
-  ChainError,
-  DecodeField,
-  LedgerDecodeError
-}
+import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, EraTag, Mary, Shelley}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** The block readers of Shelley, Allegra and Mary ([[ShelleyEraBlock]], #85), which read a body's
   * segments in the reference's order (`DecCBOR (Annotator (ShelleyBlockBody era))`,
-  * `Shelley/BlockBody/Internal.hs:246-290`, cardano-ledger f649f975): every body, every witness set,
-  * the auxiliary data's entries in wire order, then the indices and the counts. Held to:
+  * `Shelley/BlockBody/Internal.hs:246-290`, cardano-ledger f649f975): every body, every witness
+  * set, the auxiliary data's entries in wire order, then the indices and the counts. Held to:
   *   - the block decoder and the era's body reader that reads through it
   *     (`FlatBlock.decodeShelley`, `ShelleyBlockBody.shelleyOf` and the others): every block of the
   *     three eras the repository's captures hold (`fixtures/eras`, `fixtures/chain-dep`, the
@@ -116,8 +111,8 @@ class ShelleyEraBlockSuite extends FunSuite:
     readers.find(_.era == era).getOrElse(fail(s"no reader of $era"))
 
   /** The era reader's reading of `raw` and the reading through the block decoder agree: both
-    * refuse, or both read the same envelope, header fields, transactions, size and hash. Whether
-    * it was read.
+    * refuse, or both read the same envelope, header fields, transactions, size and hash. Whether it
+    * was read.
     */
   private def alike[E <: EraTag](r: EraReader[E], what: String, raw: Bytes): Boolean =
     layouts
@@ -177,13 +172,17 @@ class ShelleyEraBlockSuite extends FunSuite:
       ).map(Bytes(_))
     }
 
-  test("byte mutants of captured blocks of each era are refused by the era reader as by the decoder") {
+  test(
+    "byte mutants of captured blocks of each era are refused by the era reader as by the decoder"
+  ) {
     val outcomes = readers.map { r =>
       val withTxs = captured
         .filter((_, era, _) => era == r.era)
-        .filter((at, _, raw) => ok(at)(FlatBlock.decodeShelley(raw)) match
-          case b: FlatBlock.Shelley => b.transactions.nonEmpty
-          case _                    => false)
+        .filter((at, _, raw) =>
+          ok(at)(FlatBlock.decodeShelley(raw)) match
+            case b: FlatBlock.Shelley => b.transactions.nonEmpty
+            case _                    => false
+        )
         .take(2)
       assert(withTxs.nonEmpty, s"${r.era}: a captured block with a transaction")
       val judged = withTxs.flatMap((at, _, raw) =>
@@ -260,14 +259,27 @@ class ShelleyEraBlockSuite extends FunSuite:
     val raw = captured
       .filter(_._2 == r.era)
       .map(_._3)
-      .find(raw => items(items(raw)(1).original)(1).value match
-        case Value.Arr(xs) => xs.nonEmpty
-        case _             => false)
+      .find(raw =>
+        items(items(raw)(1).original)(1).value match
+          case Value.Arr(xs) => xs.nonEmpty
+          case _             => false
+      )
       .getOrElse(fail(s"no captured ${r.era} block with a transaction"))
     val parts = items(items(raw)(1).original)
-    (parts(0).original, items(parts(1).original).map(_.original), items(parts(2).original).map(_.original), parts(3).original)
+    (
+      parts(0).original,
+      items(parts(1).original).map(_.original),
+      items(parts(2).original).map(_.original),
+      parts(3).original
+    )
 
-  private def block(r: EraReader[?], header: Bytes, bodies: Vector[Bytes], wits: Vector[Bytes], aux: Bytes) =
+  private def block(
+      r: EraReader[?],
+      header: Bytes,
+      bodies: Vector[Bytes],
+      wits: Vector[Bytes],
+      aux: Bytes
+  ) =
     Cb.arr(Cb.uint(r.tag), Cb.arr(header, Cb.arr(bodies*), Cb.arr(wits*), aux))
 
   /** The era reader's cause and the block decoder's, each a refusal. */
@@ -317,7 +329,13 @@ class ShelleyEraBlockSuite extends FunSuite:
       val outOfRange = uint(BigInt(bodies.size + 5))
       val (e3, f3) = causes(
         r,
-        block(r, header, bodies, wits, map(uint(0) -> bytes(Bytes(Vector(1.toByte))), outOfRange -> map()))
+        block(
+          r,
+          header,
+          bodies,
+          wits,
+          map(uint(0) -> bytes(Bytes(Vector(1.toByte))), outOfRange -> map())
+        )
       )
       assert(e3.isInstanceOf[AlonzoBlockError.Era], s"${r.era}: $e3")
       assertEquals(
@@ -332,7 +350,9 @@ class ShelleyEraBlockSuite extends FunSuite:
       // an index out of range and one witness set too many: the index's
       val (e4, f4) = causes(r, block(r, header, bodies, wits :+ wits(0), map(outOfRange -> map())))
       e4 match
-        case AlonzoBlockError.Decode(ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, n))) =>
+        case AlonzoBlockError.Decode(
+              ChainError.Decode(_, LedgerDecodeError.TransactionIndex(_, n))
+            ) =>
           assertEquals(n, bodies.size, r.era.toString)
         case other => fail(s"${r.era}: $other")
       assertEquals(
@@ -348,7 +368,10 @@ class ShelleyEraBlockSuite extends FunSuite:
           decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1))
         )
       )
-      assertEquals(f5, Left(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1))))
+      assertEquals(
+        f5,
+        Left(decodeFailure(LedgerDecodeError.BodyWitnessCount(bodies.size, wits.size + 1)))
+      )
       // and the template itself is read
       assert(alike(r, s"${r.era} template", block(r, header, bodies, wits, aux)))
     }
