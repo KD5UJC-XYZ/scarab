@@ -133,7 +133,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
   /** One reply in its turn, with what was read of it ahead ([[prepare]]); refused as [[handle]]. */
   def arrived(arrival: LeiosNotifyArrival)(using Raise[F, PeerError]): F[Unit] =
     arrival match
-      case LeiosNotifyArrival.Votes(vs)    => vs.traverse_(vote)
+      case LeiosNotifyArrival.Votes(vs)    => votesOf(vs)
       case LeiosNotifyArrival.Other(other) => answered(other)
 
   private def answered(
@@ -264,22 +264,27 @@ private[node] final class LeiosNotifyHandling[F[_]](
   private def recordOffer(point: EbPoint, offer: PeerOffer): F[Unit] =
     vars.offerings.update(LeiosRollForward.recordOffer(_, point, offer)) *> shared.wake
 
-  /** One vote of `MsgLeiosVotes` (`NodeToNode.hs` 717-766): refused, ending the connection, when it
-    * is for an announcing block this peer never sent (`checkLeiosVotes`'s first check,
+  /** `MsgLeiosVotes` (`NodeToNode.hs` 717-766): the whole message refused, ending the connection,
+    * when one of its votes is for an announcing block this peer never sent, before any of them is
+    * counted (`checkLeiosVotes` over the message, then `addVote` of each vote it accepted,
     * `ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:474-477`; rc-2026w48 ignored
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171` and
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:456-477`; rc-2026w48 ignored
     * such a vote only to stay compatible with the Leios prototype, consensus 966b2c856); otherwise
-    * added to the vote state in its turn ([[LeiosVotes.commit]]), where a vote that does not count
-    * is dropped, as there; a vote counted is told, and its block's certificate where the block has
-    * one. The vote state's defect is the node's, never a verdict on the vote.
+    * each vote added to the vote state in its turn ([[counted]]).
     */
-  private def vote(verified: LeiosVotes.Verified)(using Raise[F, PeerError]): F[Unit] =
-    val v = verified.vote
+  private def votesOf(vs: Vector[LeiosVotes.Verified])(using Raise[F, PeerError]): F[Unit] =
     peerState.get.flatMap { st =>
-      if st.sentAnnouncingBlock(v.announcingRbHash.bytes) then counted(verified)
-      else refused[F, Unit](LeiosNotifyFault.VoteWithoutAnnouncement(v.announcingRbHash.bytes))
+      vs.map(_.vote.announcingRbHash.bytes).find(rb => !st.sentAnnouncingBlock(rb)) match
+        case Some(rb) => refused[F, Unit](LeiosNotifyFault.VoteWithoutAnnouncement(rb))
+        case None     => vs.traverse_(counted)
     }
 
+  /** One vote of `MsgLeiosVotes`, added to the vote state in its turn ([[LeiosVotes.commit]]),
+    * where a vote that does not count is dropped, as there; a vote counted is told, and its block's
+    * certificate where the block has one. The vote state's defect is the node's, never a verdict on
+    * the vote.
+    */
   private def counted(verified: LeiosVotes.Verified)(using Raise[F, PeerError]): F[Unit] =
     val v = verified.vote
     Handle

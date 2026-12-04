@@ -604,6 +604,31 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     }
   }
 
+  dirs.test("a message with one vote for a block the peer never sent counts none of its votes") {
+    dir =>
+      // `checkLeiosVotes` runs over the whole message before the first `addVote`
+      // (ouroboros-consensus a65b396b `Network/NodeToNode/LeiosNotify.hs:157-171`)
+      node(dir).use { (fetch, _) =>
+        val stray = rbHash(44)
+        val other = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(1)), stray))
+        for
+          votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          sent = LeiosNotifyPeerState.empty
+            .announcedBlock(first.headerHash, first.fields.election.slot)
+          handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
+            peer(h.handle(LeiosNotification.Votes(Vector(vote(0), other))))
+          )
+          counted <- votes.voters(voted)
+        yield
+          assertEquals(
+            handled,
+            Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteWithoutAnnouncement(stray.bytes)))
+          )
+          assert(counted.isEmpty)
+      }
+  }
+
   // --- a round trip: the node's client against the node's server ---
 
   private val chainSource = new ChainSyncServer.Source[IO, Bytes]:
