@@ -271,6 +271,48 @@
     }
    ]
   },
+  "def ledger.era.Val#pointwiseInject": {
+   "class": "Mirror",
+   "digest": "2da0914f00533a44",
+   "evidence": [
+    "AllegraEraUtxoSuite",
+    "MaryEraUtxoSuite"
+   ],
+   "note": "pointwise with an injected coin on the right, the one form the rules compare by (Allegra's validateOutputTooSmallUTxO); there the reference's map comparison meets an empty map and is each quantity against 0. The general pointwise is not mirrored: CanonicalMaps.pointWise passes the right map's subtrees as the left argument when it recurses (:107-109), so its result for two non-empty maps depends on the shape of the tree",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Val.hs",
+     "lines": [
+      75,
+      75
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "pointwise"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      222,
+      223
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "pointwise"
+    },
+    {
+     "file": "libs/cardano-data/src/Data/CanonicalMaps.hs",
+     "lines": [
+      104,
+      106
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "pointWise"
+    }
+   ]
+  },
   "def ledger.era.Val#size": {
    "class": "Mirror",
    "digest": "186bfe1bd23d8901",

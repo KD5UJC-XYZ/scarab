@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.rules
 
-import cats.Monad
+import cats.{Eval, Monad}
 import cats.data.{Chain, NonEmptyList, NonEmptyMap, NonEmptySet}
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
+import scala.annotation.unused
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
@@ -23,6 +24,7 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test}
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   CertState,
@@ -30,6 +32,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Conway,
   DeltaCoin,
   EraTag,
+  Mary,
+  Shelley,
   SlotNo,
   UTxOState,
   UtxoTables,
@@ -38,8 +42,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 // The predicates of UTXO as the reference writes them, each generic in its era and asking for the
-// reference's classes (cardano-ledger f649f975, the `Rules/Utxo.hs` of each era), and Conway's UTXO
-// transition, which runs them and embeds UTXOS. Each object is the module of the era that defines its
+// reference's classes (cardano-ledger f649f975, the `Rules/Utxo.hs` of each era), and the UTXO
+// transitions of Shelley, Allegra (which Mary runs), Alonzo, Babbage and Conway, which run them and
+// embed PPUP (to Mary) or UTXOS (from Alonzo). Each object is the module of the era that defines its
 // functions, and each function has the reference's name and the constraints of its signature. A
 // predicate reports the failure type of its era (`UtxoFailures.scala`), and the rule injects it into
 // its own.
@@ -119,6 +124,26 @@ enum AlonzoUtxoEvent[E <: EraTag]:
   case TotalDeposits(txBodyHash: Bytes, depositChange: Coin)
   case TxUTxODiff(consumed: UTxO[E], created: UTxO[E])
 
+/** `data UtxoEvent era` (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxo.hs:146-155`,
+  * cardano-ledger f649f975): the events of Shelley's UTXO, the change of the deposits a transaction
+  * makes, by the hash of its body (`hashAnnotated`, its id), PPUP's, and the outputs it spends and
+  * creates. Named for the era here, as [[UtxoEvent]] is the family of UTXO's events (`EraRuleEvent
+  * "UTXO" era`).
+  */
+enum ShelleyUtxoEvent[E <: EraTag]:
+  case TotalDeposits(txBodyHash: Bytes, depositChange: Coin)
+  case UpdateEvent(event: PpupEvent[E])
+  case TxUTxODiff(consumed: UTxO[E], created: UTxO[E])
+
+/** `data AllegraUtxoEvent era` (`eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxo.hs:
+  * 122-131`, cardano-ledger f649f975): the events of Allegra's UTXO, which Mary's is, Shelley's in
+  * another order.
+  */
+enum AllegraUtxoEvent[E <: EraTag]:
+  case UpdateEvent(event: PpupEvent[E])
+  case TotalDeposits(txBodyHash: Bytes, depositChange: Coin)
+  case TxUTxODiff(consumed: UTxO[E], created: UTxO[E])
+
 /** Why the UTxO state could not be changed: what only a damaged store or an output the state's
   * vocabulary cannot hold gives, where the reference reads its own state with no refusal. Neither
   * is a verdict of the rules.
@@ -157,6 +182,19 @@ object StoredOutputs:
   * cardano-ledger f649f975).
   */
 object ShelleyUtxo:
+  /** `validateTimeToLive` (`Shelley/Rules/Utxo.hs:410-424`, cardano-ledger f649f975): the time to
+    * live, the top of an open interval, at least the slot, of a body of Shelley alone (`ExactEra
+    * ShelleyEra`); the failure with the time to live (supplied) and the slot (expected).
+    */
+  def validateTimeToLive[E <: EraTag](txb: TxBody[TxLevel.Top, E], slot: BigInt)(using
+      b: ShelleyEraTxBodyExactShelley[E]
+  ): Test[ShelleyUtxoPredFailure.ExpiredUTxO[E]] =
+    val ttl = b.ttl(txb).toBigInt
+    Test.failureUnless(
+      ttl >= slot,
+      new ShelleyUtxoPredFailure.ExpiredUTxO[E](Mismatch(ttl, slot))
+    )
+
   /** `validateInputSetEmptyUTxO` (`Shelley/Rules/Utxo.hs:428-435`, cardano-ledger f649f975). */
   def validateInputSetEmptyUTxO[E <: EraTag, L <: TxLevel](body: TxBody[L, E])(using
       b: EraTxBody[E],
@@ -265,6 +303,21 @@ object ShelleyUtxo:
     Test.failureUnless(
       u.txOf.bodyOf.outputsOf.valueOps.eqv(consumedValue, producedValue),
       ShelleyUtxoPredFailure.ValueNotConservedUTxO(Mismatch(consumedValue, producedValue))
+    )
+
+  /** `validateOutputTooSmallUTxO` (`Shelley/Rules/Utxo.hs:520-537`, cardano-ledger f649f975): the
+    * outputs whose lovelace (`coinTxOutL`) is below their least (`getMinCoinTxOut`,
+    * [[MinCoinTxOut]]), compared as coins, in their order.
+    */
+  def validateOutputTooSmallUTxO[E <: EraTag](pp: PParams[E], outputs: Vector[TxOut[E]])(using
+      o: EraTxOut[E],
+      m: MinCoinTxOut[E]
+  ): Test[ShelleyUtxoPredFailure.OutputTooSmallUTxO[E]] =
+    val outputsTooSmall = outputs.filter(txOut =>
+      o.valueOps.coin(o.value(txOut)).value < m.getMinCoinTxOut(pp, txOut).value
+    )
+    Test.failureOnJust(NonEmptyList.fromList(outputsTooSmall.toList))(
+      new ShelleyUtxoPredFailure.OutputTooSmallUTxO[E](_)
     )
 
   /** `validateOutputBootAddrAttrsTooBig` (`Shelley/Rules/Utxo.hs:544-558`, cardano-ledger
@@ -381,6 +434,148 @@ object ShelleyUtxo:
       utxoState.copy(deposited = Coin(utxoState.deposited.value + depositChange.value))
     )
 
+  /** `instance InjectRuleFailure "UTXO" ShelleyUtxoPredFailure ShelleyEra`
+    * (`Shelley/Rules/Utxo.hs:193`, cardano-ledger f649f975, the same at 9df9f98c): the identity,
+    * under every build; Shelley's UTXO reports its own failures as they are.
+    */
+  def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Shelley] =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        InjectShelleyUtxoFailure[Shelley](identity)
+
+  /** `utxoInductive` (`Shelley/Rules/Utxo.hs:336-404`, cardano-ledger f649f975; the same at
+    * 9df9f98c), Shelley's UTXO, of a body of Shelley alone (`ExactEra ShelleyEra`, its time to
+    * live): its predicates in the reference's order, each with `runTest`, so under either
+    * validation policy, every failure recorded and injected as the era's (`context.injectShelley`,
+    * the identity in Shelley, [[injectShelleyFailure]]); between them PPUP as a sub-rule (`trans`)
+    * with the slot, the parameters and the genesis delegations of the certificate state, on the
+    * governance state, its failures and events embedded in UTXO's ([[EmbedPpupInUtxo]]); then the
+    * change of the state (`updateUTxOState`) from the state the transition was given, whatever was
+    * recorded, its deposits and outputs told as UTXO's events.
+    *
+    * The governance state PPUP changes is the era's record ([[ShelleyGovState]]), held by the
+    * caller (`gov`), who writes it back over the stored form (`ShelleyGovStateRecord.toStored`), so
+    * the transition leaves the stored form in `state` as it was (the reference's `utxosGovStateL
+    * .~`), as [[BabbageUtxo.utxoTransition]] does. The predicates before PPUP read the outputs of
+    * the body's inputs from the store into the era, inside their validating part, which is all of
+    * the UTxO set they read (`getMinFeeTxUtxo` reads none, `validateBadInputsUTxO` and the consumed
+    * value only the inputs'); the change of the state reads what it spends. The slot is converted
+    * to the `SlotNo` PPUP's environment holds before any predicate. A stored output the era does
+    * not read, a change of the instant stake outside the state's vocabulary, a slot outside a
+    * `SlotNo` ([[UtxoStateDefect]]) and an epoch outside an `EpochNo` (PPUP's, [[LedgerDefect]])
+    * are raised: none is a verdict of the rules.
+    */
+  def utxoInductive[F[_]: Monad, E <: EraTag](
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E]
+  )(using
+      e: EraUTxO[E],
+      b: ShelleyEraTxBodyExactShelley[E],
+      c: EraCertState[E],
+      p: EraPParamsToBabbage[E],
+      k: EraStake[E],
+      s: StoredTxOut[E],
+      m: MinCoinTxOut[E],
+      embed: EmbedPpupInUtxo[E, ShelleyUtxoEvent[E]],
+      ask: Ask[F, Globals],
+      state: Stateful[F, UTxOState[E]],
+      gov: Stateful[F, ShelleyGovState[E]],
+      judge: Judge[F, UtxoPredFailure[E]],
+      events: Tell[F, Chain[ShelleyUtxoEvent[E]]],
+      ledgerDefect: Raise[F, LedgerDefect],
+      defect: Raise[F, UtxoStateDefect],
+      stored: StoredOutputs[F, E]
+  ): F[Unit] =
+    val t = e.txOf
+    val top = b.top
+    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top)
+    val txBody = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
+    val outputs = b.outputs[TxLevel.Top](txBody)(using top)
+    given EraTxOut[E] = b.outputsOf
+    def beforePpup(utxo: UTxO[E]): Test[UtxoPredFailure[E]] =
+      context.shelley(
+        Test.all[ShelleyUtxoPredFailure[E]](
+          validateTimeToLive(txBody, env.slot),
+          validateInputSetEmptyUTxO[E, TxLevel.Top](txBody)(using b, top),
+          validateFeeTooSmallUTxO(env.pp, tx, utxo),
+          validateBadInputsUTxO(utxo, b.inputs[TxLevel.Top](txBody)(using top)),
+          validateWrongNetwork(context.netId, outputs),
+          validateWrongNetworkWithdrawal[E, TxLevel.Top](context.netId, txBody)(using b, top),
+          validateValueNotConservedUTxO(env.pp, utxo, env.certState, txBody)
+        )
+      )
+    // the predicates after PPUP, a value that is computed only when forced: `runTest`, which takes
+    // its test by name, forces it only where the judgment checks predicates (`ValidateNone` skips
+    // them, `Rules/ValidationMode.hs:85`, cardano-ledger f649f975)
+    val afterPpup: Eval[Test[UtxoPredFailure[E]]] = Eval.later(
+      context.shelley(
+        Test.all[ShelleyUtxoPredFailure[E]](
+          validateOutputTooSmallUTxO(env.pp, outputs),
+          validateOutputBootAddrAttrsTooBig(outputs),
+          validateMaxTxSizeUTxO[E, TxLevel.Top](env.pp, tx)(using t, t.bodyOf.top, p)
+        )
+      )
+    )
+    for
+      slot <- vocab[F, SlotNo](SlotNo.fromBigInt(env.slot))
+      utxoState <- state.get
+      _ <- Sts.validating[F, UtxoPredFailure[E]](
+        stored
+          .readAt(utxoState.utxo.utxo, b.inputs[TxLevel.Top](txBody)(using top))
+          .flatMap(utxo => Sts.runTest[F, UtxoPredFailure[E]](beforePpup(utxo)))
+      )
+      _ <- transPpup[F, E, ShelleyUtxoEvent[E]](slot, env, txBody)
+      _ <- Sts.runTest[F, UtxoPredFailure[E]](afterPpup.value)
+      next <- updateUTxOState[F, E](
+        env.pp,
+        txBody,
+        env.certState,
+        depositChange =>
+          events.tell(
+            Chain.one(
+              ShelleyUtxoEvent.TotalDeposits(b.id[TxLevel.Top](txBody)(using top), depositChange)
+            )
+          ),
+        (consumed, created) =>
+          events.tell(Chain.one(ShelleyUtxoEvent.TxUTxODiff(consumed, created))),
+        utxoState
+      )
+      _ <- state.set(next)
+    yield ()
+
+  /** PPUP as a sub-rule of UTXO (`trans @(EraRule "PPUP" era)`, `Shelley/Rules/Utxo.hs:389-391`,
+    * `Allegra/Rules/Utxo.hs:198-200`, cardano-ledger f649f975) on the body's update proposal, with
+    * the slot, the parameters and the genesis delegations of the certificate state (`certDStateL .
+    * dsGenDelegsL`), its failures and events embedded in those of the UTXO that runs it, whose
+    * events are `Ev` ([[EmbedPpupInUtxo]]). The proposal is read with the bytes the node keeps it
+    * by ([[KeptUpdate]], the body's [[ShelleyEraTxBody.keptUpdate]]).
+    */
+  private[rules] def transPpup[F[_]: Monad, E <: EraTag, Ev](
+      slot: SlotNo,
+      env: UtxoEnv[E],
+      txBody: TxBody[TxLevel.Top, E]
+  )(using
+      b: ShelleyEraTxBody[E],
+      c: EraCertState[E],
+      p: EraPParamsToBabbage[E],
+      embed: EmbedPpupInUtxo[E, Ev],
+      ask: Ask[F, Globals],
+      gov: Stateful[F, ShelleyGovState[E]],
+      judge: Judge[F, UtxoPredFailure[E]],
+      events: Tell[F, Chain[Ev]],
+      ledgerDefect: Raise[F, LedgerDefect]
+  ): F[Unit] =
+    val genDelegs = c.certDStateL.get(env.certState).genDelegs
+    given Judge[F, ShelleyPpupPredFailure[E]] = judge.contramap(embed.wrapFailed)
+    given Tell[F, Chain[ShelleyPpupEvent[E]]] = new Tell[F, Chain[ShelleyPpupEvent[E]]]:
+      val functor: cats.Functor[F] = events.functor
+      def tell(l: Chain[ShelleyPpupEvent[E]]): F[Unit] = events.tell(l.map(embed.wrapEvent))
+    judge.nest(
+      ShelleyPpup
+        .ppupTransitionNonEmpty[F, E](PpupEnv[E](slot, env.pp, genDelegs), b.keptUpdate(txBody))
+    )
+
   /** `extractKeys` (`Data.Map`): the stored set without `keys`, and its entries at `keys`. */
   private[rules] def extractKeys(
       utxo: xyz.kd5ujc.scarab.ledger.Utxo,
@@ -495,6 +690,28 @@ object AllegraUtxo:
     case ShelleyUtxoPredFailure.UpdateFailure(x) => AllegraUtxoPredFailure.UpdateFailure(x)
     case ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs) => bootAddrAttrsTooBig(outs)
 
+  /** `injectFailure` of `InjectRuleFailure "UTXO" ShelleyUtxoPredFailure AllegraEra`
+    * (`Allegra/Rules/Utxo.hs:97-98`, cardano-ledger f649f975): `shelleyToAllegraUtxoPredFailure`,
+    * 11.1's ([[shelleyToAllegraUtxoPredFailure11_1]]).
+    */
+  val injectShelleyFailure11_1: InjectShelleyUtxoFailure[Allegra] =
+    InjectShelleyUtxoFailure[Allegra](shelleyToAllegraUtxoPredFailure11_1[Allegra])
+
+  /** The same injection at cardano-ledger 29a7d656 (the 11.2 build) and 9df9f98c (the Leios build)
+    * (`Allegra/Rules/Utxo.hs:97-98` at 9df9f98c): those builds' `shelleyToAllegraUtxoPredFailure`
+    * ([[shelleyToAllegraUtxoPredFailure11_2]]).
+    */
+  val injectShelleyFailure11_2: InjectShelleyUtxoFailure[Allegra] =
+    InjectShelleyUtxoFailure[Allegra](shelleyToAllegraUtxoPredFailure11_2[Allegra])
+
+  /** The injection of the build `build`, until the builds are types (`BuildRules`,
+    * docs/design/reference-builds-as-types.md, #1063).
+    */
+  def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Allegra] =
+    build match
+      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
+
   /** `validateOutsideValidityIntervalUTxO` (`Allegra/Rules/Utxo.hs:230-237`, cardano-ledger
     * f649f975), with `inInterval` (`Allegra/Scripts.hs:504-509`): from `invalidBefore`, and before
     * `invalidHereafter`.
@@ -511,6 +728,183 @@ object AllegraUtxo:
       vi.invalidBefore.forall(_ <= slot) && vi.invalidHereafter.forall(slot < _),
       new AllegraUtxoPredFailure.OutsideValidityIntervalUTxO[E](vi, slot)
     )
+
+  /** `validateOutputTooBigUTxO` (`Allegra/Rules/Utxo.hs:239-258`, cardano-ledger f649f975): the
+    * outputs `txouts` creates whose value takes more than 4,000 bytes serialised, in the order of
+    * the outputs (`Map.elems`, by their inputs). A value's serialised size is the size of the
+    * encoding the node keeps of it (`Value.serializedSize`), the reference's at every major these
+    * eras run at (`serialize version`, [[AlonzoUtxo.validateOutputTooBigUTxO]]), so the parameters
+    * are not read here.
+    */
+  def validateOutputTooBigUTxO[E <: EraTag](@unused pp: PParams[E], outputs: UTxO[E])(using
+      o: EraTxOut[E],
+      s: StoredTxOut[E]
+  ): Test[AllegraUtxoPredFailure.OutputTooBigUTxO[E]] =
+    val outputsTooBig =
+      elems(outputs).filter(out => BigInt(s.storedValue(o.value(out)).serializedSize) > MaxValSize)
+    Test.failureOnJust(NonEmptyList.fromList(outputsTooBig.toList))(
+      new AllegraUtxoPredFailure.OutputTooBigUTxO[E](_)
+    )
+
+  /** `maxValSize = 4000 :: Int64` (`Allegra/Rules/Utxo.hs:251`, cardano-ledger f649f975). */
+  private val MaxValSize = BigInt(4000)
+
+  /** `validateOutputTooSmallUTxO` (`Allegra/Rules/Utxo.hs:260-278`, cardano-ledger f649f975): the
+    * outputs `txouts` creates whose value is pointwise below `inject` of their least lovelace
+    * (`getMinCoinTxOut`, [[MinCoinTxOut]]), in the order of the outputs. Against `inject` of a coin
+    * `pointwise (<)` is the lovelace below the least and every quantity below zero
+    * ([[Val.pointwiseInject]]), so an output holding an asset is not too small, whatever its
+    * lovelace.
+    */
+  def validateOutputTooSmallUTxO[E <: EraTag](pp: PParams[E], outputs: UTxO[E])(using
+      o: EraTxOut[E],
+      m: MinCoinTxOut[E]
+  ): Test[AllegraUtxoPredFailure.OutputTooSmallUTxO[E]] =
+    val outputsTooSmall = elems(outputs).filter(txOut =>
+      o.valueOps.pointwiseInject(_ < _, o.value(txOut), m.getMinCoinTxOut(pp, txOut))
+    )
+    Test.failureOnJust(NonEmptyList.fromList(outputsTooSmall.toList))(
+      new AllegraUtxoPredFailure.OutputTooSmallUTxO[E](_)
+    )
+
+  /** `Map.elems` of a set of outputs: its outputs in the order of their inputs. */
+  private def elems[E <: EraTag](utxo: UTxO[E]): Vector[TxOut[E]] =
+    utxo.unUTxO.toVector.sortBy(_._1).map(_._2)
+
+  /** `utxoTransition` (`Allegra/Rules/Utxo.hs:148-225`, cardano-ledger f649f975; the same at
+    * 9df9f98c, `:155-232`), Allegra's UTXO, which Mary runs (`EraRule "UTXO" MaryEra = Allegra.UTXO
+    * MaryEra`, `Mary/Era.hs:71`): its predicates in the reference's order, each with `runTest`, so
+    * under either validation policy, every failure recorded, Shelley's injected as the era's by
+    * build (`context.injectShelley`, [[injectShelleyFailure]], [[MaryUtxo.injectShelleyFailure]]);
+    * between them PPUP as a sub-rule (`trans`), its failures and events embedded in UTXO's
+    * ([[EmbedPpupInUtxo]]); then the change of the state (`Shelley.updateUTxOState`) from the state
+    * the transition was given, whatever was recorded, its deposits and outputs told as UTXO's
+    * events.
+    *
+    * Shelley's predicates but the time to live, which the validity interval replaces, and the
+    * outputs' sizes, which Allegra adds. The networks are checked on the body's outputs, the sizes,
+    * the least lovelace and the bootstrap attributes on those `txouts` creates, in the order of
+    * their inputs, which is the outputs' order. The governance state, the reads of stored outputs,
+    * the slot and the defects are as in Shelley's ([[ShelleyUtxo.utxoInductive]]).
+    */
+  def utxoTransition[F[_]: Monad, E <: EraTag](
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E]
+  )(using
+      e: EraUTxO[E],
+      b: AllegraEraTxBody[E] & ShelleyEraTxBody[E],
+      c: EraCertState[E],
+      p: EraPParamsToBabbage[E],
+      k: EraStake[E],
+      s: StoredTxOut[E],
+      m: MinCoinTxOut[E],
+      allegra: InjectUtxoFailure[AllegraUtxoPredFailure[E], E],
+      embed: EmbedPpupInUtxo[E, AllegraUtxoEvent[E]],
+      ask: Ask[F, Globals],
+      state: Stateful[F, UTxOState[E]],
+      gov: Stateful[F, ShelleyGovState[E]],
+      judge: Judge[F, UtxoPredFailure[E]],
+      events: Tell[F, Chain[AllegraUtxoEvent[E]]],
+      ledgerDefect: Raise[F, LedgerDefect],
+      defect: Raise[F, UtxoStateDefect],
+      stored: StoredOutputs[F, E]
+  ): F[Unit] =
+    val t = e.txOf
+    val top = b.top
+    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top)
+    val txBody = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
+    val inputs = b.inputs[TxLevel.Top](txBody)(using top)
+    given EraTxOut[E] = b.outputsOf
+    def beforePpup(utxo: UTxO[E]): Test[UtxoPredFailure[E]] =
+      Test.all(
+        injected(
+          validateOutsideValidityIntervalUTxO[E, TxLevel.Top](env.slot, txBody)(using b, b.top)
+        ),
+        context.shelley(
+          Test.all[ShelleyUtxoPredFailure[E]](
+            ShelleyUtxo.validateInputSetEmptyUTxO[E, TxLevel.Top](txBody)(using b, top),
+            ShelleyUtxo.validateFeeTooSmallUTxO(env.pp, tx, utxo),
+            ShelleyUtxo.validateBadInputsUTxO(utxo, inputs),
+            ShelleyUtxo.validateWrongNetwork(
+              context.netId,
+              b.outputs[TxLevel.Top](txBody)(using top)
+            ),
+            ShelleyUtxo.validateWrongNetworkWithdrawal[E, TxLevel.Top](context.netId, txBody)(using
+              b,
+              top
+            ),
+            ShelleyUtxo.validateValueNotConservedUTxO(env.pp, utxo, env.certState, txBody)
+          )
+        )
+      )
+    // the predicates after PPUP and the outputs they read (`txouts`), a value that is computed only
+    // when forced, as in Shelley's ([[ShelleyUtxo.utxoInductive]])
+    val afterPpup: Eval[Test[UtxoPredFailure[E]]] = Eval.later {
+      val outputs = UTxOs.txouts[E, TxLevel.Top](txBody)(using b, top)
+      Test.all(
+        injected(validateOutputTooSmallUTxO(env.pp, outputs)),
+        injected(validateOutputTooBigUTxO(env.pp, outputs)),
+        context.shelley(
+          Test.all[ShelleyUtxoPredFailure[E]](
+            ShelleyUtxo.validateOutputBootAddrAttrsTooBig(elems(outputs)),
+            ShelleyUtxo.validateMaxTxSizeUTxO[E, TxLevel.Top](env.pp, tx)(using t, t.bodyOf.top, p)
+          )
+        )
+      )
+    }
+    for
+      slot <- ShelleyUtxo.vocab[F, SlotNo](SlotNo.fromBigInt(env.slot))
+      utxoState <- state.get
+      _ <- Sts.validating[F, UtxoPredFailure[E]](
+        stored
+          .readAt(utxoState.utxo.utxo, inputs)
+          .flatMap(utxo => Sts.runTest[F, UtxoPredFailure[E]](beforePpup(utxo)))
+      )
+      _ <- ShelleyUtxo.transPpup[F, E, AllegraUtxoEvent[E]](slot, env, txBody)
+      _ <- Sts.runTest[F, UtxoPredFailure[E]](afterPpup.value)
+      next <- ShelleyUtxo.updateUTxOState[F, E](
+        env.pp,
+        txBody,
+        env.certState,
+        depositChange =>
+          events.tell(
+            Chain.one(
+              AllegraUtxoEvent.TotalDeposits(b.id[TxLevel.Top](txBody)(using top), depositChange)
+            )
+          ),
+        (consumed, created) =>
+          events.tell(Chain.one(AllegraUtxoEvent.TxUTxODiff(consumed, created))),
+        utxoState
+      )
+      _ <- state.set(next)
+    yield ()
+
+/** Mary's UTXO, which is Allegra's (`Mary/Rules/Utxo.hs`, cardano-ledger f649f975: instances only;
+  * [[AllegraUtxo.utxoTransition]]).
+  */
+object MaryUtxo:
+  /** `injectFailure` of `InjectRuleFailure "UTXO" Shelley.ShelleyUtxoPredFailure MaryEra`
+    * (`Mary/Rules/Utxo.hs:18-19`, cardano-ledger f649f975): Allegra's
+    * `shelleyToAllegraUtxoPredFailure`, 11.1's
+    * ([[AllegraUtxo.shelleyToAllegraUtxoPredFailure11_1]]).
+    */
+  val injectShelleyFailure11_1: InjectShelleyUtxoFailure[Mary] =
+    InjectShelleyUtxoFailure[Mary](AllegraUtxo.shelleyToAllegraUtxoPredFailure11_1[Mary])
+
+  /** The same injection at cardano-ledger 29a7d656 and 9df9f98c (`Mary/Rules/Utxo.hs:18-19` at
+    * 9df9f98c), those builds' ([[AllegraUtxo.shelleyToAllegraUtxoPredFailure11_2]]).
+    */
+  val injectShelleyFailure11_2: InjectShelleyUtxoFailure[Mary] =
+    InjectShelleyUtxoFailure[Mary](AllegraUtxo.shelleyToAllegraUtxoPredFailure11_2[Mary])
+
+  /** The injection of the build `build`, until the builds are types (`BuildRules`,
+    * docs/design/reference-builds-as-types.md, #1063).
+    */
+  def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =
+    build match
+      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
 
 /** Alonzo's predicates of UTXO (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs`,
   * cardano-ledger f649f975).

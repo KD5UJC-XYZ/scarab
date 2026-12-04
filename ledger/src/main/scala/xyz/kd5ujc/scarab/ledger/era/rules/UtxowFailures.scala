@@ -7,7 +7,16 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.TxIn
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 
 // The failures and events of UTXOW as the reference declares them (cardano-ledger f649f975, the
 // `Rules/Utxow.hs` of Shelley, Alonzo, Babbage and Conway), each era's own type with the injections
@@ -145,12 +154,17 @@ type UtxowPredFailure[E <: EraTag] = E match
 
 /** `EraRuleEvent "UTXO" era`: Conway's is Alonzo's (`Conway/Rules/Utxo.hs:148`, cardano-ledger
   * f649f975), and so is Dijkstra's (`Dijkstra/Rules/Utxo.hs:175`, cardano-ledger 9df9f98c).
-  * Alonzo's and Babbage's UTXO have no such instance at f649f975; their event is Alonzo's all the
-  * same, the `Event` of their rule (`type Event (UTXO era) = AlonzoUtxoEvent era`,
-  * `Alonzo/Rules/Utxo.hs:607`; `type Event (UTXO era) = Alonzo.AlonzoUtxoEvent era`,
-  * `Babbage/Rules/Utxo.hs:522`, cardano-ledger f649f975).
+  * Shelley's, Allegra's, Mary's, Alonzo's and Babbage's UTXO have no such instance at f649f975;
+  * their event is the `Event` of their rule all the same: Shelley's own (`type Event (UTXO era) =
+  * UtxoEvent era`, `Shelley/Rules/Utxo.hs:288`), Allegra's, which Mary's UTXO is (`type Event (UTXO
+  * era) = AllegraUtxoEvent era`, `Allegra/Rules/Utxo.hs:309`), and Alonzo's (`type Event (UTXO era)
+  * =AlonzoUtxoEvent era`, `Alonzo/Rules/Utxo.hs:607`; `type Event (UTXO era)=
+  * Alonzo.AlonzoUtxoEvent era`, `Babbage/Rules/Utxo.hs:522`, cardano-ledger f649f975).
   */
 type UtxoEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyUtxoEvent[Shelley]
+  case Allegra  => AllegraUtxoEvent[Allegra]
+  case Mary     => AllegraUtxoEvent[Mary]
   case Alonzo   => AlonzoUtxoEvent[Alonzo]
   case Babbage  => AlonzoUtxoEvent[Babbage]
   case Conway   => AlonzoUtxoEvent[Conway]
