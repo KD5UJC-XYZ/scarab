@@ -389,10 +389,9 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       }
     // blocks of every era with scripts are speculated, the first block of each era is not, the
     // transactions' outputs were compared, and no Shelley, Allegra or Mary block is speculated
-    assert(seen._1 > 300, seen.toString)
-    assert(seen._2 >= 3, seen.toString)
-    assert(seen._3 > 0, seen.toString)
-    assert(seen._4 > 290, seen.toString)
+    // (the capture's 380 Alonzo, Babbage and Conway blocks within their era, the first of each of the
+    // three, 4 outputs compared, and its 100, 100 and 98 Shelley, Allegra and Mary blocks)
+    assertEquals(seen, (380, 3, 4, 298))
   }
 
   // ---- equivalence on real Babbage transactions --------------------------------------------
