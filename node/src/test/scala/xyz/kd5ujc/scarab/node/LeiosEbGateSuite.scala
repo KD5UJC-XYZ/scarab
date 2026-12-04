@@ -17,7 +17,30 @@ import xyz.kd5ujc.scarab.consensus.{
   LeiosForestBlock,
   VolatileChain
 }
-import xyz.kd5ujc.scarab.ledger.{ChainError, NodeError, StorageError}
+import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.crypto.bls.{
+  BlsFixtures,
+  Certificate,
+  Committee,
+  Seat,
+  SeatId,
+  Vote,
+  Weight
+}
+import xyz.kd5ujc.scarab.ledger.{
+  ChainError,
+  EbAnnouncement,
+  Header,
+  HeaderVersionInfo,
+  LeiosBlock,
+  LeiosBlockBody,
+  LeiosHeader,
+  LeiosHeaderBody,
+  LeiosHeaderFields,
+  NodeError,
+  StorageError,
+  VrfCert
+}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
@@ -60,6 +83,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       recovered: Vector[BlockPool.Delivered],
       before: BlockPool[IO] => IO[Unit],
       resumed: Vector[ChainStorage.Resumed[BigInt]] = Vector.empty,
+      blockRules: BlockRules[IO, BigInt] = rules,
       log: Option[BlockPool.Recovered[IO]] = None
   )(
       use: Node => IO[Unit]
@@ -75,7 +99,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       _ <- pool.seedRecoveredHeaders(recovered)
       _ <- before(pool)
       follower <- Follower.create[IO, BigInt](
-        rules,
+        blockRules,
         _ => IO.unit,
         ForgedChain.geometry,
         initialViews = resumed.map(r => r.ref.hash -> r.view).toMap
@@ -171,6 +195,127 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       assert(!parked(AcquiredLeiosEbs.empty, LeiosBlockInfo.Absent, forest))
       // nor taken while its predecessor is not in the forest, as `isParkedCertRB` 's `Nothing`
       assert(parked(acquired, certifying.metadata.leios, Map.empty))
+    }
+  }
+
+  /** A Dijkstra block made here, not forged: a Leios header of placeholder keys, proofs and
+    * signature, which the stub rules never check, committing to a body of no transaction and the
+    * certificate `cert`, and announcing `announced`.
+    */
+  private def dijkstra(
+      slot: BigInt,
+      blockNo: BigInt,
+      prev: Option[Bytes],
+      announced: Option[EbAnnouncement],
+      cert: Option[Certificate]
+  ): BlockPool.Delivered =
+    def filled(n: Int, b: Int) = Bytes(Vector.fill(n)(b.toByte))
+    val body = LeiosBlockBody(Vector.empty, cert, None)
+    val signable = LeiosHeaderBody(
+      blockNo,
+      slot,
+      prev,
+      filled(32, 1),
+      filled(32, 2),
+      VrfCert(filled(64, 3), filled(80, 4)),
+      BigInt(body.size),
+      body.hash,
+      Header.OpCert(filled(32, 5), BigInt(0), BigInt(0), filled(64, 6)),
+      LeiosHeaderFields(HeaderVersionInfo(BigInt(12), BigInt(0)), cert.isDefined, announced)
+    ).encode
+    val raw = LeiosHeader.signed(signable, filled(448, 7))
+    val header = LeiosHeader.decode(raw).fold(e => fail(e.toString), _.dijkstraView)
+    BlockPool.Delivered
+      .checked(header, LeiosBlock.encode(raw, body.encode))
+      .fold(e => fail(e.message), identity)
+
+  /** A Dijkstra block announcing [[eb]], and the block the forger certifies it with when it does
+    * not hold its closure: the certificate and nothing else (`certifying` 's `Nothing`,
+    * ouroboros-consensus a65b396b
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:420-431`).
+    */
+  private lazy val forgedPair: (BlockPool.Delivered, BlockPool.Delivered) =
+    val k = BlsFixtures.key(4711)
+    val committee = Committee.honoured(Vector(Seat(Weight(Rational(1, 1)), Some(k._2))))
+    val signed = BlsFixtures.right(
+      Vote.sign(k._1, BlsFixtures.right(SeatId.fromInt(0)), BlsFixtures.rbHash(1))
+    )
+    val cert = BlsFixtures.right(
+      Certificate.aggregate(BlsFixtures.right(committee), Map(signed.voter -> signed.signature))
+    )
+    val announcing = dijkstra(BigInt(5000), BigInt(0), None, Some(EbAnnouncement(eb, 100L)), None)
+    val certifying =
+      dijkstra(BigInt(5014), BigInt(1), Some(announcing.header.hash), None, Some(cert))
+    (announcing, certifying)
+
+  test(
+    "a forged block certifying without the closure is parked through the forger's submission, " +
+      "not applied, and selected once the closure is acquired (#1573)"
+  ) {
+    // rc-2026w49 certifies without the closure, and chain selection parks the forged block until
+    // LeiosFetch acquires it (`getLeiosCertToForge`, ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1061-1067`;
+    // `isParkedCertRB`, `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Leios.hs:130-153`)
+    val (announcing, certifying) = forgedPair
+    for
+      applied <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+      judged = BlockRules.from[IO, BigInt]((_, h, _) => applied.update(_ :+ h.hash).as(h.blockNo))
+      _ <- store.use { raw =>
+        node(Vector.empty, _ => IO.unit, blockRules = judged) { n =>
+          val notified = n.pool.leios.notifying(raw)
+          n.pool.session.use { sender =>
+            for
+              _ <- sender.claim(Vector(announcing.header.hash))
+              _ <- sender.fillDelivered(Vector(announcing))
+              _ <- n.pool.admissions.reprocess
+              before <- tip(n)
+              submitted <- Handle
+                .allow[NodeError](n.follower.submitForged(certifying.header, certifying.block))
+                .rescue(e => IO(fail(e.message)))
+              parked <- tip(n)
+              judgedParked <- applied.get
+              revision <- n.follower.headerChanges.revision
+              completed <- acquire(announcing, notified)
+              _ <- n.follower.headerChanges.changed(revision)
+              selected <- tip(n)
+              judgedAfter <- applied.get
+            yield
+              assertEquals(before, Some(announcing.header.hash))
+              submitted.adoption match
+                case Follower.Adoption.Lost(Follower.AdoptionLoss.Parked(_)) => ()
+                case other => fail(s"not parked: $other")
+              assertEquals(submitted.retention, Follower.Retention.Kept)
+              assertEquals(parked, Some(announcing.header.hash))
+              assert(!judgedParked.contains(certifying.header.hash), "applied while parked")
+              assertEquals(completed.map(_.hash), Vector(eb))
+              assertEquals(selected, Some(certifying.header.hash))
+              assert(judgedAfter.contains(certifying.header.hash), "applied once acquired")
+          }
+        }
+      }
+    yield ()
+  }
+
+  test("a forged block certifying an endorser block whose closure is acquired is adopted at once") {
+    val (announcing, certifying) = forgedPair
+    node(Vector.empty, _ => IO.unit) { n =>
+      n.pool.session.use { sender =>
+        for
+          _ <- sender.claim(Vector(announcing.header.hash))
+          _ <- sender.fillDelivered(Vector(announcing))
+          _ <- n.pool.admissions.reprocess
+          // the closure acquired, as chain selection's set records it
+          _ <- n.pool.leios.acquired(EbPoint(Word64.clamped(announcing.header.slot), eb))
+          submitted <- Handle
+            .allow[NodeError](n.follower.submitForged(certifying.header, certifying.block))
+            .rescue(e => IO(fail(e.message)))
+          selected <- tip(n)
+        yield
+          submitted.adoption match
+            case Follower.Adoption.Adopted(ref) => assertEquals(ref.hash, certifying.header.hash)
+            case other                          => fail(s"not adopted: $other")
+          assertEquals(selected, Some(certifying.header.hash))
+      }
     }
   }
 
