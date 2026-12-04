@@ -36,8 +36,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * An Alonzo, Babbage or Conway block has its requests collected as its era's rules collect them
   * (`collectPlutusScriptsWithContext`), through the clock its era's LEDGERS annotates through
   * (Alonzo's extended from the block's slot, `AlonzoBlockRun.clockOf`, #85). Shelley, Allegra and
-  * Mary blocks run no script, so none is speculated: what such a block creates would matter only
-  * to a later queued block of an era with scripts on a tip of the same era, and a tip of Shelley,
+  * Mary blocks run no script, so none is speculated: what such a block creates would matter only to
+  * a later queued block of an era with scripts on a tip of the same era, and a tip of Shelley,
   * Allegra or Mary speculates no block of another era. Byron and Dijkstra blocks, and a block that
   * does not decode or whose redeemers declare more units than the block may hold, are not
   * speculated either.

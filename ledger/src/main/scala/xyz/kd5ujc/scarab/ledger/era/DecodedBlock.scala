@@ -11,9 +11,8 @@ import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError}
   * made from it has the contents, size and hash of one encoding. Only the block decoder's readings
   * make one ([[DecodedBlock.decode]], [[DecodedBlock.decodeByEra]]), so the bytes are decoded once
   * whichever era's reader takes the block (`ShelleyBlockBody.shelleyOf`, `AlonzoBlock.alonzoOf`,
-  * `AlonzoBlock.babbageOf`, `conway.ConwayBlock.of`); [[DecodedBlock.decodeByEra]] reads a block
-  * of Shelley, Allegra or Mary up to its segments instead, for the era's reader
-  * (`ShelleyEraBlock`).
+  * `AlonzoBlock.babbageOf`, `conway.ConwayBlock.of`); [[DecodedBlock.decodeByEra]] reads a block of
+  * Shelley, Allegra or Mary up to its segments instead, for the era's reader (`ShelleyEraBlock`).
   */
 final class DecodedBlock private (val block: FlatBlock.Shelley):
   override def toString: String = s"DecodedBlock(${block.era}, ${block.header.slot})"

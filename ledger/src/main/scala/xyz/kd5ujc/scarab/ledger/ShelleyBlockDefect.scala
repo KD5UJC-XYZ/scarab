@@ -4,11 +4,11 @@ package xyz.kd5ujc.scarab.ledger
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, PParamsError, ShelleyGovStateReadError}
 import xyz.kd5ujc.scarab.ledger.era.rules.UtxoStateDefect
 
-/** Why the node reaches no verdict on a Shelley, Allegra or Mary block its era rules apply (#85), as
-  * [[AlonzoBlockDefect]] is for an Alonzo or Babbage block's: a state or a store of its own that the
-  * reference cannot hold. None is a refusal of the block, so no peer is blamed for it, nothing is
-  * recorded invalid ([[ChainError.ShelleyBlock]]), and the follower withholds the block and goes on
-  * (issue 567). These eras run no script (`era.rules.ShelleyRuleDefect`), so no case is a script
+/** Why the node reaches no verdict on a Shelley, Allegra or Mary block its era rules apply (#85),
+  * as [[AlonzoBlockDefect]] is for an Alonzo or Babbage block's: a state or a store of its own that
+  * the reference cannot hold. None is a refusal of the block, so no peer is blamed for it, nothing
+  * is recorded invalid ([[ChainError.ShelleyBlock]]), and the follower withholds the block and goes
+  * on (issue 567). These eras run no script (`era.rules.ShelleyRuleDefect`), so no case is a script
   * without a verdict. The defects the era rules raise that the flat rules' routes already place are
   * not here: a verifier's failure and a quantity of the state out of range keep those routes, and
   * the defects of a transaction the flat rules refuse the block for stay a refusal.

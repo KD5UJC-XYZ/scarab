@@ -405,8 +405,8 @@ object Block:
   /** The block encoded as `raw`, its CBOR parsed once and read by the era its envelope names: a
     * block of Shelley, Allegra or Mary up to its segments, as [[decodeSegments]] reads it (the
     * `Right`), for a reader that reads them in the reference's order; any other as
-    * [[decodeShelley]] reads it, with the same refusals (the `Left`). The node reads a block's bytes
-    * once whichever era's reader takes it (`Prepared.decode`, #85), as the reference's block
+    * [[decodeShelley]] reads it, with the same refusals (the `Left`). The node reads a block's
+    * bytes once whichever era's reader takes it (`Prepared.decode`, #85), as the reference's block
     * decoder reads the era's tag, then that era's block (`decodeDiskHfcBlock`,
     * `Ouroboros/Consensus/Cardano/Node.hs:174-196`, ouroboros-consensus 2416493b).
     */
@@ -420,8 +420,8 @@ object Block:
       }
     )
 
-  /** The block's list `n` of a block of `era`, of any length, and its header, as [[Segments]]
-    * holds them: the header refused where the list holds none, as a segment is.
+  /** The block's list `n` of a block of `era`, of any length, and its header, as [[Segments]] holds
+    * them: the header refused where the list holds none, as a segment is.
     */
   private def segmentsOf(era: Era, n: Node): Either[ChainError, Segments] =
     val version = DecoderVersion.of(era)

@@ -11,7 +11,11 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TPraosBlockHeader
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
-import xyz.kd5ujc.scarab.ledger.state.{Allegra as AllegraEra, Mary as MaryEra, Shelley as ShelleyEra}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra as AllegraEra,
+  Mary as MaryEra,
+  Shelley as ShelleyEra
+}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A block decoded once for both the read-set fetch and the rules, as the rules of its era read it:

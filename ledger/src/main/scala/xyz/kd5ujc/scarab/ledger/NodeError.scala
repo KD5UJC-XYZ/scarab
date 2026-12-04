@@ -460,10 +460,10 @@ enum ChainError extends NodeError:
 
   def message: String = this match
     case ShelleyBlock(slot, era, cause) => s"the $era block of slot $slot: ${cause.message}"
-    case AlonzoBlock(slot, era, cause) => s"the $era block of slot $slot: ${cause.message}"
-    case DijkstraBlock(slot, cause)    => s"the Dijkstra block of slot $slot: ${cause.message}"
-    case ConwayBlock(slot, cause)      => s"the Conway block of slot $slot: ${cause.message}"
-    case MempoolTick(slot, cause)      => s"cannot tick mempool ledger to slot $slot: $cause"
+    case AlonzoBlock(slot, era, cause)  => s"the $era block of slot $slot: ${cause.message}"
+    case DijkstraBlock(slot, cause)     => s"the Dijkstra block of slot $slot: ${cause.message}"
+    case ConwayBlock(slot, cause)       => s"the Conway block of slot $slot: ${cause.message}"
+    case MempoolTick(slot, cause)       => s"cannot tick mempool ledger to slot $slot: $cause"
     case CommitDefect(cause) =>
       s"the node's own code threw while committing a chain: ${NetworkError.describe(cause)}"
     case LeiosCommittee(slot, cause) =>

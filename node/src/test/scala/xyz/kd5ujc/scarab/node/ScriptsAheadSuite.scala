@@ -333,57 +333,66 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   // ---- the speculation's view of real blocks ------------------------------------------------
 
-  test("on the era-walking chain: speculated within an era, and the outputs created as stored") {
+  test(
+    "on the era-walking chain: speculated within an era with scripts, the outputs created as stored"
+  ) {
     import xyz.kd5ujc.scarab.node.read.ErasStates
     import xyz.kd5ujc.scarab.consensus.state.{MirrorStep, Placement}
     val setup = ErasStates.setup
     val placement = Placement(setup.praos.geometry, setup.byronHistory, setup.praos.forks)
     val samples = ErasStates.samples
+    // Shelley, Allegra and Mary run no script, so their blocks are not speculated (#85)
+    def scripted(era: Era): Boolean = era match
+      case Era.Alonzo | Era.Babbage | Era.Conway | Era.Dijkstra => true
+      case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary     => false
     val seen =
-      samples.indices.drop(1).foldLeft((0, 0, 0)) { case ((within, entering, outputs), i) =>
-        val before = samples(i - 1).mirror
-        samples(i).block.header match
-          case h: Header.Shelley =>
-            val scripts =
-              ScriptsAheadEras.scripts(
-                setup.globals.systemStart,
-                placement,
-                before,
-                h,
-                ErasStates.raws(i)
-              )
-            val sameEra = MirrorStep.nesOf(before).exists { case n: EraNes.InEra[e] =>
-              EraNes.eraOf(n.era) == h.era
-            }
-            assertEquals(scripts.isDefined, sameEra, s"block $i of ${h.era}")
-            val after = MirrorStep.utxoOf(samples(i).mirror).getOrElse(fail("no UTxO set"))
-            // every output a block creates is the output the rules stored, where none spent it since
-            val made = scripts.fold(0)(_.created.count { (in, out) =>
-              after.get(in).fold(false) { stored =>
-                assertEquals(stored, out, s"block $i output $in")
-                true
+      samples.indices.drop(1).foldLeft((0, 0, 0, 0)) {
+        case ((within, entering, outputs, scriptless), i) =>
+          val before = samples(i - 1).mirror
+          samples(i).block.header match
+            case h: Header.Shelley =>
+              val scripts =
+                ScriptsAheadEras.scripts(
+                  setup.globals.systemStart,
+                  placement,
+                  before,
+                  h,
+                  ErasStates.raws(i)
+                )
+              val sameEra = MirrorStep.nesOf(before).exists { case n: EraNes.InEra[e] =>
+                EraNes.eraOf(n.era) == h.era
               }
-            })
-            if sameEra then (within + 1, entering, outputs + made)
-            else (within, entering + 1, outputs)
-          case _ =>
-            assertEquals(
-              ScriptsAheadEras.scripts(
-                setup.globals.systemStart,
-                placement,
-                before,
-                PreparedBlockFixture.babbageHeader,
-                ErasStates.raws(i)
-              ),
-              None
-            )
-            (within, entering, outputs)
+              assertEquals(scripts.isDefined, sameEra && scripted(h.era), s"block $i of ${h.era}")
+              val after = MirrorStep.utxoOf(samples(i).mirror).getOrElse(fail("no UTxO set"))
+              // every output a block creates is the output the rules stored, where none spent it since
+              val made = scripts.fold(0)(_.created.count { (in, out) =>
+                after.get(in).fold(false) { stored =>
+                  assertEquals(stored, out, s"block $i output $in")
+                  true
+                }
+              })
+              if !scripted(h.era) then (within, entering, outputs, scriptless + 1)
+              else if sameEra then (within + 1, entering, outputs + made, scriptless)
+              else (within, entering + 1, outputs, scriptless)
+            case _ =>
+              assertEquals(
+                ScriptsAheadEras.scripts(
+                  setup.globals.systemStart,
+                  placement,
+                  before,
+                  PreparedBlockFixture.babbageHeader,
+                  ErasStates.raws(i)
+                ),
+                None
+              )
+              (within, entering, outputs, scriptless)
       }
-    // blocks of every Shelley-based era are speculated, the first block of each era is not, and the
-    // transactions' outputs were compared
-    assert(seen._1 > 600, seen.toString)
-    assert(seen._2 >= 6, seen.toString)
+    // blocks of every era with scripts are speculated, the first block of each era is not, the
+    // transactions' outputs were compared, and no Shelley, Allegra or Mary block is speculated
+    assert(seen._1 > 300, seen.toString)
+    assert(seen._2 >= 3, seen.toString)
     assert(seen._3 > 0, seen.toString)
+    assert(seen._4 > 290, seen.toString)
   }
 
   // ---- equivalence on real Babbage transactions --------------------------------------------
