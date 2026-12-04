@@ -425,7 +425,7 @@ class AllowlistTest(unittest.TestCase):
         for path in ('docs/data/storage-format.json', fmt.REGISTRY, fmt.MIGRATION, CODEC,
                      'fixtures/snapshot-v10/eras/byron-1.bin', 'fixtures/snapshot-v11/manifest.json',
                      'docs/storage-migrations.md', 'docs/decisions.md', 'docs/decisions/genesis-storage-and-keys.md',
-                     'changes/994-v10-sidecar.md',
+                     'docs/decisions/process.md', 'changes/994-v10-sidecar.md',
                      'tools/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV10FixtureMain.scala',
                      'docs/data/correspondence/storage.json',
                      'docs/data/correspondence/storage/storage/ChainStorage.json',
