@@ -36,7 +36,8 @@ private[network] object TxSubmission2Runtime:
         unacked: Vector[A],
         blocking: Boolean,
         ack: Int,
-        request: Int
+        request: Int,
+        version: TxSubmissionPolicy.OutboundVersion
     ): Either[RuleError, Vector[A]]
 
     /** The window after `ids` are asked for, with those advertisements marked. */
@@ -56,8 +57,14 @@ private[network] object TxSubmission2Runtime:
     * order, `HardFork/Combinator/AcrossEras.hs:167-181`, ouroboros-consensus 82ecba32).
     */
   val eraRules: Rules[TxSubmission2.EraTxId] = new Rules[TxSubmission2.EraTxId]:
-    def acknowledge[A](unacked: Vector[A], blocking: Boolean, ack: Int, request: Int) =
-      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request)
+    def acknowledge[A](
+        unacked: Vector[A],
+        blocking: Boolean,
+        ack: Int,
+        request: Int,
+        version: TxSubmissionPolicy.OutboundVersion
+    ) =
+      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request, version)
     def bodies(
         unacked: Vector[Advertised[TxSubmission2.EraTxId]],
         ids: Vector[TxSubmission2.EraTxId]
@@ -94,6 +101,9 @@ private[network] object TxSubmission2Runtime:
   private final case class Window[I](unacked: Vector[Advertised[I]], cursor: Long)
 
   /** The side that offers transactions and serves their bodies.
+    * @param outbound
+    *   How a request for more ids than the window holds is answered
+    *   ([[TxSubmissionPolicy.OutboundVersion]]), by the connection's build and version.
     * @param served
     *   Told the bodies of each `MsgReplyTxs` once it is sent.
     */
@@ -104,6 +114,7 @@ private[network] object TxSubmission2Runtime:
       rules: Rules[I],
       finish: Option[F[Unit]],
       unexpected: Message[I, B] => NetworkError.Violation,
+      outbound: TxSubmissionPolicy.OutboundVersion,
       served: Option[Vector[B] => F[Unit]] = None
   )(using Raise[F, NetworkError]): F[Unit] =
     val F = Temporal[F]
@@ -148,11 +159,12 @@ private[network] object TxSubmission2Runtime:
         ack: Int,
         request: Int
     ): F[Option[Window[I]]] =
-      val limit = request.min(codec.maxBatch)
       rules
-        .acknowledge(window.unacked, blocking, ack, request)
+        .acknowledge(window.unacked, blocking, ack, request, outbound)
         .fold(error => illegal(error), F.pure)
         .flatMap { retained =>
+          val limit =
+            TxSubmissionPolicy.answered(outbound, retained.size, request).min(codec.maxBatch)
           val fresh: F[Option[Vector[Held[I]]]] =
             if blocking then
               finish
