@@ -62,7 +62,10 @@ enum LeiosNotVotedReason[+I, +U]:
   /** The window had shut when the vote was due or when the closure was validated. */
   case TooLate
 
-  /** The selection's era has no committee, or no key of ours holds a seat in it. */
+  /** The immutable tip has no Leios view of the endorser block's election (`NoLeiosLedgerView`), or
+    * no key of ours holds a seat in its committee (`NotOnCommittee`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:170-173, 556-560`).
+    */
   case NotOnCommittee
 
   /** The closure does not apply to the announcing block's ledger state. */
@@ -101,36 +104,42 @@ enum WhetherContinue derives CanEqual:
 
 /** One consistent view of the node's selection, as the forker at its volatile tip gives one
   * (`LeiosVoting.hs:330-341`, ouroboros-consensus 2416493b): the chain-dependent state of the tip,
-  * the tip's hash (none at genesis), the committee of the tip's ledger state
-  * ([[LeiosCertification.leiosCommitteeOfTip]]), and the ledger state the closure applies to.
+  * the tip's hash (none at genesis), and the ledger state the closure applies to.
   */
-final case class SelectionView[L](
-    chainDep: ChainDepState,
-    tip: Option[RbHash],
-    committee: Option[TipCommittee],
-    ledger: L
-)
+final case class SelectionView[L](chainDep: ChainDepState, tip: Option[RbHash], ledger: L)
+
+/** What the voter needs of an endorser block's election (`Election`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:604-613`), as the immutable tip forecasts it
+  * (`seatedElection`, `:548-560`, from `ChainDB.getImmutableLedger`, `:277-279`): its committee
+  * seated, with its quorum (`llvCommittee`, `llvQuorumStakeThreshold`), and its vote window
+  * (`leiosVoteWindow` of the view and the slot's onset, `:578`).
+  */
+final case class VoterElection(committee: TipCommittee, window: VoteWindow)
 
 /** What the voting of one endorser block needs of the node: its clock (time since the system
-  * start), its selection, the block that announced an endorser block if it is the selection's tip
-  * (`announcedBy`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:519-527`),
-  * read alone, without the committee, the validation of the closure against the selection's ledger
-  * state (`validateEbClosure`, `LeiosVoting.hs:457-565`, ouroboros-consensus 2416493b), which asks
-  * `whetherContinue` before each transaction (`validateEndorserBlock`'s `m WhetherContinue`,
-  * `Voting.hs:435-441` at a65b396b), and the vote state, which records each of the node's votes
-  * with its election slot, as the reference's voting thread adds it (`MkAcceptedVote`'s
-  * `voteElectionSlot`, `Voting.hs:494-500` at a65b396b).
+  * start), its selection, the election of an election slot as the immutable tip forecasts it, none
+  * where the tip has no Leios view of it (`forecastElectionView`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:531-546`), the block that announced an endorser block if it
+  * is the selection's tip (`announcedBy`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:519-527`), read alone, without the committee, the
+  * validation of the closure against the selection's ledger state (`validateEbClosure`,
+  * `LeiosVoting.hs:457-565`, ouroboros-consensus 2416493b), which asks `whetherContinue` before
+  * each transaction (`validateEndorserBlock`'s `m WhetherContinue`, `Voting.hs:435-441` at
+  * a65b396b), and the vote state, which adds each of the node's votes as it adds a peer's, with its
+  * election slot, its election's committee and quorum and its window (`MkAcceptedVote`, `addVote`,
+  * `Voting.hs:494-503` at a65b396b).
   */
 trait LeiosVotingEnv[F[_], L, I, U]:
   def now: F[FiniteDuration]
   def selection: F[Option[SelectionView[L]]]
+  def election(slot: Word64): F[Option[VoterElection]]
   def announcedBy(point: EbPoint): F[Option[RbHash]]
   def validateClosure(
       point: EbPoint,
       ledger: L,
       whetherContinue: F[WhetherContinue]
   ): F[EbClosureVerdict[I, U]]
-  def addVote(vote: Vote, election: Word64): F[AddVoteResult]
+  def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult]
 
 /** A failure of this node, not a verdict on any block or vote. */
 enum LeiosVotingDefect:
@@ -186,9 +195,10 @@ object LeiosVoting:
   ): Option[RbHash] =
     LeiosCertification.announcement(chainDep).filter(_ == point).flatMap(_ => tip)
 
-  /** The seats our keys hold (`LeiosVoting.hs:342-347`, ouroboros-consensus 2416493b): each key its
-    * own seat ([[xyz.kd5ujc.scarab.crypto.bls.Committee.seatOf]]), a key without one none, in the
-    * keys' order.
+  /** The seats our keys hold in an election's committee (`electionSeats`, ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:568-572`): each key its own seat
+    * ([[xyz.kd5ujc.scarab.crypto.bls.Committee.seatOf]]), a key without one none, in the keys'
+    * order.
     */
   def seats(keys: Vector[VotingKey], committee: TipCommittee): Vector[(VotingKey, SeatId)] =
     keys.flatMap(k => committee.committee.seatOf(k.verification).map(k -> _))
@@ -197,8 +207,12 @@ object LeiosVoting:
     * keys hold for the endorser block at `point`, whose window shuts after `deadline`, or why none
     * was cast. The checks run in the reference's order, the cheap ones first so that a block we
     * would not vote for is never validated: the deadline, the selection's tip announcing the block,
-    * the committee and our seats, then the closure. Each seat's vote is signed and added; a seat's
-    * refusal is in the answers, and only when every seat's vote was refused is there no vote.
+    * the block's election as the immutable tip forecasts it and our seats in its committee
+    * (`seatedElection`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:548-560`), then the closure. Each seat's vote is signed
+    * and added as the vote state adds a peer's, with its election's committee, quorum and window
+    * (`castVotes`, `:477-508`); a seat's refusal is in the answers, and only when every seat's vote
+    * was refused is there no vote.
     *
     * The block's vote round stays current while the tip is the block `rbHash` that announced it and
     * its window is open ([[noLonger]]), as rc-2026w49's voter works on a round only while it is
@@ -230,34 +244,41 @@ object LeiosVoting:
             tipAnnouncerFor(view.chainDep, view.tip, point) match
               case None => no(LeiosNotVotedReason.ChainTipDoesNotAnnounce)
               case Some(rbHash) =>
-                view.committee.flatMap(c => NonEmptyVector.fromVector(seats(keys, c))) match
-                  case None => no(LeiosNotVotedReason.NotOnCommittee)
-                  case Some(held) =>
-                    val current = noLonger(env, point, rbHash, deadline)
-                    val whetherContinue = current.map(
-                      _.fold(WhetherContinue.ContinueValidating)(_ =>
-                        WhetherContinue.StopValidating
+                env
+                  .election(point.slot)
+                  .map(
+                    _.flatMap(e => NonEmptyVector.fromVector(seats(keys, e.committee)).map(e -> _))
+                  )
+                  .flatMap {
+                    case None => no(LeiosNotVotedReason.NotOnCommittee)
+                    case Some((election, held)) =>
+                      val current = noLonger(env, point, rbHash, deadline)
+                      val whetherContinue = current.map(
+                        _.fold(WhetherContinue.ContinueValidating)(_ =>
+                          WhetherContinue.StopValidating
+                        )
                       )
-                    )
-                    Monad[F].tailRecM(()) { _ =>
-                      env.validateClosure(point, view.ledger, whetherContinue).flatMap {
-                        case EbClosureVerdict.Unreadable(cause) =>
-                          no(LeiosNotVotedReason.ClosureUnavailable(cause)).map(Right(_))
-                        case EbClosureVerdict.Invalid(cause) =>
-                          no(LeiosNotVotedReason.EbTxsInvalid(cause)).map(Right(_))
-                        case EbClosureVerdict.Stopped =>
-                          current.map {
-                            case Some(reason) => Right(Left(reason))
-                            case None         => Left(())
-                          }
-                        case EbClosureVerdict.Valid(_, _) =>
-                          current.flatMap {
-                            case Some(reason) => no(reason).map(Right(_))
-                            case None =>
-                              cast(env, held, rbHash, point.slot).map(a => Right(answered(a)))
-                          }
+                      Monad[F].tailRecM(()) { _ =>
+                        env.validateClosure(point, view.ledger, whetherContinue).flatMap {
+                          case EbClosureVerdict.Unreadable(cause) =>
+                            no(LeiosNotVotedReason.ClosureUnavailable(cause)).map(Right(_))
+                          case EbClosureVerdict.Invalid(cause) =>
+                            no(LeiosNotVotedReason.EbTxsInvalid(cause)).map(Right(_))
+                          case EbClosureVerdict.Stopped =>
+                            current.map {
+                              case Some(reason) => Right(Left(reason))
+                              case None         => Left(())
+                            }
+                          case EbClosureVerdict.Valid(_, _) =>
+                            current.flatMap {
+                              case Some(reason) => no(reason).map(Right(_))
+                              case None =>
+                                cast(env, held, rbHash, point.slot, election)
+                                  .map(a => Right(answered(a)))
+                            }
+                        }
                       }
-                    }
+                  }
         }
     }
 
@@ -285,7 +306,8 @@ object LeiosVoting:
       env: LeiosVotingEnv[F, L, I, U],
       held: NonEmptyVector[(VotingKey, SeatId)],
       rbHash: RbHash,
-      election: Word64
+      slot: Word64,
+      election: VoterElection
   )(using defect: Raise[F, LeiosVotingDefect]): F[NonEmptyVector[(Vote, AddVoteResult)]] =
     held.traverse { (key, seat) =>
       Vote.sign(key.secret, seat, rbHash) match
@@ -293,7 +315,10 @@ object LeiosVoting:
           defect.raise[LeiosVotingDefect, (Vote, AddVoteResult)](
             LeiosVotingDefect.Signing(seat, cause)
           )
-        case Right(vote) => env.addVote(vote, election).map(vote -> _)
+        case Right(vote) =>
+          env
+            .addVote(AcceptedVote(vote, slot, election.committee, election.window))
+            .map(vote -> _)
     }
 
   private def answered[I, U](

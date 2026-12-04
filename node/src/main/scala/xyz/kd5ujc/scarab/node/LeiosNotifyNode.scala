@@ -69,6 +69,26 @@ trait LeiosImmutableTip:
   def slotOnset(slot: Word64): HeaderRules.TimeForecast
   def election(slot: Word64): Either[LeiosVoteElections.Defect, VoteElection[Praos2.LedgerView]]
 
+object LeiosImmutableTip:
+  /** The immutable tip `anchor` at its block `tip`, as `rules` read it: its out-of-context check of
+    * an announcing header `check` ([[NodeHeaderRules.announcementRules]]) and its Leios ledger
+    * views `views` ([[NodeHeaderRules.leiosViews]]), the two of a build with Praos2.
+    */
+  def of[S](
+      rules: NodeHeaderRules[S],
+      check: (S, Option[xyz.kd5ujc.scarab.consensus.BlockRef], LeiosHeader) => AnnouncementCheck,
+      views: (S, Option[xyz.kd5ujc.scarab.consensus.BlockRef], BigInt) => Either[
+        Praos2Headers.Unforecast,
+        Option[Praos2.LedgerView]
+      ]
+  )(anchor: S, tip: Option[xyz.kd5ujc.scarab.consensus.BlockRef]): LeiosImmutableTip =
+    new LeiosImmutableTip:
+      val slot = tip.map(b => Word64.clamped(b.slot))
+      def onset(header: LeiosHeader) = rules.slotOnset(anchor, tip, header.slot)
+      def validate(header: LeiosHeader) = check(anchor, tip, header)
+      def slotOnset(at: Word64) = rules.slotOnset(anchor, tip, at.toBigInt)
+      def election(at: Word64) = LeiosVoteElections.ofView(views(anchor, tip, at.toBigInt))
+
 /** What a LeiosNotify client tells of what it received, as the reference traces it: a peer's
   * announcement new from that peer and processed, the central state may have counted it already,
   * with whether its age lets it be relayed, and each offer (`TraceLeiosPeer`, `NodeToNode.hs`

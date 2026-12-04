@@ -31,7 +31,7 @@ import xyz.kd5ujc.scarab.node.forge.{ForgedLeiosEb, OnForgedLeiosEb}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEbNotification, LeiosStore, LeiosStoreError}
 import cats.effect.std.Queue
-import xyz.kd5ujc.scarab.crypto.bls.Vote
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 
 /** The Leios build's endorser-block fetch of a node: the fetch logic's state shared by its peers,
   * what is done with their answers, and its store, which the LeiosFetch server answers from. The
@@ -55,6 +55,14 @@ final class LeiosFetchNode[F[_]] private (
     */
   def chainSync(vars: LeiosPeerVars[F]): LeiosChainSync[F] =
     LeiosChainSync(shared, vars, central, store, onset, fatal)
+
+  /** `hasAnnouncement` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:152-159`): whether the node accepted the
+    * announcement of the announcing block `rbHash` in an election of `slot`, from any peer or its
+    * own forge.
+    */
+  def hasAnnouncement(slot: Word64, rbHash: RbHash): F[Boolean] =
+    central.get.map(_.selfPeer.hasAnnouncement(slot, rbHash.bytes))
 
   /** `use` inside `connection`'s bracket, with the ChainSync client's Leios handling of it. */
   def chainSyncOf[A](connection: Long)(use: LeiosChainSync[F] => F[A]): F[A] =
