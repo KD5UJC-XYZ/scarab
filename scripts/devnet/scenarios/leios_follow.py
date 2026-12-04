@@ -35,7 +35,7 @@ from .. import compare, ledgercompare
 from ..cluster import database_mounts, freeze_classes, scala_container
 from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
 
-BUILD = "leios-rc-2026w47"
+BUILD = "leios-rc-2026w49"
 EVENT_KINDS = REPO / "node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala"
 STORE_CHECK = "xyz.kd5ujc.scarab.node.tools.LeiosStoreCheckMain"
 TOOLS_CLASSES = REPO / "tools/target/scala-3.9.0/classes"
