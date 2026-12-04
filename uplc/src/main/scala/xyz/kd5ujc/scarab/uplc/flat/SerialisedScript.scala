@@ -45,10 +45,10 @@ enum ScriptDecodeError:
   * `PlutusLedgerApi/Common/Eval.hs:107-130`).
   *
   * A script is deserialised for the language it is evaluated as ([[PlutusLanguage.evaluatedAs]]):
-  * Scarab hands a V4 script to plutus's V3 functions, as the node of 1.70.0.0 (cardano-ledger
-  * 9df9f98c) did, where the re-cut Leios build's ledger (fa5547e6) hands it to V4's, a difference
-  * #1573 records as equal at protocol 12. Its builtins and the bytes it may carry after the CBOR
-  * item are therefore those of V3; only the protocol version from which the language exists
+  * Scarab hands a V4 script to plutus's V3 functions, as cardano-ledger 9df9f98c did, where the
+  * re-cut Leios build's ledger (fa5547e6) hands it to V4's, a difference #1573 records as equal at
+  * protocol 12. Its builtins and the bytes it may carry after the CBOR item are therefore those of
+  * V3; only the protocol version from which the language exists
   * ([[Availability.languageIntroducedIn]]) is its own.
   */
 object SerialisedScript:
