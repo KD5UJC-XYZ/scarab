@@ -32,7 +32,7 @@ root is a genesis delegate, and a short quorum that names that root.
 The node applies Shelley, Allegra and Mary blocks with their era rules (`ShelleyBlockRun`, `AllegraBlockRun`,
 `MaryBlockRun`, #85), as the reference applies them (`applyBlockEither` with `ValidateAll`, cardano-ledger
 f649f975 `Shelley/API/Validation.hs`): Shelley's BBODY, which Allegra's and Mary's are, on the era types, a refused
-block's failures every one the rules record (#412), each block read by its era's reader in the reference's order
+block's failures every one the rules record (#829), each block read by its era's reader in the reference's order
 (`ShelleyEraBlock`). Their state equals the flat rules' on every block of these eras in the era-walking captures, the
 node's own state after each block among them (`ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`),
 and `ShelleySwitchSuite` fails if any of the three eras goes back to the flat rules. The mempool and local submission of

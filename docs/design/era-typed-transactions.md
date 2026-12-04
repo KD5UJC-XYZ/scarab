@@ -4382,6 +4382,74 @@ Conway's rules on the classes follow as the rest of stage 2.
     applies them. The least coin is the flat path's on recorded and crafted outputs, a minimum below 27 among
     them; Alonzo's upgrade of Mary's record is the flat translation's, and the flat drop of key 15 is the era
     types' upgrade of a generated Mary update.
+- **The switch: the node applies Shelley, Allegra and Mary blocks with their era rules** (stage 5, plan slice 11;
+  `node/.../MirrorRules.scala`, `VerificationCache.scala`, `LedgerRules.scala`, `ScriptsAheadEras.scala`;
+  `ledger/.../Prepared.scala`, `Block.scala`, `ShelleyBlockDefect.scala`, `era/DecodedBlock.scala`,
+  `era/ShelleyBlock.scala`), as stage 4's switch (above) applies Alonzo's and Babbage's. Every Shelley-based era's
+  blocks now run on their era rules; the tick and epoch rules stay flat, and so do these eras' mempool and local
+  submission (slice 12) and the flat rules themselves, which no block runs any more (slice 13 removes them). The forger
+  forges no block of these eras (its ledger is Conway's or Dijkstra's), so nothing of it changes.
+  - The block is read once, as its era's rules read it (`Prepared.Shelley`, `Allegra`, `Mary`): its bytes are parsed
+    once and read by the era their envelope names (`Block.decodeByEra`, as the reference's block decoder reads the
+    era's tag, then that era's block, `decodeDiskHfcBlock`, ouroboros-consensus 2416493b
+    `Ouroboros/Consensus/Cardano/Node.hs:174-196`): a block of these eras up to its segments, then by its era's reader
+    in the reference's order (`ShelleyEraBlock.shelleyOf`, `allegraOf`, `maryOf`, slice 10b's readers after the
+    parse), any other through the block decoder's reading as before (`DecodedBlock`). The verification cache reads
+    it so ahead of the rules, its witness checks those the era's UTXOW asks for (`verifiedWitsAsked`), and the
+    store's read set is the era transactions' (`AlonzoBlock.inputs`). A block these eras' readers refuse is not
+    prepared; the rules read it again. `Prepared.Flat` is left only as the reading of an Alonzo, Babbage or Conway
+    block whose contents the era's types refuse (the cache warms its witnesses; no rule takes it): the block decoder
+    never gives a Byron or Dijkstra block as `Block.Shelley`.
+  - The run is slice 10's `ShelleyBbodyBlockRun` (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`) over the
+    generic `mkBbodyEnv`, `bbodyState` and `updateNewEpochState`, described once per era by
+    `MirrorRules.ShelleyBodyRun` (the run, TPraos's header evidence, the era's reader, the reading of the parameters
+    in force into the era's, and the routes of a refusal and of a field the era's types refuse), beside
+    `EraBodyRun`, which stays the description of the runs with phase 2 and is unchanged. The run is handed to the
+    node as a body program with no script (`MirrorRules.Scriptless`: serial, never prepared for the workers, ADR
+    0018), so the node runs it where it runs every era's body; the node's phase-2 counters are as they were. The era
+    rules' clock is the era history at the block's slot, unextended (`MirrorClock.forecast`), which for these eras
+    is the flat rules' (`MirrorClock.of`); Shelley's LEDGERS takes it as it is.
+  - Order of a refusal: the era's reader reads the whole block before it gives the block decoder's reading, so a
+    block it refuses is refused for the reader's cause (`BlockFailure.Decode`, a field the era's types refuse as
+    `BlockFailure.ShelleyEra`, `AllegraEra`, `MaryEra`, a block of another era as `EraAnnounced`) before the checks
+    of its header, as the block decoder's refusal is and as the reference's block decoder refuses a block before any
+    rule of the ledger reads it; the node's readings that disagree are no verdict (`ShelleyBlockDefect.Projection`).
+    Alonzo's and Babbage's readers start from the block decoder's reading, so a field their types refuse is refused
+    after the checks.
+  - What a run comes to is placed as Alonzo's is: an admitted block is the mirror after it; a refusal of every
+    failure the run recorded (#829, as for every later era), or of those
+    recorded before a later defect of this node, is a refused block (`BlockFailure.ShelleyBbody`, `AllegraBbody`,
+    `MaryBbody`), the peer that served it treated as for any invalid block. A defect with no failure before it
+    (`MirrorRules.shelleyDefect`, total): a verifier's failure, a quantity of the state out of range and the five
+    transaction defects the flat rules refuse a block for keep the flat routes; a stored output the era does not
+    read, parameters that are not the era's and a governance record that does not read into the era's withhold the
+    block and never stop the node (`ChainError.ShelleyBlock`, `BlockNoVerdict.ofShelley`, issue 567). These eras
+    run no script, so no case of the type is a script without a verdict.
+  - The script speculation (`ScriptsAheadEras`) no longer looks at these eras' blocks, which hold no script: what
+    such a block creates would matter only to a later queued block with scripts on a tip of the same era, and a
+    tip of these eras speculates no block of another era.
+  - Evidence (raw run data is not published):
+    - `ShelleySwitchSuite`: a recorded block of each era, applied by `MirrorRules` on its state with an input of its
+      first transaction taken out, is refused by the era's BBODY, not as the flat rules refuse it; every recorded
+      block of the three eras is read into its era's types; the era runs' clock is the flat rules' on every
+      recorded block; a block with one witness set too many is refused for the counts under its own header and
+      under another block's, where the block as recorded under another header is refused for the header.
+      `SessionFailureSuite` places each route; `ChainStorageSuite` keeps the restart routes of a stored block of
+      these eras; `VerifyAheadSuite` shows a bad witness of each era's block, Shelley to Babbage, asked once, when
+      the cache prepares it; `ShelleyEraBlockSuite` holds the node's reading (`Prepared.decode`) to the era readers
+      on every captured block and on byte mutants.
+    - Flat against era: slice 10b's suites (`ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`)
+      compare the era run and the flat BBODY on the node's ticked state, block by block over the era-walking
+      captures, and now also against the node's own state after each block, which the era runs reach, so the
+      node's composition (the block's UTxO changes stamped with its number, the governance record written back,
+      the new-epoch state updated) is held to the flat BBODY. Off the tree, the whole new-epoch state after the
+      era run equals the flat body's on every block of these eras in `fixtures/eras`, `fixtures/chain-dep` and
+      `fixtures/preprod` (611 blocks).
+    - Speed (the body and the reading of the block, the median of nine alternating rounds a block, serial, on a
+      host also running a devnet): over those 611 blocks (11 of them with a transaction) the body took 13.5 ms flat
+      and 17.0 ms era (1.26), the reading 9.5 ms and 11.3 ms (1.19), both together 23.0 ms and 28.3 ms (1.23). An
+      empty block costs the era run about 1.3 µs more than the flat body (stage 4 measured about 2.5 µs on Alonzo's),
+      fixed per block; the blocks with a transaction 1.21 for the body.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
