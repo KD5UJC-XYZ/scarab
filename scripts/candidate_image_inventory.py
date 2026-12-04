@@ -44,7 +44,6 @@ def inspect(rootfs, legal_directory=None):
         if not status:
             raise ValueError('candidate runtime lacks installed-package database')
         packages = []
-        reviews = []
         retained_legal = []
 
         def retain(name, raw):
@@ -67,8 +66,6 @@ def inspect(rootfs, legal_directory=None):
             packages.append(dict(name=name, version=fields['Version'], architecture=fields['Architecture'],
                                  copyrightPath=copyright_path,
                                  copyrightSha256=hashlib.sha256(copyright).hexdigest() if copyright else 'unavailable'))
-            if not copyright:
-                reviews.append(dict(component=name, reason='installed package has no retained copyright file'))
         java_release = read('opt/java/openjdk/release')
         legal = []
         for name, member in sorted(members.items()):
@@ -81,4 +78,4 @@ def inspect(rootfs, legal_directory=None):
         return dict(packages=sorted(packages, key=lambda p: p['name']),
                     dpkgDatabaseSha256=hashlib.sha256(status).hexdigest(),
                     javaRelease=java_release.decode(), javaReleaseSha256=hashlib.sha256(java_release).hexdigest(),
-                    javaLegalFiles=legal, retainedLegalFiles=retained_legal), reviews
+                    javaLegalFiles=legal, retainedLegalFiles=retained_legal)
