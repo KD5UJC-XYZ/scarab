@@ -2485,7 +2485,8 @@ object Main extends IOApp:
       // `NodeKernel.hs:655-671`): its failure stops the node, as the reference's is linked to it
       // the node's own votes are judged as a peer's are, against their election's committee as the
       // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
-      // `Ouroboros/Consensus/Leios/Voting.hs:477-508`)
+      // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as
+      // it is committed, its tip, its changes and the state a closure is checked on alike
       voting = (
         leios,
         leiosVotes,
@@ -2495,7 +2496,6 @@ object Main extends IOApp:
         headers.rules.leiosViews
       ).tupled.fold(Resource.unit[IO]) { (store, vs, fetch, elections, check, views) =>
         val keys = run.credentials.fold(Vector.empty)(_.voting)
-        val start = headers.slotClock.geometry.map(_.systemStart)
         Handle
           .allow[LeiosVotingFault] {
             val fault = summon[cats.mtl.Raise[IO, LeiosVotingFault]]
@@ -2505,13 +2505,13 @@ object Main extends IOApp:
               fault.contramap(e => LeiosVotingFault.Storage(StorageError.LeiosStore(e)))
             LeiosVotingRun.run(
               LeiosVoter.env[IO](
-                start,
-                chain.ref.get,
+                chain.follower.committedChain,
                 chain.ref.get.map(c =>
                   LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
                 ),
                 elections.of,
                 fetch.hasAnnouncement,
+                fetch.shared.announcements,
                 LeiosVoter.validateClosure[IO](
                   store.lookupEbBody(_),
                   store.lookupEbClosure(_),
@@ -2521,10 +2521,8 @@ object Main extends IOApp:
                   chain.mempoolEnvironment.ask[MempoolEnv],
                   chain.txClock
                 ),
-                vs,
-                event => Log[IO].emit(event)
+                vs
               ),
-              LeiosVoteSchedule(onset, LeiosVoter.timing[IO](chain.ref.get)),
               keys,
               blockPool.leios.notifications.subscribe,
               event => Log[IO].emit(event)
