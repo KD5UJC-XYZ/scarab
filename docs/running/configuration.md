@@ -158,6 +158,34 @@ with the topology's `bootstrapPeers` or a local root with `"trustable": true`. A
 starts in Praos mode with an empty or far-behind chain and neither logs the `praosSyncUntrusted`
 warning once (`consensusMode`, `start`, `slotsBehind`); it changes nothing else.
 
+### The official files built in
+
+`--network preview`, `preprod` or `mainnet` takes the network's official files from copies built into the node's JAR
+and image: `config.json` and `topology.json`, and what they name, the four genesis files, the `peer-snapshot.json` of
+the topology and, for Preview and mainnet, the `checkpoints.json` of the configuration. They are read where they are
+built in (the JAR, opened read-only as a file system for as long as the node runs), by the same readers and in the
+same way as `--config` and `--topology` read files on disk: every hash the configuration lists is verified, the
+consensus mode is the file's `GenesisMode`, and a SIGHUP reads the topology and its snapshot again. Nothing is copied
+or written for it, in `--db` or anywhere else. `--network` excludes `--config`, `--topology` and `--genesis-dir`
+(`ConfigError` `ExclusiveFlags`); `--peer` adds a local root group, as it does to a topology. At start the node logs
+`officialConfiguration` with the network, the page the files are published on and the revision and date of the copies
+([logging](logging.md)).
+
+The copies are the files the [environment pages](https://book.play.dev.cardano.org/environments/) publish,
+unchanged. The pages publish them from `static/book.play.dev.cardano.org/environments/<network>/` of
+[input-output-hk/cardano-playground](https://github.com/input-output-hk/cardano-playground) (Apache-2.0); the
+copies are byte for byte the files of the revision that `OfficialNetwork.Revision`
+(`node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala`) names, fetched on the date `Retrieved` names,
+and `OfficialNetwork.pinned` holds the SHA-256 of every file, which `OfficialNetworkSuite` checks the built-in files
+against. Each release refreshes them ([the playbook](../playbooks/refresh-the-official-network-files.md)).
+
+The published files change between releases: a new peer snapshot, a configuration a network starts to need, as
+Preview's started to name `checkpoints.json` in late 2026. To run on the files as they are published now, fetch them
+(the [Preview](#preview) and [Preprod](#preprod) sections show how; for mainnet use `mainnet` in the URL and add
+`checkpoints.json`) and give them with `--config` and `--topology` instead of `--network`. cardano-node always takes
+its files this way; `--network` is an Improvement of Scarab's ([#1635](https://github.com/KD5UJC-XYZ/scarab/issues/1635)),
+a convenience that changes nothing the node sends or validates.
+
 ## Peer selection
 
 The outbound peers are chosen by the peer governor (roadmap G1.1, [design](../design/peer-selection.md),
@@ -272,6 +300,9 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -Xmx3g -cp "$(ca
   --config <preview config dir>/config.json --topology <preview config dir>/topology.json \
   --db "${SCARAB_DATA_DIR:-/tmp/scarab}/preview-db"
 ```
+
+`--network preview` in place of `--config` and `--topology` reads the copies of these files built into the node
+([the official files built in](#the-official-files-built-in)).
 
 The `java ... -cp` commands of this page start the node from a class path in the JDK image, a developer's path that
 takes JVM options such as `-Xmx3g` on its command line. The release image and the Nix apps take the heap and other
