@@ -651,7 +651,7 @@
   },
   "type ledger.era.AccountState": {
    "class": "Mirror",
-   "digest": "cef66f93c00baeb6",
+   "digest": "c963519b0dce26d4",
    "note": "Alonzo's and Babbage's case `ShelleyAccountState`, Conway's and Dijkstra's `ConwayAccountState`",
    "structure": "same",
    "upstream": [
@@ -722,9 +722,12 @@
  "glue": [
   {
    "definitions": [
+    "given ledger.era.EraAccounts.allegra",
     "given ledger.era.EraAccounts.alonzo",
     "given ledger.era.EraAccounts.babbage",
-    "given ledger.era.EraAccounts.dijkstra"
+    "given ledger.era.EraAccounts.dijkstra",
+    "given ledger.era.EraAccounts.mary",
+    "given ledger.era.EraAccounts.shelley"
    ],
    "reason": "companion objects that only hold an era's instances, constructors or the Scala `Ordering` of a type whose order the reference derives"
   },

@@ -4,8 +4,8 @@
 **Status: Current.** The rule is [CONTRIBUTING's independent review](../../CONTRIBUTING.md#independent-review);
 this is the order of work.
 
-1. Review the final diff: after the level's gates and preflight pass on the head
-   ([run the gates](run-the-gates-to-ready.md)), and before `gh pr ready`. The pull request stays a draft until
+1. Review the final diff: after recording the gate evidence applicable to this change and target, including any
+   [PR-specific owner waiver](../../CONTRIBUTING.md#rebase-validation), and before `gh pr ready`. The pull request stays a draft until
    the review is recorded (step 6).
 2. Write a brief in a file outside the checkout, not in a shell command. It names:
    - the repository, the branch, the head commit and the base, and the scope: `git diff <base>...HEAD`;

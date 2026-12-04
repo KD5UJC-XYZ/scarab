@@ -99,13 +99,29 @@ class ReleasesTest(unittest.TestCase):
         self.assertEqual(sorted(overlay), ["conformance/a/a.budget.expected", "conformance/gone/gone.uplc"])
         manifest = reference.read_manifest(self.root)
         self.assertEqual(manifest["base"], "2")
-        self.assertEqual(manifest["releases"][0]["absent"], ["conformance/new/new.uplc"])
+        self.assertEqual(manifest["releases"][0]["absent"], ["conformance/new/"],
+                         "a directory whose base files the release all lacks is listed once")
         self.assertEqual((self.root / "README.md").read_text(), "about")
         old_view = {p: f.read_bytes() for p, f in reference.release_view(self.root, "1").items()}
         self.assertEqual(reference.upstream_part(old_view, {"conformance/v/v.flat.cbor.hex": ""}), self.old)
         new_view = reference.release_view(self.root, "2")
         self.assertEqual(new_view["conformance/a/a.budget.expected"].read_text(), "({cpu: 2 | mem: 1})")
         self.assertIn("conformance/v/v.flat.cbor.hex", new_view)
+
+    def test_absent_lists_a_directory_only_when_every_base_file_under_it_is_absent(self):
+        base = {"c/new/a.uplc", "c/new/a.expected", "c/mixed/old.uplc", "c/mixed/new.uplc", "c/keep/k.uplc"}
+        absent = {"c/new/a.uplc", "c/new/a.expected", "c/mixed/new.uplc"}
+        compact = reference.compress_absent(absent, base)
+        self.assertEqual(compact, ["c/mixed/new.uplc", "c/new/"])
+        self.assertEqual(reference.expand_absent(compact, base), absent)
+        self.assertEqual(reference.compress_absent(set(), base), [])
+
+    def test_an_absent_list_not_written_compactly_fails_the_check(self):
+        reference.add_release(self.root, "2", "new", archive("new", NEW))
+        manifest = reference.read_manifest(self.root)
+        manifest["releases"][0]["absent"] = ["conformance/new/new.uplc"]
+        (self.root / "releases.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        self.assertIn("1: absent is not written compactly (run refresh)", reference.check(self.root))
 
     def test_a_changed_file_fails_the_check(self):
         (self.root / "conformance/a/a.budget.expected").write_text("({cpu: 9 | mem: 9})")

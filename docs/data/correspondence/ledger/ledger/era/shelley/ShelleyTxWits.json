@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.era.shelley.ShelleyTxWits.decode": {
    "class": "Mirror",
-   "digest": "c49b15a1e9a2acf9",
+   "digest": "3333ec7a98b25abf",
    "evidence": [
     "ShelleyTxDifferentialSuite"
    ],

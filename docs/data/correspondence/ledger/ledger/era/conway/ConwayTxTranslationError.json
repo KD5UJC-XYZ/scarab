@@ -1,0 +1,43 @@
+{
+ "entries": {
+  "enum ledger.era.conway.ConwayTxPart": {
+   "class": "Gap",
+   "digest": "f739b1c0bdc2fff6",
+   "note": "a closed enum of the three parts where the reference passes each read a Text label (TxBody, TxWitness, AuxData); no reference recording of the translation's refusals exists to compare the label with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Translation.hs",
+     "lines": [
+      95,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "translateEraThroughCBOR \"TxBody\""
+    }
+   ]
+  },
+  "enum ledger.era.conway.ConwayTxTranslationError": {
+   "class": "Gap",
+   "digest": "06d145da2821a257",
+   "note": "Undecodable(part, cause), the part and the Conway decoder's typed refusal, where the reference returns a DecoderError: a labelled deserialisation failure or a labelled leftover-input failure (decodeFullAnnotator); no reference recording of the translation's refusals exists to compare with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Translation.hs",
+     "lines": [
+      89,
+      90
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra ConwayEra (Tx TopTx)"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayTxTranslationError.scala"
+}

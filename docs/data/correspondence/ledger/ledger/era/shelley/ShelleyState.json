@@ -1,0 +1,54 @@
+{
+ "entries": {
+  "val ledger.era.shelley.ShelleyState.accounts": {
+   "class": "Mirror",
+   "digest": "d710fa82a5f05a20",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "note": "Shelley's two accounts instances in one value, given in the root class's companion",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/State/Account.hs",
+     "lines": [
+      138,
+      193
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraAccounts ShelleyEra, ShelleyEraAccounts ShelleyEra"
+    }
+   ]
+  },
+  "val ledger.era.shelley.ShelleyState.certState": {
+   "class": "Mirror",
+   "digest": "ebc771079d065a81",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/State/CertState.hs",
+     "lines": [
+      96,
+      109
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraCertState ShelleyEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.shelley.ShelleyState"
+   ],
+   "reason": "the object that holds Shelley's instances of the accounts and certificate-state classes, each mapped by itself; a Scala container with no counterpart (#85)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyState.scala"
+}

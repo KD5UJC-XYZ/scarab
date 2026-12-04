@@ -375,6 +375,26 @@
     }
    ]
   },
+  "given ledger.era.EraBlockBody.allegra": {
+   "class": "Mirror",
+   "digest": "eea25c965a26168b",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/BlockBody.hs",
+     "lines": [
+      25,
+      25
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockBody AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.EraBlockBody.alonzo": {
    "class": "Mirror",
    "digest": "691bffbf39b68be8",
@@ -467,6 +487,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "DijkstraEraBlockBody DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.EraBlockBody.mary": {
+   "class": "Mirror",
+   "digest": "9b7efb2c5f9899a5",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/BlockBody.hs",
+     "lines": [
+      25,
+      25
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockBody MaryEra"
     }
    ]
   },
@@ -801,7 +841,7 @@
   },
   "type ledger.era.BlockBody": {
    "class": "Mirror",
-   "digest": "cb72e0d26e9d7a12",
+   "digest": "5d9a1fc34b54a307",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite",
@@ -809,7 +849,7 @@
     "DijkstraBbodySuite",
     "ShelleyTxDifferentialSuite"
    ],
-   "note": "the type family BlockBody as a match type, with Shelley's (ShelleyBlockBody), Alonzo's, Babbage's (Alonzo's body), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
+   "note": "the type family BlockBody as a match type, with Shelley's, Allegra's and Mary's (ShelleyBlockBody), Alonzo's, Babbage's (Alonzo's body), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted",
    "structure": "differs",
    "upstream": [
     {
@@ -871,6 +911,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "BlockBody ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/BlockBody.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "BlockBody AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/BlockBody.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "BlockBody MaryEra"
     }
    ]
   }

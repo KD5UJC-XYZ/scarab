@@ -33,6 +33,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   KeptUpdate,
   MultiAssetValue
 }
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxOut
 import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTimelock, MaryTxOut}
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -599,6 +600,25 @@ class AlonzoTypesSuite extends FunSuite:
       EraScript.alonzo.hashScript(script),
       EraScript.mary.hashScript(right("mary script")(MaryTimelock.decode(native)))
     )
+  }
+
+  test("an Alonzo output carried into Babbage keeps its fields and bytes, its datum hash a datum") {
+    // `upgradeAlonzoTxOut` (`Babbage/TxOut.hs:232-237`, cardano-ledger f649f975)
+    val hash = "33" * 32
+    Vector(
+      (hex(s"82581d60${"11" * 28}1a000f4240"), Datum.NoDatum),
+      (hex(s"83581d60${"11" * 28}1a000f42405820$hash"), Datum.DatumHash(hex(hash)))
+    ).foreach { (raw, datum) =>
+      val alonzo = right("alonzo")(AlonzoTxOut.fromStored(right("flat")(FlatTxOut.fromBytes(raw))))
+      val babbage = BabbageTxOut.translate(alonzo)
+      assertEquals(EraTxOut.babbage.raw(babbage), raw)
+      assertEquals(EraTxOut.babbage.address(babbage), EraTxOut.alonzo.address(alonzo))
+      assertEquals(EraTxOut.babbage.value(babbage), EraTxOut.alonzo.value(alonzo))
+      assertEquals(EraTxOut.babbage.datum(babbage), datum)
+      assertEquals(EraTxOut.babbage.dataHash(babbage), EraTxOut.alonzo.dataHash(alonzo))
+      assertEquals(EraTxOut.babbage.referenceScript(babbage), None)
+      assertEquals(BabbageTxOut.toStored(babbage), AlonzoTxOut.toStored(alonzo))
+    }
   }
 
   // ---- scripts

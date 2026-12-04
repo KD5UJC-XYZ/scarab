@@ -331,6 +331,26 @@
     }
    ]
   },
+  "given ledger.era.EraCertState.allegra": {
+   "class": "Mirror",
+   "digest": "288a2a7c1bdfa844",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/State/CertState.hs",
+     "lines": [
+      11,
+      11
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraCertState AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.EraCertState.alonzo": {
    "class": "Mirror",
    "digest": "1cd653b0faf6cb62",
@@ -395,6 +415,46 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "ConwayEraCertState ConwayEra"
+    }
+   ]
+  },
+  "given ledger.era.EraCertState.mary": {
+   "class": "Mirror",
+   "digest": "da57dc837968213e",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/State/CertState.hs",
+     "lines": [
+      11,
+      11
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraCertState MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.EraCertState.shelley": {
+   "class": "Mirror",
+   "digest": "753f3a478dda1a40",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/State/CertState.hs",
+     "lines": [
+      96,
+      96
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraCertState ShelleyEra"
     }
    ]
   },

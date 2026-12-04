@@ -21,6 +21,24 @@
     }
    ]
   },
+  "def ledger.era.ShelleyTx.encCBOR": {
+   "class": "Mirror",
+   "digest": "7f6f1b9816aa93e0",
+   "note": "the record Shelley's, Allegra's and Mary's transactions share: a definite list of three, the body and the witness set as their memoized bytes, the auxiliary data so or null; private, reached through each era's transaction (ShelleyTx#encCBOR, AllegraTx#encCBOR, MaryTx#encCBOR), whose typed parts give the bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      247,
+      256
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EncCBOR (ShelleyTx l era)"
+    }
+   ]
+  },
   "def ledger.era.ShelleyTx.shelleyMinFeeTx": {
    "class": "Mirror",
    "digest": "d8a8f578d625525c",

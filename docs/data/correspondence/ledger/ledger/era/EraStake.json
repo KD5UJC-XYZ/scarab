@@ -185,6 +185,27 @@
     }
    ]
   },
+  "given ledger.era.EraStake.allegra": {
+   "class": "Mirror",
+   "digest": "08d80d6c94c9b693",
+   "evidence": [
+    "PreAlonzoStakeSuite"
+   ],
+   "note": "without resolveInstantStake, which the class here does not have",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/State/Stake.hs",
+     "lines": [
+      18,
+      23
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraStake AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.EraStake.alonzo": {
    "class": "Mirror",
    "digest": "11e4fb32351563c4",
@@ -261,6 +282,48 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "EraStake DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.EraStake.mary": {
+   "class": "Mirror",
+   "digest": "6e44c7b2989fa37a",
+   "evidence": [
+    "PreAlonzoStakeSuite"
+   ],
+   "note": "without resolveInstantStake, which the class here does not have",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/State/Stake.hs",
+     "lines": [
+      18,
+      23
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraStake MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.EraStake.shelley": {
+   "class": "Mirror",
+   "digest": "e267c422ef256fb9",
+   "evidence": [
+    "PreAlonzoStakeSuite"
+   ],
+   "note": "without resolveInstantStake, which the class here does not have",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/State/Stake.hs",
+     "lines": [
+      97,
+      102
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraStake ShelleyEra"
     }
    ]
   },

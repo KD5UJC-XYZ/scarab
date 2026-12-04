@@ -1,0 +1,54 @@
+{
+ "entries": {
+  "val ledger.era.mary.MaryState.accounts": {
+   "class": "Mirror",
+   "digest": "249cdc050fd94e95",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "note": "Mary's two accounts instances in one value, given in the root class's companion",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/State/Account.hs",
+     "lines": [
+      11,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraAccounts MaryEra, ShelleyEraAccounts MaryEra"
+    }
+   ]
+  },
+  "val ledger.era.mary.MaryState.certState": {
+   "class": "Mirror",
+   "digest": "89b77cd646c4332d",
+   "evidence": [
+    "PreAlonzoStateStoredSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/State/CertState.hs",
+     "lines": [
+      11,
+      24
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraCertState MaryEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.mary.MaryState"
+   ],
+   "reason": "the object that holds Mary's instances of the accounts and certificate-state classes, each mapped by itself; a Scala container with no counterpart (#85)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/mary/MaryState.scala"
+}

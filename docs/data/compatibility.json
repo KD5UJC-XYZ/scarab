@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "intro": "Status of each component against the Haskell reference (`cardano-node` 11.1.3, see\n[reference-image.md](reference-image.md)), the evidence behind it, and what is explicitly **not**\nchecked. Unofficial, pre-release software, not audited. \"Verified\" always means \"agrees with the\nevidence named in the row\"; it is not a proof of equivalence. Roadmap IDs (A1, B3, ...) point into\n[roadmap.md](roadmap.md).",
+  "intro": "Status of each component against the Haskell reference (`cardano-node` 11.1.3, see\n[reference-image.md](reference-image.md)), the evidence behind it, and what is explicitly **not**\nchecked. Pre-release software, not audited. \"Verified\" always means \"agrees with the\nevidence named in the row\"; it is not a proof of equivalence. Roadmap IDs (A1, B3, ...) point into\n[roadmap.md](roadmap.md).",
   "sections": [
     {
       "id": "release-support",

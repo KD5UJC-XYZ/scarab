@@ -1,0 +1,24 @@
+{
+ "entries": {
+  "enum ledger.era.allegra.AllegraTxTranslationError": {
+   "class": "Gap",
+   "digest": "b149fa740ec1927c",
+   "note": "Undecodable(cause), Allegra's decoder's typed refusal of the whole transaction, where the reference returns a DecoderError labelled ShelleyTx: a deserialisation failure or a leftover-input failure (decodeFullAnnotator); no reference recording of the translation's refusals exists to compare with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Translation.hs",
+     "lines": [
+      74,
+      75
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra AllegraEra (Tx TopTx)"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraTxTranslationError.scala"
+}

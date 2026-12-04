@@ -20,6 +20,24 @@
     }
    ]
   },
+  "def ledger.era.shelley.ShelleyTx#encCBOR": {
+   "class": "Mirror",
+   "digest": "53083cf6d834237e",
+   "note": "EncCBOR of Shelley's transaction, the newtype over ShelleyTx deriving it: the shared record of its typed parts' memoized bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      247,
+      256
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EncCBOR (ShelleyTx l era)"
+    }
+   ]
+  },
   "def ledger.era.shelley.ShelleyTx#sizeTxForFeeCalculation": {
    "class": "Mirror",
    "digest": "423da259d68d4b92",

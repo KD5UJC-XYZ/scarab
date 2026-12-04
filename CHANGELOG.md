@@ -1,6 +1,6 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project is pre-1.0 research
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Scarab is pre-1.0, pre-release
 software; versions mark milestones, not stability. Commit hashes refer to this repository's history.
 
 ## [Unreleased]

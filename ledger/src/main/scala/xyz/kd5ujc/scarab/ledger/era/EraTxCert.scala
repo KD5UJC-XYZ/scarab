@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.Anchor
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   ColdCommittee,
@@ -16,6 +17,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   HotCommittee,
   KeyHash,
+  Mary,
   Shelley,
   StakePool,
   StakePoolParams,
@@ -231,6 +233,10 @@ trait ConwayEraTxCert[E <: EraTag] extends EraTxCert[E]:
 object EraTxCert:
   given shelley: ShelleyEraTxCertToBabbage[Shelley] =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxCert.instance
+  given allegra: ShelleyEraTxCertToBabbage[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxCert.instance
+  given mary: ShelleyEraTxCertToBabbage[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryTxCert.instance
   given alonzo: ShelleyEraTxCertToBabbage[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxCert.instance
   given babbage: ShelleyEraTxCertToBabbage[Babbage] =

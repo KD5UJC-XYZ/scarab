@@ -29,6 +29,27 @@ class PlutusReferenceSuite extends FunSuite:
     Files.createDirectories(file.getParent)
     Files.writeString(file, text)
 
+  test("an absent directory entry stands for every base file under it, and nothing else") {
+    val root = Files.createTempDirectory("plutus-reference")
+    write(
+      root,
+      "releases.json",
+      """{"schemaVersion": 1, "base": "2", "generated": [], "releases": [
+        |  {"tag": "1", "absent": ["conformance/new/", "conformance/mixed/new.uplc"]},
+        |  {"tag": "2", "absent": []}]}""".stripMargin
+    )
+    write(root, "conformance/new/a.uplc", "only in 2")
+    write(root, "conformance/new/a.budget.expected", "only in 2")
+    write(root, "conformance/mixed/old.uplc", "in both")
+    write(root, "conformance/mixed/new.uplc", "only in 2")
+    write(root, "conformance/newer/n.uplc", "in both: a prefix of the name, not of the directory")
+    assertEquals(
+      PlutusReference.viewOf(root, "1").files.keySet,
+      Set("conformance/mixed/old.uplc", "conformance/newer/n.uplc")
+    )
+    assertEquals(PlutusReference.viewOf(root, "2").files.size, 5)
+  }
+
   test("an older release reads its overlay over the base, without its absent files") {
     val root = Files.createTempDirectory("plutus-reference")
     write(

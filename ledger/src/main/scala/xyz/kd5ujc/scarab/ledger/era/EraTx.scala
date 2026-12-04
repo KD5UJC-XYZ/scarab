@@ -2,7 +2,17 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Coin, Conway, Dijkstra, EraTag, Shelley}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Coin,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 
 /** Whether a transaction's scripts are expected to validate (`data IsPhase2Valid`, cardano-ledger
   * f649f975 `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs:157-159`): the flag a block gives
@@ -152,6 +162,10 @@ object AlonzoTx:
 object EraTx:
   given shelley: (EraTx[Shelley] { val bodyOf: EraTxBody.shelley.type }) =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx.instance
+  given allegra: (EraTx[Allegra] { val bodyOf: EraTxBody.allegra.type }) =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx.instance
+  given mary: (EraTx[Mary] { val bodyOf: EraTxBody.mary.type }) =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryTx.instance
   given alonzo: (AlonzoEraTx[Alonzo] { val bodyOf: EraTxBody.alonzo.type }) =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx.instance
   given babbage: (AlonzoEraTx[Babbage] { val bodyOf: EraTxBody.babbage.type }) =

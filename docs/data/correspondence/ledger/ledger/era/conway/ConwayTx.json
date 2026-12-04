@@ -131,6 +131,24 @@
      "symbol": "tierRefScriptFee"
     }
    ]
+  },
+  "def ledger.era.conway.ConwayTx.translate": {
+   "class": "Mirror",
+   "digest": "c63638797e061354",
+   "note": "each part's memoised bytes read by Conway's decoder of the part at Conway's lowest version (translateEraThroughCBOR), in the reference's order, the flag kept, the first part refused named. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Translation.hs",
+     "lines": [
+      89,
+      103
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra ConwayEra (Tx TopTx)"
+    }
+   ]
   }
  },
  "glue": [

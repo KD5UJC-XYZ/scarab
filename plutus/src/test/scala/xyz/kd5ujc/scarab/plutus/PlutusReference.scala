@@ -18,11 +18,11 @@ enum ReferenceRelease(val tag: String):
 /** The test resources `plutus-reference`: one copy of the plutus data, read per release.
   *
   * The top level holds the base release whole; an older release keeps the files that differ from it
-  * under `overlays/<tag>/` and lists the base files it lacks as `absent`. A [[View]] is the
-  * release's files by their path in that layout (`conformance/...`, `cost-model/...`,
-  * `ledger-api/...`), whichever directory holds them. `scripts/plutus_reference.py check` keeps the
-  * views equal to the recorded upstream digests, and its `release_view` is the same rule for
-  * scripts.
+  * under `overlays/<tag>/` and lists the base files it lacks as `absent` (a directory, `dir/`, when
+  * it lacks every base file under it). A [[View]] is the release's files by their path in that
+  * layout (`conformance/...`, `cost-model/...`, `ledger-api/...`), whichever directory holds them.
+  * `scripts/plutus_reference.py check` keeps the views equal to the recorded upstream digests, and
+  * its `release_view` is the same rule for scripts.
   */
 object PlutusReference:
   val Directory = "plutus-reference"
@@ -74,7 +74,18 @@ object PlutusReference:
       .find(_.tag == tag)
       .getOrElse(throw new NoSuchElementException(s"plutus reference: no release $tag"))
     val base = filesBelow(root).filterNot((name, _) => name.startsWith("overlays/"))
-    View(tag, base -- release.absent ++ filesBelow(root.resolve("overlays").resolve(tag)))
+    View(
+      tag,
+      base.filterNot((name, _) => lacks(release.absent, name)) ++ filesBelow(
+        root.resolve("overlays").resolve(tag)
+      )
+    )
+
+  /** Whether a release's `absent` entries name a base file: a path, or a directory (`dir/`)
+    * standing for every base file under it (`expand_absent` in `scripts/plutus_reference.py`).
+    */
+  def lacks(absent: Vector[String], name: String): Boolean =
+    absent.exists(entry => if entry.endsWith("/") then name.startsWith(entry) else name == entry)
 
   lazy val root: Path = Paths.get(getClass.getResource(s"/$Directory").toURI)
 

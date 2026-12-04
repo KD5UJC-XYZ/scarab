@@ -47,6 +47,8 @@ type TxOut[E <: EraTag] = E match
   */
 type TxBody[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTxBody]
+  case Allegra  => AtTop[L, allegra.AllegraTxBody]
+  case Mary     => AtTop[L, mary.MaryTxBody]
   case Alonzo   => AtTop[L, alonzo.AlonzoTxBody]
   case Babbage  => AtTop[L, babbage.BabbageTxBody]
   case Conway   => AtTop[L, conway.ConwayTxBody]
@@ -57,6 +59,8 @@ type TxBody[L <: TxLevel, E <: EraTag] = E match
   */
 type TxCert[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxCert
+  case Allegra  => allegra.AllegraTxCert
+  case Mary     => mary.MaryTxCert
   case Alonzo   => alonzo.AlonzoTxCert
   case Babbage  => babbage.BabbageTxCert
   case Conway   => conway.ConwayTxCert
@@ -110,6 +114,8 @@ type PlutusScript[E <: EraTag] = E match
   */
 type TxWits[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxWits
+  case Allegra  => allegra.AllegraTxWits
+  case Mary     => mary.MaryTxWits
   case Alonzo   => alonzo.AlonzoTxWits
   case Babbage  => babbage.BabbageTxWits
   case Conway   => conway.ConwayTxWits
@@ -126,14 +132,19 @@ type PlutusPurpose[F[_, _], E <: EraTag] = E match
   case Dijkstra => dijkstra.DijkstraPlutusPurpose[F]
 
 /** `ScriptsNeeded era` (`State/UTxO.hs:243-245`, cardano-ledger f649f975): what UTXOW needs to find
-  * the scripts a transaction must run, by era. Alonzo's is Alonzo's form (`type ScriptsNeeded
-  * AlonzoEra = AlonzoScriptsNeeded AlonzoEra`, `Alonzo/UTxO.hs:113`), and so are Babbage's and
-  * Conway's (`type ScriptsNeeded BabbageEra = AlonzoScriptsNeeded BabbageEra`,
-  * `Babbage/UTxO.hs:44`; `type ScriptsNeeded ConwayEra = AlonzoScriptsNeeded ConwayEra`,
-  * `Conway/UTxO.hs:120`), and so is Dijkstra's
-  * (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs:149`, cardano-ledger 9df9f98c).
+  * the scripts a transaction must run, by era. Shelley's, Allegra's and Mary's are Shelley's form
+  * (`Shelley/UTxO.hs:165`, `Allegra/UTxO.hs:24`, `Mary/UTxO.hs:40`, cardano-ledger f649f975).
+  * Alonzo's is Alonzo's form (`type ScriptsNeeded AlonzoEra = AlonzoScriptsNeeded AlonzoEra`,
+  * `Alonzo/UTxO.hs:113`), and so are Babbage's and Conway's (`type ScriptsNeeded BabbageEra =
+  * AlonzoScriptsNeeded BabbageEra`, `Babbage/UTxO.hs:44`;
+  * `type ScriptsNeeded ConwayEra = AlonzoScriptsNeeded ConwayEra`, `Conway/UTxO.hs:120`), and so is
+  * Dijkstra's (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs:149`, cardano-ledger
+  * 9df9f98c).
   */
 type ScriptsNeeded[E <: EraTag] = E match
+  case Shelley  => ShelleyScriptsNeeded[Shelley]
+  case Allegra  => ShelleyScriptsNeeded[Allegra]
+  case Mary     => ShelleyScriptsNeeded[Mary]
   case Alonzo   => AlonzoScriptsNeeded[Alonzo]
   case Babbage  => AlonzoScriptsNeeded[Babbage]
   case Conway   => AlonzoScriptsNeeded[Conway]
@@ -144,6 +155,8 @@ type ScriptsNeeded[E <: EraTag] = E match
   */
 type TxAuxData[E <: EraTag] = E match
   case Shelley  => shelley.ShelleyTxAuxData
+  case Allegra  => allegra.AllegraTxAuxData
+  case Mary     => mary.MaryTxAuxData
   case Alonzo   => alonzo.AlonzoTxAuxData
   case Babbage  => babbage.BabbageTxAuxData
   case Conway   => conway.ConwayTxAuxData
@@ -154,6 +167,8 @@ type TxAuxData[E <: EraTag] = E match
   */
 type Tx[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTx]
+  case Allegra  => AtTop[L, allegra.AllegraTx]
+  case Mary     => AtTop[L, mary.MaryTx]
   case Alonzo   => AtTop[L, alonzo.AlonzoTx]
   case Babbage  => AtTop[L, babbage.BabbageTx]
   case Conway   => AtTop[L, conway.ConwayTx]
@@ -172,6 +187,8 @@ type Tx[L <: TxLevel, E <: EraTag] = E match
   */
 type StAnnTx[L <: TxLevel, E <: EraTag] = E match
   case Shelley  => AtTop[L, shelley.ShelleyTx]
+  case Allegra  => AtTop[L, allegra.AllegraTx]
+  case Mary     => AtTop[L, mary.MaryTx]
   case Alonzo   => AtTop[L, AlonzoStAnnTx[Alonzo]]
   case Babbage  => AtTop[L, AlonzoStAnnTx[Babbage]]
   case Conway   => AtTop[L, AlonzoStAnnTx[Conway]]
@@ -185,6 +202,8 @@ type StAnnTx[L <: TxLevel, E <: EraTag] = E match
   */
 type StAnnTxCache[E <: EraTag] = E match
   case Shelley  => Unit
+  case Allegra  => Unit
+  case Mary     => Unit
   case Alonzo   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Alonzo]]
   case Babbage  => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Babbage]]
   case Conway   => Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[Conway]]
@@ -193,14 +212,20 @@ type StAnnTxCache[E <: EraTag] = E match
 /** The governance state of era `E` (`type GovState era`,
   * `libs/cardano-ledger-core/src/Cardano/Ledger/State/Governance.hs:66`, cardano-ledger f649f975):
   * `ShelleyGovState era` up to Babbage
-  * (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs:390`,
+  * (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs:53`,
+  * `eras/allegra/impl/src/Cardano/Ledger/Allegra/PParams.hs:46`,
+  * `eras/mary/impl/src/Cardano/Ledger/Mary/PParams.hs:53`,
+  * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs:390`,
   * `eras/babbage/impl/src/Cardano/Ledger/Babbage/PParams.hs:250`, cardano-ledger f649f975),
   * `ConwayGovState era` from Conway (`Conway/Governance.hs:406`, cardano-ledger f649f975;
   * `Dijkstra/Governance.hs:29`, cardano-ledger 9df9f98c), the record [[EraGov]] has lenses onto.
-  * The ledger state holds Dijkstra's (`xyz.kd5ujc.scarab.ledger.state.GovState`), and Alonzo's,
-  * Babbage's and Conway's as the node's flat records.
+  * The ledger state holds Dijkstra's (`xyz.kd5ujc.scarab.ledger.state.GovState`), and Shelley's to
+  * Conway's as the node's flat records.
   */
 type GovState[E <: EraTag] = E match
+  case Shelley  => ShelleyGovState[Shelley]
+  case Allegra  => ShelleyGovState[Allegra]
+  case Mary     => ShelleyGovState[Mary]
   case Alonzo   => ShelleyGovState[Alonzo]
   case Babbage  => ShelleyGovState[Babbage]
   case Conway   => ConwayGovState[Conway]
