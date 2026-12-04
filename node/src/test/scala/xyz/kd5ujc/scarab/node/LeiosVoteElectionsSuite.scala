@@ -137,6 +137,28 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
       case other => fail(s"expected a Leios election, got $other")
   }
 
+  test("the election's committee is the one the ledger seats in its epoch, seat for seat") {
+    // the view forecast from the Conway tip across the fork (`forecastFor`) against the ledger
+    // state after the chain's first Dijkstra block, of the same epoch (`committeeBasis`)
+    val (_, first, raw) = blocks.find(_._1 == "8").getOrElse(fail("no Dijkstra block"))
+    val after = MirrorSteps
+      .block(setup, immutable.state, first.header, raw, Some(praos))
+      .fold(f => fail(s"block ${first.header.blockNo} refused: ${f.reason}"), identity)
+    val seated = xyz.kd5ujc.scarab.consensus.state.MirrorStep
+      .nesOf(after)
+      .map(MirrorDijkstra.committeeBasis) match
+      case Some(Right(Some((committee, quorum)))) =>
+        LeiosCertification.tipCommittee(committee, quorum).fold(d => fail(d.message), identity)
+      case other => fail(s"no committee after the first Dijkstra block: $other")
+    def seats(t: TipCommittee) = t.committee.seats.map(s => (s.weight, s.key.map(_.bytes)))
+    electionRead(202) match
+      case Right(VoteElection.Leios(committee, _)) =>
+        assert(seats(committee).nonEmpty)
+        assertEquals(seats(committee), seats(seated))
+        assertEquals(committee.threshold, seated.threshold)
+      case other => fail(s"expected a Leios election, got $other")
+  }
+
   test("the tip's own Conway slot has no Leios, and a slot past the forecast none at all") {
     assertEquals(electionRead(199), Right(VoteElection.WithoutLeios))
     assertEquals(electionRead(1000000), Right(VoteElection.OutsideHorizon))

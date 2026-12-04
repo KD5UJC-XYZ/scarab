@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.Supervisor
+import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.Stream
@@ -694,12 +695,18 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
   ) { dir =>
     // the window opens 3 L_hdr = 3 s after the onset; `now < voteFrom - skew` refuses
     // (`State.hs:500-501` at ouroboros-consensus a65b396b), on the client's one reading of the
-    // clock for the message
+    // clock for the message; the vote accepted 2 s before its window opens is added once it opens
+    // (`VoteState.hs:231-237`), here on virtual time
     for
-      atBound <- votedAt(dir, 1.second, Vector(vote(0)))()
+      atBound <- TestControl.executeEmbed(
+        IO.monotonic.flatMap(t0 =>
+          votedAt(dir, 1.second, Vector(vote(0)))().flatMap(r => IO.monotonic.map(t1 => (r, t1 - t0)))
+        )
+      )
       early <- votedAt(dir, 1.second - 1.nano, Vector(vote(0)))()
     yield
-      assertEquals(atBound, (Right(()), Set(0)))
+      assertEquals(atBound._1, (Right(()), Set(0)))
+      assert(atBound._2 >= 2.seconds, atBound._2)
       assertEquals(
         early,
         (
