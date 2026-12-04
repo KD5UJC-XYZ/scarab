@@ -543,7 +543,8 @@
    "evidence": [
     "ConwayCertsChecksSuite"
    ],
-   "structure": "same",
+   "note": "the reference's three instances Embed (DELEG era) (CERT era), Embed (POOL era) (CERT era) and Embed (GOVCERT era) (CERT era) as one class with their wrappers",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Cert.hs",
@@ -561,9 +562,10 @@
    "class": "Mirror",
    "digest": "1d7e536e309c59b8",
    "evidence": [
-    "DijkstraCertsSuite"
+    "DijkstraRulesOracleSuite"
    ],
-   "structure": "same",
+   "note": "the reference's three instances Embed (DELEG era) (CERT era), Embed (POOL era) (CERT era) and Embed (GOVCERT era) (CERT era) as one class with their wrappers",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Certs.hs",
@@ -574,6 +576,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Embed (Conway.DELEG era) (CERT era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Cert.hs",
+     "lines": [
+      114,
+      121
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "Embed (GOVCERT era) (CERT era)"
     }
    ]
   },
@@ -898,6 +910,27 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectDelegFailure.allegra": {
+   "class": "Mirror",
+   "digest": "b29918e7fdc65574",
+   "evidence": [
+    "AllegraDelegsSuite"
+   ],
+   "note": "Shelley's failure, the identity; 9df9f98c's injection of AccountAlreadyRegistered (Allegra/Rules/Deleg.hs:16-17) is not the 11.1 build's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Deleg.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"DELEG\" Shelley.ShelleyDelegPredFailure AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectDelegFailure.alonzo": {
    "class": "Mirror",
    "digest": "6bd8016acfa8491c",
@@ -962,6 +995,48 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectDelegFailure.mary": {
+   "class": "Mirror",
+   "digest": "260a2bb3b6c3077b",
+   "evidence": [
+    "MaryDelegsSuite"
+   ],
+   "note": "Shelley's failure, the identity; 9df9f98c's injection of AccountAlreadyRegistered (Mary/Rules/Deleg.hs:16-17) is not the 11.1 build's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Deleg.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"DELEG\" Shelley.ShelleyDelegPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectDelegFailure.shelley": {
+   "class": "Mirror",
+   "digest": "dee1d33072cb51e7",
+   "evidence": [
+    "ShelleyDelegsSuite"
+   ],
+   "note": "Shelley's failure, the identity; 9df9f98c's injection of AccountAlreadyRegistered (Shelley/Rules/Deleg.hs:89-90) is not the 11.1 build's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Deleg.hs",
+     "lines": [
+      126,
+      126
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"DELEG\" ShelleyDelegPredFailure ShelleyEra"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectGovCert.conway": {
    "class": "Mirror",
    "digest": "58446a7e942e2202",
@@ -1002,14 +1077,45 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectPool.allegra": {
+   "class": "Mirror",
+   "digest": "fdf73fc0e9830e45",
+   "evidence": [
+    "AllegraDelegsCorpusSuite"
+   ],
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Pool.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"POOL\" Shelley.ShelleyPoolPredFailure AllegraEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Pool.hs",
+     "lines": [
+      18,
+      18
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleEvent \"POOL\" Shelley.PoolEvent AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectPool.alonzo": {
    "class": "Mirror",
    "digest": "408cd7a487b3142f",
    "evidence": [
-    "AlonzoDelegsCorpusSuite",
-    "AlonzoDelegsSuite"
+    "AlonzoDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Pool.hs",
@@ -1037,10 +1143,10 @@
    "class": "Mirror",
    "digest": "8918018c3918aab5",
    "evidence": [
-    "BabbageDelegsSuite",
     "BabbageDelegsCorpusSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Pool.hs",
@@ -1101,7 +1207,8 @@
    "evidence": [
     "DijkstraCertsSuite"
    ],
-   "structure": "same",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; DijkstraCertsSuite passes each of Shelley's failures and both events through it and checks the result literally, against no recording (the oracle runs POOL through InjectDijkstraPool)",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
@@ -1112,6 +1219,68 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"POOL\" Shelley.ShelleyPoolPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectPool.mary": {
+   "class": "Mirror",
+   "digest": "0e2ad917ee7220e8",
+   "evidence": [
+    "MaryDelegsCorpusSuite"
+   ],
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Pool.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"POOL\" Shelley.ShelleyPoolPredFailure MaryEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Pool.hs",
+     "lines": [
+      18,
+      18
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleEvent \"POOL\" Shelley.PoolEvent MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectPool.shelley": {
+   "class": "Mirror",
+   "digest": "063da6f1fdcb8b8d",
+   "evidence": [
+    "ShelleyDelegsCorpusSuite"
+   ],
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Pool.hs",
+     "lines": [
+      118,
+      118
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"POOL\" ShelleyPoolPredFailure ShelleyEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Pool.hs",
+     "lines": [
+      122,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleEvent \"POOL\" PoolEvent ShelleyEra"
     }
    ]
   },
@@ -1515,7 +1684,7 @@
   },
   "type ledger.era.rules.DelegEvent": {
    "class": "Mirror",
-   "digest": "b35c5a95af662d07",
+   "digest": "add2871d571f0edc",
    "evidence": [
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
@@ -1523,7 +1692,7 @@
     "ConwayCertsChecksSuite",
     "DijkstraCertsSuite"
    ],
-   "note": "Event (EraRule \"DELEG\" era) as a match type: Alonzo's and Babbage's ShelleyDelegEvent, Nothing at Conway for the reference's VoidEraRule, with Dijkstra's case",
+   "note": "Event (EraRule \"DELEG\" era) as a match type: Alonzo's and Babbage's ShelleyDelegEvent, Nothing at Conway for the reference's VoidEraRule, with Dijkstra's case; Shelley, Allegra and Mary: their cases are shown by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite; the events their corpus suites compare are those the certificates imply (EraDelegsRun.expectedTold), not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -1575,18 +1744,51 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRule \"DELEG\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Era.hs",
+     "lines": [
+      193,
+      193
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"DELEG\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      47,
+      47
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"DELEG\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      37,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"DELEG\" MaryEra"
     }
    ]
   },
   "type ledger.era.rules.DelegPredFailure": {
    "class": "Mirror",
-   "digest": "a2e96d4dcd00ca94",
+   "digest": "582215dcbfd8f244",
    "evidence": [
+    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraRulesOracleSuite"
+    "DijkstraRulesOracleSuite",
+    "MaryDelegsCorpusSuite",
+    "ShelleyDelegsCorpusSuite"
    ],
    "note": "the type family EraRuleFailure at the rule DELEG as a match type with the eras whose DELEG is typed: Alonzo's and Babbage's Shelley's, Conway's its own, with Dijkstra's case",
    "structure": "differs",
@@ -1640,6 +1842,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"DELEG\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Deleg.hs",
+     "lines": [
+      124,
+      124
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEG\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Deleg.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEG\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Deleg.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEG\" MaryEra"
     }
    ]
   },
@@ -1729,13 +1961,16 @@
   },
   "type ledger.era.rules.PoolPredFailure": {
    "class": "Mirror",
-   "digest": "c5aeab9974ccb2a1",
+   "digest": "bcd3971b5d574c1b",
    "evidence": [
+    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraRulesOracleSuite"
+    "DijkstraRulesOracleSuite",
+    "MaryDelegsCorpusSuite",
+    "ShelleyDelegsCorpusSuite"
    ],
    "note": "the type family EraRuleFailure at the rule POOL as a match type: Alonzo's, Babbage's and Conway's Shelley's POOL, with Dijkstra's case",
    "structure": "differs",
@@ -1789,12 +2024,42 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"POOL\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Pool.hs",
+     "lines": [
+      116,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"POOL\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Pool.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"POOL\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Pool.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"POOL\" MaryEra"
     }
    ]
   },
   "type ledger.era.rules.PoolRuleEvent": {
    "class": "Mirror",
-   "digest": "e9fa0cf534ee3852",
+   "digest": "1008560b7e2e8880",
    "evidence": [
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
@@ -1802,7 +2067,7 @@
     "ConwayCertsChecksSuite",
     "DijkstraCertsSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule POOL as a match type, named apart from the data type PoolEvent it reduces to, with Dijkstra's case",
+   "note": "the type family EraRuleEvent at the rule POOL as a match type, named apart from the data type PoolEvent it reduces to, with Dijkstra's case; Shelley, Allegra and Mary: their cases are shown by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite; the events their corpus suites compare are those the certificates imply (EraDelegsRun.expectedTold), not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -1854,6 +2119,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleEvent \"POOL\" AlonzoEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Pool.hs",
+     "lines": [
+      16,
+      16
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleEvent \"POOL\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Pool.hs",
+     "lines": [
+      16,
+      16
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleEvent \"POOL\" MaryEra"
     }
    ]
   }

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.rules
 
 import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
+  Allegra,
   Alonzo,
   Babbage,
   ColdCommittee,
@@ -14,7 +15,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   EraTag,
   KeyHash,
+  Mary,
   Network,
+  Shelley,
   StakePool,
   Staking,
   VRFVerKeyHash
@@ -124,23 +127,32 @@ enum ConwayCertsPredFailure[E <: EraTag]:
   case WithdrawalsNotInRewardsCERTS(withdrawals: CertsWithdrawals[E])
   case CertFailure(failure: CertPredFailure[E])
 
-/** `EraRuleFailure "DELEG" era`: Alonzo's and Babbage's are Shelley's (`Alonzo/Rules/Deleg.hs:12`,
-  * `Babbage/Rules/Deleg.hs:12`, cardano-ledger f649f975), Conway's is its own
-  * (`Conway/Rules/Deleg.hs:116`, cardano-ledger f649f975), and Dijkstra's is Conway's
+/** `EraRuleFailure "DELEG" era`: Shelley's own (`Shelley/Rules/Deleg.hs:124`), Allegra's, Mary's,
+  * Alonzo's and Babbage's Shelley's (`Allegra/Rules/Deleg.hs:12`, `Mary/Rules/Deleg.hs:12`,
+  * `Alonzo/Rules/Deleg.hs:12`, `Babbage/Rules/Deleg.hs:12`, cardano-ledger f649f975), Conway's is
+  * its own (`Conway/Rules/Deleg.hs:116`, cardano-ledger f649f975), and Dijkstra's is Conway's
   * (`Dijkstra/Rules/Deleg.hs:13`, cardano-ledger 9df9f98c). Each era adds its case with its rule.
   */
 type DelegPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyDelegPredFailure[Shelley]
+  case Allegra  => ShelleyDelegPredFailure[Allegra]
+  case Mary     => ShelleyDelegPredFailure[Mary]
   case Alonzo   => ShelleyDelegPredFailure[Alonzo]
   case Babbage  => ShelleyDelegPredFailure[Babbage]
   case Conway   => ConwayDelegPredFailure[Conway]
   case Dijkstra => ConwayDelegPredFailure[Dijkstra]
 
-/** `EraRuleFailure "POOL" era`: Alonzo's and Babbage's are Shelley's (`Alonzo/Rules/Pool.hs:12`,
-  * `Babbage/Rules/Pool.hs:12`, cardano-ledger f649f975), and so is Conway's
-  * (`Conway/Rules/Cert.hs`, `Embed (Shelley.POOL era) (CERT era)`, `:236-246`, cardano-ledger
-  * f649f975); Dijkstra's is its own (`Dijkstra/Rules/Pool.hs:138`, cardano-ledger 9df9f98c).
+/** `EraRuleFailure "POOL" era`: Shelley's own (`Shelley/Rules/Pool.hs:116`), Allegra's, Mary's,
+  * Alonzo's and Babbage's Shelley's (`Allegra/Rules/Pool.hs:12`, `Mary/Rules/Pool.hs:12`,
+  * `Alonzo/Rules/Pool.hs:12`, `Babbage/Rules/Pool.hs:12`, cardano-ledger f649f975), and so is
+  * Conway's (`Conway/Rules/Cert.hs`, `Embed (Shelley.POOL era) (CERT era)`, `:236-246`,
+  * cardano-ledger f649f975); Dijkstra's is its own (`Dijkstra/Rules/Pool.hs:138`, cardano-ledger
+  * 9df9f98c).
   */
 type PoolPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyPoolPredFailure[Shelley]
+  case Allegra  => ShelleyPoolPredFailure[Allegra]
+  case Mary     => ShelleyPoolPredFailure[Mary]
   case Alonzo   => ShelleyPoolPredFailure[Alonzo]
   case Babbage  => ShelleyPoolPredFailure[Babbage]
   case Conway   => ShelleyPoolPredFailure[Conway]
@@ -175,25 +187,34 @@ enum PoolEvent[E <: EraTag]:
   case RegisterPool(pool: KeyHash[StakePool])
   case ReregisterPool(pool: KeyHash[StakePool])
 
-/** `EraRuleEvent "POOL" era`: Alonzo's and Babbage's are Shelley's `PoolEvent`
-  * (`Alonzo/Rules/Pool.hs:16`, `Babbage/Rules/Pool.hs:16`, cardano-ledger f649f975), and so are
-  * Conway's (`Shelley/Rules/Pool.hs:120`, cardano-ledger f649f975) and Dijkstra's
-  * (`Dijkstra/Rules/Pool.hs:140`, cardano-ledger 9df9f98c). Named apart from the data type it
-  * reduces to.
+/** `EraRuleEvent "POOL" era`: Shelley's `PoolEvent` (`Shelley/Rules/Pool.hs:120`), and Allegra's,
+  * Mary's, Alonzo's and Babbage's are Shelley's (`Allegra/Rules/Pool.hs:16`,
+  * `Mary/Rules/Pool.hs:16`, `Alonzo/Rules/Pool.hs:16`, `Babbage/Rules/Pool.hs:16`, cardano-ledger
+  * f649f975), and so are Conway's (`Shelley/Rules/Pool.hs:120`, cardano-ledger f649f975) and
+  * Dijkstra's (`Dijkstra/Rules/Pool.hs:140`, cardano-ledger 9df9f98c). Named apart from the data
+  * type it reduces to.
   */
 type PoolRuleEvent[E <: EraTag] = E match
+  case Shelley  => PoolEvent[Shelley]
+  case Allegra  => PoolEvent[Allegra]
+  case Mary     => PoolEvent[Mary]
   case Alonzo   => PoolEvent[Alonzo]
   case Babbage  => PoolEvent[Babbage]
   case Conway   => PoolEvent[Conway]
   case Dijkstra => PoolEvent[Dijkstra]
 
-/** `Event (EraRule "DELEG" era)`: Alonzo's and Babbage's DELEG are Shelley's (`Alonzo/Era.hs:91`,
-  * `Babbage/Era.hs:88`, cardano-ledger f649f975), which tells `ShelleyDelegEvent`
-  * (`Shelley/Rules/Deleg.hs:147`). Conway's is void (`VoidEraRule`, `Conway/Rules/Deleg.hs:118`,
-  * cardano-ledger f649f975), and so is Dijkstra's (`Dijkstra/Rules/Deleg.hs:15`, cardano-ledger
-  * 9df9f98c): their DELEG tells nothing, and the type has no value.
+/** `Event (EraRule "DELEG" era)`: Shelley's DELEG is its own (`Shelley/Era.hs:193`), and Allegra's,
+  * Mary's, Alonzo's and Babbage's are Shelley's (`Allegra/Era.hs:47`, `Mary/Era.hs:37`,
+  * `Alonzo/Era.hs:91`, `Babbage/Era.hs:88`, cardano-ledger f649f975), which tells
+  * `ShelleyDelegEvent` (`Shelley/Rules/Deleg.hs:147`). Conway's is void (`VoidEraRule`,
+  * `Conway/Rules/Deleg.hs:118`, cardano-ledger f649f975), and so is Dijkstra's
+  * (`Dijkstra/Rules/Deleg.hs:15`, cardano-ledger 9df9f98c): their DELEG tells nothing, and the type
+  * has no value.
   */
 type DelegEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyDelegEvent[Shelley]
+  case Allegra  => ShelleyDelegEvent[Allegra]
+  case Mary     => ShelleyDelegEvent[Mary]
   case Alonzo   => ShelleyDelegEvent[Alonzo]
   case Babbage  => ShelleyDelegEvent[Babbage]
   case Conway   => Nothing
@@ -254,6 +275,33 @@ trait InjectDelegFailure[F, E <: EraTag]:
   def injectFailure(failure: F): DelegPredFailure[E]
 
 object InjectDelegFailure:
+  /** `Shelley/Rules/Deleg.hs:126` (cardano-ledger f649f975): Shelley's failure, the identity. At
+    * 9df9f98c Shelley's DELEG injects `AccountAlreadyRegistered` too
+    * (`Shelley/Rules/Deleg.hs:89-90`), as the constructor of the same tag and bytes; the 11.1
+    * build's ledger, which the era types follow, has no such instance.
+    */
+  given shelley: InjectDelegFailure[ShelleyDelegPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Shelley]): DelegPredFailure[Shelley] =
+      failure
+
+  /** `Allegra/Rules/Deleg.hs:14` (cardano-ledger f649f975): Shelley's failure, the identity. At
+    * 9df9f98c Allegra's DELEG injects `AccountAlreadyRegistered` too
+    * (`Allegra/Rules/Deleg.hs:16-17`), as the constructor of the same tag and bytes; the 11.1
+    * build's ledger, which the era types follow, has no such instance.
+    */
+  given allegra: InjectDelegFailure[ShelleyDelegPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Allegra]): DelegPredFailure[Allegra] =
+      failure
+
+  /** `Mary/Rules/Deleg.hs:14` (cardano-ledger f649f975): Shelley's failure, the identity. At
+    * 9df9f98c Mary's DELEG injects `AccountAlreadyRegistered` too (`Mary/Rules/Deleg.hs:16-17`), as
+    * the constructor of the same tag and bytes; the 11.1 build's ledger, which the era types
+    * follow, has no such instance.
+    */
+  given mary: InjectDelegFailure[ShelleyDelegPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyDelegPredFailure[Mary]): DelegPredFailure[Mary] =
+      failure
+
   /** `Alonzo/Rules/Deleg.hs:14` (cardano-ledger f649f975): Shelley's failure, the identity. At
     * 9df9f98c Alonzo's DELEG injects `AccountAlreadyRegistered` too (`:16-17`), as the constructor
     * of the same tag and bytes; the 11.1 build's ledger, which the era types follow, has no such
@@ -290,6 +338,24 @@ sealed trait InjectPool[E <: EraTag]:
   def injectEvent(event: PoolEvent[E]): PoolRuleEvent[E]
 
 object InjectPool:
+  /** `Shelley/Rules/Pool.hs:118, 122` (cardano-ledger f649f975): the identities. */
+  given shelley: InjectPool[Shelley] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Shelley]): PoolPredFailure[Shelley] =
+      failure
+    def injectEvent(event: PoolEvent[Shelley]): PoolRuleEvent[Shelley] = event
+
+  /** `Allegra/Rules/Pool.hs:14, 18` (cardano-ledger f649f975): the identities. */
+  given allegra: InjectPool[Allegra] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Allegra]): PoolPredFailure[Allegra] =
+      failure
+    def injectEvent(event: PoolEvent[Allegra]): PoolRuleEvent[Allegra] = event
+
+  /** `Mary/Rules/Pool.hs:14, 18` (cardano-ledger f649f975): the identities. */
+  given mary: InjectPool[Mary] with
+    def injectFailure(failure: ShelleyPoolPredFailure[Mary]): PoolPredFailure[Mary] =
+      failure
+    def injectEvent(event: PoolEvent[Mary]): PoolRuleEvent[Mary] = event
+
   /** `Alonzo/Rules/Pool.hs:14, 18` (cardano-ledger f649f975): the identities. */
   given alonzo: InjectPool[Alonzo] with
     def injectFailure(failure: ShelleyPoolPredFailure[Alonzo]): PoolPredFailure[Alonzo] =

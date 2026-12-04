@@ -2460,7 +2460,7 @@
   },
   "type ledger.era.rules.DelegsPredFailure": {
    "class": "Mirror",
-   "digest": "f81b05dacfcf26bb",
+   "digest": "c8349cddc90ad083",
    "evidence": [
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
@@ -2468,7 +2468,7 @@
     "ConwayLedgerChecksSuite",
     "DijkstraLedgerSuite"
    ],
-   "note": "the failure of DELEGS by era: Alonzo's and Babbage's Shelley's; Nothing at Conway and at Dijkstra, where the reference's injections call it impossible (error)",
+   "note": "the failure of DELEGS by era: Alonzo's and Babbage's Shelley's; Nothing at Conway and at Dijkstra, where the reference's injections call it impossible (error); Shelley, Allegra and Mary: their cases are shown only by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite (PreAlonzoDelegsInjections), which compare with no recording; their corpus suites run DELEGS at Shelley's types directly",
    "structure": "differs",
    "upstream": [
     {
@@ -2520,6 +2520,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"DELEGS\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Delegs.hs",
+     "lines": [
+      87,
+      87
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEGS\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Delegs.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEGS\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Delegs.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEGS\" MaryEra"
     }
    ]
   },
