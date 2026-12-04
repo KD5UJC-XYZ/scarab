@@ -4413,27 +4413,40 @@ Conway's rules on the classes follow as the rest of stage 2.
   - Order of a refusal: the era's reader reads the whole block before it gives the block decoder's reading, so a
     block it refuses is refused for the reader's cause (`BlockFailure.Decode`, a field the era's types refuse as
     `BlockFailure.ShelleyEra`, `AllegraEra`, `MaryEra`, a block of another era as `EraAnnounced`) before the checks
-    of its header, as the block decoder's refusal is and as the reference's block decoder refuses a block before any
-    rule of the ledger reads it; the node's readings that disagree are no verdict (`ShelleyBlockDefect.Projection`).
-    Alonzo's and Babbage's readers start from the block decoder's reading, so a field their types refuse is refused
-    after the checks.
+    of its header, as the block decoder's refusal is; the node's readings that disagree are no verdict
+    (`ShelleyBlockDefect.Projection`). Alonzo's and Babbage's readers start from the block decoder's reading, so a
+    field their types refuse is refused after the checks. Three orders differ from the reference's, as they do for
+    every later era, each naming one cause where both refuse (P2, #85):
+    - the checks before the body refuse a declared body size or hash that differs from the body's
+      (`BlockFailure.BodyCommitment`) before BBODY runs, where the reference's BBODY records the size's and the
+      hash's failures and then LEDGERS's (`Shelley/Rules/Bbody.hs:218-236`, cardano-ledger f649f975);
+    - with header-first validation off, the header's TPraos checks run before BBODY, where the reference applies the
+      ledger first and validates the header after it (`applyHelper`, `Ledger/Extended.hs:189-204`,
+      ouroboros-consensus 82ecba32);
+    - a block delivered by BlockFetch (`BlockTransport.check`) or read back from the received log is decoded by the
+      flat block decoder first, so a block with two faults the era's reader would name in the reference's order can
+      be refused for the cause the flat decoder meets first.
   - What a run comes to is placed as Alonzo's is: an admitted block is the mirror after it; a refusal of every
     failure the run recorded (#829, as for every later era), or of those
     recorded before a later defect of this node, is a refused block (`BlockFailure.ShelleyBbody`, `AllegraBbody`,
     `MaryBbody`), the peer that served it treated as for any invalid block. A defect with no failure before it
-    (`MirrorRules.shelleyDefect`, total): a verifier's failure, a quantity of the state out of range and the five
-    transaction defects the flat rules refuse a block for keep the flat routes; a stored output the era does not
-    read, parameters that are not the era's and a governance record that does not read into the era's withhold the
-    block and never stop the node (`ChainError.ShelleyBlock`, `BlockNoVerdict.ofShelley`, issue 567). These eras
+    (`MirrorRules.shelleyDefect`, total): a verifier's failure, a quantity of the state out of range and the three
+    defects of a transaction's own bytes the flat rules refuse a block for keep the flat routes; a stored output the
+    era does not read, parameters that are not the era's, a governance record that does not read into the era's, a
+    layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's parameters in another
+    layout than the node's state of the pool (`LedgerFailure.PoolParamsLayout`, which only the node's own state can
+    hold), none of them a fault of the peer, withhold the block and never stop the node (`ChainError.ShelleyBlock`,
+    `BlockNoVerdict.ofShelley`, issue 567), where the flat rules refused the block for the last two. These eras
     run no script, so no case of the type is a script without a verdict.
-  - The script speculation (`ScriptsAheadEras`) no longer looks at these eras' blocks, which hold no script: what
+  - The script speculation (`ScriptsAheadEras`) no longer reads these eras' blocks (it checks the era before it
+    decodes a block), which hold no script: what
     such a block creates would matter only to a later queued block with scripts on a tip of the same era, and a
     tip of these eras speculates no block of another era.
   - Evidence (raw run data is not published):
     - `ShelleySwitchSuite`: a recorded block of each era, applied by `MirrorRules` on its state with an input of its
       first transaction taken out, is refused by the era's BBODY, not as the flat rules refuse it; every recorded
       block of the three eras is read into its era's types; the era runs' clock is the flat rules' on every
-      recorded block; a block with one witness set too many is refused for the counts under its own header and
+      recorded block, each era's first among them; a block with one witness set too many is refused for the counts under its own header and
       under another block's, where the block as recorded under another header is refused for the header.
       `SessionFailureSuite` places each route; `ChainStorageSuite` keeps the restart routes of a stored block of
       these eras; `VerifyAheadSuite` shows a bad witness of each era's block, Shelley to Babbage, asked once, when
@@ -4442,18 +4455,25 @@ Conway's rules on the classes follow as the rest of stage 2.
     - Flat against era: slice 10b's suites (`ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`)
       compare the era run and the flat BBODY on the node's ticked state, block by block over the era-walking
       captures, and now also against the node's own state after each block, which the era runs reach, so the
-      node's composition (the block's UTxO changes stamped with its number, the governance record written back,
-      the new-epoch state updated) is held to the flat BBODY. Off the tree, the whole new-epoch state after the
+      node's composition (the governance record written back, the new-epoch state updated) is held to the flat
+      BBODY; that comparison reads the UTxO set's entries, not the stamps of its changes. `ShelleyEraUtxoStoreSuite`
+      holds the stamps: the capture applied over a UTxO store, written and trimmed after every block, leaves in the
+      store alone, after every block of the three eras, the set the in-memory replay holds, the store at the block's
+      number. Off the tree, the whole new-epoch state after the
       era run equals the flat body's on every block of these eras in `fixtures/eras`, `fixtures/chain-dep` and
       `fixtures/preprod` (611 blocks).
-    - Speed (the body and the reading of the block, the median of nine alternating rounds a block, serial, on a
-      quiet host): over those 611 blocks the body took 13.1 ms flat and 16.9 ms era (1.29) and the reading 9.4 ms
-      and 10.5 ms (1.11), both together 22.6 ms and 27.4 ms (1.22). An empty block costs the era run about 1.2 µs
-      more than the flat body, fixed per block (stage 4 measured about 2.5 µs on Alonzo's). The 11 blocks with a
-      transaction (one each: the captures' first transfers, pool registrations and delegations, about 1 ms of body
-      each) took 12.3 ms and 15.4 ms for the body (1.25, about 0.28 ms more a block, no one block dominating) and
-      17.8 ms and 20.9 ms with the reading (1.18). The sample of transactions is small; no window of these eras with
-      many transactions is replayed (the mainnet window is the owner's optional gate).
+    - Speed (the reading of the block and its body, flat against era, the median of nine alternating rounds a
+      block, serial, on a quiet host; off the tree): over 1,102 blocks of these eras (`fixtures/eras`,
+      `fixtures/chain-dep`, `fixtures/preprod` and a capture of a loaded devnet chain), 60 of them with 63
+      transactions, both paths asking the same witness checks. On the blocks with a transaction the reading and the
+      body together took 51.6 ms flat and 54.1 ms era (1.05; per block a median of 1.04, from 0.89 to 1.19), about
+      40 µs more a transaction; with the witness verdicts already held, as the verification cache holds them, 32.7 ms
+      and 35.3 ms (1.08). The body alone is 1.21 (1.31 with the verdicts held) and the reading 0.72: the flat rules
+      hash the key witnesses in the body, the era's types when they read the block. An empty block costs about
+      1.4 µs more, fixed per block (stage 4 measured about 2.5 µs on Alonzo's). The largest era-only costs in the
+      body (a profile with the verdicts held) are the instant stake's update, the reading of stored outputs into the
+      era's types and the reading of the parameters in force; none is changed here. No mainnet window of these eras
+      is replayed.
     - The jump gate (`devnet.py e2e --oracle`, then `devnet.py oracle`; a reference cluster from Byron through every
       boundary, the follower's ledger digests compared with db-analyser's at every epoch boundary): on the base, before
       the switch, and on the switch, each passed. On the switch: every projected comparison (Shelley 12, Allegra 4,
