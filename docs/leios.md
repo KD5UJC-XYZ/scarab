@@ -780,9 +780,9 @@ revisions are in section 1 and `docs/data/reference-pins.json`.
 
 ### 12.1 How the build was identified
 
-- Since 2026-12-04 the reference build is release `rc-2026w49` of `ouroboros-leios` (its tag moved to the re-cut,
-  commit `f29ddfb0`, on 2026-12-04; `leios-rc-2026w49`, #1573), the build of the testnet respun from that day. Its image
-  `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49` as re-cut on 2026-12-04 (digest
+- Since 2026-12-04 the reference build is release `rc-2026w49` of `ouroboros-leios` (`leios-rc-2026w49`, #1573), the
+  build of the testnet respun from that day. Its image
+  `ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49` as re-cut on 2026-12-04 at 00:40Z (digest
   `sha256:eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f`, which `scripts/devnet/dijkstra.py`
   pins) reports cardano-node `78843ec2cf0b43fd323387224c60df66acc636c5` (branch `leios-main`): `2570ee81`, which the
   tag's first image reported, built with plutus 1.73.0.0 and a cardano-ledger whose PlutusV4 cost model takes all
