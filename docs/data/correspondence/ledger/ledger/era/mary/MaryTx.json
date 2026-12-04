@@ -20,6 +20,24 @@
     }
    ]
   },
+  "def ledger.era.mary.MaryTx#encCBOR": {
+   "class": "Mirror",
+   "digest": "e9d158844c9004de",
+   "note": "EncCBOR of Mary's transaction, the newtype over ShelleyTx deriving it: the shared record of its typed parts' memoized bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      247,
+      256
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EncCBOR (ShelleyTx l era)"
+    }
+   ]
+  },
   "def ledger.era.mary.MaryTx#sizeTxForFeeCalculation": {
    "class": "Mirror",
    "digest": "69345220aac6e42c",
@@ -103,7 +121,7 @@
   },
   "def ledger.era.mary.MaryTx.translate": {
    "class": "Mirror",
-   "digest": "087a2e2317ab3f05",
+   "digest": "519a27a59643a146",
    "note": "the whole Allegra transaction written (EncCBOR (ShelleyTx l era)) and read by Mary's decoder of a transaction at Mary's lowest version (translateEraThroughCBOR \"AllegraTx\"), its refusal the translation's. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
    "structure": "same",
    "upstream": [

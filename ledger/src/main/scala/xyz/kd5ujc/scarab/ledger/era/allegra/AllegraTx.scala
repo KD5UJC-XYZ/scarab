@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraTxBody,
   EraTxError,
   EraTxWits,
+  Encoding,
   PParams,
   ShelleyTx as ShelleyTxFunctions,
   TopOnly,
@@ -45,6 +46,13 @@ final class AllegraTx private (
     */
   def sizeTxForFeeCalculation: Long =
     1L + body.rep.raw.size + wits.raw.size + auxData.fold(1L)(_.rep.raw.size.toLong)
+
+  /** `EncCBOR (ShelleyTx l era)` (`Shelley/Tx.hs:247-256`, cardano-ledger f649f975) of this
+    * transaction: a definite list of three, its parts as the bytes they were read from
+    * (`era.ShelleyTx.encCBOR`, which the three eras share).
+    */
+  def encCBOR: Encoding =
+    ShelleyTxFunctions.encCBOR(body.rep.raw, wits.raw, auxData.map(_.rep.raw))
 
 object AllegraTx:
   given CanEqual[AllegraTx, AllegraTx] = CanEqual.derived
@@ -129,9 +137,9 @@ object AllegraTx:
   /** `TranslateEra AllegraEra (Tx TopTx)`
     * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/Translation.hs:74-76`, cardano-ledger
     * f649f975): a Shelley transaction written whole (`EncCBOR (ShelleyTx l era)`,
-    * [[xyz.kd5ujc.scarab.ledger.era.ShelleyTx.encCBOR]]: a definite list of three, each part the
-    * bytes Shelley memoized it from, null for no auxiliary data) and read whole by Allegra's
-    * decoder of a transaction at Allegra's lowest version, 3 ([[fromEnvelope]]), as
+    * [[xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx.encCBOR]]: a definite list of three, each
+    * part the bytes Shelley memoized it from, null for no auxiliary data) and read whole by
+    * Allegra's decoder of a transaction at Allegra's lowest version, 3 ([[fromEnvelope]]), as
     * `translateEraThroughCBOR "ShelleyTx"` writes and reads it
     * (`libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs:115-123`, through
     * `translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,
@@ -146,12 +154,7 @@ object AllegraTx:
       shelley: xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx,
       layout: StateLayout
   ): Either[AllegraTxTranslationError, AllegraTx] =
-    fromEnvelope(
-      ShelleyTxFunctions
-        .encCBOR(shelley.body.raw, shelley.wits.raw, shelley.auxData.map(_.raw))
-        .bytes,
-      layout
-    ).leftMap(AllegraTxTranslationError.Undecodable(_))
+    fromEnvelope(shelley.encCBOR.bytes, layout).leftMap(AllegraTxTranslationError.Undecodable(_))
 
   /** `EraTx AllegraEra` (`Allegra/Tx.hs:55-85`, cardano-ledger f649f975): Allegra's transaction, of
     * the top level only, its annotated form the transaction itself with no cache.

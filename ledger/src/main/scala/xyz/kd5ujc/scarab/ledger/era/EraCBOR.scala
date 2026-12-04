@@ -26,7 +26,9 @@ import xyz.kd5ujc.scarab.ledger.state.{Coin, CompactCoin, EpochInterval, HasZero
 // reference's `EncCBOR` writes it, and its decoding at a decoder version as `DecCBOR` reads it.
 
 /** `Encoding` (`Encoding/Encoder.hs`, cardano-ledger 9df9f98c): the bytes of a sequence of CBOR
-  * tokens, each head in its shortest form, joined by its monoid as the reference's `<>`.
+  * tokens, joined by its monoid as the reference's `<>`. Each head an encoder here writes is in its
+  * shortest form; bytes already encoded ([[Encoding.encodePreEncoded]]) are carried as they are,
+  * their heads in whatever form they arrived.
   */
 opaque type Encoding = Chain[Byte]
 

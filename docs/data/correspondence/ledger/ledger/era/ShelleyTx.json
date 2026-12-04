@@ -23,8 +23,8 @@
   },
   "def ledger.era.ShelleyTx.encCBOR": {
    "class": "Mirror",
-   "digest": "632d74ec98961359",
-   "note": "the record Shelley's, Allegra's and Mary's transactions share: a definite list of three, the body and the witness set as their memoized bytes, the auxiliary data so or null; written from the parts' bytes, as the parts are the memoized values",
+   "digest": "7f6f1b9816aa93e0",
+   "note": "the record Shelley's, Allegra's and Mary's transactions share: a definite list of three, the body and the witness set as their memoized bytes, the auxiliary data so or null; private, reached through each era's transaction (ShelleyTx#encCBOR, AllegraTx#encCBOR, MaryTx#encCBOR), whose typed parts give the bytes",
    "structure": "same",
    "upstream": [
     {

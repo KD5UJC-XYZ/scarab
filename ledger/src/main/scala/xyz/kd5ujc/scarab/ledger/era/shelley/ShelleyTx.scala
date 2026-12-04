@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraTxBody,
   EraTxError,
   EraTxWits,
+  Encoding,
   PParams,
   ShelleyTx as ShelleyTxFunctions,
   TopOnly,
@@ -44,6 +45,13 @@ final class ShelleyTx private (
     */
   def sizeTxForFeeCalculation: Long =
     1L + body.raw.size + wits.raw.size + auxData.fold(1L)(_.raw.size.toLong)
+
+  /** `EncCBOR (ShelleyTx l era)` (`Shelley/Tx.hs:247-256`, cardano-ledger f649f975) of this
+    * transaction: a definite list of three, its parts as the bytes they were read from
+    * (`era.ShelleyTx.encCBOR`, which the three eras share).
+    */
+  def encCBOR: Encoding =
+    ShelleyTxFunctions.encCBOR(body.raw, wits.raw, auxData.map(_.raw))
 
 object ShelleyTx:
   given CanEqual[ShelleyTx, ShelleyTx] = CanEqual.derived

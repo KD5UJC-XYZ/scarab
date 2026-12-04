@@ -69,9 +69,12 @@ object ShelleyTx:
     * of three (`Rec ShelleyTx`), then the body and the witness set, each written as the bytes it
     * was read from (`To`, a memoized part's `encodePreEncoded`), and the auxiliary data so written
     * or null (`encodeNullStrictMaybe`). The transaction keeps no bytes of its own, so a list
-    * received in another form (indefinite, or its head long) is written as this one.
+    * received in another form (indefinite, or its head long) is written as this one. Reached only
+    * through each era's transaction ([[xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx.encCBOR]],
+    * [[xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx.encCBOR]],
+    * [[xyz.kd5ujc.scarab.ledger.era.mary.MaryTx.encCBOR]]), whose typed parts give the bytes.
     */
-  def encCBOR(body: Bytes, wits: Bytes, auxData: Option[Bytes]): Encoding =
+  private[era] def encCBOR(body: Bytes, wits: Bytes, auxData: Option[Bytes]): Encoding =
     Encoding.encodeListLen(3) |+| Encoding.encodePreEncoded(body) |+|
       Encoding.encodePreEncoded(wits) |+|
       Encoding.encodeNullStrictMaybe(Encoding.encodePreEncoded)(auxData)

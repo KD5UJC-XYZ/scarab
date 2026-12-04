@@ -176,17 +176,28 @@ object AlonzoTx:
       mary: xyz.kd5ujc.scarab.ledger.era.mary.MaryTx,
       layout: StateLayout
   ): Either[AlonzoTxTranslationError, AlonzoTx] =
-    def throughCbor[A](part: AlonzoTxPart)(
+    throughCbor(mary.body.rep.raw, mary.wits.raw, mary.auxData.map(_.rep.raw), layout)
+
+  /** [[translate]] of a Mary transaction's parts, as the bytes Mary memoized them from: each read
+    * by Alonzo's decoder of the part, labelled with it (`translateEraThroughCBOR "TxBody"`,
+    * `"TxWits"`, `"TxAuxData"`, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs:79-81`,
+    * cardano-ledger f649f975).
+    */
+  private[alonzo] def throughCbor(
+      body: Bytes,
+      wits: Bytes,
+      auxData: Option[Bytes],
+      layout: StateLayout
+  ): Either[AlonzoTxTranslationError, AlonzoTx] =
+    def labelled[A](part: AlonzoTxPart)(
         read: Either[EraTxError, A]
     ): Either[AlonzoTxTranslationError, A] =
       read.leftMap(AlonzoTxTranslationError.Undecodable(part, _))
     for
-      body <- throughCbor(AlonzoTxPart.TxBody)(AlonzoTxBody.decode(mary.body.rep.raw, layout))
-      wits <- throughCbor(AlonzoTxPart.TxWits)(AlonzoTxWits.decode(mary.wits.raw))
-      aux <- mary.auxData.traverse(a =>
-        throughCbor(AlonzoTxPart.TxAuxData)(AlonzoTxAuxData.decode(a.rep.raw))
-      )
-    yield AlonzoTx(body, wits, IsPhase2Valid.Phase2Valid, aux)
+      b <- labelled(AlonzoTxPart.TxBody)(AlonzoTxBody.decode(body, layout))
+      w <- labelled(AlonzoTxPart.TxWits)(AlonzoTxWits.decode(wits))
+      a <- auxData.traverse(raw => labelled(AlonzoTxPart.TxAuxData)(AlonzoTxAuxData.decode(raw)))
+    yield AlonzoTx(b, w, IsPhase2Valid.Phase2Valid, a)
 
   /** `EraTx AlonzoEra` and `AlonzoEraTx AlonzoEra` (`Alonzo/Tx.hs:217-246, 285-287`, cardano-ledger
     * f649f975): Alonzo's transaction, of the top level only.
