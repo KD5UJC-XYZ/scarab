@@ -464,7 +464,7 @@ object LeiosVotesSuite:
     allowed(votes.accepted(v, LeiosVotes.Verified.unread(v.vote), received, IO.pure(announced)))
 
   test("an accepted vote is counted for an announced block off the selection, as there") {
-    // the reference counts any vote for an announcement it accepted (`VoteState.hs:246-259`);
+    // the reference counts any vote for an announcement it accepted (`VoteState.hs:246-259` at ouroboros-consensus a65b396b);
     // nothing here is on the selection
     val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
     for
