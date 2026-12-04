@@ -126,7 +126,10 @@ jobs:
           test -f "$library"
           echo "SCARAB_SODIUM_ORACLE=$library" >> "$GITHUB_ENV"
       # The gate judges the differential floors over the four seeds' logs; a target that is skipped prints no tally,
-      # and the gate fails then (scripts/check_differential_fuzz.py).
+      # and the gate fails then (scripts/check_differential_fuzz.py). FuzzSuite requires each differential target to
+      # count each of its kinds once, over its fixed cases and its random cases: here a seed's own, where one run of the
+      # four seeds counted them over all four. Stricter, never looser: a seed fails only if neither its fixed cases nor
+      # its own random cases reach a kind.
       - name: Fuzz the decoders (100000 cases, seed ${{ matrix.seed }})
         env:
           CASES: 100000
@@ -135,17 +138,11 @@ jobs:
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/logs"
           bash scripts/sbtw "fuzz $CASES $SEED 1" 2>&1 | tee "$RUNNER_TEMP/logs/fuzz-seed-$SEED.log"
-      # The gate reads the log: kept a day when the seed passed, thirty days when it failed, as before.
-      - name: Hand the log to the gate
-        if: success()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: fuzz-gate-log-seed-${{ matrix.seed }}
-          path: ${{ runner.temp }}/logs
-          retention-days: 1
-          overwrite: true
+      # The log, for the gate when the seed passed and for the reader when it failed, as before. Kept thirty days, the
+      # window in which a failed seed's job can be run again: the gate of that rerun reads the logs of the seeds that
+      # passed the first time. A rerun of a seed replaces its log (`overwrite`).
       - name: Upload the log
-        if: failure()
+        if: success() || failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: fuzz-gate-log-seed-${{ matrix.seed }}
@@ -177,13 +174,21 @@ jobs:
             echo "::error::the gate's inputs were not decided (inputs job: $DETECT)"
             exit 1
           fi
-          if [ "$RUN" != true ]; then
-            echo "check=false" >> "$GITHUB_OUTPUT"
-            echo "the gate is skipped (a skipped gate is a pass)"
-            exit 0
-          fi
+          # only the detector's own two answers count: an output it did not write fails the gate, never skips it
+          case "$RUN" in
+            false)
+              echo "check=false" >> "$GITHUB_OUTPUT"
+              echo "the gate is skipped (a skipped gate is a pass)"
+              exit 0
+              ;;
+            true) ;;
+            *)
+              echo "::error::the inputs job gave no answer on whether the gate runs (run: '$RUN')"
+              exit 1
+              ;;
+          esac
           if [ "$SEEDS" != success ]; then
-            echo "::error::a seed's fuzzing did not pass (seeds: $SEEDS); its log is in the run's artifacts"
+            echo "::error::a seed did not pass (seeds: $SEEDS); see its job, and its log artifact if it got that far"
             exit 1
           fi
           echo "check=true" >> "$GITHUB_OUTPUT"

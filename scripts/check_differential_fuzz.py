@@ -78,7 +78,8 @@ def combine(runs: list[dict[str, dict]]) -> dict[str, dict]:
         for record in records:
             for kind, count in record.get("run", {}).items():
                 tallies[kind] = tallies.get(kind, 0) + count
-        combined[target] = {"target": target, "cases": sum(record["cases"] for record in records), "run": tallies}
+        cases = sum(record["cases"] for record in records)
+        combined[target] = {"target": target, "cases": cases, "run": tallies}
     return combined
 
 

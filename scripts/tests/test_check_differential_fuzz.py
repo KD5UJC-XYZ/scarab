@@ -110,17 +110,31 @@ class ShardsTest(unittest.TestCase):
         self.assertEqual(check.shortfalls(check.combine(self.runs(texts)), 1000, 4, FLOORS),
                          ["t-prove: no differential line, so it did not run against the libsodium oracle"])
 
-    def test_main_reads_every_log_and_names_one_without_a_target(self):
+    def test_main_reads_every_log_and_names_only_the_one_without_a_target(self):
+        # one seed's lines of the three production targets, for `--cases 10 --seeds 4`: summed over four logs they meet
+        # the floors (Ed25519 20 cases, 12 refused; VRF verify 4 cases, 4 refused; VRF prove any)
+        lines = {
+            "sodium-ed25519": line("sodium-ed25519", 5, {"accepted": 1, "refused": 3, "key2": 1, "key4": 1, "key8": 1}),
+            "sodium-vrf-verify": line("sodium-vrf-verify", 1, {"refused": 1}),
+            "sodium-vrf-prove": line("sodium-vrf-prove", 1, {"accepted": 1}),
+        }
         with tempfile.TemporaryDirectory() as scratch:
-            logs = []
-            for seed in range(1, 5):
-                log = Path(scratch) / f"fuzz-seed-{seed}.log"
-                log.write_text("nothing ran\n" if seed == 3 else "")
-                logs.append(str(log))
+            logs = [Path(scratch) / f"fuzz-seed-{seed}.log" for seed in range(1, 5)]
+            for log in logs:
+                log.write_text("\n".join(lines.values()) + "\n")
+            logs[3].write_text("\n".join(v for k, v in lines.items() if k != "sodium-vrf-prove") + "\n")
+            arguments = [*map(str, logs), "--cases", "10", "--seeds", "4"]
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(check.main([*logs, "--cases", "10", "--seeds", "4"]), 1)
-            self.assertIn(f"::error::{logs[2]}: no differential line for sodium-ed25519", out.getvalue())
-            self.assertIn("::error::sodium-ed25519: no differential line", out.getvalue())
+                self.assertEqual(check.main(arguments), 1)
+            errors = [row for row in out.getvalue().splitlines() if row.startswith("::error::")]
+            self.assertEqual(errors, [
+                f"::error::{logs[3]}: no differential line for sodium-vrf-prove",
+                "::error::sodium-vrf-prove: no differential line, so it did not run against the libsodium oracle",
+            ])
+            logs[3].write_text("\n".join(lines.values()) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(check.main(arguments), 0)
+            self.assertIn("met their floors", out.getvalue())
 
 
 class FloorNamesTest(unittest.TestCase):
