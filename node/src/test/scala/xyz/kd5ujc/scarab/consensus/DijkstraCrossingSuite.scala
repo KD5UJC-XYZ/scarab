@@ -12,7 +12,14 @@ import xyz.kd5ujc.scarab.consensus.state.{
   ProtocolExtras,
   ProtocolState
 }
-import xyz.kd5ujc.scarab.ledger.{Block, CrossingForecastFailure, EbAnnouncement, LeiosHeader, Nonce}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  CrossingForecastFailure,
+  EbAnnouncement,
+  LeiosHeader,
+  Nonce,
+  WhyNotCertifiable
+}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, TickFailure, Translate}
 import xyz.kd5ujc.scarab.ledger.state.{
   BlockIssuer,
@@ -159,9 +166,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     )
     // the same epoch: nothing changes, the announcement is kept
     assertEquals(Praos.tick(state, Era.Dijkstra, 1), state)
-    // a new epoch (PolyPraos.hs:573-587, ouroboros-consensus 2416493b): the epoch nonce is the
+    // a new epoch (PolyPraos.hs:620-633, ouroboros-consensus a65b396b): the epoch nonce is the
     // candidate with the last epoch block nonce, the previous the old epoch nonce, the last epoch
-    // block nonce the lab nonce, and the announcement is cleared
+    // block nonce the lab nonce, and the pending announcement may no longer be certified
+    // (`markUncertifiable AnnouncedInPreviousEpoch`)
     val next = Praos.tick(state, Era.Dijkstra, 2)
     val moved = p.copy(
       epochNonce = p.candidateNonce.combine(p.lastEpochBlockNonce),
@@ -171,7 +179,12 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(
       next,
       ProtocolState(
-        ChainDepState.Praos2(Praos2.State(moved, None)),
+        ChainDepState.Praos2(
+          Praos2.State(
+            moved,
+            Praos2.Certifiable.NotCertifiable(WhyNotCertifiable.AnnouncedInPreviousEpoch)
+          )
+        ),
         ProtocolExtras(2, Nonce.Neutral)
       )
     )
