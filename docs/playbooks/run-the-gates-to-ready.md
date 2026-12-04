@@ -11,8 +11,8 @@
    documents and ADRs also require the reference-claim review described in CONTRIBUTING.
 2. For level 1 and above, iterate with a persistent sbt server of your own
    ([CONTRIBUTING](../../CONTRIBUTING.md#fast-iteration-a-persistent-sbt-server-optional)). When the
-   change is complete (at any level), rebase onto the pull request's target, then run the level's gates
-   on that head. Step 3 includes `scripts/sbtw check` for level 1 and above; for level 2 and above also run
+   substantive change is complete (at any level), run the level's gates on that head.
+   Step 3 includes `scripts/sbtw check` for level 1 and above; for level 2 and above also run
    [one scenario per area touched](../../CONTRIBUTING.md#the-one-scenario-per-area) under a devnet name
    of your own.
 3. Run the repository-wide checks on the same head, choosing the command by level:
@@ -35,9 +35,6 @@
    or an issue form.
 5. Get the independent review of the final diff, post it on the pull request and link it from the body's
    "Independent review" section ([review-a-change.md](review-a-change.md)).
-6. Wait for CI on that same head. Then `gh pr ready <number>`.
-7. After any later rebase or merge of the base, go back to step 2: the level's gates, including its
-   scenarios, and preflight run again on the new head, every factual claim the change makes is
-   re-checked against the new base, and the review covers the new head. A rebase whose conflicts are
-   confined to the correspondence map or the performance register runs the lighter gate of
-   [CONTRIBUTING.md](../../CONTRIBUTING.md#rebase-validation) instead of the level's gates.
+6. Verify the checks for the PR's target, then `gh pr ready <number>`.
+7. If the target advances, apply [rebase validation](../../CONTRIBUTING.md#rebase-validation)
+   and update the evidence in the PR. The independent review covers the final diff.
