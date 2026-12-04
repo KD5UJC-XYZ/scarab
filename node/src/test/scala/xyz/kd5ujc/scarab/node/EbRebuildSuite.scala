@@ -50,7 +50,8 @@ class EbRebuildSuite extends FunSuite:
   }
 
   test("the declared sizes are summed saturated at a Word32 against maxEndorserBlockTxsSize") {
-    // two of 2^32 - 1: their sum saturates at 2^32 - 1 (`ReBuilder.hs:246-251`)
+    // two of 2^32 - 1: their sum saturates at 2^32 - 1 (`ReBuilder.hs:246-251`, cardano-ledger
+    // cf400247)
     val refs = declaring(word32, word32)
     assertEquals(
       LeiosClosureCheck.initChecks(refs, roomy.copy(txs = word32 - 1)),
