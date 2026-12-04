@@ -5,16 +5,38 @@ Part of [Running the node and the devnet scenarios](../running.md).
 
 This is the newcomer's devnet ([#1630](https://github.com/KD5UJC-XYZ/scarab/issues/1630)): a local Cardano
 network made and run from published images only. Nothing is built, and nothing but Docker is installed. It comes as
-two Compose files, each standing alone:
+two Compose files, each standing alone: one in which Scarab produces every block alone, and a cluster in which Scarab
+is one pool of three, beside two cardano-node pools.
+
+## From a release
+
+From the first release that publishes it, each release publishes both files as a Compose package,
+`ghcr.io/kd5ujc-xyz/scarab-devnet` ([releases.md](../design/releases.md#the-devnet-compose-package-added-2026-12-04)),
+and nothing needs a checkout:
+
+```sh
+docker compose -f oci://ghcr.io/kd5ujc-xyz/scarab-devnet:alpha up            # Scarab alone
+docker compose -f oci://ghcr.io/kd5ujc-xyz/scarab-devnet:alpha-cluster up    # the cluster
+```
+
+- **Tags:** `<version>` and `<version>-cluster` name one release's files, and `alpha` and `alpha-cluster` the latest
+  alpha release's. Each artifact pins its release's Scarab image and the official `cardano-node` image by digest.
+- **Commands:** the commands below take the same `-f oci://...`, such as `down -v`.
+- **Older Compose:** running from the registry needs Docker Compose 2.34.0 or later. For an older Compose, the
+  release attaches each file as an asset (`scarab-devnet-<version>.yaml`, `scarab-devnet-<version>-cluster.yaml`).
+  Download one, then `docker compose -f scarab-devnet-<version>.yaml up`.
+- **Signatures:** the artifacts are signed as the image is. The release notes give the `cosign verify` command.
+
+## From a checkout
+
+Until a release publishes the package, or to run the files as they are on a branch:
 
 ```sh
 docker compose -f docker/devnet/compose.yaml up        # Scarab produces every block alone
 docker compose -f docker/devnet/cluster.yaml up        # Scarab is one pool of three, beside two cardano-node pools
 ```
 
-Ctrl-C stops either. Each release is to publish them as a Compose package
-([releases.md](../design/releases.md#the-devnet-compose-package-added-2026-12-04)); until then, run them from a
-checkout.
+Ctrl-C stops either.
 
 They need Docker with Docker Compose 2.34.0 or later, the minimum the published package names. The Scarab image is
 built for linux/amd64 only; on Apple silicon Docker runs it under emulation, which is slower. The official
@@ -154,6 +176,9 @@ port (its docstring gives every step; `--file single` or `--file cluster` runs o
 `.github/workflows/devnet-compose.yml` runs it on both files with an image of the commit, built once by the release
 recipe. It runs on a pull request that changes the files, the image recipe, the launcher or the check, every night,
 by hand, and on version tags.
+
+With `--oci <file>=oci://<repository>@<digest>` it runs a published artifact instead, with the images it pins, as
+a release's retrieval check does ([releases.md](../design/releases.md#the-devnet-compose-package-added-2026-12-04)).
 
 ## When the reference is re-pinned
 

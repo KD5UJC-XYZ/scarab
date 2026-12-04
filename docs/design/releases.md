@@ -320,8 +320,8 @@ package, `ghcr.io/kd5ujc-xyz/scarab-devnet`:
   `cardano-node` image), with the channel aliases `<channel>` and `<channel>-cluster` moving as the image's do.
 - Each file pins the same release's Scarab image and the official `ghcr.io/intersectmbo/cardano-node` image by digest,
   never by tag. Genesis and its keys are generated when the devnet starts, by the official image's `cardano-cli`, with
-  network magic 42; no key is published. The chain is thrown away when the devnet stops unless the user asks to keep
-  it.
+  network magic 42; no key is published. Each `up` starts a new chain unless the user asks to keep the last one
+  (`SCARAB_DEVNET_KEEP=1`); the old chain stays in the devnet's volume until then, or until `down -v` removes it.
 - It is published with `docker compose publish` after the image is staged and verified. Both variants then pass the
   same retrieval check (pulled by digest, started, their pinned digests compared) before the release is marked complete
   or any alias moves.
@@ -337,6 +337,27 @@ evidence's, with a credential that holds package write; the owner signed the ima
 asset was attached to the draft release before it was published. This is not a standing route: a later release
 published before #75 uses it only with the owner's go-ahead for that release, and #75's target (job-scoped
 `GITHUB_TOKEN` package writes, workflow-bound OIDC attestations) is unchanged.
+
+**Publishing the devnet Compose package by hand (added 2026-12-04).** On the same manual route, once the image is
+pushed by digest and its signature and digest are verified, `scripts/publish_devnet_compose.py` publishes the package
+in three of the four steps below, the owner's own work coming in between (its docstring gives each check):
+1. `publish --version <version> --scarab-image ghcr.io/kd5ujc-xyz/scarab@sha256:<digest> --record <dir>` runs with
+   the credential that pushed the image, as Docker holds it.
+   - It publishes both files as `<version>` and `<version>-cluster`, each with a second layer that pins the image.
+   - It refuses a version tag that already holds other content.
+   - It needs Docker Compose 2.40.1 or later: before it, `publish` said "published" for manifests the registry had
+     refused.
+   - It reads each tag back and resolves each artifact by digest, so both pins are checked as published.
+   - It writes the two files as release assets for an older Compose, and a record of the digests.
+   - It prints the owner's keyless `cosign sign` commands and the `cosign verify` commands. The owner signs both
+     artifacts by digest in his own terminal, as for the image.
+2. `check --record <dir>` runs the retrieval check: each artifact pulled by digest, started, and checked as the CI check
+   does; the verdict goes into the record.
+3. The assets are attached to the draft release. After the first publication the owner makes the package public and
+   links it to the repository.
+4. Only when the release is verified, `alias --record <dir> --channel <channel>` moves `<channel>` and
+   `<channel>-cluster`, as the image's aliases move. It refuses unless the record holds a passed check of both artifacts
+   at the digests their version tags hold, and reports an incomplete move if one alias did not move.
 
 Coordinate publication: build and verify first, upload candidate assets to a draft release, stage
 the GHCR image by digest, then independently retrieve and verify both, and the devnet Compose package's variants,
