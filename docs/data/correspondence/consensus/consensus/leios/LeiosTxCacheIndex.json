@@ -211,24 +211,6 @@
     }
    ]
   },
-  "def consensus.leios.ProtVerParity.of": {
-   "class": "Mirror",
-   "digest": "f41679f513cd5d05",
-   "note": "the major version's parity, of the major version itself rather than a ProtVer",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1255,
-      1258
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "protVerParity"
-    }
-   ]
-  },
   "def consensus.leios.RefCount.dec": {
    "class": "Mirror",
    "digest": "2eccbffe5de7758c",
@@ -341,6 +323,24 @@
     }
    ]
   },
+  "def consensus.leios.VersionWord16.toVersionWord16": {
+   "class": "Mirror",
+   "digest": "914e8233e23216db",
+   "note": "of the ledger's Version, total as its versions are below 2^16",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/SupportsMempool.hs",
+     "lines": [
+      333,
+      338
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "toVersionWord16"
+    }
+   ]
+  },
   "enum consensus.leios.BodyState": {
    "class": "Mirror",
    "digest": "f9fffd1b2164fbe6",
@@ -356,24 +356,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "BodyState"
-    }
-   ]
-  },
-  "enum consensus.leios.ProtVerParity": {
-   "class": "Mirror",
-   "digest": "5866b486ad1bece6",
-   "note": "even and odd",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1251,
-      1253
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "ProtVerParity"
     }
    ]
   },
@@ -485,24 +467,6 @@
     }
    ]
   },
-  "object consensus.leios.ProtVerParity": {
-   "class": "Mirror",
-   "digest": "8c7b02974bff90d2",
-   "note": "the companion of protVerParity",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1255,
-      1258
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "protVerParity"
-    }
-   ]
-  },
   "object consensus.leios.RefCount": {
    "class": "Mirror",
    "digest": "b7d02c880d9adc3f",
@@ -565,6 +529,24 @@
     }
    ]
   },
+  "type consensus.leios.VersionWord16": {
+   "class": "Mirror",
+   "digest": "28a7a6a485fed158",
+   "note": "an opaque Int, a major version's word; the cache's key of a validated transaction (TxValidated), the full major at rc-2026w49 where the w47 build keyed its parity",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/SupportsMempool.hs",
+     "lines": [
+      329,
+      331
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "VersionWord16"
+    }
+   ]
+  },
   "val consensus.leios.LeiosTxCacheIndex.MaxAnnouncementCount": {
    "class": "Mirror",
    "digest": "da88ccebc67c0dcb",
@@ -608,6 +590,14 @@
     "def consensus.leios.LeiosTxCacheIndex.ordered"
    ],
    "reason": "The LeiosTxCache index's empty index over orderings it is given, so that a test can count the comparisons of its maps; the node takes the byte orderings (#54)."
+  },
+  {
+   "definitions": [
+    "def consensus.leios.VersionWord16.value",
+    "given consensus.leios.VersionWord16.given_CanEqual_VersionWord16_VersionWord16",
+    "object consensus.leios.VersionWord16"
+   ],
+   "reason": "the companion of the cache's version key, its word read back and its equality with itself only (#1573)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosTxCacheIndex.scala"
