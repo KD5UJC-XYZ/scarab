@@ -95,7 +95,7 @@ object DijkstraLeiosCertPredFailure:
 /** LEIOSCERT of Dijkstra (`Dijkstra/Rules/LeiosCert.hs`, cardano-ledger 2db03976). */
 object DijkstraLeiosCert:
   /** The certificate's message: the announcing header's hash, its 32 bytes (`hashToBytes
-    * (extractHash lseAnnouncedInBlockHeader)`, `LeiosCert.hs:134-138`, cardano-ledger 16f321e871),
+    * (extractHash lseAnnouncedInBlockHeader)`, `LeiosCert.hs:134-138`, cardano-ledger cf400247),
     * signed as [[RbHash.signable]], the one place of that format (rc-2026w48 verified the hash's
     * CBOR instead, cardano-ledger 17c3bda47); the hash as a 32-byte header hash always reads as an
     * [[RbHash]].

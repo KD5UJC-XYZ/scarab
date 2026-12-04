@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.ledger
 
 /** The recorded cases whose verdict, recorded from the Leios build at cardano-ledger 9df9f98c
-  * (rc-2026w47), the build's new pin 2db03976 changes, by the case's name, with the commit that
-  * changed it. A suite that reads the fixtures holding them (`fixtures/reference/leios-testnet-
+  * (rc-2026w47), the build's new pins (cardano-ledger 2db03976, then cf400247 with cardano-base
+  * 3446787a for rc-2026w49) change, by the case's name, with the commit that changed it. A suite that reads the fixtures holding them (`fixtures/reference/leios-testnet-
   * blocks`, `fixtures/reference/dijkstra-crossing`) leaves them out until the fixtures are recorded
   * again at the new pin (#1573); a test names a case it leaves out with its reason.
   */
@@ -14,8 +14,21 @@ object LeiosPinChanges:
     "cardano-ledger 262016784 refuses a redeemer purpose named twice from version 12 " +
       "(Alonzo/TxWits.hs:566-601, 2db03976)"
 
+  private val uncompressedBlsKey =
+    "cardano-base 3446787a (#708, 3d2af16) reads a voting key of 192 bytes and a proof of 96, " +
+      "uncompressed, so a registration's compressed key is refused (ledger#6290, cardano-ledger " +
+      "cf400247 `bls_key`, dijkstra.cddl:488)"
+  private val subgroupAtVerification =
+    "cardano-base 3446787a (#708, 301bc5b) checks a signature's subgroup when it verifies it, not " +
+      "when it decodes it: the block is read, and refused by LEIOSCERT"
+
   /** The case names and why their recorded verdict no longer holds. */
   val changed: Map[String, String] = Map(
+    "tx pool registration with a voting key" -> uncompressedBlsKey,
+    "tx pool registration with a voting key indefinite" -> uncompressedBlsKey,
+    "tx pool registration with a voting key chunked" -> uncompressedBlsKey,
+    "tx pool registration indefinite with a voting key" -> uncompressedBlsKey,
+    "leios certificate signature outside the subgroup" -> subgroupAtVerification,
     // fixtures/reference/leios-testnet-blocks
     "tx guards empty" -> emptyGuards,
     "tx witnesses redeemers with a purpose twice" -> repeatedRedeemer,

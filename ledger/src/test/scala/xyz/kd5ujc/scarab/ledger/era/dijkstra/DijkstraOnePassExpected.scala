@@ -148,15 +148,18 @@ private[dijkstra] object DijkstraOnePassExpected:
     200 -> D(L.DuplicateElement(F.Certificates)),
     201 -> D(L.DuplicateElement(F.Certificates)),
     202 -> D(L.DuplicateElement(F.Certificates)),
-    209 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 96, 95))),
-    210 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 96, 48))),
-    211 -> D(L.LeiosCertificate(BlsError.Infinity(Operand.VerificationKey))),
-    212 -> D(L.LeiosCertificate(BlsError.Infinity(Operand.ProofOfPossession))),
-    213 -> D(L.LeiosCertificate(BlsError.MalformedPoint(Operand.ProofOfPossession))),
-    214 -> D(L.LeiosCertificate(BlsError.NotInSubgroup(Operand.ProofOfPossession))),
-    215 -> D(L.LeiosCertificate(BlsError.NotCompressed(Operand.VerificationKey))),
-    216 -> D(L.LeiosCertificate(BlsError.NotCompressed(Operand.VerificationKey))),
-    217 -> D(L.LeiosCertificate(BlsError.NotCompressed(Operand.ProofOfPossession))),
+    // the corpus's refused voting keys, as rc-2026w49 refuses them: a key is 192 bytes and is
+    // read before its proof, so every key recorded compressed is refused for its length
+    // (cardano-base 3446787a `BLS12381/Internal.hs:464-478`)
+    209 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 95))),
+    210 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 48))),
+    211 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    212 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    213 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    214 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    215 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    216 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
+    217 -> D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))),
     218 -> D(L.ArrayLength(F.BlsKey, 2, 1)),
     219 -> D(
       L.Expected(
@@ -451,8 +454,14 @@ private[dijkstra] object DijkstraOnePassExpected:
   /** A redeemer purpose named twice, refused from version 12 since cardano-ledger 262016784. */
   val redeemerTwice: EraTxError = D(L.DuplicateElement(S.Within(F.Redeemers, S.Qualifier.Key)))
 
+  /** A voting key of 96 bytes, the compressed form the corpus was recorded with, refused since the
+    * key is read as 192 bytes, uncompressed (cardano-base 3446787a, ledger#6290, rc-2026w49).
+    */
+  val compressedBlsKey: EraTxError =
+    D(L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96)))
+
   /** The refusals the new pin gives where the verdicts recorded here, at 9df9f98c, accept. */
-  val refusalsAtPin: Set[EraTxError] = Set(emptyGuards, redeemerTwice)
+  val refusalsAtPin: Set[EraTxError] = Set(emptyGuards, redeemerTwice, compressedBlsKey)
 
   private lazy val codesAtPin: Set[String] = refusalsAtPin.map(e => code(Some(Left(e))))
 
@@ -463,6 +472,21 @@ private[dijkstra] object DijkstraOnePassExpected:
   def atPin(recorded: String, got: String): String =
     if recorded == "A" && codesAtPin(got) then got else recorded
 
+  /** Whether `read` is the refusal of a voting key for its length, which rc-2026w49 reads as 192
+    * bytes (cardano-base 3446787a): a transaction recorded here with a compressed key, accepted or
+    * refused for a fault the decoder reaches after the key, is refused there for the key's length.
+    */
+  def compressedKeyAtPin(read: Option[Either[EraTxError, ?]]): Boolean = read match
+    case Some(
+          Left(
+            EraTxError.Decode(
+              L.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, _))
+            )
+          )
+        ) =>
+      true
+    case _ => false
+
   /** The corpus transactions, by index, the new pin refuses where 9df9f98c accepted them
     * ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]), with the refusal.
     */
@@ -472,6 +496,7 @@ private[dijkstra] object DijkstraOnePassExpected:
       .zipWithIndex
       .collect {
         case (j, i) if DijkstraCorpus.str(j, "name") == "tx guards empty" => i -> emptyGuards
+        case (j, i) if compressedBlsKeys(DijkstraCorpus.str(j, "name")) => i -> compressedBlsKey
         case (j, i)
             if DijkstraCorpus
               .str(j, "name")
@@ -479,6 +504,14 @@ private[dijkstra] object DijkstraOnePassExpected:
           i -> redeemerTwice
       }
       .toMap
+
+  /** The corpus's accepted registrations with a voting key ([[compressedBlsKey]]). */
+  private val compressedBlsKeys: Set[String] = Set(
+    "tx pool registration with a voting key",
+    "tx pool registration with a voting key indefinite",
+    "tx pool registration with a voting key chunked",
+    "tx pool registration indefinite with a voting key"
+  )
 
   /** Where the mempool form of a corpus transaction is refused otherwise than its block form. */
   val corpusMempool: Map[Int, EraTxError] = Map(

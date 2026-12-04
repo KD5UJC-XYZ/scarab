@@ -15,6 +15,9 @@ import xyz.kd5ujc.scarab.uplc.*
   * The scope, budget and evaluation stages are the machine's and are not judged here.
   */
 final class FlatReferenceCorporaSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")
 
   private val Root = Path.of("fixtures/reference")

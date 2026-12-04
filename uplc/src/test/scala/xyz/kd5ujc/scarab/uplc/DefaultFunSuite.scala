@@ -139,7 +139,12 @@ final class DefaultFunSuite extends munit.FunSuite:
       val programs = ReferenceCorpus.view(release).collect {
         case (path, file) if path.startsWith("conformance/") && path.endsWith(".uplc") => file
       }
-      assertEquals(programs.size, 1009, release)
+      // 1.72.0.0 adds two cases of free variables (`term/free-vars`, plutus #7968)
+      assertEquals(
+        programs.size,
+        if release == ReferenceCorpus.Plutus172 then 1011 else 1009,
+        release
+      )
       val unknown = usedBuiltins(programs).filter(DefaultFun.fromName(_).isEmpty)
       assertEquals(unknown, Set.empty[String], release)
   }

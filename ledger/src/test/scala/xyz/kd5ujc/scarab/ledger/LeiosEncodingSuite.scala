@@ -108,7 +108,7 @@ class LeiosEncodingSuite extends munit.FunSuite:
     // the testnet and the devnet hashed the whole header (rc-2026w47 the bytes as they came,
     // rc-2026w48 the header encoded again, cardano-ledger 2db039761: every recorded header is its
     // own encoding again, so the two agree); the Leios build hashes the header body's original
-    // bytes and the raw KES signature (`LeiosHeader.hashedBytes`, cardano-ledger 16f321e871), the
+    // bytes and the raw KES signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), the
     // list's head and the signature's byte-string head left out
     assertEquals(recordedHashes.size, headers.size)
     recordedHashes.foreach { (label, raw, recorded) =>

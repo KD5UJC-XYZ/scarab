@@ -505,6 +505,22 @@
    ]
   },
   {
+   "name": "plutus",
+   "aliases": [
+    "plutus-core"
+   ],
+   "repository": "IntersectMBO/plutus",
+   "version": "1.72.0.0",
+   "revision": "152220ae3da8cd6ceaf2688094af541ac1245f58",
+   "urlPattern": "https://github.com/IntersectMBO/plutus/commit/{revision}",
+   "role": "Leios testnet reference: the plutus-core and plutus-ledger-api 1.72.0.0 that the Leios build rc-2026w49 (cardano-node 2570ee81) links, resolved from CHaP at the index-state 2026-11-18 (CHaP's revision of the release): the scope check that enters constr and case from protocol 12, and the decoder bounds at every protocol (#1573).",
+   "dependents": [
+    "plutus/src/test/resources/plutus-reference/releases.json",
+    "docs/compatibility/plutus-v4-dijkstra.md",
+    "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
+   ]
+  },
+  {
    "name": "jblst",
    "repository": "Consensys-Incorporated/jblst",
    "version": "0.3.18",

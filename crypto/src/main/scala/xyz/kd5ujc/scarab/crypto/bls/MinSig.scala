@@ -217,9 +217,10 @@ object MinSig:
 
   /** blst's `deserialize` of a `size`-byte buffer, as cardano-base calls it: with the compression
     * flag set it uncompresses the buffer's first half and ignores the rest
-    * (`POINTonE1_Deserialize_Z` / `POINTonE2_Deserialize_Z`, blst v0.3.x `src/e1.c`, `src/e2.c`);
-    * otherwise it reads the uncompressed form, the infinity flag only with every other bit clear.
-    * jblst's constructor refuses a full-size buffer that has the flag, so the half is handed to it.
+    * (`POINTonE1_Deserialize_Z`, `src/e1.c:328-347`; `POINTonE2_Deserialize_Z`, `src/e2.c:387-406`,
+    * blst v0.3.14); otherwise it reads the uncompressed form, the infinity flag only with every
+    * other bit clear. jblst's constructor refuses a full-size buffer that has the flag
+    * (`bindings/blst.hpp:504-510`), so the half is handed to it.
     */
   private def deserialize[P](operand: Operand, bytes: Bytes, size: Int)(
       read: Array[Byte] => P

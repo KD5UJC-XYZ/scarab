@@ -74,7 +74,10 @@ def shelley_spec(image_shelley, epoch_length, slot_length, active_slots_coeff, s
 def node_config(image_config, genesis_hashes, dijkstra_epoch):
     """The node configuration: the testnet's, with every Shelley-based era from epoch 0 but Dijkstra at
     `dijkstra_epoch`, the genesis hashes of this network, no `MinNodeVersion` (the image's names an older build),
-    and tracing to stdout only: the testnet's Prometheus port and forwarder would collide between nodes."""
+    and tracing to stdout only: the testnet's Prometheus port and forwarder would collide between nodes. A vote a
+    node counted is traced as `Consensus.LeiosPeer` `LeiosVoteAcquired` at Debug (`TraceLeiosNotifyClientVoteAdded`,
+    ouroboros-consensus a65b396b `NodeToNode/LeiosNotify.hs:165`), which the testnet's Info hides, so that namespace
+    is at Debug: the judges count those votes."""
     config = {k: v for k, v in image_config.items() if k != "MinNodeVersion"}
     for era in SHELLEY_ERAS:
         config[f"Test{era.capitalize()}HardForkAtEpoch"] = dijkstra_epoch if era == "dijkstra" else 0
@@ -86,6 +89,7 @@ def node_config(image_config, genesis_hashes, dijkstra_epoch):
         config[f"{era}GenesisHash"] = genesis_hashes[file]
     options = dict(config.get("TraceOptions", {}))
     options[""] = {**options.get("", {}), "backends": ["Stdout MachineFormat"]}
+    options["Consensus.LeiosPeer"] = {**options.get("Consensus.LeiosPeer", {}), "severity": "Debug"}
     config["TraceOptions"] = options
     return config
 

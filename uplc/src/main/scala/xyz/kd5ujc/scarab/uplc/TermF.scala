@@ -109,19 +109,28 @@ object Term:
   * plutus 1.70.0.0).
   */
 final case class Program(version: ProgramVersion, term: Term):
-  /** The scope check of the term ([[ledger.Scope.check]]), made once for the program however often
-    * it is evaluated (#1499). It is the check of the term applied to any constants
-    * ([[ledger.Scope.applied]]).
+  /** The scope check of the term in `mode` ([[ledger.Scope.check]]), made once for the program and
+    * the mode however often it is evaluated (#1499). It is the check of the term applied to any
+    * constants ([[ledger.Scope.applied]]). Each mode is checked on its own: where both refuse the
+    * term, the first free index each finds can differ.
     *
     * A thread that reads it while another makes it waits for that one, and a thread interrupt ends
     * the wait with an exception, where the check made in place would have let the evaluation go on
     * to the machine's own reading of the interrupt ([[cek.Stop]]). So a program handed to other
-    * threads is handed to them with its check made ([[withScope]]), as the node's program cache
-    * does.
+    * threads is handed to them with the check of the mode they read made ([[withScope]]), as the
+    * node's program cache does.
     */
-  lazy val scope: Either[ledger.FreeVariableError, Unit] = ledger.Scope.check(term)
+  def scope(mode: ledger.ScopeCheckMode): Either[ledger.FreeVariableError, Unit] = mode match
+    case ledger.ScopeCheckMode.NoCaseConstr => scopeNoCaseConstr
+    case ledger.ScopeCheckMode.Full         => scopeFull
 
-  /** This program, its scope check made ([[scope]]). */
-  def withScope: Program =
-    val _ = scope
+  private lazy val scopeNoCaseConstr: Either[ledger.FreeVariableError, Unit] =
+    ledger.Scope.check(ledger.ScopeCheckMode.NoCaseConstr, term)
+
+  private lazy val scopeFull: Either[ledger.FreeVariableError, Unit] =
+    ledger.Scope.check(ledger.ScopeCheckMode.Full, term)
+
+  /** This program, its scope check in `mode` made ([[scope]]). */
+  def withScope(mode: ledger.ScopeCheckMode): Program =
+    val _ = scope(mode)
     this

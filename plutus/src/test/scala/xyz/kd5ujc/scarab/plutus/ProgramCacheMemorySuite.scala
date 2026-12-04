@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.plutus
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.uplc.ProtocolMajor
 import xyz.kd5ujc.scarab.uplc.ledger.LedgerEval
 
@@ -13,6 +14,9 @@ import xyz.kd5ujc.scarab.uplc.ledger.LedgerEval
   * such scripts given to phase-1 well-formedness, and the 95th ran out of heap.
   */
 class ProgramCacheMemorySuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
 
   private val Size = 16_000

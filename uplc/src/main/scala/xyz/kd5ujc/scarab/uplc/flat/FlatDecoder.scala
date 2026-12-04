@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.uplc.{
   DefaultFun,
   DefaultUni,
   PlutusLanguage,
+  PlutusRelease,
   Program,
   ProgramVersion,
   ProtocolMajor,
@@ -34,10 +35,11 @@ object Checks:
 
   /** Those of the ledger's decoder for a script of `language` at `protocol` (`scriptCBORDecoder`,
     * `PlutusLedgerApi/Common/SerialisedScript.hs:195-234`, plutus 1.70.0.0): the builtins available
-    * to the language it is evaluated as (`builtinsAvailableIn`) and the bounds of `maxBoundsByPV`
-    * on a constant's type and the fields of a `constr`, computed once for the whole program.
+    * to the language it is evaluated as (`builtinsAvailableIn`) and the release's bounds on a
+    * constant's type and the fields of a `constr` ([[Availability.maxBounds]]), computed once for
+    * the whole program.
     */
-  def ledger(language: PlutusLanguage, protocol: ProtocolMajor): Checks =
+  def ledger(language: PlutusLanguage, protocol: ProtocolMajor)(using PlutusRelease): Checks =
     val available = Availability.builtins(language, protocol)
     // the set by ordinal, so that the check of each builtin read is an index and not a lookup in
     // the set, which was about a sixth of the decoding of mainnet's scripts of epoch 493 (#1529)

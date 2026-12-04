@@ -496,7 +496,7 @@ object LeiosReplayMain extends IOApp:
       setup.byronRules,
       setup.handOver,
       setup.byronHistory,
-      xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
+      xyz.kd5ujc.scarab.ledger.PlutusReleases.unsized(Build),
       utxoStore = Some(utxo),
       afterBlock = Some(after),
       parallelPlutus = Some(parallel),

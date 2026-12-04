@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.flat
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import munit.FunSuite
 import xyz.kd5ujc.scarab.uplc.{
   Constant,
@@ -22,6 +23,9 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * back.
   */
 class FlatEncoderSuite extends FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")
 
   private val texts = ReferenceCorpus

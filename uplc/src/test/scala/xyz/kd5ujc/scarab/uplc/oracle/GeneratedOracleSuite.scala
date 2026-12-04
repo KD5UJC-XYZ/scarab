@@ -15,6 +15,10 @@ import xyz.kd5ujc.scarab.uplc.cost.ExBudget
   * logs. No case is excluded; a script this evaluator gives no verdict on is a disagreement too.
   */
 abstract class GeneratedOracleGate(spec: CorpusSpec) extends munit.FunSuite:
+  /** Plutus 1.71.0.0's decoder, whose bounds are 1.70.0.0's (the two corpora's releases). */
+  private given xyz.kd5ujc.scarab.uplc.PlutusRelease =
+    xyz.kd5ujc.scarab.uplc.PlutusRelease.Plutus1_71
+
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")
 
   protected val directory: Path = Path.of(spec.directory)

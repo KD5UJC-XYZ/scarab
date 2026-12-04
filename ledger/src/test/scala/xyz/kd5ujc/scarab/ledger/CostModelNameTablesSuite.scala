@@ -28,7 +28,7 @@ class CostModelNameTablesSuite extends FunSuite:
 
   private val v171: Vector[String] =
     PlutusReference
-      .view(PlutusRelease.Plutus1_71)
+      .view(ReferenceRelease.Plutus1_71)
       .read("ledger-api/V3-param-names.txt")
       .linesIterator
       .map(_.trim)

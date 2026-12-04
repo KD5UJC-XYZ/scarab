@@ -13,6 +13,9 @@ import xyz.kd5ujc.scarab.codec.Cbor
   * would not write, and deep inputs on a small stack.
   */
 final class FlatDecoderSuite extends ScalaCheckSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val v100 = natural(1) + natural(0) + natural(0)
   private val v110 = natural(1) + natural(1) + natural(0)
   private val error = bits(6, 4)
