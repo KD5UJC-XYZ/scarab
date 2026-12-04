@@ -83,9 +83,10 @@ began, which records what existed and approves nothing.
 
 `FORMAT_CHANGE_PATHS` is the one list of the paths a storage format change may touch, beside the paths of a one-off
 exception the owner approved for one pull request (`ONE_OFF_PATHS`, by its number, read from the policy check's
-event). The policy check runs this guard as `main` holds it, so an exception lands first, as a storage format change
-of its own, and a follow-up pull request removes its entry once its pull request merges, as FMT-1's procedure
-says. `FREEZE_PATHS` holds the paths whose change makes a pull request a storage format change:
+event; its entries are globs as `FORMAT_CHANGE_PATHS`'s are, `*` within one path segment and `**` across them). The
+policy check runs this guard as `main` holds it, so an exception lands first, as a storage format change of its own,
+and a follow-up pull request removes its entry once its pull request merges, as FMT-1's procedure says.
+`FREEZE_PATHS` holds the paths whose change makes a pull request a storage format change:
 `scripts/pr_policy.py` refuses such a pull request unless it follows FMT-1, and touches nothing outside the list,
 because a storage format change is a pull request of its own. Every path the surface reads is in the list. The guard
 is self-contained, so that no other script's change alters what it sees.
@@ -310,8 +311,123 @@ REQUIRED_BY_OTHER_GATES = (
 FORMAT_CHANGE_PATHS = OWNER_NAMED_PATHS + REQUIRED_BY_OTHER_GATES
 # Paths one storage format change may touch beyond FORMAT_CHANGE_PATHS, by the number of its pull request: an
 # exception the owner approved for that pull request only, which no other pull request gets. The number is read
-# from the event of the policy check (`GITHUB_EVENT_PATH`), which GitHub writes and the trusted policy reads.
-ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {}
+# from the event of the policy check (`GITHUB_EVENT_PATH`), which GitHub writes and the trusted policy reads. An entry
+# is a glob, as those of FORMAT_CHANGE_PATHS are (`pattern`).
+ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
+    # #1573: the Leios reference build re-pinned from leios-rc-2026w47 to the rc-2026w49 release with that release's
+    # ledger state layout, the w49 work it lands with, and the build's new name in the code, suites, scripts and docs
+    # that name it, by module and directory. Approved by the owner 2026-12-03 (asked 16:36:53Z, decided 16:49:30Z),
+    # with the playbook's one-off path exception. The key is the re-pin pull request's number.
+    0: (
+        'consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/*.scala',
+        'consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/*.scala',
+        'consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/state/*.scala',
+        'consensus/src/test/scala/xyz/kd5ujc/scarab/consensus/leios/*.scala',
+        'consensus/src/test/scala/xyz/kd5ujc/scarab/consensus/state/StateGen.scala',
+        'crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/bls/*.scala',
+        'crypto/src/test/scala/xyz/kd5ujc/scarab/crypto/bls/*.scala',
+        'docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md',
+        'docs/compatibility/*.md',
+        'docs/data/pinned-citation-baseline.json',
+        'docs/data/reference-pins.json',
+        'docs/design/*.md',
+        'docs/leios.md',
+        'docs/playbooks/add-a-reference-build.md',
+        'docs/running/*.md',
+        'fixtures/leios/README.md',
+        'fixtures/leios/votes-w49/accepted.jsonl',
+        'fixtures/log/golden.jsonl',
+        'fixtures/reference/refusals/README.md',
+        'fuzz/src/test/scala/xyz/kd5ujc/scarab/fuzz/UplcTargets.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/*.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/dijkstra/*.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/*.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraEraUTxO.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/alonzo/AlonzoEraUTxO.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/babbage/BabbageEraUTxO.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayUTxO.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/*.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/mary/MaryEraUTxO.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/*.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyEraUTxO.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/*.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/*.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/*.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/dijkstra/*.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/*.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/allegra/PreAlonzoUTxOSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/alonzo/AlonzoPlutusContextSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/babbage/BabbagePlutusContextSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/*.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/mempack/DijkstraTxOutMemPackSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/*.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/state/*.scala',
+        'models/src/test/scala/xyz/kd5ujc/scarab/models/LeiosFetchCddlSuite.scala',
+        'network/src/main/scala/xyz/kd5ujc/scarab/network/*.scala',
+        'network/src/test/scala/xyz/kd5ujc/scarab/network/*.scala',
+        'node/src/main/scala/xyz/kd5ujc/scarab/node/*.scala',
+        'node/src/main/scala/xyz/kd5ujc/scarab/node/log/*.scala',
+        'node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/*.scala',
+        'node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/*.scala',
+        'node/src/main/scala/xyz/kd5ujc/scarab/node/relay/ChainServer.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/consensus/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/forge/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/log/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/*.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/tools/HaskellImportCommandSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/HaskellImportSuite.scala',
+        'plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/*.scala',
+        'plutus/src/test/scala/xyz/kd5ujc/scarab/plutus/*.scala',
+        'protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/*.scala',
+        'protocol/src/test/scala/xyz/kd5ujc/scarab/protocol/*.scala',
+        'scripts/devnet/cli.py',
+        'scripts/devnet/dijkstra.py',
+        'scripts/devnet/ledgercompare.py',
+        'scripts/devnet/refusalcorpus.py',
+        'scripts/devnet/scenarios/leios_follow.py',
+        'scripts/devnet/scenarios/leios_traffic.py',
+        'scripts/plutus_reference.py',
+        'scripts/tests/test_devnet_followers.py',
+        'scripts/tests/test_devnet_leios_follow.py',
+        'scripts/tests/test_devnet_leios_traffic.py',
+        'scripts/tests/test_ledgercompare.py',
+        'scripts/tests/test_plutus_reference.py',
+        'scripts/tests/test_refusalcorpus.py',
+        'storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/HaskellImmutableDb.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/HaskellIndexSuite.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/*.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/network/*.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyVoteBench.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/node/tools/*.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/plutus/*.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/plutus/ndc/UplcBackend.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/uplc/CekThroughputMain.scala',
+        'uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/*.scala',
+        'uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/extended/*.scala',
+        'uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/flat/*.scala',
+        'uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/ledger/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/builtin/extended/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/cek/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/cost/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/flat/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/ledger/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/oracle/*.scala',
+        'uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/text/ConformanceSuite.scala',
+        'plutus/src/test/resources/plutus-reference/README.md',
+        'plutus/src/test/resources/plutus-reference/releases.json',
+        'plutus/src/test/resources/plutus-reference/conformance/builtin/semantics/*/*/*',
+        'plutus/src/test/resources/plutus-reference/conformance/term/*/*',
+        'plutus/src/test/resources/plutus-reference/conformance/term/*/*/*',
+        'plutus/src/test/resources/plutus-reference/cost-model/*.json',
+        'plutus/src/test/resources/plutus-reference/overlays/*/conformance/builtin/semantics/*/*/*',
+        'plutus/src/test/resources/plutus-reference/overlays/*/conformance/term/*/*',
+        'plutus/src/test/resources/plutus-reference/overlays/*/cost-model/*.json',
+    ),
+}
 # A pull request that changes one of these is a storage format change (scripts/pr_policy.py): the manifest, and the
 # guard and its tests, so that weakening the guard is as loud as a format change.
 FREEZE_PATHS = (MANIFEST, GUARD, GUARD_TESTS)
@@ -384,10 +500,11 @@ def event_pull_request(path: str | None) -> int | None:
 
 def outside_format_change(files, pull_request: int | None = None) -> list[str]:
     """The changed paths that a storage format change may not touch: those outside FORMAT_CHANGE_PATHS and outside
-    the one-off exception of its pull request (by default the one the policy check's events name)."""
+    the one-off exception of its pull request (by default the one the policy check's events name), whose entries are
+    globs."""
     number = pull_request if pull_request is not None else policy_pull_request()
-    once = ONE_OFF_PATHS.get(number, ()) if number is not None else ()
-    return sorted(f for f in files if not allowed(f) and f not in once)
+    once = tuple(pattern(g) for g in ONE_OFF_PATHS.get(number, ())) if number is not None else ()
+    return sorted(f for f in files if not allowed(f) and not any(p.fullmatch(f) for p in once))
 
 
 def touches_freeze(files) -> bool:
