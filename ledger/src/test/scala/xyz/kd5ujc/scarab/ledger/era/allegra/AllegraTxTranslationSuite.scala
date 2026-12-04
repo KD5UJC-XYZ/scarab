@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, Tx}
-import xyz.kd5ujc.scarab.ledger.era.{ShelleyTx as ShelleyTxFunctions, TranslationCorpus}
+import xyz.kd5ujc.scarab.ledger.era.TranslationCorpus
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
@@ -27,10 +27,6 @@ class AllegraTxTranslationSuite extends munit.FunSuite:
   private def partsOf(tx: AllegraTx): Block.Transaction =
     Block.Transaction(tx.body.rep.raw, tx.wits.raw, tx.auxData.map(_.rep.raw), isValid = true)
 
-  // `EncCBOR (ShelleyTx l era)` of a transaction's parts
-  private def written(t: Block.Transaction): Bytes =
-    ShelleyTxFunctions.encCBOR(t.body, t.witnesses, t.auxiliaryData).bytes
-
   // The translation of `shelley` at `l` as Allegra's decoders read its parts; whether it carried.
   private def same(what: String, shelley: ShelleyTx, l: StateLayout): Boolean =
     val expected = AllegraTx.decode(parts(shelley), l)
@@ -40,9 +36,6 @@ class AllegraTxTranslationSuite extends munit.FunSuite:
         assertEquals(expected, Right(tx), s"$what at $l")
         assertEquals(partsOf(tx), parts(shelley), s"$what at $l: the parts' bytes")
         assertEquals(tx.body.rep.id, shelley.body.id, s"$what at $l: the id")
-        // `translateEraEncCBOR` (`eras/shelley-ma/test-suite/src/Test/Cardano/Ledger/
-        // TranslationTools.hs:63-79`, cardano-ledger f649f975): written alike before and after
-        assertEquals(written(partsOf(tx)), written(parts(shelley)), s"$what at $l: written")
         assert(flat.isRight, s"$what: the flat decoder at Allegra refuses it: $flat")
         true
       case Left(AllegraTxTranslationError.Undecodable(cause)) =>
@@ -96,20 +89,29 @@ class AllegraTxTranslationSuite extends munit.FunSuite:
       val tx = AllegraTx
         .translate(shelleyWhole(name, raw), StateLayout.Node11_1)
         .fold(e => fail(s"$name: $e"), identity)
-      val w = written(partsOf(tx))
+      val w = tx.encCBOR.bytes
       assertEquals(w.take(1), Bytes.fromArray(Array(0x83.toByte)), name)
       assertNotEquals(w, raw, name)
     }
-    assertEquals(
-      written(
-        partsOf(
-          AllegraTx
-            .translate(shelleyWhole("long head", long), StateLayout.Node11_1)
-            .fold(e => fail(e.toString), identity)
-        )
-      ),
-      definite
-    )
+    val fromLong = AllegraTx
+      .translate(shelleyWhole("long head", long), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    assertEquals(fromLong.encCBOR.bytes, definite)
+  }
+
+  test("each accepted Shelley envelope translates to what the reference relays and hashes") {
+    // `translateEraEncCBOR` (`eras/shelley-ma/test-suite/src/Test/Cardano/Ledger/
+    // TranslationTools.hs:63-79`, cardano-ledger f649f975): Allegra's transaction is written as the
+    // Shelley one was; here, as the reference wrote the Shelley one (`wire`), with its id (`txid`)
+    val rows = relayed("shelley")
+    assertEquals(rows.size, 3)
+    rows.foreach { (name, raw, wire, txid) =>
+      val tx = AllegraTx
+        .translate(shelleyWhole(name, raw), StateLayout.Node11_1)
+        .fold(e => fail(s"$name: $e"), identity)
+      assertEquals(tx.encCBOR.bytes, wire, name)
+      assertEquals(tx.body.rep.id, txid, name)
+    }
   }
 
   test("a body whose bytes are not canonical keeps them, and its id") {

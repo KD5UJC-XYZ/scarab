@@ -68,6 +68,20 @@ object TranslationCorpus extends munit.Assertions:
       .filter(j => str(j, "era") == era && j.hcursor.get[Boolean]("accepted").contains(true))
       .map(j => str(j, "name") -> hex(str(j, "bytes")))
 
+  /** The whole transactions of `era` that the reference accepts in the envelope corpus, by name,
+    * each with what the reference recorded for it: the transaction as it relays it (`wire`, its
+    * `encCBOR` at the era's version) and the id it hashes (`txid`).
+    */
+  def relayed(era: String): Vector[(String, Bytes, Bytes, Bytes)] =
+    Files
+      .readAllLines(Path.of("fixtures/reference/tx-envelope/cases.jsonl"))
+      .asScala
+      .toVector
+      .filter(_.trim.nonEmpty)
+      .map(l => parser.parse(l).fold(e => fail(e.message), identity))
+      .filter(j => str(j, "era") == era && j.hcursor.get[Boolean]("accepted").contains(true))
+      .map(j => (str(j, "name"), hex(str(j, "bytes")), hex(str(j, "wire")), hex(str(j, "txid"))))
+
   /** The transactions of the reference's refusal corpora of `era` (its name as the corpora write
     * it), `[era, #6.24(bytes .cbor tx)]`: refused by the rules, so each decodes.
     */

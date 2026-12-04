@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.alonzo
 
-import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, Tx}
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid, TranslationCorpus}
@@ -11,10 +10,11 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 /** `TranslateEra AlonzoEra (Tx TopTx)` ([[AlonzoTx.translate]], cardano-ledger f649f975
   * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs:73-88`) on every recorded Mary
   * transaction the corpus holds ([[TranslationCorpus]]), at every layout. The reference writes each
-  * part as the bytes Mary memoized and reads it with Alonzo's decoder at Alonzo's lowest version,
-  * so it carries a transaction exactly when Alonzo's decoders accept those parts, and refuses it
-  * with the refusal of the first part they refuse: here, Alonzo's decoders on the same bytes
-  * ([[AlonzoTx.decode]]), and the flat decoder at Alonzo on the same parts.
+  * part as the bytes Mary memoized and reads it with Alonzo's decoder at Alonzo's lowest version.
+  * Every recorded one carries: it is the transaction Alonzo's block decoder makes of the same parts
+  * ([[AlonzoTx.decode]]), the flat decoder at Alonzo reads them, and the accepted envelopes come
+  * out as the reference relays and hashes them. The refusals and their labels are pinned on crafted
+  * parts.
   */
 class AlonzoTxTranslationSuite extends munit.FunSuite:
   import TranslationCorpus.*
@@ -33,33 +33,15 @@ class AlonzoTxTranslationSuite extends munit.FunSuite:
       tx.isValid == IsPhase2Valid.Phase2Valid
     )
 
-  // Alonzo's decoders on the parts of `t`: the transaction, or the first part refused and why
-  private def alonzo(
-      t: Block.Transaction,
-      l: StateLayout
-  ): Either[(AlonzoTxPart, EraTxError), AlonzoTx] =
-    for
-      _ <- AlonzoTxBody.decode(t.body, l).leftMap(AlonzoTxPart.TxBody -> _)
-      _ <- AlonzoTxWits.decode(t.witnesses).leftMap(AlonzoTxPart.TxWits -> _)
-      _ <- t.auxiliaryData.traverse(AlonzoTxAuxData.decode).leftMap(AlonzoTxPart.TxAuxData -> _)
-      tx <- AlonzoTx.decode(t, l).leftMap(e => fail(s"the parts read, the whole refused: $e"))
-    yield tx
-
-  // The translation of `mary` at `l` as Alonzo's decoders read its parts; whether it carried.
-  private def same(what: String, mary: MaryTx, l: StateLayout): Boolean =
-    val expected = alonzo(parts(mary), l)
-    val flat = Tx.fromBlock(parts(mary), Era.Alonzo)
+  // The translation of `mary` at `l`: Alonzo's transaction of the same parts, the flag true.
+  private def carried(what: String, mary: MaryTx, l: StateLayout): Unit =
     AlonzoTx.translate(mary, l) match
       case Right(tx) =>
-        assertEquals(expected, Right(tx), s"$what at $l")
+        assertEquals(AlonzoTx.decode(parts(mary), l), Right(tx), s"$what at $l")
         assertEquals(partsOf(tx), parts(mary), s"$what at $l: the parts' bytes and the flag")
         assertEquals(tx.body.id, mary.body.rep.id, s"$what at $l: the id")
-        assert(flat.isRight, s"$what: the flat decoder at Alonzo refuses it: $flat")
-        true
-      case Left(AlonzoTxTranslationError.Undecodable(part, cause)) =>
-        assertEquals(expected.map(_ => ()), Left((part, cause)), s"$what at $l")
-        assert(flat.isLeft, s"$what: the flat decoder at Alonzo accepts it")
-        false
+        assert(Tx.fromBlock(parts(mary), Era.Alonzo).isRight, s"$what: the flat decoder refuses it")
+      case Left(e) => fail(s"$what at $l: refused: $e")
 
   private def mary(what: String, t: Block.Transaction): MaryTx =
     MaryTx
@@ -89,27 +71,31 @@ class AlonzoTxTranslationSuite extends munit.FunSuite:
       )).map((what, raw) => what -> maryWhole(what, raw))
 
   test("every recorded Mary transaction translates as Alonzo's decoders read its parts") {
-    def refused(l: StateLayout) = recorded.flatMap((what, tx) =>
-      Option.when(!same(what, tx, l))(what -> AlonzoTx.translate(tx, l).swap.toOption)
-    )
     assertEquals(recorded.size, 21)
     // none is refused: no recorded Mary transaction proposes the minimum UTxO value (key 15)
-    layouts.foreach(l => assertEquals(refused(l), Vector.empty, s"at $l"))
+    layouts.foreach(l => recorded.foreach((what, tx) => carried(what, tx, l)))
   }
 
-  test("every translated transaction passes phase two, and is written as Alonzo's list of four") {
-    recorded.foreach { (what, m) =>
-      AlonzoTx.translate(m, StateLayout.Node11_1).foreach { tx =>
-        assertEquals(tx.isValid, IsPhase2Valid.Phase2Valid, what)
-        val p = parts(m)
-        assertEquals(
-          Tx.envelope(partsOf(tx)),
-          Bytes.fromArray(Array(0x84.toByte)) ++ p.body ++ p.witnesses ++
-            Bytes.fromArray(Array(0xf5.toByte)) ++
-            p.auxiliaryData.getOrElse(Bytes.fromArray(Array(0xf6.toByte))),
-          what
-        )
-      }
+  test("each accepted Mary envelope translates to Alonzo's list of four, its id the reference's") {
+    // the parts as the reference relays the Mary transaction (`wire`, a list of three), written
+    // as Alonzo relays its transaction (`toCBORForMempoolSubmission`: a list of four, the flag
+    // true), and the id the reference hashes (`txid`)
+    val rows = relayed("mary")
+    assertEquals(rows.size, 4)
+    rows.foreach { (name, raw, wire, txid) =>
+      val tx = AlonzoTx
+        .translate(maryWhole(name, raw), StateLayout.Node11_1)
+        .fold(e => fail(s"$name: $e"), identity)
+      val xs = items(wire)
+      assertEquals(xs.size, 3, name)
+      assertEquals(tx.isValid, IsPhase2Valid.Phase2Valid, name)
+      assertEquals(
+        Tx.envelope(partsOf(tx)),
+        Bytes.fromArray(Array(0x84.toByte)) ++ xs(0).original ++ xs(1).original ++
+          Bytes.fromArray(Array(0xf5.toByte)) ++ xs(2).original,
+        name
+      )
+      assertEquals(tx.body.id, txid, name)
     }
   }
 
@@ -156,4 +142,46 @@ class AlonzoTxTranslationSuite extends munit.FunSuite:
           assertEquals(AlonzoTx.decode(t, l), Left(cause), s"at $l")
         case other => fail(s"at $l: $other")
     }
+  }
+
+  // `translateEraThroughCBOR "TxWits"` and `"TxAuxData"` (`Translation.hs:80-81`, cardano-ledger
+  // f649f975): no recorded or crafted Mary transaction reaches these labels, Alonzo's witness set
+  // and auxiliary data reading the forms Mary's read; the labels and their order are pinned on the
+  // parts' bytes ([[AlonzoTx.throughCbor]]).
+  private val maryParts: Vector[Bytes] = items(
+    envelopes("mary")
+      .collectFirst { case ("mary transaction definite", r) => r }
+      .getOrElse(fail("no row"))
+  ).map(_.original)
+  // a witness set with key 20, which Alonzo's does not have
+  private val badWits = hex("a11480")
+  // auxiliary data of the map tagged 259 with key 9, which Alonzo's does not have
+  private val badAux = hex("d90103a10980")
+  // a body proposing the minimum UTxO value, key 15, which Alonzo's update does not have
+  private val badBody =
+    withEntry(maryParts(0), 6, hex("82a1581c" + "00" * 28 + "a10f1a000f424000"))
+
+  test("parts Alonzo refuses are named in the reference's order: body, witnesses, auxiliary data") {
+    def at(body: Bytes, wits: Bytes, aux: Option[Bytes]) =
+      AlonzoTx.throughCbor(body, wits, aux, StateLayout.Node11_1).map(_ => ())
+    val unknownKey =
+      (f: DecodeField, k: Int) => EraTxError.Decode(LedgerDecodeError.UnknownKey(f, k))
+    val body = AlonzoTxTranslationError.Undecodable(
+      AlonzoTxPart.TxBody,
+      unknownKey(DecodeField.ParameterUpdate, 15)
+    )
+    val wits =
+      AlonzoTxTranslationError.Undecodable(
+        AlonzoTxPart.TxWits,
+        EraTxError.Decode(LedgerDecodeError.UnknownFields(DecodeField.WitnessSet, Set(20)))
+      )
+    val aux = AlonzoTxTranslationError.Undecodable(
+      AlonzoTxPart.TxAuxData,
+      EraTxError.Decode(LedgerDecodeError.UnknownTag(DecodeField.AuxiliaryField, 9))
+    )
+    assertEquals(at(maryParts(0), maryParts(1), None), Right(()))
+    assertEquals(at(maryParts(0), badWits, None), Left(wits))
+    assertEquals(at(maryParts(0), maryParts(1), Some(badAux)), Left(aux))
+    assertEquals(at(maryParts(0), badWits, Some(badAux)), Left(wits))
+    assertEquals(at(badBody, badWits, Some(badAux)), Left(body))
   }

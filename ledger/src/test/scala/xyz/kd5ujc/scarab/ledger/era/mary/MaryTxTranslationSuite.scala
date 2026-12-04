@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.mary
 
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, Tx}
-import xyz.kd5ujc.scarab.ledger.era.{ShelleyTx as ShelleyTxFunctions, TranslationCorpus}
+import xyz.kd5ujc.scarab.codec.{Bytes, Value}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, Tx}
+import xyz.kd5ujc.scarab.ledger.era.{EraTxError, TranslationCorpus}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
@@ -27,10 +27,6 @@ class MaryTxTranslationSuite extends munit.FunSuite:
   private def partsOf(tx: MaryTx): Block.Transaction =
     Block.Transaction(tx.body.rep.raw, tx.wits.raw, tx.auxData.map(_.rep.raw), isValid = true)
 
-  // `EncCBOR (ShelleyTx l era)` of a transaction's parts
-  private def written(t: Block.Transaction): Bytes =
-    ShelleyTxFunctions.encCBOR(t.body, t.witnesses, t.auxiliaryData).bytes
-
   // The translation of `allegra` at `l` as Mary's decoders read its parts; whether it carried.
   private def same(what: String, allegra: AllegraTx, l: StateLayout): Boolean =
     val expected = MaryTx.decode(parts(allegra), l)
@@ -40,9 +36,6 @@ class MaryTxTranslationSuite extends munit.FunSuite:
         assertEquals(expected, Right(tx), s"$what at $l")
         assertEquals(partsOf(tx), parts(allegra), s"$what at $l: the parts' bytes")
         assertEquals(tx.body.rep.id, allegra.body.rep.id, s"$what at $l: the id")
-        // `translateEraEncCBOR` (`eras/shelley-ma/test-suite/src/Test/Cardano/Ledger/
-        // TranslationTools.hs:63-79`, cardano-ledger f649f975): written alike before and after
-        assertEquals(written(partsOf(tx)), written(parts(allegra)), s"$what at $l: written")
         assert(flat.isRight, s"$what: the flat decoder at Mary refuses it: $flat")
         true
       case Left(MaryTxTranslationError.Undecodable(cause)) =>
@@ -90,14 +83,29 @@ class MaryTxTranslationSuite extends munit.FunSuite:
       val tx = MaryTx
         .translate(allegraWhole(name, raw), StateLayout.Node11_1)
         .fold(e => fail(s"$name: $e"), identity)
-      val w = written(partsOf(tx))
+      val w = tx.encCBOR.bytes
       assertEquals(w.take(1), Bytes.fromArray(Array(0x83.toByte)), name)
       assertNotEquals(w, raw, name)
     }
     val fromLong = MaryTx
       .translate(allegraWhole("long head", long), StateLayout.Node11_1)
       .fold(e => fail(e.toString), identity)
-    assertEquals(written(partsOf(fromLong)), definite)
+    assertEquals(fromLong.encCBOR.bytes, definite)
+  }
+
+  test("each accepted Allegra envelope translates to what the reference relays and hashes") {
+    // `translateEraEncCBOR` (`eras/shelley-ma/test-suite/src/Test/Cardano/Ledger/
+    // TranslationTools.hs:63-79`, cardano-ledger f649f975): Mary's transaction is written as the
+    // Allegra one was; here, as the reference wrote the Allegra one (`wire`), with its id (`txid`)
+    val rows = relayed("allegra")
+    assertEquals(rows.size, 4)
+    rows.foreach { (name, raw, wire, txid) =>
+      val tx = MaryTx
+        .translate(allegraWhole(name, raw), StateLayout.Node11_1)
+        .fold(e => fail(s"$name: $e"), identity)
+      assertEquals(tx.encCBOR.bytes, wire, name)
+      assertEquals(tx.body.rep.id, txid, name)
+    }
   }
 
   test("an Allegra body with a null mint is refused: Mary's mint is a multi-asset") {
@@ -110,7 +118,13 @@ class MaryTxTranslationSuite extends munit.FunSuite:
     layouts.foreach { l =>
       MaryTx.translate(allegraTx, l) match
         case Left(MaryTxTranslationError.Undecodable(cause)) =>
-          assertEquals(MaryTxBody.decode(body, l).map(_ => ()), Left(cause), s"at $l")
+          assertEquals(
+            cause,
+            EraTxError.Decode(
+              LedgerDecodeError.Expected(DecodeField.Mint, LedgerDecodeError.Shape.Map, Value.Null)
+            ),
+            s"at $l"
+          )
         case other => fail(s"at $l: $other")
     }
   }
