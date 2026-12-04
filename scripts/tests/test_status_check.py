@@ -210,7 +210,7 @@ class VocabularyCase(unittest.TestCase):
 
     def test_register_reads_each_topic_once_in_index_order(self):
         index = ROOT / "docs/decisions.md"
-        topics = re.findall(r"^##[ \t]+\[.*?\]\((.*?)\)$", index.read_text(encoding="utf-8"), re.MULTILINE)
+        topics = status.register_topics(index.read_text(encoding="utf-8"))
         pages = [index.parent / topic for topic in topics]
         self.assertCountEqual(pages, index.with_suffix("").glob("*.md"))
         self.assertEqual(status.read_register(ROOT), "\n".join(page.read_text(encoding="utf-8") for page in pages))
@@ -225,7 +225,10 @@ class VocabularyCase(unittest.TestCase):
                              "<!--\n## [Hidden](decisions/hidden.md)\n-->\n"
                              "```md\n## [Example](decisions/example.md)\n```\n"
                              "See also [example](decisions/example.md).\n"
-                             "##   [Process](decisions/process.md)\n", encoding="utf-8")
+                             "A code span with `<!--`.\n"
+                             "```html\n<!--\n```\n"
+                             "<!-- register:topics -->\n##   [Process](decisions/process.md)\n"
+                             "<!-- /register -->\n", encoding="utf-8")
             topic = topics / "process.md"
             topic.write_text(ROW.format(number=1575), encoding="utf-8")
             raw = issue(1575, *TRIAGED, "owner-decision")
@@ -243,6 +246,12 @@ class VocabularyCase(unittest.TestCase):
                         self.assertEqual(status.main(args), 2)
                         self.assertIn("cannot read decisions register", err.getvalue())
                         self.assertIn("process.md", err.getvalue())
+
+    def test_invalid_topic_list_is_reported(self):
+        for content in ("", "a broken heading", "## [Outside](../outside.md)",
+                        "## [One](decisions/one.md)\n## [Again](decisions/one.md)"):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                status.register_topics("<!-- register:topics -->\n" + content + "\n<!-- /register -->")
 
     def test_issue_snippets_show_link_labels(self):
         row = ROW.format(number=474).replace("A decision.", "See [ADR 0014](../adr/0014-typed-log.md).")

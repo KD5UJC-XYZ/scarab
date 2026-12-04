@@ -49,8 +49,6 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 
-from check_docs import prose_lines
-
 GH_COMMAND = ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json", "number,title,labels"]
 NO_AREA = "none"
 ISSUE_LINK = re.compile(r"issues/(\d+)")
@@ -73,16 +71,33 @@ def decisions_cited(text: str) -> frozenset[int]:
                      for number in ISSUE_LINK.findall(row.group(2)))
 
 
+def register_topics(text: str) -> list[str]:
+    """The linked headings in the register's topic list, in display order."""
+    lines = text.splitlines()
+    start, end = "<!-- register:topics -->", "<!-- /register -->"
+    if lines.count(start) != 1 or lines.count(end) != 1:
+        raise ValueError("expected one marked topic list in docs/decisions.md")
+    topics = []
+    for line in lines[lines.index(start) + 1:lines.index(end)]:
+        if not line.strip():
+            continue
+        heading = re.fullmatch(r"##[ \t]+\[[^\]\n]+\]\( *(decisions/[\w-]+\.md) *\)", line.strip())
+        if not heading:
+            raise ValueError(f"invalid topic heading in docs/decisions.md: {line}")
+        topics.append(heading[1])
+    if not topics or len(topics) != len(set(topics)):
+        raise ValueError("empty topic list or repeated page in docs/decisions.md")
+    return topics
+
+
 def read_register(root: Path) -> str:
     """Read the register's topic pages in index order. A missing index yields no decisions."""
     index = root / "docs/decisions.md"
     if not index.is_file():
         return ""
-    text = index.read_text(encoding="utf-8")
-    heading = re.compile(r"^ {0,3}##[ \t]+\[[^\]\n]+\]\([ \t]*(decisions/[\w-]+\.md)[ \t]*\)(?:[ \t]+#+)?[ \t]*$")
-    visible = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
-    topics = (match[1] for line in prose_lines(visible) if (match := heading.fullmatch(line.text)))
+    topics = register_topics(index.read_text(encoding="utf-8"))
     return "\n".join((index.parent / topic).read_text(encoding="utf-8") for topic in topics)
+
 
 
 AREAS = module_areas()
@@ -405,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.issue is not None or args.check:
         try:
             register = read_register(root)
-        except (OSError, UnicodeError) as failure:
+        except (OSError, ValueError) as failure:
             print(f"cannot read decisions register: {failure}", file=sys.stderr)
             return 2
     if args.issue is not None:

@@ -23,6 +23,8 @@ the roadmap's recorded decisions; a decision recorded only elsewhere is added wh
 
 Add each decision to its topic page.
 
+<!-- register:topics -->
+
 ## [Reference fidelity](decisions/reference-fidelity.md)
 
 ## [Networking and local clients](decisions/networking-and-local-clients.md)
@@ -36,3 +38,5 @@ Add each decision to its topic page.
 ## [Code](decisions/code.md)
 
 ## [Process](decisions/process.md)
+
+<!-- /register -->
