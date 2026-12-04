@@ -598,9 +598,10 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             told.collect { case LeiosNotifyEvent.VoteAcquired(_, v, _) => v.voter.index },
             Vector(0, 1, 2, 3)
           )
-          // traced whenever the vote state surfaces the certificate, as `addVote`'s `Added` does at
-          // and past the quorum
-          assertEquals(told.count(_ == LeiosNotifyEvent.Certified(voted)), 2)
+          // traced once, when the vote state records the certificate (`TraceLeiosCertified` when
+          // `recordCertificate` inserted it, ouroboros-consensus a65b396b
+          // `Ouroboros/Consensus/Leios/VoteState.hs:269-278`)
+          assertEquals(told.count(_ == LeiosNotifyEvent.Certified(voted)), 1)
           assertEquals(
             told.indexOf(LeiosNotifyEvent.Certified(voted)),
             told.indexWhere {

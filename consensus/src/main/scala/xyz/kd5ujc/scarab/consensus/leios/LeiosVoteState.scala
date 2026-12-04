@@ -112,11 +112,10 @@ object PointVotes:
 
 /** The pure state of `newLeiosVoteState` (`LeiosVoteState.hs:146-247`, ouroboros-consensus
   * 2416493b): the tallies by announcing block and the order in which their blocks were first seen.
-  * Only the [[LeiosVoteState.Window]] most recently first seen are kept (`boundPoints`,
-  * `LeiosVoteState.hs:128-145` at ouroboros-consensus d91b3557), a memory bound only: an evicted
-  * block's votes would count as new again, which is safe because the node takes its own votes only
-  * for the newest [[LeiosVoteState.VoteWindow]] of its chain (`NotVotable`) and a peer's only until
-  * its deadline (`ArrivedTooLate`), long before as many newer blocks were first seen.
+  * Of the blocks voted for with no deadline, only the [[LeiosVoteState.Window]] most recently first
+  * seen are kept (`boundPoints`, `LeiosVoteState.hs:128-145` at ouroboros-consensus d91b3557), a
+  * memory bound only; the votes with a deadline, which every vote the node takes now has, are kept
+  * until the pruning passes it, as rc-2026w49 keeps them, however many blocks are voted for.
   *
   * As rc-2026w49 keeps them (ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/VoteState.hs:115-137, 402-465`): the deadline of each election slot's
@@ -214,7 +213,12 @@ final case class LeiosVoteState private (
     else if election.fold(seen(vote))(seenIn(_, vote)) then (this, AddVoteResult.AlreadyKnown, None)
     else
       val rbHash = vote.announcingRbHash
-      val (bounded, nextOrder) = LeiosVoteState.boundPoints(rbHash, points, order)
+      // a vote with a deadline is kept until the pruning passes it, however many other
+      // announcements are voted for meanwhile (`recordVote`, `pruneVotes`, `VoteState.hs:346-424`
+      // at a65b396b); only one without, which no pruning forgets, counts against the window
+      val (bounded, nextOrder) =
+        if validUntil.isDefined then (points, order)
+        else LeiosVoteState.boundPoints(rbHash, points, order)
       val point = bounded.getOrElse(rbHash, PointVotes.empty)
       // `insertLookupWithKey` replaces the seat's earlier entry, so its weight leaves the total;
       // with `seen` above no seat is counted twice, as there
@@ -248,9 +252,11 @@ final case class LeiosVoteState private (
         ),
         certificates = kept.fold(certificates)(c => certificates.updated(rbHash, (slot, c)))
       )
+      // the certificate told only when it is recorded, once (`TraceLeiosCertified` when
+      // `recordCertificate` inserted it, `VoteState.hs:269-278` at a65b396b)
       (
         next,
-        AddVoteResult.Added(VoteTally(weight, total, threshold), cert),
+        AddVoteResult.Added(VoteTally(weight, total, threshold), kept),
         assembled.left.toOption
       )
 
