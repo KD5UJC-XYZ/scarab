@@ -175,7 +175,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 case Taking.Adding =>
                   conversing(LeiosNotifyPipelined.Handling.inOrder[IO] {
                     case LeiosNotification.Votes(vs) =>
-                      undefective(vs.traverse_(state.add)) *> taken(vs.size)
+                      undefective(vs.traverse_(v => state.add(v))) *> taken(vs.size)
                     case _ => IO.unit
                   })
                 case Taking.CheckingAhead =>
@@ -189,7 +189,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                           )
                         case _ => LeiosNotifyPipelined.Prepared.Ready(Vector.empty)
                       },
-                      vs => undefective(vs.traverse_(state.commit)) *> taken(vs.size)
+                      vs => undefective(vs.traverse_(v => state.commit(v))) *> taken(vs.size)
                     )
                   )
               (began, cpu) <- (IO.monotonic, cpuNanos).tupled
