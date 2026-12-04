@@ -128,9 +128,9 @@ object ProposalsRecord:
           .modify(g => gs.flip(gs(g).copy(proposals = record.write(ps))))
       )
 
-/** Shelley's LEDGER (`Shelley/Rules/Ledger.hs`, cardano-ledger f649f975): its transition, the LEDGER
-  * of Shelley, Allegra and Mary, and the withdrawals' test, which Alonzo's, Babbage's and Conway's
-  * run too.
+/** Shelley's LEDGER (`Shelley/Rules/Ledger.hs`, cardano-ledger f649f975): its transition, the
+  * LEDGER of Shelley, Allegra and Mary, and the withdrawals' test, which Alonzo's, Babbage's and
+  * Conway's run too.
   */
 object ShelleyLedger:
   /** `testIncompleteAndMissingWithdrawals` (`Shelley/Rules/Ledger.hs:341-359`, cardano-ledger
@@ -172,16 +172,16 @@ object ShelleyLedger:
 
   /** `ledgerTransition` (`Shelley/Rules/Ledger.hs:300-339`, cardano-ledger f649f975, the same at
     * 9df9f98c), the LEDGER of Shelley, Allegra and Mary (`Shelley/Era.hs:201`, `Allegra/Era.hs:55`,
-    * `Mary/Era.hs:45`), generic in its era over the reference's classes. The withdrawals' test on the
-    * accounts of the certificate state before the transaction (`testIncompleteAndMissingWithdrawals`,
-    * `:323`), then DELEGS on the certificates (`:324-330`), from that state with the withdrawn
-    * accounts drained (`drainAccounts`), as a sub-rule, its failures and events embedded
-    * ([[EmbedInShelleyLedger]]); then the era's UTXOW (`trans @(EraRule "UTXOW" era)`, `:332-338`,
-    * [[UtxowRule]]) with the certificate state before the transaction in its environment, neither
-    * drained nor changed by DELEGS, as its refunds and the genesis delegates of its MIR quorum come
-    * from it. Every sub-rule runs whatever was recorded before it. These eras have no phase 2, so
-    * every transaction runs all three, where Alonzo's LEDGER runs the first two only for a
-    * transaction whose scripts pass ([[AlonzoLedger.ledgerTransition]]).
+    * `Mary/Era.hs:45`), generic in its era over the reference's classes. The withdrawals' test on
+    * the accounts of the certificate state before the transaction
+    * (`testIncompleteAndMissingWithdrawals`, `:323`), then DELEGS on the certificates (`:324-330`),
+    * from that state with the withdrawn accounts drained (`drainAccounts`), as a sub-rule, its
+    * failures and events embedded ([[EmbedInShelleyLedger]]); then the era's UTXOW (`trans @(EraRule
+    * "UTXOW" era)`, `:332-338`, [[UtxowRule]]) with the certificate state before the transaction in
+    * its environment, neither drained nor changed by DELEGS, as its refunds and the genesis
+    * delegates of its MIR quorum come from it. Every sub-rule runs whatever was recorded before it.
+    * These eras have no phase 2, so every transaction runs all three, where Alonzo's LEDGER runs
+    * the first two only for a transaction whose scripts pass ([[AlonzoLedger.ledgerTransition]]).
     *
     * The epoch is the environment's, or the slot's by the geometry of `Globals`, as Conway's
     * ([[ConwayLedger.conwayLedgerTransition]]). DELEGS's slot is the environment's as a `SlotNo`,
@@ -774,14 +774,14 @@ object ShelleyLedgers:
       ConwayLedger.conwayLedgerTransition[F, E](ledgerEnv, stAnnTx, utxoContext, verdicts, decoder)
     )
 
-  /** Shelley's `ledgersTransition` (`Shelley/Rules/Ledgers.hs:185-211`, cardano-ledger f649f975, the
-    * same at 9df9f98c), the LEDGERS of Shelley, Allegra and Mary (`Shelley/Era.hs:203`,
-    * `Allegra/Era.hs:57`, `Mary/Era.hs:47`), over [[ledgersFold]]: each transaction annotated by the
-    * era's `mkStAnnTx`, the identity at the three eras (`Shelley/API/Mempool.hs:330`,
+  /** Shelley's `ledgersTransition` (`Shelley/Rules/Ledgers.hs:185-211`, cardano-ledger f649f975,
+    * the same at 9df9f98c), the LEDGERS of Shelley, Allegra and Mary (`Shelley/Era.hs:203`,
+    * `Allegra/Era.hs:57`, `Mary/Era.hs:47`), over [[ledgersFold]]: each transaction annotated by
+    * the era's `mkStAnnTx`, the identity at the three eras (`Shelley/API/Mempool.hs:330`,
     * `Allegra.hs:43`, `Mary.hs:49`), whose cache is `()` (`StAnnTxCache`, `mempty` at `:205`), and
     * judged by Shelley's LEDGER ([[ShelleyLedger.ledgerTransition]]), its failures and events
-    * embedded ([[EmbedLedgerInLedgers]]). The epoch information and system start the reference reads
-    * for the annotation (`:199-200`) go unread, as the identity reads none. Named apart from
+    * embedded ([[EmbedLedgerInLedgers]]). The epoch information and system start the reference
+    * reads for the annotation (`:199-200`) go unread, as the identity reads none. Named apart from
     * [[ledgersTransition]], which is Babbage's at Conway.
     */
   def shelleyLedgersTransition[F[_]: Monad, E <: EraTag](

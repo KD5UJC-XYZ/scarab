@@ -18,8 +18,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
-/** The injections of Shelley's LEDGER and LEDGERS at Shelley, Allegra and Mary
-  * (`InjectRuleFailure "LEDGER"`, `Shelley/Rules/Ledger.hs:147-168`, `Allegra/Rules/Ledger.hs:16-37`,
+/** The injections of Shelley's LEDGER and LEDGERS at Shelley, Allegra and Mary (`InjectRuleFailure
+  * "LEDGER"`, `Shelley/Rules/Ledger.hs:147-168`, `Allegra/Rules/Ledger.hs:16-37`,
   * `Mary/Rules/Ledger.hs:16-37`; `InjectRuleFailure "LEDGERS"`, `Shelley/Rules/Ledgers.hs:101-125`,
   * `Allegra/Rules/Ledgers.hs:15-39`, `Mary/Rules/Ledgers.hs:15-39`, cardano-ledger f649f975), each
   * instance summoned and compared with the failure the embeddings of UTXOW and DELEGS in LEDGER
@@ -83,7 +83,9 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
 
   private def checkAll[E <: EraTag](
       name: String,
-      belowLedger: Vector[(String, LedgerPredFailure[E], LedgersPredFailure[E], LedgerPredFailure[E])],
+      belowLedger: Vector[
+        (String, LedgerPredFailure[E], LedgersPredFailure[E], LedgerPredFailure[E])
+      ],
       ledgers: EmbedLedgerInLedgers[E]
   ): Unit =
     assertEquals(belowLedger.size, 7, name)
@@ -101,8 +103,9 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       EmbedInDelpl.shelley
     )
     import c.*
-    val belowLedger
-        : Vector[(String, LedgerPredFailure[Shelley], LedgersPredFailure[Shelley], LedgerPredFailure[Shelley])] =
+    val belowLedger: Vector[
+      (String, LedgerPredFailure[Shelley], LedgersPredFailure[Shelley], LedgerPredFailure[Shelley])
+    ] =
       Vector(
         (
           "ShelleyUtxowPredFailure",
@@ -169,8 +172,9 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       EmbedInDelpl.allegra
     )
     import c.*
-    val belowLedger
-        : Vector[(String, LedgerPredFailure[Allegra], LedgersPredFailure[Allegra], LedgerPredFailure[Allegra])] =
+    val belowLedger: Vector[
+      (String, LedgerPredFailure[Allegra], LedgersPredFailure[Allegra], LedgerPredFailure[Allegra])
+    ] =
       Vector(
         (
           "ShelleyUtxowPredFailure",
@@ -237,8 +241,9 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       EmbedInDelpl.mary
     )
     import c.*
-    val belowLedger
-        : Vector[(String, LedgerPredFailure[Mary], LedgersPredFailure[Mary], LedgerPredFailure[Mary])] =
+    val belowLedger: Vector[
+      (String, LedgerPredFailure[Mary], LedgersPredFailure[Mary], LedgerPredFailure[Mary])
+    ] =
       Vector(
         (
           "ShelleyUtxowPredFailure",
@@ -537,7 +542,9 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       ShelleyLedgersEvent.LedgerEvent[Shelley](ShelleyLedgerEvent.UtxowEvent(shelleyW))
     )
     assertEquals(
-      EmbedLedgerInLedgers.shelley.wrapEvent(EmbedInShelleyLedger.shelley.wrapDelegsEvent(shelleyD)),
+      EmbedLedgerInLedgers.shelley.wrapEvent(
+        EmbedInShelleyLedger.shelley.wrapDelegsEvent(shelleyD)
+      ),
       ShelleyLedgersEvent.LedgerEvent[Shelley](ShelleyLedgerEvent.DelegsEvent(shelleyD))
     )
     val allegraW = ShelleyUtxowEvent.UtxoEvent[Allegra](
@@ -551,7 +558,9 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       ShelleyLedgersEvent.LedgerEvent[Allegra](ShelleyLedgerEvent.UtxowEvent(allegraW))
     )
     assertEquals(
-      EmbedLedgerInLedgers.allegra.wrapEvent(EmbedInShelleyLedger.allegra.wrapDelegsEvent(allegraD)),
+      EmbedLedgerInLedgers.allegra.wrapEvent(
+        EmbedInShelleyLedger.allegra.wrapDelegsEvent(allegraD)
+      ),
       ShelleyLedgersEvent.LedgerEvent[Allegra](ShelleyLedgerEvent.DelegsEvent(allegraD))
     )
     val maryW = ShelleyUtxowEvent.UtxoEvent[Mary](
