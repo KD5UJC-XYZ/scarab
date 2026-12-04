@@ -403,7 +403,11 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
   }
 
   test("the ingress limits are the reference's, with the margin") {
+    // `leiosNotifyProtocolLimits`, 1,000 replies of 1,536 bytes, and `leiosFetchProtocolLimits`,
+    // 5 * 12 * 1000 * 1000 bytes, each with `addSafetyMargin` (ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:267-277`,
+    // `Network/LeiosFetch.hs:39-40`)
     val limits = IngressLimits.nodeToNode()
-    assertEquals(limits(Protocols.LeiosNotify), (1L << 20) + (1L << 20) / 10)
-    assertEquals(limits(Protocols.LeiosFetch), 60L * (1L << 20) + 6L * (1L << 20))
+    assertEquals(limits(Protocols.LeiosNotify), 1536000L + 153600L)
+    assertEquals(limits(Protocols.LeiosFetch), 60000000L + 6000000L)
   }

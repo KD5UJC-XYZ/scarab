@@ -106,7 +106,7 @@ final case class LeiosNotifyOutgoing(
     */
   def voting(vote: Vote): LeiosNotifyOutgoing =
     if credits > 0 && announcingBlocks.contains(vote.announcingRbHash.bytes) then
-      copy(credits = credits - 1, messages = messages.enqueue(Reply.Votes(Vector(vote))))
+      copy(credits = credits - 1, messages = messages.enqueue(Reply.Vote(vote)))
     else this
 
   /** `next`: the first queued reply, and the queue without it. */

@@ -681,7 +681,9 @@ The whole check takes about four minutes on one core (`LeiosCheckMain`: 255 s, 2
    `144cb4f1`, 2026-10-14: "TODO Bound the votes in the blueprint too"); the Blueprint does not bound
    them. The codec refused more until #744 (2026-11-03): the decoder of the build the testnet runs
    (ouroboros-consensus `2416493b`, `LeiosDemoOnlyTestNotify.hs:384-388`) reads a definite list of any
-   number of votes, and the codec now does too (section 12.3). The same file shows
+   number of votes, and the codec did too; rc-2026w49 bounds them again, 1 to 16 (`decodeListUpTo`,
+   ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:349-353`), and so
+   does the codec (section 12.3). The same file shows
    `announcement = header.header`: the announcement is the ChainSync header of the announcing block,
    whichever era index it has.
 6. **A compatibility hazard the node has, not a Leios finding.** `NodeToNode.over` and
@@ -843,17 +845,19 @@ The build's LeiosFetch codec writes `MsgLeiosBlockTxs` as `[4, [* tx]]` (ourobor
 2416493b, `LeiosDemoOnlyTestFetch.hs:319-323`), the form of ouroboros-consensus#2416, so #744 removed
 the older form `LeiosFetch.Message.LegacyBlockTxs` (X12). The rest of both Leios codecs now follows the
 build too (#744), where it had followed ouroboros-consensus `7b239a16` or the Blueprint: every message of
-LeiosNotify and LeiosFetch is a definite list whose length, key and state are matched before any field; a
+LeiosNotify and LeiosFetch is read as rc-2026w49's `decodeRecordSum` reads it (ouroboros-consensus a65b396b
+`Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:250-255`, `MiniProtocol/LeiosFetch/Type.hs:282-285`): a
+list, definite or indefinite, its key matched with the state, then its fields, then its length or break checked; a
 point is `enforceSize 2` with a 32-byte hash (`decodeLeiosPoint`, `LeiosDemoTypes.hs:208-211`); an
 endorser block is a definite map (`decodeMapLen`) of 32-byte hashes (`decodeLeiosEb`, `:1301-1310`);
-`MsgLeiosVotes` is a definite list of any number of votes, each `enforceSize 3` of a 32-byte hash, a
+`MsgLeiosVotes` is a list of 1 to 16 votes, definite or indefinite, each `enforceSize 3` of a 32-byte hash, a
 `Word16` of any head width and a 48-byte signature that may be the identity (`decodeLeiosVote`,
 `:1379-1390`); an announcement is a header in the hard-fork envelope of one of the eras. The header
 inside that envelope is read by the decoder of its era too (#757), as the build's node-to-node header
 decoder reads it: the codec is in the `protocol` module, which cannot reach the ledger's header decoders,
 so the node supplies them (`LeiosNotify.AnnouncementReader`, `AnnouncedHeaders`), and a header its era's
 decoder refuses fails the message with that refusal. The framing bounds are the build's too: each state's byte limit (`byteLimitsLeiosNotify`, 65,535 bytes in
-every state with a receiver; `byteLimitsLeiosFetch`, 65,535, 660,000 and 550,000), applied by the
+Idle and Quit and 1,536 in Busy at rc-2026w49; `byteLimitsLeiosFetch`, 65,535, 660,000 and 550,000), applied by the
 receiving driver, and no depth or item budget of the decoder's own.
 
 ### 12.4 What still stops this node following the testnet

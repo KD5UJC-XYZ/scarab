@@ -8,7 +8,14 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.LeiosHeader
 import xyz.kd5ujc.scarab.crypto.bls.Vote
 import xyz.kd5ujc.scarab.models.leios.notify.LeiosNotifyMessage
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosNotify, LeiosWord}
+import xyz.kd5ujc.scarab.protocol.{
+  EbHash,
+  EbPoint,
+  LeiosField,
+  LeiosNotify,
+  LeiosWireError,
+  LeiosWord
+}
 import xyz.kd5ujc.scarab.codec.Cbor
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
 
@@ -97,8 +104,9 @@ class LeiosNotifyCddlSuite extends munit.FunSuite:
   test(
     "the CDDL bounds the votes to one to sixteen; the build's codec, and so this one, does not"
   ) {
-    // `leiosNotify.cddl` has `[1*16 vote]`; `decodeVotes` of ouroboros-consensus 2416493b reads a
-    // definite list of any count (`LeiosDemoOnlyTestNotify.hs:384-388`), which this codec follows
+    // `leiosNotify.cddl` has `[1*16 vote]`, as rc-2026w49's decoder reads it (`decodeListUpTo
+    // "MsgLeiosVotes" maxLeiosVotesPerMessage`, then non-empty, ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:349-353`), which this codec follows
     def votes(n: Int): Bytes =
       hex("8207" + (0x80 + n).toHexString) ++ (1 to n)
         .map(_ => vote.encode)
@@ -109,12 +117,18 @@ class LeiosNotifyCddlSuite extends munit.FunSuite:
       case Left(DecodeError(DecodeError.Kind.NoAlternative(_), _, _, _)) => true
       case _                                                             => false
     })
-    assert(LeiosNotify.decodePrefix(LeiosNotify.State.Busy, votes(17)).isRight)
+    assertEquals(
+      LeiosNotify.decodePrefix(LeiosNotify.State.Busy, votes(17)),
+      Left(LeiosWireError.TooMany(7, LeiosField.Votes, 16, 17))
+    )
     assert(generated(votes(0)) match {
       case Left(DecodeError(DecodeError.Kind.NoAlternative(_), _, _, _)) => true
       case _                                                             => false
     })
-    assert(LeiosNotify.decodePrefix(LeiosNotify.State.Busy, votes(0)).isRight)
+    assertEquals(
+      LeiosNotify.decodePrefix(LeiosNotify.State.Busy, votes(0)),
+      Left(LeiosWireError.NoVotes)
+    )
   }
 
   test("an unknown tag, a wrong arity and trailing bytes are refused by the generated reader") {
