@@ -315,44 +315,55 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
   test(
     s"$name: the captures' certificates, each transaction's on the state before it: accepted both ways, the state after the block the node's"
   ) {
-    val judged = captures.toVector.sortBy(_._1).map { (dir, c) =>
-      c.withCertificates.map { r =>
-        val what = s"$dir ${r.slot}"
-        val before = eraState(what, r.before)
-        val ticked = right(s"$what tick")(Sts(Tick.sts[E])(c.globals, (), before, r.slot))
-        val epoch = right("epoch")(EpochNo.fromBigInt(c.globals.epochOf(r.slot.toBigInt)))
-        val accountsL = d.c.certDStateL.andThen(DState.accounts[Accounts[E]])
-        val after = r.transactions.zipWithIndex.foldLeft(ticked.es.ls.cert) {
-          // a transaction whose scripts fail runs no DELEGS and keeps the certificate state
-          // (`Alonzo/Rules/Ledger.hs:119-130`, cardano-ledger f649f975); none before Alonzo fails
-          case (cert, (tx, _)) if !tx.isValid => cert
-          case (cert, (tx, i)) =>
-            val envelope = envelopeOf(tx)
-            // LEDGER drains the withdrawn accounts before DELEGS (`Shelley/Rules/Ledger.hs:323-329`,
-            // cardano-ledger f649f975)
-            val drained = accountsL.modify(
-              EraAccounts.drainAccounts[E](withdrawalsOf(envelope), _)(using d.a)
-            )(cert)
-            val b = EraDelegsRun.both[E](
-              c.globals,
-              r.slot,
-              epoch,
-              right("index")(TxIx.txIxFromIntegral(i).toRight(i)),
-              pparamsOf(ticked),
-              ticked.es.chainAccount,
-              d.certState(drained),
-              certificatesOf(envelope)
-            )
-            assertEquals(b.era, b.flat, what)
-            b.era match
-              case Outcome.Accepted(state) => d.certState.flip(state)
-              case refused                 => fail(s"$what transaction $i: $refused")
+    val judged = captures.toVector
+      .sortBy(_._1)
+      .map { (dir, c) =>
+        c.withCertificates.map { r =>
+          val what = s"$dir ${r.slot}"
+          val before = eraState(what, r.before)
+          val ticked = right(s"$what tick")(Sts(Tick.sts[E])(c.globals, (), before, r.slot))
+          val epoch = right("epoch")(EpochNo.fromBigInt(c.globals.epochOf(r.slot.toBigInt)))
+          val accountsL = d.c.certDStateL.andThen(DState.accounts[Accounts[E]])
+          val after = r.transactions.zipWithIndex.foldLeft(ticked.es.ls.cert) {
+            // a transaction whose scripts fail runs no DELEGS and keeps the certificate state
+            // (`Alonzo/Rules/Ledger.hs:119-130`, cardano-ledger f649f975); none before Alonzo fails
+            case (cert, (tx, _)) if !tx.isValid => cert
+            case (cert, (tx, i)) =>
+              val envelope = envelopeOf(tx)
+              // LEDGER drains the withdrawn accounts before DELEGS (`Shelley/Rules/Ledger.hs:323-329`,
+              // cardano-ledger f649f975)
+              val drained = accountsL.modify(
+                EraAccounts.drainAccounts[E](withdrawalsOf(envelope), _)(using d.a)
+              )(cert)
+              val b = EraDelegsRun.both[E](
+                c.globals,
+                r.slot,
+                epoch,
+                right("index")(TxIx.txIxFromIntegral(i).toRight(i)),
+                pparamsOf(ticked),
+                ticked.es.chainAccount,
+                d.certState(drained),
+                certificatesOf(envelope)
+              )
+              assertEquals(b.era, b.flat, what)
+              b.era match
+                case Outcome.Accepted(state) => d.certState.flip(state)
+                case refused                 => fail(s"$what transaction $i: $refused")
+          }
+          assertEquals(d.certState(after), d.certState(r.after.es.ls.cert), what)
+          val (valid, failing) = r.transactions.partition(_.isValid)
+          def count(txs: Vector[Block.Transaction]): Int =
+            txs.map(tx => certificatesOf(envelopeOf(tx)).size).sum
+          (count(valid), count(failing))
         }
-        assertEquals(d.certState(after), d.certState(r.after.es.ls.cert), what)
-        r.transactions.map(tx => certificatesOf(envelopeOf(tx)).size).sum
-      }.sum
-    }
-    assertEquals(judged.sum, certificates.values.sum)
+      }
+      .flatten
+    val applied = judged.map(_._1).sum
+    val skipped = judged.map(_._2).sum
+    // every certificate of the captures is either applied or in a transaction whose scripts fail;
+    // no captured transaction with certificates fails its scripts
+    assertEquals(applied + skipped, certificates.values.sum)
+    assertEquals(skipped, 0)
   }
 
   test(
