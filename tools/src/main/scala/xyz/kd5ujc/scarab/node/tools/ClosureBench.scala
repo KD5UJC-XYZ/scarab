@@ -43,12 +43,12 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTable
   * directory's in name order), and checked as an endorser block of the slot after the snapshot's.
   *
   * `cached` (0 to 1) is the fraction of the closure the cache holds as validated under the state's
-  * parity, spread evenly over it, as the transactions a voter's mempool held before the block:
-  * those are reapplied, the others applied in full. Each run prints one JSON line (`closureBench`):
-  * the verdict, how many were reapplied and applied, the wall time of the check and its
-  * milliseconds per transaction (none of the three for a closure that is not valid, which the check
-  * stops at its first refusal). The timed span is the voter's from the tick on: the state ticked to
-  * the slot and the closure checked.
+  * major protocol version, spread evenly over it, as the transactions a voter's mempool held before
+  * the block: those are reapplied, the others applied in full. Each run prints one JSON line
+  * (`closureBench`): the verdict, how many were reapplied and applied, the wall time of the check
+  * and its milliseconds per transaction (none of the three for a closure that is not valid, which
+  * the check stops at its first refusal). The timed span is the voter's from the tick on: the state
+  * ticked to the slot and the closure checked.
   *
   * What it is not: the live voter's latency. The closure is handed over in memory, not looked up in
   * the endorser-block store; the outputs are in the state, not read from the node's UTxO store; and
@@ -333,8 +333,8 @@ object ClosureBench extends IOApp:
       tick = IO
         .delay(LeiosClosureCheck.ticked(env.rules, nes, at))
         .flatMap(_.leftMap(e => Problem.Tick(e.toString)).liftTo[IO])
-      // the parity the cache is seeded under; each run ticks again inside its timed span
-      parityState <- tick
+      // the version the cache is seeded under; each run ticks again inside its timed span
+      versionState <- tick
       body = LeiosEb.of(closure)
       hashes = body.transactions.toVector.map(_._1)
       eb = EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(body.encoded))
@@ -354,7 +354,7 @@ object ClosureBench extends IOApp:
           slot
         )
       )
-      parity = LeiosClosureCheck.parityOf(parityState)
+      protVer = LeiosClosureCheck.protVerOf(versionState)
       // the announcing block's hash stands for no real block: any 32 bytes key the announcement
       announcing <- RbHash
         .fromBytes(eb.bytes)
@@ -378,7 +378,7 @@ object ClosureBench extends IOApp:
             cache <- LeiosTxCache.create[IO]
             _ <- cache.insertAnnouncement(snapshotSlot, announcing, eb)
             _ <- cache.insertBody(eb, body)
-            _ <- cache.insertApplied(cachedSet, parity)
+            _ <- cache.insertApplied(cachedSet, protVer)
             start <- IO.monotonic
             ticked <- tick
             verdict <- Handle

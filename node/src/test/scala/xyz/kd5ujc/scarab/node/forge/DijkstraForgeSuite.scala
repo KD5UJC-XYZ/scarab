@@ -2,7 +2,8 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+import xyz.kd5ujc.scarab.ledger.era.Version
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
@@ -549,7 +550,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val endorsing =
       BlockBuilder.Endorsing(
         led._1,
-        ProtVerParity.Even,
+        VersionWord16.toVersionWord16(Version.lit(12)),
         NonEmptyVector.fromVectorUnsafe(recordedTxs)
       )
     val body = BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing))

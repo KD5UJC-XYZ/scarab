@@ -10,11 +10,12 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   CertifyDecision,
   CertifyDefect,
   LeiosVoting,
-  ProtVerParity
+  VersionWord16
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.{ForgeCertifyProblem, ForgeError, NodeError, PosixClock}
 import xyz.kd5ujc.scarab.ledger.StorageError
+import xyz.kd5ujc.scarab.ledger.era.EraPParams
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -35,16 +36,16 @@ final case class DijkstraParent[S](
     ticked: NewEpochState[Dijkstra],
     announced: Option[EbPoint]
 ):
-  /** `protVerParity` of the protocol version of the parameters of `ticked` (`mkEb`,
-    * ouroboros-consensus 2416493b
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:182-185`,
-    * of `fbCurrentTickedLedgerState`, the parent ticked to the slot whether the block certifies or
-    * not,
-    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:202-239`):
-    * the parity the transaction cache records the endorser block's transactions as validated under.
+  /** `validatedUnder`, `toVersionWord16 . pvMajor` of the protocol version of the parameters of
+    * `ticked` (`Shelley/Ledger/Forge.hs:112-115`, ouroboros-consensus a65b396b), of
+    * `fbCurrentTickedLedgerState`, the parent ticked to the slot whether the block certifies or
+    * not: the major version the transaction cache records the endorser block's transactions as
+    * validated under.
     */
-  def parity: ProtVerParity =
-    ProtVerParity.of(EraLedger.curPParams(ticked.es.ls.utxo.gov).protocolMajor)
+  def protVer: VersionWord16 =
+    VersionWord16.toVersionWord16(
+      EraPParams.dijkstra.ppProtocolVersionL.get(ticked.es.ls.utxo.gov.cgsCurPParams).pvMajor
+    )
 
 /** What the forge loop's partition of a slot comes to (`partitionMempool`): the ranking block's
   * body and the endorser block it announces, the pool's held transactions the rules had no verdict
@@ -159,7 +160,7 @@ object DijkstraForge:
           val split = BlockBuilder.partition(snapshot, TxMeasure.zero, ebLimit)
           DijkstraPartition(
             BlockBuilder.Assembly
-              .dijkstra(Vector.empty, Some(certificate), split.endorsing(slot, parent.parity)),
+              .dijkstra(Vector.empty, Some(certificate), split.endorsing(slot, parent.protVer)),
             snapshot.withheld,
             decision
           )
@@ -171,7 +172,7 @@ object DijkstraForge:
             val split = BlockBuilder.partition(snapshot, blockLimit, ebLimit)
             DijkstraPartition(
               BlockBuilder.Assembly
-                .dijkstra(split.ranking.transactions, None, split.endorsing(slot, parent.parity)),
+                .dijkstra(split.ranking.transactions, None, split.endorsing(slot, parent.protVer)),
               snapshot.withheld,
               decision
             )

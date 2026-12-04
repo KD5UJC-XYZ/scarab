@@ -150,7 +150,10 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
                 IO.pure(
                   xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
                     txs.map(t => LeiosEb.hashTx(t) -> t).toMap,
-                    Some(xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.Even)
+                    Some(
+                      xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+                        .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+                    )
                   )
                 )
               )
@@ -195,7 +198,10 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
               IO.pure(
                 xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
                   inPool.map(txs).map(t => LeiosEb.hashTx(t) -> t).toMap,
-                  Some(xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.Even)
+                  Some(
+                    xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+                      .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+                  )
                 )
               )
             )

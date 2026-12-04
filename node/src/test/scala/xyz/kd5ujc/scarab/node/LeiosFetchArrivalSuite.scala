@@ -258,7 +258,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           (
               EbPoint,
               LeiosTxHash,
-              Option[Either[Unit, xyz.kd5ujc.scarab.consensus.leios.ProtVerParity]]
+              Option[Either[Unit, xyz.kd5ujc.scarab.consensus.leios.VersionWord16]]
           )
         ]](Vector.empty)
         cacheOf <- Deferred[IO, LeiosTxCache[IO]]
@@ -303,11 +303,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private def indexOf(txs: Vector[Bytes]): Map[LeiosTxHash, Bytes] =
     txs.map(t => LeiosEb.hashTx(t) -> t).toMap
 
-  /** A mempool's index of `txs`, validated under the even parity. */
+  /** A mempool's index of `txs`, validated under major version 12. */
   private def indexed(txs: Map[LeiosTxHash, Bytes]): xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex =
     xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
       txs,
-      Some(xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.Even)
+      Some(
+        xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+          .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+      )
     )
 
   private def mempoolOf(txs: Vector[Bytes]): LeiosMempoolPull[IO] =
@@ -349,7 +352,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   }
 
   dirs.test(
-    "the mempool's transactions are in the transaction cache, applied under its parity, when the write that completes the closure is published"
+    "the mempool's transactions are in the transaction cache, applied under its major version, when the write that completes the closure is published"
   ) { dir =>
     val txs = Vector.tabulate(5)(tx)
     val eb = body(txs)
@@ -377,7 +380,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       yield
         assertEquals(
           eb.transactions.toVector.map(e => found(e._1)),
-          Vector.fill(5)(Some(Right(xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.Even)))
+          Vector.fill(5)(
+            Some(
+              Right(
+                xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+                  .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+              )
+            )
+          )
         )
         assertEquals(index.lookupBody(p.hash), Some(eb))
     }

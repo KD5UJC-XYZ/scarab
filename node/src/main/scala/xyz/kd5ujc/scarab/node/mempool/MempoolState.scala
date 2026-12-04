@@ -380,14 +380,16 @@ final case class MempoolState private (
   /** The era of the pool's ledger, which its transactions are of; none while it has no ledger. */
   def era: Option[Era] = base.toOption.map(_.era)
 
-  /** `protVerParity (leiosCurrentProtVer lcfg (isLedgerState st))` (`getLeiosTxIndex`,
-    * `Mempool/Init.hs:135-140` at ouroboros-consensus 2416493b): the parity of the protocol version
-    * of the pool's ledger after its transactions, none while it has no ledger.
+  /** `tickedLedgerMajorProtocolVersionWord16 (isLedgerState is)` (`getLeiosTxIndex`,
+    * `Mempool/Init.hs:123-128` at ouroboros-consensus a65b396b; `toVersionWord16 . pvMajor` of the
+    * parameters, `Shelley/Ledger/Mempool.hs:252-254`): the major protocol version of the pool's
+    * ledger after its transactions, none while it has no ledger. A ledger's major is a version
+    * (`Version.mkVersion`), so it is none for no ledger alone.
     */
-  def leiosParity: Option[xyz.kd5ujc.scarab.consensus.leios.ProtVerParity] =
-    current.toOption.map(l =>
-      xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.of(l.params.protocolMajor)
-    )
+  def leiosProtVer: Option[xyz.kd5ujc.scarab.consensus.leios.VersionWord16] =
+    current.toOption
+      .flatMap(l => xyz.kd5ujc.scarab.ledger.era.Version.mkVersion(l.params.protocolMajor))
+      .map(xyz.kd5ujc.scarab.consensus.leios.VersionWord16.toVersionWord16)
 
   /** The capacity: `computeMempoolCapacity` of the parameters of the ticked ledger at the base of
     * the pool, in the measure of its era ([[Capacity.of]]), so it follows a parameter change at the

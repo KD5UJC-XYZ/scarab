@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+import xyz.kd5ujc.scarab.ledger.era.Version
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
@@ -433,7 +434,7 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       BlockBuilder.Assembly.dijkstra(
         split.ranking.transactions,
         cert,
-        split.endorsing(slot, ProtVerParity.Even)
+        split.endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12)))
       )
     // the endorser block: its point, body, closure and announcement
     val expectedEb = Option.when(inEb.nonEmpty)(Expected.forge(slot, inEb.map(_.blockForm)))
@@ -516,7 +517,7 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       BlockBuilder.Assembly.dijkstra(
         split.ranking.transactions,
         None,
-        split.endorsing(announcing.header.slot, ProtVerParity.Even)
+        split.endorsing(announcing.header.slot, VersionWord16.toVersionWord16(Version.lit(12)))
       )
     // the endorser block is the one the header announces
     val eb = assembly match

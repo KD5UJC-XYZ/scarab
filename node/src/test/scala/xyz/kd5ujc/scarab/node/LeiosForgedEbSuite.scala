@@ -15,7 +15,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   EbFetchState,
   LeiosFetchStaticEnv,
   LeiosJobPool,
-  ProtVerParity,
   StdGen
 }
 import scala.collection.immutable.SortedMap
@@ -58,7 +57,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   private lazy val forged: ForgedLeiosEb =
     ForgedLeiosEb.forge(
       block.header.slot,
-      ProtVerParity.Even,
+      xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+        .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12)),
       NonEmptyVector
         .fromVector(block.transactions)
         .getOrElse(fail("no transactions"))
@@ -172,7 +172,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   }
 
   dirs.test(
-    "the forged closure's transactions are recorded in the transaction cache as applied under the forge's parity"
+    "the forged closure's transactions are recorded in the transaction cache as applied under the forge's major version"
   ) { dir =>
     rig(dir / "leios").use { (node, _, _) =>
       val hashes = forged.closure.toVector.map(_._1)
@@ -184,7 +184,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         assertEquals(hashes.map(before), hashes.map(_ => None))
         // `insertApplied` of `ForgedTxs` (`LeiosDemoLogic.hs` 1565-1566 at 2416493b): the closure
         // check of the node's own endorser block then reapplies every one of them
-        assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVerParity))))
+        assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVer))))
     }
   }
 
