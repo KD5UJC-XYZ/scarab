@@ -1550,10 +1550,14 @@ object MirrorRules:
 
   /** What a defect of Shelley's, Allegra's or Mary's era rules on a block of `era` comes to for the
     * node (#85), placed as [[alonzoDefect]] places Alonzo's and Babbage's, by a total match with no
-    * default: a quantity of the state out of range and the defects of a transaction's rules keep
-    * the flat rules' routes ([[ledgerDefect]]); a stored output the era does not read and a record
-    * of the governance state that does not read into the era's are no verdict, the block withheld
-    * and the node going on ([[ChainError.ShelleyBlock]], `BlockNoVerdict.ofShelley`; issue 567).
+    * default: a quantity of the state out of range, a verifier's failure and the defects of a
+    * transaction's own bytes keep the flat rules' routes ([[ledgerDefect]]); a stored output the
+    * era does not read, a record of the governance state that does not read into the era's, a
+    * layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's
+    * parameters in another layout than the node's state of the pool
+    * (`LedgerFailure.PoolParamsLayout`), which are the node's own and no fault of the peer, are no
+    * verdict, the block withheld and the node going on ([[ChainError.ShelleyBlock]],
+    * `BlockNoVerdict.ofShelley`; issue 567).
     */
   private[node] def shelleyDefect(
       slot: BigInt,
@@ -1563,6 +1567,10 @@ object MirrorRules:
     def none(cause: ShelleyBlockDefect): Either[ChainError, BlockFailure] =
       Left(ChainError.ShelleyBlock(slot, era, cause))
     defect match
+      case ShelleyRuleDefect.Ledger(cause: LedgerFailure.LayoutNotYet) =>
+        none(ShelleyBlockDefect.LayoutNotYet(cause))
+      case ShelleyRuleDefect.Ledger(cause: LedgerFailure.PoolParamsLayout) =>
+        none(ShelleyBlockDefect.PoolParamsLayout(cause))
       case ShelleyRuleDefect.Ledger(cause) => ledgerDefect(slot, cause)
       case ShelleyRuleDefect.UtxoState(UtxoStateDefect.Vocab(error)) =>
         Left(ChainError.StateOutOfRange(slot, error))

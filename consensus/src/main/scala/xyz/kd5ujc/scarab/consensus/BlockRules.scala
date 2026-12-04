@@ -176,8 +176,10 @@ object BlockNoVerdict:
   def ofShelley(defect: xyz.kd5ujc.scarab.ledger.ShelleyBlockDefect): BlockNoVerdict =
     import xyz.kd5ujc.scarab.ledger.ShelleyBlockDefect as S
     defect match
-      case S.Projection(cause)                              => Projection(cause)
-      case S.Params(_) | S.UtxoState(_) | S.GovStateRead(_) => ShelleyRules(defect)
+      case S.Projection(cause) => Projection(cause)
+      case S.Params(_) | S.UtxoState(_) | S.GovStateRead(_) | S.LayoutNotYet(_) |
+          S.PoolParamsLayout(_) =>
+        ShelleyRules(defect)
 
   /** Whether an evaluator's missing verdict can pass on its own, by its cause. */
   private def recoveryOf(
