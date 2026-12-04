@@ -4406,17 +4406,20 @@ Conway's rules on the classes follow as the rest of stage 2.
     `MirrorRules.ShelleyBodyRun` (the run, TPraos's header evidence, the era's reader, the reading of the parameters
     in force into the era's, and the routes of a refusal and of a field the era's types refuse), beside
     `EraBodyRun`, which stays the description of the runs with phase 2 and is unchanged. The run is handed to the
-    node as a body program with no script (`MirrorRules.Scriptless`: serial, never prepared for the workers, ADR
+    node as a body program with no Plutus script (`MirrorRules.Scriptless`: serial, never prepared for the workers, ADR
     0018), so the node runs it where it runs every era's body; the node's phase-2 counters are as they were. The era
     rules' clock is the era history at the block's slot, unextended (`MirrorClock.forecast`), which for these eras
     is the flat rules' (`MirrorClock.of`); Shelley's LEDGERS takes it as it is.
-  - Order of a refusal: the era's reader reads the whole block before it gives the block decoder's reading, so a
-    block it refuses is refused for the reader's cause (`BlockFailure.Decode`, a field the era's types refuse as
+  - Order of a refusal of a Shelley, Allegra or Mary block at block application (`MirrorRules.shelley`, after the
+    configured header checkpoints, which can refuse a block first): the era's reader reads the whole block before
+    it gives the block decoder's reading, so a block it refuses is refused for the reader's cause (`BlockFailure.Decode`, a field the era's types refuse as
     `BlockFailure.ShelleyEra`, `AllegraEra`, `MaryEra`, a block of another era as `EraAnnounced`) before the checks
     of its header, as the block decoder's refusal is; the node's readings that disagree are no verdict
     (`ShelleyBlockDefect.Projection`). Alonzo's and Babbage's readers start from the block decoder's reading, so a
-    field their types refuse is refused after the checks. Three orders differ from the reference's, as they do for
-    every later era, each naming one cause where both refuse (P2, #85):
+    field their types refuse is refused after the checks. For these three eras three orders differ from the
+    reference's, each naming one cause where both refuse (P2, #85); the first two hold for Alonzo, Babbage and Conway
+    too, which share the checks before the body, while the Leios build's Dijkstra runs BBODY before its Praos2
+    header checks (`MirrorDijkstra`):
     - the checks before the body refuse a declared body size or hash that differs from the body's
       (`BlockFailure.BodyCommitment`) before BBODY runs, where the reference's BBODY records the size's and the
       hash's failures and then LEDGERS's (`Shelley/Rules/Bbody.hs:218-236`, cardano-ledger f649f975);
@@ -4427,7 +4430,7 @@ Conway's rules on the classes follow as the rest of stage 2.
       flat block decoder first, so a block with two faults the era's reader would name in the reference's order can
       be refused for the cause the flat decoder meets first.
   - What a run comes to is placed as Alonzo's is: an admitted block is the mirror after it; a refusal of every
-    failure the run recorded (#829, as for every later era), or of those
+    failure the run recorded (#829, as for Alonzo, Babbage and Conway), or of those
     recorded before a later defect of this node, is a refused block (`BlockFailure.ShelleyBbody`, `AllegraBbody`,
     `MaryBbody`), the peer that served it treated as for any invalid block. A defect with no failure before it
     (`MirrorRules.shelleyDefect`, total): a verifier's failure, a quantity of the state out of range and the three
@@ -4435,11 +4438,15 @@ Conway's rules on the classes follow as the rest of stage 2.
     era does not read, parameters that are not the era's, a governance record that does not read into the era's, a
     layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's parameters in another
     layout than the node's state of the pool (`LedgerFailure.PoolParamsLayout`, which only the node's own state can
-    hold), none of them a fault of the peer, withhold the block and never stop the node (`ChainError.ShelleyBlock`,
-    `BlockNoVerdict.ofShelley`, issue 567), where the flat rules refused the block for the last two. These eras
-    run no script, so no case of the type is a script without a verdict.
+    hold), none of them a fault of the peer, withhold the block while the node follows its peers, with nobody blamed
+    and no stop (`ChainError.ShelleyBlock`, `BlockNoVerdict.ofShelley`, issue 567); on a restart's replay of the
+    stored tail the same typed error stops the start before the tail is adopted, as for the later eras. Before the
+    review fix of this switch the era route refused the block for the last two, its peer treated as for any invalid
+    block; the flat rules met neither on a supported node (the flat POOL builds a re-registration's parameters in the
+    pool state's layout, and the node's setup refuses a build whose layout is not implemented). These eras run no
+    Plutus script, so no case of the type is a script without a verdict.
   - The script speculation (`ScriptsAheadEras`) no longer reads these eras' blocks (it checks the era before it
-    decodes a block), which hold no script: what
+    decodes a block), which hold no Plutus script: what
     such a block creates would matter only to a later queued block with scripts on a tip of the same era, and a
     tip of these eras speculates no block of another era.
   - Evidence (raw run data is not published):

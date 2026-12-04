@@ -35,8 +35,8 @@ f649f975 `Shelley/API/Validation.hs`): Shelley's BBODY, which Allegra's and Mary
 block's failures every one the rules record (#829), each block read by its era's reader in the reference's order
 (`ShelleyEraBlock`). Their state equals the flat rules' on every block of these eras in the era-walking captures, the
 node's own state after each block among them (`ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`),
-and `ShelleySwitchSuite` fails if any of the three eras goes back to the flat rules. As for the later eras, some
-refusals still precede BBODY and name one cause: a declared body size or hash that differs from the body's (not
+and `ShelleySwitchSuite` fails if any of the three eras goes back to the flat rules. Some refusals of these eras'
+blocks still precede BBODY and name one cause, after any configured header checkpoint: a declared body size or hash that differs from the body's (not
 accumulated with LEDGERS's failures), with header-first validation off a TPraos header failure (the reference applies
 the ledger first), and a block delivered by BlockFetch or read back from the received log, which the flat block decoder
 reads first, so a block with two faults can be refused for that decoder's cause (#85). The mempool and local submission
