@@ -801,7 +801,7 @@ object LogSamples:
 
   /** The voting thread's lines: a vote of a throwaway key made here. */
   val leios: List[xyz.kd5ujc.scarab.node.LeiosKernelEvent[
-    Rejection,
+    Rejection | xyz.kd5ujc.scarab.node.EbRefusal,
     xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
   ]] =
     import xyz.kd5ujc.scarab.node.LeiosKernelEvent
@@ -842,6 +842,15 @@ object LogSamples:
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotOnCommittee),
       LeiosKernelEvent
         .NotVoted(point, LeiosNotVotedReason.EbTxsInvalid(Rejection.WrongEra(6, Era.Dijkstra))),
+      LeiosKernelEvent.NotVoted(
+        point,
+        LeiosNotVotedReason.EbTxsInvalid(
+          xyz.kd5ujc.scarab.node.EbRefusal.UndecodableReferences(
+            xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+              .Empty(xyz.kd5ujc.scarab.ledger.DecodeField.AuxiliaryData)
+          )
+        )
+      ),
       LeiosKernelEvent.NotVoted(
         point,
         LeiosNotVotedReason.VoteRejected(AddVoteResult.AlreadyKnown)

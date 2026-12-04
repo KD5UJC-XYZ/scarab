@@ -278,9 +278,12 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         (valid, missing, undecodable) =>
           assertEquals(valid, EbClosureVerdict.Valid(0, 1))
           assertEquals(missing, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
+          // a transaction that does not decode: no block to vote for (`EbInvalid` of
+          // `InvalidEndorserBlock`, ouroboros-consensus a65b396b
+          // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:196-198`)
           undecodable match
-            case EbClosureVerdict.Unreadable(LeiosClosureDefect.TxUndecodable(eb, txh, _)) =>
-              assertEquals((eb, txh), (p.hash, garbled.head._1))
+            case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(txh, _)) =>
+              assertEquals(txh, garbled.head._1)
             case other => fail(s"not undecodable: $other")
       }
     }
@@ -580,6 +583,52 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       ),
       (proposalTx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
     )
+  }
+
+  test("a body or closure the store lacks is unavailable; one that does not decode, EbInvalid") {
+    // the voter's `validate` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
+    // closure, else `TxsUnavailable`; then `decodeEndorserBlock`, whose `DecoderError` is
+    // `InvalidEndorserBlock` (`ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
+    // Shelley/Leios.hs:116-130, 196-198`), so `EbInvalid`
+    val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(hex("ab" * 32)))
+    val txHash = LeiosTxHash.fromBytes(hex("cd" * 32))
+    val garbled = Vector(txHash -> hex("8200"))
+    def check(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
+      LeiosTxCache
+        .create[IO]
+        .flatMap(cache =>
+          LeiosClosureCheck.validateEbClosure[IO](
+            _ => IO.pure(refs),
+            _ => IO.pure(closure),
+            None,
+            cache,
+            (_: Vector[WitnessCheck]) => IO.unit,
+            p,
+            proposalState,
+            proposalEnv,
+            IO.pure(WhetherContinue.ContinueValidating)
+          )
+        )
+    (
+      check(None, Some(garbled)),
+      check(Some(hex("ff")), None),
+      check(Some(hex("ff")), Some(garbled)),
+      check(Some(EbReferencesOf(garbled)), Some(garbled))
+    ).tupled.map { (noBody, noTxs, badBody, badTx) =>
+      assertEquals(
+        noBody,
+        EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(p.hash))
+      )
+      // the closure looked up before the body is decoded
+      assertEquals(noTxs, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
+      badBody match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(_)) => ()
+        case other => fail(s"not an undecodable body: $other")
+      badTx match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(h, _)) => assertEquals(h, txHash)
+        case other => fail(s"not an undecodable transaction: $other")
+    }
   }
 
   test("the voter casts its vote on the closure with the parameter change") {
