@@ -362,7 +362,10 @@ final class MirrorRules[F[_]: Monad](
     * ([[xyz.kd5ujc.scarab.consensus.leios.LeiosCertification.tipCommittee]]), the one kept for an
     * equal basis where there is one: of a state's ledger ([[committeeOf]]) or of a ledger view
     * (`getLeiosCommitteeFromView`, `Shelley/Ledger/Ledger.hs:980-993` at ouroboros-consensus
-    * 2416493b), whose committee is the same as the ledger's it was forecast from.
+    * 2416493b), whose committee is the same as the ledger's it was forecast from. The last
+    * [[MirrorRules.SeatedCommittees.Size]] are kept, so that the committees of two epochs read
+    * around their boundary, by the rules, the vote elections and the voter alike, are each seated
+    * once, as the reference's ledger state holds each epoch's committee once for every reader.
     */
   private[node] def seated(
       committee: xyz.kd5ujc.scarab.ledger.state.LeiosCommittee,
@@ -374,13 +377,13 @@ final class MirrorRules[F[_]: Monad](
         .tipCommittee(committee, quorum)
         .pure[F]
     ) { l =>
-      l.committees.get.flatMap {
-        case Some((kept, held)) if kept == key => Right(held).pure[F]
-        case _ =>
+      l.committees.get.flatMap(_.of(key) match
+        // used again, it becomes the newest kept
+        case Some(held) => l.committees.update(_.kept(key, held)).as(Right(held))
+        case None =>
           xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
             .tipCommittee(committee, quorum)
-            .traverse(c => l.committees.set(Some((key, c))).as(c))
-      }
+            .traverse(c => l.committees.update(_.kept(key, c)).as(c)))
     }
 
 object MirrorRules:
@@ -418,19 +421,48 @@ object MirrorRules:
       conway: ConwayPhase2.Observation => Unit
   )
 
-  /** What a Leios build's node reads a certifying block's closure from, and keeps its committee in:
-    * the endorser-block store, and the last committee computed with its basis
+  /** What a Leios build's node reads a certifying block's closure from, and keeps its committees
+    * in: the endorser-block store, and the last committees seated with their basis
     * ([[MirrorDijkstra.committeeBasis]]), used again for an equal basis.
     */
   final case class Leios[F[_]](
       store: xyz.kd5ujc.scarab.storage.LeiosStore[F],
-      committees: cats.effect.Ref[F, Option[
+      committees: cats.effect.Ref[F, SeatedCommittees]
+  )
+
+  /** The committees seated last, each with its basis, the ledger committee and the quorum, newest
+    * first, at most [[SeatedCommittees.Size]].
+    */
+  final case class SeatedCommittees private (
+      held: Vector[
         (
             (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
             TipCommittee
         )
-      ]]
-  )
+      ]
+  ):
+    /** The committee seated for `basis`, if it is kept. */
+    def of(
+        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational)
+    ): Option[TipCommittee] =
+      held.collectFirst { case (b, c) if b == basis => c }
+
+    /** With `committee` seated for `basis` the newest, the oldest past the size let go. */
+    def kept(
+        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
+        committee: TipCommittee
+    ): SeatedCommittees =
+      SeatedCommittees(
+        ((basis, committee) +: held.filterNot(_._1 == basis)).take(SeatedCommittees.Size)
+      )
+
+  object SeatedCommittees:
+    /** Two: the committee of an epoch and of the one after it, which an epoch's boundary has the
+      * rules, the vote elections forecast from the immutable tip and the voter read at once.
+      */
+    val Size: Int = 2
+
+    val empty: SeatedCommittees = SeatedCommittees(Vector.empty)
 
   /** A block that took the chain into Dijkstra from an earlier era and that the rules accepted: the
     * tick, the header checks against the ticked state and the body all passed. Only
