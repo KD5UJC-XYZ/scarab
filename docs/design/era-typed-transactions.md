@@ -4299,8 +4299,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     (`GovStateRead(Parameters(Previous, …))`) when a block's update proposal reaches PPUP, although no
     BBODY rule reads that record, here or in the reference. It needs the wide value still in the previous
     record at that block: an epoch transition first makes the current record the previous one
-    (`Upec`), which clears it. The era rules run only Alonzo's and Babbage's blocks today, so the route is
-    theirs; Shelley's, Allegra's and Mary's join it at the switch (stage 5, slice 11). A block that
+    (`Upec`), which clears it. The era rules ran only Alonzo's and Babbage's blocks then; Shelley's,
+    Allegra's and Mary's joined the route at stage 5's switch (below). A block that
     arrives is withheld with that typed cause and the node goes on; a stored volatile block refused so
     when the chain is replayed at startup stops the start with that error (`SessionRefused`) before the
     chain is adopted, and nothing is rolled back (`ChainStorageSuite`). Only a store an earlier build wrote
