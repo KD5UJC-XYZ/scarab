@@ -5,9 +5,9 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "question": "Asked 2026-12-03T16:36:53Z: storage format change (FMT-1): may the single Leios reference build value be re-pinned from leios-rc-2026w47 to the rc-2026w49 release as a new ledger state layout, so that snapshots recorded under leios-rc-2026w47 are no longer read, landed as its own storage-format pull request with the playbook's one-off path exception?",
+  "question": "Asked 2026-12-03T16:36:53Z: Storage format change (FMT-1), asked 2026-12-03 ~15:45Z: may I re-pin Scarab's single Leios build value from leios-rc-2026w47 to the w49 release (exact name once it is tagged Friday)? w48 changed the reference's ledger-state encoding (its endorser-block announcement record gains a 4th field, isApplied), so this would be a NEW state layout: snapshots recorded under w47 would no longer be read (the respin wipes that chain anyway). It lands as its own PR with the one-off path exception the playbook requires.",
   "asked_at": "2026-12-03T16:36:53Z",
-  "decision": "Approved as asked: the single Leios value is re-pinned from leios-rc-2026w47 to the rc-2026w49 release as a new ledger state layout, so that snapshots recorded under leios-rc-2026w47 are no longer read, as its own storage-format pull request with the playbook's one-off path exception.",
+  "decision": "Approved, with the option offered as \"Re-pin Leios to the w49 release with a new state layout; w47 snapshots stop being read. Its own PR, with the one-off path exception.\"",
   "decided_at": "2026-12-03T16:49:30Z",
   "surface_sha256": "6422176541e3a0c44c9ec750081489275026dac383cbe2c34ebe70263cfd4746"
  },
