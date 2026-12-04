@@ -196,7 +196,10 @@ object EarlyEraTestKit:
             payload.collect { case Value.ByteString(b) => (BigInt(0), Some(b), None) }
           case Value.UInt(t) if t == 1 || t == 2 => Some((t, None, None))
           case Value.UInt(t) if t >= 3 && t <= 5 =>
-            payload.collect { case Value.UInt(v) => (t, None, Some(v)) }
+            payload.collect {
+              case Value.UInt(v) => (t, None, Some(v))
+              case Value.NInt(v) => (t, None, Some(v))
+            }
           case _ => None
         }
       case _ => None

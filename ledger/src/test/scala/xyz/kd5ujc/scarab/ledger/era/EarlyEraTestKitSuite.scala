@@ -61,6 +61,15 @@ class EarlyEraTestKitSuite extends FunSuite:
     )
   }
 
+  test("a node's own number is read as written, a negative count of at-least among them") {
+    // `[3, -2, []]`: at least -2 of no script, which `int64` allows
+    val atLeast = FlatNativeScript.NOfK(BigInt(-2), Vector.empty)
+    assertEquals(
+      EarlyEraTestKit.childrenDifferences(Fake(hex("83032180"), atLeast, Vector.empty), atLeast),
+      Vector.empty
+    )
+  }
+
   test("the era's levels of a decoded script and the items of its root's bytes are one window") {
     // all of: any of a signature and a start, and at least one of a signature
     val sig = "8200581c" + "22" * 28
