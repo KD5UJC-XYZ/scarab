@@ -181,7 +181,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
       // the key is read as the reference reads it: a point the decoder refuses is refused
       val bad = StateGen.item { w =>
         w.arrayHead(2)
-        w.bytes(Bytes(Vector.fill(96)(6.toByte)))
+        w.bytes(Bytes(Vector.fill(192)(6.toByte)))
         w.bytes(key.proofOfPossession)
       }
       assert(c.params.decodeBytes(ten(nine, bad), HaskellState.limits) match {
