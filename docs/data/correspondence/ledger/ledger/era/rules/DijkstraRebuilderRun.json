@@ -1,0 +1,31 @@
+{
+ "entries": {
+  "def ledger.era.rules.DijkstraRebuilderRun.ledger": {
+   "class": "Mirror",
+   "digest": "d1c75f38db313445",
+   "note": "LEDGER on an endorser block's transaction as the re-builder's runLedgerRule runs it: applySTSOptsEither with EPDiscard, every failure accumulated, no MEMPOOL around it, the validation policy the UTXO context's (All for a transaction supplied as it is, NonStatic for one the cache holds validated); judged against the UTxO set the caller annotated the transaction against",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
+     "lines": [
+      340,
+      360
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "runLedgerRule"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.rules.DijkstraRebuilderRun"
+   ],
+   "reason": "the run of Dijkstra's LEDGER as the voter's endorser-block re-builder applies a transaction, on the fused interpreter, with the proposals beside the ledger state as DijkstraMempoolRun keeps them (#1573)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/DijkstraRebuilderRun.scala"
+}
