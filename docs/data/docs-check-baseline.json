@@ -734,12 +734,6 @@
   {
    "kind": "missing-symbol",
    "path": "docs/design/ledger-mirror-step2.md",
-   "key": "LedgerEnv.txIx",
-   "count": 1
-  },
-  {
-   "kind": "missing-symbol",
-   "path": "docs/design/ledger-mirror-step2.md",
    "key": "MirrorAnswers.mirrored",
    "count": 1
   },
