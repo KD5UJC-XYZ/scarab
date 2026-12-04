@@ -89,12 +89,16 @@ enum ConwayLedgerPredFailure[E <: EraTag]:
     */
   case ConwayIncompleteWithdrawals(mismatches: NonEmptyMap[AccountAddress, Mismatch[RelEQ, Coin]])
 
-/** `EraRuleFailure "LEDGER" era`: Alonzo's and Babbage's are Shelley's
-  * (`Alonzo/Rules/Ledger.hs:49`, `Babbage/Rules/Ledger.hs:38`, cardano-ledger f649f975), Conway's
-  * is its own (`Conway/Rules/Ledger.hs:129`), and Dijkstra's its own
-  * (`Dijkstra/Rules/Ledger.hs:107`, cardano-ledger 9df9f98c).
+/** `EraRuleFailure "LEDGER" era`: Shelley's, Allegra's, Mary's, Alonzo's and Babbage's are
+  * Shelley's (`Shelley/Rules/Ledger.hs:145`, `Allegra/Rules/Ledger.hs:14`,
+  * `Mary/Rules/Ledger.hs:14`, `Alonzo/Rules/Ledger.hs:49`, `Babbage/Rules/Ledger.hs:38`,
+  * cardano-ledger f649f975), Conway's is its own (`Conway/Rules/Ledger.hs:129`), and Dijkstra's its
+  * own (`Dijkstra/Rules/Ledger.hs:107`, cardano-ledger 9df9f98c).
   */
 type LedgerPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyLedgerPredFailure[Shelley]
+  case Allegra  => ShelleyLedgerPredFailure[Allegra]
+  case Mary     => ShelleyLedgerPredFailure[Mary]
   case Alonzo   => ShelleyLedgerPredFailure[Alonzo]
   case Babbage  => ShelleyLedgerPredFailure[Babbage]
   case Conway   => ConwayLedgerPredFailure[Conway]
@@ -113,13 +117,18 @@ enum ShelleyLedgerEvent[E <: EraTag]:
   case UtxowEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.UtxowEvent[E])
   case DelegsEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.DelegsEvent[E])
 
-/** `EraRuleEvent "LEDGER" era`: Conway's is its own (`Conway/Rules/Ledger.hs:131`, cardano-ledger
-  * f649f975), and Dijkstra's its own (`Dijkstra/Rules/Ledger.hs:109`, cardano-ledger 9df9f98c).
-  * Alonzo's and Babbage's LEDGER have no such instance at f649f975; their event is Shelley's all
-  * the same, the `Event` of their rule (`type Event (LEDGER era) = Shelley.ShelleyLedgerEvent era`,
-  * `Alonzo/Rules/Ledger.hs:165`, `Babbage/Rules/Ledger.hs:105`).
+/** `EraRuleEvent "LEDGER" era`: Shelley's, Allegra's and Mary's are Shelley's
+  * (`Shelley/Rules/Ledger.hs:170`, `Allegra/Rules/Ledger.hs:39`, `Mary/Rules/Ledger.hs:39`,
+  * cardano-ledger f649f975), Conway's is its own (`Conway/Rules/Ledger.hs:131`), and Dijkstra's its
+  * own (`Dijkstra/Rules/Ledger.hs:109`, cardano-ledger 9df9f98c). Alonzo's and Babbage's LEDGER have
+  * no such instance at f649f975; their event is Shelley's all the same, the `Event` of their rule
+  * (`type Event (LEDGER era) = Shelley.ShelleyLedgerEvent era`, `Alonzo/Rules/Ledger.hs:165`,
+  * `Babbage/Rules/Ledger.hs:105`).
   */
 type LedgerEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyLedgerEvent[Shelley]
+  case Allegra  => ShelleyLedgerEvent[Allegra]
+  case Mary     => ShelleyLedgerEvent[Mary]
   case Alonzo   => ShelleyLedgerEvent[Alonzo]
   case Babbage  => ShelleyLedgerEvent[Babbage]
   case Conway   => ConwayLedgerEvent[Conway]
@@ -131,12 +140,15 @@ type LedgerEvent[E <: EraTag] = E match
 enum ShelleyLedgersPredFailure[E <: EraTag]:
   case LedgerFailure(failure: LedgerPredFailure[E])
 
-/** `EraRuleFailure "LEDGERS" era`: Alonzo's, Babbage's and Conway's are Shelley's
-  * (`Alonzo/Rules/Ledgers.hs:46`, `Babbage/Rules/Ledgers.hs:44`, `Conway/Rules/Ledgers.hs:24`,
-  * cardano-ledger f649f975), and Dijkstra's (`Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger
-  * 9df9f98c).
+/** `EraRuleFailure "LEDGERS" era`: every era's is Shelley's (`Shelley/Rules/Ledgers.hs:97`,
+  * `Allegra/Rules/Ledgers.hs:13`, `Mary/Rules/Ledgers.hs:13`, `Alonzo/Rules/Ledgers.hs:46`,
+  * `Babbage/Rules/Ledgers.hs:44`, `Conway/Rules/Ledgers.hs:24`, cardano-ledger f649f975; and
+  * Dijkstra's, `Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger 9df9f98c).
   */
 type LedgersPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyLedgersPredFailure[Shelley]
+  case Allegra  => ShelleyLedgersPredFailure[Allegra]
+  case Mary     => ShelleyLedgersPredFailure[Mary]
   case Alonzo   => ShelleyLedgersPredFailure[Alonzo]
   case Babbage  => ShelleyLedgersPredFailure[Babbage]
   case Conway   => ShelleyLedgersPredFailure[Conway]
@@ -147,13 +159,17 @@ type LedgersPredFailure[E <: EraTag] = E match
 enum ShelleyLedgersEvent[E <: EraTag]:
   case LedgerEvent(event: xyz.kd5ujc.scarab.ledger.era.rules.LedgerEvent[E])
 
-/** `EraRuleEvent "LEDGERS" era`: Conway's is Shelley's (`Conway/Rules/Ledgers.hs:26`,
-  * cardano-ledger f649f975), and Dijkstra's (`Dijkstra/Rules/Ledgers.hs:23`, cardano-ledger
-  * 9df9f98c). Alonzo's and Babbage's LEDGERS have no such instance at f649f975; their event is
-  * Shelley's all the same, the `Event` of their rule (`Alonzo/Rules/Ledgers.hs:104`,
-  * `Babbage/Rules/Ledgers.hs:108`).
+/** `EraRuleEvent "LEDGERS" era`: Shelley's, Conway's and Dijkstra's are Shelley's
+  * (`Shelley/Rules/Ledgers.hs:99`, `Conway/Rules/Ledgers.hs:26`, cardano-ledger f649f975;
+  * `Dijkstra/Rules/Ledgers.hs:23`, cardano-ledger 9df9f98c). Allegra's, Mary's, Alonzo's and
+  * Babbage's LEDGERS have no such instance at f649f975; their event is Shelley's all the same, the
+  * `Event` of their rule (Shelley's `LEDGERS`, `Shelley/Rules/Ledgers.hs:181`;
+  * `Alonzo/Rules/Ledgers.hs:104`, `Babbage/Rules/Ledgers.hs:108`).
   */
 type LedgersEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyLedgersEvent[Shelley]
+  case Allegra  => ShelleyLedgersEvent[Allegra]
+  case Mary     => ShelleyLedgersEvent[Mary]
   case Alonzo   => ShelleyLedgersEvent[Alonzo]
   case Babbage  => ShelleyLedgersEvent[Babbage]
   case Conway   => ShelleyLedgersEvent[Conway]
