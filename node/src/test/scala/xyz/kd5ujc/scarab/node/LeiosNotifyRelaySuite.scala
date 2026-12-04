@@ -420,75 +420,89 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       assert(has)
   }
 
+  /** `program`'s outcome under virtual time once the clock reads `at`, run whole. */
+  private def at[A](
+      at: FiniteDuration
+  )(program: IO[A]): IO[Option[cats.effect.Outcome[cats.Id, Throwable, A]]] =
+    TestControl
+      .execute(program)
+      .flatMap(control => control.advance(at) *> control.tickAll *> control.results)
+
+  private def succeeded[A](outcome: Option[cats.effect.Outcome[cats.Id, Throwable, A]]): A =
+    outcome match
+      case Some(cats.effect.Outcome.Succeeded(a)) => a
+      case other                                  => fail(s"the program did not succeed: $other")
+
   test("a header's announcement is aged from its slot's onset by the clock") {
     // `validHeaderAnnouncement` (Validation.hs:359-379 at a65b396b): under virtual time, the clock reads 400 s
-    TestControl.executeEmbed(
+    at(400.seconds)(
       for
         st <- announceState(onset = secs(100))
-        _ <- IO.sleep(400.seconds)
         aged <- st.validHeaderAnnouncement(first)
         _ <- st.onValidAnnouncement(aged, _ => IO.unit)
         log <- st.relayLog.current
-      yield
-        assertEquals(aged, LeiosValidAnnouncement(first, secs(100), 300.seconds))
-        assertEquals(log.announcedUntil, Map(first.fields.point -> secs(400)))
+      yield (aged, log.announcedUntil)
+    ).map(outcome =>
+      assertEquals(
+        succeeded(outcome),
+        (
+          LeiosValidAnnouncement(first, secs(100), 300.seconds),
+          Map(first.fields.point -> secs(400))
+        )
+      )
     )
   }
 
   // --- the server, the pruner and the vote state over one log ---
 
   test("a server waits for the log's next notification, and is woken by its append") {
-    TestControl.executeEmbed(
-      for
-        log <- LeiosNotifyLog.create[IO]
-        replies <- LeiosNotifyRelay.server(log).allocated.map(_._1)
-        _ <- replies.requested.replicateA_(2)
-        empty <- replies.poll
-        waiting <- replies.next.start
-        _ <- IO.sleep(1.second)
-        _ <- log.append(NotifyLog.Notification.Announcement(first), secs(300))
-        woken <- waiting.joinWithNever
-        _ <- log.append(NotifyLog.Notification.Announcement(next), secs(300))
-        polled <- replies.poll
-      yield
-        assertEquals(empty, None)
-        assertEquals(woken, announcementOf(first))
-        assertEquals(polled, Some(announcementOf(next)))
-    )
+    for
+      log <- LeiosNotifyLog.create[IO]
+      replies <- LeiosNotifyRelay.server(log).allocated.map(_._1)
+      _ <- replies.requested.replicateA_(2)
+      empty <- replies.poll
+      // the server's next reply, run until it waits for the log
+      control <- TestControl.execute(replies.next)
+      _ <- control.tick
+      waiting <- control.results
+      _ <- log.append(NotifyLog.Notification.Announcement(first), secs(300))
+      _ <- control.tick
+      woken <- control.results
+      _ <- log.append(NotifyLog.Notification.Announcement(next), secs(300))
+      polled <- replies.poll
+    yield
+      assertEquals(empty, None)
+      assertEquals(waiting, None)
+      assertEquals(succeeded(woken), announcementOf(first))
+      assertEquals(polled, Some(announcementOf(next)))
   }
 
-  test("the deadline pruner drops a vote at most its interval after its deadline") {
+  test(
+    "the deadline pruner drops a vote at the first run after its deadline, the vote state first"
+  ) {
     // `leiosDeadlinePruner` every `leiosDeadlinePrunerInterval` (NodeKernel.hs:1130-1149 at
-    // a65b396b), the votes pruned before the log; under virtual time the clock starts at the epoch
+    // a65b396b), the votes pruned before the log; under virtual time the clock starts at the epoch,
+    // and the pruner runs at 0, 1, 2 and 3 s: a vote of deadline 2.5 s is kept at 2 s and gone at 3 s
     val v0 = voteFor(first, 0)
-    TestControl.executeEmbed(
-      for
-        log <- LeiosNotifyLog.create[IO]
-        runs <- SignallingRef.of[IO, Vector[BigInt]](Vector.empty)
-        _ <- log.append(NotifyLog.Notification.Announcement(first), secs(300))
-        _ <- log.append(NotifyLog.Notification.VoteOf(v0), secs(2.5))
-        _ <- LeiosNotifyLog
-          .deadlinePruner[IO](log, now => runs.update(_ :+ now))
-          .background
-          .surround(
-            for
-              _ <- IO.sleep(2.seconds)
-              before <- log.current
-              _ <- IO.sleep(1.second + LeiosNotifyLog.PrunerInterval)
-              after <- log.current
-              pruned <- runs.get
-            yield (before, after, pruned)
-          )
-          .flatMap((before, after, pruned) =>
-            IO {
-              assertEquals(readAll(before), List(announcementOf(first), Reply.Votes(Vector(v0))))
-              assertEquals(readAll(after), List(announcementOf(first)))
-              // the vote state's pruning runs first, at the time the log is pruned at
-              assertEquals(pruned.headOption, Some(BigInt(0)))
-            }
-          )
-      yield ()
-    )
+    for
+      log <- LeiosNotifyLog.create[IO]
+      runs <- cats.effect.Ref.of[IO, Vector[BigInt]](Vector.empty)
+      _ <- log.append(NotifyLog.Notification.Announcement(first), secs(300))
+      _ <- log.append(NotifyLog.Notification.VoteOf(v0), secs(2.5))
+      control <- TestControl.execute(
+        LeiosNotifyLog.deadlinePruner[IO](log, now => runs.update(_ :+ now))
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(LeiosNotifyLog.PrunerInterval).replicateA_(2)
+      atTwo <- log.current
+      _ <- control.advanceAndTick(LeiosNotifyLog.PrunerInterval)
+      atThree <- log.current
+      pruned <- runs.get
+    yield
+      assertEquals(readAll(atTwo), List(announcementOf(first), Reply.Votes(Vector(v0))))
+      assertEquals(readAll(atThree), List(announcementOf(first)))
+      assertEquals(pruned, Vector(0, 1, 2, 3).map(secs(_)))
+      assertEquals(atThree.prunedAt, secs(3))
   }
 
   test("the vote state appends each vote it counts to the relay log until its deadline, once") {
