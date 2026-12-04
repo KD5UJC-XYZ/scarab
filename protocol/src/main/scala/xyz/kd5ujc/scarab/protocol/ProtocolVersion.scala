@@ -88,6 +88,20 @@ enum NtnVersionTable(val latest: NtnVersion, val perasFrom: NtnVersion) derives 
   /** Whether version data of `version` carries the Peras flag. */
   def carriesPeras(version: NtnVersion): Boolean = version.ordinal >= perasFrom.ordinal
 
+  /** How this build's side that offers transactions answers a request for more ids than its window
+    * holds on a connection of `version` (`txOutboundVersion`): the release builds' network has no
+    * other rule than the shared window (ouroboros-network c5117705
+    * `ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs`, `RequestedTooManyTxids`);
+    * the Leios build's answers with what fits its own window from version 16
+    * (`cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:389-391`, ouroboros-network 7732e7ec,
+    * where rc-2026w48's a89cba684 started it at 17).
+    */
+  def txOutbound(version: NtnVersion): TxSubmissionPolicy.OutboundVersion = this match
+    case Release => TxSubmissionPolicy.OutboundVersion.V1
+    case Leios =>
+      if version.ordinal >= NtnVersion.V16.ordinal then TxSubmissionPolicy.OutboundVersion.V2
+      else TxSubmissionPolicy.OutboundVersion.V1
+
   /** The maximum this table's build offers: the latest release, or the latest version when
     * experimental protocols are enabled (`limitToLatestReleasedVersion`).
     */

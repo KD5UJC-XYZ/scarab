@@ -19,8 +19,8 @@ class LeiosVersionTableSuite extends munit.FunSuite:
   private val ours: Vector[(Int, Data)] =
     nodeToNodeOffers(NtnVersion.V17, Data(164, initiatorOnly = true))
 
-  /** A w49 relay's versions as its `encodeData` writes them (`Version.hs:184-199`, ouroboros-network
-    * 7732e7ec): four fields up to 16, the Peras flag fifth at 17.
+  /** A w49 relay's versions as its `encodeData` writes them (`Version.hs:184-199`,
+    * ouroboros-network 7732e7ec): four fields up to 16, the Peras flag fifth at 17.
     */
   private val relayOffers: Vector[(Int, Data)] =
     Vector(14, 15, 16, 17).map(_ -> Data(164, initiatorOnly = false, peerSharing = true))

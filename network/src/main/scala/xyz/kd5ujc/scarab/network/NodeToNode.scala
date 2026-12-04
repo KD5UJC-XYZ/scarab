@@ -8,7 +8,13 @@ import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, SocketAddress}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Handshake, NtnVersion}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  ConnectionState,
+  Handshake,
+  NtnVersion,
+  TxSubmissionPolicy
+}
 import xyz.kd5ujc.scarab.network.selection.FetchGsv
 import scala.concurrent.duration.*
 
@@ -233,7 +239,11 @@ final class WarmConnection[F[_], P, A] private[network] (
           role = Some(role),
           completed = Some(outcome => result.complete(outcome.as(noInitiatorResult))),
           termination = Some(applications.awaitTermination(ProtocolResults.Temperature.Hot)),
-          served = served
+          served = served,
+          // the build's rule for a request past the window, at the negotiated version
+          outbound = NtnVersion
+            .known(version)
+            .fold(TxSubmissionPolicy.OutboundVersion.V1)(settings.bundle.versions.txOutbound)
         )
       }
       chainSyncChannel <- Resource.eval(mux.channel(Protocols.ChainSync, role))

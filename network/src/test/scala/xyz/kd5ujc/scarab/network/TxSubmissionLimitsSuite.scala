@@ -318,8 +318,14 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       .fold(error => fail(error.message), identity)
 
   private val wideRules = new TxSubmission2Runtime.Rules[Bytes]:
-    def acknowledge[A](unacked: Vector[A], blocking: Boolean, ack: Int, request: Int) =
-      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request)
+    def acknowledge[A](
+        unacked: Vector[A],
+        blocking: Boolean,
+        ack: Int,
+        request: Int,
+        version: TxSubmissionPolicy.OutboundVersion
+    ) =
+      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request, version)
     def bodies(unacked: Vector[TxSubmission2Runtime.Advertised[Bytes]], ids: Vector[Bytes]) =
       TxSubmissionPolicy.bodies(unacked, ids)
     def offers(ids: Vector[Bytes], requested: Int) = TxSubmissionPolicy.offers(ids, requested)
@@ -369,7 +375,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 wide,
                 wideRules,
                 None,
-                _ => xyz.kd5ujc.scarab.protocol.ProtocolError.UnknownTxSubmission2TagStateArity
+                _ => xyz.kd5ujc.scarab.protocol.ProtocolError.UnknownTxSubmission2TagStateArity,
+                TxSubmissionPolicy.OutboundVersion.V1
               )
             ).start
             _ <- take(s, State.Init)

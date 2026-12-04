@@ -19,9 +19,9 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * ChainSync and BlockFetch send blocks as stored, as there.
   */
 private[node] object CertifiedEbTxs:
-  /** `announcedEb` (`Server.hs:186-190`): the endorser block a block's header announces, at the
-    * block's slot; none for a block of another era, one that announces nothing, or one whose header
-    * does not decode.
+  /** `announcedEb` (`Server.hs:186-190`, ouroboros-consensus a65b396b): the endorser block a
+    * block's header announces, at the block's slot; none for a block of another era, one that
+    * announces nothing, or one whose header does not decode.
     */
   def announcedBy(raw: Bytes): Option[EbPoint] =
     LeiosBlock
@@ -35,13 +35,14 @@ private[node] object CertifiedEbTxs:
     case AsStored
     case Inlined(point: Point, bytes: Bytes)
 
-  /** `inlineCertifiedEbTxs` (`Server.hs:192-235`): a block whose header says its body holds a
-    * certificate is sent with the transactions of the endorser block the block before it announced,
-    * `announced`, which `closure` gives in their order ([[LeiosBlock.withEndorserBlockTxs]]); any
-    * other block as stored, not decoded. In the reference's order: no announcement, then the block
-    * that does not decode, then the endorser block the store does not hold, then a transaction that
-    * does not decode. A block whose envelope or header does not decode, which a stored block's
-    * cannot, is sent as stored, as a block of any other era is.
+  /** `inlineCertifiedEbTxs` (`Server.hs:192-235`, ouroboros-consensus a65b396b): a block whose
+    * header says its body holds a certificate is sent with the transactions of the endorser block
+    * the block before it announced, `announced`, which `closure` gives in their order
+    * ([[LeiosBlock.withEndorserBlockTxs]]); any other block as stored, not decoded. In the
+    * reference's order: no announcement, then the block that does not decode, then the endorser
+    * block the store does not hold, then a transaction that does not decode. A block whose envelope
+    * or header does not decode, which a stored block's cannot, is sent as stored, as a block of any
+    * other era is.
     */
   def prepared[F[_]: Monad](closure: EbHash => F[Option[Vector[Bytes]]])(
       announced: Option[EbPoint],
@@ -68,12 +69,12 @@ private[node] object CertifiedEbTxs:
                 }
       case Right(_) | Left(_) => Monad[F].pure(Right(Sent.AsStored))
 
-  /** `inlineCertifiedEbTxsFollower` (`Server.hs:144-190`): `inner` 's updates, each block sent as
-    * [[prepared]] prepares it, the endorser block the last block sent announced kept for the next;
-    * after a roll-back, the one the block at the roll-back point announced, read by `blockAt` (none
-    * at the origin, or for a block not held). An intersection needs no step of its own: it is
-    * always followed by a roll-back. A block that cannot be sent is `failed` 's, which ends the
-    * client's connection, as the reference's server thread throws.
+  /** `inlineCertifiedEbTxsFollower` (`Server.hs:144-190`, ouroboros-consensus a65b396b): `inner` 's
+    * updates, each block sent as [[prepared]] prepares it, the endorser block the last block sent
+    * announced kept for the next; after a roll-back, the one the block at the roll-back point
+    * announced, read by `blockAt` (none at the origin, or for a block not held). An intersection
+    * needs no step of its own: it is always followed by a roll-back. A block that cannot be sent is
+    * `failed` 's, which ends the client's connection, as the reference's server thread throws.
     */
   def following[F[_]: Sync](
       inner: ChainSyncServer.Source[F, RawNtNBlock],

@@ -5,7 +5,7 @@ import cats.effect.Temporal
 import cats.mtl.Raise
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2}
+import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2, TxSubmissionPolicy}
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import scala.concurrent.duration.*
 
@@ -42,12 +42,16 @@ object TxSubmissionClient:
     * end the protocol, with `MsgDone`. A new conversation may then start with a fresh `MsgInit`.
     * @param served
     *   Told the bytes of the transactions of each `MsgReplyTxs` once it is sent.
+    * @param outbound
+    *   How a request for more ids than the window holds is answered: by the connection's build and
+    *   version ([[xyz.kd5ujc.scarab.protocol.NtnVersionTable.txOutbound]]).
     */
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
       source: Source[F],
       finish: Option[F[Unit]] = None,
-      served: Option[Long => F[Unit]] = None
+      served: Option[Long => F[Unit]] = None,
+      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1
   )(using Raise[F, NetworkError]): F[Unit] =
     val typedSource = new TxSubmission2Runtime.Source[F, EraTxId, EraTx]:
       def after(ticket: Long, max: Int) =
@@ -63,6 +67,7 @@ object TxSubmissionClient:
       TxSubmission2Runtime.eraRules,
       finish,
       message => RuntimeViolation.TxSubmissionUnexpected(TxSubmission2.fromEraEngine(message)),
+      outbound,
       served.map(told => (bodies: Vector[EraTx]) => told(bodies.foldLeft(0L)(_ + _.original.size)))
     )
 
@@ -101,7 +106,8 @@ object TxSubmissionClient:
       role: Option[Mux.Role] = None,
       completed: Option[Either[NetworkError, Unit] => F[Unit]] = None,
       termination: Option[F[Unit]] = None,
-      served: Option[Long => F[Unit]] = None
+      served: Option[Long => F[Unit]] = None,
+      outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1
   ): cats.effect.Resource[F, Running[F]] =
     import cats.effect.syntax.all.*
     val F = cats.effect.Async[F]
@@ -119,7 +125,8 @@ object TxSubmissionClient:
                   _,
                   source,
                   Some(termination.fold(asked.get)(external => F.race(asked.get, external).void)),
-                  served
+                  served,
+                  outbound
                 )
               )
           )

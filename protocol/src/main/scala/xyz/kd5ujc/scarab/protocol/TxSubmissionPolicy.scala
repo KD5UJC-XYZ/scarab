@@ -38,6 +38,31 @@ object TxSubmissionPolicy:
       case ExcessOffers(n, r)   => s"received $n offers after requesting $r"
       case DuplicateOffer       => "duplicate offered transaction id"
 
+  /** How the side that offers transactions treats a request for more ids than its window holds
+    * (`TxOutboundVersion`, ouroboros-network 7732e7ec
+    * `ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs:89-105`).
+    */
+  enum OutboundVersion derives CanEqual:
+    /** The window, [[MaxUnacknowledged]], is shared by both sides: a request past it is a violation
+      * (`TxOutboundV_1`, and the release builds' outbound side, which knows no other).
+      */
+    case V1
+
+    /** The window is the offering side's own: it answers with as many ids as fit, which can be none
+      * for a non-blocking request (`TxOutboundV_2`, `Outbound.hs:137-150, 209-222` at
+      * ouroboros-network 7732e7ec).
+      */
+    case V2
+
+  /** The ids a request of `request` is answered with when `outstanding` stay unacknowledged after
+    * its acknowledgement: the request itself under [[OutboundVersion.V1]], at most what fits the
+    * window under [[OutboundVersion.V2]] (`reqNo`, `Outbound.hs:137-150` at ouroboros-network
+    * 7732e7ec).
+    */
+  def answered(version: OutboundVersion, outstanding: Int, request: Int): Int = version match
+    case OutboundVersion.V1 => request
+    case OutboundVersion.V2 => request.min(MaxUnacknowledged - outstanding).max(0)
+
   /** One advertisement of the unacknowledged window, oldest first: the id offered and whether a
     * `MsgRequestTxs` has asked for it.
     */
@@ -51,17 +76,24 @@ object TxSubmissionPolicy:
       unacked: Vector[A],
       blocking: Boolean,
       ack: Int,
-      request: Int
+      request: Int,
+      version: OutboundVersion = OutboundVersion.V1
   ): Either[Violation, Vector[A]] =
     val retained = unacked.drop(ack)
+    // `recvMsgRequestTxIds` (`Outbound.hs:131-222`, ouroboros-network 7732e7ec): the request is
+    // checked against the window as it is answered, which under V2 never exceeds it; the empty
+    // request is judged on the request as it came (`reqNo0`), and a blocking one answered with
+    // none is past the window (unreachable with a window of 10 and no id outstanding)
+    val asked = answered(version, retained.size, request)
     if ack < 0 || ack > 65535 || request < 0 || request > 65535 then
       Left(Violation.Counts(ack, request))
     else if ack > unacked.size then Left(Violation.Acknowledgement(ack, unacked.size))
-    else if retained.size + request > MaxUnacknowledged then
+    else if retained.size + asked > MaxUnacknowledged then
       Left(Violation.Outstanding(retained.size, request))
     else if request == 0 && (blocking || ack == 0) then Left(Violation.EmptyRequest)
     else if blocking && retained.nonEmpty then
       Left(Violation.BlockingWithOutstanding(retained.size))
+    else if blocking && asked == 0 then Left(Violation.Outstanding(retained.size, request))
     else if !blocking && retained.isEmpty then Left(Violation.NonBlockingWithoutOutstanding)
     else Right(retained)
 

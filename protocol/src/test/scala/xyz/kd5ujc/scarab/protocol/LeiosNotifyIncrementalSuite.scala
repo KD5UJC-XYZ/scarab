@@ -84,9 +84,12 @@ class LeiosNotifyIncrementalSuite extends munit.FunSuite:
       fedInParts(incremental(State.Quit), done, 1),
       ChainSync.DecodeResult.Decoded(Message.Done, done.size)
     )
-    // a vote it refuses fails the message once it has arrived, however the message is cut
+    // a vote it refuses fails the message once it has arrived, however the message is cut: the
+    // last signature's compression flag cleared, which no reading of a 48-byte signature takes
+    // (a flipped coordinate byte can still be a point on the curve, which the signature's
+    // decoding no longer refuses beyond, as cardano-base 3446787a's does not)
     val bad = ok(encode(Message.Votes(vs, vs.map(_.encode)))).toArray
-    bad(bad.length - 1) = (bad(bad.length - 1) ^ 0xff).toByte
+    bad(bad.length - 48) = (bad(bad.length - 48) ^ 0x80).toByte
     assertEquals(
       fedInParts(incremental(State.Busy), Bytes.wrap(bad), 5),
       ChainSync.DecodeResult.Failed(
