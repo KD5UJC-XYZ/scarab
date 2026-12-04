@@ -51,10 +51,25 @@ class ComposeVersionCase(unittest.TestCase):
     def test_versions_as_compose_prints_them(self):
         self.assertEqual(p.compose_version("2.40.0-desktop.1\n"), (2, 40, 0))
         self.assertEqual(p.compose_version("v2.40.3"), (2, 40, 3))
-        self.assertLess(p.compose_version("2.40.0"), p.PUBLISH_FIXED)
-        self.assertGreaterEqual(p.compose_version("5.0.1"), p.PUBLISH_FIXED)
-        with self.assertRaises(ValueError):
-            p.compose_version("Docker Compose version v2.40.0")
+        self.assertEqual(p.compose_version("Docker Compose version v5.8.1\n"), (5, 8, 1))
+        for text in ("x2.40.1", "2.40", "Docker Compose version", "2.40.1 and more"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                p.compose_version(text)
+
+    def test_the_gate_takes_2_40_1_and_every_later_one(self):
+        for text in ("v5.8.1", "Docker Compose version v5.8.1", "5.0.1", "2.40.1", "v2.41.0"):
+            with self.subTest(text=text):
+                self.assertGreaterEqual(p.compose_version(text), p.PUBLISH_FIXED)
+        for text in ("2.40.0-desktop.1", "v2.38.2", "2.40.0"):
+            with self.subTest(text=text):
+                self.assertLess(p.compose_version(text), p.PUBLISH_FIXED)
+
+    def test_a_5_x_compose_publishes(self):
+        registry = FakeRegistry(compose="v5.8.1")  # nothing comes back: the read-back stops the run, after publishing
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(p, "LOCKS", Path(d)):
+            with self.assertRaisesRegex(p.Stop, "not in the registry after docker compose publish"):
+                p.publish(publish_args(d), p.Docker(False, Path(d), run=registry))
+        self.assertTrue(any("publish" in c for c in registry.asked))
 
 
 class PinCase(unittest.TestCase):

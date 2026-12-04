@@ -125,8 +125,9 @@ def pin(image: str) -> str:
 
 
 def compose_version(text: str) -> tuple[int, int, int]:
-    """`docker compose version --short` (`2.40.0-desktop.1`, `v2.40.3`) as numbers; ValueError for another text."""
-    match = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:[-+].*)?", text.strip())
+    """A Docker Compose version as numbers, in any form Compose prints it: `--short`'s (`2.40.0-desktop.1`,
+    `v5.8.1`) or the full line (`Docker Compose version v5.8.1`); ValueError for another text."""
+    match = re.fullmatch(r"(?:Docker Compose version )?v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:[-+]\S*)?", text.strip())
     if match is None:
         raise ValueError(f"{text.strip()!r} is not a Docker Compose version")
     return int(match.group(1)), int(match.group(2)), int(match.group(3))
