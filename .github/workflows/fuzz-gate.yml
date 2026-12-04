@@ -24,7 +24,8 @@ jobs:
   fuzz-gate:
     name: decoder fuzz gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The fuzz step alone takes 40 to 59 minutes, by runner (#1656); the limit leaves room for setup and a slow runner.
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
