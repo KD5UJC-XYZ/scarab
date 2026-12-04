@@ -145,17 +145,34 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(mentions("never answered", failures(chain(8), before=readings(None), window=readings(None))))
         babbage = readings(3)
         babbage[0]["tip"]["era"] = "Babbage"
-        self.assertTrue(mentions("named the eras ['Babbage', 'Conway']", failures(chain(8), before=babbage)))
+        self.assertTrue(mentions("named eras other than Conway: ['Babbage']", failures(chain(8), before=babbage)))
 
     def test_an_answer_that_names_no_block_is_judged(self):
-        for answer in ({"era": "Conway"}, {"unreadable": "garbage"}, {"era": "Conway", "hash": block_hash(6)}):
+        for answer in ({"era": "Conway"}, {"unreadable": "garbage"}, {"era": "Conway", "hash": block_hash(6)},
+                       {"era": "Conway", "hash": block_hash(1), "block": True},
+                       {"era": "Conway", "hash": [block_hash(6)], "block": 6}):
             with self.subTest(answer=answer):
                 window = readings(5, 6, 7)
                 window[1]["tip"] = answer
                 self.assertTrue(mentions("not blocks of the node's chain", failures(chain(8), window=window)))
-        unreadable = readings(5, 6, 7)
-        unreadable[1]["tip"] = {"unreadable": "garbage"}
-        self.assertTrue(mentions("named the eras ['Conway', None]", failures(chain(8), window=unreadable)))
+        for era in (None, ["Conway"]):
+            with self.subTest(era=era):
+                window = readings(5, 6, 7)
+                window[1]["tip"]["era"] = era
+                self.assertTrue(mentions(f"named eras other than Conway: [{era!r}]", failures(chain(8), window=window)))
+
+    def test_what_query_tip_answered_is_kept(self):
+        for answer, kept in (((0, '{"era": "Conway", "block": 4}', ""), {"era": "Conway", "block": 4}),
+                             ((0, "garbage", ""), {"unreadable": "garbage"}),
+                             ((0, "[1]", ""), {"unreadable": "[1]"}),
+                             ((1, "", "connection refused"), None)):
+            with self.subTest(answer=answer):
+                with mock.patch.object(solo, "cli", lambda args, text, timeout=90: answer):
+                    self.assertEqual(solo.tip(None), kept)
+        with mock.patch.object(solo, "cli", lambda args, text, timeout=90: (0, "garbage", "")):
+            window = readings(5, 6, 7)
+            window[1]["tip"] = solo.tip(None)
+        self.assertTrue(mentions("not blocks of the node's chain", failures(chain(8), window=window)))
 
     def test_every_tip_answered_is_a_block_of_the_chain(self):
         stranger = readings(3)
@@ -195,11 +212,16 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(solo.longest_stall(readings(3, 4, 5)), 10)  # from before one growth to the next
         self.assertEqual(solo.longest_stall(readings(3, 4, 4, 4, 5, every=10)), 40)
         self.assertEqual(solo.longest_stall(readings(3, None, None, 4)), 15)  # no tip shows no growth
-        self.assertEqual(solo.longest_stall(readings(None, None, 3, 4)), 10)  # the first tip, from the first reading
+        self.assertEqual(solo.longest_stall(readings(None, None, 3, 4)), 15)  # block 3 may have come before 0 s
         self.assertEqual(solo.longest_stall(readings(3, 4, 4, 4)), 15)  # to the last reading
         self.assertEqual(solo.longest_stall(readings(5, 4, 4, 6)), 15)  # a lower block is no growth
         self.assertEqual(solo.longest_stall([{"t": 0, "tip": {"block": 3}}, {"t": 0, "tip": {"era": "Conway"}},
                                              {"t": 5, "tip": {"block": 4}}]), 5)  # an answer with no block number
+
+    def test_a_failed_reading_bounds_nothing(self):
+        failed = [{"t": t, "tip": None if b is None else tip(b)} for t, b in ((0, 3), (10, None), (20, 4), (38, 5))]
+        self.assertEqual(solo.longest_stall(failed), 38)  # block 4 may have come just after 0 s, block 5 at 38 s
+        self.assertTrue(mentions("may not have grown for 38.00 s", failures(chain(8), window=failed)))
 
     def test_a_stall_counts_to_the_answer_and_is_not_rounded(self):
         answered = [{"t": t, "end": t + 1, "tip": tip(b)} for t, b in ((0, 3), (5, 4), (10, 4))]
@@ -237,14 +259,17 @@ class StopTests(unittest.TestCase):
 
 
 class ReleaseTests(unittest.TestCase):
-    def run_release(self, names, kept, remain):
-        """`release` against a Docker that removes every container but those in `remain`; the commands it ran."""
+    def run_release(self, names, kept, remain, answers=True):
+        """`release` against a Docker that removes every container but those in `remain` (and lists them with
+        another container's), or, unless it `answers`, fails every command; the commands it ran."""
         commands = []
 
         def docker(*args, check=True, timeout=None):
             commands.append(args)
-            there = args[0] == "container" and args[-1] in remain
-            return subprocess.CompletedProcess(args, 0 if there else 1, "", "")
+            if not answers:
+                return subprocess.CompletedProcess(args, 1, "", "Cannot connect to the Docker daemon")
+            listed = "\n".join(sorted(remain | {"other-ref"})) if args[:2] == ("container", "ls") else ""
+            return subprocess.CompletedProcess(args, 0, listed, "")
         with mock.patch.object(solo, "docker", docker):
             return solo.release(names, kept), commands
 
@@ -262,11 +287,24 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.run_release([], [], set()), ([], []))
 
     def test_a_docker_that_does_not_answer_fails(self):
-        def docker(*args, check=True, timeout=None):
-            raise subprocess.TimeoutExpired(["docker", *args], timeout)
-        with mock.patch.object(solo, "docker", docker):
-            self.assertTrue(mentions("could not confirm the removal of its containers ['n-cli']",
-                                     solo.release(["n-cli"], [])))
+        found, _ = self.run_release(["n-cli"], [], set(), answers=False)
+        self.assertTrue(mentions("could not confirm the removal of its containers ['n-cli']", found))
+        for error in (subprocess.TimeoutExpired(["docker"], 60), FileNotFoundError("docker")):
+            with self.subTest(error=error):
+                def docker(*args, check=True, timeout=None):
+                    raise error
+                with mock.patch.object(solo, "docker", docker):
+                    self.assertTrue(mentions("could not confirm the removal of its containers ['n-cli']",
+                                             solo.release(["n-cli"], [])))
+
+    def test_present_needs_an_answer(self):
+        with mock.patch.object(solo, "docker", lambda *args, check=True, timeout=None:
+                               subprocess.CompletedProcess(args, 0, "a-ref\nb-cli,b-alias\n", "")):
+            self.assertEqual(solo.present(["a-ref", "a-cli", "b-cli"]), ["a-ref", "b-cli"])
+        with mock.patch.object(solo, "docker", lambda *args, check=True, timeout=None:
+                               subprocess.CompletedProcess(args, 1, "", "Cannot connect")):
+            with self.assertRaises(SystemExit):
+                solo.present(["a-ref"])
 
 
 class TransactionBlockTests(unittest.TestCase):

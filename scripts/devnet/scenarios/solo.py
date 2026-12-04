@@ -74,11 +74,16 @@ def chain_view(events):
     return {"chain": chain, "onChain": mine, "eras": eras, "problems": problems}
 
 
+def whole(value):
+    """Whether a value of a JSON answer is a whole number (JSON's `true` is not, though Python counts it as 1)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def block_of(reading):
     """The block number of a tip reading, or None when it has no tip that names one."""
     tip = reading.get("tip")
     block = tip.get("block") if isinstance(tip, dict) else None
-    return block if isinstance(block, int) else None
+    return block if whole(block) else None
 
 
 def longest_stall(samples):
@@ -87,15 +92,20 @@ def longest_stall(samples):
     A reading shows growth when its block number is above every one before it; a reading without a block number shows
     none. The block number seen to grow at a reading may have grown just after the reading before it was sent, and
     the next growth seen was there when that reading was answered: so each stall is bounded by the time from the
-    sending of the reading before one that shows growth (the first reading, for the first) to the answer of the next
-    reading that shows growth, or of the last reading."""
+    sending of the reading before one that shows growth to the answer of the next reading that shows growth, or of the
+    last reading. A reading without a block number says nothing of when the block number grew, so the reading before
+    is the last one before it that showed a block number, or the first reading when none did."""
     if not samples:
         return 0.0
-    worst, since, last = 0.0, samples[0]["t"], None
-    for before, s in zip([samples[0]] + samples, samples):
+    start = samples[0]["t"]
+    worst, since, last, seen = 0.0, start, None, None
+    for s in samples:
         block = block_of(s)
-        if block is not None and (last is None or block > last):
-            worst, since, last = max(worst, s.get("end", s["t"]) - since), before["t"], block
+        if block is None:
+            continue
+        if last is None or block > last:
+            worst, since, last = max(worst, s.get("end", s["t"]) - since), start if seen is None else seen, block
+        seen = s["t"]
     return max(worst, samples[-1].get("end", samples[-1]["t"]) - since)
 
 
@@ -133,11 +143,12 @@ def solo_failures(events, other, view, samples, window, transaction, min_blocks,
     answers = [s["tip"] for s in samples if s.get("tip") is not None]
     if not answers:
         failures.append("cardano-cli query tip never answered through the Scala node's socket")
-    eras = {a.get("era") if isinstance(a, dict) else None for a in answers}
-    if eras - {"Conway"}:
-        failures.append(f"query tip named the eras {sorted(eras, key=str)}")
+    eras = [a.get("era") for a in answers if a.get("era") != "Conway"]
+    if eras:
+        failures.append(f"query tip named eras other than Conway: {eras[:3]}")
     numbers = {e["hash"]: e["blockNo"] for e in view["onChain"]}
-    astray = [a for a in answers if block_of({"tip": a}) is None or numbers.get(a.get("hash")) != a["block"]]
+    astray = [a for a in answers if block_of({"tip": a}) is None or not isinstance(a.get("hash"), str)
+              or numbers.get(a["hash"]) != a["block"]]
     if astray:
         failures.append(f"{len(astray)} tips the socket answered are not blocks of the node's chain: {astray[:2]}")
     first, last = (block_of(window[0]), block_of(window[-1])) if window else (None, None)
@@ -148,7 +159,7 @@ def solo_failures(events, other, view, samples, window, transaction, min_blocks,
             failures.append(f"the tip did not grow over the observation window: block {first} at its first reading, "
                             f"{last} at its last")
         epoch = window[-1]["tip"].get("epoch")
-        if not isinstance(epoch, int) or epoch < min_epoch:
+        if not whole(epoch) or epoch < min_epoch:
             failures.append(f"the tip reached epoch {epoch}, {min_epoch} required")
     stall = longest_stall(window)
     if first is not None and stall > stall_limit:
@@ -319,15 +330,26 @@ def paid(args, txid, payee):
         return False
 
 
+def present(names):
+    """Those of `names` that are containers, from one listing of every container Docker answered; SystemExit when it
+    did not answer, since then no name is known to be free, or gone."""
+    listing = docker("container", "ls", "--all", "--format", "{{.Names}}", check=False, timeout=60)
+    if listing.returncode != 0:
+        raise SystemExit(f"docker container ls failed: {listing.stderr.strip()[:200]}")
+    there = set(listing.stdout.replace(",", " ").split())
+    return [n for n in names if n in there]
+
+
 def release(names, kept):
-    """Remove the containers `names` but those `kept`, and the reasons any of them is still there afterwards; one
-    already gone, as the Scala node's `--rm` container is once it ended, is not a failure."""
+    """Remove the containers `names` but those `kept`, and the reasons any of them is not known to be gone
+    afterwards; one already gone, as the Scala node's `--rm` container is once it ended, is not a failure."""
     gone = [n for n in names if n not in kept]
+    if not gone:
+        return []
     try:
-        if gone:
-            docker("rm", "-f", *gone, check=False, timeout=120)
-        left = [n for n in gone if docker("container", "inspect", n, check=False, timeout=60).returncode == 0]
-    except subprocess.TimeoutExpired as e:
+        docker("rm", "-f", *gone, check=False, timeout=120)
+        left = present(gone)
+    except (SystemExit, subprocess.SubprocessError, OSError) as e:
         return [f"the run could not confirm the removal of its containers {gone}: {e}"]
     return [f"the run could not remove its containers {left}"] if left else []
 
@@ -338,9 +360,9 @@ def solo(args):
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py --name {args.name} down` first")
     names = {"ref": ref(args.name), "scala": f"{args.name}-scala", "cli": f"{args.name}-cli"}
-    present = [n for n in names.values() if docker("container", "inspect", n, check=False).returncode == 0]
-    if present:
-        raise SystemExit(f"containers {present} exist; run `devnet.py --name {args.name} down` first")
+    taken = present(names.values())
+    if taken:
+        raise SystemExit(f"containers {taken} exist; run `devnet.py --name {args.name} down` first")
     (root / "genesis").mkdir(parents=True)
     (root / "keys").mkdir(mode=0o700)
     failures, summary, scala, output, samples, window, transaction = [], {}, None, None, [], [], {}
@@ -350,9 +372,8 @@ def solo(args):
     began = time.monotonic()
 
     def sample(into=samples):
-        sent = round(time.monotonic() - began, 2)
-        reading = {"t": sent, "tip": tip(args)}
-        reading["end"] = round(time.monotonic() - began, 2)
+        reading = {"t": time.monotonic() - began, "tip": tip(args)}
+        reading["end"] = time.monotonic() - began
         samples.append(reading)
         if into is not samples:
             into.append(reading)
@@ -420,7 +441,7 @@ def solo(args):
         while True:
             running()
             reading = sample(window)
-            print(json.dumps({"t": window[-1]["t"], "block": block_of(window[-1]),
+            print(json.dumps({"t": round(window[-1]["t"], 1), "block": block_of(window[-1]),
                               "epoch": reading.get("epoch") if reading else None}), flush=True)
             left = stop - time.monotonic()
             if left <= 0:
@@ -463,8 +484,11 @@ def solo(args):
                            + ENDING_EVENTS + SOLO_PROBLEMS}},
             "chain": {"length": len(view["chain"]), "tip": view["chain"][-1][:16] if view["chain"] else None,
                       "problems": view["problems"]},
-            "tips": {"readings": len(samples), "longestStallSeconds": round(longest_stall(window), 1),
-                     "window": [[s["t"], block_of(s)] for s in window]},
+            "tips": {"readings": len(samples), "longestStallSeconds": longest_stall(window),
+                     "windowColumns": ["sent", "answered", "epoch", "slot", "block"],
+                     "window": [[round(s["t"], 2), round(s["end"], 2)]
+                                + [s["tip"].get(k) if isinstance(s["tip"], dict) else None
+                                   for k in ("epoch", "slot", "block")] for s in window]},
             "transaction": transaction,
             "stop": {**stop_record, "seconds": round(stop_record["seconds"], 1),
                      "shutdownSnapshot": counts.get("shutdownSnapshot", 0)},
