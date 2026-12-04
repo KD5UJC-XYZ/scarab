@@ -13,8 +13,9 @@ checkout:
 docker compose -f docker/devnet/compose.yaml up        # Ctrl-C stops it
 ```
 
-It needs Docker with Docker Compose 2.24.4 or later. The Scarab image is built for linux/amd64 only; on Apple silicon
-Docker runs it under emulation, which is slower. The official `cardano-node` image is built for both platforms.
+It needs Docker with Docker Compose 2.34.0 or later, the minimum the published package names. The Scarab image is
+built for linux/amd64 only; on Apple silicon Docker runs it under emulation, which is slower. The official
+`cardano-node` image is built for both platforms.
 [The devnet scenarios](devnet.md) are a different thing: the test harness, which builds the node from source and
 runs it beside Haskell pools.
 

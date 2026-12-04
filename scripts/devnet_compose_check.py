@@ -30,10 +30,10 @@ Then `down -v`, also after a failure, Ctrl-C or SIGTERM, after which neither a c
 is left. Every service's log goes to `--logs` (when given) before the teardown, with `summary.json`. Exit 0 when
 every phase passed, 1 when one failed (its failure printed), 2 on a usage error or a project already in use.
 
-Needs Docker with Compose 2.24.4 or later (the second file uses `!override`). `--build` runs `node/assembly` in the JDK
-image (`scarab-jdk:local`, built from `docker/jdk.Dockerfile`) with the dependency cache, as CONTRIBUTING.md builds,
-and builds the image from `docker/candidate.Dockerfile`, the release image's recipe; the image is removed at the
-end unless `--keep-image`, and an image the run did not build is never removed.
+Needs Docker with Compose 2.34.0 or later, as the file does (docs/running/devnet-compose.md). `--build` runs
+`node/assembly` in the JDK image (`scarab-jdk:local`, built from `docker/jdk.Dockerfile`) with the dependency cache,
+as CONTRIBUTING.md builds, and builds the image from `docker/candidate.Dockerfile`, the release image's recipe; the
+image is removed at the end unless `--keep-image`, and an image the run did not build is never removed.
 """
 from __future__ import annotations
 
