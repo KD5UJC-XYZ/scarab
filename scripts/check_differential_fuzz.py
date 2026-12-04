@@ -3,7 +3,7 @@
 """The differential fuzz targets ran against the libsodium oracle, on as many cases as the run asked for, and both
 sides agreed in each way often enough (#1418).
 
-    check_differential_fuzz.py LOG --cases N --seeds S
+    check_differential_fuzz.py LOG [LOG ...] --cases N --seeds S
 
 `SodiumTargets.run` (fuzz tests) prints one `differential {...}` line per target: the number of its random cases,
 and the tallies of its seeds and of its random run, by kind: cases both sides accepted (`accepted`), both refused
@@ -16,6 +16,12 @@ rounded down, so that a short run is held only to the fractions that make a whol
 each kind once, its seeds included.
 
 A target that was skipped prints no line, so the check fails then too: a skipped comparison is not a pass.
+
+Several logs are runs over disjoint seeds, the fuzz gate's shards (`fuzz N k 1` for k = 1 to 4, #1656), judged as one
+run over all their seeds: each target's line of each log (its last, the run's total) is summed into one record, its
+cases and the tallies of its random run, and S is the number of seeds of all the logs together. A seed's random cases
+do not depend on the seeds run before it (`Runner.run` starts each from its own ScalaCheck seed), so the sums are the
+tallies one run of all the seeds prints. A target that one of the logs does not report is missing from the sum.
 
 Exit 0 when every target meets its floors, 1 with each shortfall listed. Pure standard library.
 """
@@ -59,6 +65,23 @@ def read_lines(text: str) -> dict[str, dict]:
     return found
 
 
+def combine(runs: list[dict[str, dict]]) -> dict[str, dict]:
+    """The records of runs over disjoint seeds as those of one run over all of them: for each target that every run
+    reports, its cases and each tally of its random run summed. A target one of the runs does not report is left out,
+    so `shortfalls` finds no line for it; the seeds' fixed cases (`seeds`), which every run checks, are not summed."""
+    if not runs:
+        return {}
+    combined = {}
+    for target in set.intersection(*(set(run) for run in runs)):
+        records = [run[target] for run in runs]
+        tallies: dict[str, int] = {}
+        for record in records:
+            for kind, count in record.get("run", {}).items():
+                tallies[kind] = tallies.get(kind, 0) + count
+        combined[target] = {"target": target, "cases": sum(record["cases"] for record in records), "run": tallies}
+    return combined
+
+
 def shortfalls(records: dict[str, dict], cases: int, seeds: int, floors: dict[str, Floor] = FLOORS) -> list[str]:
     """Each way the records fall short of the floors for a run of `cases` per seed and `seeds` seeds."""
     problems = []
@@ -81,11 +104,15 @@ def shortfalls(records: dict[str, dict], cases: int, seeds: int, floors: dict[st
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("log", type=Path, help="the fuzz run's log")
+    parser.add_argument("logs", type=Path, nargs="+", metavar="log",
+                        help="the fuzz run's log, or the logs of runs over disjoint seeds")
     parser.add_argument("--cases", type=int, required=True, help="the run's cases per target and seed")
-    parser.add_argument("--seeds", type=int, required=True, help="the run's number of seeds")
+    parser.add_argument("--seeds", type=int, required=True, help="the number of seeds of all the logs together")
     args = parser.parse_args(argv)
-    problems = shortfalls(read_lines(args.log.read_text(errors="replace")), args.cases, args.seeds)
+    runs = [read_lines(log.read_text(errors="replace")) for log in args.logs]
+    problems = [f"{log}: no differential line for {target}" for log, run in zip(args.logs, runs)
+                for target in FLOORS if target not in run and len(runs) > 1]
+    problems += shortfalls(combine(runs), args.cases, args.seeds)
     for problem in problems:
         print(f"::error::{problem}")
     if not problems:
