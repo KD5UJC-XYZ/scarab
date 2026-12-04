@@ -139,7 +139,12 @@ final class DefaultFunSuite extends munit.FunSuite:
       val programs = ReferenceCorpus.view(release).collect {
         case (path, file) if path.startsWith("conformance/") && path.endsWith(".uplc") => file
       }
-      assertEquals(programs.size, 1009, release)
+      // 1.72.0.0 adds two cases of free variables (`term/free-vars`, plutus #7968)
+      val expected = release match
+        case ReferenceCorpus.Plutus172 => 1011
+        case ReferenceCorpus.Plutus173 => 1102
+        case _                         => 1009
+      assertEquals(programs.size, expected, release)
       val unknown = usedBuiltins(programs).filter(DefaultFun.fromName(_).isEmpty)
       assertEquals(unknown, Set.empty[String], release)
   }
@@ -157,11 +162,12 @@ final class DefaultFunSuite extends munit.FunSuite:
           file
       }
       val uncovered = DefaultFun.values.map(_.name).toSet -- usedBuiltins(programs)
+      // 1.73.0.0 adds the cases of batch 7 (plutus #8006, #8013)
+      val batch7 = Set(MultiIndexArray, Policies, AssetCount, KeepPolicies, DropPolicies)
       assertEquals(
         uncovered,
-        Set(SerialiseData, MultiIndexArray, Policies, AssetCount, KeepPolicies, DropPolicies).map(
-          _.name
-        ),
+        (if release == ReferenceCorpus.Plutus173 then Set(SerialiseData)
+         else batch7 + SerialiseData).map(_.name),
         release
       )
   }

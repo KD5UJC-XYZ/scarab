@@ -4,7 +4,7 @@
 
 `plutus/src/test/resources/plutus-reference` holds the newest pinned release whole (the base). An
 older release keeps only the files that differ from the base, under `overlays/<tag>/`, and lists
-the base files it lacks in `releases.json`. A release's view is the base, its overlay over it, minus
+the base files it lacks in `releases.json` (a directory, `dir/`, when it lacks every base file under it). A release's view is the base, its overlay over it, minus
 its absent files. Nothing is downloaded when tests run; `verify` and `add-release` fetch the codeload
 archive of a commit. `verify` refuses an archive whose sha256 is not the recorded one; `add-release`
 records it.
@@ -57,6 +57,31 @@ def sha256(data: bytes) -> str:
 def digest(view: dict[str, bytes]) -> str:
     """The identity of a view: sha256 over its sorted `path<TAB>sha256` lines."""
     return sha256("".join(f"{path}\t{sha256(data)}\n" for path, data in sorted(view.items())).encode())
+
+
+def compress_absent(absent: set[str], base: set[str]) -> list[str]:
+    """`absent` written compactly: a directory (`dir/`) for every directory whose base files are all
+    absent, the highest such one, and a path for the rest. `expand_absent` reads it back."""
+    below: dict[str, set[str]] = {}
+    for path in base:
+        parts = path.split("/")
+        for i in range(1, len(parts)):
+            below.setdefault("/".join(parts[:i]) + "/", set()).add(path)
+    out = set()
+    for path in absent:
+        parts = path.split("/")
+        prefix = next((p for p in ("/".join(parts[:i]) + "/" for i in range(1, len(parts)))
+                       if below.get(p) and below[p] <= absent), None)
+        out.add(prefix or path)
+    return sorted(out)
+
+
+def expand_absent(entries: list[str], base: set[str]) -> set[str]:
+    """The base files a release lacks: each entry is a path, or a directory (`dir/`) standing for every
+    base file under it."""
+    files = {e for e in entries if not e.endswith("/")}
+    dirs = tuple(e for e in entries if e.endswith("/"))
+    return files | ({path for path in base if path.startswith(dirs)} if dirs else set())
 
 
 def param_names(source: str) -> bytes:
@@ -146,10 +171,10 @@ def release_view(reference: Path, tag: str, manifest: dict | None = None) -> dic
     release = next((r for r in manifest["releases"] if r["tag"] == tag), None)
     if release is None:
         raise ReferenceError(f"no release {tag}")
-    absent = set(release["absent"])
     view = {path.relative_to(reference).as_posix(): path for path in sorted(reference.rglob("*"))
             if path.is_file() and not path.relative_to(reference).as_posix().startswith(OVERLAYS + "/")
             and not OWN.fullmatch(path.relative_to(reference).as_posix())}
+    absent = expand_absent(release["absent"], set(view))
     view = {path: file for path, file in view.items() if path not in absent}
     overlay = reference / OVERLAYS / tag
     if overlay.is_dir():
@@ -180,7 +205,8 @@ def check(reference: Path) -> list[str]:
     for tag, files in overlays.items():
         if tag not in tags or tag == manifest["base"]:
             problems.append(f"overlay {tag} is not an older release")
-        absent = next((set(r["absent"]) for r in manifest["releases"] if r["tag"] == tag), set())
+        absent = next((expand_absent(r["absent"], set(base)) for r in manifest["releases"] if r["tag"] == tag),
+                      set())
         for path, data in files.items():
             if base.get(path) == data:
                 problems.append(f"overlay {tag}/{path} repeats the base")
@@ -191,9 +217,12 @@ def check(reference: Path) -> list[str]:
     if manifest["base"] in [r["tag"] for r in manifest["releases"] if r["absent"]]:
         problems.append("the base release has absent files")
     for release in manifest["releases"]:
-        missing = sorted(set(release["absent"]) - set(base))
+        missing = sorted(e for e in release["absent"]
+                         if not (any(p.startswith(e) for p in base) if e.endswith("/") else e in base))
         if missing:
             problems.append(f"{release['tag']}: absent files not in the base: {missing[:4]}")
+        if release["absent"] != compress_absent(expand_absent(release["absent"], set(base)), set(base)):
+            problems.append(f"{release['tag']}: absent is not written compactly (run refresh)")
     for tag, view in views(reference, manifest).items():
         release = next(r for r in manifest["releases"] if r["tag"] == tag)
         own = upstream_part(view, generated)
@@ -254,7 +283,8 @@ def write_tree(reference: Path, manifest: dict, base: str, upstream: dict[str, d
             if release["tag"] != base:
                 write_files(staging / OVERLAYS / release["tag"],
                             {path: data for path, data in view.items() if new.get(path) != data})
-            releases.append(dict(release, files=len(view), digest=digest(view), absent=sorted(set(new) - set(view))))
+            releases.append(dict(release, files=len(view), digest=digest(view),
+                                 absent=compress_absent(set(new) - set(view), set(new))))
         manifest = dict(manifest, base=base, releases=releases)
         (staging / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         shutil.rmtree(reference)

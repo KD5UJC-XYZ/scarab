@@ -13,8 +13,9 @@ import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 
 /** The vendored plutus reference data (`plutus-reference`, a test resource of `plutus` that this
   * module reads without depending on it) as the view of one release: the base release's files, less
-  * those the release lists as `absent`, with its `overlays/<tag>/` files in their place. This is
-  * the rule of `PlutusReference` in the `plutus` tests.
+  * those the release lists as `absent` (a directory entry, `dir/`, covers every base file under
+  * it), with its `overlays/<tag>/` files in their place. This is the rule of `PlutusReference` in
+  * the `plutus` tests.
   */
 object ReferenceCorpus:
   /** The resource directory, also when the resources come in a jar (a `tools` program's class
@@ -55,7 +56,10 @@ object ReferenceCorpus:
       .map(_.hcursor.get[Vector[String]]("absent").getOrElse(Vector.empty))
     assert(absent.isDefined, s"plutus reference: no release $tag")
     val base = filesBelow(root).filterNot((name, _) => name.startsWith("overlays/"))
-    base -- absent.getOrElse(Vector.empty) ++ filesBelow(root.resolve("overlays").resolve(tag))
+    val lacks = absent.getOrElse(Vector.empty)
+    base.filterNot((name, _) =>
+      lacks.exists(entry => if entry.endsWith("/") then name.startsWith(entry) else name == entry)
+    ) ++ filesBelow(root.resolve("overlays").resolve(tag))
 
   /** Plutus 1.70.0.0 (`507cab8c`), the release of the reference node 11.1.3. */
   val Plutus170: String = "1.70.0.0"
@@ -65,7 +69,16 @@ object ReferenceCorpus:
     */
   val Plutus171: String = "1.71.0.0"
 
-  val Releases: Vector[String] = Vector(Plutus170, Plutus171)
+  /** Plutus 1.72.0.0 (`152220ae`, CHaP's revision), the release the Leios build rc-2026w49 links.
+    */
+  val Plutus172: String = "1.72.0.0"
+
+  /** Plutus 1.73.0.0 (`88917934`, CHaP's revision), the release the re-cut Leios build rc-2026w49
+    * links.
+    */
+  val Plutus173: String = "1.73.0.0"
+
+  val Releases: Vector[String] = Vector(Plutus170, Plutus171, Plutus172, Plutus173)
 
   /** The directory of the conformance cases in a view: upstream's
     * `plutus-conformance/test-cases/uplc/evaluation`.
