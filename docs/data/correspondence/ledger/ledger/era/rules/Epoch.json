@@ -87,22 +87,22 @@
   },
   "val ledger.era.rules.DijkstraEpoch.sts": {
    "class": "Mirror",
-   "digest": "8a554935a825845d",
+   "digest": "f09fd52c25ac2556",
    "evidence": [
     "DijkstraEpochReferenceSuite",
     "DijkstraEraEpochGovSuite"
    ],
-   "note": "the state is the node's epoch state with the era's governance state beside it (EpochGovState), until the ledger state holds the era's record (#85); POOLREAP, HARDFORK and SNAP are the node's rules, SNAP given the era's current parameters as SnapEnv holds them; no event is kept, as the node's EPOCH keeps none; a succ or compactCoinOrError the reference calls error on is a VocabError",
+   "note": "the state is the node's epoch state with the era's governance state beside it (EpochGovState), until the ledger state holds the era's record (#85); POOLREAP, HARDFORK, SNAP and POOLUPDATE are the node's rules, SNAP given the era's current parameters as SnapEnv holds them; no event is kept, as the node's EPOCH keeps none; a succ or compactCoinOrError the reference calls error on is a VocabError",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Epoch.hs",
      "lines": [
-      128,
-      244
+      133,
+      276
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "epochTransition"
     }
    ]
