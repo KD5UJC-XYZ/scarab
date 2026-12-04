@@ -418,7 +418,7 @@
    "evidence": [
     "AllegraDelegsCorpusSuite"
    ],
-   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers",
+   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -481,7 +481,7 @@
    "evidence": [
     "MaryDelegsCorpusSuite"
    ],
-   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers",
+   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -502,7 +502,7 @@
    "evidence": [
     "ShelleyDelegsCorpusSuite"
    ],
-   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers",
+   "note": "the reference's two instances Embed (POOL era) (DELPL era) and Embed (DELEG era) (DELPL era) as one class with the four wrappers; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -1323,14 +1323,11 @@
    "class": "Mirror",
    "digest": "006871715e4212e7",
    "evidence": [
-    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
-    "BabbageDelegsSuite",
-    "MaryDelegsCorpusSuite",
-    "ShelleyDelegsCorpusSuite"
+    "BabbageDelegsSuite"
    ],
-   "note": "Event (EraRule \"DELEGS\" era) as a match type with the eras whose DELEGS is typed",
+   "note": "Event (EraRule \"DELEGS\" era) as a match type with the eras whose DELEGS is typed; Shelley, Allegra and Mary: their cases are shown only by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite (PreAlonzoDelegsInjections), which compare with no recording; their corpus suites run DELEGS at Shelley's types directly",
    "structure": "differs",
    "upstream": [
     {
@@ -1399,14 +1396,11 @@
    "class": "Mirror",
    "digest": "d6600c9f07a3e13e",
    "evidence": [
-    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
-    "BabbageDelegsSuite",
-    "MaryDelegsCorpusSuite",
-    "ShelleyDelegsCorpusSuite"
+    "BabbageDelegsSuite"
    ],
-   "note": "Event (EraRule \"DELPL\" era) as a match type with the eras whose DELPL is typed",
+   "note": "Event (EraRule \"DELPL\" era) as a match type with the eras whose DELPL is typed; Shelley, Allegra and Mary: their cases are shown by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite; the events their corpus suites compare are those the certificates imply (EraDelegsRun.expectedTold), not a recording",
    "structure": "differs",
    "upstream": [
     {

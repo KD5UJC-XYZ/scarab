@@ -2462,16 +2462,13 @@
    "class": "Mirror",
    "digest": "c8349cddc90ad083",
    "evidence": [
-    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayLedgerChecksSuite",
-    "DijkstraLedgerSuite",
-    "MaryDelegsCorpusSuite",
-    "ShelleyDelegsCorpusSuite"
+    "DijkstraLedgerSuite"
    ],
-   "note": "the failure of DELEGS by era: Alonzo's and Babbage's Shelley's; Nothing at Conway and at Dijkstra, where the reference's injections call it impossible (error)",
+   "note": "the failure of DELEGS by era: Alonzo's and Babbage's Shelley's; Nothing at Conway and at Dijkstra, where the reference's injections call it impossible (error); Shelley, Allegra and Mary: their cases are shown only by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite (PreAlonzoDelegsInjections), which compare with no recording; their corpus suites run DELEGS at Shelley's types directly",
    "structure": "differs",
    "upstream": [
     {

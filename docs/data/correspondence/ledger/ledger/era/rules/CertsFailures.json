@@ -576,6 +576,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Embed (Conway.DELEG era) (CERT era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Cert.hs",
+     "lines": [
+      114,
+      121
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "Embed (GOVCERT era) (CERT era)"
     }
    ]
   },
@@ -1073,7 +1083,7 @@
    "evidence": [
     "AllegraDelegsCorpusSuite"
    ],
-   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -1195,9 +1205,9 @@
    "class": "Mirror",
    "digest": "e70a12147bef03ca",
    "evidence": [
-    "DijkstraRulesOracleSuite"
+    "DijkstraCertsSuite"
    ],
-   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; DijkstraCertsSuite passes each of Shelley's failures and both events through it and checks the result literally, against no recording (the oracle runs POOL through InjectDijkstraPool)",
    "structure": "differs",
    "upstream": [
     {
@@ -1218,7 +1228,7 @@
    "evidence": [
     "MaryDelegsCorpusSuite"
    ],
-   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -1249,7 +1259,7 @@
    "evidence": [
     "ShelleyDelegsCorpusSuite"
    ],
-   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods",
+   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; its corpus suite compares the failures with the reference's refusal bytes, and the events with those the certificates imply, not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -1676,16 +1686,13 @@
    "class": "Mirror",
    "digest": "add2871d571f0edc",
    "evidence": [
-    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraCertsSuite",
-    "MaryDelegsCorpusSuite",
-    "ShelleyDelegsCorpusSuite"
+    "DijkstraCertsSuite"
    ],
-   "note": "Event (EraRule \"DELEG\" era) as a match type: Alonzo's and Babbage's ShelleyDelegEvent, Nothing at Conway for the reference's VoidEraRule, with Dijkstra's case",
+   "note": "Event (EraRule \"DELEG\" era) as a match type: Alonzo's and Babbage's ShelleyDelegEvent, Nothing at Conway for the reference's VoidEraRule, with Dijkstra's case; Shelley, Allegra and Mary: their cases are shown by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite; the events their corpus suites compare are those the certificates imply (EraDelegsRun.expectedTold), not a recording",
    "structure": "differs",
    "upstream": [
     {
@@ -2054,16 +2061,13 @@
    "class": "Mirror",
    "digest": "1008560b7e2e8880",
    "evidence": [
-    "AllegraDelegsCorpusSuite",
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
     "BabbageDelegsSuite",
     "ConwayCertsChecksSuite",
-    "DijkstraCertsSuite",
-    "MaryDelegsCorpusSuite",
-    "ShelleyDelegsCorpusSuite"
+    "DijkstraCertsSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule POOL as a match type, named apart from the data type PoolEvent it reduces to, with Dijkstra's case",
+   "note": "the type family EraRuleEvent at the rule POOL as a match type, named apart from the data type PoolEvent it reduces to, with Dijkstra's case; Shelley, Allegra and Mary: their cases are shown by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite; the events their corpus suites compare are those the certificates imply (EraDelegsRun.expectedTold), not a recording",
    "structure": "differs",
    "upstream": [
     {
