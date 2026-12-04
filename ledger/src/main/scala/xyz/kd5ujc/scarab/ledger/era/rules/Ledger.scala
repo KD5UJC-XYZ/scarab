@@ -186,6 +186,15 @@ object ShelleyLedger:
     * The epoch is the environment's, or the slot's by the geometry of `Globals`, as Conway's
     * ([[ConwayLedger.conwayLedgerTransition]]). DELEGS's slot is the environment's as a `SlotNo`,
     * the reference's `Word64`; one outside it is raised as the node's defect, before any rule runs.
+    * The withdrawals' test is a predicate (`failOnNonEmptyMap`), evaluated only when the judgment
+    * checks predicates (`Extended.hs:703-709`, cardano-ledger f649f975, [[Sts.validating]]); the
+    * drain is not.
+    *
+    * The annotated transaction is the transaction itself (`annotated`, `type StAnnTx l era = Tx l
+    * era` at the three eras, `Shelley/Tx.hs:204-206`), which no era from Alonzo has: the reference
+    * selects this transition by `EraRule "LEDGER" era ~ LEDGER era` (`:313`), and Alonzo's and
+    * Babbage's LEDGER is Alonzo's ([[AlonzoLedger.ledgerTransition]]), so neither can be judged
+    * here.
     */
   def ledgerTransition[F[_]: Monad, E <: EraTag](
       env: LedgerEnv[E],
@@ -195,6 +204,7 @@ object ShelleyLedger:
       decoder: ScriptDecoder[Id]
   )(using
       t: EraTx[E],
+      annotated: Tx[TxLevel.Top, E] =:= StAnnTx[TxLevel.Top, E],
       c: EraCertState[E],
       a: ShelleyEraAccounts[E],
       p: EraPParams[E],
@@ -213,7 +223,7 @@ object ShelleyLedger:
       defect: Raise[F, LedgerDefect]
   ): F[Unit] =
     val top = t.bodyOf.top
-    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
+    val tx = annotated.flip(stAnnTx)
     val txBody = t.body[TxLevel.Top](tx)(using top)
     val pp = env.ledgerPp
     val certL = LedgerState.cert[E]
@@ -232,12 +242,14 @@ object ShelleyLedger:
       )(Monad[F].pure)
       before <- state.get
       certState = before.cert
-      _ <- testIncompleteAndMissingWithdrawals[F, E](accountsL.get(certState), withdrawals)(using
-        Monad[F],
-        a,
-        injectShelley,
-        ask,
-        judge
+      _ <- Sts.validating[F, LedgerPredFailure[E]](
+        testIncompleteAndMissingWithdrawals[F, E](accountsL.get(certState), withdrawals)(using
+          Monad[F],
+          a,
+          injectShelley,
+          ask,
+          judge
+        )
       )
       _ <- state.modify(
         certL.replace(accountsL.modify(EraAccounts.drainAccounts[E](withdrawals, _))(certState))
