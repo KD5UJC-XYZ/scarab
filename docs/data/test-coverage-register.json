@@ -1475,8 +1475,8 @@
       "id": "pre-alonzo-refusal-corpus-era-utxow",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "The Shelley, Allegra and Mary cases of the reference refusal corpora (their families and bootstrap-attributes corpora, 8 per era), judged by Shelley's era-typed UTXOW (transitionRulesUTXOW) through each era's UtxowRule, with the era's UTXO and PPUP under it, under every reference build and both validation policies, and the same cases under 16 combinations of changed witnesses, auxiliary data and certificates. Not LEDGER or the block rules, and not wired into the node.",
-      "assertion": "Where every failure of the reference's refusal is of UTXOW, UTXO or PPUP, the era-typed rule's failures encode to the reference's refusal bytes exactly; on every case and every changed case the era-typed UTXOW gives the flat UTXOW's judgment: the same failures in order, or the same UTxO set and totals, deposits, fees, instant stake and governance state after.",
+      "scope": "The Shelley, Allegra and Mary cases of the reference refusal corpora (their families and bootstrap-attributes corpora, 8 per era), judged by Shelley's era-typed UTXOW (transitionRulesUTXOW) through each era's UtxowRule, with the era's UTXO and PPUP under it, under every reference build and both validation policies, the same cases under 16 combinations of changed witnesses, auxiliary data and certificates, and the transactions of the era in the era-walking captures (fixtures/eras, fixtures/chain-dep) on the node's state before their block. Not LEDGER or the block rules, and not wired into the node.",
+      "assertion": "Where every failure of the reference's refusal is of UTXOW, UTXO or PPUP, the era-typed rule's failures encode to the reference's refusal bytes exactly; on every case and every changed case the era-typed UTXOW gives the flat UTXOW's judgment: the same failures in order, or the same UTxO set and totals, deposits, fees, instant stake and governance state after; every captured transaction that is the first of its block is accepted, as the reference accepted it.",
       "rationale": "The era-typed UTXOW of these eras replaces the flat one at the switch (#85 stage 5); the recorded refusals and the flat rule's judgments show it keeps the reference's failures and state changes before then.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
@@ -1484,7 +1484,8 @@
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoUtxowSuite.scala",
         "fixtures/reference/refusals/manifest.json",
-        "fixtures/reference/refusals/README.md"
+        "fixtures/reference/refusals/README.md",
+        "fixtures/eras/README.md"
       ],
       "candidateRequired": false
     },

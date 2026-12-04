@@ -5,7 +5,8 @@ import cats.{Functor, Id, Monad}
 import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
-import java.nio.file.Path
+import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
 import monocle.Lens
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
@@ -87,7 +88,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UtxoTables,
   Word64
 }
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
+import xyz.kd5ujc.scarab.ledger.rules.EraNes
+import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.{Family, RefusalEra}
@@ -127,7 +130,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     certOf: CertState[E] =:= ShelleyCertState,
     mirOf: MirSigners[E] =:= Set[Bytes],
-    utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]) extends FunSuite:
+    utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]
+) extends FunSuite:
   import PreAlonzoUtxowSuite.*
   import PreAlonzoUtxoSuite.{leaf, uint, put, isKey, right}
 
@@ -161,7 +165,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   protected def told(e: UtxoEvent[E]): Told
 
   /** A native script that never holds, and one that always holds, in the era's encoding. */
-  protected val never: Node = leaf(CborValue.Arr(Vector(uint(2), leaf(CborValue.Arr(Vector.empty)))))
+  protected val never: Node = leaf(
+    CborValue.Arr(Vector(uint(2), leaf(CborValue.Arr(Vector.empty))))
+  )
   protected val always: Node =
     leaf(CborValue.Arr(Vector(uint(1), leaf(CborValue.Arr(Vector.empty)))))
 
@@ -262,13 +268,14 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     val gov = right(s"${j.name} governance state")(
       ShelleyGovStateRecord.fromStored[E](govOf(j.state.gov))
     )
-    val env = UtxoEnv[E](j.slot, right(s"${j.name} parameters")(record.pparams(j.pp)), certOf.flip(j.cert))
+    val env =
+      UtxoEnv[E](j.slot, right(s"${j.name} parameters")(record.pparams(j.pp)), certOf.flip(j.cert))
     val judge = summon[Judge[F, Rec]]
     Judgment
       .judge(
         judge.nest(
-          eraRule(env, j.typed, contextOf(j, validation, build), j.ctx.verdicts, j.ctx.decoder)(using
-            judge
+          eraRule(env, j.typed, contextOf(j, validation, build), j.ctx.verdicts, j.ctx.decoder)(
+            using judge
           )
         ),
         RuleT.Policy.Accumulate
@@ -302,15 +309,16 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
 
   /** UTXOW's own failures in `o`, by kind, in their order. */
   protected def own(o: Outcome): List[OwnKind] = o match
-    case Outcome.Refused(fs)  => fs.collect { case WSeen.Own(f) => kindOf(f) }
+    case Outcome.Refused(fs) => fs.collect { case WSeen.Own(f) => kindOf(f) }
     case Outcome.Accepted(_) => Nil
 
   /** A flat failure of UTXO as the era's failure projects: Allegra's outputs too big carry no
     * sizes, so the flat sizes are dropped.
     */
   private def seen(u: UtxoFailure): UtxoFailure = u match
-    case UtxoFailure.OutputTooBig(outs) => UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o)))
-    case other                          => other
+    case UtxoFailure.OutputTooBig(outs) =>
+      UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o)))
+    case other => other
 
   /** An era failure of UTXOW as the flat failure of UTXOW's own it projects to, or UTXO's. */
   protected def flatOf(f: Rec): Either[UtxoFailure, UtxowFailure] =
@@ -343,7 +351,11 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   protected def utxoEvents(events: Events): List[UtxoEvent[E]] =
     events.toList.map { case ShelleyUtxowEvent.UtxoEvent(u) => u }
 
-  protected def eraOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
+  protected def eraOutcome(
+      j: Judged,
+      validation: TxEnv.Validation,
+      build: ReferenceBuild
+  ): Outcome =
     eraJudgment(j, validation, build) match
       case Left(failures) => Outcome.Refused(failures.toList.map(wseenOf))
       case Right((after, gov, events)) =>
@@ -478,7 +490,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       // a Shelley address's payment credential, the 28 bytes after its header, made the signer's
       val encoded = right("output")(
         Cbor.encode(
-          CborValue.Arr(Vector(bytesOf((raw.take(1) ++ hash) ++ raw.drop(29)), uint(out.value.coin))),
+          CborValue.Arr(
+            Vector(bytesOf((raw.take(1) ++ hash) ++ raw.drop(29)), uint(out.value.coin))
+          ),
           Cbor.Limits.Unbounded
         )
       )
@@ -584,7 +598,31 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     )
     eraFailures(booted).toList.map(flatOf) match
       case List(Right(UtxowFailure.InvalidWitnesses(keys))) => assertEquals(keys, Vector(vkey))
-      case other                                            => fail(s"not the bootstrap key: $other")
+      case other => fail(s"not the bootstrap key: $other")
+    // its address root is a signer: made a genesis delegate, it meets a MIR quorum of one
+    val vkeyHashes = booted.flat.witnesses.vkeys.map(w => booted.ctx.verdicts.keyHash(w._1))
+    val root = (xyz.kd5ujc.scarab.ledger.TxChecks.providedKeyHashes(booted.flat, vkeyHashes) --
+      vkeyHashes).headOption.getOrElse(fail("no bootstrap root"))
+    val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
+    val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
+    val rooted = withCert(withTx(booted)(body = put(4, arr(mir))))(
+      ShelleyCertLens.genDelegs.modify(gs =>
+        gs.headOption match
+          case Some((g, pair)) => gs.updated(g, GenDelegPair(root, pair.vrf))
+          case None            => fail("no genesis delegation")
+      )
+    )
+    assertEquals(
+      ownByPolicy(withQuorum(rooted, Word64.fromUnsigned(1L)))(TxEnv.Validation.NonStatic),
+      Nil
+    )
+    assert(
+      eraFailures(withQuorum(rooted, Word64.fromUnsigned(2L))).toList
+        .map(flatOf)
+        .contains(
+          Right(UtxowFailure.MIRInsufficientGenesisSigs(Set(root)))
+        )
+    )
   }
 
   /** `validateFailedNativeScripts` and `validateMissingScripts` (`Shelley/Rules/Utxow.hs:366-388`,
@@ -652,18 +690,20 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   }
 
   /** Whether the era's decoder reads a metadatum text of more than 64 bytes: Shelley's, at decoder
-    * version 2, does; from version 3 the decoder refuses it (`decodeMetadatum`, `Metadata.hs:153-222`,
-    * cardano-ledger f649f975).
+    * version 2, does; from version 3 the decoder refuses it (`decodeMetadatum`,
+    * `Metadata.hs:153-222`, cardano-ledger f649f975).
     */
   protected def readsLongText: Boolean
 
-  /** `validateMetadata` (`Shelley/Rules/Utxow.hs:427-443`, cardano-ledger f649f975): the body's hash
-    * of the auxiliary data and the data go together, and the hash is the data's. `InvalidMetadata` is
-    * reported by none of these eras: their `validateTxAuxData` holds for any data
-    * (`Shelley/TxAuxData.hs:97`, `Allegra/TxAuxData.hs:104`), so a text of more than 64 bytes that
-    * Shelley's decoder reads passes, and Allegra's and Mary's decoders refuse it, both ways.
+  /** `validateMetadata` (`Shelley/Rules/Utxow.hs:427-443`, cardano-ledger f649f975): the body's
+    * hash of the auxiliary data and the data go together, and the hash is the data's.
+    * `InvalidMetadata` is reported by none of these eras: their `validateTxAuxData` holds for any
+    * data (`Shelley/TxAuxData.hs:97`, `Allegra/TxAuxData.hs:104`), so a text of more than 64 bytes
+    * that Shelley's decoder reads passes, and Allegra's and Mary's decoders refuse it, both ways.
     */
-  test(s"$eraName: the auxiliary data: its hash missing, the data missing, a hash that differs, long") {
+  test(
+    s"$eraName: the auxiliary data: its hash missing, the data missing, a hash that differs, long"
+  ) {
     val empty = Bytes(Vector(0xa0.toByte))
     val long = right("encode")(
       Cbor.encode(
@@ -675,7 +715,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     Vector(
       withTx(signed)(aux = _ => Some(empty)) -> OwnKind.MissingTxBodyMetadataHash,
       withTx(signed)(body = put(7, other), aux = _ => None) -> OwnKind.MissingTxMetadata,
-      withTx(signed)(body = put(7, other), aux = _ => Some(empty)) -> OwnKind.ConflictingMetadataHash
+      withTx(signed)(
+        body = put(7, other),
+        aux = _ => Some(empty)
+      ) -> OwnKind.ConflictingMetadataHash
     ).foreach { (j, failure) =>
       val byPolicy = ownByPolicy(j)
       // the body is edited where the hash is, so its key witnesses no longer verify
@@ -698,7 +741,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     assertEquals(decode(parts).isRight, readsLongText, "the era decoder")
     if readsLongText then
       assertEquals(
-        ownByPolicy(withTx(signed)(body = put(7, bytesOf(Blake2b.hash256.hash(long))), aux = _ => Some(long))),
+        ownByPolicy(
+          withTx(signed)(body = put(7, bytesOf(Blake2b.hash256.hash(long))), aux = _ => Some(long))
+        ),
         Map(
           TxEnv.Validation.All -> List(OwnKind.InvalidWitnesses),
           TxEnv.Validation.NonStatic -> Nil
@@ -708,8 +753,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
 
   /** `validateMIRInsufficientGenesisSigs` (`Shelley/Rules/Utxow.hs:449-471`, cardano-ledger
     * f649f975), after the auxiliary data, at protocol versions 2 to 4: a MIR certificate needs the
-    * quorum of the genesis delegates' signatures, counted among the key witnesses' hashes (signed or
-    * not), and the refusal names those that signed.
+    * quorum of the genesis delegates' signatures, counted among the key witnesses' hashes (signed
+    * or not), and the refusal names those that signed.
     */
   test(s"$eraName: the MIR quorum, short and met, at protocol versions 2 to 4") {
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
@@ -734,15 +779,20 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       assertEquals(
         ownByPolicy(short),
         Map(
-          TxEnv.Validation.All -> List(OwnKind.InvalidWitnesses, OwnKind.MIRInsufficientGenesisSigs),
+          TxEnv.Validation.All -> List(
+            OwnKind.InvalidWitnesses,
+            OwnKind.MIRInsufficientGenesisSigs
+          ),
           TxEnv.Validation.NonStatic -> List(OwnKind.MIRInsufficientGenesisSigs)
         ),
         s"version $major"
       )
       assert(
-        eraFailures(short).toList.map(flatOf).contains(
-          Right(UtxowFailure.MIRInsufficientGenesisSigs(Set.empty))
-        )
+        eraFailures(short).toList
+          .map(flatOf)
+          .contains(
+            Right(UtxowFailure.MIRInsufficientGenesisSigs(Set.empty))
+          )
       )
       // one delegate signed: met at a quorum of one, short at two, naming it
       assertEquals(
@@ -757,9 +807,11 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         s"version $major"
       )
       assert(
-        eraFailures(twoShort).toList.map(flatOf).contains(
-          Right(UtxowFailure.MIRInsufficientGenesisSigs(Set(signerHash)))
-        )
+        eraFailures(twoShort).toList
+          .map(flatOf)
+          .contains(
+            Right(UtxowFailure.MIRInsufficientGenesisSigs(Set(signerHash)))
+          )
       )
       // a quorum of zero is met by none
       assertEquals(
@@ -784,7 +836,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     )
   }
 
-  test(s"$eraName: every recorded case under every combination of four changes, the same both ways") {
+  test(
+    s"$eraName: every recorded case under every combination of four changes, the same both ways"
+  ) {
     // the key witnesses taken out, a script that never holds, auxiliary data with no hash, a MIR
     // certificate: 16 combinations of each case, each under every build and both policies
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
@@ -805,6 +859,151 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     assertEquals(outcomes.size, recorded.size * 16 * builds.size * policies.size)
     assert(outcomes.exists(own(_).nonEmpty))
     assert(outcomes.exists { case Outcome.Accepted(_) => true; case _ => false })
+  }
+
+  // ---- the era-walking captures
+
+  /** The transactions of the era in the capture in `dir`, replayed from genesis by the node's
+    * rules: each block of the era that holds any, the node's state before it ticked to its slot
+    * (`Tick`), and its transactions in order.
+    */
+  private def captured(dir: String): Vector[(SlotNo, NewEpochState[E], Vector[Block.Transaction])] =
+    val setup =
+      right(dir)(NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of(dir, "genesis")))
+    val globals = Globals(setup.globals, setup.geometry)
+    val raws = Files
+      .readAllLines(Path.of(dir, "blocks.hex"))
+      .asScala
+      .toVector
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .map(l => right(dir)(Bytes.fromHex(l)))
+    raws.zipWithIndex
+      .foldLeft((setup.mirrorStart, Vector.empty[(Block.Shelley, MirrorState)])) {
+        case ((state, acc), (raw, i)) =>
+          val block = right(s"$dir block $i")(Block.decode(raw, setup.geometry.byron.epochSlots))
+          val next = right(s"$dir block $i")(MirrorSteps.block(setup, state, block.header, raw))
+          block match
+            case b: Block.Shelley if b.era == protocolEra && b.transactions.nonEmpty =>
+              (next, acc :+ (b, state))
+            case _ => (next, acc)
+      }
+      ._2
+      .map { (b, before) =>
+        val slot = right("slot")(SlotNo.fromBigInt(b.header.slot))
+        val nes = MirrorStep.nesOf(before) match
+          case Some(i: EraNes.InEra[e]) =>
+            NewEpochState.retype(i.era, sbe)(i.nes).getOrElse(fail(s"$dir: not $eraName"))
+          case other => fail(s"$dir: $other")
+        val ticked = right(s"$dir tick")(Sts(Tick.sts[E])(globals, (), nes, slot))
+        (slot, ticked, b.transactions)
+      }
+
+  /** The transactions the captures hold of the era, counted so that a loader that loses one fails.
+    */
+  protected val capturedTransactions: Int
+
+  /** The captures' transactions of the era, each the first of its block, judged on the node's state
+    * before its block ticked to its slot: accepted under every build and policy, as the reference
+    * accepted them, with the flat rule's state after. A later transaction of a block is judged on
+    * the state the earlier ones left, its certificates' changes aside (DELEGS is not run here), and
+    * held to the flat rule's judgment alone.
+    */
+  test(
+    s"$eraName: the era-walking captures' transactions, accepted both ways as the reference did"
+  ) {
+    val judged = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
+      val globals = Globals(
+        right(dir)(
+          NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of(dir, "genesis"))
+        ).globals,
+        right(dir)(
+          NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of(dir, "genesis"))
+        ).geometry
+      )
+      captured(dir).flatMap { (slot, nes, txs) =>
+        val ls = nes.es.ls
+        txs.zipWithIndex
+          .foldLeft((ls.utxo, Vector.empty[(Int, Outcome)])) { case ((utxo, acc), (parts, i)) =>
+            val known = utxo.utxo.utxo.toMap
+            val j = Judged(
+              s"$dir ${slot.toBigInt} $i",
+              parts,
+              right("flat")(FlatTx.fromBlock(parts, protocolEra)),
+              right("typed")(decode(parts)),
+              known,
+              govOf(utxo.gov).curPParams,
+              utxo,
+              certOf(ls.cert),
+              globals,
+              slot.toBigInt
+            )
+            val outcomes = everyOutcome(j)
+            val next = outcomes.head._2 match
+              case Outcome.Accepted(after) => after
+              case Outcome.Refused(_)      => utxo
+            (next, acc ++ outcomes.map(o => i -> o._2))
+          }
+          ._2
+      }
+    }
+    assertEquals(judged.size, capturedTransactions * builds.size * policies.size)
+    judged.foreach {
+      case (0, o) => assert(o.isInstanceOf[Outcome.Accepted], o.toString)
+      case _      => ()
+    }
+  }
+
+  /** `ValidateNone` (`Judge.validateNone`): no predicate is checked, so no signature verdict is
+    * asked for and no failure recorded (the reference's `validateTrans` skips each test,
+    * `Rules/ValidationMode.hs:85-89`, cardano-ledger f649f975), and UTXO changes the state as when
+    * checked.
+    */
+  test(s"$eraName: under ValidateNone no predicate is checked and no signature verified") {
+    import RuleT.given
+    val j = withTx(signed)(body = put(3, uint(signed.slot + 7)), wits = withScripts(never))
+    val counting = CountingVerdicts(j.ctx.verdicts)
+    val asked = counting.asked
+    val gov = right("governance state")(ShelleyGovStateRecord.fromStored[E](govOf(j.state.gov)))
+    val env = UtxoEnv[E](j.slot, right("parameters")(record.pparams(j.pp)), certOf.flip(j.cert))
+    for build <- builds; validation <- policies do
+      asked.set(0)
+      given Judge[F, Rec] = Judge.validateNone[F, Rec]
+      val result = Judgment
+        .judge(
+          summon[Judge[F, Rec]].nest(
+            eraRule(env, j.typed, contextOf(j, validation, build), counting, j.ctx.decoder)
+          ),
+          RuleT.Policy.Accumulate
+        )(j.globals, (j.state, gov, Chain.empty))
+      result match
+        case Right(Right(((after, _, _), _))) =>
+          assertEquals(asked.get, 0, s"$build $validation: verdicts asked")
+          // UTXO's change of the state: the inputs spent, the outputs made
+          val keys = after.utxo.utxo.toMap.keySet
+          val id = j.flat.body.id
+          assert(j.flat.body.inputs.forall(in => !keys.contains(in)), s"$build $validation")
+          assert(
+            j.flat.body.outputs.indices.forall(i => keys.contains(TxIn(id, BigInt(i)))),
+            s"$build $validation"
+          )
+        case other => fail(s"$build $validation: $other")
+    // and checked, the signatures are asked for
+    asked.set(0)
+    val checked = Judgment.judge(
+      summon[Judge[F, Rec]].nest(
+        eraRule(
+          env,
+          j.typed,
+          contextOf(j, TxEnv.Validation.All, ReferenceBuild.Release11_1),
+          counting,
+          j.ctx.decoder
+        )
+      ),
+      RuleT.Policy.Accumulate
+    )(j.globals, (j.state, gov, Chain.empty))
+    assert(checked.exists(_.isLeft), checked.toString)
+    assertEquals(asked.get, j.flat.witnesses.vkeys.size)
   }
 
   /** The injections into the era's UTXOW failure (`InjectRuleFailure "UTXOW"`) and the embedding of
@@ -849,6 +1048,29 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     }
 
 object PreAlonzoUtxowSuite extends munit.Assertions:
+  /** Verdicts that count the signature checks asked of them. */
+  final class CountingVerdicts(underlying: Verdicts) extends Verdicts:
+    val asked = new java.util.concurrent.atomic.AtomicInteger(0)
+    def witness(vkey: Bytes, signature: Bytes, message: Bytes) =
+      asked.incrementAndGet()
+      underlying.witness(vkey, signature, message)
+    def opCert(
+        header: xyz.kd5ujc.scarab.ledger.Header.Shelley,
+        slotsPerKesPeriod: BigInt,
+        maxKesEvolutions: BigInt
+    ) = underlying.opCert(header, slotsPerKesPeriod, maxKesEvolutions)
+    def praosVrf(
+        input: xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate.Input,
+        vkey: Bytes,
+        proof: Bytes,
+        output: Bytes
+    ) =
+      underlying.praosVrf(input, vkey, proof, output)
+    def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes) =
+      underlying.tpraosVrf(alpha, vkey, proof, output)
+    def keyHash(vkey: Bytes): Bytes = underlying.keyHash(vkey)
+    def takePrepared(hash: Bytes) = underlying.takePrepared(hash)
+
   import PreAlonzoUtxoSuite.mismatch
 
   /** What an event of UTXO tells, whatever its era's type. */
@@ -914,6 +1136,7 @@ class ShelleyEraUtxowSuite
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Shelley]] =
     ShelleyTx.decode(parts, StateLayout.Node11_1)
   protected def readsLongText: Boolean = true
+  protected val capturedTransactions: Int = 4
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Shelley] =
     ShelleyUtxo.injectShelleyFailure(build)
   protected def eraRule(
@@ -934,8 +1157,8 @@ class ShelleyEraUtxowSuite
     case ShelleyUtxoEvent.TxUTxODiff(consumed, created) =>
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
-  /** Shelley's MultiSig (`evalMultiSig`, `Shelley/Scripts.hs:296-313`, cardano-ledger f649f975):
-    * a signature of a key that signed holds, of another does not; a Timelock form is no MultiSig, so
+  /** Shelley's MultiSig (`evalMultiSig`, `Shelley/Scripts.hs:296-313`, cardano-ledger f649f975): a
+    * signature of a key that signed holds, of another does not; a Timelock form is no MultiSig, so
     * Shelley's witnesses cannot carry one.
     */
   test("Shelley: a MultiSig of the key that signed holds, of another key does not") {
@@ -995,14 +1218,15 @@ abstract class AllegraStyleUtxowSuite[E <: EraTag](
     StateGovState[E] =:= StoredShelleyGovState,
     CertState[E] =:= ShelleyCertState,
     MirSigners[E] =:= Set[Bytes],
-    xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]) extends PreAlonzoUtxowSuite[E](refusalEra, protocolEra, eraName):
+    xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]
+) extends PreAlonzoUtxowSuite[E](refusalEra, protocolEra, eraName):
   import PreAlonzoUtxoSuite.{drop, uint, put}
   import PreAlonzoUtxowSuite.*
 
   protected def readsLongText: Boolean = false
 
-  /** Allegra's Timelock (`evalTimelock`, `Allegra/Scripts.hs:477-497`, cardano-ledger f649f975):
-    * a time start holds when the validity interval starts at it or later, a time expiry when the
+  /** Allegra's Timelock (`evalTimelock`, `Allegra/Scripts.hs:477-497`, cardano-ledger f649f975): a
+    * time start holds when the validity interval starts at it or later, a time expiry when the
     * interval ends at it or earlier; neither holds without that bound.
     */
   test(s"$eraName: a Timelock's time start and expiry against the validity interval") {
@@ -1068,6 +1292,7 @@ class AllegraEraUtxowSuite
   import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
   import PreAlonzoUtxowSuite.*
 
+  protected val capturedTransactions: Int = 2
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Allegra]] =
     AllegraTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Allegra] =
@@ -1110,6 +1335,7 @@ class MaryEraUtxowSuite
   import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf, put, uint}
   import PreAlonzoUtxowSuite.*
 
+  protected val capturedTransactions: Int = 2
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Mary]] =
     MaryTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =
@@ -1148,7 +1374,10 @@ class MaryEraUtxowSuite
     val policy = always
     // one unit minted from nowhere is UTXO's (the value not conserved), not UTXOW's
     val minted =
-      put(9, mapOf(bytesOf(nativeHash(policy)) -> mapOf(bytesOf(Bytes(Vector(1.toByte))) -> uint(1))))
+      put(
+        9,
+        mapOf(bytesOf(nativeHash(policy)) -> mapOf(bytesOf(Bytes(Vector(1.toByte))) -> uint(1)))
+      )
     assertEquals(
       ownByPolicy(withTx(signed)(body = minted))(TxEnv.Validation.NonStatic),
       List(OwnKind.MissingScriptWitnesses)
