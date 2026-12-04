@@ -109,29 +109,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       fields = first.fields.copy(ebHash = next.fields.ebHash)
     )
 
-  private def lead(n: Long): LeiosMinOfferLead = LeiosMinOfferLead(Word64.fromUnsigned(n))
   private def w64(n: BigInt): Word64 = Word64.clamped(n)
   private val one = LeiosNotifyOutgoing.empty.copy(credits = 1)
-
-  // --- the offer lead ---
-
-  test("an endorser block is offered from the lead past the immutable tip, the origin's 0") {
-    assertEquals(lead(10).decision(None, w64(9)), ShouldRelay.DoNotRelay)
-    assertEquals(lead(10).decision(None, w64(10)), ShouldRelay.DoRelay)
-    assertEquals(lead(10).decision(Some(w64(100)), w64(109)), ShouldRelay.DoNotRelay)
-    assertEquals(lead(10).decision(Some(w64(100)), w64(110)), ShouldRelay.DoRelay)
-    assertEquals(lead(0).decision(Some(w64(100)), w64(100)), ShouldRelay.DoRelay)
-  }
-
-  test("the lead is added to the immutable tip's slot modulo 2^64, as the reference adds") {
-    // `unSlotNo slot < unSlotNo immTipSlot + minLead` in Word64: the largest lead the node reads
-    // (`LeiosSettingsSuite`) with a tip at 1 bounds nothing, and with a tip at 0 everything
-    val largest = LeiosMinOfferLead(Word64.fromUnsigned(-1L))
-    assertEquals(largest.decision(Some(w64(1)), w64(0)), ShouldRelay.DoRelay)
-    assertEquals(largest.decision(None, w64(BigInt(2).pow(64) - 2)), ShouldRelay.DoNotRelay)
-    assertEquals(largest.decision(Some(w64(2)), w64(1)), ShouldRelay.DoRelay)
-    assertEquals(largest.decision(Some(w64(2)), w64(0)), ShouldRelay.DoNotRelay)
-  }
 
   // --- one peer's queue ---
 
@@ -169,12 +148,12 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     )
   }
 
-  test("an offer goes out once per part, only for an announced point, to be relayed, on a credit") {
+  test("an offer goes out once per part, only for an announced point, on a credit") {
     val p = first.fields.point
     val offer = Reply.BlockOffer(p, word32(5))
     val announced =
       LeiosNotifyOutgoing(2, Fifo.empty, SortedMap(p -> Set.empty[OfferedPart]), Map.empty)
-    val once = announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay)
+    val once = announced.offering(p, OfferedPart.Body, offer)
     assertEquals(
       once,
       LeiosNotifyOutgoing(
@@ -184,20 +163,19 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         Map.empty
       )
     )
-    // the same part again, or the point not announced, or not to be relayed, or no credit
-    assertEquals(once.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), once)
+    // the same part again, or the point not announced, or no credit
+    assertEquals(once.offering(p, OfferedPart.Body, offer), once)
     assertEquals(
       LeiosNotifyOutgoing.empty
         .copy(credits = 1)
-        .offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay),
+        .offering(p, OfferedPart.Body, offer),
       LeiosNotifyOutgoing.empty.copy(credits = 1)
     )
-    assertEquals(announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoNotRelay), announced)
     val spent = announced.copy(credits = 0)
-    assertEquals(spent.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), spent)
+    assertEquals(spent.offering(p, OfferedPart.Body, offer), spent)
     // the closure is independent of the body
     assertEquals(
-      once.offering(p, OfferedPart.Closure, Reply.BlockTxsOffer(p), ShouldRelay.DoRelay).announced,
+      once.offering(p, OfferedPart.Closure, Reply.BlockTxsOffer(p)).announced,
       SortedMap(p -> Set[OfferedPart](OfferedPart.Body, OfferedPart.Closure))
     )
   }
@@ -358,8 +336,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         central,
         acquired.notifications.subscribe,
         LeiosVotesSuite.noVotes,
-        IO.pure(tip),
-        LeiosMinOfferLead.Default
+        IO.pure(tip)
       )
       .flatTap(replies => replies.pump.background)
 
@@ -453,39 +430,39 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     }
   }
 
-  dirs.test("an endorser block inside the offer lead is not offered; one past it is") { dir =>
-    val inside = first.fields.point
-    val past = next.fields.point
-    // the bound is the second endorser block's slot, which the first is older than
-    val tip = Some(w64(past.slot.toBigInt - LeiosMinOfferLead.Default.slots.toBigInt))
-    (store(dir), Resource.eval(LeiosAcquired.create[IO])).tupled.use { (rocks, acquired) =>
-      val notifying = acquired.notifying(rocks)
-      for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        a <- chainSyncOfA(central, notifying)
-        replies <- served(central, acquired, tip).use { b =>
-          for
-            _ <- credited(b, 4)
-            _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
-            _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
-            _ <- ok(notifying.writeEbBody(inside, body(1), Vector.empty))
-            _ <- ok(notifying.writeEbBody(past, body(2), Vector.empty))
-            // the offers are taken in the order of the notifications, so the first offer queued
-            // being the second endorser block's shows the first one's was dropped
-            replies <- b.next.replicateA(3)
-          yield replies
-        }
-      yield
-        assert(inside.slot.toBigInt < past.slot.toBigInt)
-        assertEquals(
+  dirs.test("every endorser block announced is offered, one slot past the immutable tip too") {
+    dir =>
+      // rc-2026w49 offers what the node acquires wherever its announcement is still relayed, with no
+      // lead from the immutable tip (`leiosOfferRelay`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/Leios/NotifyLog.hs:184-217`)
+      val near = first.fields.point
+      val later = next.fields.point
+      val tip = Some(w64(near.slot.toBigInt - 1))
+      (store(dir), Resource.eval(LeiosAcquired.create[IO])).tupled.use { (rocks, acquired) =>
+        val notifying = acquired.notifying(rocks)
+        for
+          central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+          a <- chainSyncOfA(central, notifying)
+          replies <- served(central, acquired, tip).use { b =>
+            for
+              _ <- credited(b, 4)
+              _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
+              _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
+              _ <- ok(notifying.writeEbBody(near, body(1), Vector.empty))
+              _ <- ok(notifying.writeEbBody(later, body(2), Vector.empty))
+              replies <- b.next.replicateA(4)
+            yield replies
+          }
+        yield assertEquals(
           replies,
           List(
             announcementOf(first),
             announcementOf(next),
-            Reply.BlockOffer(past, word32(body(2).encoded.size.toLong))
+            Reply.BlockOffer(near, word32(body(1).encoded.size.toLong)),
+            Reply.BlockOffer(later, word32(body(2).encoded.size.toLong))
           )
         )
-    }
+      }
   }
 
   dirs.test("a body already stored is offered for a point announced after it") { dir =>
@@ -537,8 +514,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             acquired.notifications.subscribe,
             Resource.pure(voted),
-            IO.pure(None),
-            LeiosMinOfferLead.Default
+            IO.pure(None)
           )
           .use { b =>
             for
@@ -588,8 +564,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             Resource.pure(notified),
             Resource.pure(voted),
-            IO.pure(None),
-            LeiosMinOfferLead.Default
+            IO.pure(None)
           )
           .use { b =>
             for
@@ -637,8 +612,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             Resource.pure(notified),
             Resource.pure(voted),
-            IO.pure(None),
-            LeiosMinOfferLead.Default
+            IO.pure(None)
           )
           .use { b =>
             credited(b, credits + 1) *>
@@ -724,8 +698,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             acquired.notifications.subscribe,
             LeiosVotesSuite.noVotes,
-            IO.pure(None),
-            LeiosMinOfferLead.Default
+            IO.pure(None)
           )
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:

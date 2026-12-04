@@ -22,24 +22,6 @@ import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 enum ShouldRelay derives CanEqual:
   case DoRelay, DoNotRelay
 
-/** How many slots past the immutable tip an endorser block must be to be offered
-  * (`LeiosMinOfferLead`, `LeiosDemoLogic.hs` 2365-2385 at ouroboros-consensus 2416493b): not a
-  * protocol parameter, each node configures its own (`LeiosMinOfferLead` of the node's
-  * configuration, cardano-node b004fe0c `Configuration/POM.hs:444`).
-  */
-final case class LeiosMinOfferLead(slots: Word64):
-  /** `leiosOfferRelayDecision` (`LeiosDemoLogic.hs` 2353-2363): an endorser block of `slot` is
-    * offered unless `slot < immTip + lead`, the origin's slot 0, the sum taken in `Word64` and so
-    * modulo 2^64 as the reference adds.
-    */
-  def decision(immTip: Option[Word64], slot: Word64): ShouldRelay =
-    val bound = Word64.fromUnsigned((immTip.fold(BigInt(0))(_.toBigInt) + slots.toBigInt).toLong)
-    if slot.toBigInt < bound.toBigInt then ShouldRelay.DoNotRelay else ShouldRelay.DoRelay
-
-object LeiosMinOfferLead:
-  /** `defaultLeiosMinOfferLead` (`LeiosDemoLogic.hs` 2384-2385): an hour of one-second slots. */
-  val Default: LeiosMinOfferLead = LeiosMinOfferLead(Word64.fromUnsigned(3600L))
-
 /** One downstream peer's LeiosNotify queue, its credits and what it has been announced
   * (`OutgoingLeiosNotify` and the credit counter, `NodeToNode.hs` 408-428 and 769-785 at
   * ouroboros-consensus 2416493b): `credits` the requests no reply is queued for yet, `messages` the
@@ -72,27 +54,22 @@ final case class LeiosNotifyOutgoing(
     )
 
   /** `offer` and the pump's enqueue (`NodeToNode.hs` 885-933): the offer of `part` of `point`,
-    * `reply`, is queued and recorded where it is to be relayed, this peer was announced the point,
-    * the part was not offered to it, and it has a credit; otherwise it is dropped.
+    * `reply`, is queued and recorded where this peer was announced the point, the part was not
+    * offered to it, and it has a credit; otherwise it is dropped. rc-2026w49 offers what the node
+    * acquires wherever the announcement of its point is still relayed (`leiosOfferRelay`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:184-217`), with no lead
+    * from the immutable tip: its node reads no `LeiosMinOfferLead`.
     */
-  def offering(
-      point: EbPoint,
-      part: OfferedPart,
-      reply: Reply,
-      relay: ShouldRelay
-  ): LeiosNotifyOutgoing =
-    relay match
-      case ShouldRelay.DoNotRelay => this
-      case ShouldRelay.DoRelay =>
-        announced.get(point) match
-          case Some(offered) if !offered.contains(part) && credits > 0 =>
-            LeiosNotifyOutgoing(
-              credits - 1,
-              messages.enqueue(reply),
-              announced.updated(point, offered + part),
-              announcingBlocks
-            )
-          case Some(_) | None => this
+  def offering(point: EbPoint, part: OfferedPart, reply: Reply): LeiosNotifyOutgoing =
+    announced.get(point) match
+      case Some(offered) if !offered.contains(part) && credits > 0 =>
+        LeiosNotifyOutgoing(
+          credits - 1,
+          messages.enqueue(reply),
+          announced.updated(point, offered + part),
+          announcingBlocks
+        )
+      case Some(_) | None => this
 
   /** The pump's enqueue of a vote of the vote state's subscription (`pumpNext`'s `getNextVote`,
     * `NodeToNode.hs` 859 and 915-933): `MsgLeiosVotes` of the one vote, queued where this peer was
@@ -244,8 +221,8 @@ object LeiosCentral:
     )
 
 /** The node's LeiosNotify servers (`hLeiosNotifyServer`, `NodeToNode.hs` 769-936 at
-  * ouroboros-consensus 2416493b) over the central announcement state, the store's notifications,
-  * the immutable tip's slot and the node's offer lead.
+  * ouroboros-consensus 2416493b) over the central announcement state, the store's notifications and
+  * the immutable tip's slot.
   */
 private[node] object LeiosNotifyRelay:
   /** One run of a peer's server: the store's notifications and the vote state's votes subscribed to
@@ -254,16 +231,15 @@ private[node] object LeiosNotifyRelay:
     * pump's `finally`). Its replies count requests into credits (`incr`) and take the queue's next
     * reply (`next`); its pump takes whichever of a notification and a vote comes first
     * (`pumpNext`), pruning first what the peer was announced to the immutable tip: a notification
-    * becomes an offer, dropped where it is not to be relayed, was not announced to the peer, was
-    * offered to it already, or finds it with no credit; a vote becomes `MsgLeiosVotes` of it,
-    * dropped where the peer has no credit.
+    * becomes an offer, dropped where it was not announced to the peer, was offered to it already,
+    * or finds it with no credit; a vote becomes `MsgLeiosVotes` of it, dropped where the peer has
+    * no credit.
     */
   def server[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
       notifications: Resource[F, Queue[F, LeiosEbNotification]],
       votes: Resource[F, Queue[F, Vote]],
       immutableTip: F[Option[Word64]],
-      lead: LeiosMinOfferLead,
       depth: Int = LeiosNotifyServer.PipelineDepth
   )(using F: Async[F]): Resource[F, LeiosNotifyServer.Replies[F]] =
     for
@@ -328,7 +304,7 @@ private[node] object LeiosNotifyRelay:
             next match
               case Left(notification) =>
                 val (point, part, reply) = LeiosNotifyOutgoing.offer(notification)
-                pruned.offering(point, part, reply, lead.decision(tip, point.slot))
+                pruned.offering(point, part, reply)
               case Right(vote) => pruned.voting(vote)
           }
         )

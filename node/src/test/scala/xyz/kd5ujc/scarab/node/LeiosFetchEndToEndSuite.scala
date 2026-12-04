@@ -204,7 +204,6 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
                   _ => IO.pure(None),
                   acquired.notifications.subscribe,
                   IO.pure(None),
-                  LeiosMinOfferLead.Default,
                   LeiosMempoolPull.none[IO],
                   txCache
                 )

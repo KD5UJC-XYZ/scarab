@@ -46,8 +46,7 @@ final class LeiosFetchNode[F[_]] private (
     onset: BigInt => F[Option[FiniteDuration]],
     fatal: LeiosStoreError => F[Unit],
     notifications: Resource[F, Queue[F, LeiosEbNotification]],
-    immutableTip: F[Option[Word64]],
-    lead: LeiosMinOfferLead
+    immutableTip: F[Option[Word64]]
 )(using F: Async[F]):
   /** The ChainSync client's Leios handling of the connection whose vars are `vars`
     * ([[LeiosChainSync]]): the client runs inside the peer's bracket, as the reference's does
@@ -190,12 +189,11 @@ final class LeiosFetchNode[F[_]] private (
 
   /** The replies of one run of the LeiosNotify server (`hLeiosNotifyServer`, `NodeToNode.hs`
     * 769-936 at ouroboros-consensus 2416493b; [[LeiosNotifyRelay.server]]): the announcements the
-    * node relays, the offers of what its store acquires, each held to the offer lead from the
-    * immutable tip, and the votes of `votes`, the vote state's subscription
-    * ([[LeiosVotes.subscribe]]).
+    * node relays, the offers of what its store acquires, and the votes of `votes`, the vote state's
+    * subscription ([[LeiosVotes.subscribe]]).
     */
   def notifier(votes: Resource[F, Queue[F, Vote]]): Resource[F, LeiosNotifyServer.Replies[F]] =
-    LeiosNotifyRelay.server(central, notifications, votes, immutableTip, lead)
+    LeiosNotifyRelay.server(central, notifications, votes, immutableTip)
 
   /** `processAnnouncementCentrally` of an announcement that is not a peer's ChainSync roll-forward,
     * such as one the node forged (`ForgedLocally`, `LeiosDemoLogic.hs` 1784-1853 and 2399-2425):
@@ -273,7 +271,7 @@ object LeiosFetchNode:
     * queue its peers share ([[LeiosFetchArrival.WriterQueueDepth]]); the store's failure goes to
     * `fatal`, and an exception in one of them to `defect`, each of which stops the node. `onset`
     * places a slot on the wall clock since the system start. Its LeiosNotify servers ([[notifier]])
-    * offer from `notifications`, the store's, held to `lead` from the slot of the immutable tip
+    * offer from `notifications`, the store's, pruned to the slot of the immutable tip
     * `immutableTipNow` reads. A body's transactions are pulled from the node's mempool through
     * `pull` ([[LeiosMempoolPull]]), as the reference's fetch clients pull them
     * (`Ouroboros/Consensus/Network/NodeToNode.hs` 950-952 at 2416493b), and its handlers keep the
@@ -289,7 +287,6 @@ object LeiosFetchNode:
       onset: BigInt => F[Option[FiniteDuration]],
       notifications: Resource[F, Queue[F, LeiosEbNotification]],
       immutableTipNow: F[Option[Word64]],
-      lead: LeiosMinOfferLead,
       pull: LeiosMempoolPull[F],
       txCache: LeiosTxCache[F],
       prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[Unit]] = None
@@ -318,7 +315,6 @@ object LeiosFetchNode:
         onset,
         fatal,
         notifications,
-        immutableTipNow,
-        lead
+        immutableTipNow
       )
     )

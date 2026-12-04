@@ -176,8 +176,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     val p = EbPoint(slot(10), LeiosEb.hashOf(eb.transactions.toVector))
     val size = BytesSize.wrap(eb.encoded.size.toLong)
     val closure = BytesSize.wrap(txs.map(_.size.toLong).sum)
-    // no lead, so that the endorser block of slot 10 is offered from the origin
-    val noLead = LeiosMinOfferLead(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(0L))
     (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
       (ours, theirs, settling) =>
         for
@@ -201,7 +199,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   _ => IO.pure(None),
                   acquired.notifications.subscribe,
                   IO.pure(None),
-                  noLead,
                   LeiosMempoolPull.none[IO],
                   txCache
                 )
@@ -287,7 +284,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     _ => IO.pure(None),
                     Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                     IO.pure(None),
-                    LeiosMinOfferLead.Default,
                     LeiosMempoolPull.none[IO],
                     txCache
                   )
@@ -338,7 +334,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   _ => IO.pure(None),
                   Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                   IO.pure(None),
-                  LeiosMinOfferLead.Default,
                   LeiosMempoolPull.none[IO],
                   txCache
                 )
@@ -427,7 +422,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     _ => IO.pure(None),
                     Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                     IO.pure(None),
-                    LeiosMinOfferLead.Default,
                     LeiosMempoolPull.none[IO],
                     txCache
                   )
