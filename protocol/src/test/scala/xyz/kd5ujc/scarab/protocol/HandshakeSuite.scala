@@ -108,16 +108,15 @@ class HandshakeSuite extends munit.FunSuite:
       case Left(ProtocolError.NetworkMagicOutsideUint32) => true
       case _                                             => false
     })
-    assert(
-      decodeData(
-        ntn,
-        14,
-        Term.Arr(Vector(Term.Integer(-1), Term.Bool(true), Term.Integer(0), Term.Bool(false)))
-      ) match {
-        case Left(ProtocolError.NetworkMagicOutsideUint32) => true
-        case _                                             => false
-      }
+    // node-to-node: `decodeNetworkMagic` of `nodeToNodeCodecCBORTerm` (ouroboros-network
+    // 7732e7ec `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:214-217`)
+    val negative = decodeData(
+      ntn,
+      14,
+      Term.Arr(Vector(Term.Integer(-1), Term.Bool(true), Term.Integer(0), Term.Bool(false)))
     )
+    assertEquals(negative, Left(ProtocolError.NtNMagicOutOfBound(-1)))
+    assertEquals(negative.left.map(_.message), Left("networkMagic out of bound: -1"))
     assert(
       decodeData(ntc, 16, Term.Arr(Vector(Term.Integer(BigInt(1) << 32), Term.Bool(false)))) match {
         case Left(ProtocolError.NetworkMagicOutsideUint32) => true
@@ -125,15 +124,19 @@ class HandshakeSuite extends munit.FunSuite:
       }
     )
   }
-  test("selected data exact arity, definite list and typed flags") {
-    assert(decodeData(ntn, 14, data(16)) match {
-      case Left(ProtocolError.NtNDataArity) => true
-      case _                                => false
-    })
-    assert(decodeData(ntn, 16, data(14)) match {
-      case Left(ProtocolError.NtNDataArity) => true
-      case _                                => false
-    })
+  test("selected data refused as the reference's decodeTerm refuses it, in its words") {
+    // `decodeTerm` of `nodeToNodeCodecCBORTerm` (ouroboros-network 7732e7ec
+    // `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:202-241`): the shape, then
+    // the magic, the peer sharing and the Peras flag
+    def refusal(v: Int, d: Term): Either[String, Data] = decodeData(ntn, v, d).left.map(_.message)
+    assertEquals(
+      refusal(14, data(16)),
+      Left("invalid encoding for perasSupport given the version NodeToNodeV_14: [TBool False]")
+    )
+    assertEquals(
+      refusal(16, data(14)),
+      Left("invalid encoding for perasSupport given the version NodeToNodeV_16: []")
+    )
     assert(dataTerm(ntn, 15, Data(2, peras = true)) match {
       case Left(ProtocolError.PerasRequiresVersion16) => true
       case _                                          => false
@@ -142,16 +145,19 @@ class HandshakeSuite extends munit.FunSuite:
       case Left(ProtocolError.NtCHasNoNtNFeatures) => true
       case _                                       => false
     })
-    val invalid = Vector("83010e8402f502f4", "83010e84020000f4", "83010e9f02f500f4ff")
-    invalid.foreach(hex =>
+    val invalid = Vector(
+      "83010e8402f502f4" -> "peerSharing is out of bound: 2",
+      "83010e84020000f4" ->
+        "unexpected encoding when decoding NodeToNodeVersionData: TList [TInt 2,TInt 0,TInt 0,TBool False]",
+      "83010e9f02f500f4ff" ->
+        "unexpected encoding when decoding NodeToNodeVersionData: TListI [TInt 2,TBool True,TInt 0,TBool False]",
+      // a magic past 32 bits before a peer sharing out of bound: the magic's refusal
+      "83010e841b0000000100000000f502f4" -> "networkMagic out of bound: 4294967296"
+    )
+    invalid.foreach((hex, text) =>
       read(hex) match
         case Message.Accept(v, d) =>
-          assert(decodeData(ntn, v, d) match {
-            case Left(ProtocolError.ExpectedBoolean) | Left(ProtocolError.ExpectedDefiniteArray) |
-                Left(ProtocolError.PeerSharingMustBe0Or1) =>
-              true
-            case _ => false
-          })
+          assertEquals(decodeData(ntn, v, d).left.map(_.message), Left(text))
         case _ => fail("expected accept")
     )
   }
@@ -269,10 +275,10 @@ class HandshakeSuite extends munit.FunSuite:
       case Left(ProtocolError.NetworkMagicMismatch) => true
       case _                                        => false
     })
-    assert(c.receive(Message.Accept(14, Term.Bool(false))) match {
-      case Left(ProtocolError.ExpectedDefiniteArray) => true
-      case _                                         => false
-    })
+    assertEquals(
+      c.receive(Message.Accept(14, Term.Bool(false))).map(_ => ()),
+      Left(ProtocolError.NtNDataUnexpected(Term.Bool(false)))
+    )
     val (done, r) = right(c.receive(Message.Accept(14, data(14))))
     assertEquals(done.state, State.Done)
     assertEquals(r, Result.Negotiated(14, Data(2)))
@@ -330,23 +336,29 @@ class HandshakeSuite extends munit.FunSuite:
     assert(capError.message.contains("byte limit"))
   }
   test("float/simple/tag/bytes in known generic data retain raw syntax until selected validation") {
+    // refused as `decodeTerm` refuses them, the term shown as cborg's `Term` (ouroboros-network
+    // 7732e7ec `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:239`)
     Vector(
-      "f93c00",
-      "fa3f800000",
-      "fb3ff0000000000000",
-      "f6",
-      "f7",
-      "f820",
-      "c14100",
-      "5f41004101ff"
+      "f93c00" -> Some("THalf 1.0"),
+      "fa3f800000" -> Some("TFloat 1.0"),
+      "fb3ff0000000000000" -> Some("TDouble 1.0"),
+      "f6" -> Some("TNull"),
+      "f7" -> None,
+      "f820" -> Some("TSimple 32"),
+      "c14100" -> Some("TTagged 1 (TBytes \"\\NUL\")"),
+      "5f41004101ff" -> Some("TBytesI \"\\NUL\\SOH\"")
     )
-      .foreach { term =>
+      .foreach { (term, shown) =>
         read("8200a10e" + term) match
           case Message.Propose(Vector((14, t))) =>
-            assert(decodeData(ntn, 14, t) match {
-              case Left(ProtocolError.ExpectedDefiniteArray) => true
-              case _                                         => false
-            })
+            val refused = decodeData(ntn, 14, t)
+            assertEquals(refused, Left(ProtocolError.NtNDataUnexpected(t)))
+            shown.foreach(s =>
+              assertEquals(
+                refused.left.map(_.message),
+                Left(s"unexpected encoding when decoding NodeToNodeVersionData: $s")
+              )
+            )
           case m => fail(s"unexpected $m")
       }
   }
