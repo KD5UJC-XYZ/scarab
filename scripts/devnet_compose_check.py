@@ -1,44 +1,53 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""The newcomer devnet's Compose file (`docker/devnet/compose.yaml`, #1630) run end to end, as a newcomer runs it.
+"""The newcomer devnet's Compose files (#1630) run end to end, as a newcomer runs them: `docker/devnet/compose.yaml`,
+in which Scarab forges alone (`single`), and `docker/devnet/cluster.yaml`, in which Scarab is one pool of three
+beside two pools of the official cardano-node image (`cluster`).
 
     python3 scripts/devnet_compose_check.py --build                 an image of this checkout first (the CI job)
     python3 scripts/devnet_compose_check.py --image scarab:local    an image already built
-    python3 scripts/devnet_compose_check.py                         the release image the file names
+    python3 scripts/devnet_compose_check.py                         the release image the files name
+    python3 scripts/devnet_compose_check.py --file cluster ...      one file only (`--file` may be given twice)
 
-The file runs unchanged, with a second Compose file (written to a temporary directory) that publishes the node's
+Each file runs unchanged, with a second Compose file (written to a temporary directory) that publishes Scarab's
 node-to-node port on `--port` of the loopback address instead of 3001 and, with `--build` or `--image`, names the
-Scarab image. The project is `--project`, by default a name of the run's own, and the port, by default, one that
-is free. The run refuses (status 2) a project that another check holds (a lock file in the temporary directory) or
-that already has a container or a volume, its own volume's name among them, since its teardown removes everything
-the project has. So it runs beside a devnet of the file's own name, or another check. First the file alone, as it is
-published, is resolved with `docker compose config`, and every mount of its services must be its volume. The phases,
-each judged before the next starts:
+Scarab image. A file's project is `<--project>-<file>` (`--project` is by default a name of the run's own), and the
+port is by default one that is free. The run refuses (status 2), before it runs anything, a project that another
+check holds (a lock file in the temporary directory) or that already has a container or a volume, its own volume's
+name among them, since its teardown removes everything the project has. So it runs beside a devnet of a file's own
+name, or another check. First each file alone, as it is published, is resolved with `docker compose config`, and
+every mount of its services must be its volume. The phases of a file, each judged before the next starts:
 
 1. `up -d` makes a devnet: the `genesis` service ends with status 0 and says it made one; a second `up -d` at
-   once, while the node starts, leaves it as it is (the same start time); `query tip` through the node's socket,
-   in the `cli` container, reaches block `--blocks` within `--first-block-timeout` seconds; the node's log has
-   `forged` events; the faucet's address holds a UTxO; and a 5 ADA transfer from the faucet's key to a new key,
-   built, signed and submitted with `cardano-cli` in the `cli` container, pays its payee.
-2. Another `up -d`, with the node forging, leaves the devnet as it is: the same start time, and a tip no lower.
-3. The node stopped with `docker compose stop` ends with status 143 (the end of a SIGTERM) within the file's grace;
-   `up -d` with `SCARAB_DEVNET_KEEP=1` resumes the same devnet: the same start time, the tip grows past the one
-   read before the stop, and the transfer's output is still there.
-4. Stopped again, a plain `up -d` makes a new devnet: another start time, and the node forges on it.
+   once, while the nodes start, leaves it as it is (the same start time); `query tip` through Scarab's socket, in
+   the `cli` container, reaches block `--blocks` within `--first-block-timeout` seconds; Scarab's log has `forged`
+   events. In the cluster, within the same time, the chain of each cardano-node pool holds a block of pool 1
+   (Scarab), and Scarab's chain one of each of pools 2 and 3: the pool is in the operational certificate counters of
+   the node's `query protocol-state`, which only a block of the pool on the node's chain puts there. Then the
+   faucet's address holds a UTxO, and a 5 ADA transfer from the faucet's key to a new key, built, signed and
+   submitted with `cardano-cli` through Scarab's socket, pays its payee, through every node's socket.
+2. Another `up -d`, with the nodes forging, leaves the devnet as it is: the same start time, and a tip no lower.
+3. `docker compose stop`, as Ctrl-C stops the devnet, ends Scarab with status 143 (the end of a SIGTERM) within its
+   grace; `up -d` with `SCARAB_DEVNET_KEEP=1` resumes the same devnet: the same start time, the tip grows past the
+   one read before the stop, and the transfer's output is still there.
+4. Stopped again, a plain `up -d` makes a new devnet: another start time, and Scarab's tip grows on it.
 
 Then `down -v`, also after a failure, Ctrl-C or SIGTERM, after which neither a container nor a volume of the project
-is left. Every service's log goes to `--logs` (when given) before the teardown, with `summary.json`. Exit 0 when
-every phase passed, 1 when one failed (its failure printed), 2 on a usage error or a project already in use.
+is left. Every service's log goes to `--logs/<file>/` (when given) before the teardown, and the run's summary to
+`--logs/summary.json`. Exit 0 when every phase of every file passed, 1 when one failed (its failure printed), 2 on a
+usage error or a project already in use.
 
-Needs Docker with Compose 2.34.0 or later, as the file does (docs/running/devnet-compose.md). `--build` runs
+Needs Docker with Compose 2.34.0 or later, as the files do (docs/running/devnet-compose.md). `--build` runs
 `node/assembly` in the JDK image (`scarab-jdk:local`, built from `docker/jdk.Dockerfile`) with the dependency cache,
-as CONTRIBUTING.md builds, and builds the image from `docker/candidate.Dockerfile`, the release image's recipe; the
-image is removed at the end unless `--keep-image`, and an image the run did not build is never removed.
+as CONTRIBUTING.md builds, and builds the image from `docker/candidate.Dockerfile`, the release image's recipe, once
+for both files; the image is removed at the end unless `--keep-image`, and an image the run did not build is never
+removed.
 """
 from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterable
+import contextlib
 import fcntl
 import json
 import os
@@ -52,20 +61,39 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE = ROOT / "docker" / "devnet" / "compose.yaml"
 JDK_IMAGE = "scarab-jdk:local"
 NODE_PORT = 3001  # the node-to-node port inside the Scarab container
 STOP_STATUS = 143  # the end of a SIGTERM
 GRACE = 120  # seconds: the scarab service's stop_grace_period
 AMOUNT = 5_000_000  # lovelace the transfer pays
-SAID = "scarab-devnet: "  # how the genesis service starts the lines that say what it did
-MADE, LEFT, RESUMED = "made a new devnet", "the node is running", "SCARAB_DEVNET_KEEP=1: the node resumes"
+MADE = "made a new devnet"
 PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]*")  # what Compose takes as a project name
 
-# The transfer, run with bash in the `cli` container: a new key, then 5 ADA to its address from the faucet's first
-# UTxO; prints the transaction id and the payee's address.
+
+class File(NamedTuple):
+    """A Compose file of the devnet, and what its genesis service says: the prefix of its lines, and what it says
+    when it leaves a running devnet alone and when it resumes one."""
+    name: str
+    path: Path
+    said: str
+    left: str
+    resumed: str
+    pools: tuple[str, ...]  # the services of its cardano-node pools, and so their sockets' directories
+
+
+FILES = {
+    "single": File("single", ROOT / "docker" / "devnet" / "compose.yaml", "scarab-devnet: ", "the node is running",
+                   "SCARAB_DEVNET_KEEP=1: the node resumes", ()),
+    "cluster": File("cluster", ROOT / "docker" / "devnet" / "cluster.yaml", "scarab-devnet-cluster: ",
+                    "the nodes are running", "SCARAB_DEVNET_KEEP=1: the nodes resume", ("pool2", "pool3")),
+}
+COMPOSE = FILES["single"].path
+
+# The transfer, run with bash in the `cli` container through Scarab's socket: a new key, then 5 ADA to its address
+# from the faucet's first UTxO; prints the transaction id and the payee's address.
 TRANSFER = f"""set -euo pipefail
 cd "$(mktemp -d)"
 cardano-cli conway address key-gen --verification-key-file payee.vkey --signing-key-file payee.skey
@@ -88,7 +116,7 @@ class Failed(Exception):
 # ---------------------------------------------------------------- what the run reads (pure)
 
 def override(port: int, image: str | None) -> str:
-    """The second Compose file: the node's port on `port` of the loopback address, and `image` (never pulled, as it
+    """The second Compose file: Scarab's port on `port` of the loopback address, and `image` (never pulled, as it
     is local) for the Scarab service when one is given."""
     lines = ["services:", "  scarab:"]
     if image is not None:
@@ -114,10 +142,10 @@ def ended(row: dict | None) -> int | None:
     return row.get("ExitCode")
 
 
-def said(log: str) -> list[str]:
-    """What the genesis service said it did, in order: its `scarab-devnet: ` lines without the prefix."""
-    lines = (line.partition(SAID) for line in log.splitlines())
-    return [rest for _, sep, rest in lines if sep]
+def said(log: str, prefix: str) -> list[str]:
+    """What the genesis service said it did, in order: its lines that start with `prefix`, without it."""
+    lines = (line.partition(prefix) for line in log.splitlines())
+    return [rest for head, sep, rest in lines if sep and not head]
 
 
 def events(log: str, name: str) -> list[dict]:
@@ -141,6 +169,18 @@ def block(tip: str) -> int | None:
         return None
     number = answer.get("block") if isinstance(answer, dict) else None
     return number if isinstance(number, int) and not isinstance(number, bool) else None
+
+
+def issuers(state: str) -> set[str]:
+    """The pools (cold key hashes) in the operational certificate counters of a `query protocol-state
+    --output-json` answer: the pools of which a block is on the answering node's chain; empty for an answer that
+    is not one."""
+    try:
+        answer = json.loads(state)
+    except json.JSONDecodeError:
+        return set()
+    counters = answer.get("oCertCounters") if isinstance(answer, dict) else None
+    return set(counters) if isinstance(counters, dict) else set()
 
 
 def lovelace(utxo: str) -> int:
@@ -173,6 +213,19 @@ def wait_for(what: str, condition: Callable[[], object], timeout: float, every: 
             raise Failed(f"{what}: not within {timeout:g} s")
 
 
+def host_mounts(model: dict) -> list[str]:
+    """Every mount of a `docker compose config --format json` model that is not the named volume `devnet`, and every
+    service that mounts another container's volumes."""
+    strange = []
+    for name, service in model.get("services", {}).items():
+        if service.get("volumes_from"):
+            strange.append(f"{name}: volumes_from {service['volumes_from']}")
+        for mount in service.get("volumes", []):
+            if mount.get("type") != "volume" or mount.get("source") != "devnet":
+                strange.append(f"{name}: {mount.get('type')} {mount.get('source')}:{mount.get('target')}")
+    return strange
+
+
 # ---------------------------------------------------------------- Docker
 
 def run(command: list[str], *, env: dict | None = None, timeout: float = 600, check: bool = True,
@@ -185,10 +238,11 @@ def run(command: list[str], *, env: dict | None = None, timeout: float = 600, ch
 
 
 class Devnet:
-    """The project's services, through `docker compose` with the file and its second file."""
+    """A file's services under its project, through `docker compose` with the file and its second file."""
 
-    def __init__(self, project: str, second: Path):
-        self.base = ["docker", "compose", "-p", project, "-f", str(COMPOSE), "-f", str(second)]
+    def __init__(self, file: File, project: str, second: Path):
+        self.file = file
+        self.base = ["docker", "compose", "-p", project, "-f", str(file.path), "-f", str(second)]
 
     def compose(self, *args: str, keep: bool = False, timeout: float = 600, check: bool = True):
         env = {k: v for k, v in os.environ.items() if k != "SCARAB_DEVNET_KEEP"}
@@ -212,6 +266,18 @@ class Devnet:
     def start_time(self) -> str:
         return self.cli("jq -r .systemStart /devnet/env/shelley-genesis.json").stdout.strip()
 
+    def sockets(self) -> dict[str, str]:
+        """Every node's socket in the volume, by service: Scarab's, and each cardano-node pool's."""
+        return {"scarab": "/devnet/node.socket", **{p: f"/devnet/{p}/node.socket" for p in self.file.pools}}
+
+    def pool_id(self, n: int) -> str:
+        return self.cli(f"cardano-cli conway stake-pool id --output-format hex "
+                        f"--cold-verification-key-file /devnet/env/pools-keys/pool{n}/cold.vkey").stdout.strip()
+
+    def issuers(self, socket_path: str) -> set[str]:
+        return issuers(self.cli(f"cardano-cli conway query protocol-state --output-json --socket-path {socket_path}",
+                                timeout=30, check=False).stdout)
+
 
 # ---------------------------------------------------------------- the phases
 
@@ -220,30 +286,44 @@ def up(devnet: Devnet, expected: str, keep: bool = False) -> None:
     devnet.compose("up", "-d", keep=keep)
     status = wait_for("the genesis service ending", lambda: ended(devnet.services().get("genesis")) is not None,
                       timeout=120) and ended(devnet.services().get("genesis"))
-    lines = said(devnet.log("genesis"))
+    lines = said(devnet.log("genesis"), devnet.file.said)
     if status != 0 or not lines or not lines[-1].startswith(expected):
         raise Failed(f"the genesis service ended with {status} saying {lines[-3:]}, not '{expected}...'")
 
 
 def forges(devnet: Devnet, past: int, timeout: float) -> int:
-    """The tip's block number once it is above `past`."""
+    """Scarab's tip's block number once it is above `past`."""
     return wait_for(f"query tip above block {past}", lambda: (lambda b: b if b is not None and b > past else None)(
         devnet.tip()), timeout=timeout)
 
 
 def stop(devnet: Devnet, summary: dict, phase: str) -> None:
-    """The node stopped as Ctrl-C stops it, ending as a SIGTERM ends it, within the file's grace."""
+    """The devnet stopped as Ctrl-C stops it: Scarab ending as a SIGTERM ends it, within its grace."""
     began = time.monotonic()
-    devnet.compose("stop", "scarab", timeout=180)
+    devnet.compose("stop", timeout=GRACE + 60)
     seconds = time.monotonic() - began
-    status = ended(devnet.services().get("scarab"))
+    services = devnet.services()
+    status = ended(services.get("scarab"))
     snapshots = events(devnet.log("scarab"), "shutdownSnapshot")
     summary[phase] = {"stopSeconds": round(seconds, 1), "exitCode": status,
-                      "shutdownSnapshot": snapshots[-1] if snapshots else None}
+                      "shutdownSnapshot": snapshots[-1] if snapshots else None,
+                      **{f"{p}ExitCode": ended(services.get(p)) for p in devnet.file.pools}}
     if status != STOP_STATUS:
-        raise Failed(f"the node ended with {status} when stopped, not {STOP_STATUS}")
+        raise Failed(f"Scarab ended with {status} when stopped, not {STOP_STATUS}")
     if seconds >= GRACE:
-        raise Failed(f"the node took {seconds:.1f} s to stop, not less than the file's grace of {GRACE} s")
+        raise Failed(f"the devnet took {seconds:.1f} s to stop, not less than Scarab's grace of {GRACE} s")
+
+
+def exchanged(devnet: Devnet, timeout: float) -> dict:
+    """In the cluster: each cardano-node pool's chain holds a block of Scarab (pool 1), and Scarab's chain a block of
+    each pool, within `timeout` seconds; the pools' ids."""
+    ids = {n: devnet.pool_id(n) for n in (1, 2, 3)}
+    sockets = devnet.sockets()
+    holds = {**{p: {ids[1]} for p in devnet.file.pools}, "scarab": {ids[2], ids[3]}}
+    for node, wanted in holds.items():
+        wait_for(f"{node}'s chain holding a block of each of {sorted(wanted)}",
+                 lambda node=node, wanted=wanted: wanted <= devnet.issuers(sockets[node]), timeout=timeout)
+    return {f"pool{n}": i for n, i in ids.items()}
 
 
 def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
@@ -251,36 +331,39 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     if config.stderr.strip():
         raise Failed(f"docker compose config warned: {config.stderr.strip()[:300]}")
     # the file alone, as it is published: its services mount the volume and nothing else
-    model = json.loads(run(["docker", "compose", "-f", str(COMPOSE), "config", "--format", "json"]).stdout)
+    model = json.loads(run(["docker", "compose", "-f", str(devnet.file.path), "config", "--format", "json"]).stdout)
     strange = host_mounts(model)
     if strange:
         raise Failed(f"the file mounts something other than its volume: {strange}")
 
     up(devnet, MADE)
     start = devnet.start_time()
-    # a second `up` at once, while the node starts and may have no socket yet, leaves the devnet as it is
-    up(devnet, LEFT)
+    # a second `up` at once, while the nodes start and Scarab may have no socket yet, leaves the devnet as it is
+    up(devnet, devnet.file.left)
     if devnet.start_time() != start:
-        raise Failed(f"a second up while the node started made a new devnet ({devnet.start_time()}, was {start})")
+        raise Failed(f"a second up while the nodes started made a new devnet ({devnet.start_time()}, was {start})")
     tip = forges(devnet, args.blocks - 1, args.first_block_timeout)
     forged = events(devnet.log("scarab"), "forged")
     if not forged:
-        raise Failed("the node's log has no forged event")
+        raise Failed("Scarab's log has no forged event")
+    pools = exchanged(devnet, args.first_block_timeout) if devnet.file.pools else None
     funds = lovelace(devnet.cli('cardano-cli conway query utxo --address "$(cat /devnet/faucet/payment.addr)" '
                                 '--output-json').stdout)
     if funds <= 0:
         raise Failed("the faucet's address holds no UTxO")
     txid, payee = devnet.cli(TRANSFER).stdout.split()
 
-    def paid() -> bool:
-        return pays(devnet.cli(f"cardano-cli conway query utxo --tx-in {txid}#0 --output-json", timeout=30,
-                               check=False).stdout or "{}", payee)
-    wait_for(f"the transfer {txid} paying {payee}", paid, timeout=90)
+    def paid(socket_path: str = "/devnet/node.socket") -> bool:
+        return pays(devnet.cli(f"cardano-cli conway query utxo --tx-in {txid}#0 --output-json "
+                               f"--socket-path {socket_path}", timeout=30, check=False).stdout or "{}", payee)
+    for node, socket_path in devnet.sockets().items():
+        wait_for(f"the transfer {txid} paying {payee}, through {node}'s socket", lambda s=socket_path: paid(s),
+                 timeout=90)
     summary["new"] = {"systemStart": start, "tip": tip, "forgedEvents": len(forged), "firstForged": forged[0],
-                      "faucetLovelace": funds, "transfer": txid}
+                      "pools": pools, "faucetLovelace": funds, "transfer": txid}
 
     before = devnet.tip()
-    up(devnet, LEFT)
+    up(devnet, devnet.file.left)
     after = devnet.tip()
     if devnet.start_time() != start or before is None or after is None or after < before:
         raise Failed(f"a second up changed the devnet: start {devnet.start_time()} (was {start}), "
@@ -289,7 +372,7 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
 
     last = devnet.tip()
     stop(devnet, summary, "stop")
-    up(devnet, RESUMED, keep=True)
+    up(devnet, devnet.file.resumed, keep=True)
     if devnet.start_time() != start:
         raise Failed(f"SCARAB_DEVNET_KEEP=1 made a new devnet ({devnet.start_time()}, was {start})")
     summary["keep"] = {"tipBeforeStop": last, "tip": forges(devnet, last or 0, args.first_block_timeout)}
@@ -303,19 +386,6 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
     if renewed == start:
         raise Failed(f"a plain up after a stop kept the devnet made for {start}")
     summary["renew"] = {"systemStart": renewed, "tip": forges(devnet, -1, args.first_block_timeout)}
-
-
-def host_mounts(model: dict) -> list[str]:
-    """Every mount of a `docker compose config --format json` model that is not the named volume `devnet`, and every
-    service that mounts another container's volumes."""
-    strange = []
-    for name, service in model.get("services", {}).items():
-        if service.get("volumes_from"):
-            strange.append(f"{name}: volumes_from {service['volumes_from']}")
-        for mount in service.get("volumes", []):
-            if mount.get("type") != "volume" or mount.get("source") != "devnet":
-                strange.append(f"{name}: {mount.get('type')} {mount.get('source')}:{mount.get('target')}")
-    return strange
 
 
 def remains(project: str) -> list[str]:
@@ -334,7 +404,7 @@ def teardown(devnet: Devnet, project: str, logs: Path | None, summary: dict) -> 
     try:
         if logs is not None:
             logs.mkdir(parents=True, exist_ok=True)
-            for service in ("genesis", "scarab", "cli"):
+            for service in ("genesis", "scarab", *devnet.file.pools, "cli"):
                 got = devnet.compose("logs", "--no-color", service, check=False)
                 if got.returncode != 0:
                     problems.append(f"the {service} service's log was not read ({got.returncode}): "
@@ -394,20 +464,25 @@ def build(tag: str) -> None:
              "-t", tag, context], timeout=1800)
 
 
+# ---------------------------------------------------------------- the run
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     image = parser.add_mutually_exclusive_group()
     image.add_argument("--build", action="store_true", help="build an image of this checkout and use it")
     image.add_argument("--image", help="a Scarab image already built (never pulled)")
+    parser.add_argument("--file", action="append", choices=list(FILES),
+                        help="a file to run (default: both, single first)")
     parser.add_argument("--project", default=f"scarab-devnet-check-{os.getpid()}",
-                        help="the Compose project name, which no container or volume may have yet "
-                             "(default: one of this run's own)")
-    parser.add_argument("--port", type=int, help="the loopback port the node's port is published on "
+                        help="the start of the Compose project names, `<project>-<file>`, which no container or volume "
+                             "may have yet (default: one of this run's own)")
+    parser.add_argument("--port", type=int, help="the loopback port Scarab's port is published on "
                                                  "(default: one that is free)")
     parser.add_argument("--blocks", type=int, default=3, help="the block number the first tip must reach")
     parser.add_argument("--first-block-timeout", type=float, default=180.0,
-                        help="seconds for the node to forge after an up")
+                        help="seconds for Scarab to forge, and in the cluster for the nodes to exchange blocks, "
+                             "after an up")
     parser.add_argument("--logs", type=Path, help="a directory for every service's log and summary.json")
     parser.add_argument("--keep-image", action="store_true",
                         help="keep the image --build made, as scarab-devnet-check:<project>")
@@ -419,71 +494,93 @@ def main(argv: list[str] | None = None) -> int:
                      "starting with a letter or a digit")
     if args.logs is not None and args.logs.exists() and not args.logs.is_dir():
         parser.error(f"--logs {args.logs} is not a directory")
+    files = [FILES[name] for name in dict.fromkeys(args.file or FILES)]
 
-    # the project is the run's own only if no other run holds it and nothing of it exists yet: the teardown
-    # removes everything it has
-    claim_path = Path(tempfile.gettempdir()) / f"scarab-devnet-check-{args.project}.lock"
-    with claim_path.open("w") as claim:
-        try:
-            fcntl.flock(claim, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            print(f"another check runs the Compose project {args.project}", file=sys.stderr)
-            return 2
-        try:
-            return owned(args)
-        finally:
-            claim_path.unlink(missing_ok=True)
+    # a project is the run's own only if no other run holds it and nothing of it exists yet: the teardown removes
+    # everything it has
+    with contextlib.ExitStack() as claims:
+        for file in files:
+            project = f"{args.project}-{file.name}"
+            path = Path(tempfile.gettempdir()) / f"scarab-devnet-check-{project}.lock"
+            claim = claims.enter_context(path.open("w"))
+            try:
+                fcntl.flock(claim, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                print(f"another check runs the Compose project {project}", file=sys.stderr)
+                return 2
+            claims.callback(path.unlink, missing_ok=True)
+            try:
+                taken = remains(project)
+            except (Failed, OSError, subprocess.SubprocessError) as e:
+                print(f"Docker did not list the project's containers and volumes: {e}", file=sys.stderr)
+                return 2
+            if taken:
+                print(f"the Compose project {project} already has containers or volumes {taken}; "
+                      f"choose another --project", file=sys.stderr)
+                return 2
+        return owned(args, files)
 
 
-def owned(args: argparse.Namespace) -> int:
-    """The run, once the project is claimed: refused (2) when the project has containers or volumes already."""
-    try:
-        taken = remains(args.project)
-    except (Failed, OSError, subprocess.SubprocessError) as e:
-        print(f"Docker did not list the project's containers and volumes: {e}", file=sys.stderr)
-        return 2
-    if taken:
-        print(f"the Compose project {args.project} already has containers or volumes {taken}; "
-              f"choose another --project", file=sys.stderr)
-        return 2
-    port = args.port if args.port is not None else free_port()
+def owned(args: argparse.Namespace, files: list[File]) -> int:
+    """The run, once every file's project is claimed: the image built (with `--build`), then each file's phases and
+    teardown, then the image removed (when the run built it)."""
     # a tag of the run's own, unless the image is kept: an image the run did not build is never removed
     tag = (f"scarab-devnet-check:{args.project}" if args.keep_image
            else f"scarab-devnet-check:{args.project}-{secrets.token_hex(4)}") if args.build else args.image
-    # `docker stop`, a CI runner's cancellation: the teardown runs, as on Ctrl-C
-    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
-    summary: dict = {"project": args.project, "port": port, "image": tag or "the file's own"}
+    summary: dict = {"image": tag or "the files' own"}
     failures: list[str] = []
     built = False  # the image is removed only if this run built it
-    with tempfile.TemporaryDirectory(prefix="devnet-compose-") as scratch:
-        second = Path(scratch) / "check.yaml"
-        second.write_text(override(port, tag))
-        devnet = Devnet(args.project, second)
-        try:
-            if args.build:
-                build(tag)
-                built = True
-            check(devnet, args, summary)
-        except (Failed, subprocess.SubprocessError, OSError, ValueError, KeyError) as e:
-            failures.append(f"{type(e).__name__}: {e}")
-        finally:
-            # nothing interrupts the teardown once it began
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            failures += teardown(devnet, args.project, args.logs, summary)
-            if built and not args.keep_image:
-                try:
-                    run(["docker", "image", "rm", tag], timeout=120)
-                except (Failed, OSError, subprocess.SubprocessError) as e:
-                    failures.append(f"the image {tag} was not removed: {e}")
+    # `docker stop`, a CI runner's cancellation: the teardown runs, as on Ctrl-C
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    try:
+        if args.build:
+            build(tag)
+            built = True
+        for file in files:
+            summary[file.name], failed = run_file(args, file, tag)
+            failures += [f"{file.name}: {f}" for f in failed]
+    except (Failed, subprocess.SubprocessError, OSError) as e:
+        failures.append(f"the image: {type(e).__name__}: {e}")
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if built and not args.keep_image:
+            try:
+                run(["docker", "image", "rm", tag], timeout=120)
+            except (Failed, OSError, subprocess.SubprocessError) as e:
+                failures.append(f"the image {tag} was not removed: {e}")
     if args.logs is not None:
         try:
-            (args.logs / "summary.json").write_text(json.dumps({**summary, "failures": failures, "passed": not failures}, indent=2) + "\n")
+            (args.logs / "summary.json").write_text(
+                json.dumps({**summary, "failures": failures, "passed": not failures}, indent=2) + "\n")
         except OSError as e:
             failures.append(f"summary.json was not written: {e}")
     summary["failures"] = failures
     summary["passed"] = not failures
     print(json.dumps(summary, indent=2))
     return 0 if not failures else 1
+
+
+def run_file(args: argparse.Namespace, file: File, tag: str | None) -> tuple[dict, list[str]]:
+    """One file's phases, then its teardown, whatever the phases did; its summary and failures."""
+    project = f"{args.project}-{file.name}"
+    port = args.port if args.port is not None else free_port()
+    summary: dict = {"project": project, "port": port}
+    failures: list[str] = []
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+    with tempfile.TemporaryDirectory(prefix="devnet-compose-") as scratch:
+        second = Path(scratch) / "check.yaml"
+        second.write_text(override(port, tag))
+        devnet = Devnet(file, project, second)
+        try:
+            check(devnet, args, summary)
+        except (Failed, subprocess.SubprocessError, OSError, ValueError, KeyError) as e:
+            failures.append(f"{type(e).__name__}: {e}")
+        finally:
+            # nothing interrupts the teardown once it began
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            failures += teardown(devnet, project, None if args.logs is None else args.logs / file.name, summary)
+    return summary, failures
+
 
 if __name__ == "__main__":
     sys.exit(main())
