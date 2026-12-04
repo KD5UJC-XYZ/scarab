@@ -521,6 +521,32 @@
    ]
   },
   {
+   "name": "plutus",
+   "aliases": [
+    "plutus-core"
+   ],
+   "repository": "IntersectMBO/plutus",
+   "version": "1.73.0.0",
+   "revision": "889179340895f53f3fbf00502d220fedfbb5b737",
+   "urlPattern": "https://github.com/IntersectMBO/plutus/commit/{revision}",
+   "role": "Leios testnet reference: the plutus-core and plutus-ledger-api 1.73.0.0 that the re-cut Leios build rc-2026w49 (cardano-node 78843ec2) links, resolved from CHaP at the index-state 2026-12-01T19:19:30Z (CHaP's revision of the release): batch 7 from protocol 12 in every language, and keepPolicies and dropPolicies bounded by a list of 256 policy ids (#1573).",
+   "dependents": [
+    "plutus/src/test/resources/plutus-reference/releases.json",
+    "docs/compatibility/plutus-v4-dijkstra.md",
+    "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "Leios testnet reference: the ledger of the re-cut Leios build rc-2026w49 (cardano-node 78843ec2), whose PlutusV4 genesis cost models take all 369 parameters of plutus 1.73.0.0 (#1573).",
+   "dependents": [
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisCostModels.scala"
+   ]
+  },
+  {
    "name": "jblst",
    "repository": "Consensys-Incorporated/jblst",
    "version": "0.3.18",

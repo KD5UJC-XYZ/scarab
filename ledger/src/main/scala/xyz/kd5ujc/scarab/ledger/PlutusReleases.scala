@@ -18,16 +18,16 @@ object PlutusReleases:
     *   - 11.1: cardano-node 11.1.3 links plutus 1.70.0.0, whose verdicts below protocol 12 are
     *     1.71.0.0's ([[PlutusRelease.Plutus1_71]]);
     *   - 11.2: cardano-node 11.2.1 links plutus 1.71.0.0 (ADR 0027, amendment of 2026-11-15);
-    *   - Leios: rc-2026w49 (cardano-node 2570ee81, CHaP index-state 2026-11-18T19:33:14Z) links
-    *     plutus 1.72.0.0, CHaP's revision `152220ae`: cardano-api 3f505f1b asks for `^>=1.71`, the
-    *     node's `allow-newer: cardano-api:*` lifts the upper bound, and 1.73.0.0 entered CHaP only
-    *     on 2026-12-01. The builds up to rc-2026w48 linked 1.71.0.0; the build value follows the
-    *     release it is pinned at (#1573).
+    *   - Leios: the re-cut rc-2026w49 (cardano-node 78843ec2, CHaP index-state
+    *     2026-12-01T19:19:30Z, cardano-ledger fa5547e6 asking for `plutus-ledger-api >=1.73`) links
+    *     plutus 1.73.0.0, CHaP's revision `88917934`. Its first cut (cardano-node 2570ee81) linked
+    *     1.72.0.0 and the builds up to rc-2026w48 1.71.0.0; the build value follows the release it
+    *     is pinned at (#1573).
     */
   def of(build: ReferenceBuild): PlutusRelease = build match
     case ReferenceBuild.Release11_1 => PlutusRelease.Plutus1_71
     case ReferenceBuild.Release11_2 => PlutusRelease.Plutus1_71
-    case ReferenceBuild.Leios       => PlutusRelease.Plutus1_72
+    case ReferenceBuild.Leios       => PlutusRelease.Plutus1_73
 
   /** The node's backend for `build` and a maximum heap of `maxHeap` bytes
     * ([[PlutusBackend.forHeap]]).

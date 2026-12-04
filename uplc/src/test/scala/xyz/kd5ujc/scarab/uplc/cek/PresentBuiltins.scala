@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.cek
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.uplc.SemanticsVariant
 import xyz.kd5ujc.scarab.uplc.builtin.{
   Argument,
@@ -23,7 +24,9 @@ import xyz.kd5ujc.scarab.uplc.cost.{BuiltinCostModel, PresentBuiltinCosting, Sat
 object PresentBuiltins:
   /** The denotations of `variant` before #1411. */
   def denotations(variant: SemanticsVariant): Denotations =
-    val meanings = PresentCoreDenotations.of(variant) ++ ExtendedDenotations.of(variant)
+    val meanings =
+      PresentCoreDenotations.of(variant) ++
+        ExtendedDenotations.of(variant)(using PlutusRelease.Plutus1_71)
     function => meanings.getOrElse(function, missing)
 
   /** The builtins of `variant` costed by `model`, before #1411. */

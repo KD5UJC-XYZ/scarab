@@ -100,6 +100,11 @@ object DefaultCostModels extends DefaultCostModelsOf("1.71.0.0"):
   val Plutus170: DefaultCostModelsOf = new DefaultCostModelsOf("1.70.0.0")
   val Plutus172: DefaultCostModelsOf = new DefaultCostModelsOf("1.72.0.0")
 
+  /** 1.73.0.0's defaults: the CPU costs of `unionValue`, `keepPolicies` and `dropPolicies` refitted
+    * (plutus #8013, #8052), the shapes unchanged.
+    */
+  val Plutus173: DefaultCostModelsOf = new DefaultCostModelsOf("1.73.0.0")
+
   /** The leaves of a JSON object with their flattened names. */
   def flatten(json: Json, prefix: String = ""): Vector[(String, Json)] =
     json.asObject.fold(Vector(prefix -> json))(

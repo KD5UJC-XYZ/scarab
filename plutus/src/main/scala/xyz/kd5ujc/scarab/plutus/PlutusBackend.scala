@@ -36,7 +36,8 @@ object PlutusBackend:
     */
   def forRelease(release: PlutusRelease): PlutusBackend = release match
     case PlutusRelease.Plutus1_71 => default
-    case PlutusRelease.Plutus1_72 => of(ScarabEvaluator.Interpreter()(using release))
+    case PlutusRelease.Plutus1_72 | PlutusRelease.Plutus1_73 =>
+      of(ScarabEvaluator.Interpreter()(using release))
 
   /** The node's backend for a maximum heap of `maxHeap` bytes, of the plutus release of the build
     * it mirrors: an interpreter of Scarab's own evaluator of its own, whose program cache is

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.cek
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import java.util.concurrent.atomic.AtomicLong
 import xyz.kd5ujc.scarab.uplc.{Program, ProtocolMajor, ReferenceCorpus, SemanticsVariant, Term}
 import xyz.kd5ujc.scarab.uplc.cost.{CekConformance, DefaultCostModels, ExBudget, StepKind}
@@ -14,6 +15,9 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * that would never end.
   */
 class CekStopSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the corpora and machines these cases use. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private lazy val costs = DefaultCostModels.costs(SemanticsVariant.G)
 
   private def machine(program: Program): MachineParameters =
