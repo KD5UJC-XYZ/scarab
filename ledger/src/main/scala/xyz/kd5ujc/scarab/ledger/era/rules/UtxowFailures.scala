@@ -223,8 +223,9 @@ object InjectUtxowFailure:
     * one instance for each type Shelley's UTXO injects ([[InjectUtxoFailure]]), its injection into
     * UTXO's then wrapped.
     */
-  given shelleyUtxo[F](using inject: InjectUtxoFailure[F, Shelley]): InjectUtxowFailure[F, Shelley]
-  with
+  given shelleyUtxo[F](using
+      inject: InjectUtxoFailure[F, Shelley]
+  ): InjectUtxowFailure[F, Shelley] with
     def injectFailure(failure: F): UtxowPredFailure[Shelley] =
       ShelleyUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
 

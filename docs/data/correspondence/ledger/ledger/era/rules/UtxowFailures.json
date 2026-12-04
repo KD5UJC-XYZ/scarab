@@ -161,12 +161,24 @@
   },
   "def ledger.era.rules.InjectUtxowFailure.injectFailure": {
    "class": "Mirror",
-   "digest": "3add5e69e64dde58",
+   "digest": "dc1636ae0e5c2b21",
    "evidence": [
-    "EraUtxoSuite"
+    "EraUtxoSuite",
+    "AlonzoUtxowSuite"
    ],
+   "note": "the bodies of the instances over the UTXO injection whose declarations leave them to this key: Alonzo's (alonzoUtxo, ShelleyInAlonzoUtxowPredFailure . Shelley.UtxoFailure . injectFailure) and Conway's (conwayUtxo, UtxoFailure . injectFailure), each the reference's composition",
    "structure": "same",
    "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
+     "lines": [
+      125,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\""
+    },
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Utxow.hs",
      "lines": [
@@ -861,6 +873,27 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectUtxowFailure.given_shelleyUtxo_F_using": {
+   "class": "Mirror",
+   "digest": "f024a5ee0447592f",
+   "evidence": [
+    "ShelleyEraUtxowSuite"
+   ],
+   "note": "the reference's instances for the failure types Shelley's UTXO injects (Shelley's UTXO, whose injection is the identity, and PPUP), each UtxoFailure . injectFailure, as one instance over the UTXO injection",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\""
+    }
+   ]
+  },
   "given ledger.era.rules.InjectUtxowFailure.mary": {
    "class": "Mirror",
    "digest": "57494a5149193ecc",
@@ -919,27 +952,6 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "InjectRuleFailure \"UTXOW\" ShelleyUtxowPredFailure ShelleyEra"
-    }
-   ]
-  },
-  "given ledger.era.rules.InjectUtxowFailure.shelleyUtxo": {
-   "class": "Mirror",
-   "digest": "479f2c37ef1944e7",
-   "evidence": [
-    "ShelleyEraUtxowSuite"
-   ],
-   "note": "the reference's instances for the failure types Shelley's UTXO injects (Shelley's UTXO, whose injection is the identity, and PPUP), each UtxoFailure . injectFailure, as one instance over the UTXO injection",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
-     "lines": [
-      138,
-      142
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "InjectRuleFailure \"UTXOW\""
     }
    ]
   },
