@@ -1490,6 +1490,24 @@
       "candidateRequired": false
     },
     {
+      "id": "pre-alonzo-era-ledger",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's LEDGER and LEDGERS (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/{Ledger,Ledgers}.hs) on the era types of Shelley, Allegra and Mary, running each era's DELEGS and UTXOW, by ShelleyEraLedgerSuite, AllegraEraLedgerSuite and MaryEraLedgerSuite: the Shelley, Allegra and Mary cases of the reference refusal corpora (8 per era) at LEDGER's root and as a LEDGERS of one, under every reference build and both validation policies; and every block of those eras in the era-walking captures (fixtures/eras, fixtures/chain-dep) whose state before it is of the era, its transactions applied in sequence. PreAlonzoLedgerInjectionSuite holds LEDGER's and LEDGERS's injections and embeddings to the wrapping the embeddings make; the later builds' instances (AccountAlreadyRegistered, and Allegra's UTXO failure into Allegra's and Mary's LEDGER) have no recorded reference output, the corpora being recorded under 11.1 (#85 item 7247640540). Not BBODY or the block run, and not wired into the node.",
+      "assertion": "Every recorded case is refused by the era-typed LEDGER with the failures of the flat LEDGER, whole and in order, and they encode, through LocalSubmission's ApplyTxErr writer, to the reference's complete refusal bytes; LEDGERS on each refuses with its first failure as the flat LEDGERS does; on every captured block each prefix of its transactions gives the flat LEDGERS's state, the whole block the node's state after it, and the empty blocks leave the state as it is.",
+      "rationale": "The era-typed LEDGER and LEDGERS of these eras replace the flat ones at the switch (#85 stage 5); the recorded refusals and captured blocks show they keep the reference's failures, their order and the state changes before then.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded cases and captures compare equal; ShelleyEraLedgerSuite, AllegraEraLedgerSuite and MaryEraLedgerSuite (PreAlonzoLedgerSuite.scala) compare them, and crafted cases (DELEGS's and the withdrawals' failures with UTXOW's, a withdrawal that drains its account) with the flat rule; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoLedgerSuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md",
+        "fixtures/eras/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "conway-submission-verdicts-era-rules",
       "classification": "native-parity",
       "status": "covered",
