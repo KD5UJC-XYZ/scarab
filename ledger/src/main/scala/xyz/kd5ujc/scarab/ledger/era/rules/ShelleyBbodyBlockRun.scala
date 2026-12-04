@@ -45,9 +45,19 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What ends a run of Shelley's, Allegra's or Mary's rules on a block without a verdict: the
   * defects the rules raise, each typed as its rule raises it, the governance state the node's
-  * record cannot give in the era's types among them ([[ShelleyGovStateRecord]]). No script of these
-  * eras runs in phase 2, so none is a script the evaluator gave no verdict for, as
-  * [[AlonzoRuleDefect.Unavailable]] is from Alonzo on.
+  * record cannot give in the era's types among them ([[ShelleyGovStateRecord]]).
+  *
+  * What the type holds, and what it does not: it has no case of its own for a script the evaluator
+  * gave no verdict for (as [[AlonzoRuleDefect.Unavailable]] and
+  * [[AlonzoRuleDefect.ScriptUnavailable]] are from Alonzo on), and the run has no evaluator,
+  * deferral or observer to meet one. A defect of the rules below BBODY is carried whole
+  * ([[Ledger]]), as they raise it through the shared `Raise[F, LedgerDefect]`; among those is a
+  * native script the decoder could not read (`LedgerFailure.Unavailable` at
+  * `ScriptLocation.Phase1`, [[ShelleyUtxow]]). The type does not exclude a
+  * `LedgerFailure.Unavailable` at a phase-2 location: excluding it would narrow the capability the
+  * shared rules raise through, which the runs from Alonzo on use too. Only the phase-2 namings of
+  * the runs from Alonzo on ([[EraPhase2.named]], [[DijkstraPhase2]]) and the flat rules build one,
+  * and no rule of these eras calls them.
   */
 enum ShelleyRuleDefect:
   case UtxoState(cause: UtxoStateDefect)

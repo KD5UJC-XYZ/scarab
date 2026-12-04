@@ -838,7 +838,7 @@
     "ConwayBbodySuite",
     "DijkstraBbodySuite"
    ],
-   "note": "the type family EraRuleFailure at the rule BBODY as a match type, with Shelley's, Allegra's and Mary's (Shelley's), Alonzo's, Babbage's (Alonzo's), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted; the Shelley, Allegra and Mary cases are held by no comparison yet: Shelley's BBODY is #85 stage 5 slice 10b's, and ShelleyBbodyBlockRunSuite holds only that the three eras' block runs record them",
+   "note": "the type family EraRuleFailure at the rule BBODY as a match type, with Shelley's, Allegra's and Mary's (Shelley's), Alonzo's, Babbage's (Alonzo's), Conway's and Dijkstra's cases; ConwayBbodySuite's expectations are the reference's own only on the 53 recorded Conway blocks the reference accepted; the Shelley, Allegra and Mary cases are held by no comparison yet: Shelley's BBODY is #85 stage 5 slice 10b's; ShelleyBbodyBlockRunSuite records Shelley's case alone, through a stub BBODY of Shelley's run, and holds Allegra's and Mary's runs at compile level only",
    "structure": "differs",
    "upstream": [
     {
