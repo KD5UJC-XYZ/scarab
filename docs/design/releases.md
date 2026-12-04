@@ -310,9 +310,37 @@ environment setup remain deferred; the final verifier uses versioned artifacts a
 Release notes include compatibility, migration/operator notes, downloads, image digest/pull command,
 SBOMs, provenance/verification instructions and the independent verification receipt.
 
+### The devnet Compose package (added 2026-12-04)
+
+Besides the node image, each release publishes the newcomer devnet
+([#1630](https://github.com/KD5UJC-XYZ/scarab/issues/1630)) as Compose files packaged as OCI artifacts in one GHCR
+package, `ghcr.io/kd5ujc-xyz/scarab-devnet`:
+
+- Tags `<version>` (Scarab producing blocks alone) and `<version>-cluster` (Scarab beside pools of the official
+  `cardano-node` image), with the channel aliases `<channel>` and `<channel>-cluster` moving as the image's do.
+- Each file pins the same release's Scarab image and the official `ghcr.io/intersectmbo/cardano-node` image by digest,
+  never by tag. Genesis and its keys are generated when the devnet starts, by the official image's `cardano-cli`, with
+  network magic 42; no key is published. The chain is thrown away when the devnet stops unless the user asks to keep
+  it.
+- It is published with `docker compose publish` after the image is staged and verified. Both variants then pass the
+  same retrieval check (pulled by digest, started, their pinned digests compared) before the release is marked complete
+  or any alias moves.
+- It is public and signed as the image is. The release notes give the start command
+  (`docker compose -f oci://ghcr.io/kd5ujc-xyz/scarab-devnet:<version> up`) and the minimum Docker Compose version
+  (2.34.0, the first with OCI Compose artifacts).
+- The Compose files are tooling: they change nothing in the node's behaviour, so they are reviewed as scripts are and
+  are not classed under REF (owner decision, 2026-12-04).
+
+**How `v0.2.0-alpha.4` was published (2026-12-04), before #75.** The candidate was built and verified locally with
+`scripts/build_release_candidate.py`; its OCI archive was pushed by digest, so the registry digest equals the
+evidence's, with a credential that holds package write; the owner signed the image keyless with Sigstore cosign; every
+asset was attached to the draft release before it was published. This is not a standing route: a later release
+published before #75 uses it only with the owner's go-ahead for that release, and #75's target (job-scoped
+`GITHUB_TOKEN` package writes, workflow-bound OIDC attestations) is unchanged.
+
 Coordinate publication: build and verify first, upload candidate assets to a draft release, stage
-the GHCR image by digest, then independently retrieve and verify both before marking the release
-complete and advancing aliases. GitHub Releases and GHCR are not an atomic transaction; retain
+the GHCR image by digest, then independently retrieve and verify both, and the devnet Compose package's variants,
+before marking the release complete and advancing aliases. GitHub Releases and GHCR are not an atomic transaction; retain
 an explicit incomplete/failed state, retry immutable inputs, and never advertise partial success.
 The post-publication verifier also checks anonymously downloadable files after publication.
 All release assets and their signature bundles are attached while the release is a draft. The
@@ -356,9 +384,10 @@ requires owner activation and actual platform/artifact acceptance before issue c
 3. **#75: authorized publication.** Install approved minimal credentials/environment policies;
    implement signing/attestation, draft/staged publication, independent retrieval/verification and
    failure/retry controls, including rejection of public completion/production-alias advancement
-   before both artifact verifications pass. Dry-run orchestration before enabling prerelease publication;
+   before the release assets, the image and the devnet Compose variants all pass verification. Dry-run orchestration before enabling prerelease publication;
    production still requires the v0.2 gate and appropriate release approval.
-4. **#76: operator delivery.** Document release downloads and GHCR use. Compose/Kubernetes,
+4. **#76: operator delivery.** Document release downloads and GHCR use. The devnet Compose package above is a
+   newcomer's devnet, not operator delivery: operator Compose/Kubernetes,
    persistent volumes, metrics/health checks and role/key-mount conventions remain its separate
    packaging acceptance, not implied by publishing an image.
 

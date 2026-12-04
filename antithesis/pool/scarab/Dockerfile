@@ -4,8 +4,8 @@
 # It runs as root, as the Haskell pools do, so the configurator need not hand pool 1's keys to another user: on
 # Antithesis a `chmod` of copied files failed with "Operation not permitted".
 
-# Linux/amd64 Temurin 25.0.4.1+1 JRE on Ubuntu 26.04, the digest docker/candidate.Dockerfile pins.
-FROM eclipse-temurin@sha256:acd83cdf6c9b5bfcd7c4e9d3e1969bacaacdcfa034c074500ab28610fb840f81
+# Linux/amd64 Temurin 25.0.4.1+1 JRE on Ubuntu 24.04 (noble), the digest docker/candidate.Dockerfile pins.
+FROM eclipse-temurin@sha256:ce8543ddd3070ccbeaac2106a74c9387ddeb8d47a1c43348345715c1ef245c7f
 ARG SCARAB_COMMIT
 LABEL org.opencontainers.image.revision=$SCARAB_COMMIT
 ENV MALLOC_ARENA_MAX=2

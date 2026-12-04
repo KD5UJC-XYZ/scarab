@@ -49,6 +49,25 @@
      "symbol": "decodeBabbageTxOut"
     }
    ]
+  },
+  "def ledger.era.babbage.BabbageTxOut.translate": {
+   "class": "Gap",
+   "digest": "380422ea500785e1",
+   "note": "upgradeTxOut = upgradeAlonzoTxOut: an Alonzo output's address, value and bytes, its datum hash a DatumHash, no reference script; Babbage's output holds no compact address beside its address, so Alonzo's ca is not carried, where the reference carries it (the record)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390325239",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/TxOut.hs",
+     "lines": [
+      232,
+      237
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradeAlonzoTxOut"
+    }
+   ]
   }
  },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/babbage/BabbageTypes.scala"

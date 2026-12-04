@@ -34,6 +34,23 @@
     }
    ]
   },
+  "class ledger.era.ShelleyScriptsNeeded": {
+   "class": "Mirror",
+   "digest": "cf0ec48c83a514c8",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      161,
+      162
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyScriptsNeeded"
+    }
+   ]
+  },
   "def ledger.era.AlonzoEraUTxO#getSpendingDatum": {
    "class": "Mirror",
    "digest": "9fe3c07551a3f586",
@@ -730,6 +747,26 @@
     }
    ]
   },
+  "def ledger.era.MaryUTxO.getMaryScriptsNeeded": {
+   "class": "Mirror",
+   "digest": "783bb1902b976f58",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/UTxO.hs",
+     "lines": [
+      102,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getMaryScriptsNeeded"
+    }
+   ]
+  },
   "def ledger.era.MaryUTxO.getProducedMaryValue": {
    "class": "Mirror",
    "digest": "2d1cd157b9297f11",
@@ -751,6 +788,26 @@
     }
    ]
   },
+  "def ledger.era.ShelleyUTxO.getConsumedCoin": {
+   "class": "Mirror",
+   "digest": "a666ce54ffc00e87",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      145,
+      159
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getConsumedCoin"
+    }
+   ]
+  },
   "def ledger.era.ShelleyUTxO.getShelleyMinFeeTxUtxo": {
    "class": "Mirror",
    "digest": "102b695e20b5a1f5",
@@ -769,6 +826,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "getShelleyMinFeeTxUtxo"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyUTxO.getShelleyScriptsNeeded": {
+   "class": "Mirror",
+   "digest": "c9a0cd95ae5900fa",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      91,
+      106
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getShelleyScriptsNeeded"
     }
    ]
   },
@@ -871,6 +948,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "shelleyProducedValue"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyUTxO.txinsScriptHashes": {
+   "class": "Mirror",
+   "digest": "5911c3b51a6ed50f",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      76,
+      89
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "txinsScriptHashes"
     }
    ]
   },
@@ -1062,10 +1159,13 @@
  "glue": [
   {
    "definitions": [
+    "given ledger.era.EraUTxO.allegra",
     "given ledger.era.EraUTxO.alonzo",
     "given ledger.era.EraUTxO.babbage",
     "given ledger.era.EraUTxO.conway",
     "given ledger.era.EraUTxO.dijkstra",
+    "given ledger.era.EraUTxO.mary",
+    "given ledger.era.EraUTxO.shelley",
     "object ledger.era.EraUTxO"
    ],
    "reason": "companion objects that only hold an era's instances, constructors or the Scala `Ordering` of a type whose order the reference derives"

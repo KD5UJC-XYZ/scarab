@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.ledger.{
   FieldKeys,
   LedgerDecodeError
 }
+import xyz.kd5ujc.scarab.ledger.state.CompactCoin
 
 /** The output the reference shares from Babbage on (`BabbageTxOut era` for Babbage, Conway and
   * Dijkstra, cardano-ledger f649f975
@@ -72,22 +73,26 @@ object BabbageTxOutRep:
   private[era] def fromDecoded[S](out: xyz.kd5ujc.scarab.ledger.TxOut)(
       decodeScript: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
   ): Either[LedgerDecodeError, BabbageTxOutRep[S]] =
-    Datum.decoded(out.datum).flatMap(of(out, _)(decodeScript))
+    Datum.decoded(out.datum).flatMap(of(out, MultiAssetValue.of(out.value), _)(decodeScript))
 
   /** A stored output as the representation of an era whose script `decodeScript` reads: its inline
     * datum taken unread ([[Datum.stored]], the reference's `MemPack`), and its reference script
     * read again from its bytes, in the era's script type (`#6.24(bytes .cbor script)`, field 3 of
     * the map form). The flat output keeps the hash of a reference script and not its bytes, so the
     * era's script is read from the output's encoding, as the flat output's `referenceScript` reads
-    * it.
+    * it. Its lovelace is `coin`, the stored coin its era's reader checked compact
+    * ([[ShelleyTxOutRep.compactCoin]]), as the reference's output holds its value compact
+    * (`eras/babbage/impl/src/Cardano/Ledger/Babbage/TxOut.hs:133-158`, cardano-ledger f649f975).
     */
-  private[era] def fromStored[S](out: xyz.kd5ujc.scarab.ledger.TxOut)(
+  private[era] def fromStored[S](out: xyz.kd5ujc.scarab.ledger.TxOut, coin: CompactCoin)(
       decodeScript: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
   ): Either[LedgerDecodeError, BabbageTxOutRep[S]] =
     given StoreRead = StoreRead()
-    of(out, Datum.stored(out.datum))(decodeScript)
+    of(out, MultiAssetValue.of(out.value.copy(coin = coin.toBigInt)), Datum.stored(out.datum))(
+      decodeScript
+    )
 
-  private def of[S](out: xyz.kd5ujc.scarab.ledger.TxOut, datum: Datum)(
+  private def of[S](out: xyz.kd5ujc.scarab.ledger.TxOut, value: MultiAssetValue, datum: Datum)(
       decodeScript: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
   ): Either[LedgerDecodeError, BabbageTxOutRep[S]] =
     val script =
@@ -117,7 +122,7 @@ object BabbageTxOutRep:
       BabbageTxOutRep(
         out.raw,
         out.address,
-        MultiAssetValue.of(out.value),
+        value,
         out.valueSize,
         datum,
         s

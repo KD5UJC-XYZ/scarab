@@ -55,7 +55,7 @@ permissions:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       artifact-name: ${{ steps.manifest.outputs.artifact-name }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -101,6 +101,8 @@ jobs:
           PY
       - name: Publish immutable transport outputs for a separate authorized coordinator
         id: manifest
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected-commit }}
         run: |
           python3 - <<'PY'
           import os
@@ -108,8 +110,11 @@ jobs:
           import sys
           sys.path.insert(0, 'scripts')
           import candidate_manifest
+          import candidate_oci
           root = Path(os.environ['RUNNER_TEMP']) / 'scarab-candidate'
-          manifest = candidate_manifest.validate(root)
+          # the launcher of the commit built, as build_release_candidate.py checks the image against it
+          launcher = candidate_oci.launcher_at(os.environ['EXPECTED_COMMIT'], Path('.'))
+          manifest = candidate_manifest.validate(root, launcher=launcher)
           source = manifest['source']['buildIdentity']['gitCommit']
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'artifact-name=release-candidate-{source}-{os.environ["GITHUB_RUN_ATTEMPT"]}\n')

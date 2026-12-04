@@ -4,7 +4,16 @@ package xyz.kd5ujc.scarab.ledger.era
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.BootstrapWitness
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag, Shelley}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 
 /** The witnesses every era's witness set has (`EraTxWits`, cardano-ledger f649f975
   * `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs:503-527`): key witnesses, bootstrap
@@ -55,6 +64,12 @@ object EraTxWits:
 
   given shelley: EraTxWits[Shelley] =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxWits.instance
+
+  given allegra: EraTxWits[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxWits.instance
+
+  given mary: EraTxWits[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryTxWits.instance
 
   given alonzo: AlonzoEraTxWits[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxWits.instance

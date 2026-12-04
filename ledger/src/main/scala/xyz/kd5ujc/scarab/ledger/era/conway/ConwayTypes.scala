@@ -51,6 +51,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   PlutusLanguage,
   PParams,
   ProposalProcedure,
+  ShelleyTxOutRep,
   Sized,
   Timelock,
   TimelockScripts,
@@ -292,12 +293,17 @@ opaque type ConwayTxOut = BabbageTxOutRep[ConwayScript]
 object ConwayTxOut:
   /** The stored output read as a Conway output (`ejectHardForkTxOut`, ouroboros-consensus 82ecba329
     * `Cardano/Ledger.hs:137-162`): its inline datum taken unread, as the reference's `MemPack` of
-    * `BinaryData` takes it, and its reference script read as a Conway script.
+    * `BinaryData` takes it, and its reference script read as a Conway script. Refused if its coin
+    * is outside `Word64` ([[ShelleyTxOutRep.compactCoin]]).
     */
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
   ): Either[EraTxError, ConwayTxOut] =
-    inverse(out)(BabbageTxOutRep.fromStored(out)(n => ConwayScript.read(n)))
+    ShelleyTxOutRep
+      .compactCoin(out)
+      .flatMap(coin =>
+        inverse(out)(BabbageTxOutRep.fromStored(out, coin)(n => ConwayScript.read(n)))
+      )
 
   /** An output Conway's decoder read from a block or a transaction as a Conway output: its inline
     * datum read as data, as the reference's `DecCBOR` of `BinaryData` reads it (`makeBinaryData`),

@@ -183,10 +183,27 @@ object TxChecks:
   private[ledger] def valueWords(value: Value): BigInt =
     if value.assets.isEmpty then BigInt(2)
     else
-      val triples = value.assets.valuesIterator.map(_.size).sum
       val names = value.assets.valuesIterator.flatMap(_.keysIterator).toSet
-      val bytes = triples * 12 + names.iterator.map(_.size).sum + value.assets.size * 28
-      BigInt(6 + (bytes + 7) / 8)
+      representationWords(
+        triples = value.assets.valuesIterator.map(_.size.toLong).sum,
+        policies = value.assets.size.toLong,
+        nameBytes = names.iterator.map(_.size.toLong).sum
+      )
+
+  /** The words of a multi-asset value's packed representation and its overhead, from its counts:
+    * `roundupBytesToWords (representationSize xs) + repOverhead` (`Mary/Value.hs:239-244,264-282`,
+    * `representationSize` at 714-728, cardano-ledger f649f975), 12 bytes per triple, 28 per policy
+    * and the bytes of the distinct names, rounded up to words, and 6 more.
+    *
+    * The reference counts in its 64-bit `Int`; here the count is exact (ARI-1). Each count is a
+    * `Long`, a sum of at most `Int.MaxValue` sizes of at most `Int.MaxValue` each, which cannot
+    * overflow, and the bytes and words are a `BigInt`. The reference's `Int` wraps from 2^63 - 7
+    * bytes (`roundupBytesToWords` adds 7 first); a decoded value's representation is at most 65,535
+    * bytes, so the two agree on every value a decoded output can hold.
+    */
+  private[ledger] def representationWords(triples: Long, policies: Long, nameBytes: Long): BigInt =
+    val bytes = BigInt(triples) * 12 + BigInt(policies) * 28 + BigInt(nameBytes)
+    BigInt(6) + (bytes + 7) / 8
 
   /** `utxoEntrySizeWithoutVal` (27 words) plus the value and datum hash sizes. */
   private def entrySize(out: TxOut): BigInt =

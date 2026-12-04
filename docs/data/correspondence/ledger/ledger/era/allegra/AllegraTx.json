@@ -1,0 +1,234 @@
+{
+ "entries": {
+  "class ledger.era.allegra.AllegraTx": {
+   "class": "Mirror",
+   "digest": "b2d7a5cfc0a0d24b",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Tx.hs",
+     "lines": [
+      55,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Tx t AllegraEra"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTx#encCBOR": {
+   "class": "Mirror",
+   "digest": "e9d158844c9004de",
+   "note": "EncCBOR of Allegra's transaction, the newtype over ShelleyTx deriving it: the shared record of its typed parts' memoized bytes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      247,
+      256
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EncCBOR (ShelleyTx l era)"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTx#sizeTxForFeeCalculation": {
+   "class": "Mirror",
+   "digest": "69345220aac6e42c",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "note": "the length of the parts' bytes as they arrived and a list header of one byte",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      165,
+      173
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "sizeShelleyTxF"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTx.decode": {
+   "class": "Mirror",
+   "digest": "6cd696c306301fc1",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      277,
+      284
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "segWitAnnTx"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTx.fromEnvelope": {
+   "class": "Mirror",
+   "digest": "c4b8af8eb984dc3a",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      175,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyTx l era))"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTx.of": {
+   "class": "Mirror",
+   "digest": "94f9348d71b223c4",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      277,
+      284
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "segWitAnnTx"
+    }
+   ]
+  },
+  "def ledger.era.allegra.AllegraTx.translate": {
+   "class": "Mirror",
+   "digest": "70d5eaf032380b1f",
+   "note": "the whole Shelley transaction written (EncCBOR (ShelleyTx l era)) and read by Allegra's decoder of a transaction at Allegra's lowest version (translateEraThroughCBOR \"ShelleyTx\"), its refusal the translation's. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Translation.hs",
+     "lines": [
+      74,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra AllegraEra (Tx TopTx)"
+    }
+   ]
+  },
+  "val ledger.era.allegra.AllegraTx#auxData": {
+   "class": "Mirror",
+   "digest": "b95e6880b165d51f",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      79,
+      79
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stAuxData"
+    }
+   ]
+  },
+  "val ledger.era.allegra.AllegraTx#body": {
+   "class": "Mirror",
+   "digest": "880ea8d785dce877",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      77,
+      77
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stBody"
+    }
+   ]
+  },
+  "val ledger.era.allegra.AllegraTx#wits": {
+   "class": "Mirror",
+   "digest": "f21cb2bfe0cd8ee6",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      78,
+      78
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "stWits"
+    }
+   ]
+  },
+  "val ledger.era.allegra.AllegraTx.instance": {
+   "class": "Mirror",
+   "digest": "22ec21bae98f9f40",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Tx.hs",
+     "lines": [
+      55,
+      85
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTx AllegraEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.allegra.AllegraTx#equals",
+    "def ledger.era.allegra.AllegraTx#hashCode",
+    "def ledger.era.allegra.AllegraTx#toString",
+    "given ledger.era.allegra.AllegraTx.given_CanEqual_AllegraTx_AllegraTx",
+    "object ledger.era.allegra.AllegraTx"
+   ],
+   "reason": "Allegra's and Mary's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the shared representations read only in each era's files (rep); and the readers each era gives the shared decoders, with the decoder version they read at (Readers); and the bytes auxiliary data arrived as (originalBytes, the superclass SafeToHash)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraTx.scala"
+}

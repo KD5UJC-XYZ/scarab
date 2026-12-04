@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TopOnly,
   TxLevel
 }
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
 import xyz.kd5ujc.scarab.ledger.state.{Coin, Conway, EraTag, NonZero}
 
 /** A Conway transaction: `AlonzoTx TopTx ConwayEra` (`data AlonzoTx l era`, cardano-ledger f649f975
@@ -133,6 +134,38 @@ object ConwayTx:
       )(xyz.kd5ujc.scarab.ledger.Tx.envelopeParts(_, Era.Conway))
       .leftMap(EraTxError.Decode(_))
       .flatMap(read)
+
+  /** `TranslateEra ConwayEra (Tx TopTx)` (`eras/conway/impl/src/Cardano/Ledger/Conway/
+    * Translation.hs:89-103`, cardano-ledger f649f975): the body, the witness set and the auxiliary
+    * data of a Babbage transaction, in that order, each written as Babbage memoized it (`toCBOR` of
+    * a memoized part is the bytes it was read from) and read by Conway's decoder of the part at
+    * Conway's lowest version, 9 (`translateEraThroughCBOR`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs:115-123`, through
+    * `translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,
+    * cardano-ledger f649f975), the phase-two flag kept. The first part refused is named, as the
+    * label each read is given names it. Each part keeps its bytes, so the id is Babbage's; the
+    * bytes of the whole transaction are not kept (`Translation.hs:92-94`), so its list is written
+    * anew. A pool's parameters are read in `layout` ([[ConwayTxBody.decode]]).
+    *
+    * Nothing calls it yet: the reference's only consumer is the mempool's injection of a Babbage
+    * transaction into Conway (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
+    * `Cardano/CanHardFork.hs:182-224`).
+    */
+  def translate(
+      babbage: BabbageTx,
+      layout: StateLayout
+  ): Either[ConwayTxTranslationError, ConwayTx] =
+    def throughCbor[A](part: ConwayTxPart)(
+        read: Either[EraTxError, A]
+    ): Either[ConwayTxTranslationError, A] =
+      read.leftMap(ConwayTxTranslationError.Undecodable(part, _))
+    for
+      body <- throughCbor(ConwayTxPart.TxBody)(ConwayTxBody.decode(babbage.body.raw, layout))
+      wits <- throughCbor(ConwayTxPart.TxWitness)(ConwayTxWits.decode(babbage.wits.raw))
+      aux <- babbage.auxData.traverse(a =>
+        throughCbor(ConwayTxPart.AuxData)(ConwayTxAuxData.decode(a.raw))
+      )
+    yield ConwayTx(body, wits, babbage.isValid, aux)
 
   /** The two passes [[decode]] replaced (#85): each part read by the flat decoder at Conway, then
     * projected into Conway's types ([[ConwayTxBody.decodeByFlat]], [[ConwayTxWits.decodeByFlat]],

@@ -16,13 +16,17 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyPParams
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   EraTag,
   FuturePParams as StoredFuturePParams,
   Genesis,
   KeyHash,
+  Mary,
+  Shelley,
   ShelleyBasedEra,
   ShelleyGovState as StoredShelleyGovState,
   Sorted,
@@ -375,6 +379,48 @@ sealed trait ShelleyGovStateRecord[E <: EraTag]:
   def sbe: ShelleyBasedEra[E]
 
 object ShelleyGovStateRecord:
+  // Shelley's, Allegra's and Mary's parameters are one record (`ShelleyPParams`,
+  // `Shelley/PParams.hs:98-133`, `Allegra/PParams.hs:14`, `Mary/PParams.hs:21`, cardano-ledger
+  // f649f975), read from and written to the node's by its own reader and writer.
+  given shelley: ShelleyGovStateRecord[Shelley] with
+    def pparams(
+        p: ProtocolParams
+    ): Either[PParamsError, PParams[Shelley]] =
+      ShelleyPParams.fromStored(p).map(PParams[Shelley](_))
+    def storedPParams(
+        pp: PParams[Shelley],
+        base: ProtocolParams
+    ): ProtocolParams = ShelleyPParams.toStored(pp.hkd, base)
+    def pparamsOf: EraPParamsToBabbage[Shelley] = EraPParamsToBabbage.shelley
+    def eraOf: Era[Shelley] = Era.shelley
+    def sbe: ShelleyBasedEra[Shelley] = ShelleyBasedEra.SShelley
+
+  given allegra: ShelleyGovStateRecord[Allegra] with
+    def pparams(
+        p: ProtocolParams
+    ): Either[PParamsError, PParams[Allegra]] =
+      ShelleyPParams.fromStored(p).map(PParams[Allegra](_))
+    def storedPParams(
+        pp: PParams[Allegra],
+        base: ProtocolParams
+    ): ProtocolParams = ShelleyPParams.toStored(pp.hkd, base)
+    def pparamsOf: EraPParamsToBabbage[Allegra] = EraPParamsToBabbage.allegra
+    def eraOf: Era[Allegra] = Era.allegra
+    def sbe: ShelleyBasedEra[Allegra] = ShelleyBasedEra.SAllegra
+
+  given mary: ShelleyGovStateRecord[Mary] with
+    def pparams(
+        p: ProtocolParams
+    ): Either[PParamsError, PParams[Mary]] =
+      ShelleyPParams.fromStored(p).map(PParams[Mary](_))
+    def storedPParams(
+        pp: PParams[Mary],
+        base: ProtocolParams
+    ): ProtocolParams = ShelleyPParams.toStored(pp.hkd, base)
+    def pparamsOf: EraPParamsToBabbage[Mary] = EraPParamsToBabbage.mary
+    def eraOf: Era[Mary] = Era.mary
+    def sbe: ShelleyBasedEra[Mary] = ShelleyBasedEra.SMary
+
   given alonzo: ShelleyGovStateRecord[Alonzo] with
     def pparams(
         p: ProtocolParams

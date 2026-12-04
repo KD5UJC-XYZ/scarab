@@ -1,0 +1,33 @@
+{
+ "entries": {
+  "val ledger.era.mary.MaryEraUTxO.instance": {
+   "class": "Mirror",
+   "digest": "bff5bff0deadd2fb",
+   "evidence": [
+    "PreAlonzoUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/UTxO.hs",
+     "lines": [
+      39,
+      54
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraUTxO MaryEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.mary.MaryEraUTxO"
+   ],
+   "reason": "the object that holds Mary's instance of the UTxO class, mapped by itself; a Scala container with no counterpart (#85)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/mary/MaryEraUTxO.scala"
+}

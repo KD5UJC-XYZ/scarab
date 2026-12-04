@@ -1,0 +1,24 @@
+{
+ "entries": {
+  "enum ledger.era.mary.MaryTxTranslationError": {
+   "class": "Gap",
+   "digest": "7cc9e322a49c0fab",
+   "note": "Undecodable(cause), Mary's decoder's typed refusal of the whole transaction, where the reference returns a DecoderError labelled AllegraTx: a deserialisation failure or a leftover-input failure (decodeFullAnnotator); no reference recording of the translation's refusals exists to compare with",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7390972744",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Translation.hs",
+     "lines": [
+      63,
+      64
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TranslateEra MaryEra (Tx TopTx)"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/mary/MaryTxTranslationError.scala"
+}

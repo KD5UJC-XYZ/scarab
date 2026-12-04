@@ -31,6 +31,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   NativeScriptRep,
   Plutus,
   PlutusLanguage,
+  ShelleyTxOutRep,
   Timelock,
   TimelockScripts,
   Val
@@ -199,7 +200,9 @@ object AlonzoTxOut:
     * held when made: written again for one read from an Alonzo body of lovelace only
     * ([[compactAddress]]), carried for one translated from Mary. The store keeps neither which, so
     * the two differ only for a bootstrap address not written as the reference writes one, of an
-    * output of lovelace only read from an Alonzo body (#85).
+    * output of lovelace only read from an Alonzo body (#85). Refused too if its coin is outside
+    * `Word64` ([[ShelleyTxOutRep.compactCoin]]): the output holds its value compact
+    * (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxOut.hs:144-160`, cardano-ledger f649f975).
     */
   private[ledger] def fromStored(
       out: xyz.kd5ujc.scarab.ledger.TxOut
@@ -210,10 +213,11 @@ object AlonzoTxOut:
         case FlatDatum.Hash(h)   => Right(Some(h))
         case FlatDatum.Inline(_) => Left(EraTxError.NotInEra(EraField.Datum))
       _ <- Either.cond(out.scriptRef.isEmpty, (), EraTxError.NotInEra(EraField.ReferenceScript))
+      coin <- ShelleyTxOutRep.compactCoin(out)
     yield AlonzoTxOutRep(
       out.raw,
       out.address,
-      MultiAssetValue.of(out.value),
+      MultiAssetValue.of(out.value.copy(coin = coin.toBigInt)),
       out.valueSize,
       hash,
       out.address.raw

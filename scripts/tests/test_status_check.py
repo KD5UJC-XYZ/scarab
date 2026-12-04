@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +20,7 @@ NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
 TRIAGED = ("area:network", "priority:P2", "status:backlog")
 
 
-# One row of docs/decisions.md, as the register writes them: date, the issues it came from, the decision.
+# One decision register row, as the register writes them: date, the issues it came from, the decision.
 ROW = ("| 2026-10-25 | [#{number}](https://github.com/KD5UJC-XYZ/scarab/issues/{number}) | A decision. "
        "| An invariant. | none recorded | [ADR 0001 amendment](adr/0001-haskell-node-as-reference.md) |")
 
@@ -204,8 +205,58 @@ class VocabularyCase(unittest.TestCase):
             self.assertIn(f"`{milestone}`", text)
 
     def test_the_register_cites_the_issues_of_its_rows(self):
-        cited = status.decisions_cited((ROOT / "docs/decisions.md").read_text(encoding="utf-8"))
+        cited = status.decisions_cited(status.read_register(ROOT))
         self.assertLessEqual({474, 567, 693}, cited)
+
+    def test_register_reads_each_topic_once_in_index_order(self):
+        index = ROOT / "docs/decisions.md"
+        topics = status.register_topics(index.read_text(encoding="utf-8"))
+        pages = [index.parent / topic for topic in topics]
+        self.assertCountEqual(pages, index.with_suffix("").glob("*.md"))
+        self.assertEqual(status.read_register(ROOT), "\n".join(page.read_text(encoding="utf-8") for page in pages))
+
+    def test_both_register_commands_read_topic_links_and_report_a_missing_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            topics = root / "docs/decisions"
+            topics.mkdir(parents=True)
+            index = topics.with_suffix(".md")
+            index.write_text("<!-- Example: [Topic](decisions/example.md) -->\n"
+                             "<!--\n## [Hidden](decisions/hidden.md)\n-->\n"
+                             "```md\n## [Example](decisions/example.md)\n```\n"
+                             "See also [example](decisions/example.md).\n"
+                             "A code span with `<!--`.\n"
+                             "```html\n<!--\n```\n"
+                             "<!-- register:topics -->\n##   [Process](\tdecisions/process.md\t)\n"
+                             "<!-- /register -->\n", encoding="utf-8")
+            topic = topics / "process.md"
+            topic.write_text(ROW.format(number=1575), encoding="utf-8")
+            raw = issue(1575, *TRIAGED, "owner-decision")
+            with mock.patch.object(status, "__file__", str(root / "scripts/status.py")):
+                for args, data, expected in ((["--issue", "1575"], raw, "A decision."),
+                                             (["--check"], [raw], "triage check: clean")):
+                    source = root / "issues.json"
+                    source.write_text(json.dumps(data), encoding="utf-8")
+                    with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(status.main([*args, "--from", str(source)]), 0)
+                        self.assertIn(expected, out.getvalue())
+                topic.unlink()
+                for args in (["--issue", "1575"], ["--check"]):
+                    with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(status.main(args), 2)
+                        self.assertIn("cannot read decisions register", err.getvalue())
+                        self.assertIn("process.md", err.getvalue())
+
+    def test_invalid_topic_list_is_reported(self):
+        for content in ("", "a broken heading", "## [Outside](../outside.md)",
+                        "    ## [Code](decisions/code.md)", "## [ ](decisions/blank.md)",
+                        "## [One](decisions/one.md)\n## [Again](decisions/one.md)"):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                status.register_topics("<!-- register:topics -->\n" + content + "\n<!-- /register -->")
+
+    def test_issue_snippets_show_link_labels(self):
+        row = ROW.format(number=474).replace("A decision.", "See [ADR 0014](../adr/0014-typed-log.md).")
+        self.assertEqual(status.decisions_citing(474, row), ["2026-10-25: See ADR 0014."])
 
     def test_a_row_dated_before_its_record_is_a_row(self):
         row = ("| before 2026-11-18 | [#924](https://github.com/KD5UJC-XYZ/scarab/issues/924) | ~~A decision.~~ "

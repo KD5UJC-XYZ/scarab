@@ -154,6 +154,51 @@ object AlonzoTx:
         yield AlonzoTx(b, w, IsPhase2Valid.of(flag.getOrElse(true)), a)
       }
 
+  /** `TranslateEra AlonzoEra (Tx TopTx)` (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/
+    * Translation.hs:73-88`, cardano-ledger f649f975): the body, the witness set and the auxiliary
+    * data of a Mary transaction, in that order, each written as Mary memoized it (`toCBOR` of a
+    * memoized part is the bytes it was read from) and read by Alonzo's decoder of the part at
+    * Alonzo's lowest version, 5 (`translateEraThroughCBOR`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs:115-123`, through
+    * `translateViaCBORAnnotator`, `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary.hs:60-70`,
+    * cardano-ledger f649f975). The first part refused is named, as the label each read is given
+    * names it. A Mary transaction passes phase two (`Phase2Valid`, `Translation.hs:82-83`). Each
+    * part keeps its bytes, so the id is Mary's; the transaction keeps no bytes of its own
+    * (`Translation.hs:76-78`), so its list is written anew. A pool's parameters are read in
+    * `layout` ([[AlonzoTxBody.decode]]). The translation context, Alonzo's genesis, is not read
+    * (`translateEra _ctxt tx`, `Translation.hs:75`).
+    *
+    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
+    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
+    * `Cardano/CanHardFork.hs:182-224`).
+    */
+  def translate(
+      mary: xyz.kd5ujc.scarab.ledger.era.mary.MaryTx,
+      layout: StateLayout
+  ): Either[AlonzoTxTranslationError, AlonzoTx] =
+    throughCbor(mary.body.rep.raw, mary.wits.raw, mary.auxData.map(_.rep.raw), layout)
+
+  /** [[translate]] of a Mary transaction's parts, as the bytes Mary memoized them from: each read
+    * by Alonzo's decoder of the part, labelled with it (`translateEraThroughCBOR "TxBody"`,
+    * `"TxWits"`, `"TxAuxData"`, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs:79-81`,
+    * cardano-ledger f649f975).
+    */
+  private[alonzo] def throughCbor(
+      body: Bytes,
+      wits: Bytes,
+      auxData: Option[Bytes],
+      layout: StateLayout
+  ): Either[AlonzoTxTranslationError, AlonzoTx] =
+    def labelled[A](part: AlonzoTxPart)(
+        read: Either[EraTxError, A]
+    ): Either[AlonzoTxTranslationError, A] =
+      read.leftMap(AlonzoTxTranslationError.Undecodable(part, _))
+    for
+      b <- labelled(AlonzoTxPart.TxBody)(AlonzoTxBody.decode(body, layout))
+      w <- labelled(AlonzoTxPart.TxWits)(AlonzoTxWits.decode(wits))
+      a <- auxData.traverse(raw => labelled(AlonzoTxPart.TxAuxData)(AlonzoTxAuxData.decode(raw)))
+    yield AlonzoTx(b, w, IsPhase2Valid.Phase2Valid, a)
+
   /** `EraTx AlonzoEra` and `AlonzoEraTx AlonzoEra` (`Alonzo/Tx.hs:217-246, 285-287`, cardano-ledger
     * f649f975): Alonzo's transaction, of the top level only.
     */

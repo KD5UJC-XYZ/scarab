@@ -160,10 +160,19 @@ class ReproducibleBuildTests(unittest.TestCase):
 
             write(entries)
             repro.verify_resources(artifact, source, [dependency], "a" * 40)
+            # the platform folders' directory entries, which the assembled jar carries, are not libraries
+            write(dict(entries, **{"supranational/blst/Linux/": b"", "supranational/blst/Linux/amd64/": b"",
+                                   "supranational/blst/P1.class": b"jblst class"}))
+            repro.verify_resources(artifact, source, [dependency], "a" * 40)
             for changed, expected in [
                     ({services: b"example.One\n"}, "service providers"),
                     ({"META-INF/scarab/NOTICE": b"changed notice"}, "project legal metadata"),
                     ({portable: b"alternate native build"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/Linux/amd64/": b"data in a folder entry"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/Linux/amd64/extra/libother.so": b"nested"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/libblst.so": b"beside the classes"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/libblst.so.1": b"versioned"}, "other than the pinned jblst ones"),
+                    ({"supranational/blst/BLST.DLL": b"upper case"}, "other than the pinned jblst ones"),
                     ({"LICENSE_dependency": b"changed legal terms"}, "legal metadata"),
                     ({"META-INF/STALE.SF": b"old signature"}, "invalid dependency signatures")]:
                 with self.subTest(expected=expected):

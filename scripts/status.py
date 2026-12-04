@@ -14,7 +14,7 @@
                                                    `gh api --paginate 'repos/{owner}/{repo}/issues?state=all'`
     python3 scripts/status.py --issue 567          what a session needs before it works on issue 567: its state,
                                                    labels and milestone, its roadmap id (or those of the issues it
-                                                   cites), the decisions of docs/decisions.md that cite it, the
+                                                   cites), the register decisions that cite it, the
                                                    playbooks for its areas, a suggested level, and its own triage
                                                    problems
 
@@ -27,7 +27,7 @@ The check reports, grouped by violation: an open issue missing an `area:`, `prio
 `area:` label that names neither an sbt module nor `build`, `scripts` or `docs`; one without a milestone whose
 status is neither `status:idea` nor `status:parked`; one with two `status:` labels; `status:in-progress` not
 updated for 7 days and `status:needs-owner` not updated for 14; and, whatever its state, an `owner-decision` issue
-that no row of `docs/decisions.md` cites — the labelling rules are about open issues, and a decision's issue is
+that no decision register row cites — the labelling rules are about open issues, and a decision's issue is
 usually closed by the time the decision is written down. It exits 0 when clean, 1 on violations and 2 when
 `gh` fails. The areas are read from `docs/data/codemap.json` (one per module, as `build.sbt` defines them) and the
 rest of the vocabulary is the one docs/process.md lists.
@@ -66,15 +66,38 @@ def module_areas(codemap: Path = CODEMAP) -> tuple[str, ...]:
 
 
 def decisions_cited(text: str) -> frozenset[int]:
-    """The issues the issue column of the rows of docs/decisions.md cites."""
+    """The issues cited in the issue column of the register."""
     return frozenset(int(number) for line in text.splitlines() if (row := DECISION_ROW.match(line))
                      for number in ISSUE_LINK.findall(row.group(2)))
 
 
+def register_topics(text: str) -> list[str]:
+    """The linked headings in the register's topic list, in display order."""
+    lines = text.splitlines()
+    start, end = "<!-- register:topics -->", "<!-- /register -->"
+    if lines.count(start) != 1 or lines.count(end) != 1:
+        raise ValueError("expected one marked topic list in docs/decisions.md")
+    topics = []
+    for line in lines[lines.index(start) + 1:lines.index(end)]:
+        if not line.strip():
+            continue
+        heading = re.fullmatch(r" {0,3}##[ \t]+\[([^\]\n]+)\]\([ \t]*(decisions/[\w-]+\.md)[ \t]*\)[ \t]*", line)
+        if not heading or not heading[1].strip():
+            raise ValueError(f"invalid topic heading in docs/decisions.md: {line}")
+        topics.append(heading[2])
+    if not topics or len(topics) != len(set(topics)):
+        raise ValueError("empty topic list or repeated page in docs/decisions.md")
+    return topics
+
+
 def read_register(root: Path) -> str:
-    """docs/decisions.md, or the empty text when the file is absent (the check then reports every labelled issue)."""
-    path = root / "docs/decisions.md"
-    return path.read_text(encoding="utf-8") if path.is_file() else ""
+    """Read the register's topic pages in index order. A missing index yields no decisions."""
+    index = root / "docs/decisions.md"
+    if not index.is_file():
+        return ""
+    topics = register_topics(index.read_text(encoding="utf-8"))
+    return "\n".join((index.parent / topic).read_text(encoding="utf-8") for topic in topics)
+
 
 
 AREAS = module_areas()
@@ -84,7 +107,7 @@ MILESTONES = ("reference-parity", "mainnet-evidence", "leios-dijkstra")
 WITHOUT_MILESTONE = frozenset({"idea", "parked"})
 CHECK_COMMAND = ["gh", "api", "--paginate", "repos/{owner}/{repo}/issues?state=all&per_page=100"]
 OWNER_DECISION = "owner-decision"
-# A row of docs/decisions.md: the date the decision was taken (or "before" the date it was recorded, when no
+# A decision register row: the date the decision was taken (or "before" the date it was recorded, when no
 # record says when), the issues it came from, then the decision.
 DECISION_ROW = re.compile(r"^\|\s*((?:before )?\d{4}-\d{2}-\d{2})\s*\|([^|]*)\|([^|]*)\|")
 
@@ -192,7 +215,7 @@ def check(raw: list[dict], now: datetime, decisions: str = "") -> list[Violation
     """Every violation, in the order of `Kind`, then by issue number.
 
     The register rule reads every issue of `raw`; the labelling rules read the open ones. With no register text
-    every `owner-decision` issue is reported, so a missing `docs/decisions.md` cannot read as clean.
+    every `owner-decision` issue is reported, so a missing register cannot read as clean.
     """
     cited = decisions_cited(decisions)
     found = []
@@ -300,12 +323,13 @@ LEVELS_LINK = "CONTRIBUTING.md#levels"
 
 
 def decisions_citing(number: int, text: str) -> list[str]:
-    """The rows of docs/decisions.md whose issue column cites `number`: date and the decision's first words."""
+    """The register rows whose issue column cites `number`: date and the decision's first words."""
     rows = []
     for line in text.splitlines():
         row = DECISION_ROW.match(line)
         if row and number in {int(n) for n in ISSUE_LINK.findall(row.group(2))}:
-            decision = re.sub(r"\s+", " ", row.group(3)).strip()
+            label_text = re.sub(r"\[([^\]\n]+)\]\([^\s)]+\)", r"\1", row.group(3))
+            decision = re.sub(r"\s+", " ", label_text).strip()
             struck = decision.startswith("~~")
             rows.append(f"{row.group(1)}{' (superseded)' if struck else ''}: {decision.strip('~')[:110]}")
     return rows
@@ -393,6 +417,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="the triage check of docs/process.md; exit 1 on violations")
     parser.add_argument("--issue", type=int, help="what to know before working on this issue")
     args = parser.parse_args(argv)
+    if args.issue is not None or args.check:
+        try:
+            register = read_register(root)
+        except (OSError, ValueError) as failure:
+            print(f"cannot read decisions register: {failure}", file=sys.stderr)
+            return 2
     if args.issue is not None:
         try:
             issue = json.loads(args.source.read_text(encoding="utf-8")) if args.source else fetch_issue(args.issue)
@@ -401,11 +431,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         read = lambda p: (root / p).read_text(encoding="utf-8") if (root / p).is_file() else ""
         roadmap = roadmap_ids(args.roadmap.read_text(encoding="utf-8")) if args.roadmap.is_file() else {}
-        print(issue_brief(issue, roadmap, read_register(root), read("docs/playbooks/README.md"),
+        print(issue_brief(issue, roadmap, register, read("docs/playbooks/README.md"),
                           datetime.now(timezone.utc)))
         return 0
     if args.check:
-        return run_check(args.source, args.json, datetime.now(timezone.utc), decisions=read_register(root))
+        return run_check(args.source, args.json, datetime.now(timezone.utc), decisions=register)
     roadmap = roadmap_ids(args.roadmap.read_text(encoding="utf-8")) if args.roadmap.is_file() else {}
     items = select(digest(load_issues(args.source), roadmap), args.area, args.priority)
     if args.json:

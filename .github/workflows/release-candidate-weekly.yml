@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Weekly development candidate
+
+# The verified release candidate build of main, in development mode (nothing is tagged or published), once a week, so
+# that the release pipeline's checks fail here when the code they check changes, not on the day of a release
+# (v0.2.0-alpha.4 needed four fixes to them: #1614, #1625, #1627, #1628).
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-development-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    uses: ./.github/workflows/release-candidate.yml
+    with:
+      expected-commit: ${{ github.sha }}

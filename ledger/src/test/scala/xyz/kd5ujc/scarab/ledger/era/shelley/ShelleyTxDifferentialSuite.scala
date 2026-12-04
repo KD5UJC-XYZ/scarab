@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Metadatum,
   ReferenceCorpus,
   Tx as FlatTx,
+  TxIn,
   TxBody as FlatTxBody,
   Unsigned,
   Witnesses as FlatWitnesses
@@ -456,6 +457,7 @@ class ShelleyTxDifferentialSuite extends FunSuite:
 
   // the corpora the typed loader does not read, each a `cases.jsonl` of rows with a verdict
   private val untyped: Vector[String] = Vector(
+    "address-headers",
     "recd-detached",
     "tx-envelope",
     "bootstrap-duplicates",
@@ -519,7 +521,7 @@ class ShelleyTxDifferentialSuite extends FunSuite:
         certs.count(c.getGenesisDelegTxCert(_).isDefined),
         certs.count(c.getMirTxCert(_).isDefined)
       ),
-      (12, 0, 10, 20, 3, 3, 11)
+      (12, 0, 10, 21, 3, 3, 11)
     )
     assertEquals(
       (
@@ -530,7 +532,7 @@ class ShelleyTxDifferentialSuite extends FunSuite:
         wits.count(_.bootstrap.nonEmpty),
         wits.count(_.scripts.nonEmpty)
       ),
-      (45, 5, 2, 35, 47, 2)
+      (45, 6, 2, 35, 47, 2)
     )
   }
 
@@ -708,13 +710,163 @@ class ShelleyTxDifferentialSuite extends FunSuite:
     assertEquals(
       rows.groupMapReduce(r => (r.part, r.accepted))(_ => 1)(_ + _),
       Map(
-        (Part.Body, true) -> 92,
-        (Part.Body, false) -> 139,
+        (Part.Body, true) -> 97,
+        (Part.Body, false) -> 144,
         (Part.Witnesses, true) -> 25,
         (Part.Witnesses, false) -> 17,
         (Part.Transaction, true) -> 38,
         (Part.Transaction, false) -> 6,
         (Part.Auxiliary, false) -> 3
+      )
+    )
+  }
+
+  /** The Shelley bodies of `fixtures/reference/address-headers`: an address or a reward account of
+    * network 1 and of network 2 in each place a Shelley body reads one. The reference accepts each
+    * of network 1 and refuses each of network 2 on the header it shows in its failure
+    * (`decodeAddrStateLenientT` and `fromCborAccountAddress`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs:655-666` and `:913-932`,
+    * cardano-ledger f649f975): both ways give that verdict at every layout, and refuse with that
+    * header.
+    */
+  test("the reference's Shelley address-header bodies are read with the recorded verdicts") {
+    val rows = lines("fixtures/reference/address-headers/cases.jsonl")
+      .filter(j => j.hcursor.get[String]("era").toOption.contains("shelley"))
+      .filter(j => j.hcursor.get[String]("kind").toOption.contains("body"))
+    // each refused row's header, as its recorded failure shows it in binary
+    val refused = Map(
+      "shelley body output enterprise network 2" -> LedgerDecodeError.AddressHeader(0x62),
+      "shelley body output base network 2" -> LedgerDecodeError.AddressHeader(0x02),
+      "shelley body output pointer network 2" -> LedgerDecodeError.AddressHeader(0x42),
+      "shelley body withdrawal network 2" -> LedgerDecodeError.RewardAccountHeader(0xe2),
+      "shelley body pool reward account network 2" -> LedgerDecodeError.RewardAccountHeader(0xe2)
+    )
+    val verdicts = rows.map { j =>
+      val what = str(j, "name")
+      val raw = hex(str(j, "bytes"))
+      val accepted = j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity)
+      val flat = FlatTxBody.decode(raw, Era.Shelley)
+      layouts.foreach { l =>
+        val era = ShelleyTxBody.decode(raw, l)
+        assertEquals(era.isRight, accepted, s"$what at $l: $era")
+        assertEquals(era.left.toOption.map(cause), flat.left.toOption.map(Some(_)), s"$what at $l")
+        assertEquals(era.left.toOption.flatMap(cause), refused.get(what), s"$what at $l")
+        flat.foreach(f => era.foreach(sameBody(_, f, what, l)))
+      }
+      accepted
+    }
+    assertEquals((verdicts.size, verdicts.count(identity)), (10, 5))
+  }
+
+  // ---- the reference CLI's seed and the bootstrap corpora's recorded fields
+
+  /** The Shelley transaction the reference CLI wrote (`fixtures/fuzz/early-era-transactions`,
+    * `cardano-cli compatible shelley transaction signed-transaction`): read both ways at every
+    * layout, with the values its README records: one input, the transaction `00…00` at index 0; one
+    * output to the enterprise address of header `60` and the bytes `00` to `1b`, of 1,000,000
+    * lovelace; a fee of 200,000; no auxiliary data and an empty witness set. The time to live,
+    * which the README does not record, is the one the seed's bytes hold, the largest `Word64`, and
+    * the body holds no certificate, withdrawal or update.
+    */
+  test("the reference CLI's Shelley transaction is read with its recorded values") {
+    val raw = hex(
+      Files.readString(Path.of("fixtures/fuzz/early-era-transactions/shelley.hex")).trim
+    )
+    sameWhole(raw, "shelley.hex")
+    val address = Bytes(0x60.toByte +: Vector.tabulate(28)(_.toByte))
+    layouts.foreach { l =>
+      val tx = ShelleyTx.fromEnvelope(raw, l).fold(e => fail(s"at $l: $e"), identity)
+      val b = tx.body
+      assertEquals(b.inputs.toVector, Vector(TxIn(Bytes(Vector.fill(32)(0.toByte)), 0)), s"$l")
+      assertEquals(
+        b.outputs.map(o => (o.rep.address.raw, o.rep.value.lovelace)),
+        Vector((address, BigInt(1000000))),
+        s"$l"
+      )
+      assertEquals(b.fee.value, BigInt(200000), s"$l")
+      assertEquals(b.ttl.toBigInt, BigInt(2).pow(64) - 1, s"$l")
+      assertEquals(
+        (b.certs.size, b.withdrawals.unWithdrawals.size, b.update, b.auxDataHash, tx.auxData),
+        (0, 0, None, None, None),
+        s"$l"
+      )
+      assertEquals(
+        (tx.wits.vkeys.size, tx.wits.bootstrap.size, tx.wits.scripts.size),
+        (0, 0, 0),
+        s"$l"
+      )
+    }
+  }
+
+  /** The Shelley rows of the bootstrap corpora read at Shelley's version, 2
+    * (`fixtures/reference/bootstrap-duplicates` and `bootstrap-chain-codes`): the era's witness set
+    * holds the witnesses the reference's sets kept, recorded by their `encCBOR` in the order of
+    * each set (`keptBootstraps`, `keptVkeys`), and the address root of each bootstrap witness it
+    * holds is the reference's `bootstrapWitKeyHash` (`keyHashes`;
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/Keys/Bootstrap.hs:112-146`, cardano-ledger
+    * f649f975). The recorded values are the reference's, so a hashing mistake that the flat and the
+    * era's paths shared would not pass. A witness recorded alone is read in the witness set `{2:
+    * [witness]}`.
+    */
+  test("the bootstrap corpora's Shelley rows hold the recorded witnesses and key hashes") {
+    import xyz.kd5ujc.scarab.ledger.{
+      BootstrapChainCodesReferenceSuite as ChainCodes,
+      BootstrapDuplicatesReferenceSuite as Duplicates
+    }
+    def wits(raw: Bytes, tx: Boolean, l: StateLayout): ShelleyTxWits =
+      if tx then ShelleyTx.fromEnvelope(raw, l).fold(e => fail(e.toString), identity).wits
+      else ShelleyTxWits.decode(raw).fold(e => fail(e.toString), identity)
+    // a duplicates row: the kept bootstrap witnesses in order, their roots, and the vkey witnesses
+    // in the order of the reference's set (`Ord (WitVKey kr)`, `Keys/WitVKey.hs:58-68`,
+    // cardano-ledger f649f975)
+    val duplicates = Duplicates.load
+      .fold(e => fail(e.toString), identity)
+      .filter(r => r.era == Era.Shelley && r.version == 2 && r.accepted)
+    duplicates.foreach { r =>
+      layouts.foreach { l =>
+        val w = wits(r.raw, r.kind == Duplicates.Kind.Transaction, l)
+        assertEquals(w.bootstrap.map(Duplicates.encoded), r.keptBootstraps, s"${r.name} at $l")
+        assertEquals(w.bootstrap.map(_.addressRoot), r.keyHashes, s"${r.name} at $l")
+        assertEquals(
+          w.vkeys.toVector.map(k => Duplicates.encoded((k.vkey, k.signature))),
+          r.keptVkeys,
+          s"${r.name} at $l"
+        )
+        assert(
+          r.keyHashes.toSet.subsetOf(EraTxWits.keyHashWitnessesTxWits[Shelley](w)),
+          s"${r.name} at $l"
+        )
+      }
+    }
+    // a chain-codes row: the roots of its bootstrap witnesses, with the chain codes as written
+    val chainCodes = ChainCodes.load
+      .fold(e => fail(e.toString), identity)
+      .filter(r => r.era.contains(Era.Shelley) && r.version == 2 && r.accepted)
+      .filter(_.kind != ChainCodes.Kind.BlockBody)
+    chainCodes.foreach { r =>
+      val raw = r.kind match
+        case ChainCodes.Kind.Alone => Bytes(Vector(0xa1, 0x02, 0x81).map(_.toByte)) ++ r.raw
+        case _                     => r.raw
+      layouts.foreach { l =>
+        val w = wits(raw, r.kind == ChainCodes.Kind.Transaction, l)
+        assertEquals(w.bootstrap.map(_.addressRoot), r.keyHashes, s"${r.name} at $l")
+        assertEquals(w.bootstrap.map(_.chainCode.size), r.lengths, s"${r.name} at $l")
+      }
+    }
+    assertEquals(
+      (
+        duplicates.count(_.kind == Duplicates.Kind.Transaction),
+        duplicates.count(_.kind == Duplicates.Kind.Witnesses),
+        chainCodes.groupMapReduce(_.kind)(_ => 1)(_ + _)
+      ),
+      (
+        28,
+        3,
+        Map(
+          ChainCodes.Kind.Witnesses -> 5,
+          ChainCodes.Kind.Transaction -> 5,
+          ChainCodes.Kind.Alone -> 5
+        )
       )
     )
   }

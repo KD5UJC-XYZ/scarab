@@ -8,7 +8,16 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Metadatum, Unsigned}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag, Shelley}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 import xyz.kd5ujc.scarab.plutus.{BackendFailure, PlutusLanguage, ScriptDecodeFailure, ScriptDecoder}
 
 /** The metadata every era's auxiliary data has, and its validation (`EraTxAuxData`, cardano-ledger
@@ -162,6 +171,12 @@ object EraTxAuxData:
 
   given shelley: EraTxAuxData[Shelley] =
     xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxAuxData.instance
+
+  given allegra: AllegraEraTxAuxData[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxAuxData.instance
+
+  given mary: AllegraEraTxAuxData[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.mary.MaryTxAuxData.instance
 
   given alonzo: AlonzoEraTxAuxData[Alonzo] =
     xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxAuxData.instance

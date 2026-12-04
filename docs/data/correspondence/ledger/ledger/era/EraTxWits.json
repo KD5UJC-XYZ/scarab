@@ -33,6 +33,26 @@
     }
    ]
   },
+  "given ledger.era.EraTxWits.allegra": {
+   "class": "Mirror",
+   "digest": "e65af82b42ebcb9d",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/TxWits.hs",
+     "lines": [
+      22,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxWits AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.EraTxWits.alonzo": {
    "class": "Mirror",
    "digest": "ce3c3c0da10fabe8",
@@ -64,6 +84,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraTxWits BabbageEra"
+    }
+   ]
+  },
+  "given ledger.era.EraTxWits.mary": {
+   "class": "Mirror",
+   "digest": "46d188de67748e7e",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/TxWits.hs",
+     "lines": [
+      22,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraTxWits MaryEra"
     }
    ]
   },

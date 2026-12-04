@@ -22,7 +22,7 @@ import reproducible_build
 
 SYFT = 'anchore/syft@sha256:b83763ae05df444f7f768655ce2ea6d7c2f8280d58f9bee221a69d2971d98883'
 CYCLONEDX = 'cyclonedx/cyclonedx-cli@sha256:8c6606f62497671f246e30f5894000dbee47167c3ebda127acda04777e881c26'
-BASE = 'eclipse-temurin@sha256:acd83cdf6c9b5bfcd7c4e9d3e1969bacaacdcfa034c074500ab28610fb840f81'
+BASE = 'eclipse-temurin@sha256:ce8543ddd3070ccbeaac2106a74c9387ddeb8d47a1c43348345715c1ef245c7f'
 
 
 def run(command, log, **options):

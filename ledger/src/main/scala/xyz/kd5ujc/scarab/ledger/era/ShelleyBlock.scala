@@ -3,13 +3,20 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.allegra.{
+  AllegraTx,
+  AllegraTxAuxData,
+  AllegraTxBody,
+  AllegraTxWits
+}
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTx, MaryTxAuxData, MaryTxBody, MaryTxWits}
 import xyz.kd5ujc.scarab.ledger.era.shelley.{
   ShelleyTx,
   ShelleyTxAuxData,
   ShelleyTxBody,
   ShelleyTxWits
 }
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, Hash32, Shelley}
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, EraTag, Hash32, Mary, Shelley}
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** `ShelleyBlockBody era`, the block body of Shelley, Allegra and Mary (cardano-ledger f649f975
@@ -74,6 +81,36 @@ object ShelleyBlockBody:
       ShelleyTxAuxData.decode
     )(ShelleyTx.of)
 
+  /** Allegra's body of an Allegra block the decoder read, its parts read by Allegra's decoders in
+    * the pool parameters' `layout` ([[AllegraTxBody.decode]], [[AllegraTxWits.decode]],
+    * [[AllegraTxAuxData.decode]]). Its caller has the block's era from its envelope.
+    */
+  private[era] def allegraOf(
+      decoded: DecodedBlock,
+      layout: StateLayout
+  ): Either[EraTxError, ShelleyBlockBody[Allegra]] =
+    ofDecoded[Allegra, AllegraTxBody, AllegraTxWits, AllegraTxAuxData](
+      decoded,
+      AllegraTxBody.decode(_, layout),
+      AllegraTxWits.decode,
+      AllegraTxAuxData.decode
+    )(AllegraTx.of)
+
+  /** Mary's body of a Mary block the decoder read, its parts read by Mary's decoders in the pool
+    * parameters' `layout` ([[MaryTxBody.decode]], [[MaryTxWits.decode]], [[MaryTxAuxData.decode]]).
+    * Its caller has the block's era from its envelope.
+    */
+  private[era] def maryOf(
+      decoded: DecodedBlock,
+      layout: StateLayout
+  ): Either[EraTxError, ShelleyBlockBody[Mary]] =
+    ofDecoded[Mary, MaryTxBody, MaryTxWits, MaryTxAuxData](
+      decoded,
+      MaryTxBody.decode(_, layout),
+      MaryTxWits.decode,
+      MaryTxAuxData.decode
+    )(MaryTx.of)
+
   /** `instance EraBlockBody ShelleyEra` (`Internal.hs:106-112`, cardano-ledger f649f975).
     * `blockBodySize` encodes the body's segments again at the version (`encCBORGroup`,
     * `Internal.hs:204-209`), which writes the bytes they were read from, so it is their length at
@@ -84,3 +121,23 @@ object ShelleyBlockBody:
     def txSeqBlockBody(body: BlockBody[Shelley]): Vector[Tx[TxLevel.Top, Shelley]] = body.txs
     def hashBlockBody(body: BlockBody[Shelley]): Hash32 = body.hash
     def blockBodySize(protVer: ProtVer, body: BlockBody[Shelley]): Long = body.size
+
+  /** `instance EraBlockBody AllegraEra` (`type BlockBody AllegraEra = ShelleyBlockBody AllegraEra`,
+    * `eras/allegra/impl/src/Cardano/Ledger/Allegra/BlockBody.hs:25-29`, cardano-ledger f649f975):
+    * Shelley's body and its functions, its size the bytes' length as Shelley's is.
+    */
+  val allegra: EraBlockBody[Allegra] = new EraBlockBody[Allegra]:
+    def txOf: EraTx[Allegra] = EraTx.allegra
+    def txSeqBlockBody(body: BlockBody[Allegra]): Vector[Tx[TxLevel.Top, Allegra]] = body.txs
+    def hashBlockBody(body: BlockBody[Allegra]): Hash32 = body.hash
+    def blockBodySize(protVer: ProtVer, body: BlockBody[Allegra]): Long = body.size
+
+  /** `instance EraBlockBody MaryEra` (`type BlockBody MaryEra = ShelleyBlockBody MaryEra`,
+    * `eras/mary/impl/src/Cardano/Ledger/Mary/BlockBody.hs:25-29`, cardano-ledger f649f975):
+    * Shelley's body and its functions, its size the bytes' length as Shelley's is.
+    */
+  val mary: EraBlockBody[Mary] = new EraBlockBody[Mary]:
+    def txOf: EraTx[Mary] = EraTx.mary
+    def txSeqBlockBody(body: BlockBody[Mary]): Vector[Tx[TxLevel.Top, Mary]] = body.txs
+    def hashBlockBody(body: BlockBody[Mary]): Hash32 = body.hash
+    def blockBodySize(protVer: ProtVer, body: BlockBody[Mary]): Long = body.size

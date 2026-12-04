@@ -19,13 +19,22 @@ import xyz.kd5ujc.scarab.protocol.ConnectionIdentityError
 
 /** The transport instantiates the shared socket vocabulary with its typed endpoints. */
 type SocketFamily = xyz.kd5ujc.scarab.protocol.SocketFamily
+// The forwarders are named, not a wildcard: a wildcard export's forwarders came out in a different order from one
+// clean build to the next, so the class files differed and the release build's reproducibility check failed.
 object SocketFamily:
-  export xyz.kd5ujc.scarab.protocol.SocketFamily.*
+  export xyz.kd5ujc.scarab.protocol.SocketFamily.{Inet, Inet6}
   def of(address: IpAddress): SocketFamily = address.fold(_ => Inet, _ => Inet6)
 
 type SocketSetting = xyz.kd5ujc.scarab.protocol.SocketSetting
 object SocketSetting:
-  export xyz.kd5ujc.scarab.protocol.SocketSetting.*
+  export xyz.kd5ujc.scarab.protocol.SocketSetting.{
+    configured,
+    Ipv6Only,
+    LingerZero,
+    NoDelay,
+    ReuseAddress,
+    ReusePort
+  }
 
   /** JDK listeners expose reuse options; no-delay and linger are set on accepted channels. */
   private[network] def onListener(setting: SocketSetting): Boolean = setting match
