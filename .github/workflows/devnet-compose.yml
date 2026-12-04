@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Devnet Compose
+
+# The newcomer devnet's Compose file (docker/devnet/compose.yaml, #1630) run end to end by
+# scripts/devnet_compose_check.py with an image of the commit's Scarab, built by the release image's recipe
+# (docker/candidate.Dockerfile over node/assembly). A pull request runs it only when it changes the file, the image
+# recipe, the launcher or the check; every night's run catches a change to the node that breaks the devnet. It also
+# runs by hand and on version tags.
+on:
+  pull_request:
+    branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
+    paths:
+      - 'docker/devnet/**'
+      - 'docker/candidate.Dockerfile'
+      - 'docker/jdk.Dockerfile'
+      - 'scripts/scarab-jvm'
+      - 'scripts/devnet_compose_check.py'
+      - '.github/workflows/devnet-compose.yml'
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; every other run has a group of its own.
+concurrency:
+  group: devnet-compose-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  single:
+    name: Devnet Compose file, Scarab alone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # the E2E workflow's cache: the same dependencies
+      - name: Cache sbt launcher, boot, ivy and coursier
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .cache/scarab
+          key: sbt-e2e-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          restore-keys: |
+            sbt-e2e-${{ runner.os }}-
+
+      - name: Docker and Compose versions
+        run: |
+          docker version --format 'Docker {{.Server.Version}}'
+          docker compose version
+
+      - name: Build the JDK image (digest-pinned Temurin)
+        run: docker build -f docker/jdk.Dockerfile -t scarab-jdk:local .
+
+      - name: Build an image of the commit and run the devnet through every phase
+        run: python3 scripts/devnet_compose_check.py --build --logs "$RUNNER_TEMP/devnet-compose"
+
+      - name: Upload the services' logs and the summary
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: devnet-compose-${{ github.run_id }}
+          path: ${{ runner.temp }}/devnet-compose
+          retention-days: 14
+          if-no-files-found: warn
