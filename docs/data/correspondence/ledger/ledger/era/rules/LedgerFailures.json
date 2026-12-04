@@ -319,12 +319,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.allegraShelleyUtxo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "1b2dd6a5c260b997",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as UTXOW's is",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as UTXOW's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -576,12 +574,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgerFailure.maryShelleyUtxo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "ff21bacfb61b70fb",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as UTXOW's is",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as UTXOW's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -646,12 +642,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgersFailure.allegraShelleyUtxo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "7d040c6789b8e73b",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as LEDGER's is",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as LEDGER's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -750,12 +744,10 @@
    ]
   },
   "def ledger.era.rules.InjectLedgersFailure.maryShelleyUtxo": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "112a72185116594d",
-   "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
-   ],
-   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as LEDGER's is",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as LEDGER's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
    "structure": "differs",
    "upstream": [
     {
@@ -920,7 +912,8 @@
     "PreAlonzoLedgerInjectionSuite",
     "AllegraEraLedgerSuite"
    ],
-   "structure": "same",
+   "note": "Shelley's two embeddings of LEDGER's sub-rules, DELEGS's (Embed (DELEGS era) (LEDGER era)) and UTXOW's (Embed (UTXOW era) (LEDGER era)), as one instance",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
@@ -1023,7 +1016,8 @@
     "PreAlonzoLedgerInjectionSuite",
     "MaryEraLedgerSuite"
    ],
-   "structure": "same",
+   "note": "Shelley's two embeddings of LEDGER's sub-rules, DELEGS's (Embed (DELEGS era) (LEDGER era)) and UTXOW's (Embed (UTXOW era) (LEDGER era)), as one instance",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
@@ -1064,7 +1058,8 @@
     "PreAlonzoLedgerInjectionSuite",
     "ShelleyEraLedgerSuite"
    ],
-   "structure": "same",
+   "note": "Shelley's two embeddings of LEDGER's sub-rules, DELEGS's (Embed (DELEGS era) (LEDGER era)) and UTXOW's (Embed (UTXOW era) (LEDGER era)), as one instance",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
@@ -1277,9 +1272,9 @@
    "class": "Mirror",
    "digest": "3365456e99aef054",
    "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
+    "AllegraEraLedgerSuite"
    ],
-   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection",
+   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
    "structure": "differs",
    "upstream": [
     {
@@ -1808,9 +1803,9 @@
    "class": "Mirror",
    "digest": "49ef2a1174a1b12a",
    "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
+    "MaryEraLedgerSuite"
    ],
-   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection",
+   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
    "structure": "differs",
    "upstream": [
     {
@@ -1889,9 +1884,9 @@
    "class": "Mirror",
    "digest": "1ae5696acaeb080d",
    "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
+    "ShelleyEraLedgerSuite"
    ],
-   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection",
+   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
    "structure": "differs",
    "upstream": [
     {
@@ -1910,9 +1905,9 @@
    "class": "Mirror",
    "digest": "de9166849d237df1",
    "evidence": [
-    "PreAlonzoLedgerInjectionSuite"
+    "ShelleyEraLedgerSuite"
    ],
-   "note": "the reference's instances of UTXOW's, UTXO's and PPUP's failures, UtxowFailure . injectFailure, as one over UTXOW's injection, whose instances at Shelley are those three types",
+   "note": "the reference's instances of UTXOW's, UTXO's and PPUP's failures, UtxowFailure . injectFailure, as one over UTXOW's injection, whose instances at Shelley are those three types; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
    "structure": "differs",
    "upstream": [
     {

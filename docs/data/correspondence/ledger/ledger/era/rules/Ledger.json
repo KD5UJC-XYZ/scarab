@@ -363,13 +363,13 @@
   },
   "def ledger.era.rules.ShelleyLedger.ledgerTransition": {
    "class": "Mirror",
-   "digest": "7308e06d2c496a51",
+   "digest": "96b5dc8c415c1e53",
    "evidence": [
     "ShelleyEraLedgerSuite",
     "AllegraEraLedgerSuite",
     "MaryEraLedgerSuite"
    ],
-   "note": "generic in its era over the reference's classes, the LEDGER of Shelley, Allegra and Mary; the withdrawals' test, DELEGS (DELEGS.delegsTransition) on the certificate state drained and UTXOW (UtxowRule, EraRule \"UTXOW\") as sub-rules, their failures and events embedded; the state of LEDGER one capability, UTXOW given the certificate state before the transaction; the slot as a SlotNo for DELEGS, outside one the node's defect; the epoch the environment's or the slot's by Globals' geometry, as Conway's",
+   "note": "generic in its era over the reference's classes, the LEDGER of Shelley, Allegra and Mary; the withdrawals' test, DELEGS (DELEGS.delegsTransition) on the certificate state drained and UTXOW (UtxowRule, EraRule \"UTXOW\") as sub-rules, their failures and events embedded; the state of LEDGER one capability, UTXOW given the certificate state before the transaction; the slot as a SlotNo for DELEGS, outside one the node's defect; the epoch the environment's or the slot's by Globals' geometry, as Conway's; the withdrawals' test evaluated only when predicates are checked (failOnNonEmptyMap under ValidateNone, Extended.hs:703-709), the drain always; the evidence Tx =:= StAnnTx, which only the three eras have, standing for EraRule \"LEDGER\" era ~ LEDGER era (:313)",
    "structure": "differs",
    "upstream": [
     {
@@ -465,7 +465,7 @@
     "AllegraEraLedgerSuite",
     "MaryEraLedgerSuite"
    ],
-   "note": "over ledgersFold, named apart from ShelleyLedgers.ledgersTransition (Babbage's at Conway); each transaction annotated by the identity, the three eras' mkStAnnTx (Shelley/API/Mempool.hs:330, Allegra.hs:43, Mary.hs:49), the cache (); the epoch information and system start the reference reads for the annotation go unread; ledgersFold reads the stored outputs of each transaction's inputs for the annotation, which the identity does not use, so an output the era cannot read is raised there, before LEDGER, where UTXOW would raise the same",
+   "note": "over ledgersFold, named apart from ShelleyLedgers.ledgersTransition (Babbage's at Conway); each transaction annotated by the identity, the three eras' mkStAnnTx (Shelley/API/Mempool.hs:330, Allegra.hs:43, Mary.hs:49), the cache (); the epoch information and system start the reference reads for the annotation go unread; ledgersFold reads the stored outputs of each transaction's inputs for the annotation, which the identity does not use, so an output the era cannot read is raised there, before LEDGER, where UTXOW would raise the same defect; only on a store holding such an output, under FirstFailure, does the read raise before a refusal of the withdrawals LEDGER would have reported first",
    "structure": "differs",
    "upstream": [
     {
