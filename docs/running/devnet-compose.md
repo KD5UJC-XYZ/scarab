@@ -104,6 +104,10 @@ In the cluster:
   `create-env` writes for its nodes. Scarab takes `--peer pool2:3001 --peer pool3:3001`.
 - The three nodes start together once `genesis` has ended, so each name is on the Compose network before the others
   look it up.
+- Two pools sometimes lead the same slot, and only one of their blocks stays on the chain. A node drops the
+  transactions of a block of its own from its mempool when it adopts the block, as cardano-node does, so those of
+  the losing block are gone unless another node's mempool holds them. Submit such a transaction again, as a wallet
+  does.
 - cardano-node reads `/proc/self/io` for its resource statistics and stops on a kernel without it (WSL 6.18.54.1).
   There, and only there, `genesis` sets `TraceOptionResourceFrequency` to 0 in the configuration, as the devnet
   scenarios do.

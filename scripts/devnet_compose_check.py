@@ -25,7 +25,9 @@ every mount of its services must be its volume. The phases of a file, each judge
    (Scarab), and Scarab's chain one of each of pools 2 and 3: the pool is in the operational certificate counters of
    the node's `query protocol-state`, which only a block of the pool on the node's chain puts there. Then the
    faucet's address holds a UTxO, and a 5 ADA transfer from the faucet's key to a new key, built, signed and
-   submitted with `cardano-cli` through Scarab's socket, pays its payee, through every node's socket.
+   submitted with `cardano-cli` through Scarab's socket, pays its payee, through every node's socket. A transfer
+   not paid within `RESUBMIT_AFTER` seconds is submitted again, as a wallet does, at most `SUBMISSIONS` times in
+   all: its block may lose a slot battle in the cluster, and the transaction is then dropped.
 2. Another `up -d`, with the nodes forging, leaves the devnet as it is: the same start time, and a tip no lower.
 3. `docker compose stop`, as Ctrl-C stops the devnet, ends Scarab with status 143 (the end of a SIGTERM) within its
    grace, and the cardano-node pools with status 0; `up -d` with `SCARAB_DEVNET_KEEP=1` resumes the same devnet:
@@ -94,7 +96,7 @@ FILES = {
 COMPOSE = FILES["single"].path
 
 # The transfer, run with bash in the `cli` container through Scarab's socket: a new key, then 5 ADA to its address
-# from the faucet's first UTxO; prints the transaction id and the payee's address.
+# from the faucet's first UTxO; prints the transaction id, the payee's address and the signed transaction's file.
 TRANSFER = f"""set -euo pipefail
 cd "$(mktemp -d)"
 cardano-cli conway address key-gen --verification-key-file payee.vkey --signing-key-file payee.skey
@@ -106,8 +108,14 @@ cardano-cli conway transaction build --tx-in "$input" --tx-out "$payee+{AMOUNT}"
 cardano-cli conway transaction sign --tx-body-file tx.body --signing-key-file /devnet/faucet/payment.skey \\
   --out-file tx.signed
 cardano-cli conway transaction submit --tx-file tx.signed >/dev/null
-echo "$(cardano-cli conway transaction txid --tx-file tx.signed --output-text) $payee"
+echo "$(cardano-cli conway transaction txid --tx-file tx.signed --output-text) $payee $PWD/tx.signed"
 """
+# How long a submitted transfer may take to reach a block before it is submitted again, and how many times: a node
+# that adopts a block of its own drops the block's transactions from its mempool, and when the block then loses a
+# slot battle (in the cluster, two pools may lead a slot) they are gone, as from cardano-node's, unless another
+# node's mempool holds them. A wallet submits the transaction again; so does the check.
+RESUBMIT_AFTER = 30
+SUBMISSIONS = 3
 
 
 class Failed(Exception):
@@ -366,16 +374,27 @@ def check(devnet: Devnet, args: argparse.Namespace, summary: dict) -> None:
                                 '--output-json').stdout)
     if funds <= 0:
         raise Failed("the faucet's address holds no UTxO")
-    txid, payee = devnet.cli(TRANSFER).stdout.split()
+    txid, payee, signed = devnet.cli(TRANSFER).stdout.split()
 
     def paid(socket_path: str = "/devnet/node.socket") -> bool:
         return pays(devnet.cli(f"cardano-cli conway query utxo --tx-in {txid}#0 --output-json "
                                f"--socket-path {socket_path}", timeout=30, check=False).stdout or "{}", payee)
+    submissions = 1
+    while True:
+        try:
+            wait_for(f"the transfer {txid} paying {payee}", paid, timeout=RESUBMIT_AFTER)
+            break
+        except Failed:
+            if submissions == SUBMISSIONS:
+                raise
+        # the same signed transaction again; refused when its input is spent already, and then the wait shows why
+        devnet.cli(f"cardano-cli conway transaction submit --tx-file {signed}", check=False)
+        submissions += 1
     for node, socket_path in devnet.sockets().items():
         wait_for(f"the transfer {txid} paying {payee}, through {node}'s socket", lambda s=socket_path: paid(s),
                  timeout=90)
     summary["new"] = {"systemStart": start, "tip": tip, "forgedEvents": len(forged), "firstForged": forged[0],
-                      "pools": pools, "faucetLovelace": funds, "transfer": txid}
+                      "pools": pools, "faucetLovelace": funds, "transfer": txid, "submissions": submissions}
 
     before = devnet.tip()
     up(devnet, devnet.file.left)
