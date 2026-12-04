@@ -196,6 +196,12 @@ object LeiosClosureCheck:
     * a refusal without a verdict of the rules ([[Rejection.DijkstraUnjudged]]) ends it as well, and
     * no vote is cast for the block. A valid closure counts the transactions reapplied and those
     * applied (`EbClosureValid`).
+    *
+    * With a [[Rebuild]], as rc-2026w49's `go` over `snocTxEbReBuilder` (ouroboros-consensus
+    * a65b396b `Shelley/Leios.hs:227-252`): after each transaction applies, its reference and the
+    * endorser block's limits ([[snoc]]), and after the last, a reference with no transaction
+    * (`finalizeEbReBuilder`, `EbReBuilderMissingTxsError`). A transaction refused there is not
+    * recorded as validated, as one refused by the rules is not.
     */
   def goValidate(
       closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra], Step)],
