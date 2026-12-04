@@ -30,9 +30,9 @@ from . import cborspan
 from .util import ENV, MAGIC, REPO, USER, data_root, docker, in_ref, put_file, read_json, ref, without_resource_statistics
 
 LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49"
-LEIOS_DIGEST = "sha256:71c353f409e9947b84b2202b5f89fe22985cf07aca851fda93e4e6d1c227d77e"
+LEIOS_DIGEST = "sha256:eb2296ddbfad5a59ab7dff9c288bfc88ef2c6021b93e119dba181ee0eb32ff3f"
 LEIOS_IMAGE = f"{LEIOS_TAG.rsplit(':', 1)[0]}@{LEIOS_DIGEST}"
-LEIOS_NODE_REVISION = "2570ee812fa2b9b604d09c09d0b75f2257ea2ae8"
+LEIOS_NODE_REVISION = "78843ec2cf0b43fd323387224c60df66acc636c5"
 IMAGE_CONFIG = "/app/config"
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")

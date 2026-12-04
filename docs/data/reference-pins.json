@@ -151,9 +151,9 @@
   {
    "name": "cardano-node",
    "repository": "IntersectMBO/cardano-node",
-   "revision": "2570ee812fa2b9b604d09c09d0b75f2257ea2ae8",
+   "revision": "78843ec2cf0b43fd323387224c60df66acc636c5",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
-   "role": "Leios testnet release rc-2026w49 (#1573), the build of the respun public Leios testnet from 2026-12-04: the node (branch leios-main) its Docker image reports.",
+   "role": "Leios testnet release rc-2026w49 (#1573), the build of the respun public Leios testnet from 2026-12-04: the node (branch leios-main, Plutus 1.73) its Docker image reports; the image was re-cut at 2026-12-04 00:40Z from 2570ee81 plus the Plutus 1.73 build and the ledger's full PlutusV4 parameters.",
    "dependents": [
     "scripts/devnet/dijkstra.py"
    ]
