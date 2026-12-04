@@ -266,24 +266,30 @@ object Handshake:
   }
   def decodeData(suite: Suite, version: Int, term: Term): Either[ProtocolError, Data] = attempt {
     if !recognized(suite, version) then bad(ProtocolError.UnsupportedLogicalVersion)
-    val fields = arr(term)
     suite.ntnVersions match
       case None =>
+        val fields = arr(term)
         if fields.sizeIs != 2 then bad(ProtocolError.NtCDataArity)
         Data(magic(fields(0)), query = bool(fields(1)))
       case Some(table) =>
-        val peras = carriesPeras(table, version)
-        if fields.sizeIs != (if peras then 5 else 4) then bad(ProtocolError.NtNDataArity)
-        val peers = fields(2) match
-          case Term.Integer(n) if n == 0 || n == 1 => n == 1
-          case _                                   => bad(ProtocolError.PeerSharingMustBe0Or1)
-        Data(
-          magic(fields(0)),
-          bool(fields(1)),
-          peers,
-          bool(fields(3)),
-          if peras then bool(fields(4)) else false
-        )
+        // `decodeTerm` of `nodeToNodeCodecCBORTerm` (ouroboros-network 7732e7ec
+        // `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:202-241`): the shape,
+        // then, as the `Either` applicative reads them, the magic, the peer sharing and the Peras
+        // flag, each refused with the reference's text
+        term match
+          case Term.Arr(
+                Term.Integer(m) +: Term.Bool(initiatorOnly) +: Term.Integer(ps) +:
+                Term.Bool(query) +: rest,
+                true
+              ) if HandshakeTermShow.isInt(m) && HandshakeTermShow.isInt(ps) =>
+            if m < 0 || m > BigInt(0xffffffffL) then bad(ProtocolError.NtNMagicOutOfBound(m))
+            if ps != 0 && ps != 1 then bad(ProtocolError.NtNPeerSharingOutOfBound(ps))
+            val peras = (rest, carriesPeras(table, version)) match
+              case (Vector(), false)            => false
+              case (Vector(Term.Bool(b)), true) => b
+              case _ => bad(ProtocolError.NtNPerasEncoding(version, rest))
+            Data(m.toLong, initiatorOnly, ps == 1, query, peras)
+          case other => bad(ProtocolError.NtNDataUnexpected(other))
   }
   private def agree(local: Data, remote: Data): Either[ProtocolError, Data] =
     if local.magic != remote.magic then Left(ProtocolError.NetworkMagicMismatch)
