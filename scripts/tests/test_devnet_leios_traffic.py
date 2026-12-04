@@ -397,6 +397,16 @@ class ForgingTest(unittest.TestCase):
         self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, unacquired,
                                             voters=[2])["verdict"], "failed")
 
+    def test_an_announcement_its_forge_traces_do_not_name_is_judged_and_fails(self):
+        # the follower's block 4 announces e4, which no `leiosBlockForged` line names, and no node acquired
+        chain = [self.block(1, era="conway"), self.block(2, announces="e2"), self.block(3, certifies=True, prev="h2"),
+                 self.block(4, announces="e4", prev="h3")]
+        events = self.events + [{"event": "forged", "hash": "h4", "slot": 40}]
+        verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {"e2"}, 2: {"e2"}}, events, self.outcomes())
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertIn("announces endorser block e4, which no endorser block it traced forging is",
+                      verdict["problems"][0])
+
     def test_the_same_endorser_block_announced_again_later_does_not_stand_in_for_the_followers(self):
         # the follower's block 2 announces e2 at slot 20, uncertified; a reference block 4 announces the same body at
         # slot 40, and block 5 certifies it; only the later announcement has traces

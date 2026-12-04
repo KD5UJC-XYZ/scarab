@@ -632,7 +632,8 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
     certified_at = {e["atSlot"] for e in events if e.get("event") == "leiosBlockCertified" and "atSlot" in e}
     on_chain = [b for b in common if b["hash"] in ours]
     dijkstra = [b for b in on_chain if b["era"] == "dijkstra"]
-    announcing = [b for b in on_chain if b["announces"] in ebs]
+    # every announcement of the follower's ranking blocks on the chain, whatever its forge traces name
+    announcing = [b for b in on_chain if b["announces"] is not None]
     # a certifying block certifies the endorser block its parent announces: the follower's announcing blocks with a
     # certifying child, each EB by the block that announced it, as the same body may be announced again
     parents = {b["prevHash"] for b in common if b["certifies"]}
@@ -653,6 +654,9 @@ def forging_verdict(chains, closures, events, outcomes, voters=None):
         elif not held:
             problems.append(f"none of the follower's {len(made)} {kind}s is on every reference node's chain")
     for b in announcing:
+        if b["announces"] not in ebs:
+            problems.append(f"the follower's block {b['blockNo']} announces endorser block {b['announces'][:16]}, "
+                            "which no endorser block it traced forging is")
         problems += eb_problems(b, outcomes, voters)
     for eb in sorted(certified - set(everywhere)):
         missing = [n for n in sorted(chains) if eb not in closures.get(n, set())]
