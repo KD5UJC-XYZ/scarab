@@ -28,11 +28,12 @@ import LeiosWire.*
   *     term, only to stay compatible with the Leios prototype (ouroboros-consensus 89de932c7, "send
   *     endorser blocks as plain CBOR, as the prototype does", `Leios/Types.hs:466-485` at
   *     e22007791);
-  *   - `MsgLeiosBlockTxs` is `[4, [* tx]]`, only the transactions: the client checks them against
+  *   - `MsgLeiosBlockTxs` is `[4, [+ tx]]`, only the transactions: the client checks them against
   *     its own request ([[answers]]), the message echoes neither the point nor the bitmaps. The
   *     encoder writes a definite list (`:319-323`); the decoder reads a definite or an indefinite
-  *     one and refuses more than [[MaxTxsPerEb]] transactions before it reads the one past the
-  *     bound (`:364-379`);
+  *     one, refuses more than [[MaxTxsPerEb]] transactions before it reads the one past the bound
+  *     (`:364-379`), and refuses a list of none (`MsgLeiosBlockTxs: no transactions`,
+  *     ouroboros-consensus a65b396b `MiniProtocol/LeiosFetch/Type.hs:350-355`, consensus#2541);
   *   - a transaction is `#6.24(bytes)` (`encodeLeiosTx`, `decodeLeiosTx`: `encodeNestedCborBytes`,
   *     `decodeNestedCborBytes`, `LeiosDemoTypes.hs:1222-1229`). The codec keeps the bytes inside
   *     the tag exactly as they came and does not interpret them, as the reference does not.
@@ -40,13 +41,18 @@ import LeiosWire.*
   * The older form of Blueprint `fe4cceb9`, `[4, point, bitmaps, tx_list]`, is not read: the build
   * neither writes nor reads it (#744).
   *
-  * The Blueprint draws `bitmaps` as an indefinite-length map. The reference decoder
-  * (`decodeBitmaps`, `decodeMapLenOrIndef`) accepts both, and its encoder always writes the
-  * indefinite one; this codec reads both and writes the indefinite one, for byte parity (a definite
-  * map would save one byte at most). The decoder applies the reference's checks, see
-  * [[LeiosFetchDecoder]]: at most [[MaxBitmapEntries]] entries, no zero bitmap, windows below
-  * [[MaxBitmapEntries]] and strictly ascending. As in the reference, the encoder writes the typed
-  * fields as supplied; these are decoder checks, not additional constructor or encoder bounds.
+  * The bitmaps of `MsgLeiosBlockTxsRequest` are the sparse bitmap of consensus#2541 (`txs_bitmap =
+  * { + uint .size 2 => bytes .size 8 }`, ouroboros-consensus a65b396b
+  * `ouroboros-consensus-cardano/cddl/node-to-node/leiosfetch/leiosFetch.cddl:30-47`;
+  * `encodeTxsBitmap`, `decodeTxsBitmap`, `MiniProtocol/LeiosFetch/Type.hs:418-430`): each window, a
+  * `Word16`, to the 8 bytes of its 64 bits, the most significant bit of the first byte naming the
+  * window's first transaction. The encoder always writes the indefinite map; the decoder reads both
+  * and applies the reference's checks, see [[LeiosFetchDecoder]]: at least one and at most
+  * [[MaxBitmapEntries]] entries, windows below [[MaxBitmapEntries]] and strictly ascending, each
+  * bitmap 8 bytes and not zero. As in the reference, the encoder writes the typed fields as
+  * supplied; these are decoder checks, not additional constructor or encoder bounds. The build of
+  * rc-2026w48 wrote each bitmap as an unsigned integer (`encodeBitmaps`, ouroboros-consensus
+  * e22007791 `MiniProtocol/LeiosFetch/Type.hs`), which this codec no longer reads.
   *
   * Agency: the client in `Idle`, the server in `Block` and `BlockTxs`.
   */

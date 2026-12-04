@@ -49,10 +49,10 @@ class LeiosCodecSuite extends ScalaCheckSuite:
       slot <- Gen.choose(0L, Long.MaxValue)
       h <- Gen.choose(0, 255)
     yield EbPoint(word64(slot), hash(h))
-  // what the reference accepts: ascending windows below 268, none of them zero
+  // what the reference accepts: at least one window, ascending, below 268, none of them zero
   private val genBitmaps: Gen[TxBitmaps] =
     Gen
-      .listOf(
+      .nonEmptyListOf(
         Gen.zip(Gen.choose(0, LeiosFetch.MaxBitmapEntries - 1), Gen.choose(1L, Long.MaxValue))
       )
       .map { xs =>
@@ -313,7 +313,6 @@ class LeiosCodecSuite extends ScalaCheckSuite:
       )
     )
     rt(State.BlockTxs, Message.BlockTxs(Vector(bs(0x81, 0x01), bs(0x01))))
-    rt(State.BlockTxs, Message.BlockTxs(Vector.empty))
   }
 
   property("LeiosFetch requests round-trip") {
@@ -324,13 +323,98 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     }
   }
 
-  test("LeiosFetch: an indefinite-length bitmaps map (as the Blueprint draws it) is accepted") {
+  test("LeiosFetch: an indefinite-length and a definite bitmaps map are both accepted") {
     import LeiosFetch.*
     val p = ok(encode(Message.BlockRequest(EbPoint(word64(1), hash(9))))).drop(2) // the point item
-    val msg = bs(0x83, 0x03) ++ p ++ bs(0xbf, 0x00, 0x05, 0xff)
-    assertEquals(
-      decodePrefix(State.Idle, msg).map(_._1),
+    val chunk = bs(0x48, 0, 0, 0, 0, 0, 0, 0, 0x05)
+    val expected =
       Right(Message.BlockTxsRequest(EbPoint(word64(1), hash(9)), bitmaps(Vector(0 -> BigInt(5)))))
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x83, 0x03) ++ p ++ bs(0xbf, 0x00) ++ chunk ++ bs(0xff))
+        .map(_._1),
+      expected
+    )
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x83, 0x03) ++ p ++ bs(0xa1, 0x00) ++ chunk).map(_._1),
+      expected
+    )
+  }
+
+  test("LeiosFetch: the CDDL's two examples of txs_bitmap (consensus#2541)") {
+    import LeiosFetch.*
+    // ouroboros-consensus a65b396b leiosFetch.cddl:43-45: chunk 0 naming txs 0 to 2 is
+    // 0xe0_00_00_00_00_00_00_00, and chunk 267 naming all its 54 valid txs (17088 to 17141) is
+    // 0xff_ff_ff_ff_ff_ff_fc_00
+    val p = EbPoint(word64(1), hash(9))
+    val first = bitmaps(Vector(0 -> (BigInt(0xe0) << 56)))
+    val last = bitmaps(Vector(267 -> (BigInt("fffffffffffffc00", 16))))
+    val point = ok(encode(Message.BlockRequest(p))).drop(2)
+    assertEquals(
+      ok(encode(Message.BlockTxsRequest(p, first))),
+      bs(0x83, 0x03) ++ point ++ bs(0xbf, 0x00, 0x48, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0xff)
+    )
+    assertEquals(
+      ok(encode(Message.BlockTxsRequest(p, last))),
+      bs(0x83, 0x03) ++ point ++
+        bs(0xbf, 0x19, 0x01, 0x0b, 0x48, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfc, 0x00, 0xff)
+    )
+    def offsets(b: TxBitmaps): Vector[Int] =
+      b.windows.flatMap((w, bits) =>
+        (0 until 64).filter(i => bits.toBigInt.testBit(63 - i)).map(64 * w.toInt + _)
+      )
+    assertEquals(offsets(first), Vector(0, 1, 2))
+    assertEquals(offsets(last), (17088 to 17141).toVector)
+    Vector(first, last).foreach { b =>
+      val bytes = ok(encode(Message.BlockTxsRequest(p, b)))
+      assertEquals(
+        decodePrefix(State.Idle, bytes),
+        Right((Message.BlockTxsRequest(p, b), bytes.size))
+      )
+    }
+  }
+
+  test("LeiosFetch: no bitmap, or no transaction, is refused (consensus#2541)") {
+    import LeiosFetch.*
+    val point = ok(encode(Message.BlockRequest(EbPoint(word64(1), hash(9))))).drop(2)
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x83, 0x03) ++ point ++ bs(0xbf, 0xff)),
+      Left(LeiosWireError.NoBitmaps(3))
+    )
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x83, 0x03) ++ point ++ bs(0xa0)),
+      Left(LeiosWireError.NoBitmaps(3))
+    )
+    assertEquals(
+      decodePrefix(State.BlockTxs, bs(0x82, 0x04, 0x80)),
+      Left(LeiosWireError.NoTransactions)
+    )
+    assertEquals(
+      decodePrefix(State.BlockTxs, bs(0x82, 0x04, 0x9f, 0xff)),
+      Left(LeiosWireError.NoTransactions)
+    )
+  }
+
+  test("LeiosFetch: a bitmap that is an integer, or not 8 bytes, is refused") {
+    import LeiosFetch.*
+    val point = ok(encode(Message.BlockRequest(EbPoint(word64(1), hash(9))))).drop(2)
+    // rc-2026w48's form, the bitmap an unsigned integer
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x83, 0x03) ++ point ++ bs(0xbf, 0x00, 0x05, 0xff)),
+      Left(LeiosWireError.BadField(3, LeiosField.Bitmaps))
+    )
+    assertEquals(
+      decodePrefix(
+        State.Idle,
+        bs(0x83, 0x03) ++ point ++ bs(0xbf, 0x00, 0x47, 1, 2, 3, 4, 5, 6, 7)
+      ),
+      Left(LeiosWireError.BitmapNotEightBytes(3, 0, 7))
+    )
+    assertEquals(
+      decodePrefix(
+        State.Idle,
+        bs(0x83, 0x03) ++ point ++ bs(0xbf, 0x00, 0x49, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+      ),
+      Left(LeiosWireError.BitmapNotEightBytes(3, 0, 9))
     )
   }
 
@@ -369,7 +453,7 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     val enc = ok(encode(Message.BlockTxs(opaque)))
     assertEquals(decodePrefix(State.BlockTxs, enc), Right((Message.BlockTxs(opaque), enc.size)))
     // the list head is right for every width of the count
-    Vector(0, 1, 23, 24, 255, 256, 1000).foreach { n =>
+    Vector(1, 23, 24, 255, 256, 1000).foreach { n =>
       val many = Message.BlockTxs(Vector.fill(n)(bs(0xf6)))
       val e = ok(encode(many))
       assertEquals(decodePrefix(State.BlockTxs, e), Right((many, e.size)))
@@ -563,12 +647,16 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     import LeiosFetch.*
     val m = Message.BlockTxsRequest(p0, bitmaps(Vector(0 -> BigInt(1), 3 -> (BigInt(1) << 63))))
     val bytes = ok(encode(m))
-    val entries = bs(0x00, 0x01, 0x03, 0x1b, 0x80, 0, 0, 0, 0, 0, 0, 0)
+    // each bitmap its 8 bytes, most significant first (`encodeTxsBitmap`, ouroboros-consensus
+    // a65b396b `MiniProtocol/LeiosFetch/Type.hs:418-420`)
+    val entries =
+      bs(0x00, 0x48, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x03, 0x48, 0x80, 0, 0, 0, 0, 0, 0, 0)
     assertEquals(bytes.drop(bytes.size - entries.size - 2), bs(0xbf) ++ entries ++ bs(0xff))
     assertEquals(decodePrefix(State.Idle, bytes), Right((m, bytes.size)))
-    // the empty request is the empty indefinite map
+    // the empty request is written as supplied, the empty indefinite map, and refused when read
     val none = ok(encode(Message.BlockTxsRequest(p0, bitmaps(Vector.empty))))
     assertEquals(none.drop(none.size - 2), bs(0xbf, 0xff))
+    assertEquals(decodePrefix(State.Idle, none), Left(LeiosWireError.NoBitmaps(3)))
   }
 
   test("LeiosFetch: the reference's bitmap checks, each refused with its own error") {
@@ -577,14 +665,15 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     def request(entries: Bytes, indefinite: Boolean = false, pairs: Int = 2): Bytes =
       bs(0x83, 0x03) ++ pt ++ (if indefinite then bs(0xbf) ++ entries ++ bs(0xff)
                                else bs(0xa0 | pairs) ++ entries)
-    def windowEntry(w: Int, bits: Int = 1): Bytes = bs(0x19, w >> 8, w & 0xff, bits)
+    def chunk(bits: Int): Bytes = bs(0x48, 0, 0, 0, 0, 0, 0, 0, bits)
+    def windowEntry(w: Int, bits: Int = 1): Bytes = bs(0x19, w >> 8, w & 0xff) ++ chunk(bits)
     // a zero bitmap, in either map form
     assertEquals(
-      decodePrefix(State.Idle, request(bs(0x05, 0x00), pairs = 1)),
+      decodePrefix(State.Idle, request(bs(0x05) ++ chunk(0), pairs = 1)),
       Left(LeiosWireError.ZeroBitmap(3, 5))
     )
     assertEquals(
-      decodePrefix(State.Idle, request(bs(0x05, 0x00), indefinite = true)),
+      decodePrefix(State.Idle, request(bs(0x05) ++ chunk(0), indefinite = true)),
       Left(LeiosWireError.ZeroBitmap(3, 5))
     )
     // a window at the limit is refused, the one below is read
@@ -596,17 +685,28 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     assertEquals(MaxBitmapEntries, 268)
     // equal and descending windows
     assertEquals(
-      decodePrefix(State.Idle, request(bs(0x02, 0x01, 0x02, 0x01))),
+      decodePrefix(State.Idle, request(bs(0x02) ++ chunk(1) ++ bs(0x02) ++ chunk(1))),
       Left(LeiosWireError.BitmapWindowsNotAscending(3, 2))
     )
     assertEquals(
-      decodePrefix(State.Idle, request(bs(0x03, 0x01, 0x02, 0x01), indefinite = true)),
+      decodePrefix(
+        State.Idle,
+        request(bs(0x03) ++ chunk(1) ++ bs(0x02) ++ chunk(1), indefinite = true)
+      ),
       Left(LeiosWireError.BitmapWindowsNotAscending(3, 2))
     )
-    // a zero bitmap is reported before an out-of-range window of the same entry, as in the reference
+    // the window is judged before its bitmap: a descending window with a zero bitmap is refused
+    // for its order (`decodeIncreasingEntry`, ouroboros-consensus a65b396b
+    // `Util/SparseBitmap.hs:295-301`)
+    assertEquals(
+      decodePrefix(State.Idle, request(bs(0x03) ++ chunk(1) ++ bs(0x02) ++ chunk(0))),
+      Left(LeiosWireError.BitmapWindowsNotAscending(3, 2))
+    )
+    // an out-of-range window is reported before a zero bitmap of the same entry, as in the
+    // reference (`decodeChunkIndex` before `decodeBitmap`, `Util/SparseBitmap.hs:207-219`)
     assertEquals(
       decodePrefix(State.Idle, request(windowEntry(1000, 0), pairs = 1)),
-      Left(LeiosWireError.ZeroBitmap(3, 1000))
+      Left(LeiosWireError.BitmapWindowOutOfRange(3, 1000, 268))
     )
     // at most 268 entries, definite or indefinite; 268 windows 0 to 267 are read
     def many(n: Int): Bytes =
@@ -623,7 +723,7 @@ class LeiosCodecSuite extends ScalaCheckSuite:
       decodePrefix(State.Idle, overIndef),
       Left(LeiosWireError.TooMany(3, LeiosField.Bitmaps, 268, 269))
     )
-    // Native encodeBitmaps writes the supplied Word16/Word64 pairs; decoding applies these checks.
+    // Native encodeTxsBitmap writes the supplied Word16/Word64 pairs; decoding applies these checks.
     Vector(
       Vector(5 -> BigInt(0)) -> LeiosWireError.ZeroBitmap(3, 5),
       Vector(268 -> BigInt(1)) -> LeiosWireError.BitmapWindowOutOfRange(3, 268, 268),
