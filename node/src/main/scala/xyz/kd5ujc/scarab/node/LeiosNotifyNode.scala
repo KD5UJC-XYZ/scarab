@@ -17,7 +17,10 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   LeiosNotifyPeerState,
   LeiosRollForward,
+  LeiosVoteCheck,
   PeerOffer,
+  TipCommittee,
+  VoteElection,
   VoteTally,
   WhetherTxsClosureOffered
 }
@@ -35,23 +38,32 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** What a LeiosNotify client of the Leios build reads of the node: the immutable tip, read once for
-  * each announcement and each offer, as the reference's handler reads the immutable ledger once for
-  * each (`ChainDB.getImmutableLedger`, `NodeToNode.hs` 667 and 638 at ouroboros-consensus
-  * 2416493b), and whether the immutable tip can forecast the current slot, as it changes
-  * (`awaitImmTipCanForecastNow`, `LeiosDemoLogic.hs` 2012-2045).
+  * each announcement, each offer and each message of votes, as the reference's handler reads the
+  * immutable ledger once for each (`ChainDB.getImmutableLedger`, `NodeToNode.hs` 667 and 638 at
+  * ouroboros-consensus 2416493b; ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-161`); the election of a vote's slot
+  * as the immutable tip forecasts it, its committee seated ([[LeiosVoteElections]]); and whether
+  * the immutable tip can forecast the current slot, as it changes (`awaitImmTipCanForecastNow`,
+  * `LeiosDemoLogic.hs` 2012-2045).
   */
 trait LeiosNotifyView[F[_]]:
   def immutable: F[LeiosImmutableTip]
+  def election(imm: LeiosImmutableTip, slot: Word64): F[LeiosVoteElections.Read]
   def gate: Signal[F, Boolean]
 
 /** The immutable tip as one read of it: its slot, the onset of an announced slot as its era history
-  * places it (`judgeHeaderArrival`), and the out-of-context check of an announcing header against
-  * it (`validateAnnouncementHeader`, [[NodeHeaderRules.announcementRules]]).
+  * places it (`judgeHeaderArrival`), the out-of-context check of an announcing header against it
+  * (`validateAnnouncementHeader`, [[NodeHeaderRules.announcementRules]]), and for a vote's election
+  * slot its onset (`slotToWallclock` of `hardForkSummary`) and the ledger view it forecasts
+  * (`forecastFor`, [[LeiosVoteElections.ofView]]; ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:480-498`).
   */
 trait LeiosImmutableTip:
   def slot: Option[Word64]
   def onset(header: LeiosHeader): HeaderRules.TimeForecast
   def validate(header: LeiosHeader): AnnouncementCheck
+  def slotOnset(slot: Word64): HeaderRules.TimeForecast
+  def election(slot: Word64): Either[LeiosVoteElections.Defect, VoteElection[Praos2.LedgerView]]
 
 /** What a LeiosNotify client tells of what it received, as the reference traces it: a peer's
   * announcement new from that peer and processed, the central state may have counted it already,
@@ -264,21 +276,46 @@ private[node] final class LeiosNotifyHandling[F[_]](
   private def recordOffer(point: EbPoint, offer: PeerOffer): F[Unit] =
     vars.offerings.update(LeiosRollForward.recordOffer(_, point, offer)) *> shared.wake
 
-  /** `MsgLeiosVotes` (`NodeToNode.hs` 717-766): the whole message refused, ending the connection,
-    * when one of its votes is for an announcing block this peer never sent, before any of them is
-    * counted (`checkLeiosVotes` over the message, then `addVote` of each vote it accepted,
-    * `ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171` and
-    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:456-477`; rc-2026w48 ignored
-    * such a vote only to stay compatible with the Leios prototype, consensus 966b2c856); otherwise
-    * each vote added to the vote state in its turn ([[counted]]).
+  /** `MsgLeiosVotes` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171`): the time read once, then the
+    * whole message checked against this peer's state and the immutable tip read once
+    * ([[LeiosVoteCheck.check]], `checkLeiosVotes`), refused, ending the connection, at its first
+    * vote that fails, before any of them is counted, the peer's state then as it was; otherwise the
+    * state the check left kept, and each vote added to the vote state in its turn ([[counted]]).
+    * rc-2026w48 ignored a vote for an announcing block the peer never sent only to stay compatible
+    * with the Leios prototype (consensus 966b2c856).
     */
   private def votesOf(vs: Vector[LeiosVotes.Verified])(using Raise[F, PeerError]): F[Unit] =
-    peerState.get.flatMap { st =>
-      vs.map(_.vote.announcingRbHash.bytes).find(rb => !st.sentAnnouncingBlock(rb)) match
-        case Some(rb) => refused[F, Unit](LeiosNotifyFault.VoteWithoutAnnouncement(rb))
-        case None     => vs.traverse_(counted)
+    (clock.now, view.immutable, peerState.get).flatMapN { (now, imm, st) =>
+      LeiosVoteCheck
+        .check(immutableForVotes(imm), skew, LeiosNotifyHandling.picos(now), vs, st)(_.vote)
+        .flatMap {
+          case Left(fault) => refused[F, Unit](fault)
+          case Right((next, accepted)) =>
+            peerState.set(next) *> accepted.traverse_((verified, _) => counted(verified))
+        }
     }
+
+  /** What `checkLeiosVotes` reads of the immutable tip `imm`: a slot's onset, none past the era
+    * history's horizon, and its election ([[LeiosNotifyView.election]]); a defect of the node's own
+    * reading either ends the connection without charging the peer
+    * ([[PeerError.LeiosVoteElectionUndecided]]).
+    */
+  private def immutableForVotes(imm: LeiosImmutableTip)(using
+      Raise[F, PeerError]
+  ): LeiosVoteCheck.ImmutableTip[F, TipCommittee] =
+    new LeiosVoteCheck.ImmutableTip[F, TipCommittee]:
+      val slot = imm.slot
+      def onset(at: Word64) = imm.slotOnset(at) match
+        case HeaderRules.TimeForecast.Known(onsetPicos) => F.pure(Some(onsetPicos))
+        case HeaderRules.TimeForecast.Unknown(_)        => F.pure(None)
+        case HeaderRules.TimeForecast.Invalid(error) =>
+          PeerError.LeiosVoteElectionUndecided(at, error).raise[F, Option[BigInt]]
+      def election(at: Word64) = view.election(imm, at).flatMap {
+        case Right(election) => F.pure(election)
+        case Left(defect) =>
+          PeerError.LeiosVoteElectionUndecided(at, defect).raise[F, VoteElection[TipCommittee]]
+      }
 
   /** One vote of `MsgLeiosVotes`, added to the vote state in its turn ([[LeiosVotes.commit]]),
     * where a vote that does not count is dropped, as there; a vote counted is told, and its block's
@@ -335,8 +372,11 @@ private[node] object LeiosNotifyHandling:
     * the nanosecond; never below zero, as the in-future check has waited until the onset.
     */
   def age(onsetPicos: BigInt, now: Instant): FiniteDuration =
-    val nowPicos = BigInt(now.getEpochSecond) * BigInt(10).pow(12) + BigInt(now.getNano) * 1000
-    ((nowPicos - onsetPicos) / 1000).max(0).toLong.nanos
+    ((picos(now) - onsetPicos) / 1000).max(0).toLong.nanos
+
+  /** `now` in picoseconds since the Unix epoch, exactly, as a slot's onset is placed. */
+  def picos(now: Instant): BigInt =
+    BigInt(now.getEpochSecond) * BigInt(10).pow(12) + BigInt(now.getNano) * 1000
 
   def refused[F[_], A](fault: LeiosNotifyFault)(using Raise[F, PeerError]): F[A] =
     PeerError.LeiosNotify(fault).raise[F, A]

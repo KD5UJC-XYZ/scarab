@@ -1678,6 +1678,7 @@ object Main extends IOApp:
       leios: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
+      leiosElections: Option[LeiosVoteElections[IO]],
       voting: Resource[IO, Unit],
       leiosClaims: fs2.concurrent.SignallingRef[
         IO,
@@ -2466,6 +2467,11 @@ object Main extends IOApp:
           math.max(1, VerificationCache.defaultParallelism / 2)
         )
       )
+      // the elections the LeiosNotify clients judge votes by, forecast from the immutable tip, their
+      // committees seated as the node's other committees are (`checkLeiosVotes`,
+      // ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-499`)
+      leiosElections <- leiosFetch.traverse(_ => LeiosVoteElections.create[IO](rules.rules.seated))
       // the voting thread of a Leios build, over the node's one vote state, with the voting keys of the credentials read at
       // start-up, also for a node started as non-producing (`topLevelConfigVotingKeys`,
       // `Cardano/Node.hs:836-840` at ouroboros-consensus 2416493b, forked by the node kernel,
@@ -2561,6 +2567,7 @@ object Main extends IOApp:
       leios,
       leiosFetch,
       leiosVotes,
+      leiosElections,
       voting.flatMap(_ => prevalidating),
       leiosClaims
     )
@@ -2584,7 +2591,7 @@ object Main extends IOApp:
     import run.{genesis, options, scheduling, setup}
     import instruments.{collectors, fatalSink, measured}
     import chain.{follower, mempool, ref, server}
-    import supply.{blockPool, genesisRuntime, leiosFetch, leiosVotes}
+    import supply.{blockPool, genesisRuntime, leiosElections, leiosFetch, leiosVotes}
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val genesisGovernor = genesisRuntime.map(_.governor)
@@ -2697,7 +2704,12 @@ object Main extends IOApp:
         genesis = genesisRuntime,
         inboundGovernor = inboundGovernor,
         leios = leiosFetch,
-        leiosNotify = (leiosVotes, headers.rules.announcementRules).mapN { (votes, check) =>
+        leiosNotify = (
+          leiosVotes,
+          leiosElections,
+          headers.rules.announcementRules,
+          headers.rules.leiosViews
+        ).mapN { (votes, elections, check, views) =>
           LeiosNotifyContext[IO](
             votes,
             new LeiosNotifyView[IO]:
@@ -2710,7 +2722,15 @@ object Main extends IOApp:
                     headers.rules.slotOnset(c.anchor.state, c.anchor.block, header.slot)
                   def validate(header: xyz.kd5ujc.scarab.ledger.LeiosHeader) =
                     check(c.anchor.state, c.anchor.block, header)
+                  def slotOnset(at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =
+                    headers.rules.slotOnset(c.anchor.state, c.anchor.block, at.toBigInt)
+                  def election(at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =
+                    LeiosVoteElections.ofView(views(c.anchor.state, c.anchor.block, at.toBigInt))
               )
+              def election(
+                  imm: LeiosImmutableTip,
+                  at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+              ) = elections.of(imm, at)
               def gate = leiosGate.gate
             ,
             headers.slotClock,

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -121,11 +123,43 @@ enum LeiosNotifyFault extends DomainError:
   /** `MsgCanceled` before the client quit (`LeiosNotifyUnexpectedMsgCancel`). */
   case UnexpectedCancel
 
-  /** A vote for an announcing block this peer never sent, by its hash
-    * (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:345-350, 474-477`).
+  /** A vote for an announcing block this peer never sent, by its hash, which also rules out a vote
+    * in a slot without Leios (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:345-348, 474-477, 494-498`).
     */
-  case VoteWithoutAnnouncement(rbHash: xyz.kd5ujc.scarab.codec.Bytes)
+  case VoteWithoutAnnouncement(rbHash: RbHash)
+
+  /** A second vote of seat `seat` in election slot `slot` from this peer (`ExnLeiosRepeatedVote`,
+    * `Client/State.hs:350-354, 478-479` at ouroboros-consensus a65b396b).
+    */
+  case RepeatedVote(slot: Word64, seat: SeatId)
+
+  /** A vote for the announcing block `rbHash` of election slot `slot` that arrived `age` after the
+    * slot began, before its window opened by more than the clock's skew (`ExnLeiosVoteTooEarly`,
+    * `Client/State.hs:355-369, 500-501` at ouroboros-consensus a65b396b).
+    */
+  case VoteTooEarly(rbHash: RbHash, slot: Word64, age: FiniteDuration)
+
+  /** A vote for `rbHash` of election slot `slot`, arrived `age` after the slot began, too old to be
+    * relayed: its slot is behind the immutable tip, or its window closed more than `voteLateGrace`
+    * before (`ExnLeiosVoteTooLate`, `Client/State.hs:370-379, 486-488, 502-503` at
+    * ouroboros-consensus a65b396b).
+    */
+  case VoteTooLate(rbHash: RbHash, slot: Word64, age: FiniteDuration)
+
+  /** A vote for `rbHash` of election slot `slot` that the immutable tip cannot place on the clock
+    * or forecast to (`ExnLeiosVoteOutsideHorizon`, `Client/State.hs:380-385, 480-493` at
+    * ouroboros-consensus a65b396b).
+    */
+  case VoteOutsideHorizon(rbHash: RbHash, slot: Word64)
+
+  /** A vote this client accepted that turned out to be invalid against its election's committee: by
+    * its announcing block, seat and election slot, and why (`ExnLeiosInvalidVote`,
+    * `Client/State.hs:386-391`; thrown on `VoteInvalid`,
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:166-167`, ouroboros-consensus
+    * a65b396b).
+    */
+  case InvalidVote(rbHash: RbHash, seat: SeatId, slot: Word64, reason: InvalidVoteReason)
 
   def message: String = this match
     case AnnouncementMissing => "an announcement whose header announces no endorser block"
@@ -136,4 +170,33 @@ enum LeiosNotifyFault extends DomainError:
     case Offer(offer)     => offer.message
     case UnexpectedCancel => "a MsgCanceled before the client quit"
     case VoteWithoutAnnouncement(rbHash) =>
-      s"a vote for the announcing block ${rbHash.hex}, which the peer never sent"
+      s"a vote for the announcing block ${rbHash.bytes.hex}, which the peer never sent"
+    case RepeatedVote(slot, seat) =>
+      s"a second vote of seat ${seat.index} in slot ${slot.toBigInt}"
+    case VoteTooEarly(rbHash, slot, age) =>
+      s"a vote for ${rbHash.bytes.hex} of slot ${slot.toBigInt}, $age after the slot began, too early"
+    case VoteTooLate(rbHash, slot, age) =>
+      s"a vote for ${rbHash.bytes.hex} of slot ${slot.toBigInt}, $age after the slot began, too late"
+    case VoteOutsideHorizon(rbHash, slot) =>
+      s"a vote for ${rbHash.bytes.hex} of slot ${slot.toBigInt}, past the immutable tip's horizon"
+    case InvalidVote(rbHash, seat, slot, reason) =>
+      s"an invalid vote of seat ${seat.index} for ${rbHash.bytes.hex} of slot ${slot.toBigInt}: " +
+        reason.message
+
+/** Why a vote is invalid against its election's committee (`InvalidVoteReason`, ouroboros-consensus
+  * a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:397-404`).
+  */
+enum InvalidVoteReason derives CanEqual:
+  /** Its seat is not in the election's committee (`SeatNotResolvable`). */
+  case SeatNotResolvable
+
+  /** Its seat is in the election's committee, but holds no key (`SeatHasNoKey`). */
+  case SeatHasNoKey
+
+  /** Its signature does not verify under its seat's key (`BadSignature`). */
+  case BadSignature
+
+  def message: String = this match
+    case SeatNotResolvable => "its seat is not in the committee"
+    case SeatHasNoKey      => "its seat holds no key"
+    case BadSignature      => "its signature does not verify under its seat's key"

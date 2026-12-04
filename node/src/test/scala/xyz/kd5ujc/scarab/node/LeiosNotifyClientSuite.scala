@@ -20,9 +20,11 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   IsBigLedgerPeer,
   LeiosFetchRequest,
   LeiosNotifyPeerState,
+  LeiosPeriods,
   PeerOffer,
   StdGen,
   TipCommittee,
+  VoteElection,
   WhetherTxsClosureOffered
 }
 import xyz.kd5ujc.scarab.crypto.bls.{Committee, Seat, SeatId, Vote, Weight}
@@ -113,19 +115,34 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     def now = IO.pure(LeiosNotifyClientSuite.this.now)
     def geometry = IO.raiseError(new AssertionError("the clock's history is not read"))
 
+  /** The Leios periods of the devnet the reference cluster runs, in milliseconds:
+    * `leiosAnnouncementPeriodLength`, `leiosVotePeriodLength` and `leiosDiffusionPeriodLength` of
+    * `fixtures/dijkstra-devnet/genesis/dijkstra-genesis.json`. A vote's window is from 3 s to 14 s
+    * after its election slot began.
+    */
+  private val periods = LeiosPeriods(Word32.wrap(1000L), Word32.wrap(4000L), Word32.wrap(7000L))
+
   /** A view whose every announced slot began `age` before `now` and whose check of an announcing
-    * header answers `check`, the immutable tip at `immTip`.
+    * header answers `check`, the immutable tip at `immTip`; every vote's election slot began
+    * `voteAge` before `now`, within its window, with Leios and `committee`.
     */
   private def view(
       age: FiniteDuration,
       check: AnnouncementCheck = AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)),
-      immTip: Option[Word64] = None
+      immTip: Option[Word64] = None,
+      voteAge: FiniteDuration = 5.seconds
   ): LeiosNotifyView[IO] = new LeiosNotifyView[IO]:
     def immutable = IO.pure(new LeiosImmutableTip:
       val slot = immTip
       def onset(header: LeiosHeader) =
         HeaderRules.TimeForecast.Known(picos(now) - BigInt(age.toNanos) * 1000)
-      def validate(header: LeiosHeader) = check)
+      def validate(header: LeiosHeader) = check
+      def slotOnset(at: Word64) =
+        HeaderRules.TimeForecast.Known(picos(now) - BigInt(voteAge.toNanos) * 1000)
+      // the view's own election below is what the client reads
+      def election(at: Word64) = Right(VoteElection.OutsideHorizon))
+    def election(imm: LeiosImmutableTip, at: Word64) =
+      IO.pure(Right(VoteElection.Leios(committee, periods)))
     def gate = Signal.constant[IO, Boolean](true)
 
   private lazy val keys = Vector.tabulate(4)(i => key(950 + i))
@@ -416,7 +433,12 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 def onset(header: LeiosHeader) =
                   HeaderRules.TimeForecast.Known(picos(at) + BigInt(by.toNanos) * 1000)
                 def validate(header: LeiosHeader) =
-                  AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)))
+                  AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh))
+                // no vote is sent here
+                def slotOnset(slot: Word64) = onset(first.header)
+                def election(slot: Word64) = Right(VoteElection.OutsideHorizon))
+              def election(imm: LeiosImmutableTip, slot: Word64) =
+                IO.pure(Right(VoteElection.OutsideHorizon))
               def gate = Signal.constant[IO, Boolean](true)
             ,
             at.plusNanos(by.toNanos)
@@ -557,7 +579,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
             peer(
               h.handle(LeiosNotification.Votes(Vector(vote(0), vote(1)))) *>
-                h.handle(LeiosNotification.Votes(Vector(vote(1), vote(2), vote(3))))
+                h.handle(LeiosNotification.Votes(Vector(vote(2), vote(3))))
             )
           )
           cert <- votes.certificate(voted)
@@ -565,7 +587,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         yield
           assertEquals(handled, Right(()))
           assert(cert.isDefined)
-          // each vote counted once, the repeat dropped; the third completes the certificate
+          // each vote counted once; the third completes the certificate
           assertEquals(
             told.collect { case LeiosNotifyEvent.VoteAcquired(_, v, _) => v.voter.index },
             Vector(0, 1, 2, 3)
@@ -598,7 +620,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       yield
         assertEquals(
           handled,
-          Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteWithoutAnnouncement(voted.bytes)))
+          Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteWithoutAnnouncement(voted)))
         )
         assert(counted.isEmpty)
     }
@@ -623,10 +645,128 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         yield
           assertEquals(
             handled,
-            Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteWithoutAnnouncement(stray.bytes)))
+            Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteWithoutAnnouncement(stray)))
           )
           assert(counted.isEmpty)
       }
+  }
+
+  /** The peer's one message of votes, after it sent `first` 's block, handled with the clock at
+    * `now` and every vote's election slot begun `voteAge` before it; the outcome, and the seats the
+    * vote state counted.
+    */
+  private def votedAt(dir: Path, voteAge: FiniteDuration, messages: Vector[Vote]*)(
+      v: LeiosNotifyView[IO] = view(1.second, voteAge = voteAge)
+  ): IO[(Either[PeerError, Unit], Set[Int])] =
+    node(dir).use { (fetch, _) =>
+      for
+        votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        sent = LeiosNotifyPeerState.empty
+          .announcedBlock(first.headerHash, first.fields.election.slot)
+        handled <- handling(fetch, v, votes, events, sent)((h, _) =>
+          peer(messages.toVector.traverse_(m => h.handle(LeiosNotification.Votes(m))))
+        )
+        counted <- votes.voters(voted)
+      yield (handled, counted.keySet.map(_.index))
+    }
+
+  private val election = first.fields.election.slot
+
+  dirs.test("a peer's second vote of a seat in an election ends the connection (RepeatedVote)") {
+    dir =>
+      // `ExnLeiosRepeatedVote` (ouroboros-consensus a65b396b
+      // `MiniProtocol/LeiosNotify/Client/State.hs:350-354, 478-479`), also across messages
+      votedAt(dir, 5.seconds, Vector(vote(0), vote(1)), Vector(vote(1)))().map {
+        (handled, counted) =>
+          assertEquals(
+            handled,
+            Left(
+              PeerError.LeiosNotify(
+                LeiosNotifyFault.RepeatedVote(election, right(SeatId.fromInt(1)))
+              )
+            )
+          )
+          assertEquals(counted, Set(0, 1))
+      }
+  }
+
+  dirs.test(
+    "a vote 1 s after its slot began, voteFrom less the 2 s skew, counts; 1 ns sooner ends"
+  ) { dir =>
+    // the window opens 3 L_hdr = 3 s after the onset; `now < voteFrom - skew` refuses
+    // (`State.hs:500-501` at ouroboros-consensus a65b396b), on the client's one reading of the
+    // clock for the message
+    for
+      atBound <- votedAt(dir, 1.second, Vector(vote(0)))()
+      early <- votedAt(dir, 1.second - 1.nano, Vector(vote(0)))()
+    yield
+      assertEquals(atBound, (Right(()), Set(0)))
+      assertEquals(
+        early,
+        (
+          Left(
+            PeerError.LeiosNotify(
+              LeiosNotifyFault.VoteTooEarly(voted, election, 1.second - 1.nano)
+            )
+          ),
+          Set.empty[Int]
+        )
+      )
+  }
+
+  dirs.test(
+    "a vote 74 s after its slot began, voteUntil plus 60 s grace, is taken; 1 ns later ends"
+  ) { dir =>
+    // the deadline is 3 L_hdr + L_vote + L_diff = 14 s after the onset; `now > voteUntil +
+    // voteLateGrace` refuses (`State.hs:502-503, 524-525` at ouroboros-consensus a65b396b)
+    for
+      atBound <- votedAt(dir, 74.seconds, Vector(vote(0)))()
+      late <- votedAt(dir, 74.seconds + 1.nano, Vector(vote(0)))()
+    yield
+      assertEquals(atBound._1, Right(()))
+      assertEquals(
+        late,
+        (
+          Left(
+            PeerError.LeiosNotify(
+              LeiosNotifyFault.VoteTooLate(voted, election, 74.seconds + 1.nano)
+            )
+          ),
+          Set.empty[Int]
+        )
+      )
+  }
+
+  dirs.test("a vote whose slot is behind the immutable tip ends the connection (TooLate)") { dir =>
+    val tip = Word64.clamped(election.toBigInt + 1)
+    votedAt(dir, 5.seconds, Vector(vote(0)))(view(1.second, immTip = Some(tip))).map {
+      (handled, counted) =>
+        assertEquals(
+          handled,
+          Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteTooLate(voted, election, 5.seconds)))
+        )
+        assert(counted.isEmpty)
+    }
+  }
+
+  dirs.test(
+    "an election the node cannot read of its immutable tip ends the connection, uncharged"
+  ) { dir =>
+    val defect = xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect.CommitteeOfNode11_1
+    val unread = new LeiosNotifyView[IO]:
+      private val base = view(1.second)
+      def immutable = base.immutable
+      def election(imm: LeiosImmutableTip, at: Word64) = IO.pure(Left(defect))
+      def gate = base.gate
+    votedAt(dir, 5.seconds, Vector(vote(0)))(unread).map { (handled, counted) =>
+      assertEquals(handled, Left(PeerError.LeiosVoteElectionUndecided(election, defect)))
+      assertEquals(
+        FailurePolicy.classify(PeerError.LeiosVoteElectionUndecided(election, defect)),
+        xyz.kd5ujc.scarab.network.selection.FailureClass.NotThePeers
+      )
+      assert(counted.isEmpty)
+    }
   }
 
   // --- a round trip: the node's client against the node's server ---

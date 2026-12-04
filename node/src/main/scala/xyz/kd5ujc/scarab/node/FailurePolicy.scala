@@ -96,6 +96,9 @@ object FailurePolicy:
     // reference's exception ends the client (`ShutdownPeer`); as for the other defects of our own,
     // nothing is counted against the peer
     case _: PeerError.LeiosVoteUndecided => FailureClass.NotThePeers
+    // The node could not read the election of the peer's vote of its own immutable tip: as for an
+    // announcement left without a verdict by our own state, nothing is counted against the peer
+    case _: PeerError.LeiosVoteElectionUndecided => FailureClass.NotThePeers
     // The node could not read its own immutable tip to check the peer's announcement: as for a
     // header left without a verdict by our own state, nothing is counted against the peer
     case _: PeerError.LeiosAnnouncementUndecided => FailureClass.NotThePeers
