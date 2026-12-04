@@ -56,8 +56,8 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
      "lines": [
-      124,
-      142
+      96,
+      220
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
@@ -96,18 +96,8 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
      "lines": [
-      106,
-      118
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
-     "symbol": "poolReapTransition"
-    },
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
-     "lines": [
-      161,
-      167
+      96,
+      220
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
