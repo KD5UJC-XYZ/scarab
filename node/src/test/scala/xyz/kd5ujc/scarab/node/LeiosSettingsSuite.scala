@@ -95,7 +95,7 @@ class LeiosSettingsSuite extends FunSuite:
   test("absent and null optional settings use reference defaults without unused-setting warnings") {
     val absent = read("{}")
     val nulled = read(
-      """{"EgressBudgetMbps":null,"LeiosDbConfig":null,"LeiosMinOfferLead":null,"LeiosAdaptiveEndorsements":null,"LedgerDB":null}"""
+      """{"EgressBudgetMbps":null,"LeiosDbConfig":null,"LeiosAdaptiveEndorsements":null,"LedgerDB":null}"""
     )
     assertEquals(absent, nulled)
     assertEquals(absent.leios, LeiosSettings())
