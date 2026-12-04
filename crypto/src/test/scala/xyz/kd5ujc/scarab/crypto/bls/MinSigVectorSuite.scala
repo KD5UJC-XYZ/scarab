@@ -169,7 +169,8 @@ class MinSigVectorSuite extends munit.FunSuite:
     val outside = right(VerificationKey.fromBytes(v(7)))
     assertEquals(outside.bytes, v(7))
     val p = devnetPools.head
-    assert(MinSig.verifyPossession(outside, p.pop).isLeft)
+    // refused as a proof that does not verify, never as a failure of the library
+    assertEquals(MinSig.verifyPossession(outside, p.pop), Left(BlsError.ProofOfPossessionInvalid))
   }
 
   test("cardano-base serde vectors: G1 (proof of possession) read uncompressed") {
@@ -182,7 +183,11 @@ class MinSigVectorSuite extends munit.FunSuite:
       ProofOfPossession.fromBytes(v(1)),
       Left(BlsError.WrongLength(Operand.ProofOfPossession, 96, 48))
     )
-    assertEquals(right(ProofOfPossession.fromBytes(v(3))).bytes, v(3))
+    val outside = right(ProofOfPossession.fromBytes(v(3)))
+    assertEquals(outside.bytes, v(3))
+    // a proof outside the subgroup is refused by verification (`blsCoreVerify`), as not verifying
+    val p = devnetPools.head
+    assertEquals(MinSig.verifyPossession(p.vk, outside), Left(BlsError.ProofOfPossessionInvalid))
   }
 
   test("a 192-byte key with the compression flag is read from its first 96 bytes, as blst does") {
@@ -191,10 +196,20 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(right(VerificationKey.fromBytes(padded)), vk)
   }
 
-  test("a certificate's signature is read without the subgroup check") {
+  test("a certificate's signature is read without the subgroup check, and refused by verification") {
     val v = serde
-    assert(Signature.decoded(v(2)).isRight)
+    val outside = right(Signature.decoded(v(2)))
     assertEquals(Signature.fromBytes(v(2)), Left(BlsError.NotInSubgroup(Operand.Signature)))
+    // verified against a committee of one keyed seat: `InvalidSignature`, never a library failure
+    // (`verifyLeiosCert`, cardano-base 3446787a `cardano-crypto-leios/src/Cardano/Crypto/
+    // Leios.hs:330-333`)
+    val p = devnetPools.head
+    val committee = right(Committee.honoured(Vector(Seat(Weight(xyz.kd5ujc.scarab.codec.Rational.one), Some(p.vk)))))
+    val cert = Certificate(right(Signers.of(1, Set(right(SeatId.fromInt(0))))), outside)
+    assertEquals(
+      Certificate.verify(committee, Weight.zero, rbHash(3), cert),
+      Left(VerificationError.InvalidSignature)
+    )
   }
 
   test("infinity is rejected for keys, signatures and proofs (identity encodings)") {
