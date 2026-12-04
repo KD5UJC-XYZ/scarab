@@ -96,8 +96,8 @@ object ShelleyBbodyEra:
       MaryUtxo.injectShelleyFailure(build)
 
 /** The rules of an era whose BBODY is Shelley's ([[ShelleyBbodyEra]]) on a block, run as the node
-  * applies the block: the reference's `applyBlock` ([[EraApplyBlock]]), `instance
-  * (EraBlockHeader h ShelleyEra, TPraosEraBlockHeader h ShelleyEra) => ApplyBlock h ShelleyEra`
+  * applies the block: the reference's `applyBlock` ([[EraApplyBlock]]), `instance (EraBlockHeader h
+  * ShelleyEra, TPraosEraBlockHeader h ShelleyEra) => ApplyBlock h ShelleyEra`
   * (`Shelley/API/Validation.hs:197`, cardano-ledger 9df9f98c; `:201` at f649f975, `EraBlockHeader`
   * alone), Allegra's (`Allegra.hs:51`, both pins) and Mary's (`Mary.hs:57`, both pins), the
   * header's class the 9df9f98c instances ask for, as Alonzo's run takes it ([[AlonzoBlockRun]]).
@@ -219,8 +219,8 @@ abstract class ShelleyBbodyBlockRun[E <: EraTag](using
 /** Shelley's rules on a block, run as the node applies the block ([[ShelleyBbodyBlockRun]],
   * `instance (EraBlockHeader h ShelleyEra, TPraosEraBlockHeader h ShelleyEra) => ApplyBlock h
   * ShelleyEra`, `Shelley/API/Validation.hs:197`, cardano-ledger 29a7d656 and 9df9f98c; `:201` at
-  * f649f975, `EraBlockHeader` alone): Shelley's BBODY ([[ShelleyEraBbody.shelleyEraBbody]]).
-  * The node applies Shelley blocks with it (`MirrorRules`, #85).
+  * f649f975, `EraBlockHeader` alone): Shelley's BBODY ([[ShelleyEraBbody.shelleyEraBbody]]). The
+  * node applies Shelley blocks with it (`MirrorRules`, #85).
   */
 object ShelleyBlockRun extends ShelleyBbodyBlockRun[Shelley]:
   import RuleT.given
@@ -237,8 +237,8 @@ object ShelleyBlockRun extends ShelleyBbodyBlockRun[Shelley]:
 /** Allegra's rules on a block, run as the node applies the block ([[ShelleyBbodyBlockRun]],
   * `instance (EraBlockHeader h AllegraEra, TPraosEraBlockHeader h AllegraEra) => ApplyBlock h
   * AllegraEra`, `Allegra.hs:51`, cardano-ledger 29a7d656 and 9df9f98c; the same line at f649f975,
-  * `EraBlockHeader` alone): Shelley's BBODY at Allegra ([[ShelleyEraBbody.shelleyEraBbody]]).
-  * The node applies Allegra blocks with it (`MirrorRules`, #85).
+  * `EraBlockHeader` alone): Shelley's BBODY at Allegra ([[ShelleyEraBbody.shelleyEraBbody]]). The
+  * node applies Allegra blocks with it (`MirrorRules`, #85).
   */
 object AllegraBlockRun extends ShelleyBbodyBlockRun[Allegra]:
   import RuleT.given
