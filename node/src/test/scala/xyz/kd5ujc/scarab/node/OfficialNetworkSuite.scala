@@ -6,7 +6,7 @@ import cats.effect.{IO, Ref, Resource}
 import cats.mtl.{Handle, Tell}
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
-import java.security.MessageDigest
+import java.security.{CodeSource, MessageDigest}
 import java.util.zip.{ZipEntry, ZipOutputStream}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
@@ -100,9 +100,13 @@ class OfficialNetworkSuite extends FailsOnUncaught:
     )
   }
 
-  test("without --network the options are not changed") {
+  test("without --network the options are not changed, and nothing is opened") {
     val options = parsed("--config", "c.json", "--topology", "t.json")
-    admitted(Main.official(options).use(IO.pure)).map(assertEquals(_, options))
+    Main
+      .official(options, _ => Resource.eval(IO(fail("nothing is opened without --network"))))(
+        IO.pure
+      )
+      .map(assertEquals(_, options))
   }
 
   test("each built-in set holds exactly its pinned files, byte for byte") {
@@ -123,38 +127,39 @@ class OfficialNetworkSuite extends FailsOnUncaught:
     "each built-in set starts as its --config and --topology would: hashes verified, snapshot loaded"
   ) {
     OfficialNetwork.values.toList.traverse_ { network =>
-      admitted(Main.official(parsed("--network", network.label)).use { options =>
-        IO.blocking {
-          assert(options.configFile.exists(_.endsWith("config.json")), network.label)
-          assert(options.topologyFile.exists(_.endsWith("topology.json")), network.label)
-          val (completed, setup, topology) =
-            Main.configured(options).fold(e => fail(s"${network.label}: ${e.message}"), identity)
-          assertEquals(setup.identity.magic, magic(network), network.label)
-          // the snapshot the topology names is one of the pinned files
-          val snapshotFile = topology.flatMap(_.peerSnapshotFile).getOrElse(fail("no snapshot"))
-          assert(
-            OfficialNetwork.pinned(network).exists(_.name == snapshotFile),
-            s"${network.label}: $snapshotFile"
-          )
-          // the official files run in GenesisMode, where a snapshot that cannot be read stops the
-          // start: it is the one the topology names, of this network
-          completed.snapshot match
-            case SnapshotUse.Loaded(LedgerPeerSnapshot.V23(_, snapshotMagic, pools)) =>
-              assertEquals(snapshotMagic, magic(network), network.label)
-              assert(pools.nonEmpty, network.label)
-            case other => fail(s"${network.label}: the snapshot was not loaded: $other")
-          // `--network` takes no default from the files for --db, --local-socket or
-          // --mempool-bytes, as --config would from these keys: a refresh that adds one fails here
-          val settings = setup.config.settings
-          assertEquals(
-            (settings.databasePath, settings.socketPath, settings.mempoolCapacityBytes),
-            (None, None, None),
-            network.label
-          )
-          assertEquals((completed.db, completed.localSocket), (None, None), network.label)
-          // no configKeysIgnored warning: the files are read as the reference reads --config
-          assertEquals(Main.ignoredKeysReported(options, setup), None, network.label)
-        }
+      admitted(Main.official(parsed("--network", network.label), OfficialNetwork.files[IO](_)) {
+        options =>
+          IO.blocking {
+            assert(options.configFile.exists(_.endsWith("config.json")), network.label)
+            assert(options.topologyFile.exists(_.endsWith("topology.json")), network.label)
+            val (completed, setup, topology) =
+              Main.configured(options).fold(e => fail(s"${network.label}: ${e.message}"), identity)
+            assertEquals(setup.identity.magic, magic(network), network.label)
+            // the snapshot the topology names is one of the pinned files
+            val snapshotFile = topology.flatMap(_.peerSnapshotFile).getOrElse(fail("no snapshot"))
+            assert(
+              OfficialNetwork.pinned(network).exists(_.name == snapshotFile),
+              s"${network.label}: $snapshotFile"
+            )
+            // the official files run in GenesisMode, where a snapshot that cannot be read stops the
+            // start: it is the one the topology names, of this network
+            completed.snapshot match
+              case SnapshotUse.Loaded(LedgerPeerSnapshot.V23(_, snapshotMagic, pools)) =>
+                assertEquals(snapshotMagic, magic(network), network.label)
+                assert(pools.nonEmpty, network.label)
+              case other => fail(s"${network.label}: the snapshot was not loaded: $other")
+            // `--network` takes no default from the files for --db, --local-socket or
+            // --mempool-bytes, as --config would from these keys: a refresh that adds one fails here
+            val settings = setup.config.settings
+            assertEquals(
+              (settings.databasePath, settings.socketPath, settings.mempoolCapacityBytes),
+              (None, None, None),
+              network.label
+            )
+            assertEquals((completed.db, completed.localSocket), (None, None), network.label)
+            // no configKeysIgnored warning: the files are read as the reference reads --config
+            assertEquals(Main.ignoredKeysReported(options, setup), None, network.label)
+          }
       })
     }
   }
@@ -211,11 +216,10 @@ class OfficialNetworkSuite extends FailsOnUncaught:
         _ <- packed(jar, classes)
         _ <- IO(assert(Files.isWritable(jar)))
         opened <- Ref.of[IO, Option[java.nio.file.FileSystem]](None)
-        // the scope `runFollow` runs the node in: `official`'s, with the files in this JAR
+        // the scope `runFollow` runs the node in, `Main.official`'s, with the files in this JAR
         _ <- admitted(
           Main
-            .officialWith(parsed("--network", "preview"), OfficialNetwork.at[IO](jar, _))
-            .use { requested =>
+            .official(parsed("--network", "preview"), OfficialNetwork.at[IO](jar, _)) { requested =>
               val system = requested.configFile.getOrElse(fail("no configuration")).getFileSystem
               for
                 _ <- opened.set(Some(system))
@@ -270,4 +274,23 @@ class OfficialNetworkSuite extends FailsOnUncaught:
         closed <- opened.get
       yield assertEquals(closed.map(_.isOpen), Some(false), "closed once the run is over")
     }
+  }
+
+  /** Where `source` locates the node's classes, or the configuration error it is refused with. */
+  private def located(source: Option[CodeSource]): IO[Either[ConfigError, Path]] =
+    Handle
+      .allow[ConfigError](OfficialNetwork.location[IO](source).map(_.asRight[ConfigError]))
+      .rescue(error => IO.pure(error.asLeft[Path]))
+
+  test("no code source, or one with no location, is refused as BuiltInFilesUnlocated") {
+    val unlocated = Left(ConfigError(ConfigProblem.BuiltInFilesUnlocated))
+    val classes = classOf[OfficialFiles].getProtectionDomain.getCodeSource
+    for
+      _ <- located(None).map(assertEquals(_, unlocated))
+      _ <- located(Some(CodeSource(null, null: Array[java.security.cert.Certificate])))
+        .map(assertEquals(_, unlocated))
+      // the node's own code source is located: the directory of its classes here
+      _ <- located(Some(classes))
+        .map(assertEquals(_, Right(Path.of(classes.getLocation.toURI))))
+    yield ()
   }

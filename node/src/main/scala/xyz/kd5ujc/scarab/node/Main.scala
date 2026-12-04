@@ -831,7 +831,9 @@ object Main extends IOApp:
           // asserted last is written
           assertions(options.assertionsFile).use { case given Assertions[IO] =>
             Handle
-              .allow[NodeError](official(options).use(requested => follow(requested)))
+              .allow[NodeError](
+                official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
+              )
               .rescue { error =>
                 val (event, code) = startupFailure(error)
                 startupFatal(error).traverse_(stopped) *>
@@ -981,24 +983,20 @@ object Main extends IOApp:
   ): StateBacking[IO, MirrorState] =
     checkpoints.fold(StateBacking.none[IO, MirrorState])(new UtxoBacking[IO, MirrorState](store, _))
 
-  /** The options with the official files of `--network` named as `--config` and `--topology` name
-    * theirs, open where they are built into the node for as long as the resource is in use, so that
-    * the run reads them, and a SIGHUP reads them again, as it reads those
-    * ([[OfficialNetwork.files]]). Without `--network`, the options as they are.
+  /** `run` of the options with the official files of `--network`, opened by `open`, named as
+    * `--config` and `--topology` name theirs, inside the scope that holds them open: the whole of
+    * `run` reads them where they are built in, a SIGHUP's reload included, and they are closed once
+    * it ends. Without `--network`, `run` of the options as they are, nothing opened. `runFollow`
+    * runs the node through it with the files built into the node ([[OfficialNetwork.files]]), and
+    * `OfficialNetworkSuite` with a JAR of its own, so the scope the suite checks is the node's.
     */
-  private[node] def official(
-      options: Options
-  )(using Raise[IO, ConfigError]): Resource[IO, Options] =
-    officialWith(options, OfficialNetwork.files[IO](_))
-
-  /** [[official]], with the official files of a network opened by `open`. */
-  private[node] def officialWith(
+  private[node] def official[A](
       options: Options,
       open: OfficialNetwork => Resource[IO, OfficialFiles]
-  ): Resource[IO, Options] =
-    options.network.fold(Resource.pure[IO, Options](options))(network =>
-      open(network).map(files =>
-        options.copy(configFile = Some(files.config), topologyFile = Some(files.topology))
+  )(run: Options => IO[A]): IO[A] =
+    options.network.fold(run(options))(network =>
+      open(network).use(files =>
+        run(options.copy(configFile = Some(files.config), topologyFile = Some(files.topology)))
       )
     )
 
