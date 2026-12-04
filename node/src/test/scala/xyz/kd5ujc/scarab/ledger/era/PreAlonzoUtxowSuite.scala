@@ -1236,13 +1236,13 @@ class ShelleyEraUtxowSuite
       .collect { case ShelleyUtxowPredFailure.UtxoFailure(u) => u }
       .collectFirst { case ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(os) => os }
       .getOrElse(fail("no bootstrap attributes' failure"))
+    // the bootstrap attributes' failure: the identity in Shelley, under every build
     injectionsAndEmbedding(
       InjectUtxowFailure.shelley,
       InjectUtxowFailure.shelleyUtxo(using InjectUtxoFailure.shelleyPpup),
       p => ShelleyUtxowPredFailure.UtxoFailure(ShelleyUtxoPredFailure.UpdateFailure(p)),
       _ => InjectUtxowFailure.shelleyUtxo(using InjectUtxoFailure.shelley),
       ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs),
-      // the identity in Shelley, under every build
       _ =>
         ShelleyUtxowPredFailure.UtxoFailure(ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)),
       EmbedUtxoInUtxow.shelley
@@ -1365,22 +1365,24 @@ class AllegraEraUtxowSuite
       .collect { case ShelleyUtxowPredFailure.UtxoFailure(u) => u }
       .collectFirst { case AllegraUtxoPredFailure.OutputTooBigUTxO(os) => os }
       .getOrElse(fail("no bootstrap attributes' failure"))
+    // 11.1 makes the bootstrap attributes' failure Allegra's output too big
+    // (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger f649f975); the later builds keep it
+    // (`:381-394` at 9df9f98c)
+    val bootAttrsExpected: ReferenceBuild => Rec = {
+      case ReferenceBuild.Release11_1 =>
+        ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        ShelleyUtxowPredFailure.UtxoFailure(
+          AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+        )
+    }
     injectionsAndEmbedding(
       InjectUtxowFailure.allegra,
       InjectUtxowFailure.allegraUtxo(using InjectUtxoFailure.allegraPpup),
       p => ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.UpdateFailure(p)),
       b => InjectUtxowFailure.allegraShelleyUtxo(AllegraUtxo.injectShelleyFailure(b)),
       ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs),
-      // 11.1 makes it Allegra's output too big (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger
-      // f649f975); the later builds keep it (`:381-394` at 9df9f98c)
-      {
-        case ReferenceBuild.Release11_1 =>
-          ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-          ShelleyUtxowPredFailure.UtxoFailure(
-            AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
-          )
-      },
+      bootAttrsExpected,
       EmbedUtxoInUtxow.allegra
     )
     val own = AllegraUtxoPredFailure.InputSetEmptyUTxO[Allegra]()
@@ -1425,22 +1427,24 @@ class MaryEraUtxowSuite
       .collect { case ShelleyUtxowPredFailure.UtxoFailure(u) => u }
       .collectFirst { case AllegraUtxoPredFailure.OutputTooBigUTxO(os) => os }
       .getOrElse(fail("no bootstrap attributes' failure"))
+    // 11.1 makes the bootstrap attributes' failure Allegra's output too big
+    // (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger f649f975); the later builds keep it
+    // (`:381-394` at 9df9f98c)
+    val bootAttrsExpected: ReferenceBuild => Rec = {
+      case ReferenceBuild.Release11_1 =>
+        ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        ShelleyUtxowPredFailure.UtxoFailure(
+          AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+        )
+    }
     injectionsAndEmbedding(
       InjectUtxowFailure.mary,
       InjectUtxowFailure.maryUtxo(using InjectUtxoFailure.maryPpup),
       p => ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.UpdateFailure(p)),
       b => InjectUtxowFailure.maryShelleyUtxo(MaryUtxo.injectShelleyFailure(b)),
       ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs),
-      // 11.1 makes it Allegra's output too big (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger
-      // f649f975); the later builds keep it (`:381-394` at 9df9f98c)
-      {
-        case ReferenceBuild.Release11_1 =>
-          ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-          ShelleyUtxowPredFailure.UtxoFailure(
-            AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
-          )
-      },
+      bootAttrsExpected,
       EmbedUtxoInUtxow.mary
     )
   }
