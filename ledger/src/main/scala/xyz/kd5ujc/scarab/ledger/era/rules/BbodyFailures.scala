@@ -75,9 +75,9 @@ enum DijkstraBbodyPredFailure[E <: EraTag]:
     */
   case HeaderProtVerTooLow(mismatch: Mismatch[RelGTEQ, Unsigned[W32]])
 
-/** `EraRuleFailure "BBODY" era`: Shelley's (`Shelley/Rules/Bbody.hs:107`, cardano-ledger
-  * f649f975), which Allegra and Mary take (`Allegra/Rules/Bbody.hs:13`, `Mary/Rules/Bbody.hs:13`),
-  * Alonzo's (`Alonzo/Rules/Bbody.hs:76`, cardano-ledger f649f975), Babbage's Alonzo's
+/** `EraRuleFailure "BBODY" era`: Shelley's (`Shelley/Rules/Bbody.hs:107`, cardano-ledger f649f975),
+  * which Allegra and Mary take (`Allegra/Rules/Bbody.hs:13`, `Mary/Rules/Bbody.hs:13`), Alonzo's
+  * (`Alonzo/Rules/Bbody.hs:76`, cardano-ledger f649f975), Babbage's Alonzo's
   * (`Babbage/Rules/Bbody.hs:22`), Conway's (`Conway/Rules/Bbody.hs:149`, cardano-ledger f649f975)
   * and Dijkstra's (`Dijkstra/Rules/Bbody.hs:146`, cardano-ledger 9df9f98c), the last two each its
   * own.
