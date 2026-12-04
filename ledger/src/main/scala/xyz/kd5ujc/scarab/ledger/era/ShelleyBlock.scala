@@ -305,7 +305,7 @@ object ShelleyEraBlock:
       segments <- FlatBlock
         .decodeSegments(raw)
         .leftMap(AlonzoBlockError.Decode(_))
-        .flatMap(_.leftMap(other => AlonzoBlockError.OtherEra(other.era)))
+        .flatMap(_.leftMap(AlonzoBlockError.OtherEra(_)))
       _ <- Either.cond(segments.era == era, (), AlonzoBlockError.OtherEra(segments.era))
       header <- TPraosBlockHeader.fromHeader(segments.header)
       (envelope, eraBody) <- body(segments, layout)
