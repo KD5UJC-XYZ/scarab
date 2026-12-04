@@ -105,6 +105,22 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
       case other => fail(other.toString)
   }
 
+  test("a stored certifying block whose body does not decode is Undecodable, not sent as stored") {
+    // the header read alone, as the follower's `GetHeader` reads it, so the block is known to
+    // certify, then the stored block decoded (`inlineCertifiedEbTxs`'s `decodeStored`,
+    // ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs:221-235`)
+    val point = decoded(certifying).header.point
+    val truncated = certifying.take(certifying.size - 1)
+    CertifiedEbTxs.prepared[Id](closure)(Some(eb), truncated) match
+      case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
+      case other                                      => fail(other.toString)
+    // a block that announces without certifying is still sent as stored, not decoded
+    assertEquals(
+      CertifiedEbTxs.prepared[Id](closure)(Some(eb), announcing.take(announcing.size - 1)),
+      Right(CertifiedEbTxs.Sent.AsStored)
+    )
+  }
+
   private def raw(bytes: Bytes): RawNtNBlock =
     RawNtNBlock.from(bytes).fold(e => fail(e.message), identity)
 
