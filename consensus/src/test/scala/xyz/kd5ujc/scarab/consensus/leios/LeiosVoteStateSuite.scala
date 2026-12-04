@@ -124,15 +124,18 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     assertEquals(exact.voters(announcing).keySet, Set(seat(0), seat(1), seat(2)))
   }
 
-  test("the certificate assembled at the quorum is kept as later votes arrive") {
+  test("the certificate assembled at the quorum is kept as later votes arrive, told once") {
     val (reached, _) = addAll(Seq(0, 1, 2).map(vote(_, announcing)))
     val first = reached.certificate(announcing)
     val (later, result) = add(reached, vote(3, announcing))
     assertEquals(later.certificate(announcing), first)
+    // a later vote records no certificate, so it tells none (`TraceLeiosCertified` only when
+    // `recordCertificate` inserted it, ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/VoteState.hs:269-278`)
     result match
       case AddVoteResult.Added(tally, cert) =>
         assertEquals(tally.tally, Weight(Rational(7, 8)))
-        assertEquals(cert, first)
+        assertEquals(cert, None)
       case other => fail(s"not added: $other")
   }
 
@@ -280,21 +283,14 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
     assertEquals(addIn(pruned, vote(0, a), slot5, 100)._2, AddVoteResult.ArrivedTooLate)
   }
 
-  test(
-    "the certificate outlives its votes' pruning and its tally's eviction, until the immutable tip"
-  ) {
-    val (counted, _) = Seq(0, 1, 2, 3).foldLeft((LeiosVoteState.empty, AddVoteResult.NoCommittee)) {
+  test("a tally is kept until its deadline however many announcements are voted for meanwhile") {
+    // `recordVote` and `pruneVotes` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/VoteState.hs:346-424`): no count bounds the votes with a deadline
+    val (short, _) = Seq(0, 1, 3).foldLeft((LeiosVoteState.empty, AddVoteResult.NoCommittee)) {
       case ((s, _), i) => addIn(s, vote(i, announcing), slot5, 100)
     }
-    val cert = counted.certificate(announcing)
-    assert(cert.isDefined)
-    // the votes forgotten past their deadline: the certificate stays
-    val pruned = counted.prunedVotes(101)
-    assertEquals(pruned.voters(announcing), Map.empty)
-    assertEquals(pruned.certificate(announcing), cert)
-    // the tally evicted by the window's newer announcing blocks (hashes apart from `announcing`'s):
-    // the certificate stays
-    val crowded = (1 to LeiosVoteState.Window).foldLeft(counted)((s, i) =>
+    // 5/8, one vote short of the quorum (3/4), then more announcements voted for than the window
+    val crowded = (1 to LeiosVoteState.Window + 1).foldLeft(short)((s, i) =>
       addIn(
         s,
         vote(4, rbHash(300 + i)),
@@ -302,9 +298,50 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
         10000
       )._1
     )
-    assertEquals(crowded.voters(announcing), Map.empty)
-    assertEquals(crowded.certificate(announcing), cert)
-    // kept while its election slot is not below the immutable tip, forgotten after
+    assertEquals(crowded.voters(announcing).keySet, Set(seat(0), seat(1), seat(3)))
+    // a copy of a seat's vote is still known, and the next seat's completes the quorum
+    assertEquals(addIn(crowded, vote(0, announcing), slot5, 100)._2, AddVoteResult.AlreadyKnown)
+    addIn(crowded, vote(2, announcing), slot5, 100) match
+      case (after, AddVoteResult.Added(tally, Some(cert))) =>
+        assertEquals(tally.tally, Weight(Rational(7, 8)))
+        assertEquals(after.certificate(announcing), Some(cert))
+      case other => fail(s"not the quorum: $other")
+  }
+
+  test(
+    "the certificate is told once, when recorded, and outlives its votes until the immutable tip"
+  ) {
+    val results = Seq(0, 1, 2, 3).scanLeft((LeiosVoteState.empty, AddVoteResult.NoCommittee)) {
+      case ((s, _), i) => addIn(s, vote(i, announcing), slot5, 100)
+    }
+    val counted = results.last._1
+    val cert = counted.certificate(announcing)
+    assert(cert.isDefined)
+    // told by the vote that reached the quorum (3/4, the third), not by the one after it
+    assertEquals(
+      results.drop(1).map(_._2).map {
+        case AddVoteResult.Added(_, c) => c.isDefined
+        case _                         => false
+      },
+      Seq(false, false, true, false)
+    )
+    val after = addIn(counted, vote(4, announcing), slot5, 100)._2
+    assert(after match
+      case AddVoteResult.Added(_, None) => true
+      case _                            => false)
+    // the votes forgotten past their deadline: the certificate stays
+    val pruned = counted.prunedVotes(101)
+    assertEquals(pruned.voters(announcing), Map.empty)
+    assertEquals(pruned.certificate(announcing), cert)
+    // kept while its election slot is not below the immutable tip, forgotten after; a quorum
+    // reached below the pruned slot records and tells none
     assertEquals(pruned.prunedCertificates(slot5).certificate(announcing), cert)
     assertEquals(pruned.prunedCertificates(slot6).certificate(announcing), None)
+    val late = Seq(0, 1, 2, 3).foldLeft(
+      (LeiosVoteState.empty.prunedCertificates(slot6), AddVoteResult.NoCommittee)
+    ) { case ((s, _), i) => addIn(s, vote(i, announcing), slot5, 100) }
+    assertEquals(late._1.certificate(announcing), None)
+    assert(late._2 match
+      case AddVoteResult.Added(_, None) => true
+      case _                            => false)
   }

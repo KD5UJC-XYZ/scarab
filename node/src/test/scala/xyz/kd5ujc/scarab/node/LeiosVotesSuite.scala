@@ -77,8 +77,9 @@ class LeiosVotesSuite extends FailsOnUncaught:
           "added false",
           AddVoteResult.AlreadyKnown.toString,
           AddVoteResult.Invalid(VoteInvalid.InvalidSignature).toString,
+          // the certificate told by the vote that records it only
           "added true",
-          "added true"
+          "added false"
         )
       )
       assertEquals(published, List(vote(0), vote(1), vote(2)))
