@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.era.rules.AlonzoUtxow.alonzoStyleWitness": {
    "class": "Mirror",
-   "digest": "0bca850bd691c4f0",
+   "digest": "84eea50cf673a2b6",
    "evidence": [
     "AlonzoUtxowSuite"
    ],
@@ -177,7 +177,7 @@
   },
   "def ledger.era.rules.BabbageUtxow.babbageUtxowTransition": {
    "class": "Mirror",
-   "digest": "8984b2a499ae6989",
+   "digest": "62395211567352a2",
    "evidence": [
     "EraUtxoSuite",
     "ConwayUtxoChecksSuite",
@@ -349,6 +349,49 @@
     }
    ]
   },
+  "def ledger.era.rules.ShelleyUtxow.transitionRulesUTXOW": {
+   "class": "Mirror",
+   "digest": "0a88fd374d210311",
+   "evidence": [
+    "ShelleyEraUtxowSuite",
+    "AllegraEraUtxowSuite",
+    "MaryEraUtxowSuite"
+   ],
+   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, Globals (the quorum) and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era); UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs read from the store; the MIR certificates are read by ShelleyEraTxCertToBabbage where the reference asks for ShelleyEraTxBody; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      270,
+      326
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "transitionRulesUTXOW"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      339,
+      363
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "STS (UTXOW era)"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      43,
+      71
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "STS (UTXOW era)"
+    }
+   ]
+  },
   "def ledger.era.rules.ShelleyUtxow.validateFailedNativeScripts": {
    "class": "Mirror",
    "digest": "67571c6542a8de7b",
@@ -479,6 +522,27 @@
     }
    ]
   },
+  "given ledger.era.rules.UtxowRule.given_allegraEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "84e89573bf14b628",
+   "evidence": [
+    "AllegraEraUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Shelley's UTXOW (ShelleyUtxow.transitionRulesUTXOW) with the capabilities it alone reads: its UTXO, Globals, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      97,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXOW"
+    }
+   ]
+  },
   "given ledger.era.rules.UtxowRule.given_alonzoEra_F___Monad_using": {
    "class": "Mirror",
    "digest": "6557ef7438f59f50",
@@ -514,6 +578,48 @@
      "lines": [
       68,
       68
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXOW"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxowRule.given_maryEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "2e1720db2be67a40",
+   "evidence": [
+    "MaryEraUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Shelley's UTXOW (ShelleyUtxow.transitionRulesUTXOW) with the capabilities it alone reads: its UTXO, Globals, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      73,
+      73
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UTXOW"
+    }
+   ]
+  },
+  "given ledger.era.rules.UtxowRule.given_shelleyEra_F___Monad_using": {
+   "class": "Mirror",
+   "digest": "683e2f85b068390f",
+   "evidence": [
+    "ShelleyEraUtxowSuite"
+   ],
+   "note": "the type instance as a given of the rule's value, Shelley's UTXOW (ShelleyUtxow.transitionRulesUTXOW) with the capabilities it alone reads: its UTXO, Globals, the store and the defects",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Era.hs",
+     "lines": [
+      229,
+      229
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
