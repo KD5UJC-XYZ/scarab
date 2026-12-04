@@ -403,6 +403,8 @@ final class VerificationCache private (
       val b = p.envelope
       val key = HeaderKey(b.header.hash, config.slotsPerKesPeriod, config.maxKesEvolutions)
       val triples = (p match
+        // a block whose contents its era's types refuse, read by the flat decoder: every vkey and
+        // bootstrap witness of its transactions
         case Prepared.Flat(_, txs) =>
           txs
             .flatMap(_.toOption)
@@ -413,6 +415,9 @@ final class VerificationCache private (
               }
             }
         // the checks the era's UTXOW asks for, exactly (`verifiedWitsAsked`)
+        case Prepared.Shelley(read) => asked(read.block.blockBody)
+        case Prepared.Allegra(read) => asked(read.block.blockBody)
+        case Prepared.Mary(read)    => asked(read.block.blockBody)
         case Prepared.Alonzo(read) =>
           read.block.fold(_ => Vector.empty[WitnessKey], b => asked(b.blockBody))
         case Prepared.Babbage(read) =>

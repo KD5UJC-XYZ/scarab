@@ -77,6 +77,11 @@ enum BlockNoVerdict:
     */
   case AlonzoRules(cause: xyz.kd5ujc.scarab.ledger.AlonzoBlockDefect)
 
+  /** The node reaches no verdict on a Shelley, Allegra or Mary block its era rules apply, for a
+    * state or a store of its own (`ChainError.ShelleyBlock`, [[BlockNoVerdict.ofShelley]]).
+    */
+  case ShelleyRules(cause: xyz.kd5ujc.scarab.ledger.ShelleyBlockDefect)
+
   /** The rules threw while they judged the block. */
   case Defect(cause: Throwable)
 
@@ -92,6 +97,7 @@ enum BlockNoVerdict:
     case StateOutOfRange(error) => error.message
     case ConwayRules(cause)     => cause.message
     case AlonzoRules(cause)     => cause.message
+    case ShelleyRules(cause)    => cause.message
     case Defect(cause)          => s"the rules threw: $cause"
 
   /** Whether the cause can pass on its own, so that the block is judged again (issue 693). A total
@@ -120,6 +126,8 @@ enum BlockNoVerdict:
           case A.Unavailable(unavailable) => BlockNoVerdict.recoveryOf(unavailable.reason)
           // the same build reads the same bytes and the same state again
           case A.Projection(_) | A.Params(_) | A.UtxoState(_) | A.GovStateRead(_) => Deterministic
+      // the same build reads the same bytes and the same state again
+      case ShelleyRules(_) => Deterministic
       case Defect(_) => Passing
 
 object BlockNoVerdict:
@@ -159,6 +167,17 @@ object BlockNoVerdict:
       case A.Unavailable(cause)                             => ScriptUnavailable(cause)
       case A.Projection(cause)                              => Projection(cause)
       case A.Params(_) | A.UtxoState(_) | A.GovStateRead(_) => AlonzoRules(defect)
+
+  /** The no verdict a Shelley, Allegra or Mary block's defect is (#85), as [[ofAlonzo]] for an
+    * Alonzo or Babbage block's: every one, as the follower withholds the block for each and never
+    * stops for one (issue 567); the node's readings that disagree as for the other eras. A total
+    * match with no default, so a new defect must be placed here.
+    */
+  def ofShelley(defect: xyz.kd5ujc.scarab.ledger.ShelleyBlockDefect): BlockNoVerdict =
+    import xyz.kd5ujc.scarab.ledger.ShelleyBlockDefect as S
+    defect match
+      case S.Projection(cause)                              => Projection(cause)
+      case S.Params(_) | S.UtxoState(_) | S.GovStateRead(_) => ShelleyRules(defect)
 
   /** Whether an evaluator's missing verdict can pass on its own, by its cause. */
   private def recoveryOf(
