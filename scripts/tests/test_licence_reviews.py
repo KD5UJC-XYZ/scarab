@@ -52,7 +52,9 @@ class LicenceReviewsTest(unittest.TestCase):
                  'pkg:deb/ubuntu/libc6@2.39-0ubuntu8?arch=amd64&distro=ubuntu-24.04'),
                 ('pkg:maven/a/b@1?package-id=2#sub/path', 'pkg:maven/a/b@1#sub/path'),
                 ('os:ubuntu@24.04', 'os:ubuntu@24.04'), ('libc6', 'libc6'),
-                ('os:ubuntu@24.04?', 'os:ubuntu@24.04?'), ('pkg:maven/a/b@1?x=1&&package-id=2', 'pkg:maven/a/b@1?x=1&')]:
+                ('os:ubuntu@24.04?', 'os:ubuntu@24.04?'), ('pkg:maven/a/b@1?x=1&&package-id=2', 'pkg:maven/a/b@1?x=1&'),
+                ('os:ubuntu@24.04?package-id', 'os:ubuntu@24.04?package-id'),
+                ('os:ubuntu@24.04?package-id=', 'os:ubuntu@24.04?package-id=')]:
             with self.subTest(component=component):
                 self.assertEqual(licence_reviews.subject(component), expected)
 
@@ -70,7 +72,8 @@ class LicenceReviewsTest(unittest.TestCase):
                                dict(type='library', licenses=[dict(license=dict(id='MIT'))], **{'bom-ref': 'pkg:maven/c/d@1'}),
                                dict(type='file', **{'bom-ref': 'native:x'}), dict(type='operating-system', **{'bom-ref': 'os:ubuntu@24.04'})])
         self.assertEqual(licence_reviews.items(jvm, packages, bom),
-                         jvm + [dict(component='without', reason=licence_reviews.NO_COPYRIGHT), item('pkg:maven/a/b@1'),
+                         jvm + [dict(component='without', reason='installed package has no retained copyright file'),
+                                item('pkg:maven/a/b@1'),
                                 item('os:ubuntu@24.04')])
 
     def test_rows_compare_in_any_order_but_by_count(self):
@@ -85,7 +88,8 @@ class LicenceReviewsTest(unittest.TestCase):
         new = ['pkg:maven/jrt-fs/jrt-fs@25.0.5?package-id=1', 'os:ubuntu@26.04', 'pkg:maven/jrt-fs/jrt-fs@25.0.4.1.1',
                'pkg:generic/oracle/openjdk@25.0.4.1+1-LTS?package-id=2',
                'pkg:generic/oracle/openjdk@25.0.4.1%2B1-LTS?package-id=3&repository_url=https%3A%2F%2Fexample.org',
-               'pkg:deb/ubuntu/jrt-fs@25.0.4.1?package-id=4', 'jrt-fs', 'os:ubuntu@24.04?', 'os:ubuntu@24.04#']
+               'pkg:deb/ubuntu/jrt-fs@25.0.4.1?package-id=4', 'jrt-fs', 'os:ubuntu@24.04?', 'os:ubuntu@24.04#',
+               'os:ubuntu@24.04?package-id', 'os:ubuntu@24.04?package-id=']
         unresolved, reviewed = licence_reviews.split([item(c) for c in new], register)
         self.assertEqual((unresolved, reviewed), ([item(c) for c in new], []))
 

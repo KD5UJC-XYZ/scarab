@@ -8,7 +8,6 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import candidate_manifest as contract
 from candidate_fixture import LAUNCHER, REGISTER, RUNTIME, make_candidate
-import licence_reviews
 
 
 class CandidateManifestTest(unittest.TestCase):
@@ -110,9 +109,10 @@ class CandidateManifestTest(unittest.TestCase):
 
     def test_reviewed_licence_items_are_split_and_only_new_ones_counted(self):
         review = contract.read_json(self.root / 'evidence/licence-review.json')
-        self.assertEqual(review['unresolved'], [dict(component='os:synthetic', reason=licence_reviews.UNINTERPRETED)])
-        self.assertEqual(review['reviewed'], [dict(component=RUNTIME, reason=licence_reviews.UNINTERPRETED,
-                                                   entry=REGISTER['entries'][0])])
+        # the reason as builders have always written it, so that retained reports still validate
+        reason = 'component licence interpretation requires review'
+        self.assertEqual(review['unresolved'], [dict(component='os:synthetic', reason=reason)])
+        self.assertEqual(review['reviewed'], [dict(component=RUNTIME, reason=reason, entry=REGISTER['entries'][0])])
         self.assertEqual(self.manifest['assurance']['licenceReview'], dict(status='review-required', unresolvedCount=1))
 
     def test_a_new_licence_item_cannot_be_listed_or_counted_as_reviewed(self):
@@ -160,6 +160,17 @@ class CandidateManifestTest(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
             contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_a_package_leaves_the_review_only_by_its_retained_copyright_file(self):
+        for name, change in {'another digest': lambda package: package.update(copyrightSha256='f' * 64),
+                             'no digest': lambda package: package.pop('copyrightSha256'),
+                             'another name': lambda package: package.update(name='other')}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                self.root = Path(temporary)
+                self.manifest = make_candidate(self.root)
+                self.replace_evidence('image-inventory', lambda value: change(value['os']['packages'][0]))
+                with self.assertRaisesRegex(ValueError, 'copyright evidence'):
+                    contract.validate(self.root, launcher=LAUNCHER)
 
     def test_the_count_is_of_the_new_licence_items(self):
         self.manifest['assurance']['licenceReview']['unresolvedCount'] = 2

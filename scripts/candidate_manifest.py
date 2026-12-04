@@ -198,6 +198,14 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         raise ValueError('pinned runtime base filesystem identity is absent or differs')
     for legal in image_inventory['os']['retainedLegalFiles']:
         checked_file(records['image-inventory'].parent / 'legal', legal)
+    # a package is left out of the licence review only by the copyright file retained at its own path
+    retained = {legal['path']: legal['sha256'] for legal in image_inventory['os']['retainedLegalFiles']}
+    for package in image_inventory['os']['packages']:
+        if (not isinstance(package, dict) or not isinstance(package.get('name'), str)
+                or not isinstance(package.get('copyrightSha256'), str)
+                or (package['copyrightSha256'] != 'unavailable'
+                    and retained.get('usr/share/doc/' + package['name'] + '/copyright') != package['copyrightSha256'])):
+            raise ValueError('installed package copyright evidence is missing or differs from the retained files')
     scanner = read_json(checked_file(root, image_inventory['scannerBom']))
     expected_image_bom = candidate_sbom.image(scanner, image['manifest']['digest'], jar,
                                              expected_jvm_bom, image_inventory['os']['packages'], image_inventory['os']['javaRelease'])

@@ -122,7 +122,7 @@ def make_candidate(root: Path, release=True, register=True) -> dict:
                     entries=entries)
     write('evidence/assembly-coverage.json', coverage)
     write('evidence/jvm-resolution.json', {k: v for k, v in coverage.items() if k != 'entries'})
-    legal = put('evidence/legal/license.txt', b'SYNTHETIC LEGAL EVIDENCE')
+    legal = put('evidence/legal/usr/share/doc/synthetic/copyright', b'SYNTHETIC LEGAL EVIDENCE')
     image = dict(platform='linux/amd64', manifest={k: inspected['manifest'][k] for k in ['digest', 'mediaType']},
                  configDigest=inspected['configDigest'], baseImage='eclipse-temurin@sha256:' + '2' * 64,
                  reproducibility='build-once-from-verified-jar')

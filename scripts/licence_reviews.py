@@ -27,12 +27,18 @@ def items(jvm_reviews, packages, image_bom):
                if c.get('type') != 'file' and not c.get('licenses')])
 
 
+def scan_id(segment):
+    key, _, value = segment.partition('=')
+    return key == 'package-id' and bool(value)
+
+
 def subject(component):
-    """The component without its `package-id` qualifier; everything else stays as written, empty segments included."""
+    """The component without its `package-id=<id>` qualifier; everything else stays as written, a malformed
+    `package-id` and empty segments included."""
     rest, mark, subpath = component.partition('#')
     path, question, query = rest.partition('?')
     if question:
-        kept = [q for q in query.split('&') if q.partition('=')[0] != 'package-id']
+        kept = [q for q in query.split('&') if not scan_id(q)]
         path += '?' + '&'.join(kept) if kept else ''
     return path + mark + subpath
 
