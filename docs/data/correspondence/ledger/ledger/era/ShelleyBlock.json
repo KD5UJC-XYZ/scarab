@@ -41,6 +41,27 @@
     }
    ]
   },
+  "def ledger.era.ShelleyBlockBody.allegraOfSegments": {
+   "class": "Mirror",
+   "digest": "b970bf472be3200e",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "Allegra's body read in the reference's order: every body, every witness set, the auxiliary data's entries in wire order, then the indices and the counts, from the segments the block decoder parsed without checking them; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era and byte mutants of them, to the reference's recorded block bodies of the era (recd-detached, era-decoders: accepted, with the body hash and transaction ids recorded), and to the reference's order on bodies refused for two causes; the whole block's CBOR is parsed before any of it is read, as for every era",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      246,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
   "def ledger.era.ShelleyBlockBody.maryOf": {
    "class": "Mirror",
    "digest": "8c206e3a412cb5cd",
@@ -48,6 +69,27 @@
     "AllegraMaryTxDifferentialSuite"
    ],
    "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      246,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyBlockBody.maryOfSegments": {
+   "class": "Mirror",
+   "digest": "d7b6d6d70e536582",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "Mary's body read in the reference's order: every body, every witness set, the auxiliary data's entries in wire order, then the indices and the counts, from the segments the block decoder parsed without checking them; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era and byte mutants of them, to the reference's recorded block bodies of the era (recd-detached, era-decoders: accepted, with the body hash and transaction ids recorded), and to the reference's order on bodies refused for two causes; the whole block's CBOR is parsed before any of it is read, as for every era",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
@@ -79,6 +121,90 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyBlockBody.shelleyOfSegments": {
+   "class": "Mirror",
+   "digest": "0ba47c3e43155724",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "Shelley's body read in the reference's order: every body, every witness set, the auxiliary data's entries in wire order, then the indices and the counts, from the segments the block decoder parsed without checking them; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era and byte mutants of them, to the reference's recorded block bodies of the era (recd-detached, era-decoders: accepted, with the body hash and transaction ids recorded), and to the reference's order on bodies refused for two causes; the whole block's CBOR is parsed before any of it is read, as for every era",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      246,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyBlockBody era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyEraBlock.readAllegra": {
+   "class": "Mirror",
+   "digest": "eea6fd5e3c4531e0",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "a Allegra block's bytes: the envelope and header as the block decoder reads them, then the body's segments in the reference's order, the block decoder's reading of them made once they are read; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era and byte mutants of them, to the reference's recorded block bodies of the era (recd-detached, era-decoders: accepted, with the body hash and transaction ids recorded), and to the reference's order on bodies refused for two causes; the whole block's CBOR is parsed before any of it is read, as for every era",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyEraBlock.readMary": {
+   "class": "Mirror",
+   "digest": "6d6eb0313e029c02",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "a Mary block's bytes: the envelope and header as the block decoder reads them, then the body's segments in the reference's order, the block decoder's reading of them made once they are read; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era and byte mutants of them, to the reference's recorded block bodies of the era (recd-detached, era-decoders: accepted, with the body hash and transaction ids recorded), and to the reference's order on bodies refused for two causes; the whole block's CBOR is parsed before any of it is read, as for every era",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyEraBlock.readShelley": {
+   "class": "Mirror",
+   "digest": "699c0fb8b87d8557",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "a Shelley block's bytes: the envelope and header as the block decoder reads them, then the body's segments in the reference's order, the block decoder's reading of them made once they are read; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era and byte mutants of them, to the reference's recorded block bodies of the era (recd-detached, era-decoders: accepted, with the body hash and transaction ids recorded), and to the reference's order on bodies refused for two causes; the whole block's CBOR is parsed before any of it is read, as for every era",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
     }
    ]
   },
@@ -211,6 +337,17 @@
     "object ledger.era.ShelleyBlockBody"
    ],
    "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the certificate the flat certificate reader read made Shelley's (fromFlat), the reader of a node the readers of a witness set and a body use, and the shared representations read only in Shelley's files"
+  },
+  {
+   "definitions": [
+    "class ledger.era.ShelleyEraBlock.Read",
+    "def ledger.era.ShelleyEraBlock.Read#inputs",
+    "object ledger.era.ShelleyEraBlock",
+    "val ledger.era.ShelleyEraBlock.Read#block",
+    "val ledger.era.ShelleyEraBlock.Read#envelope",
+    "val ledger.era.ShelleyEraBlock.Read#layout"
+   ],
+   "reason": "the readers of Shelley's, Allegra's and Mary's blocks in the era's types (#85), as Alonzo's and Babbage's (AlonzoBlock): the block decoder's reading of a block's bytes and the era block made from it once, and what its transactions read from the UTxO set (AlonzoBlock.inputs, neededTxInsForBlock); the readers' own entries cite the reference's decoders"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyBlock.scala"
