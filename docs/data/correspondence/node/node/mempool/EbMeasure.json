@@ -53,10 +53,11 @@
    ]
   },
   "def node.mempool.EbMeasure#+": {
-   "class": "Gap",
+   "class": "Deviation",
    "digest": "bdd2645c76d17575",
-   "note": "plus of the Measure derived via InstantiatedAt Generic: pointwise. The reference's byte components are IgnoringOverflow ByteSize32, whose plus adds modulo 2^32; Scarab's add exactly, so a component sum from 2^32 differs (0xffffffff + 1 is 2^32 here and 0 there), and the forger compares such a sum with the endorser block's limit. No record covers this sum: #845 and its scope ruling are the mempool capacity's, and the standing rule of #474 is not a blanket exception (ADR 0001, amendment of 2026-11-09; ARI-2). A Gap until the owner rules",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7445111425",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "plus of the Measure derived via InstantiatedAt Generic: pointwise. The reference's byte components are IgnoringOverflow ByteSize32, whose plus adds modulo 2^32; Scarab's add exactly, so a component sum from 2^32 differs (0xffffffff + 1 is 2^32 here and 0 there), and the forger compares such a sum with the endorser block's limit: they differ only where that limit is within one transaction of 2^32 bytes. Within #845's approved exact arithmetic by the owner's decision of 2026-12-05 (the record)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7446208355",
    "structure": "differs",
    "upstream": [
     {
