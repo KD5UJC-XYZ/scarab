@@ -149,26 +149,14 @@ abstract class EraApplyBlock[E <: EraTag](using stored: StoredTxOut[E]):
     ): F[UTxO[E]] =
       kept(keys.view.flatMap(in => utxo.get(in).map(in -> _)))
 
+    // one pass over the outputs, those read before and the others together ([[ShelleyUtxo.readKnown]])
     private def kept(stored: Iterable[(TxIn, FlatTxOut)]): F[UTxO[E]] =
       val state = summon[Stateful[F, State]]
       state.get.flatMap { s =>
-        val read = readOf.get(s)
-        val (known, unread) =
-          stored.foldLeft((Map.empty[TxIn, TxOut[E]], Map.empty[TxIn, FlatTxOut])) {
-            case ((known, unread), (in, out)) =>
-              read.get(in) match
-                case Some((held, read)) if held eq out => (known.updated(in, read), unread)
-                case _                                 => (known, unread.updated(in, out))
-          }
-        if unread.isEmpty then Monad[F].pure(UTxO[E](known))
-        else
-          ShelleyUtxo.readStored[F, E](unread).flatMap { fresh =>
-            val kept =
-              unread.flatMap((in, out) => fresh.unUTxO.get(in).map(read => in -> (out, read)))
-            state
-              .modify(readOf.modify(_ ++ kept))
-              .as(UTxO[E](fresh.unUTxO ++ known))
-          }
+        ShelleyUtxo.readKnown[E](readOf.get(s), stored) match
+          case Left(defect) => summon[Raise[F, UtxoStateDefect]].raise(defect)
+          case Right((utxo, fresh)) if fresh.isEmpty => Monad[F].pure(utxo)
+          case Right((utxo, fresh)) => state.modify(readOf.modify(_ ++ fresh)).as(utxo)
       }
 
   /** The context of a block's transactions' rules, made from `globals`, as the reference's rules
