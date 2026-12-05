@@ -88,6 +88,9 @@ enum EraInjection:
         case Translate =>
           ledger match
             case _: DijkstraLedger => Left(mismatch(t.era))
+            // a transaction whose era the ledger's does not come after is not injected, and is
+            // refused with its own era before it is read in its era's types
+            case _ if !EraInjection.reaches(t.era, ledger.era) => Left(mismatch(t.era))
             case e: EarlierPoolLedger[?] =>
               EraInjection
                 .own(t, e.layout)
@@ -172,6 +175,12 @@ object EraInjection:
     to == Era.Conway || successor(from).exists(next =>
       EarlierEras.protocolEra(next) == to || after(next, to)
     )
+
+  /** Whether 11.1's injection carries a transaction of `from` into `to`: `from` is an era from
+    * Shelley to Babbage that `to` comes after.
+    */
+  private def reaches(from: Era, to: Era): Boolean =
+    LedgerMempoolEra.of(from).exists(after(_, to))
 
   /** `t` read in the types of its own era, a pool's parameters in `layout`: a transaction of an era
     * from Shelley to Babbage as the flat decoders read it, by its era's decoders (no verdict where
