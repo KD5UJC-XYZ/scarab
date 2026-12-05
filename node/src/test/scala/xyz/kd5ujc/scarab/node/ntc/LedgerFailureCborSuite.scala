@@ -71,8 +71,11 @@ class LedgerFailureCborSuite extends FunSuite:
     // f649f975); below major 11 it is `PPViewHashesDontMatch`, 4, from 11
     // `ScriptIntegrityHashMismatch`, 8, with the bytes the computed hash is over
     // (`Alonzo/Rules/Utxow.hs:275-286`); no Babbage ledger is at version 11, so its submissions get
-    // the first, which the flat encoder wrote too
-    val over = hex("a0" + "80" + "a0")
+    // the first, which the flat encoder wrote too. The bytes are those of a script integrity
+    // `mkScriptIntegrity` makes (`Alonzo/Tx.hs:388-418`): a transaction with one spending redeemer
+    // and no datum or Plutus script, its redeemers as written, no datum bytes (empty, so left out),
+    // and the empty map of language views
+    val over = hex("81" + "840000" + "00" + "820000" + "a0")
     val computed = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(over)
     val supplied = Bytes(Vector.fill(32)(0x11.toByte))
     val m: Mismatch[xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ, Option[Bytes]] =
@@ -102,7 +105,7 @@ class LedgerFailureCborSuite extends FunSuite:
         LedgerMempoolEra.SBabbage,
         inBabbage(AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch(m, Some(over)))
       ),
-      "818205818200820183" + "08" + record + "8143" + over.hex
+      "818205818200820183" + "08" + record + "8149" + over.hex
     )
   }
 
@@ -134,6 +137,40 @@ class LedgerFailureCborSuite extends FunSuite:
         PredicateFailure.utxo(UtxoFailure.WrongNetwork(1, Set(base.raw, script.raw)))
       ),
       Some(head + baseBytes + scriptBytes)
+    )
+  }
+
+  test("a value not conserved past 2^64 - 1 written whole, where the flat writer kept its low 64 bits") {
+    // `ValueNotConservedUTxO`, 5, `Rec Mismatch` `[supplied, expected]` (`Shelley/Rules/Utxo.hs:235`,
+    // `BaseTypes.hs:854-859`, cardano-ledger f649f975), each coin `encodeInteger`'s: two outputs of
+    // 2^63 lovelace produce 2^64, a bignum (tag 2, nine bytes)
+    val produced = BigInt(2).pow(64)
+    val failure: ShelleyLedgerPredFailure[Shelley] = ShelleyLedgerPredFailure.UtxowFailure(
+      ShelleyUtxowPredFailure.UtxoFailure(
+        ShelleyUtxoPredFailure.ValueNotConservedUTxO[Shelley](
+          Mismatch(
+            xyz.kd5ujc.scarab.ledger.era.AdaValue(BigInt(1)),
+            xyz.kd5ujc.scarab.ledger.era.AdaValue(produced)
+          )
+        )
+      )
+    )
+    val head = "8182018182008204" + "8205" + "82" + "01"
+    assertEquals(era(LedgerMempoolEra.SShelley, failure), head + "c249" + "01" + "00" * 8)
+    assertEquals(
+      flat(
+        Era.Shelley,
+        PredicateFailure.utxo(
+          UtxoFailure.ValueNotConserved(
+            FlatMismatch(
+              xyz.kd5ujc.scarab.ledger.Value(BigInt(1), Map.empty),
+              xyz.kd5ujc.scarab.ledger.Value(produced, Map.empty)
+            )
+          )
+        )
+      ),
+      // the low 64 bits of 2^64, zero, in eight bytes
+      Some(head + "1b" + "00" * 8)
     )
   }
 

@@ -4555,7 +4555,8 @@ Conway's rules on the classes follow as the rest of stage 2.
       82ecba32 `Shelley/Ledger/Mempool.hs`), nested through Babbage's UTXOW, Alonzo's and Shelley's, where the
       flat one wrote it under Babbage's own UTXO failure;
     - an Alonzo V1 transaction with a spent input missing no longer lists the script context's translation
-      failure for it, which the reference filters out (`isNotBadTranslation`, `Alonzo/Rules/Utxos.hs:178-187`);
+      failure for it, which the reference filters out (`isNotBadTranslation`, `Alonzo/Rules/Utxos.hs:178-187`):
+      UTXOS's doing, not the encoder's, held by the rule's failures (`AlonzoUtxosSuite`);
     - a coin, a value's quantities and a balance are `encodeInteger`'s, so a produced sum past 2^64 - 1 in a
       value not conserved, which two outputs can make, is written whole where the flat writer kept its low
       64 bits.

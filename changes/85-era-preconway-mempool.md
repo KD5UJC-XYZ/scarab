@@ -20,7 +20,10 @@
     through Babbage's UTXOW, Alonzo's and Shelley's, where it was written under Babbage's own UTXO failure;
   - an Alonzo transaction with a Plutus V1 script and a spent input missing no longer lists the script
     context's translation failure for that input, which the reference leaves out;
-  - a sum past 2^64 - 1 in a value not conserved, which two outputs can make, is written whole.
+  - a sum past 2^64 - 1 in a value not conserved, which two outputs can make, is written whole;
+  - an update proposal submitted after an epoch with no block is judged in the epoch of the slot, as the
+    reference judges it, where the flat rule took the ledger state's: the voting period it is checked against,
+    and whether it is refused with `PPUpdateWrongEpoch`, are the reference's.
 
   An integrity hash mismatch is written as before (Alonzo's `PPViewHashesDontMatch` below protocol version
   11, which every Alonzo and Babbage ledger is); the era's `ScriptIntegrityHashMismatch` of version 11 has an
