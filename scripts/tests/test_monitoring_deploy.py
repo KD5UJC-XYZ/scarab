@@ -3,8 +3,8 @@
 operator's own files"): it never ships `.env`, `data/`, the receivers or `prometheus/scrape.d/`, creates that
 directory empty, leaves privately named rules, tests and dashboards alone, and tells Prometheus of what it copied.
 
-deploy.sh runs from a copy of `ops/monitoring` whose checkout also holds operator files of its own, against a
-directory standing in for the server: `ssh` runs the command here, and `docker`, `chown` and `curl` are stand-ins
+deploy.sh runs from a git checkout of `ops/monitoring`'s tracked files that also holds untracked operator files of its
+own, against a directory standing in for the server: `ssh` runs the command here, and `docker`, `chown` and `curl` are stand-ins
 (no container, no network). Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import os
@@ -15,7 +15,8 @@ import subprocess
 import tempfile
 import unittest
 
-MONITORING = pathlib.Path(__file__).resolve().parents[2] / "ops" / "monitoring"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+MONITORING = ROOT / "ops" / "monitoring"
 SERVER = MONITORING / "server"
 
 SSH = """#!/usr/bin/env bash
@@ -51,7 +52,29 @@ LOCAL_FILES = {
     "server/alertmanager/alertmanager.yml": "route: {receiver: local}\n",
     "server/prometheus/scrape.d/local.yml": "scrape_configs: [{job_name: local}]\n",
     "server/data/prometheus/local-marker": "local\n",
+    # an untracked file of the checkout at the path of the operator's own rule on the server
+    "server/prometheus/rules/private-parity.yml": "groups: [{name: local, rules: []}]\n",
+    "server/grafana/dashboards/imported/local.json": "{}\n",
 }
+
+
+def tracked() -> list[str]:
+    """ops/monitoring's tracked files, relative to it."""
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", "ops/monitoring"], capture_output=True,
+                         check=True).stdout
+    return [p[len("ops/monitoring/"):] for p in out.decode().split("\0") if p]
+
+
+def checkout_of_tracked_files(into: pathlib.Path) -> None:
+    """A git checkout holding ops/monitoring's tracked files, committed, as deploy.sh is run from."""
+    files = tracked()
+    for rel in files:
+        (into / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(MONITORING / rel, into / rel)
+    git = ["git", "-C", str(into), "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    subprocess.run(git + ["init", "-q"], check=True)
+    subprocess.run(git + ["add", "--", *files], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "tracked files"], check=True)
 
 
 def write(root: pathlib.Path, files: dict[str, str]) -> None:
@@ -66,8 +89,7 @@ class DeployServerTest(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory(dir="/tmp")
         root = pathlib.Path(self.scratch.name)
         self.checkout = root / "monitoring"
-        shutil.copytree(MONITORING, self.checkout, symlinks=True, ignore=shutil.ignore_patterns(
-            ".env", "data", "imported", "alertmanager.yml", "scrape.d", "__pycache__", ".docker"))
+        checkout_of_tracked_files(self.checkout)
         write(self.checkout, LOCAL_FILES)
         self.remote = root / "server"
         bin_dir = root / "bin"
@@ -99,6 +121,7 @@ class DeployServerTest(unittest.TestCase):
             self.assertEqual((self.remote / name).read_text(), text, f"the redeploy changed the operator's {name}")
         self.assertEqual(sorted(p.name for p in (self.remote / "prometheus" / "scrape.d").iterdir()), ["private.yml"])
         self.assertFalse((self.remote / "data" / "prometheus" / "local-marker").exists())
+        self.assertFalse((self.remote / "grafana" / "dashboards" / "imported" / "local.json").exists())
         # and the repository's own files did arrive
         self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_bytes(),
                          (SERVER / "prometheus" / "prometheus.yml").read_bytes())

@@ -13,11 +13,20 @@ here=$(cd "$(dirname "$0")" && pwd)
 ssh_() { ssh $SSH_OPTS -o BatchMode=yes "$@"; }
 SSH_OPTS=${SSH_OPTS:-}
 
-copy() { # <part> <dest> <dir>: the part's files, keeping .env, data, the receivers and the operator's scrape jobs
-  # on the remote side (tar replaces files of the same name and deletes none: see README.md, "The operator's own files")
-  tar -C "$here/$1" --exclude=.env --exclude=data --exclude=.docker --exclude=alertmanager/alertmanager.yml \
-    --exclude=prometheus/scrape.d -czf - . | ssh_ "$2" "mkdir -p '$3' && tar -C '$3' -xzf -"
+copy() { # <part> <dest> <dir>: the part's tracked files (git ls-files), so that no untracked local file, such as an
+  # operator's own rule kept beside the checkout, reaches the server. .env, data, the receivers and the operator's scrape
+  # jobs are not tracked, and excluded again here. tar replaces a file of the same name and deletes none (README.md,
+  # "The operator's own files").
+  git -C "$here/$1" ls-files -z -- . \
+    | tar -C "$here/$1" --exclude=.env --exclude=data --exclude=.docker --exclude=alertmanager/alertmanager.yml \
+        --exclude=prometheus/scrape.d -czf - --null -T - \
+    | ssh_ "$2" "mkdir -p '$3' && tar -C '$3' -xzf -"
 }
+git -C "$here" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+  || { echo "deploy.sh ships the checkout's tracked files: run it from a git checkout" >&2; exit 2; }
+if [ -n "$(git -C "$here" ls-files --deleted -- .)" ]; then
+  echo "deploy.sh: tracked files are deleted in the checkout; restore them or commit the deletion first" >&2; exit 2
+fi
 
 case "${1:-}" in
   server)
