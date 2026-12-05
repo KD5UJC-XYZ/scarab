@@ -549,6 +549,38 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  test(
+    "a held transaction applied again at a later slot: Alonzo's validated again in full under the Leios build, as its reapplyValidatedTx does"
+  ) {
+    // held as validated at the slot after `tip` with a signature over other bytes, then applied
+    // again at the slot after `tip + 1`: 11.1's `reapplyTx` skips the static checks in every era;
+    // `reapplyValidatedTx` (11.2, Leios) does too under the same major version, but Alonzo's
+    // `internalReapplyValidatedTx` validates in full at another slot than the validation's
+    // (`Alonzo.hs:96-115`, cardano-ledger f649f975), so the witness check refuses it there; the
+    // flat pool reapplied every era without the static checks
+    shelleyBased.foreach { era =>
+      val (_, parts) = payment(era, forged = true)
+      val l = ledger(era) match
+        case e: EarlierPoolLedger[?] => e
+        case other                   => fail(s"not a ledger before Conway: $other")
+      val entry = l.entry(parts, 1L, translating, tip)
+      val held = MempoolState.empty(Right(l), tip, None).holding(Vector(entry), ticket = 2L)
+      val (_, keptByTranslating) = held.sync(Right(l), tip + 1, translating)
+      assertEquals(keptByTranslating, Vector.empty, s"$era under 11.1")
+      val (_, droppedByLeios) = held.sync(Right(l), tip + 1, redecoding)
+      era match
+        case Era.Alonzo =>
+          assert(
+            droppedByLeios.map(_._2) match {
+              case Vector(Rejection.EarlierRefused(_, _)) => true
+              case _                                      => false
+            },
+            s"$era under the Leios build: $droppedByLeios"
+          )
+        case _ => assertEquals(droppedByLeios, Vector.empty, s"$era under the Leios build")
+    }
+  }
+
   /** The flat judgments of `raws` in turn on `ledger(era)` 's state. */
   private def flatOf(era: Era, raws: Vector[Bytes], validation: TxEnv.Validation): Vector[Option[Any]] =
     era match
