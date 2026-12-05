@@ -28,8 +28,8 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Validate normal fixture inventory
-        run: python3 scripts/check_test_coverage.py
+      - name: Validate required candidate coverage
+        run: python3 scripts/check_test_coverage.py --candidate
       - name: Provision reviewed inputs and require every mandatory result
         run: python3 scripts/candidate_acceptance.py --output "$RUNNER_TEMP/scarab-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - name: Retain actual evidence and failure diagnostics
