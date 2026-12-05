@@ -4386,8 +4386,9 @@ Conway's rules on the classes follow as the rest of stage 2.
   `node/.../MirrorRules.scala`, `VerificationCache.scala`, `LedgerRules.scala`, `ScriptsAheadEras.scala`;
   `ledger/.../Prepared.scala`, `Block.scala`, `ShelleyBlockDefect.scala`, `era/DecodedBlock.scala`,
   `era/ShelleyBlock.scala`), as stage 4's switch (above) applies Alonzo's and Babbage's. Every Shelley-based era's
-  blocks now run on their era rules; the tick and epoch rules stay flat, and so do these eras' mempool and local
-  submission (slice 12) and the flat rules themselves, which no block runs any more (slice 13 removes them). The forger
+  blocks now run on their era rules; the tick and epoch rules stay flat, and so do the flat rules themselves, which no
+  block runs any more (slice 13 removes them); these eras' mempool and local submission moved onto the era rules in
+  slice 12 (below). The forger
   forges no block of these eras (its ledger is Conway's or Dijkstra's), so nothing of it changes.
   - The block is read once, as its era's rules read it (`Prepared.Shelley`, `Allegra`, `Mary`): its bytes are parsed
     once and read by the era their envelope names (`Block.decodeByEra`, as the reference's block decoder reads the
