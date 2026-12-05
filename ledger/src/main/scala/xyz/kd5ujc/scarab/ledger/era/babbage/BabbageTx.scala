@@ -170,9 +170,8 @@ object BabbageTx:
     * of the whole transaction are not kept (`Translation.hs:65-67`), so its list is written anew. A
     * pool's parameters are read in `layout` ([[BabbageTxBody.decode]]).
     *
-    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
-    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
-    * `Cardano/CanHardFork.hs:182-224`).
+    * Its consumer, as the reference's, is the mempool's injection of an earlier era's transaction
+    * (`hardForkInjectTxs`, ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`).
     */
   def translate(
       alonzo: xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx,

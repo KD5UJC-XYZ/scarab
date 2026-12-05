@@ -144,7 +144,7 @@
   "def ledger.era.alonzo.AlonzoTx.translate": {
    "class": "Mirror",
    "digest": "77cec9dc5e157cbb",
-   "note": "each part's memoised bytes (AlonzoTx.throughCbor) read by Alonzo's decoder of the part at Alonzo's lowest version (translateEraThroughCBOR), in the reference's order, the first part refused named, the transaction Phase2Valid; the translation context (AlonzoGenesis) is not read, as the reference's is not. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "note": "each part's memoised bytes (AlonzoTx.throughCbor) read by Alonzo's decoder of the part at Alonzo's lowest version (translateEraThroughCBOR), in the reference's order, the first part refused named, the transaction Phase2Valid; the translation context (AlonzoGenesis) is not read, as the reference's is not. its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs), the pool's under 11.1 (EraInjection, EarlierEras.next)",
    "structure": "same",
    "upstream": [
     {

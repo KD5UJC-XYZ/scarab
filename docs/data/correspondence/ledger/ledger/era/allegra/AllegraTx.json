@@ -122,7 +122,7 @@
   "def ledger.era.allegra.AllegraTx.translate": {
    "class": "Mirror",
    "digest": "70d5eaf032380b1f",
-   "note": "the whole Shelley transaction written (EncCBOR (ShelleyTx l era)) and read by Allegra's decoder of a transaction at Allegra's lowest version (translateEraThroughCBOR \"ShelleyTx\"), its refusal the translation's. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "note": "the whole Shelley transaction written (EncCBOR (ShelleyTx l era)) and read by Allegra's decoder of a transaction at Allegra's lowest version (translateEraThroughCBOR \"ShelleyTx\"), its refusal the translation's. its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs), the pool's under 11.1 (EraInjection, EarlierEras.next)",
    "structure": "same",
    "upstream": [
     {

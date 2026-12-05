@@ -11,8 +11,17 @@
   comparison.
 - Local submission writes the refusal of a transaction of those eras from the era rules' failures, each era's
   `ApplyTxError` constructor by constructor. The bytes are the reference's on every pre-Conway case of the
-  refusal corpus, as before. Three refusals change, each now as the reference's instances write it: an Alonzo
-  or Babbage script integrity hash mismatch, which had no reply, is answered; a wrong network's addresses are
-  listed in the reference's order of addresses, not their bytes'; and a Babbage transaction over its maximum
-  execution units, refused by the mempool's measure, is nested through Babbage's UTXOW, Alonzo's and
-  Shelley's, where it was written under Babbage's own UTXO failure.
+  refusal corpus, as before. These refusals change, each now as the reference writes it:
+  - a wrong network's addresses are listed in the reference's order of addresses, a bootstrap address written
+    again as the reference writes it, its encodings one entry (in Conway too);
+  - an Alonzo output of lovelace only with a bootstrap address is written with the address written again, as
+    the output holds it;
+  - a Babbage transaction over its maximum execution units, refused by the mempool's measure, is nested
+    through Babbage's UTXOW, Alonzo's and Shelley's, where it was written under Babbage's own UTXO failure;
+  - an Alonzo transaction with a Plutus V1 script and a spent input missing no longer lists the script
+    context's translation failure for that input, which the reference leaves out;
+  - a sum past 2^64 - 1 in a value not conserved, which two outputs can make, is written whole.
+
+  An integrity hash mismatch is written as before (Alonzo's `PPViewHashesDontMatch` below protocol version
+  11, which every Alonzo and Babbage ledger is); the era's `ScriptIntegrityHashMismatch` of version 11 has an
+  encoding too, which no submission of those eras reaches.

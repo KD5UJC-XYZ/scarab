@@ -79,6 +79,39 @@
     }
    ]
   },
+  "def ledger.era.rules.LedgerMempoolRun#annotationClock": {
+   "class": "Mirror",
+   "digest": "1822044582365b83",
+   "evidence": [
+    "AlonzoLedgerSuite",
+    "BabbageLedgerSuite",
+    "PastHorizonReferenceSuite"
+   ],
+   "note": "the epoch information internalApplyTxWithValidation annotates through: Globals' as it is, Alonzo's extended linearly from the environment's slot",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      283,
+      292
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "epochInfo globals"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs",
+     "lines": [
+      84,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "unsafeLinearExtendEpochInfo"
+    }
+   ]
+  },
   "def ledger.era.rules.LedgerMempoolRun#applyTx": {
    "class": "Mirror",
    "digest": "69e00ce7aa33ff3c",
@@ -104,7 +137,7 @@
   },
   "def ledger.era.rules.LedgerMempoolRun#applyTxWithValidation": {
    "class": "Mirror",
-   "digest": "a1dd57d4eca6d476",
+   "digest": "22f9215a9498cef7",
    "evidence": [
     "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite",
@@ -226,13 +259,13 @@
   },
   "def ledger.era.rules.LedgerMempoolRun#mkStAnnTx": {
    "class": "Mirror",
-   "digest": "8e0308c3446ff2cc",
+   "digest": "40cce1794303796b",
    "evidence": [
     "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite",
     "EraMempoolSuite"
    ],
-   "note": "each era's mkStAnnTx: the transaction itself to Mary, Alonzo's annotation from Alonzo",
+   "note": "each era's mkStAnnTx through the clock it is given: the transaction itself to Mary, Alonzo's annotation from Alonzo",
    "structure": "same",
    "upstream": [
     {
@@ -384,13 +417,13 @@
   },
   "def ledger.era.rules.LedgerMempoolRun#unsafeMakeValidatedTx": {
    "class": "Mirror",
-   "digest": "11767d0cb21bd4be",
+   "digest": "22faf5331194fdf7",
    "evidence": [
     "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite",
     "EraMempoolSuite"
    ],
-   "note": "for tests only, as the reference's",
+   "note": "for tests only, as the reference's, annotating through the epoch information of Globals as it is (epochInfo globals, :139-151), not Alonzo's extension of it",
    "structure": "same",
    "upstream": [
     {
@@ -453,7 +486,7 @@
   },
   "val ledger.era.rules.LedgerMempoolRun.alonzo": {
    "class": "Mirror",
-   "digest": "f8fc48683ed1a9bb",
+   "digest": "a483e44aa2e6c217",
    "evidence": [
     "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite",
@@ -476,7 +509,7 @@
   },
   "val ledger.era.rules.LedgerMempoolRun.babbage": {
    "class": "Mirror",
-   "digest": "dd37ab588780618f",
+   "digest": "bb8d980942f9b8e5",
    "evidence": [
     "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite",
@@ -621,6 +654,7 @@
     "def ledger.era.rules.LedgerMempoolEra.Same#apply",
     "def ledger.era.rules.LedgerMempoolEra.Same.refl",
     "def ledger.era.rules.LedgerMempoolEra.of",
+    "def ledger.era.rules.LedgerMempoolRun.forecast",
     "enum ledger.era.rules.LedgerMempoolEra",
     "object ledger.era.rules.LedgerMempoolEra",
     "object ledger.era.rules.LedgerMempoolEra.Same",

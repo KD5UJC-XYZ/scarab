@@ -126,7 +126,7 @@
   "def ledger.era.babbage.BabbageTx.translate": {
    "class": "Mirror",
    "digest": "d99f9004cae66fed",
-   "note": "each part's memoised bytes read by Babbage's decoder of the part at Babbage's lowest version (translateEraThroughCBOR), in the reference's order, the flag kept, the first part refused named. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "note": "each part's memoised bytes read by Babbage's decoder of the part at Babbage's lowest version (translateEraThroughCBOR), in the reference's order, the flag kept, the first part refused named. its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs), the pool's under 11.1 (EraInjection, EarlierEras.next)",
    "structure": "same",
    "upstream": [
     {

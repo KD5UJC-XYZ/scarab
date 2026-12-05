@@ -171,9 +171,8 @@ object AlonzoTx:
     * `layout` ([[AlonzoTxBody.decode]]). The translation context, Alonzo's genesis, is not read
     * (`translateEra _ctxt tx`, `Translation.hs:75`).
     *
-    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
-    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
-    * `Cardano/CanHardFork.hs:182-224`).
+    * Its consumer, as the reference's, is the mempool's injection of an earlier era's transaction
+    * (`hardForkInjectTxs`, ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`).
     */
   def translate(
       mary: xyz.kd5ujc.scarab.ledger.era.mary.MaryTx,

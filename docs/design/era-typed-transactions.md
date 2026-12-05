@@ -4541,20 +4541,43 @@ Conway's rules on the classes follow as the rest of stage 2.
     (`PastHorizonReferenceSuite`). Each era's measure refuses a transaction over the maximum size with the
     flat pool's bytes (`EraMempoolSuite`), and Babbage's over the maximum execution units with the
     reference's nesting (`MempoolInterventionSuite`).
-  - What differs from the flat pool, each the reference's: three refusals' bytes (`LedgerFailureCborSuite`,
-    hand-derived from the instances): an Alonzo or Babbage script integrity hash mismatch (Alonzo's UTXOW 8,
-    Babbage's 5), which the flat encoder had no bytes for; a wrong network's addresses in the derived `Ord
-    Addr`'s order, where the flat encoder sorted their bytes; and Babbage's measure over its execution units
-    (`ExUnitsTooBigUTxO BabbageEra`, ouroboros-consensus 82ecba32 `Shelley/Ledger/Mempool.hs`), nested
-    through Babbage's UTXOW, Alonzo's and Shelley's where the flat one wrote it under Babbage's own UTXO
-    failure. A held Alonzo transaction applied again at another slot than its validation's under 11.2 and the
-    Leios build is validated in full (`reapplyValidatedTx`), where the flat pool skipped the static checks.
-    PPUP takes the epoch of the slot judged (`epochFromSlot`) where the flat rule took the state's; the pool's
-    ledger is the state ticked to that slot, so the two are one epoch on every node path. As Conway's, the era
-    encoder writes a coin, a value's quantities and a balance as `encodeInteger`, a bignum past 64 bits, and a
-    delegation certificate a purpose names whatever its credential; no corpus case reaches either.
+  - What differs from the flat pool, each the reference's, the bytes hand-derived from the instances
+    (`LedgerFailureCborSuite`) where no recording holds them:
+    - a wrong network's addresses, a `Set Addr`: in the derived `Ord Addr`'s order, a bootstrap address equal
+      by its root, attributes and type and written again (`putAddr`, `Address.hs:278-281`, cardano-ledger
+      f649f975), its two encodings one entry, where the flat encoder kept each address's bytes and sorted
+      them; Conway's encoder had the same defect, and writes the set so too;
+    - an Alonzo output of lovelace only with a bootstrap address, written with the address written again, as
+      the output holds it (`mkTxOutCompact`, `Alonzo/TxOut.hs:471-481`), an output with assets with the
+      bytes read;
+    - Babbage's measure over its execution units (`ExUnitsTooBigUTxO BabbageEra`, ouroboros-consensus
+      82ecba32 `Shelley/Ledger/Mempool.hs`), nested through Babbage's UTXOW, Alonzo's and Shelley's, where the
+      flat one wrote it under Babbage's own UTXO failure;
+    - an Alonzo V1 transaction with a spent input missing no longer lists the script context's translation
+      failure for it, which the reference filters out (`isNotBadTranslation`, `Alonzo/Rules/Utxos.hs:178-187`);
+    - a coin, a value's quantities and a balance are `encodeInteger`'s, so a produced sum past 2^64 - 1 in a
+      value not conserved, which two outputs can make, is written whole where the flat writer kept its low
+      64 bits.
+
+    An integrity hash mismatch is Alonzo's under Babbage's UTXOW (`AlonzoInBabbageUtxowPredFailure`, 1;
+    `Babbage/Rules/Utxow.hs:385-391`): `PPViewHashesDontMatch`, 4, below protocol version 11, which every
+    Alonzo and Babbage ledger is and the flat encoder wrote too; the `ScriptIntegrityHashMismatch` of
+    version 11, 8, now has an encoding, which no submission of these eras reaches. A held Alonzo transaction
+    applied again at another slot than its validation's under 11.2 and the Leios build is validated in full
+    (`reapplyValidatedTx`), where the flat pool skipped the static checks. PPUP takes the epoch of the slot
+    judged (`epochFromSlot`), as the reference does, where the flat rule took the ledger state's: the pool's
+    ledger is the state ticked to the slot after the tip, whose NEWEPOCH advances one epoch at a time, so
+    after an epoch with no block the two differ, and the era's choice of voting period and its
+    `PPUpdateWrongEpoch` are the reference's.
+  - A Conway transaction held across a rollback into Babbage (11.2, Leios) keeps its ticket's measure, its
+    reference-script bytes among them (`Mempool/Impl/Common.hs:517-518`, ouroboros-consensus 808e4005), so
+    `GetMeasures` reports them and the next submission waits for room in that component, as the
+    reference's does (`EraMempoolSuite`).
   - The flat rules, `PreConway` and `PreConwayFailureCbor` remain for the block path's comparisons until the
-    removals (slice 13); no path of the pool or of local submission calls them.
+    removals (slice 13); no path of the pool or of local submission calls the flat LEDGER, `PreConway` or the
+    flat encoder. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
+    as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
+    an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis
