@@ -140,7 +140,9 @@ ouroboros-leios releases `rc-<year>w<week>` about weekly. To follow a release:
    `cardano-node --version` revision, and that commit's `cabal.project` (ouroboros-consensus,
    cardano-ledger, ouroboros-network). Note "No resync, no respin" or its absence. Then list every
    upstream change between the pins in force and the release's:
-   `python3 scripts/reference_inventory.py generate Leios --to node=<rev>,ledger=<rev>,binary=<rev>,consensus=<rev>`
+   `python3 scripts/reference_inventory.py generate Leios --to node=<rev>,ledger=<rev>,binary=<rev>,consensus=<rev>,plutus=<rev>`
+   (`plutus` is the commit of the Plutus release the node links, at or above the bound the ledger's
+   `cardano-ledger-core.cabal` puts on `plutus-ledger-api`)
    writes the inventory ([below](#the-re-pin-inventory)); the open watch issue of the `reference-watch`
    workflow already lists most of it. Each item gets its decision in steps 6 and 7.
 2. **Decide the layout.** If cardano-ledger or the state codecs changed, the `state` layout may have
@@ -150,7 +152,9 @@ ouroboros-leios releases `rc-<year>w<week>` about weekly. To follow a release:
    The re-pin touches paths outside `FORMAT_CHANGE_PATHS`, so it needs a one-off path exception for its
    pull request, landed first (`ONE_OFF_PATHS` in `scripts/check_storage_format.py`, approved with the
    re-pin, removed after it merges).
-4. **Rename and re-pin.** Give `ReferenceBuild.Leios` the release's name (`leios-<tag>`) and pins.
+4. **Rename and re-pin.** Give `ReferenceBuild.Leios` the release's name (`leios-<tag>`) and pins, and the
+   Leios build of `docs/data/reference-inventory/scope.json` its new `pins.plutus`: the inventory binds when
+   both name its new pins.
    - **Same layout:** add the old name to `ReferenceBuild.renamed`, and its full node commit to
      `refusalcorpus.RENAMED` and `ReferenceRefusalSuite.formerCommits`. Every entry of those maps names
      the current Leios build (`Leios`, `LEIOS`), so all compatible former names follow it with no other
@@ -195,11 +199,15 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   at that revision. A watched file that is not Haskell (a `.cabal` or CDDL file, `cabal.project`, a
   literate `.lhs` module, a golden, a cost model) is one unit of its bytes.
 - **Tests.** Test files form a second list, `tests`. Each registered test case (`testCase`,
-  `testProperty`, `it`, `prop`, ..., qualified or not) is an item keyed by its name, whose digest covers
-  its registration and every top-level value of its module it reaches, so a change to the property it
-  runs changes it. A test file whose registrations cannot all be read (a name that is not a literal), a
-  test file that changed while none of its cases did, and a test file that is not Haskell (a golden, a
-  Plutus conformance case) are one item, `file`.
+  `testProperty`, `it`, `prop`, ..., qualified or not, with a literal name) is an item keyed by its name.
+  Its digest covers its registration, layout kept, and the top-level values of its module it reaches by
+  name or operator; it does not reach through an instance or into another module, so it is not the
+  guarantee that a change of what the case runs shows on that case. What makes the list sound is the file:
+  whenever the file's code beyond the registrations changes, the whole file is an item too, so no change
+  hides behind a changed or added case. A test file in which a registering function is not followed by a
+  literal name (`it s test`, a registration chosen by a condition, `it` used as a variable), a test file
+  that is not Haskell (a golden, a Plutus conformance case), and a test module added or removed stand as
+  one item.
 - **The scope** is [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json):
   per repository the watched globs, the test globs, the module rules, `otherPins` (registered pins the
   code cites that are no build's, such as a corpus's source, each with why) and `citedCommits` (commits
@@ -222,9 +230,10 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   and every cited lineage revision must be a start of one of them. One that starts at the pins in force
   and leads elsewhere is pending, a re-pin prepared before it lands: only its form is checked, and it
   binds the moment the pins move to its new ones. Pins in force that no inventory reaches fail, as do pins
-  that moved since the change's base with no inventory (a release's commit changed in the registry is a
-  re-pin), an inventory on no path, and an edit of an earlier re-pin's list. A build's baseline never
-  moves.
+  that moved since the change's base with no inventories leading from the base's pins to them (a release's
+  commit changed in the registry is a re-pin, and a rollback is a movement of its own), an inventory on no
+  path, an edit of an earlier re-pin's list, and the removal of an inventory that was binding at the base. A
+  build's baseline is a full commit the registry records, and never moves.
 - **Where it runs.** The `reference-inventory` guard (`scripts/guards.json`, so `scripts/preflight` and
   CI's scripts job) reads the checked-in files and the change's base: no network, so it runs on every
   change. CI's scripts job also regenerates lists from upstream (`verify --changed-since HEAD^1`): the
