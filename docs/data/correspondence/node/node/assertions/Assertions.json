@@ -1,0 +1,20 @@
+{
+ "baseline": {
+  "class node.assertions.Assertions.Evaluation": null,
+  "def node.assertions.Assertions#always": null,
+  "def node.assertions.Assertions#sometimes": null,
+  "def node.assertions.Assertions#unreachable": null,
+  "def node.assertions.Assertions.Evaluation#line": null,
+  "def node.assertions.Assertions.appending": null,
+  "def node.assertions.Assertions.apply": null,
+  "def node.assertions.Assertions.noop": null,
+  "def node.assertions.Assertions.recording": null,
+  "def node.assertions.Assertions.unencoded": null,
+  "def node.assertions.Assertions.writer": null,
+  "def node.assertions.AssertionsFailure#message": null,
+  "enum node.assertions.AssertionsFailure": null,
+  "object node.assertions.Assertions": null,
+  "trait node.assertions.Assertions": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/assertions/Assertions.scala"
+}

@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.StallWatchdog": null,
+  "class node.StallWatchdog.State": null,
+  "def node.StallWatchdog#announced": null,
+  "def node.StallWatchdog#check": null,
+  "def node.StallWatchdog#extended": null,
+  "def node.StallWatchdog#run": null,
+  "def node.StallWatchdog.State#checked": null,
+  "def node.StallWatchdog.State#progressed": null,
+  "def node.StallWatchdog.create": null,
+  "enum node.StallWatchdog.Change": null,
+  "object node.StallWatchdog": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StallWatchdog.scala"
+}

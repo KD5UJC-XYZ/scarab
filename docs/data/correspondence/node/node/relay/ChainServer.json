@@ -1,0 +1,23 @@
+{
+ "baseline": {
+  "class node.relay.ChainServer": null,
+  "class node.relay.ChainServer.Held": null,
+  "def node.relay.ChainServer#activeFollowers": null,
+  "def node.relay.ChainServer#blockSource": null,
+  "def node.relay.ChainServer#blocks": null,
+  "def node.relay.ChainServer#persistence": null,
+  "def node.relay.ChainServer#publishable": null,
+  "def node.relay.ChainServer#source": null,
+  "def node.relay.ChainServer#tip": null,
+  "def node.relay.ChainServer#volatileBlock": null,
+  "def node.relay.ChainServer.Held.none": null,
+  "def node.relay.ChainServer.headerOfBlock": null,
+  "def node.relay.ChainServer.open": null,
+  "def node.relay.ChainServer.ordered": null,
+  "object node.relay.ChainServer": null,
+  "object node.relay.ChainServer.Held": null,
+  "type node.relay.ChainServer.HeaderOf": null,
+  "val node.relay.ChainServer.SnapshotAttempts": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/relay/ChainServer.scala"
+}

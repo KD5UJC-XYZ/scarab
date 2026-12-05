@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.log.NodeEvent.Build": null,
+  "def node.log.LocalServerLines.line": null,
+  "def node.log.NodeEvent.finished": null,
+  "def node.log.NodeEvent.started": null,
+  "def node.log.leiosNotify": null,
+  "enum node.log.NodeEvent": null,
+  "given node.log.NodeEvent.given_Traced_NodeEvent": null,
+  "object node.log.LocalServerLines": null,
+  "object node.log.NodeEvent": null,
+  "object node.log.NodeEvent.Build": null,
+  "val node.log.NodeEvent.Build.current": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/NodeEvent.scala"
+}

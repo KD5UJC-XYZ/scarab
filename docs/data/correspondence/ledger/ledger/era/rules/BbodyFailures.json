@@ -292,7 +292,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "LedgersFailure and LedgersEvent at Allegra, which runs Shelley's BBODY; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "LedgersFailure and LedgersEvent at Allegra, which runs Shelley's BBODY; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {
@@ -401,7 +401,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "LedgersFailure and LedgersEvent at Mary, which runs Shelley's BBODY; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "LedgersFailure and LedgersEvent at Mary, which runs Shelley's BBODY; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {
@@ -424,7 +424,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "LedgersFailure and LedgersEvent at Shelley; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "LedgersFailure and LedgersEvent at Shelley; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {
@@ -447,7 +447,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {
@@ -707,7 +707,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the reference's nine instances as one over Allegra's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the reference's nine instances as one over Allegra's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "differs",
    "upstream": [
     {
@@ -817,7 +817,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the reference's nine instances as one over Mary's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the reference's nine instances as one over Mary's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "differs",
    "upstream": [
     {
@@ -840,7 +840,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the reference's nine instances as one over Shelley's LEDGERS's injection, whose instances are the failure types listed; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the reference's nine instances as one over Shelley's LEDGERS's injection, whose instances are the failure types listed; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "differs",
    "upstream": [
     {
@@ -863,7 +863,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {
@@ -886,7 +886,7 @@
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {

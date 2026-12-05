@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "class node.ChurnTargets": null,
+  "def node.ChurnTargets#awaitCounters": null,
+  "def node.ChurnTargets#change": null,
+  "def node.ChurnTargets#counters": null,
+  "def node.ChurnTargets#publish": null,
+  "def node.ChurnTargets#requested": null,
+  "def node.ChurnTargets#setMode": null,
+  "def node.ChurnTargets#written": null,
+  "def node.ChurnTargets.create": null,
+  "object node.ChurnTargets": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ChurnTargets.scala"
+}

@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "def node.log.PeerSelectionLines.churn": null,
+  "def node.log.PeerSelectionLines.counters": null,
+  "def node.log.PeerSelectionLines.fetchMode": null,
+  "def node.log.PeerSelectionLines.gsm": null,
+  "def node.log.PeerSelectionLines.ledger": null,
+  "def node.log.PeerSelectionLines.localRoots": null,
+  "def node.log.PeerSelectionLines.outbound": null,
+  "def node.log.PeerSelectionLines.trace": null,
+  "object node.log.PeerSelectionLines": null,
+  "type node.log.PeerSelectionLines.Addr": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/PeerSelectionLines.scala"
+}

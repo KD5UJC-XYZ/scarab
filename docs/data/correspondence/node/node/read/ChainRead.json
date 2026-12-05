@@ -1,0 +1,23 @@
+{
+ "baseline": {
+  "def node.read.ChainRead#afterVoting": null,
+  "def node.read.ChainRead#clock": null,
+  "def node.read.ChainRead#consensus": null,
+  "def node.read.ChainRead#era": null,
+  "def node.read.ChainRead#geometry": null,
+  "def node.read.ChainRead#ledger": null,
+  "def node.read.ChainRead#ledgerEpoch": null,
+  "def node.read.ChainRead#plutus": null,
+  "def node.read.ChainRead#protocol": null,
+  "def node.read.ChainRead#provenance": null,
+  "def node.read.ChainRead#summary": null,
+  "def node.read.ChainRead#tipSlot": null,
+  "def node.read.ChainRead#utxo": null,
+  "def node.read.ChainRead.apply": null,
+  "enum node.read.InEra": null,
+  "given node.read.ChainRead.given_ChainRead_MirrorState": null,
+  "object node.read.ChainRead": null,
+  "trait node.read.ChainRead": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/ChainRead.scala"
+}

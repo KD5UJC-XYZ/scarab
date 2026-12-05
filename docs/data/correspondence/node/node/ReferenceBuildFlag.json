@@ -1,0 +1,13 @@
+{
+ "baseline": {
+  "def node.ReferenceBuildFlag.fields": null,
+  "def node.ReferenceBuildFlag.follows": null,
+  "def node.ReferenceBuildFlag.headerFirst": null,
+  "def node.ReferenceBuildFlag.layout": null,
+  "def node.ReferenceBuildFlag.parse": null,
+  "def node.ReferenceBuildFlag.warns": null,
+  "object node.ReferenceBuildFlag": null,
+  "val node.ReferenceBuildFlag.Help": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ReferenceBuildFlag.scala"
+}

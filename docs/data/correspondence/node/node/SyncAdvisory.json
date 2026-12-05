@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.SyncAdvisory.assess": null,
+  "def node.SyncAdvisory.hasTrustedRoots": null,
+  "def node.SyncAdvisory.position": null,
+  "enum node.SyncAdvisory.Position": null,
+  "object node.SyncAdvisory": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/SyncAdvisory.scala"
+}

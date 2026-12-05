@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "class node.LedgerDbSettings": null,
+  "class node.LedgerSnapshotSettings": null,
+  "def node.LedgerDbSettings#unused": null,
+  "def node.LedgerDbSettings.parse": null,
+  "def node.LedgerSnapshotSettings.defaults": null,
+  "enum node.LedgerDbBackend": null,
+  "enum node.LedgerQueryBatchSize": null,
+  "enum node.LedgerSnapshotInterval": null,
+  "object node.LedgerDbSettings": null,
+  "object node.LedgerSnapshotSettings": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LedgerDbSettings.scala"
+}

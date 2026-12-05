@@ -1,0 +1,61 @@
+{
+ "baseline": {
+  "class node.forge.BlockBuilder.Body": null,
+  "class node.forge.BlockBuilder.Endorsing": null,
+  "class node.forge.BlockBuilder.Limits": null,
+  "class node.forge.BlockBuilder.Partition": null,
+  "class node.forge.BlockBuilder.Piece": null,
+  "class node.forge.BlockBuilder.Ranking": null,
+  "def node.forge.BlockBuilder.Assembly#block": null,
+  "def node.forge.BlockBuilder.Assembly#endorsedIds": null,
+  "def node.forge.BlockBuilder.Assembly#endorserBlockOverWire": null,
+  "def node.forge.BlockBuilder.Assembly#headerBody": null,
+  "def node.forge.BlockBuilder.Assembly#ids": null,
+  "def node.forge.BlockBuilder.Assembly#size": null,
+  "def node.forge.BlockBuilder.Assembly.dijkstra": null,
+  "def node.forge.BlockBuilder.Body#hash": null,
+  "def node.forge.BlockBuilder.Body#size": null,
+  "def node.forge.BlockBuilder.Endorsing.apply": null,
+  "def node.forge.BlockBuilder.Limits#capacity": null,
+  "def node.forge.BlockBuilder.Limits.of": null,
+  "def node.forge.BlockBuilder.Measure#plus": null,
+  "def node.forge.BlockBuilder.Measure#within": null,
+  "def node.forge.BlockBuilder.Measure#zero": null,
+  "def node.forge.BlockBuilder.Partition#endorsedTransactions": null,
+  "def node.forge.BlockBuilder.Partition#endorsing": null,
+  "def node.forge.BlockBuilder.Ranking#transactions": null,
+  "def node.forge.BlockBuilder.block": null,
+  "def node.forge.BlockBuilder.body": null,
+  "def node.forge.BlockBuilder.bodySize": null,
+  "def node.forge.BlockBuilder.headerBody": null,
+  "def node.forge.BlockBuilder.leiosHeaderBody": null,
+  "def node.forge.BlockBuilder.partition": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+    "lines": [
+     760,
+     773
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "implSnapshotPartition"
+   }
+  ],
+  "def node.forge.BlockBuilder.piece": null,
+  "def node.forge.BlockBuilder.ranking": null,
+  "def node.forge.BlockBuilder.splitAfterSize": null,
+  "def node.forge.BlockBuilder.take": null,
+  "enum node.forge.BlockBuilder.Assembly": null,
+  "given node.forge.BlockBuilder.Measure.given_Measure_EbMeasure": null,
+  "given node.forge.BlockBuilder.Measure.given_Measure_TxMeasure": null,
+  "object node.forge.BlockBuilder": null,
+  "object node.forge.BlockBuilder.Assembly": null,
+  "object node.forge.BlockBuilder.Endorsing": null,
+  "object node.forge.BlockBuilder.Limits": null,
+  "object node.forge.BlockBuilder.Measure": null,
+  "trait node.forge.BlockBuilder.Measure": null,
+  "val node.forge.BlockBuilder.Assembly.minimalDijkstra": null,
+  "val node.forge.BlockBuilder.ConwayEra": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/BlockBuilder.scala"
+}

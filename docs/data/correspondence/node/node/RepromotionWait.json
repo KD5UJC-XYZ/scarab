@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.RepromotionWait#delay": null,
+  "given node.RepromotionWait.given_RepromotionWait_F": null,
+  "object node.RepromotionWait": null,
+  "trait node.RepromotionWait": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/RepromotionWait.scala"
+}

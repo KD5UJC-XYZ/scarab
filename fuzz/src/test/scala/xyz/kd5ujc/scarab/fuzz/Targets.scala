@@ -1537,6 +1537,51 @@ object Targets:
     )
     eras ++ byron
 
+  /** Whether every part of the body of `b`, a block of Shelley, Allegra or Mary, is read by its
+    * era's own decoder of it: each body, each witness set and each auxiliary data value of the
+    * segments the block decoder read, in the pool parameters' layout of the `block` target; none
+    * for a block of another era.
+    */
+  private def preAlonzoPartsRead(b: Block.Shelley): Option[Boolean] =
+    import xyz.kd5ujc.scarab.ledger.era.EraTxError
+    import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTxAuxData, AllegraTxBody, AllegraTxWits}
+    import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxAuxData, MaryTxBody, MaryTxWits}
+    import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyTxAuxData, ShelleyTxBody, ShelleyTxWits}
+    val layout = xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
+    def parts(
+        body: Bytes => Either[EraTxError, ?],
+        wits: Bytes => Either[EraTxError, ?],
+        aux: Bytes => Either[EraTxError, ?]
+    ): Boolean =
+      def items(segment: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
+        Cbor
+          .decode(segment)
+          .toOption
+          .fold(Vector.empty)(_.value match
+            case xyz.kd5ujc.scarab.codec.Value.Arr(xs) => xs
+            case _                                     => Vector.empty)
+      def values(segment: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
+        Cbor
+          .decode(segment)
+          .toOption
+          .fold(Vector.empty)(_.value match
+            case xyz.kd5ujc.scarab.codec.Value.Map(kvs) => kvs.map(_._2)
+            case _                                      => Vector.empty)
+      b.segments match
+        case Vector(bodies, witnesses, auxiliary) =>
+          items(bodies).forall(n => body(n.original).isRight) &&
+          items(witnesses).forall(n => wits(n.original).isRight) &&
+          values(auxiliary).forall(n => aux(n.original).isRight)
+        case _ => false
+    b.era match
+      case Era.Shelley =>
+        Some(parts(ShelleyTxBody.decode(_, layout), ShelleyTxWits.decode, ShelleyTxAuxData.decode))
+      case Era.Allegra =>
+        Some(parts(AllegraTxBody.decode(_, layout), AllegraTxWits.decode, AllegraTxAuxData.decode))
+      case Era.Mary =>
+        Some(parts(MaryTxBody.decode(_, layout), MaryTxWits.decode, MaryTxAuxData.decode))
+      case Era.Byron | Era.Alonzo | Era.Babbage | Era.Conway | Era.Dijkstra => None
+
   private val node: Vector[Target] =
     Vector(
       Target(
@@ -1549,10 +1594,28 @@ object Targets:
             Block.decodeShelley(b).toOption.collect { case block: Block.Shelley => block }
           val prepared = xyz.kd5ujc.scarab.node.NodeRules
             .decodeShelley(b, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
-          req(
-            prepared.map(_.envelope) == shelley,
-            "Shelley block decoding and preparation disagree"
-          )
+          // A Shelley, Allegra or Mary block is prepared by its era's reader, which reads every part
+          // of the body as the reference's block decoder does (#85, stage 5's switch): the block
+          // decoder's reading where each part (every body, every witness set, every auxiliary
+          // value, a dropped duplicate's among them) is read by the era's own decoder of it, and
+          // none where one is not, both refusing such a block. Every other block is prepared as the
+          // block decoder read it, or not at all where it refuses it.
+          shelley.flatMap(b => preAlonzoPartsRead(b)) match
+            case Some(true) =>
+              req(
+                prepared.map(_.envelope) == shelley,
+                "a Shelley-era block whose parts its era reads is not prepared as decoded"
+              )
+            case Some(false) =>
+              req(
+                prepared.isEmpty,
+                "a Shelley-era block a part of which its era refuses is prepared"
+              )
+            case None =>
+              req(
+                prepared.map(_.envelope) == shelley,
+                "Shelley block decoding and preparation disagree"
+              )
         }
       ),
       Target(

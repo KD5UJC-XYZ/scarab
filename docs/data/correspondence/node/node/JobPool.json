@@ -1,0 +1,31 @@
+{
+ "baseline": {
+  "class node.JobPool": null,
+  "class node.JobPool.Handoff": null,
+  "class node.JobPool.Job": null,
+  "class node.JobPool.Unbounded": null,
+  "def node.JobPool#completingTo": null,
+  "def node.JobPool#forkJob": null,
+  "def node.JobPool.Handoff#contramap": null,
+  "def node.JobPool.Handoff#optional": null,
+  "def node.JobPool.Handoff#updating": null,
+  "def node.JobPool.Handoff.deferred": null,
+  "def node.JobPool.Handoff.none": null,
+  "def node.JobPool.Handoff.queue": null,
+  "def node.JobPool.Job#map": null,
+  "def node.JobPool.Job#run": null,
+  "def node.JobPool.Job.pure": null,
+  "def node.JobPool.Unbounded#offer": null,
+  "def node.JobPool.Unbounded#size": null,
+  "def node.JobPool.Unbounded#take": null,
+  "def node.JobPool.Unbounded#tryOffer": null,
+  "def node.JobPool.Unbounded#tryTake": null,
+  "def node.JobPool.Unbounded.apply": null,
+  "def node.JobPool.apply": null,
+  "object node.JobPool": null,
+  "object node.JobPool.Handoff": null,
+  "object node.JobPool.Job": null,
+  "object node.JobPool.Unbounded": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/JobPool.scala"
+}

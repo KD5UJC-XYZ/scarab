@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "def node.NodeRules.Entry#configuration": null,
+  "def node.NodeRules.Entry#constants": null,
+  "def node.NodeRules.blockExUnits": null,
+  "def node.NodeRules.byronStep": null,
+  "def node.NodeRules.decodeShelley": null,
+  "def node.NodeRules.entry": null,
+  "def node.NodeRules.headerChecks": null,
+  "def node.NodeRules.observe": null,
+  "def node.NodeRules.prepare": null,
+  "enum node.NodeRules.Entry": null,
+  "object node.NodeRules": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LedgerRules.scala"
+}

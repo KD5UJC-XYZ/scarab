@@ -1,0 +1,28 @@
+{
+ "baseline": {
+  "class node.LeiosAcquired": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Background.hs",
+    "lines": [
+     170,
+     200
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "leiosAcquiredEbsRunner"
+   }
+  ],
+  "def node.LeiosAcquired#acquired": null,
+  "def node.LeiosAcquired#immutableSlots": null,
+  "def node.LeiosAcquired#next": null,
+  "def node.LeiosAcquired#notifying": null,
+  "def node.LeiosAcquired#pruned": null,
+  "def node.LeiosAcquired#seed": null,
+  "def node.LeiosAcquired#snapshot": null,
+  "def node.LeiosAcquired.create": null,
+  "def node.LeiosAcquired.scanned": null,
+  "object node.LeiosAcquired": null,
+  "val node.LeiosAcquired#notifications": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosAcquired.scala"
+}

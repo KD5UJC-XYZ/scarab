@@ -1,0 +1,21 @@
+{
+ "baseline": {
+  "class node.mempool.DijkstraAdmitted": null,
+  "class node.mempool.DijkstraPoolEnv": null,
+  "class node.mempool.DijkstraRead": null,
+  "class node.mempool.DijkstraValidated": null,
+  "def node.mempool.DijkstraPoolEnv#context": null,
+  "def node.mempool.DijkstraPoolEnv.horizonOf": null,
+  "def node.mempool.DijkstraPoolEnv.of": null,
+  "def node.mempool.DijkstraRead#id": null,
+  "def node.mempool.DijkstraRead#isValid": null,
+  "def node.mempool.DijkstraRead#size": null,
+  "def node.mempool.DijkstraRead#withIsValid": null,
+  "def node.mempool.DijkstraRead.submitted": null,
+  "enum node.mempool.DijkstraUnjudged": null,
+  "object node.mempool.DijkstraPoolEnv": null,
+  "object node.mempool.DijkstraRead": null,
+  "val node.mempool.DijkstraRead#raw": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/DijkstraPool.scala"
+}

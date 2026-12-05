@@ -751,13 +751,19 @@
       "id": "ledger-shelley-to-mary",
       "component": "Ledger: Shelley to Mary",
       "status": "implemented",
-      "summary": "Shelley to Mary ledger rules: UTXOW, UTXO, DELEGS, PPUP, MIR, rewards and epoch boundary",
+      "summary": "Shelley to Mary ledger rules: UTXOW, UTXO, DELEGS, PPUP, MIR, rewards and epoch boundary; the node applies Shelley, Allegra and Mary blocks with their era rules, every failure of a refused block accumulated",
       "evidence": {
         "suites": [
           "RewardsSuite",
           "PreConwayRulesSuite",
           "ValueConservationSuite",
-          "EpochGeometrySuite"
+          "EpochGeometrySuite",
+          "ShelleyEraBbodySuite",
+          "AllegraEraBbodySuite",
+          "MaryEraBbodySuite",
+          "ShelleyEraBlockSuite",
+          "ShelleySwitchSuite",
+          "SessionFailureSuite"
         ],
         "issues": [
           828,

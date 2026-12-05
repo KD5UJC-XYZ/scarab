@@ -1,0 +1,20 @@
+{
+ "baseline": {
+  "class node.mempool.EraTx": null,
+  "def node.mempool.EraInjection#into": null,
+  "def node.mempool.EraInjection#revalidation": null,
+  "def node.mempool.EraInjection.Mismatch.of": null,
+  "def node.mempool.EraInjection.envelope": null,
+  "def node.mempool.EraInjection.of": null,
+  "def node.mempool.InEra#era": null,
+  "def node.mempool.InEra#id": null,
+  "def node.mempool.InEra#raw": null,
+  "enum node.mempool.EraInjection": null,
+  "enum node.mempool.EraInjection.Mismatch": null,
+  "enum node.mempool.EraInjection.Revalidation": null,
+  "enum node.mempool.InEra": null,
+  "object node.mempool.EraInjection": null,
+  "object node.mempool.EraInjection.Mismatch": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/EraInjection.scala"
+}

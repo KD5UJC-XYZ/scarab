@@ -1,0 +1,30 @@
+{
+ "baseline": {
+  "class node.MirrorDijkstra.Env": null,
+  "class node.MirrorDijkstra.Read": null,
+  "class node.MirrorDijkstra.Verified": null,
+  "def node.MirrorDijkstra.apply": null,
+  "def node.MirrorDijkstra.assembled": null,
+  "def node.MirrorDijkstra.blockInputs": null,
+  "def node.MirrorDijkstra.certified": null,
+  "def node.MirrorDijkstra.certify": null,
+  "def node.MirrorDijkstra.closedForForging": null,
+  "def node.MirrorDijkstra.closedThenTicked": null,
+  "def node.MirrorDijkstra.committeeBasis": null,
+  "def node.MirrorDijkstra.envAt": null,
+  "def node.MirrorDijkstra.envOf": null,
+  "def node.MirrorDijkstra.inDijkstra": null,
+  "def node.MirrorDijkstra.inputs": null,
+  "def node.MirrorDijkstra.readSet": null,
+  "def node.MirrorDijkstra.ready": null,
+  "def node.MirrorDijkstra.ruleDefect": null,
+  "def node.MirrorDijkstra.tickContextOf": null,
+  "object node.MirrorDijkstra": null,
+  "object node.MirrorDijkstra.Read": null,
+  "type node.MirrorDijkstra.Applied": null,
+  "type node.MirrorDijkstra.Certification": null,
+  "type node.MirrorDijkstra.Step": null,
+  "val node.MirrorDijkstra.Read.none": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorDijkstra.scala"
+}

@@ -1,0 +1,14 @@
+{
+ "baseline": {
+  "class node.GsmRunner.Env": null,
+  "def node.GsmRunner.Marker#present": null,
+  "def node.GsmRunner.Marker#set": null,
+  "def node.GsmRunner.Marker.file": null,
+  "def node.GsmRunner.Marker.none": null,
+  "def node.GsmRunner.run": null,
+  "object node.GsmRunner": null,
+  "object node.GsmRunner.Marker": null,
+  "trait node.GsmRunner.Marker": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GsmRunner.scala"
+}

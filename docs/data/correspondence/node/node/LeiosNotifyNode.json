@@ -1,0 +1,28 @@
+{
+ "baseline": {
+  "class node.LeiosNotifyHandling": null,
+  "class node.LeiosNotifyHandling.Validated": null,
+  "def node.LeiosImmutableTip#onset": null,
+  "def node.LeiosImmutableTip#slot": null,
+  "def node.LeiosImmutableTip#validate": null,
+  "def node.LeiosNotifyArrival.unread": null,
+  "def node.LeiosNotifyHandling#arrived": null,
+  "def node.LeiosNotifyHandling#handle": null,
+  "def node.LeiosNotifyHandling#prepare": null,
+  "def node.LeiosNotifyHandling.age": null,
+  "def node.LeiosNotifyHandling.ageVerdict": null,
+  "def node.LeiosNotifyHandling.ending": null,
+  "def node.LeiosNotifyHandling.refused": null,
+  "def node.LeiosNotifyView#gate": null,
+  "def node.LeiosNotifyView#immutable": null,
+  "enum node.LeiosNotifyArrival": null,
+  "enum node.LeiosNotifyEvent": null,
+  "object node.LeiosNotifyArrival": null,
+  "object node.LeiosNotifyHandling": null,
+  "trait node.LeiosImmutableTip": null,
+  "trait node.LeiosNotifyView": null,
+  "val node.LeiosNotifyHandling.MaxAnnouncementAgeRecv": null,
+  "val node.LeiosNotifyHandling.MaxAnnouncementAgeSend": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyNode.scala"
+}

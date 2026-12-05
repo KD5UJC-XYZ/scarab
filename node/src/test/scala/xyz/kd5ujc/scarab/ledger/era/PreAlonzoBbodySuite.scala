@@ -72,23 +72,27 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayo
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Shelley's BBODY (`bbodyTransition`, `Shelley/Rules/Bbody.hs:207-238`, cardano-ledger f649f975)
-  * for Shelley, Allegra and Mary on the era types, run as the node would apply their blocks
+  * for Shelley, Allegra and Mary on the era types, run as the node applies their blocks
   * (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`, each block read by the era's block
-  * reader, `ShelleyEraBlock`), held to the flat BBODY the node applies them with today
-  * (`EraBlock.body`, `rules.ShelleyBbody`), under each of the three reference builds:
+  * reader, `ShelleyEraBlock`), held to the flat BBODY the node applied them with before stage 5's
+  * switch (`EraBlock.body`, `rules.ShelleyBbody`), under each of the three reference builds:
   *
   *   - the era-walking captures (`fixtures/eras`, `fixtures/chain-dep`): every block of the era
-  *     from genesis, in sequence, the era's first block among them. The oracle is Scarab's flat
-  *     replay of the reference's captured blocks (`MirrorSteps`, the node's rules): no ledger state
-  *     of the reference is recorded for these chains. The era-typed state is threaded from block to
-  *     block (each block's typed ledger state and blocks made, in the node's state after it, ticked
-  *     to the next block by the node's tick), restarting from the node's state at the era's first
-  *     block (Shelley's built from the final Byron UTxO as the node builds it) and after a block
-  *     with no verdict; each block gives the flat BBODY's verdict and state, and, under 11.1, the
-  *     build the node replayed the chain under, the node's state after it. Under 11.2, whose state
-  *     layout this build does not implement, a block that registers a pool has no verdict either
-  *     way (`LayoutNotYet`; one Shelley block per chain); under Leios a block's pool parameters are
-  *     read in the Leios layout, as the node under that build reads them;
+  *     from genesis, in sequence, the era's first block among them. The oracle is the flat BBODY on
+  *     the node's ticked state: no ledger state of the reference is recorded for these chains. The
+  *     node itself replays the chain (`MirrorSteps`, the node's rules), which since the switch
+  *     apply these blocks by the era runs (#85), so under 11.1 the comparison with the node's state
+  *     after each block holds the node's whole composition (BBODY's state stamped with the block's
+  *     number, the governance record written back, the new-epoch state updated) to the flat BBODY,
+  *     block for block. The era-typed state is threaded from block to block (each block's typed
+  *     ledger state and blocks made, in the node's state after it, ticked to the next block by the
+  *     node's tick), restarting from the node's state at the era's first block (Shelley's built
+  *     from the final Byron UTxO as the node builds it) and after a block with no verdict; each
+  *     block gives the flat BBODY's verdict and state, and, under 11.1, the build the node replayed
+  *     the chain under, the node's state after it. Under 11.2, whose state layout this build does
+  *     not implement, a block that registers a pool has no verdict either way (`LayoutNotYet`; one
+  *     Shelley block per chain); under Leios a block's pool parameters are read in the Leios
+  *     layout, as the node under that build reads them;
   *   - refusals crafted from a captured block's header: another declared body size, hash, or both
   *     (both recorded, the size's first, `:222-224`, the reference reporting the last recorded
   *     first), each as the flat BBODY refuses it; and the block counted for its issuer where the

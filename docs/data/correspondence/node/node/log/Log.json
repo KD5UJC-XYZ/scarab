@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "def node.log.Log.apply": null,
+  "def node.log.Log.follower": null,
+  "def node.log.Log.forge": null,
+  "def node.log.Log.genesis": null,
+  "def node.log.Log.inbound": null,
+  "def node.log.Log.mempool": null,
+  "def node.log.Log.none": null,
+  "def node.log.Log.sink": null,
+  "object node.log.Log": null,
+  "type node.log.Log": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Log.scala"
+}

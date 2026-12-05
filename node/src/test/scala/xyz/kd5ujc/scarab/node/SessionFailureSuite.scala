@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.consensus.BlockNoVerdict
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, BlockRules, FollowerEvent, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{
   AlonzoBlockDefect,
+  ShelleyBlockDefect,
   BlockFailure,
   BlockPoolProblem,
   BlockRule,
@@ -49,8 +50,9 @@ import xyz.kd5ujc.scarab.ledger.era.{
   ShelleyGovStateReadError,
   StoredGovError
 }
-import xyz.kd5ujc.scarab.ledger.era.Relation.RelLTEQ
+import xyz.kd5ujc.scarab.ledger.era.Relation.{RelEQ, RelLTEQ}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AllegraBlockRun,
   AlonzoBbodyPredFailure,
   AlonzoBlockRun,
   AlonzoRuleDefect,
@@ -60,9 +62,13 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayBlockRun,
   ConwayRuleDefect,
   GovDefect,
+  MaryBlockRun,
+  ShelleyBbodyPredFailure,
+  ShelleyBlockRun,
+  ShelleyRuleDefect,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway}
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Alonzo, Babbage, Conway, Mary, Shelley}
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
 import cats.data.NonEmptyChain
@@ -1051,6 +1057,197 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               headers(2).slot,
               era,
               AlonzoBlockDefect.Projection(EraTxError.ScriptsReadAgain)
+            )
+          )
+        )
+      ).map { left =>
+        assertEquals(left.fatal, None)
+        withheld(left, 2) { case BlockNoVerdict.Projection(cause) =>
+          assertEquals(cause, EraTxError.ScriptsReadAgain)
+        }
+      }
+    }
+  }
+
+  // ---- Shelley's, Allegra's and Mary's era rules (#85, stage 5's switch), routed as Alonzo's ----
+
+  private def shelleyDefect(era: Era, defect: ShelleyRuleDefect): Either[ChainError, BlockFailure] =
+    MirrorRules.shelleyDefect(headers(2).slot, era, defect)
+
+  private val preAlonzoEras: Vector[Era] = Vector(Era.Shelley, Era.Allegra, Era.Mary)
+
+  private def sizeFailure[E <: xyz.kd5ujc.scarab.ledger.state.EraTag]
+      : NonEmptyChain[ShelleyBbodyPredFailure[E]] =
+    NonEmptyChain.one(
+      ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY[E](Mismatch[RelEQ, Long](10L, 5L))
+    )
+
+  // the refusals of the three eras' BBODY, each with `defect` after the failures when one is given
+  private def preAlonzoRefusals(defect: Option[ShelleyRuleDefect]): Vector[BlockFailure] =
+    Vector(
+      BlockFailure.ShelleyBbody(
+        defect.fold(ShelleyBlockRun.Refusal.Failed(sizeFailure[Shelley]))(
+          ShelleyBlockRun.Refusal.Stopped(sizeFailure[Shelley], _)
+        )
+      ),
+      BlockFailure.AllegraBbody(
+        defect.fold(AllegraBlockRun.Refusal.Failed(sizeFailure[Allegra]))(
+          AllegraBlockRun.Refusal.Stopped(sizeFailure[Allegra], _)
+        )
+      ),
+      BlockFailure.MaryBbody(
+        defect.fold(MaryBlockRun.Refusal.Failed(sizeFailure[Mary]))(
+          MaryBlockRun.Refusal.Stopped(sizeFailure[Mary], _)
+        )
+      )
+    )
+
+  test(
+    "Shelley's, Allegra's and Mary's era rules refuse a block: every failure, the peer forgotten"
+  ) {
+    preAlonzoRefusals(None).traverse_(failure =>
+      session(conway = Some(2 -> Right(failure))).map(refusedWith(_, 2, failure))
+    )
+  }
+
+  // the refusal established before a defect of ours wins over it, as for the other eras (#829)
+  Vector[(String, ShelleyRuleDefect)](
+    "a verifier's failure" -> ShelleyRuleDefect.Ledger(unverifiableWitness),
+    "a governance record the era does not read" -> ShelleyRuleDefect.GovStateRead(
+      ShelleyGovStateReadError.Parameters(GovStateParams.Current, PParamsError.UnknownKey(99))
+    )
+  ).foreach { (name, defect) =>
+    test(s"failures recorded before $name refuse the Shelley, Allegra and Mary block") {
+      preAlonzoRefusals(Some(defect)).traverse_[IO, Unit] { failure =>
+        assertEquals(ValidationError(headers(2).point, failure).unverifiable, None)
+        assertEquals(MirrorRules.stateOutOfRange(headers(2), failure), None)
+        assert(failure.reason.contains(defect.toString), failure.reason)
+        session(conway = Some(2 -> Right(failure))).map(refusedWith(_, 2, failure))
+      }
+    }
+  }
+
+  // the defects of a transaction's own bytes the flat rules refuse a block for stay a refusal
+  Vector[LedgerDefect](
+    LedgerFailure.Vocab(pot),
+    LedgerFailure.Undecodable(Bytes.empty, TxDefect.PlutusFieldsBeforeAlonzo),
+    LedgerFailure.NativeScriptUnread(Bytes.empty, Bytes.empty)
+  ).foreach { defect =>
+    test(
+      s"Shelley's, Allegra's and Mary's era rules' ${defect.getClass.getSimpleName} refuses the block"
+    ) {
+      preAlonzoEras.traverse_[IO, Unit] { era =>
+        val outcome = shelleyDefect(era, ShelleyRuleDefect.Ledger(defect))
+        assertEquals(outcome, Right(BlockFailure.Tx(defect)))
+        session(conway = Some(2 -> outcome)).map(refusedWith(_, 2, BlockFailure.Tx(defect)))
+      }
+    }
+  }
+
+  // a layout the node's build does not implement, and a pool's parameters in another layout than the
+  // node's own state of the pool, are the node's: the block withheld, no peer blamed, the node going
+  // on (the peer-penalty rule), where the flat rules refused the block
+  Vector[ShelleyBlockDefect](
+    ShelleyBlockDefect.LayoutNotYet(
+      LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2))
+    ),
+    ShelleyBlockDefect.PoolParamsLayout(
+      LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
+    )
+  ).foreach { held =>
+    test(
+      s"a ${held.productPrefix} on Shelley's, Allegra's or Mary's rules withholds it, no blame"
+    ) {
+      val cause: LedgerDefect = held match
+        case ShelleyBlockDefect.LayoutNotYet(c)     => c
+        case ShelleyBlockDefect.PoolParamsLayout(c) => c
+        case other                                  => fail(s"not a layout defect: $other")
+      preAlonzoEras.traverse_[IO, Unit] { era =>
+        val outcome = shelleyDefect(era, ShelleyRuleDefect.Ledger(cause))
+        assertEquals(outcome, Left(ChainError.ShelleyBlock(headers(2).slot, era, held)))
+        session(conway = Some(2 -> outcome)).map { left =>
+          assertEquals(left.fatal, None)
+          withheld(left, 2) { case BlockNoVerdict.ShelleyRules(_) => () }
+          // the reported cause itself, each time it is reported (`withheld` checks its kind only)
+          val reported = left.events.collect {
+            case FollowerEvent.NoVerdict(point, c, _, _) if point == headers(2).point => c
+          }
+          reported.foreach(c => assertEquals(c, BlockNoVerdict.ShelleyRules(held)))
+        }
+      }
+    }
+  }
+
+  test(
+    "a script or a verifier's failure on Shelley's, Allegra's or Mary's era rules withholds it"
+  ) {
+    preAlonzoEras.traverse_[IO, Unit] { era =>
+      session(conway = Some(2 -> shelleyDefect(era, ShelleyRuleDefect.Ledger(heldFailure))))
+        .map { left =>
+          withheld(left, 2) { case BlockNoVerdict.Evaluation(point, failure) =>
+            assertEquals(point, headers(2).point)
+            assertEquals(failure, heldFailure)
+          }
+        } *> session(
+        conway = Some(2 -> shelleyDefect(era, ShelleyRuleDefect.Ledger(unverifiableWitness)))
+      ).map { left =>
+        withheld(left, 2) { case BlockNoVerdict.Verification(d) =>
+          assertEquals(d.site, VerificationDefect.Site.Witness(unverifiableWitness.txId))
+        }
+      }
+    }
+  }
+
+  test(
+    "a quantity of the state out of range on Shelley's, Allegra's or Mary's rules withholds it"
+  ) {
+    preAlonzoEras.traverse_[IO, Unit] { era =>
+      Vector(
+        ShelleyRuleDefect.Ledger(LedgerFailure.StateOutOfRange(Bytes.empty, pot)),
+        ShelleyRuleDefect.UtxoState(UtxoStateDefect.Vocab(pot))
+      ).traverse_[IO, Unit] { defect =>
+        session(conway = Some(2 -> shelleyDefect(era, defect))).map { left =>
+          withheld(left, 2) { case BlockNoVerdict.StateOutOfRange(fault) =>
+            assertEquals(fault, ChainError.StateOutOfRange(headers(2).slot, pot))
+          }
+        }
+      }
+    }
+  }
+
+  test(
+    "a state or a store of the node's own on Shelley's, Allegra's or Mary's rules withholds it"
+  ) {
+    val stored: UtxoStateDefect.StoredOutput =
+      UtxoStateDefect.StoredOutput(TxIn(Bytes.empty, 0), EraTxError.OtherLevel)
+    val record =
+      ShelleyGovStateReadError.Parameters(GovStateParams.Current, PParamsError.UnknownKey(99))
+    preAlonzoEras.traverse_[IO, Unit] { era =>
+      Vector[(Either[ChainError, BlockFailure], ShelleyBlockDefect)](
+        shelleyDefect(era, ShelleyRuleDefect.UtxoState(stored)) ->
+          ShelleyBlockDefect.UtxoState(stored),
+        shelleyDefect(era, ShelleyRuleDefect.GovStateRead(record)) ->
+          ShelleyBlockDefect.GovStateRead(record),
+        Left(
+          ChainError.ShelleyBlock(
+            headers(2).slot,
+            era,
+            ShelleyBlockDefect.Params(PParamsError.UnknownKey(99))
+          )
+        ) -> ShelleyBlockDefect.Params(PParamsError.UnknownKey(99))
+      ).traverse_[IO, Unit] { (outcome, held) =>
+        assertEquals(outcome, Left(ChainError.ShelleyBlock(headers(2).slot, era, held)))
+        session(conway = Some(2 -> outcome)).map { left =>
+          assertEquals(left.fatal, None)
+          withheld(left, 2) { case BlockNoVerdict.ShelleyRules(cause) => assertEquals(cause, held) }
+        }
+      } *> session(
+        conway = Some(
+          2 -> Left(
+            ChainError.ShelleyBlock(
+              headers(2).slot,
+              era,
+              ShelleyBlockDefect.Projection(EraTxError.ScriptsReadAgain)
             )
           )
         )

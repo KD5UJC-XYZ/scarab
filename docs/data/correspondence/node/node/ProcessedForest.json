@@ -1,0 +1,26 @@
+{
+ "baseline": {
+  "class node.ProcessedForest": null,
+  "class node.ProcessedForest.Cycle": null,
+  "def node.ProcessedForest#collectedBelow": null,
+  "def node.ProcessedForest#contains": null,
+  "def node.ProcessedForest#get": null,
+  "def node.ProcessedForest#header": null,
+  "def node.ProcessedForest#inserted": null,
+  "def node.ProcessedForest#removed": null,
+  "def node.ProcessedForest#seeded": null,
+  "def node.ProcessedForest#size": null,
+  "def node.ProcessedForest#slotIndex": null,
+  "def node.ProcessedForest#successorIndex": null,
+  "def node.ProcessedForest#successors": null,
+  "def node.ProcessedForest.Block#header": null,
+  "def node.ProcessedForest.empty": null,
+  "def node.ProcessedForest.of": null,
+  "given node.ProcessedForest.given_Block_Header": null,
+  "object node.ProcessedForest": null,
+  "trait node.ProcessedForest.Block": null,
+  "val node.ProcessedForest#byHash": null,
+  "val node.ProcessedForest.hashOrder": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ProcessedForest.scala"
+}

@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "def node.read.ConwayView.apply": null,
+  "def node.read.ConwayView.of": null,
+  "enum node.read.ConwayView.Unavailable": null,
+  "given node.read.ConwayView.Unavailable.given_Show_Unavailable": null,
+  "object node.read.ConwayView": null,
+  "object node.read.ConwayView.Unavailable": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/ConwayView.scala"
+}

@@ -1,0 +1,22 @@
+{
+ "baseline": {
+  "class node.LocalRootDnsCache.Request": null,
+  "class node.LocalRootDnsCache.Snapshot": null,
+  "class node.LocalRootDnsCache.State": null,
+  "def node.LocalRootDnsCache.complete": null,
+  "def node.LocalRootDnsCache.due": null,
+  "def node.LocalRootDnsCache.empty": null,
+  "def node.LocalRootDnsCache.keys": null,
+  "def node.LocalRootDnsCache.nextDelay": null,
+  "def node.LocalRootDnsCache.reconfigure": null,
+  "def node.LocalRootDnsCache.snapshot": null,
+  "def node.LocalRootDnsCache.track": null,
+  "enum node.LocalRootDnsCache.CacheError": null,
+  "enum node.LocalRootDnsCache.DnsFailureKind": null,
+  "enum node.LocalRootDnsCache.LookupResult": null,
+  "object node.LocalRootDnsCache": null,
+  "val node.LocalRootDnsCache.State#entries": null,
+  "val node.LocalRootDnsCache.State#nextToken": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LocalRootDnsCache.scala"
+}

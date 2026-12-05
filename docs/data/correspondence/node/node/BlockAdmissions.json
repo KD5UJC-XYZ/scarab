@@ -1,0 +1,25 @@
+{
+ "baseline": {
+  "class node.BlockAdmissions": null,
+  "class node.BlockAdmissions.Occupancy": null,
+  "class node.BlockAdmissions.Worker": null,
+  "def node.BlockAdmissions#active": null,
+  "def node.BlockAdmissions#close": null,
+  "def node.BlockAdmissions#next": null,
+  "def node.BlockAdmissions#occupancy": null,
+  "def node.BlockAdmissions#processing": null,
+  "def node.BlockAdmissions#reprocess": null,
+  "def node.BlockAdmissions#reprocessLeiosEb": null,
+  "def node.BlockAdmissions#resource": null,
+  "def node.BlockAdmissions#stage": null,
+  "def node.BlockAdmissions#submit": null,
+  "def node.BlockAdmissions.Work#kind": null,
+  "def node.BlockAdmissions.create": null,
+  "enum node.BlockAdmissions.AdmissionStage": null,
+  "enum node.BlockAdmissions.Work": null,
+  "enum node.BlockAdmissions.WorkKind": null,
+  "object node.BlockAdmissions": null,
+  "val node.BlockAdmissions.Capacity": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/BlockAdmissions.scala"
+}

@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.forge.KesInfo": null,
+  "class node.forge.OutsideForecastRange": null,
+  "def node.forge.ForgeTrace#slot": null,
+  "def node.forge.KesEvolutionError#info": null,
+  "def node.forge.KesEvolutionError#target": null,
+  "def node.forge.KesInfo#period": null,
+  "def node.forge.KesInfo#remaining": null,
+  "enum node.forge.CannotForge": null,
+  "enum node.forge.ClockTrace": null,
+  "enum node.forge.ForgeTrace": null,
+  "enum node.forge.KesEvolutionError": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ForgeTrace.scala"
+}

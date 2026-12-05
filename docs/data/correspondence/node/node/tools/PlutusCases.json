@@ -1,0 +1,14 @@
+{
+ "baseline": {
+  "class node.tools.PlutusCases": null,
+  "def node.tools.PlutusCases#failed": null,
+  "def node.tools.PlutusCases#observe": null,
+  "def node.tools.PlutusCases#observeAlonzo": null,
+  "def node.tools.PlutusCases#observeBabbage": null,
+  "def node.tools.PlutusCases#observeConway": null,
+  "def node.tools.PlutusCases#observeDijkstra": null,
+  "enum node.tools.PlutusCases.Failure": null,
+  "object node.tools.PlutusCases": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/PlutusCases.scala"
+}

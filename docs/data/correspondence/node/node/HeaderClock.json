@@ -1,0 +1,20 @@
+{
+ "baseline": {
+  "def node.HeaderClock.clocked": null,
+  "def node.HeaderClock.delayOnce": null,
+  "def node.HeaderClock.grafting": null,
+  "def node.HeaderClock.until": null,
+  "def node.HeaderEligibility.forecast": null,
+  "def node.HeaderEligibility.judge": null,
+  "def node.SlotClock#geometry": null,
+  "def node.SlotClock#now": null,
+  "def node.SlotClock.system": null,
+  "enum node.HeaderEligibility": null,
+  "object node.HeaderClock": null,
+  "object node.HeaderEligibility": null,
+  "object node.SlotClock": null,
+  "trait node.SlotClock": null,
+  "val node.HeaderEligibility.DefaultSkew": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderClock.scala"
+}

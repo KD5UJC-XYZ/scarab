@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "class node.InboundGovernor": null,
+  "class node.InboundGovernor.Config": null,
+  "def node.InboundEvents#emit": null,
+  "def node.InboundGovernor#run": null,
+  "def node.InboundGovernor#serve": null,
+  "def node.InboundGovernor.create": null,
+  "def node.InboundGovernor.json": null,
+  "enum node.InboundEvent": null,
+  "object node.InboundGovernor": null,
+  "trait node.InboundEvents": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/InboundGovernor.scala"
+}

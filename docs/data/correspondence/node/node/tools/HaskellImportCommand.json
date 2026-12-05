@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "class node.tools.HaskellImportCommand.Options": null,
+  "def node.tools.HaskellImportCommand.config": null,
+  "def node.tools.HaskellImportCommand.parse": null,
+  "def node.tools.HaskellImportCommand.run": null,
+  "def node.tools.HaskellImportCommand.setupOf": null,
+  "object node.tools.HaskellImportCommand": null,
+  "val node.tools.HaskellImportCommand.Usage": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/HaskellImportCommand.scala"
+}

@@ -774,6 +774,9 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (k, s) => (k, s, tx.body.id)
         }
       }
+    case Prepared.Shelley(read) => asked(read.block.blockBody)
+    case Prepared.Allegra(read) => asked(read.block.blockBody)
+    case Prepared.Mary(read)    => asked(read.block.blockBody)
     case Prepared.Alonzo(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
     case Prepared.Babbage(read) => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
     case Prepared.Conway(read)  => read.block.toOption.toVector.flatMap(b => asked(b.blockBody))
@@ -882,27 +885,32 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(ahead.skipped > flagged / 2, ahead.skipped.toString)
   }
 
-  // the checks the cache makes ahead of an Alonzo or Babbage block are those its era's UTXOW asks
-  // for (#85): a bad witness of such a block is asked of the provider once, when the block is
-  // prepared, and the rules refuse the block on the cache's verdict
-  test("an Alonzo and a Babbage block's bad witness: asked once, ahead of the era rules") {
+  // the checks the cache makes ahead of a Shelley, Allegra, Mary, Alonzo or Babbage block are those
+  // its era's UTXOW asks for (#85): a bad witness of such a block is asked of the provider once,
+  // when the block is prepared, and the rules refuse the block on the cache's verdict
+  test("a bad witness of each era from Shelley to Babbage: asked once, ahead of the era rules") {
     val witnessed = chainRaws.indices.flatMap(i =>
       NodeRules
         .decodeShelley(chainRaws(i), setup.layout)
         .toVector
         .flatMap {
-          case p @ (Prepared.Alonzo(_) | Prepared.Babbage(_)) => checks(p).headOption.map(i -> _)
-          case Prepared.Flat(_, _) | Prepared.Conway(_)       => None
+          case p @ (Prepared.Shelley(_) | Prepared.Allegra(_) | Prepared.Mary(_) |
+              Prepared.Alonzo(_) | Prepared.Babbage(_)) =>
+            checks(p).headOption.map(i -> _)
+          case Prepared.Flat(_, _) | Prepared.Conway(_) => None
         }
     )
     assert(
-      witnessed.map((i, _) => chainHeaders(i).era).toSet == Set(Era.Alonzo, Era.Babbage),
+      witnessed.map((i, _) => chainHeaders(i).era).toSet ==
+        Set(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage),
       witnessed.map(_._1).toString
     )
     witnessed.toList.traverse_ { (flagged, bad) =>
       applied(bad, 0).map { run =>
         assertEquals(run.refused.map(_._1), Some(flagged))
         assertEquals(run.asked, 1, s"block $flagged")
+        // asked when the cache warmed the block, before the rules ran
+        assertEquals(run.firstAsked, Some(flagged), s"block $flagged")
       }
     }
   }

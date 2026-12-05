@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "def node.metrics.EventSink#emit": null,
+  "def node.metrics.EventSink#of": null,
+  "def node.metrics.EventSink.alongside": null,
+  "given node.metrics.EventSink.given_EventSink_ConnectionEvents_ConnectionEvent": null,
+  "given node.metrics.EventSink.given_EventSink_FollowerEvents_FollowerEvent": null,
+  "given node.metrics.EventSink.given_EventSink_ForgeEvents_ForgeEvent": null,
+  "given node.metrics.EventSink.given_EventSink_InboundEvents_String_InboundEvent": null,
+  "given node.metrics.EventSink.given_EventSink_MempoolEvents_MempoolEvent": null,
+  "given node.metrics.EventSink.given_EventSink_StorageEvents_StorageEvent": null,
+  "object node.metrics.EventSink": null,
+  "trait node.metrics.EventSink": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/EventSink.scala"
+}
