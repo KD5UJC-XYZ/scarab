@@ -26,7 +26,10 @@ is not yet enforced.
 in ordinary mode, so a documented open requirement can land. [Candidate acceptance](../.github/workflows/candidate-acceptance.yml)
 runs `python3 scripts/check_test_coverage.py --candidate` before provisioning its inputs.
 [Release publication](../.github/workflows/release-publication.yml) runs the same command on the exact
-source commit before staging a release. Both gates require `status: covered` for every entry with
+source commit before staging a release. The [candidate packaging workflow](../.github/workflows/release-candidate.yml)
+also runs it on the exact source before building a tagged candidate, including when dispatched directly.
+Untagged development builds can exercise packaging with an open requirement.
+Each candidate coverage gate requires `status: covered` for every entry with
 `candidateRequired: true`. External datasets still require their own executed
 acceptance receipts; their absence is not evidence of compatibility. The maintained overview and
 run evidence remain in [compatibility.md](../docs/compatibility.md).

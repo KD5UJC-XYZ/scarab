@@ -18,7 +18,10 @@ python3 scripts/build_release_candidate.py \
   --output /path/outside/the/checkout/candidate --check
 ```
 
-This creates an unpublished development candidate. A release additionally requires an existing
+This creates an unpublished development candidate. For a tagged candidate, first run
+`python3 scripts/check_test_coverage.py --candidate` in the exact source checkout and proceed only
+when it passes. The [packaging workflow](../.github/workflows/release-candidate.yml) enforces this
+before building a tagged artifact. A release additionally requires an existing
 exact tag, independently approved full commit/tag-object identities, channel and approved source
 ref; pass the same `--release-tag`, `--expected-commit`, `--expected-tag-object`, `--channel` and
 `--source-ref` inputs used by the [immutable-source verifier](reproducible-builds.md).

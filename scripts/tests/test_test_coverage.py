@@ -118,7 +118,8 @@ class FixtureCoverageTest(unittest.TestCase):
         (self.root / INVENTORY).write_text(json.dumps(self.pinned))
         (self.root / REGISTER).write_text(json.dumps(self.candidate_register()))
         command = "python3 scripts/check_test_coverage.py --candidate"
-        for workflow, job in (("candidate-acceptance", "acceptance"), ("release-publication", "exact-cut-controls")):
+        for workflow, job in (("candidate-acceptance", "acceptance"), ("release-publication", "exact-cut-controls"),
+                              ("release-candidate", "candidate")):
             with self.subTest(workflow=workflow):
                 path = ROOT / ".github/workflows" / f"{workflow}.yml"
                 jobs = read_yaml(path.read_text())["jobs"]
@@ -126,7 +127,10 @@ class FixtureCoverageTest(unittest.TestCase):
                 gates = [step for step in steps if step.get("run") == command]
                 self.assertEqual(len(gates), 1, f"{job} must run the candidate coverage check once")
                 gate = gates[0]
-                self.assertNotIn("if", gate)
+                if workflow == "release-candidate":
+                    self.assertEqual(gate.get("if"), "inputs.release-tag != ''")
+                else:
+                    self.assertNotIn("if", gate)
                 self.assertNotIn("continue-on-error", gate)
                 gate_index = steps.index(gate)
                 if workflow == "candidate-acceptance":
@@ -134,13 +138,24 @@ class FixtureCoverageTest(unittest.TestCase):
                                   if step.get("run", "").startswith("python3 scripts/candidate_acceptance.py ")]
                     self.assertEqual(len(provisions), 1)
                     self.assertLess(gate_index, provisions[0])
+                    provision = steps[provisions[0]]["id"]
+                    [upload] = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+                    self.assertEqual(upload.get("if"), f"always() && steps.{provision}.outcome != '' && "
+                                                       f"steps.{provision}.outcome != 'skipped'")
+                    self.assertEqual(upload["with"]["if-no-files-found"], "error")
                 else:
                     checkouts = [i for i, step in enumerate(steps)
                                  if step.get("uses", "").startswith("actions/checkout@")]
                     self.assertEqual(len(checkouts), 1)
-                    self.assertEqual(steps[checkouts[0]]["with"]["ref"], "${{ inputs.source }}")
+                    checkout = steps[checkouts[0]]
                     self.assertLess(checkouts[0], gate_index)
-                    self.assertIn(job, jobs["stage"]["needs"])
+                    if workflow == "release-publication":
+                        self.assertEqual(checkout["with"]["ref"], "${{ inputs.source }}")
+                        self.assertIn(job, jobs["stage"]["needs"])
+                        self.assertEqual(jobs["candidate"]["with"]["release-tag"], "${{ inputs.tag }}")
+                    else:
+                        self.assertEqual(checkout["with"]["ref"], "${{ inputs.expected-commit }}")
+                        self.assertEqual(gate_index, checkouts[0] + 1)
                 result = subprocess.run([*gate["run"].split(), "--root", str(self.root)], cwd=ROOT,
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 1)
