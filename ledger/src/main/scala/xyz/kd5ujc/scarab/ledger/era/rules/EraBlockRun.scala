@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.rules
 
 import cats.{Functor, Id, Monad}
-import cats.data.{Chain, EitherT, NonEmptyChain, NonEmptyList, Writer}
+import cats.data.{Chain, EitherT, NonEmptyList, Writer}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
@@ -16,7 +16,6 @@ import xyz.kd5ujc.scarab.ledger.{
   PosixClock,
   Redeemer,
   TranslationError,
-  TxEnv,
   TxIn,
   TxOut as FlatTxOut,
   Verdicts
@@ -44,10 +43,9 @@ import xyz.kd5ujc.scarab.ledger.era.{
   StoredTxOut,
   Tx,
   TxLevel,
-  TxOut,
-  UTxO
+  TxOut
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, RuleT, TxDependencies, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, RuleT, TxDependencies, contramap}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, EraTag, LedgerState, UTxOState}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.plutus.{
@@ -70,6 +68,10 @@ import xyz.kd5ujc.scarab.plutus.{
   * state, read from the record once, where a rule first reads it, and written back once, after the
   * block ([[Holding]]), as Dijkstra's run holds its proposals ([[DijkstraBlockRun]]).
   *
+  * This is the run of the eras from Alonzo on, with the node's phase-2 observations of their
+  * scripts, on what every era's run has ([[EraApplyBlock]]); Shelley's, Allegra's and Mary's, which
+  * have no phase 2, is [[ShelleyBbodyBlockRun]].
+  *
   * The run is serial ([[bbody]]), the executable reference, or a body program ([[program]]) whose
   * scripts the node can evaluate in bounded parallel workers after an ordered preparation (ADR
   * 0018): the same rules run once, in order, deferring each transaction's scripts where UTXOS
@@ -88,18 +90,7 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
     bb: EraBlockBody[E],
     p: AlonzoEraPParams[E],
     stored: StoredTxOut[E]
-):
-  /** What ends a run of the era's rules on a block without a verdict, each defect typed as its rule
-    * raises it.
-    */
-  type RuleDefect
-
-  /** The evidence of the header `H` the era's BBODY reads beyond `EraBlockHeader`. */
-  type Header[H]
-
-  /** What of the governance state the era's rules read from the node's record and the run holds. */
-  type Held
-
+) extends EraApplyBlock[E]:
   /** `EraRule "BBODY" era` on `block`, with `context`, `verdicts`, `decoder` and `slotToPOSIXTime`
     * for its transactions, and the contexts of its scripts made `ahead` of the rules, on the run's
     * capabilities.
@@ -120,24 +111,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       deferral: Phase2Deferral[F, E]
   ): F[Unit]
 
-  /** What the run holds of the governance state, read from the ledger state `ls` 's record: one the
-    * era cannot read is the defect.
-    */
-  protected def readHeld(ls: LedgerState[E]): Either[RuleDefect, Held]
-
-  /** `bbody` with `held` written back into the node's record, under the rules' `globals`. */
-  protected def writeHeld(held: Held, globals: Globals)(
-      bbody: ShelleyBbodyState[E]
-  ): ShelleyBbodyState[E]
-
   /** What of the era's BBODY event `event` the node's phase-2 counters read, if they read it. */
   protected def told(event: BbodyEvent[E]): Option[ScriptsTold]
-
-  /** The era's injection of the failures of Shelley's UTXO predicates under `build`. */
-  protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[E]
-
-  protected def utxoStateDefect(cause: UtxoStateDefect): RuleDefect
-  protected def ledgerDefect(cause: LedgerDefect): RuleDefect
 
   /** A script the evaluator gave no verdict for, not named. */
   protected def unavailableDefect(cause: ScriptVerdictUnavailable): RuleDefect
@@ -149,13 +124,6 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
   protected def scriptUnavailableDefect(failure: LedgerFailure.Unavailable): RuleDefect
 
   private val eraTx = phase2.eraTx
-
-  /** What a run holds of the governance state ([[Held]]): not yet read from the node's record, or
-    * the era's, as the rules left it.
-    */
-  protected enum Holding:
-    case Unread
-    case Read(held: Held)
 
   /** The scripts of the transaction a run observes ([[Observing]]): none between two transactions,
     * or the transaction's, located, with the evaluations of those run so far; or none ever again,
@@ -195,6 +163,13 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       answers: List[(EvalRequest, EvalResult)]
   )
 
+  protected type State = S
+  protected def bbodyOf: Lens[S, ShelleyBbodyState[E]] =
+    Lens[S, ShelleyBbodyState[E]](_.bbody)(b => _.copy(bbody = b))
+  protected def holdingOf: Lens[S, Holding] = Lens[S, Holding](_.held)(h => _.copy(held = h))
+  protected def readOf: Lens[S, Map[TxIn, (FlatTxOut, TxOut[E])]] =
+    Lens[S, Map[TxIn, (FlatTxOut, TxOut[E])]](_.read)(r => _.copy(read = r))
+
   /** How a run evaluates its scripts: where UTXOS collects them, each answered in turn by `answers`
     * where its request is the one answered (a prepared block's results, which the evaluator, a
     * function of the request, gives again) and by the evaluator otherwise; or, a block prepared,
@@ -224,13 +199,7 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
       clock: Option[PosixClock]
   )
 
-  protected type F[A] = RuleT[BbodyPredFailure[E], RuleDefect, S, A]
   import RuleT.given
-
-  protected given Stateful[F, ShelleyBbodyState[E]] =
-    summon[Stateful[F, S]].focus(
-      Lens[S, ShelleyBbodyState[E]](_.bbody)(b => _.copy(bbody = b))
-    )
 
   // the events of a block applied by the node are not kept (`ComputeLedgerEvents` off) but for
   // what the node's phase-2 counters read of them
@@ -251,25 +220,6 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
     */
   final case class Applied(state: ShelleyBbodyState[E], plutus: PlutusStats)
 
-  /** Why the rules refused a block: its failures, every one the rules recorded, or those recorded
-    * before a defect of this implementation stopped the run.
-    */
-  enum Refusal:
-    def failures: NonEmptyChain[BbodyPredFailure[E]]
-
-    /** The rules ran to the end of the block and recorded `failures`. */
-    case Failed(failures: NonEmptyChain[BbodyPredFailure[E]])
-
-    /** The rules recorded `failures`, then raised `defect`, which ended the run (#85): the block is
-      * refused on those failures, as the reference, which has no such defect, refuses it. The
-      * failures end where the defect stopped the run; what the rules would have recorded after it
-      * is not known. The defect is this implementation's, kept to be logged, not a failure of the
-      * block. A defect with nothing recorded before it leaves no verdict ([[Result]]'s `Left`). The
-      * node refuses the block as any invalid block (`BlockFailure.ConwayBbody`, Conway's), the peer
-      * that served it treated as for any invalid block, and the defect is in the refusal's reason.
-      */
-    case Stopped(failures: NonEmptyChain[BbodyPredFailure[E]], defect: RuleDefect)
-
   /** What a run on a block comes to: a defect with no failure recorded before it, the refusal
     * ([[Refusal]]), or the block admitted.
     */
@@ -278,11 +228,6 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
   /** A run before its counters: the BBODY state after an admitted block with its events. */
   private type Ran =
     Either[RuleDefect, Either[Refusal, (ShelleyBbodyState[E], Chain[Told])]]
-
-  protected given Raise[F, UtxoStateDefect] =
-    summon[Raise[F, RuleDefect]].contramap(utxoStateDefect)
-  protected given Raise[F, LedgerDefect] =
-    summon[Raise[F, RuleDefect]].contramap(ledgerDefect)
 
   /** One more script of the transaction whose scripts run now ran ([[S]]). */
   private val oneRan: F[Unit] = summon[Stateful[F, S]].modify(s => s.copy(ran = s.ran + 1))
@@ -587,74 +532,6 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
           }
       }
 
-  /** What the rules read of the governance state ([[Held]]): read from the ledger state's record at
-    * the first read ([[readHeld]]; one the era cannot read is raised, [[RuleDefect]]), then held,
-    * so that a block reads it once and a block whose rules never read it not at all.
-    */
-  protected given Stateful[F, Held] = new Stateful[F, Held]:
-    val monad: Monad[F] = summon[Monad[F]]
-    def get: F[Held] = summon[Stateful[F, S]].get.flatMap { s =>
-      s.held match
-        case Holding.Read(held) => Monad[F].pure(held)
-        case Holding.Unread =>
-          readHeld(s.bbody.ls)
-            .fold(
-              summon[Raise[F, RuleDefect]].raise[RuleDefect, Held],
-              held => set(held).as(held)
-            )
-    }
-    def set(held: Held): F[Unit] =
-      summon[Stateful[F, S]].modify(_.copy(held = Holding.Read(held)))
-
-  /** The stored outputs the rules read, each read into the era once in a run: a stored output the
-    * run read before is given as it was read, where the set holds the very output it read; the
-    * others are read ([[ShelleyUtxo.readStored]]), the first, in input order, the era does not read
-    * raised, which is the first of all of them, since those read before were read. A block's rules
-    * read a transaction's inputs at BBODY, LEDGERS, LEDGER, UTXOW, UTXO and the set's update, each
-    * read the same (#85).
-    */
-  protected given StoredOutputs[F, E] with
-    def read(stored: Map[TxIn, FlatTxOut]): F[UTxO[E]] = kept(stored)
-
-    // the set's entries at the keys looked up as they are sorted into those read and the others,
-    // not first gathered into a map of their own; a view, so each run of the step looks them up
-    // again
-    override def readAt(
-        utxo: xyz.kd5ujc.scarab.ledger.Utxo,
-        keys: Iterable[TxIn]
-    ): F[UTxO[E]] =
-      kept(keys.view.flatMap(in => utxo.get(in).map(in -> _)))
-
-    private def kept(stored: Iterable[(TxIn, FlatTxOut)]): F[UTxO[E]] =
-      val state = summon[Stateful[F, S]]
-      state.get.flatMap { s =>
-        val (known, unread) =
-          stored.foldLeft((Map.empty[TxIn, TxOut[E]], Map.empty[TxIn, FlatTxOut])) {
-            case ((known, unread), (in, out)) =>
-              s.read.get(in) match
-                case Some((held, read)) if held eq out => (known.updated(in, read), unread)
-                case _                                 => (known, unread.updated(in, out))
-          }
-        if unread.isEmpty then Monad[F].pure(UTxO[E](known))
-        else
-          ShelleyUtxo.readStored[F, E](unread).flatMap { fresh =>
-            val kept =
-              unread.flatMap((in, out) => fresh.unUTxO.get(in).map(read => in -> (out, read)))
-            state
-              .modify(now => now.copy(read = now.read ++ kept))
-              .as(UTxO[E](fresh.unUTxO ++ known))
-          }
-      }
-
-  /** The BBODY state with what the run holds of the governance state written back into the node's
-    * record ([[writeHeld]]), the record as it was if the rules never read it.
-    */
-  private def written(after: S, globals: Globals): ShelleyBbodyState[E] =
-    val bbody = after.bbody
-    after.held match
-      case Holding.Unread     => bbody
-      case Holding.Read(held) => writeHeld(held, globals)(bbody)
-
   /** BBODY on `block` from `state`: a defect, the refusal ([[Refusal]]), or the BBODY state after
     * with the block's phase-2 counters ([[Applied]]). Every failure is accumulated, and a defect
     * raised after a failure was recorded refuses the block on the failures recorded before it
@@ -763,31 +640,15 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
                 .fold(unavailableDefect(cause))(scriptUnavailableDefect)
             )
           )
-      val netId = globals.networkId
-      val context = UtxoContext[E](
-        netId,
-        systemStart,
-        epochInfo,
-        TxEnv.Validation.All,
-        injectShelley(globals.ledger.referenceBuild),
-        LanguageViews.of(env.bbodyPp)
-      )
+      val context = utxoContext(globals, systemStart, epochInfo, LanguageViews.of(env.bbodyPp))
       val answers = mode match
         case Mode.Evaluating(answers) => answers
         case Mode.Preparing(_)        => Nil
-      eraBbody[H](env, block, context, verdicts, decoder, slotToPOSIXTime, ahead)
-        .judge(
-          RuleT.Policy.Accumulate,
-          globals,
-          S(state, Holding.Unread, Map.empty, Chain.empty, Observed.Between, 0, answers)
-        ) match
-        case RuleT.Outcome.Raised(defect) => Left(defect)
-        // an established refusal wins over a later defect of ours (#85)
-        case RuleT.Outcome.Halted(failures, defect) =>
-          Right(Left(Refusal.Stopped(failures, defect)))
-        case RuleT.Outcome.Refused(failures) => Right(Left(Refusal.Failed(failures)))
-        case RuleT.Outcome.Passed(after, _) =>
-          Right(Right(written(after, globals) -> after.told))
+      judged(
+        eraBbody[H](env, block, context, verdicts, decoder, slotToPOSIXTime, ahead),
+        globals,
+        S(state, Holding.Unread, Map.empty, Chain.empty, Observed.Between, 0, answers)
+      ).map(_.map((bbody, after) => bbody -> after.told))
     // BBODY's own check of the block's units (`validateExUnits`, after LEDGERS): a body past
     // them is never prepared
     val withinUnits = AlonzoBbody

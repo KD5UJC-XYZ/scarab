@@ -5,7 +5,17 @@ import xyz.kd5ujc.scarab.ledger.{Nonce, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{Mismatch, PerasCert, Version}
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag, Hash32}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Hash32,
+  Mary,
+  Shelley
+}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 
 // The failures and events of BBODY as the reference declares them (cardano-ledger 9df9f98c, the
@@ -65,12 +75,17 @@ enum DijkstraBbodyPredFailure[E <: EraTag]:
     */
   case HeaderProtVerTooLow(mismatch: Mismatch[RelGTEQ, Unsigned[W32]])
 
-/** `EraRuleFailure "BBODY" era`: Alonzo's (`Alonzo/Rules/Bbody.hs:76`, cardano-ledger f649f975),
-  * Babbage's Alonzo's (`Babbage/Rules/Bbody.hs:22`), Conway's (`Conway/Rules/Bbody.hs:149`,
-  * cardano-ledger f649f975) and Dijkstra's (`Dijkstra/Rules/Bbody.hs:146`, cardano-ledger
-  * 9df9f98c), the last two each its own.
+/** `EraRuleFailure "BBODY" era`: Shelley's (`Shelley/Rules/Bbody.hs:107`, cardano-ledger f649f975),
+  * which Allegra and Mary take (`Allegra/Rules/Bbody.hs:13`, `Mary/Rules/Bbody.hs:13`), Alonzo's
+  * (`Alonzo/Rules/Bbody.hs:76`, cardano-ledger f649f975), Babbage's Alonzo's
+  * (`Babbage/Rules/Bbody.hs:22`), Conway's (`Conway/Rules/Bbody.hs:149`, cardano-ledger f649f975)
+  * and Dijkstra's (`Dijkstra/Rules/Bbody.hs:146`, cardano-ledger 9df9f98c), the last two each its
+  * own.
   */
 type BbodyPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyBbodyPredFailure[Shelley]
+  case Allegra  => ShelleyBbodyPredFailure[Allegra]
+  case Mary     => ShelleyBbodyPredFailure[Mary]
   case Alonzo   => AlonzoBbodyPredFailure[Alonzo]
   case Babbage  => AlonzoBbodyPredFailure[Babbage]
   case Conway   => ConwayBbodyPredFailure[Conway]
@@ -88,9 +103,15 @@ enum AlonzoBbodyEvent[E <: EraTag]:
   * f649f975) and at Dijkstra (`Dijkstra/Rules/Bbody.hs:148`, cardano-ledger 9df9f98c). Alonzo's and
   * Babbage's BBODY have no such instance at f649f975; their event is Alonzo's all the same, the
   * `Event` of their rule (`type Event (BBODY era) = AlonzoBbodyEvent era`,
-  * `Alonzo/Rules/Bbody.hs:240`, which Babbage runs, `Babbage/Era.hs:84`).
+  * `Alonzo/Rules/Bbody.hs:240`, which Babbage runs, `Babbage/Era.hs:84`). Nor have Shelley's,
+  * Allegra's and Mary's, whose event is Shelley's, the `Event` of Shelley's BBODY
+  * (`Shelley/Rules/Bbody.hs:202`, cardano-ledger f649f975), which the three run
+  * (`Shelley/Era.hs:191`, `Allegra/Era.hs:45`, `Mary/Era.hs:35`).
   */
 type BbodyEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyBbodyEvent[Shelley]
+  case Allegra  => ShelleyBbodyEvent[Allegra]
+  case Mary     => ShelleyBbodyEvent[Mary]
   case Alonzo   => AlonzoBbodyEvent[Alonzo]
   case Babbage  => AlonzoBbodyEvent[Babbage]
   case Conway   => AlonzoBbodyEvent[Conway]
