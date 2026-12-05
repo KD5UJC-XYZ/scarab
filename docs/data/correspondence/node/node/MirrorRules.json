@@ -129,7 +129,7 @@
     "val node.MirrorRules.ShelleyBodyRun#run",
     "val node.MirrorRules.ShelleyBodyRun.run"
    ],
-   "reason": "the node's per-era dispatch for the eras without phase 2 (#85): which block run, TPraos header and header evidence, block reader, parameter reading and refusal route each of Shelley, Allegra and Mary takes, as EraBodyRun does for the eras with phase 2. Scala plumbing selecting mapped parts; the rules they select are the ledger area's, and the reference reaches them through the hard-fork combinator's per-era instances, not a table of its own"
+   "reason": "the node's per-era dispatch for the eras without phase 2 (#85): which block run, TPraos header and header evidence, block reader and refusal route each of Shelley, Allegra and Mary takes, as EraBodyRun does for the eras with phase 2. Scala plumbing selecting mapped parts; the rules they select are the ledger area's, and the reference reaches them through the hard-fork combinator's per-era instances, not a table of its own"
   },
   {
    "definitions": [
