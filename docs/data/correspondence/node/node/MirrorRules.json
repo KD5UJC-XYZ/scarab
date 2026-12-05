@@ -82,5 +82,65 @@
   "val node.MirrorRules.ConwayBodyRun.run": null,
   "val node.MirrorRules.EraBodyRun#run": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.MirrorRules.Scriptless",
+    "def node.MirrorRules.Scriptless#declared",
+    "def node.MirrorRules.Scriptless#hasScripts",
+    "def node.MirrorRules.Scriptless#preparable",
+    "def node.MirrorRules.Scriptless#prepare",
+    "def node.MirrorRules.Scriptless#serial"
+   ],
+   "reason": "the body program with no Plutus script handed to the node's phase-2 scheduling (serial, never prepared for the workers, ADR 0018): Scarab's scheduling of a block's body, with no counterpart in the reference, which evaluates scripts inside the rules"
+  },
+  {
+   "definitions": [
+    "def node.MirrorRules.AllegraBodyRun.era",
+    "def node.MirrorRules.AllegraBodyRun.eraField",
+    "def node.MirrorRules.AllegraBodyRun.evidence",
+    "def node.MirrorRules.AllegraBodyRun.header",
+    "def node.MirrorRules.AllegraBodyRun.pparams",
+    "def node.MirrorRules.AllegraBodyRun.read",
+    "def node.MirrorRules.AllegraBodyRun.refused",
+    "def node.MirrorRules.MaryBodyRun.era",
+    "def node.MirrorRules.MaryBodyRun.eraField",
+    "def node.MirrorRules.MaryBodyRun.evidence",
+    "def node.MirrorRules.MaryBodyRun.header",
+    "def node.MirrorRules.MaryBodyRun.pparams",
+    "def node.MirrorRules.MaryBodyRun.read",
+    "def node.MirrorRules.MaryBodyRun.refused",
+    "def node.MirrorRules.ShelleyBodyRun#era",
+    "def node.MirrorRules.ShelleyBodyRun#eraField",
+    "def node.MirrorRules.ShelleyBodyRun#evidence",
+    "def node.MirrorRules.ShelleyBodyRun#header",
+    "def node.MirrorRules.ShelleyBodyRun#pparams",
+    "def node.MirrorRules.ShelleyBodyRun#read",
+    "def node.MirrorRules.ShelleyBodyRun#refused",
+    "def node.MirrorRules.ShelleyBodyRun.era",
+    "def node.MirrorRules.ShelleyBodyRun.eraField",
+    "def node.MirrorRules.ShelleyBodyRun.evidence",
+    "def node.MirrorRules.ShelleyBodyRun.header",
+    "def node.MirrorRules.ShelleyBodyRun.pparams",
+    "def node.MirrorRules.ShelleyBodyRun.read",
+    "def node.MirrorRules.ShelleyBodyRun.refused",
+    "object node.MirrorRules.AllegraBodyRun",
+    "object node.MirrorRules.MaryBodyRun",
+    "object node.MirrorRules.ShelleyBodyRun",
+    "trait node.MirrorRules.ShelleyBodyRun",
+    "val node.MirrorRules.AllegraBodyRun.run",
+    "val node.MirrorRules.MaryBodyRun.run",
+    "val node.MirrorRules.ShelleyBodyRun#run",
+    "val node.MirrorRules.ShelleyBodyRun.run"
+   ],
+   "reason": "the node's description of the block run of Shelley, Allegra and Mary (the run, TPraos's header evidence, the era's reader, the reading of the parameters in force into the era's, and the routes of a refusal and of a field the era's types refuse), as EraBodyRun describes the runs of Alonzo to Conway: Scarab's wiring of the era rules into the node; the rules it runs (BBODY, LEDGERS and below) are mapped in the ledger area"
+  },
+  {
+   "definitions": [
+    "def node.MirrorRules.shelleyDefect"
+   ],
+   "reason": "the node's routing of a defect of the Shelley, Allegra and Mary block run: a refusal of the peer's block or a block withheld with nobody blamed (issue 567, the peer-penalty rule); Scarab's own classification of what is not a peer fault, with no counterpart in the reference"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorRules.scala"
 }
