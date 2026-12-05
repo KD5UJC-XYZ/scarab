@@ -22,14 +22,32 @@
    ]
   },
   "def node.mempool.EarlierEras.measure": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "f9629d1da2c4037e",
-   "evidence": [
-    "EraMempoolSuite"
-   ],
-   "note": "the ticket's measure of a held transaction, the first measure's value",
-   "structure": "same",
+   "note": "what a held transaction counts for, recomputed from the transaction as held: the value txInBlockSize (to Mary) and txMeasureAlonzo (from Alonzo) return when they admit it, without their limits. The reference computes it once, at admission, and keeps it in the transaction's ticket (TxTicket's txTicketSize) through revalidation, across a translation into a later era too; Scarab recomputes it from the translated transaction, whose size can differ from the admitted one's (a Mary transaction gains Alonzo's flag). No suite compares held measures with the reference",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+   "structure": "differs",
    "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/TxSeq.hs",
+     "lines": [
+      59,
+      67
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txTicketSize"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      517,
+      518
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "808e400545729b1246ba4393c69326ec4a04a730",
+     "symbol": "TxTicket"
+    },
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
      "lines": [
@@ -58,7 +76,7 @@
    "evidence": [
     "EraMempoolSuite"
    ],
-   "note": "translateEra of Tx TopTx into the next era, translateEraThroughCBOR, Babbage's next Conway's",
+   "note": "translateEra of Tx TopTx into the next era: translateEraThroughCBOR to Mary, the body, witnesses and auxiliary data through CBOR with the flag set (Alonzo, Phase2Valid) or kept (Babbage, Conway); Babbage's next is Conway's",
    "structure": "same",
    "upstream": [
     {
@@ -96,6 +114,16 @@
      "lines": [
       61,
       78
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "translateEra"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Translation.hs",
+     "lines": [
+      89,
+      103
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
@@ -158,6 +186,37 @@
     }
    ]
   },
+  "def node.mempool.EarlierRead#id": {
+   "class": "Mirror",
+   "digest": "81db6c70ef847011",
+   "evidence": [
+    "EraMempoolSuite"
+   ],
+   "note": "txId of HasTxId (GenTx (ShelleyBlock proto era)): the id ShelleyTx carries, the hash of the body",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      231,
+      232
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "HasTxId"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      127,
+      127
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "ShelleyTx"
+    }
+   ]
+  },
   "def node.mempool.EarlierRead#inputs": {
    "class": "Mirror",
    "digest": "9167420c5f4924ee",
@@ -204,6 +263,67 @@
     }
    ]
   },
+  "object node.mempool.EarlierEras": {
+   "class": "Mirror",
+   "digest": "5d8630422b844459",
+   "evidence": [
+    "ReferenceRefusalSuite"
+   ],
+   "note": "the object's own lines, its private helpers: txInBlockSize's check (bytesOnly) and txMeasureAlonzo's (alonzoMeasure: the size against maxTxSize, the execution units pointwise against maxTxExUnits, both failures accumulated, size first), the failures each era's TxLimits instance nests MaxTxSizeUTxO and ExUnitsTooBigUTxO in (alonzoInUtxow, babbageTooBig, babbageTooMuch), and the matches of the Alonzo and Babbage instances of isIncorrectClaimedFlag. One object holds the helpers of several counterparts; its public per-era dispatch is glue, and phase1, isIncorrectClaimedFlag, next and withIsValid have their own entries",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      402,
+      415
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txInBlockSize"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      425,
+      480
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "MaxTxSizeUTxO"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      590,
+      612
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txMeasureAlonzo"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      614,
+      641
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "ExUnitsTooBigUTxO"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Eras.hs",
+     "lines": [
+      275,
+      324
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "isIncorrectClaimedFlag"
+    }
+   ]
+  },
   "val node.mempool.EarlierRead#raw": {
    "class": "Mirror",
    "digest": "d69c93dc39b61a33",
@@ -239,7 +359,6 @@
     "def node.mempool.EarlierEras.pparams",
     "def node.mempool.EarlierEras.protocolEra",
     "def node.mempool.EarlierPoolEnv.of",
-    "def node.mempool.EarlierRead#id",
     "def node.mempool.EarlierRead#protocolEra",
     "def node.mempool.EarlierRead#withIsValid",
     "def node.mempool.EarlierRead.of",
@@ -248,12 +367,11 @@
     "def node.mempool.EarlierUnjudged.rejection",
     "enum node.mempool.EarlierEras.Translated",
     "enum node.mempool.EarlierUnjudged",
-    "object node.mempool.EarlierEras",
     "object node.mempool.EarlierPoolEnv",
     "object node.mempool.EarlierRead",
     "object node.mempool.EarlierUnjudged"
    ],
-   "reason": "the pool's holding of a transaction of Shelley to Babbage in its era's types (#85): its parts with the era's transaction set together (the reference's GenTx holds the era's transaction alone), what it is held with (Validated GenTx's pairing), its refusal with the era's witness and its no-verdict causes (the node's own defects and the readings that disagree, none the reference's), what it is judged with (the clock and Plutus backend at the tip), and the per-era dispatch by an exhaustive match on the era witness that Haskell's instance resolution gives"
+   "reason": "the pool's holding of a transaction of Shelley to Babbage in its era's types (#85): the parts it was read from, which the relay and the listing write, with the era's transaction set together (the reference's GenTx, ShelleyTx, carries the id and the era's transaction, and no parts), what it is held with (Validated GenTx's pairing), its refusal with the era's witness and its no-verdict causes (the node's own defects and the readings that disagree, none the reference's), what it is judged with (the clock and Plutus backend at the tip), and the per-era dispatch by an exhaustive match on the era witness that Haskell's instance resolution gives"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/EarlierPool.scala"

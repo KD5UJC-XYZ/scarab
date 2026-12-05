@@ -124,22 +124,30 @@
    "class": "Mirror",
    "digest": "056022335c81a7fd",
    "evidence": [
-    "EraMempoolSuite",
-    "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite"
    ],
-   "note": "LedgerSupportsMempool (ShelleyBlock proto era) of the eras from Shelley to Babbage: the ticked ledger state and chain account mkMempoolState and mkMempoolEnv read, the parameters read into the era's once",
-   "structure": "same",
+   "note": "the pool's ledger before Conway as a record of what the era's ApplyTx reads of the ticked ledger state (TickedShelleyLedgerState's new-epoch state): its ledger state, chain account and epoch (mkMempoolState, mkMempoolEnv), with the parameters read into the era's once and the state's layout; the reference keeps the ticked state whole and reads them in applyShelleyTx and reapplyShelleyTx. Its private helpers are applyShelleyTx's body: applyTxWithFullValidation at mkMempoolEnv of the slot, the ledger after it written back, LEDGER's failures the era's ApplyTxError. The operations of LedgerSupportsMempool are its members' entries (admit, reapply, phase1)",
+   "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Ledger.hs",
      "lines": [
-      183,
-      197
+      532,
+      543
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
-     "symbol": "LedgerSupportsMempool"
+     "symbol": "TickedShelleyLedgerState"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      288,
+      323
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "applyShelleyTx"
     }
    ]
   },
@@ -219,7 +227,7 @@
     "EarlierMempoolDifferentialSuite",
     "ReferenceRefusalSuite"
    ],
-   "note": "reapplyShelleyTx: 11.1's reapplyTx, 11.2's and the Leios build's reapplyValidatedTx (LedgerMempoolRun.reapply)",
+   "note": "reapplyShelleyTx of the build: SL.reapplyTx under 11.1 (82ecba32), SL.reapplyValidatedTx under 11.2 (808e4005) and the Leios build (d91b3557), each at mkMempoolEnv of the slot (LedgerMempoolRun.reapply)",
    "structure": "same",
    "upstream": [
     {
@@ -230,7 +238,27 @@
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
-     "symbol": "reapplyShelleyTx"
+     "symbol": "reapplyTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      349,
+      372
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "808e400545729b1246ba4393c69326ec4a04a730",
+     "symbol": "reapplyValidatedTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      372,
+      395
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "reapplyValidatedTx"
     }
    ]
   },
