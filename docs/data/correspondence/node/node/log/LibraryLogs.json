@@ -1,0 +1,25 @@
+{
+ "baseline": {
+  "class node.log.LibraryLogger": null,
+  "class node.log.LibraryLogsProvider": null,
+  "def node.log.LibraryLogger#getFullyQualifiedCallerName": null,
+  "def node.log.LibraryLogger#handleNormalizedLoggingCall": null,
+  "def node.log.LibraryLogger#isDebugEnabled": null,
+  "def node.log.LibraryLogger#isErrorEnabled": null,
+  "def node.log.LibraryLogger#isInfoEnabled": null,
+  "def node.log.LibraryLogger#isTraceEnabled": null,
+  "def node.log.LibraryLogger#isWarnEnabled": null,
+  "def node.log.LibraryLogs.enabled": null,
+  "def node.log.LibraryLogs.install": null,
+  "def node.log.LibraryLogs.log": null,
+  "def node.log.LibraryLogs.report": null,
+  "def node.log.LibraryLogs.severity": null,
+  "def node.log.LibraryLogsProvider#getLoggerFactory": null,
+  "def node.log.LibraryLogsProvider#getMDCAdapter": null,
+  "def node.log.LibraryLogsProvider#getMarkerFactory": null,
+  "def node.log.LibraryLogsProvider#getRequestedApiVersion": null,
+  "def node.log.LibraryLogsProvider#initialize": null,
+  "object node.log.LibraryLogs": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LibraryLogs.scala"
+}

@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "def node.ntc.RewardQueries.asDouble": null,
+  "def node.ntc.RewardQueries.info": null,
+  "def node.ntc.RewardQueries.members": null,
+  "def node.ntc.RewardQueries.performance": null,
+  "def node.ntc.RewardQueries.poolInfo": null,
+  "def node.ntc.RewardQueries.queryMembers": null,
+  "object node.ntc.RewardQueries": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/RewardQueries.scala"
+}

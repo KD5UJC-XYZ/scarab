@@ -1,0 +1,18 @@
+{
+ "baseline": {
+  "class node.TopologyNotice.Read": null,
+  "def node.NodeRole.of": null,
+  "def node.PeerSharingWarning.due": null,
+  "def node.TopologyNotice#level": null,
+  "def node.TopologyNotice#message": null,
+  "def node.TopologyNotice.read": null,
+  "enum node.NodeRole": null,
+  "enum node.TopologyNotice": null,
+  "enum node.TopologyNotice.Level": null,
+  "object node.NodeRole": null,
+  "object node.PeerSharingWarning": null,
+  "object node.TopologyNotice": null,
+  "val node.PeerSharingWarning.message": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/TopologyNotice.scala"
+}

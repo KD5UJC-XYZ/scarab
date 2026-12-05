@@ -1,0 +1,20 @@
+{
+ "baseline": {
+  "def node.forge.ProducerSignal#minor": null,
+  "def node.forge.ProducerSignal.Id.from": null,
+  "def node.forge.ProducerSignal.Payload.from": null,
+  "def node.forge.ProducerSignal.minor": null,
+  "enum node.forge.ProducerSignal": null,
+  "object node.forge.ProducerSignal": null,
+  "object node.forge.ProducerSignal.Id": null,
+  "object node.forge.ProducerSignal.Payload": null,
+  "type node.forge.ProducerSignal.Id": null,
+  "type node.forge.ProducerSignal.Payload": null,
+  "val node.forge.ProducerSignal.Default": null,
+  "val node.forge.ProducerSignal.Id.OptOut": null,
+  "val node.forge.ProducerSignal.Id.Scarab": null,
+  "val node.forge.ProducerSignal.Payload.None": null,
+  "val node.forge.ProducerSignal.byName": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ProducerSignal.scala"
+}

@@ -1,0 +1,29 @@
+{
+ "baseline": {
+  "class node.RelayAccessPoint.Address": null,
+  "class node.RelayAccessPoint.Domain": null,
+  "class node.RelayAccessPoint.Srv": null,
+  "def node.RelayAccessPoint.Address#socketAddress": null,
+  "def node.RelayAccessPoint.Address#toString": null,
+  "def node.RelayAccessPoint.Domain#toString": null,
+  "def node.RelayAccessPoint.Named#name": null,
+  "def node.RelayAccessPoint.Srv#toString": null,
+  "def node.RelayAccessPoint.of": null,
+  "given node.RelayAccessPoint.given_Ordering_Named": null,
+  "object node.RelayAccessPoint": null,
+  "trait node.RelayAccessPoint": [
+   {
+    "file": "ouroboros-network/api/lib/Ouroboros/Network/PeerSelection/RelayAccessPoint.hs",
+    "lines": [
+     38,
+     42
+    ],
+    "repository": "IntersectMBO/ouroboros-network",
+    "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+    "symbol": "RelayAccessPoint"
+   }
+  ],
+  "trait node.RelayAccessPoint.Named": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/RelayAccessPoint.scala"
+}

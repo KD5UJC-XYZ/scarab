@@ -1,0 +1,46 @@
+{
+ "baseline": {
+  "def node.ntc.GenesisConfig.Error#message": null,
+  "def node.ntc.GenesisConfig.compact": [
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Config.hs",
+    "lines": [
+     140,
+     146
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "compactGenesis"
+   }
+  ],
+  "def node.ntc.GenesisConfig.encode": null,
+  "def node.ntc.GenesisConfig.fromByronContext": null,
+  "def node.ntc.GenesisConfig.globals": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs",
+    "lines": [
+     768,
+     789
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "mkShelleyGlobals"
+   }
+  ],
+  "def node.ntc.GenesisConfig.utcTime": [
+   {
+    "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Encoding/Encoder.hs",
+    "lines": [
+     549,
+     557
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+    "symbol": "encodeUTCTime"
+   }
+  ],
+  "enum node.ntc.GenesisConfig.Error": null,
+  "object node.ntc.GenesisConfig": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/GenesisConfig.scala"
+}

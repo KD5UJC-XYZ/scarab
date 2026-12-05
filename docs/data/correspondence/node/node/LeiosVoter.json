@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.VotingTip": null,
+  "def node.LeiosVoter.env": null,
+  "def node.LeiosVoter.selection": null,
+  "def node.LeiosVoter.sinceStart": null,
+  "def node.LeiosVoter.timing": null,
+  "def node.LeiosVoter.validateClosure": null,
+  "def node.LeiosVotingFault#fatal": null,
+  "def node.LeiosVotingFault#message": null,
+  "enum node.LeiosVotingFault": null,
+  "object node.LeiosVoter": null,
+  "type node.LeiosVoter.Env": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVoter.scala"
+}

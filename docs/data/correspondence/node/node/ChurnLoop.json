@@ -1,0 +1,18 @@
+{
+ "baseline": {
+  "class node.ChurnLoop.Config": null,
+  "def node.ChurnLoop.run": null,
+  "def node.ChurnWorld#awaitCounters": null,
+  "def node.ChurnWorld#counters": null,
+  "def node.ChurnWorld#fetchMode": null,
+  "def node.ChurnWorld#judgement": null,
+  "def node.ChurnWorld#localHot": null,
+  "def node.ChurnWorld#request": null,
+  "def node.ChurnWorld#requested": null,
+  "def node.ChurnWorld#setChurnMode": null,
+  "def node.ChurnWorld#updateTargets": null,
+  "object node.ChurnLoop": null,
+  "trait node.ChurnWorld": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ChurnLoop.scala"
+}

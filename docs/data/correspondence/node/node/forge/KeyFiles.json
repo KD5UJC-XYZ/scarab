@@ -1,0 +1,44 @@
+{
+ "baseline": {
+  "class node.forge.HotCredentials": null,
+  "class node.forge.PoolCredentials": null,
+  "def node.forge.KeyFiles.blsSigningKeys": [
+   {
+    "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+    "lines": [
+     324,
+     339
+    ],
+    "repository": "IntersectMBO/cardano-node",
+    "revision": "b004fe0c50913dcdaa827a98e68a43d0ccce152a",
+    "symbol": "readBlsSigningKeys"
+   }
+  ],
+  "def node.forge.KeyFiles.blsVotingKeys": null,
+  "def node.forge.KeyFiles.envelope": null,
+  "def node.forge.KeyFiles.erasedUnless": null,
+  "def node.forge.KeyFiles.kesEnvelope": null,
+  "def node.forge.KeyFiles.kesSigningKey": null,
+  "def node.forge.KeyFiles.kesSigningKeyRead": null,
+  "def node.forge.KeyFiles.load": null,
+  "def node.forge.KeyFiles.loadBlsSigningKeys": null,
+  "def node.forge.KeyFiles.loadWith": null,
+  "def node.forge.KeyFiles.opCert": null,
+  "def node.forge.KeyFiles.read": null,
+  "def node.forge.KeyFiles.readBls": null,
+  "def node.forge.KeyFiles.vrfSigningKey": null,
+  "def node.forge.KeyFiles.vrfSigningKeyRead": null,
+  "def node.forge.PoolCredentials#hot": null,
+  "def node.forge.PoolCredentials#withHot": null,
+  "def node.forge.PoolCredentials.check": null,
+  "object node.forge.KeyFiles": null,
+  "object node.forge.PoolCredentials": null,
+  "val node.forge.KeyFiles.BlsSigningKeyType": null,
+  "val node.forge.KeyFiles.KesSigningKeyType": null,
+  "val node.forge.KeyFiles.OpCertType": null,
+  "val node.forge.KeyFiles.VrfSigningKeyType": null,
+  "val node.forge.PoolCredentials#poolId": null,
+  "val node.forge.PoolCredentials#vrfKeyHash": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala"
+}

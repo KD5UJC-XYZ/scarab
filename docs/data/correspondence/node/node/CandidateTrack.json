@@ -1,0 +1,29 @@
+{
+ "baseline": {
+  "class node.CandidateState": null,
+  "class node.CandidateState.Publication": null,
+  "class node.CandidateTrack": null,
+  "class node.CandidateTrack.Moved": null,
+  "class node.CandidateTrack.Trimmed": null,
+  "def node.CandidateState#ended": null,
+  "def node.CandidateState#offered": null,
+  "def node.CandidateState#paused": null,
+  "def node.CandidateState#published": null,
+  "def node.CandidateState#recorded": null,
+  "def node.CandidateState#replaced": null,
+  "def node.CandidateState#reset": null,
+  "def node.CandidateState#streaming": null,
+  "def node.CandidateState#trimmed": null,
+  "def node.CandidateTrack#carries": null,
+  "def node.CandidateTrack#offered": null,
+  "def node.CandidateTrack#recorded": null,
+  "def node.CandidateTrack#replaced": null,
+  "def node.CandidateTrack#trimmed": null,
+  "def node.CandidateTrack.move": null,
+  "object node.CandidateState": null,
+  "object node.CandidateTrack": null,
+  "val node.CandidateState.initial": null,
+  "val node.CandidateTrack.initial": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/CandidateTrack.scala"
+}

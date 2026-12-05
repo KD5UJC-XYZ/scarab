@@ -1,0 +1,46 @@
+{
+ "baseline": {
+  "class node.ntc.Desirability": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardProvenance.hs",
+    "lines": [
+     73,
+     77
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "Desirability"
+   }
+  ],
+  "class node.ntc.RewardProvenance": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardProvenance.hs",
+    "lines": [
+     95,
+     135
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "RewardProvenance"
+   }
+  ],
+  "class node.ntc.RewardProvenancePool": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardProvenance.hs",
+    "lines": [
+     30,
+     55
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "RewardProvenancePool"
+   }
+  ],
+  "def node.ntc.RewardProvenance.codec": null,
+  "def node.ntc.RewardProvenance.pool": null,
+  "object node.ntc.RewardProvenance": null,
+  "val node.ntc.RewardProvenance.default": null,
+  "val node.ntc.RewardProvenance.desirability": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/RewardProvenance.scala"
+}

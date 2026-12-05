@@ -1,0 +1,26 @@
+{
+ "baseline": {
+  "class node.forge.ForgeEpochStats": null,
+  "class node.forge.ForgeStats": null,
+  "class node.forge.ForgingStats": null,
+  "def node.forge.ForgeEpochStats#merge": null,
+  "def node.forge.ForgeEpochStats#record": null,
+  "def node.forge.ForgeEpochStats#skipped": null,
+  "def node.forge.ForgeEpochStats#skippedTotal": null,
+  "def node.forge.ForgeStats#byEpoch": null,
+  "def node.forge.ForgeStats#defect": null,
+  "def node.forge.ForgeStats#epoch": null,
+  "def node.forge.ForgeStats#failed": null,
+  "def node.forge.ForgeStats#forgingStats": null,
+  "def node.forge.ForgeStats#latency": null,
+  "def node.forge.ForgeStats#record": null,
+  "def node.forge.ForgeStats#replaced": null,
+  "def node.forge.ForgeStats#total": null,
+  "def node.forge.ForgeStats.create": null,
+  "def node.forge.ForgingStats#step": null,
+  "enum node.forge.ForgeEpochStats.Skip": null,
+  "object node.forge.ForgeEpochStats": null,
+  "object node.forge.ForgeStats": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ForgeStats.scala"
+}

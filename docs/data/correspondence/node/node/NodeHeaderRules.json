@@ -1,0 +1,19 @@
+{
+ "baseline": {
+  "class node.NodeHeaderRules": null,
+  "def node.LeiosView.of": null,
+  "def node.NodeHeaderRules#announcementRules": null,
+  "def node.NodeHeaderRules#at": null,
+  "def node.NodeHeaderRules#forecastTime": null,
+  "def node.NodeHeaderRules#leiosMaxEbTxsSize": null,
+  "def node.NodeHeaderRules#prepareValidation": null,
+  "def node.NodeHeaderRules#slotOnset": null,
+  "def node.NodeHeaderRules#tiebreaker": null,
+  "def node.NodeHeaderRules#validate": null,
+  "def node.NodeHeaderState#protocol": null,
+  "enum node.LeiosView": null,
+  "enum node.NodeHeaderState": null,
+  "object node.LeiosView": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeHeaderRules.scala"
+}

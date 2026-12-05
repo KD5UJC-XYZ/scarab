@@ -1,0 +1,19 @@
+{
+ "baseline": {
+  "class node.LeiosPrevalidation.Arrived": null,
+  "class node.LeiosPrevalidation.Base": null,
+  "class node.LeiosPrevalidation.Env": null,
+  "class node.LeiosPrevalidation.Work": null,
+  "def node.LeiosPrevalidation.base": null,
+  "def node.LeiosPrevalidation.independent": null,
+  "def node.LeiosPrevalidation.offer": null,
+  "def node.LeiosPrevalidation.prevalidate": null,
+  "def node.LeiosPrevalidation.prevalidateOn": null,
+  "def node.LeiosPrevalidation.run": null,
+  "def node.LeiosPrevalidation.slotFor": null,
+  "enum node.LeiosPrevalidation.Skip": null,
+  "object node.LeiosPrevalidation": null,
+  "val node.LeiosPrevalidation.QueueDepth": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosPrevalidation.scala"
+}

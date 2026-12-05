@@ -1,0 +1,17 @@
+{
+ "baseline": {
+  "class node.GenesisPeer.Checkpoint": null,
+  "def node.GenesisPeer#current": null,
+  "def node.GenesisPeer#failed": null,
+  "def node.GenesisPeer#next": null,
+  "def node.GenesisPeer#nextAfterReply": null,
+  "def node.GenesisPeer#observed": null,
+  "def node.GenesisPeer#processJump": null,
+  "def node.GenesisPeer#restartCandidates": null,
+  "def node.GenesisPeer#restarted": null,
+  "enum node.GenesisPeer.Applied": null,
+  "object node.GenesisPeer": null,
+  "trait node.GenesisPeer": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisPeer.scala"
+}

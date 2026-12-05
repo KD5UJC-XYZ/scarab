@@ -1,0 +1,21 @@
+{
+ "baseline": {
+  "class node.OfficialFiles": null,
+  "class node.PinnedFile": null,
+  "def node.OfficialFiles#config": null,
+  "def node.OfficialFiles#topology": null,
+  "def node.OfficialNetwork#label": null,
+  "def node.OfficialNetwork.at": null,
+  "def node.OfficialNetwork.files": null,
+  "def node.OfficialNetwork.location": null,
+  "def node.OfficialNetwork.page": null,
+  "def node.OfficialNetwork.pinned": null,
+  "enum node.OfficialNetwork": null,
+  "object node.OfficialNetwork": null,
+  "val node.OfficialNetwork.Repository": null,
+  "val node.OfficialNetwork.Retrieved": null,
+  "val node.OfficialNetwork.Revision": null,
+  "val node.OfficialNetwork.byName": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala"
+}

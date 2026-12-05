@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "class node.tools.MithrilBootstrapCommand.Options": null,
+  "def node.tools.MithrilBootstrapCommand.Problem#message": null,
+  "def node.tools.MithrilBootstrapCommand.parse": null,
+  "def node.tools.MithrilBootstrapCommand.run": null,
+  "enum node.tools.MithrilBootstrapCommand.Problem": null,
+  "object node.tools.MithrilBootstrapCommand": null,
+  "val node.tools.MithrilBootstrapCommand.Usage": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/MithrilBootstrapCommand.scala"
+}

@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.ntc.PeerSnapshotQueries.answer": null,
+  "def node.ntc.PeerSnapshotQueries.encode": null,
+  "object node.ntc.PeerSnapshotQueries": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/PeerSnapshotQueries.scala"
+}

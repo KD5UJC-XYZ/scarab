@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.tools.CaptureMain.run": null,
+  "object node.tools.CaptureMain": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/CaptureMain.scala"
+}

@@ -1,0 +1,18 @@
+{
+ "baseline": {
+  "class node.relay.HeldRange.Held": null,
+  "def node.relay.HeldRange.Lower#point": null,
+  "def node.relay.HeldRange.Source#body": null,
+  "def node.relay.HeldRange.Source#refOf": null,
+  "def node.relay.HeldRange.Source#stored": null,
+  "def node.relay.HeldRange.Source#tip": null,
+  "def node.relay.HeldRange.answer": null,
+  "def node.relay.HeldRange.path": null,
+  "def node.relay.HeldRange.validBounds": null,
+  "enum node.relay.HeldRange.Lower": null,
+  "enum node.relay.HeldRange.Path": null,
+  "object node.relay.HeldRange": null,
+  "trait node.relay.HeldRange.Source": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/relay/HeldRange.scala"
+}

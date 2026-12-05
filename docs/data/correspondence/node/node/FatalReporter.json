@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.FatalReporter#report": null,
+  "def node.FatalReporter.create": null,
+  "object node.FatalReporter": null,
+  "trait node.FatalReporter": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FatalReporter.scala"
+}

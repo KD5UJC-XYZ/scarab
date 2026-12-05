@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.ListenerFailures.report": null,
+  "def node.ListenerFailures.reportLocal": null,
+  "object node.ListenerFailures": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ListenerFailures.scala"
+}

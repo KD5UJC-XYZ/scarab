@@ -1,0 +1,46 @@
+{
+ "baseline": {
+  "class node.mempool.ConwayAdmitted": null,
+  "class node.mempool.ConwayPoolEnv": null,
+  "class node.mempool.ConwayRead": null,
+  "def node.mempool.ConwayPoolEnv.of": null,
+  "def node.mempool.ConwayRead#id": null,
+  "def node.mempool.ConwayRead#inputs": null,
+  "def node.mempool.ConwayRead#isValid": null,
+  "def node.mempool.ConwayRead#measure": null,
+  "def node.mempool.ConwayRead#size": [
+   {
+    "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs",
+    "lines": [
+     323,
+     332
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "sizeAlonzoTxF"
+   }
+  ],
+  "def node.mempool.ConwayRead#units": [
+   {
+    "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs",
+    "lines": [
+     460,
+     464
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "totExUnits"
+   }
+  ],
+  "def node.mempool.ConwayRead#withIsValid": null,
+  "def node.mempool.ConwayRead.of": null,
+  "def node.mempool.ConwayUnjudged#message": null,
+  "def node.mempool.ConwayUnjudged.rejection": null,
+  "enum node.mempool.ConwayUnjudged": null,
+  "object node.mempool.ConwayPoolEnv": null,
+  "object node.mempool.ConwayRead": null,
+  "object node.mempool.ConwayUnjudged": null,
+  "val node.mempool.ConwayRead#raw": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/ConwayPool.scala"
+}

@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.LeiosClosureCheck.Checked": null,
+  "def node.LeiosClosureCheck.Step.of": null,
+  "def node.LeiosClosureCheck.applyClosure": null,
+  "def node.LeiosClosureCheck.goValidate": null,
+  "def node.LeiosClosureCheck.parityOf": null,
+  "def node.LeiosClosureCheck.ticked": null,
+  "def node.LeiosClosureCheck.validateEbClosure": null,
+  "def node.LeiosClosureCheck.witnessChecks": null,
+  "enum node.LeiosClosureCheck.Step": null,
+  "object node.LeiosClosureCheck": null,
+  "object node.LeiosClosureCheck.Step": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosClosureCheck.scala"
+}

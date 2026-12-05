@@ -1,0 +1,25 @@
+{
+ "baseline": {
+  "class node.assertions.Location": null,
+  "def node.assertions.Property#kind": null,
+  "def node.assertions.Property#location": null,
+  "def node.assertions.Property#message": null,
+  "def node.assertions.Property.Always#kind": null,
+  "def node.assertions.Property.Sometimes#kind": null,
+  "def node.assertions.Property.Unreachable#kind": null,
+  "enum node.assertions.Kind": null,
+  "enum node.assertions.Property.Sometimes": null,
+  "enum node.assertions.Property.Unreachable": null,
+  "object node.assertions.Location": null,
+  "object node.assertions.Property": null,
+  "trait node.assertions.Property": null,
+  "trait node.assertions.Property.Always": null,
+  "val node.assertions.Location.follower": null,
+  "val node.assertions.Location.forger": null,
+  "val node.assertions.Location.governor": null,
+  "val node.assertions.Location.mempool": null,
+  "val node.assertions.Location.node": null,
+  "val node.assertions.Property.catalogue": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/assertions/Property.scala"
+}

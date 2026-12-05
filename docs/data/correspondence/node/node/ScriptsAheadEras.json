@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.ScriptsAheadEras.era": null,
+  "def node.ScriptsAheadEras.eraCollection": null,
+  "def node.ScriptsAheadEras.eraReads": null,
+  "def node.ScriptsAheadEras.scripts": null,
+  "object node.ScriptsAheadEras": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ScriptsAheadEras.scala"
+}

@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.StorageBoundary.run": null,
+  "def node.StorageBoundary.stream": null,
+  "object node.StorageBoundary": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StorageBoundary.scala"
+}

@@ -1,0 +1,22 @@
+{
+ "baseline": {
+  "class node.LocalRoots": null,
+  "class node.PublicRoots": null,
+  "class node.Topology": null,
+  "def node.Topology.parse": [
+   {
+    "file": "cardano-node/src/Cardano/Node/Configuration/TopologyP2P.hs",
+    "lines": [
+     145,
+     151
+    ],
+    "repository": "IntersectMBO/cardano-node",
+    "revision": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13",
+    "symbol": "readTopologyFileOrError"
+   }
+  ],
+  "def node.Topology.read": null,
+  "object node.Topology": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Topology.scala"
+}

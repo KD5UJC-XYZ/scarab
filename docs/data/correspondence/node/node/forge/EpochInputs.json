@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "class node.forge.EpochInputs": null,
+  "def node.forge.EpochInputs.of": null,
+  "given node.forge.EpochInputs.given_Eq_EpochInputs": null,
+  "object node.forge.EpochInputs": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/EpochInputs.scala"
+}

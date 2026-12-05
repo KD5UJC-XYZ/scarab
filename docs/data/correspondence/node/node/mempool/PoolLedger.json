@@ -1,0 +1,148 @@
+{
+ "baseline": {
+  "class node.mempool.ConwayPoolLedger": null,
+  "class node.mempool.DijkstraLedger": null,
+  "class node.mempool.DijkstraState": null,
+  "class node.mempool.DijkstraState.Readable": null,
+  "class node.mempool.EarlierLedger": null,
+  "def node.mempool.ConwayPoolLedger#admit": null,
+  "def node.mempool.ConwayPoolLedger#era": null,
+  "def node.mempool.ConwayPoolLedger#params": null,
+  "def node.mempool.ConwayPoolLedger#phase1": null,
+  "def node.mempool.ConwayPoolLedger#phase2": null,
+  "def node.mempool.ConwayPoolLedger#read": null,
+  "def node.mempool.ConwayPoolLedger#reapplied": null,
+  "def node.mempool.ConwayPoolLedger#reapply": [
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     325,
+     338
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "reapplyShelleyTx"
+   },
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     349,
+     362
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "808e400545729b1246ba4393c69326ec4a04a730",
+    "symbol": "reapplyShelleyTx"
+   },
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     372,
+     385
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+    "symbol": "reapplyShelleyTx"
+   }
+  ],
+  "def node.mempool.ConwayPoolLedger#reapplyTranslated": null,
+  "def node.mempool.ConwayPoolLedger#utxo": null,
+  "def node.mempool.ConwayPoolLedger#withUtxo": null,
+  "def node.mempool.ConwayPoolLedger.isIncorrectClaimedFlag": null,
+  "def node.mempool.ConwayPoolLedger.of": null,
+  "def node.mempool.DijkstraLedger#admit": null,
+  "def node.mempool.DijkstraLedger#era": null,
+  "def node.mempool.DijkstraLedger#phase1": null,
+  "def node.mempool.DijkstraLedger#phase2": null,
+  "def node.mempool.DijkstraLedger#reapply": null,
+  "def node.mempool.DijkstraLedger#utxo": null,
+  "def node.mempool.DijkstraLedger#withUtxo": null,
+  "def node.mempool.DijkstraLedger.of": null,
+  "def node.mempool.DijkstraLedger.readSet": null,
+  "def node.mempool.DijkstraState#admit": null,
+  "def node.mempool.DijkstraState#applyFull": null,
+  "def node.mempool.DijkstraState#applyIntervening": null,
+  "def node.mempool.DijkstraState#phase1": null,
+  "def node.mempool.DijkstraState#phase2": null,
+  "def node.mempool.DijkstraState#protocolMajor": null,
+  "def node.mempool.DijkstraState#reapply": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+    "lines": [
+     420,
+     440
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "reapplyValidatedTx"
+   },
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+    "lines": [
+     298,
+     323
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "defaultReapplyValidatedTx"
+   }
+  ],
+  "def node.mempool.DijkstraState#reapplyIntervening": null,
+  "def node.mempool.DijkstraState#utxo": null,
+  "def node.mempool.DijkstraState#withUtxo": null,
+  "def node.mempool.DijkstraState.isIncorrectClaimedFlag": null,
+  "def node.mempool.DijkstraState.of": null,
+  "def node.mempool.DijkstraState.readSet": null,
+  "def node.mempool.DijkstraState.refScriptsSize": [
+   {
+    "file": "eras/conway/impl/src/Cardano/Ledger/Conway/UTxO.hs",
+    "lines": [
+     161,
+     170
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "txNonDistinctRefScriptsSize"
+   }
+  ],
+  "def node.mempool.EarlierLedger#admit": null,
+  "def node.mempool.EarlierLedger#era": null,
+  "def node.mempool.EarlierLedger#params": null,
+  "def node.mempool.EarlierLedger#reapply": null,
+  "def node.mempool.EarlierLedger#submit": null,
+  "def node.mempool.EarlierLedger#utxo": null,
+  "def node.mempool.EarlierLedger#withUtxo": null,
+  "def node.mempool.FlatLedger#admit": null,
+  "def node.mempool.FlatLedger#reapply": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+    "lines": [
+     472,
+     473
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "reapplyTx"
+   }
+  ],
+  "def node.mempool.FlatLedger#submit": null,
+  "def node.mempool.FlatLedger#withUtxo": null,
+  "def node.mempool.PoolLedger#epoch": null,
+  "def node.mempool.PoolLedger#era": null,
+  "def node.mempool.PoolLedger#params": null,
+  "def node.mempool.PoolLedger#utxo": null,
+  "def node.mempool.PoolLedger#withUtxo": null,
+  "def node.mempool.PoolLedger.Failure#stop": null,
+  "def node.mempool.PoolLedger.admitting": null,
+  "def node.mempool.PoolLedger.at": null,
+  "def node.mempool.PoolLedger.of": null,
+  "def node.mempool.PoolLedger.ticked": null,
+  "enum node.mempool.PoolLedger.Failure": null,
+  "object node.mempool.ConwayPoolLedger": null,
+  "object node.mempool.DijkstraLedger": null,
+  "object node.mempool.DijkstraState": null,
+  "object node.mempool.PoolLedger": null,
+  "trait node.mempool.FlatLedger": null,
+  "trait node.mempool.PoolLedger": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/PoolLedger.scala"
+}

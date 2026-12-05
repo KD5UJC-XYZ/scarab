@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.PeerMetricsObserver.apply": null,
+  "object node.PeerMetricsObserver": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerMetricsObserver.scala"
+}

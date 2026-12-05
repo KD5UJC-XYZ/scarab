@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.CheckpointsFile.Problem#message": null,
+  "def node.CheckpointsFile.parse": null,
+  "enum node.CheckpointsFile.Problem": null,
+  "object node.CheckpointsFile": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/CheckpointsFile.scala"
+}

@@ -1,0 +1,44 @@
+{
+ "baseline": {
+  "class node.ConfigSettings": null,
+  "class node.GenesisFiles": null,
+  "class node.GenesisHashes": null,
+  "class node.NodeConfig": null,
+  "class node.PeerTargetOverrides": null,
+  "def node.ConfigSettings#bulkConcurrency": null,
+  "def node.ConfigSettings#deadlineConcurrency": null,
+  "def node.ConfigSettings#maxNtnVersion": null,
+  "def node.ConfigSettings#peerSharingEnabled": null,
+  "def node.ConfigSettings#protocolVersion": null,
+  "def node.ConfigSettings#syncTargets": null,
+  "def node.ConfigSettings#unsupported": null,
+  "def node.GenesisFiles#all": null,
+  "def node.NodeConfig#fileNames": null,
+  "def node.NodeConfig#firstShelleyEpoch": null,
+  "def node.NodeConfig.diffTime": null,
+  "def node.NodeConfig.parse": null,
+  "def node.PeerTargetOverrides#apply": null,
+  "object node.ConfigSettings": null,
+  "object node.GenesisFiles": null,
+  "object node.NodeConfig": null,
+  "type node.NodeConfig.TopLevel": null,
+  "type node.NodeConfig.TopLevelKey": null,
+  "val node.GenesisFiles.standard": null,
+  "val node.NodeConfig.DefaultPBftSignatureThreshold": [
+   {
+    "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Node.hs",
+    "lines": [
+     176,
+     177
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "defaultPBftSignatureThreshold"
+   }
+  ],
+  "val node.NodeConfig.HardForks": null,
+  "val node.NodeConfig.TopLevelKeys": null,
+  "val node.NodeConfig.empty": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeConfig.scala"
+}

@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "class node.LeiosVoteSchedule": null,
+  "def node.LeiosVotingRun.run": null,
+  "enum node.LeiosKernelEvent": null,
+  "object node.LeiosVotingRun": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala"
+}
