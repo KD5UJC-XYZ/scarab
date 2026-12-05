@@ -284,6 +284,29 @@
     }
    ]
   },
+  "given ledger.era.rules.EmbedLedgersInBbody.allegra": {
+   "class": "Mirror",
+   "digest": "b1ed95af302e58a9",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "LedgersFailure and LedgersEvent at Allegra, which runs Shelley's BBODY; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      287,
+      298
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
   "given ledger.era.rules.EmbedLedgersInBbody.alonzo": {
    "class": "Mirror",
    "digest": "9e59b8a73eed4774",
@@ -367,6 +390,75 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedLedgersInBbody.mary": {
+   "class": "Mirror",
+   "digest": "be5b84e5eab1a9af",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "LedgersFailure and LedgersEvent at Mary, which runs Shelley's BBODY; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      287,
+      298
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedLedgersInBbody.shelley": {
+   "class": "Mirror",
+   "digest": "1d33d0b4585a207e",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "LedgersFailure and LedgersEvent at Shelley; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      287,
+      298
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed ledgers (BBODY era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.allegra": {
+   "class": "Mirror",
+   "digest": "02940e3fcb5e068e",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Bbody.hs",
+     "lines": [
+      15,
+      15
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyBbodyPredFailure AllegraEra"
     }
    ]
   },
@@ -607,6 +699,29 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectBbodyFailure.given_allegraLedgers_F_using": {
+   "class": "Mirror",
+   "digest": "12115c1d48485d01",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the reference's nine instances as one over Allegra's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Bbody.hs",
+     "lines": [
+      17,
+      42
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyLedgersPredFailure AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectBbodyFailure.given_alonzoLedgers_F_using": {
    "class": "Mirror",
    "digest": "5c7d61cd11e9fba1",
@@ -691,6 +806,98 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"BBODY\" Shelley.ShelleyLedgersPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.given_maryLedgers_F_using": {
+   "class": "Mirror",
+   "digest": "6658a3d154937baa",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the reference's nine instances as one over Mary's LEDGERS's injection, whose instances are the failure types listed, Shelley's UTXO failures by the build's injection; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Bbody.hs",
+     "lines": [
+      17,
+      42
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyLedgersPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.given_shelleyLedgers_F_using": {
+   "class": "Mirror",
+   "digest": "f0b48e4d2f65260c",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the reference's nine instances as one over Shelley's LEDGERS's injection, whose instances are the failure types listed; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      111,
+      136
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyLedgersPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.mary": {
+   "class": "Mirror",
+   "digest": "6d73a4ce91ad91a0",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Bbody.hs",
+     "lines": [
+      15,
+      15
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Shelley.ShelleyBbodyPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.shelley": {
+   "class": "Mirror",
+   "digest": "f806920c580b5909",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the identity; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applies the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (the oracle there Scarab's flat replay of the reference's captured blocks), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      109,
+      109
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyBbodyPredFailure ShelleyEra"
     }
    ]
   },

@@ -1508,6 +1508,42 @@
       "candidateRequired": false
     },
     {
+      "id": "pre-alonzo-era-bbody",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's BBODY (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs bbodyTransition) on the era types of Shelley, Allegra and Mary, run as the node would apply their blocks (ShelleyBlockRun, AllegraBlockRun, MaryBlockRun, each block read by the era's block reader), by ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite under every reference build: every block of those eras in the era-walking captures (fixtures/eras, fixtures/chain-dep) from genesis in sequence, the era's first block among them, the era-typed ledger state and blocks made threaded from block to block; the oracle there is Scarab's flat replay of the captured blocks (the flat BBODY and, under 11.1, the node's state after each block), not a recorded reference ledger state; crafted commitments (another declared body size, hash, or both) and a block counted for its issuer with no overlay slot; and the Shelley, Allegra and Mary cases of the reference refusal corpora (8 per era) each put in a block on its state. The corpora are recorded at LEDGER, the root of a submission: no recorded reference output reaches BBODY's own failures or their encoding. Not wired into the node.",
+      "assertion": "Every captured block gives the flat BBODY's verdict, ledger state and blocks made, and under 11.1 the node's state after it, or, where the flat rules stop on the same defect (a pool registered under 11.2, whose state layout this build does not implement), no verdict; a crafted size or hash is refused for it, both for both in the reference's order, as the flat BBODY refuses the block; every corpus case in a block is refused for LEDGERS's failures, whose LEDGER failures are the flat LEDGER's under each build and, under 11.1, encode through LocalSubmission's ApplyTxErr writer to the reference's complete refusal bytes.",
+      "rationale": "The era-typed BBODY and block runs of these eras replace the flat BBODY at the switch (#85 stage 5); the captured blocks and recorded refusals show they keep the flat rules' and the reference's verdicts and state changes before then.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the captures and recorded cases compare equal; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoBbodySuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md",
+        "fixtures/eras/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-era-block-readers",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The block readers of Shelley, Allegra and Mary (ShelleyEraBlock), which read a body's segments in the order of cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5 eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs DecCBOR (Annotator (ShelleyBlockBody era)) and check the block's list length after its header and body (libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs decodeRecordNamed \"Block\"), by ShelleyEraBlockSuite: the reference's recorded block bodies of the three eras (fixtures/reference/recd-detached, fixtures/reference/era-decoders, fixtures/reference/bootstrap-chain-codes; 31 rows, each after a captured header of its era, 13 of them with the body hash and transaction ids the reference recorded); every captured block of the three eras (fixtures/eras, fixtures/chain-dep, the mainnet Shelley and Mary blocks of fixtures/mainnet, Preprod's first 24 Shelley blocks of fixtures/preprod) and byte mutants of them, against the block decoder and the era's body reader through it; and blocks crafted to be refused for two causes at once, each expected cause the era's part decoder's own or the block decoder's named failure. The whole block's CBOR is parsed before any of it is read, as for every era, and the TPraos header is read in the block decoder's order (#85 item 7259823157); no recorded reference refusal covers competing causes.",
+      "assertion": "Every recorded body is accepted, with the body hash and transaction ids the reference recorded where it recorded them; every captured block is read with the block decoder's envelope, header fields, transactions and hash; a mutant is refused exactly when the block decoder or the era's body reader refuses it, for the same cause but where the block decoder checks the block's length, the counts or the indices first; a block refused for two causes is refused for the first the reference's order meets (a body before a witness set before an auxiliary key before its value before the indices before the counts before the block's length), where the block decoder checks the length, counts and indices first; a block whose list lacks a segment is refused where the reference meets the end of the input (definite) or the break (indefinite), and one with an item after its four by the declared length against the record's (definite) or the excess item (indefinite); each crafted cause equals the one found apart from the reader by the reference's order; a block of a later era is of another era after its header.",
+      "rationale": "The node will read these eras' blocks with these readers at the switch (#85 stage 5); the reference's order decides which cause a refused block reports (#85 comment 7259823157, the Alonzo and Babbage precedent).",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded bodies and captures compare equal.",
+      "evidence": [
+        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyEraBlockSuite.scala",
+        "fixtures/reference/recd-detached/README.md",
+        "fixtures/reference/era-decoders/README.md",
+        "fixtures/reference/bootstrap-chain-codes/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "conway-submission-verdicts-era-rules",
       "classification": "native-parity",
       "status": "covered",

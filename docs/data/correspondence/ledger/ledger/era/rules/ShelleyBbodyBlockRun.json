@@ -58,6 +58,17 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.rules.AllegraBlockRun.eraBbody",
+    "def ledger.era.rules.MaryBlockRun.eraBbody",
+    "def ledger.era.rules.ShelleyBlockRun.eraBbody",
+    "object ledger.era.rules.AllegraBlockRun",
+    "object ledger.era.rules.MaryBlockRun",
+    "object ledger.era.rules.ShelleyBlockRun"
+   ],
+   "reason": "Shelley's, Allegra's and Mary's instances of the block run with no phase 2 (#85), not yet wired: each era's BBODY, Shelley's (ShelleyEraBbody.shelleyEraBbody, whose own entry cites bbodyTransition and STS (BBODY era)), on the header class its ApplyBlock asks for at 29a7d656 and 9df9f98c (TPraosEraBlockHeader; Shelley/API/Validation.hs, Allegra.hs, Mary.hs); ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite run them"
+  },
+  {
+   "definitions": [
     "def ledger.era.rules.ShelleyBbodyEra#injectShelley",
     "object ledger.era.rules.ShelleyBbodyEra",
     "trait ledger.era.rules.ShelleyBbodyEra"

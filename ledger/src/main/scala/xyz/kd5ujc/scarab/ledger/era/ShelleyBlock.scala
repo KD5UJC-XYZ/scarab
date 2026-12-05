@@ -2,7 +2,9 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.allegra.{
   AllegraTx,
   AllegraTxAuxData,
@@ -17,7 +19,7 @@ import xyz.kd5ujc.scarab.ledger.era.shelley.{
   ShelleyTxWits
 }
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, EraTag, Hash32, Mary, Shelley}
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{Era as ChainEra, StateLayout}
 
 /** `ShelleyBlockBody era`, the block body of Shelley, Allegra and Mary (cardano-ledger f649f975
   * `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:90-101`): the top-level
@@ -65,6 +67,126 @@ object ShelleyBlockBody:
       decoded.block.bodySize,
       hash
     )
+
+  /** The body of a block read up to its segments (`FlatBlock.Segments`), read as `DecCBOR
+    * (Annotator (ShelleyBlockBody era))` reads it (`Internal.hs:246-290`, cardano-ledger f649f975;
+    * the same at 29a7d656 and 9df9f98c), in its order, the first refusal the block's:
+    *   - every body, read by `body` (`:258`), then every witness set, by `wits` (`:259`);
+    *   - the auxiliary data, a map whose entries are read in their order, each key as `decodeInt`
+    *     reads it, then its value by `aux` (`decodeIntMap`, `Decoding/Decoder.hs:858-878`): below
+    *     decoder version 9 the last entry of an index is kept (`IntMap.fromList`), every value read
+    *     all the same; from 9 an index named twice is refused once the map is read;
+    *   - the indices kept within the bodies (`auxDataSeqDecoder`, `Internal.hs:231-244`);
+    *   - the counts of bodies and witness sets equal (`:266-274`);
+    *   - and, the body read, the block's list of its header and three segments, as
+    *     `decodeRecordNamed "Block"` checks its length after the header's and the body's decoders
+    *     (`Block.hs:99-111`, `Decoding/Decoder.hs:691-709`; a segment the list does not hold is
+    *     refused where it is read);
+    *
+    * and then the transactions put together from their parts by `tx` (`segWitAnnTx`), with the
+    * block's size and hash, of the bytes the segments were read from, which the block decoder reads
+    * them into (`FlatBlock.Segments.block`). The block decoder's own reading
+    * (`FlatBlock.decodeShelley`) checks the list's length, the counts and the indices before any
+    * part is read ([[ofDecoded]]); this reading does not. An auxiliary key `decodeInt` does not
+    * read is refused as such, where its entry is read, apart from an index the bodies do not have.
+    * The CBOR of the whole block is parsed before any of it is read, as for every era: a block
+    * whose bytes are not CBOR is refused for that, wherever the fault is.
+    */
+  private def ofSegments[E <: EraTag, B, W, A](
+      segments: FlatBlock.Segments,
+      body: Bytes => Either[EraTxError, B],
+      wits: Bytes => Either[EraTxError, W],
+      aux: Bytes => Either[EraTxError, A]
+  )(
+      tx: (B, W, Option[A]) => Tx[TxLevel.Top, E]
+  ): Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[E])] =
+    def decoder[X](r: Either[xyz.kd5ujc.scarab.ledger.ChainError, X]) =
+      r.leftMap(AlonzoBlockError.Decode(_))
+    def era[X](r: Either[EraTxError, X]) = r.leftMap(AlonzoBlockError.of)
+    for
+      bodyNodes <- decoder(segments.bodies.flatMap(FlatBlock.Segments.list))
+      bodies <- era(bodyNodes.traverse(n => body(n.original)))
+      witNodes <- decoder(segments.witnesses.flatMap(FlatBlock.Segments.list))
+      witnesses <- era(witNodes.traverse(n => wits(n.original)))
+      entries <- decoder(segments.auxiliary.flatMap(FlatBlock.Segments.auxiliaryMap))
+      read <- entries.traverse { (k, v) =>
+        for
+          key <- decoder(FlatBlock.Segments.key(k))
+          value <- era(aux(v.original))
+        yield (key, (k, value))
+      }
+      _ <- decoder(
+        Either.cond(
+          !segments.version.atLeast(9) || read.map(_._1).distinct.sizeIs == read.size,
+          (),
+          FlatBlock.Segments.duplicate
+        )
+      )
+      // the last entry of an index kept, in the order of the indices
+      kept = SortedMap.from(read)
+      auxData <- decoder(kept.toVector.traverse { case (key, (k, value)) =>
+        FlatBlock.Segments.index(k, key, bodies.size).map(_ -> value)
+      }).map(_.toMap)
+      _ <- decoder(FlatBlock.Segments.counts(bodies.size, witnesses.size))
+      // the block's list of four items, checked after its header and body are read
+      _ <- decoder(segments.length)
+      envelope <- decoder(FlatBlock.Segments.block(segments))
+      hash <- Hash32
+        .fromBytes(envelope.bodyHash)
+        .leftMap(e => AlonzoBlockError.Projection(EraTxError.Vocab(e)))
+    yield (
+      envelope,
+      new ShelleyBlockBody[E](
+        bodies
+          .lazyZip(witnesses)
+          .lazyZip(bodies.indices)
+          .map((b, w, i) => tx(b, w, auxData.get(i))),
+        envelope.bodySize,
+        hash
+      )
+    )
+
+  /** Shelley's body of a Shelley block read up to its segments, in the reference's order
+    * ([[ofSegments]]), its parts read by Shelley's decoders in the pool parameters' `layout`.
+    */
+  private[era] def shelleyOfSegments(
+      segments: FlatBlock.Segments,
+      layout: StateLayout
+  ): Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[Shelley])] =
+    ofSegments[Shelley, ShelleyTxBody, ShelleyTxWits, ShelleyTxAuxData](
+      segments,
+      ShelleyTxBody.decode(_, layout),
+      ShelleyTxWits.decode,
+      ShelleyTxAuxData.decode
+    )(ShelleyTx.of)
+
+  /** Allegra's body of an Allegra block read up to its segments, in the reference's order
+    * ([[ofSegments]]), its parts read by Allegra's decoders in the pool parameters' `layout`.
+    */
+  private[era] def allegraOfSegments(
+      segments: FlatBlock.Segments,
+      layout: StateLayout
+  ): Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[Allegra])] =
+    ofSegments[Allegra, AllegraTxBody, AllegraTxWits, AllegraTxAuxData](
+      segments,
+      AllegraTxBody.decode(_, layout),
+      AllegraTxWits.decode,
+      AllegraTxAuxData.decode
+    )(AllegraTx.of)
+
+  /** Mary's body of a Mary block read up to its segments, in the reference's order
+    * ([[ofSegments]]), its parts read by Mary's decoders in the pool parameters' `layout`.
+    */
+  private[era] def maryOfSegments(
+      segments: FlatBlock.Segments,
+      layout: StateLayout
+  ): Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[Mary])] =
+    ofSegments[Mary, MaryTxBody, MaryTxWits, MaryTxAuxData](
+      segments,
+      MaryTxBody.decode(_, layout),
+      MaryTxWits.decode,
+      MaryTxAuxData.decode
+    )(MaryTx.of)
 
   /** Shelley's body of a Shelley block the decoder read, its parts read by Shelley's decoders in
     * the pool parameters' `layout` ([[ShelleyTxBody.decode]], [[ShelleyTxWits.decode]],
@@ -141,3 +263,80 @@ object ShelleyBlockBody:
     def txSeqBlockBody(body: BlockBody[Mary]): Vector[Tx[TxLevel.Top, Mary]] = body.txs
     def hashBlockBody(body: BlockBody[Mary]): Hash32 = body.hash
     def blockBodySize(protVer: ProtVer, body: BlockBody[Mary]): Long = body.size
+
+/** The blocks of Shelley, Allegra and Mary in the era's types, read from their bytes: the header
+  * TPraos's ([[TPraosBlockHeader]]), the body Shelley's, its segments read in the reference's order
+  * from the start ([[ShelleyBlockBody.ofSegments]]), so that a body the reference refuses is
+  * refused for the cause the reference gives (#85; Alonzo's and Babbage's readers read through the
+  * block decoder's reading first, [[AlonzoBlock]]). A refusal is typed by whose it is, as for
+  * Alonzo's and Babbage's blocks ([[AlonzoBlockError]]).
+  */
+object ShelleyEraBlock:
+  /** A block's bytes read once: the block decoder's reading of them (`envelope`, which the node's
+    * checks of the header and the body's commitment read, made once the segments are read) and the
+    * block in the era's types in the pool parameters' `layout`.
+    */
+  final class Read[E <: EraTag] private[ShelleyEraBlock] (
+      val envelope: FlatBlock.Shelley,
+      val layout: StateLayout,
+      val block: Block[TPraosBlockHeader, E]
+  )(using bb: EraBlockBody[E]):
+    /** What the block's transactions read from the UTxO set ([[AlonzoBlock.inputs]]). */
+    def inputs: SortedSet[TxIn] = AlonzoBlock.inputs(block)
+
+  /** The block encoded as `raw` as a block of `era`: read up to its segments
+    * (`FlatBlock.decodeSegments`), then its header as TPraos's and its body by `body`, in that
+    * order, the two made a block of the era by `block` (the era's body is `ShelleyBlockBody` at its
+    * own type), as the reference reads a block (`decodeRecordNamed "Block"`, `Block.hs:106`,
+    * cardano-ledger f649f975, the header before the body). A block of another era is
+    * [[AlonzoBlockError.OtherEra]].
+    */
+  private def readAs[E <: EraTag](
+      raw: Bytes,
+      layout: StateLayout,
+      era: ChainEra,
+      body: (
+          FlatBlock.Segments,
+          StateLayout
+      ) => Either[AlonzoBlockError, (FlatBlock.Shelley, ShelleyBlockBody[E])],
+      block: (TPraosBlockHeader, ShelleyBlockBody[E]) => Block[TPraosBlockHeader, E]
+  )(using EraBlockBody[E]): Either[AlonzoBlockError, Read[E]] =
+    for
+      segments <- FlatBlock
+        .decodeSegments(raw)
+        .leftMap(AlonzoBlockError.Decode(_))
+        .flatMap(_.leftMap(AlonzoBlockError.OtherEra(_)))
+      _ <- Either.cond(segments.era == era, (), AlonzoBlockError.OtherEra(segments.era))
+      header <- TPraosBlockHeader.fromHeader(segments.header)
+      (envelope, eraBody) <- body(segments, layout)
+    yield Read[E](envelope, layout, block(header, eraBody))
+
+  /** A Shelley block's bytes read as [[readAs]] reads them, its body Shelley's. */
+  def readShelley(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, Read[Shelley]] =
+    readAs[Shelley](
+      raw,
+      layout,
+      ChainEra.Shelley,
+      ShelleyBlockBody.shelleyOfSegments,
+      Block[TPraosBlockHeader, Shelley](_, _)
+    )
+
+  /** An Allegra block's bytes read as [[readAs]] reads them, its body Allegra's. */
+  def readAllegra(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, Read[Allegra]] =
+    readAs[Allegra](
+      raw,
+      layout,
+      ChainEra.Allegra,
+      ShelleyBlockBody.allegraOfSegments,
+      Block[TPraosBlockHeader, Allegra](_, _)
+    )
+
+  /** A Mary block's bytes read as [[readAs]] reads them, its body Mary's. */
+  def readMary(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, Read[Mary]] =
+    readAs[Mary](
+      raw,
+      layout,
+      ChainEra.Mary,
+      ShelleyBlockBody.maryOfSegments,
+      Block[TPraosBlockHeader, Mary](_, _)
+    )

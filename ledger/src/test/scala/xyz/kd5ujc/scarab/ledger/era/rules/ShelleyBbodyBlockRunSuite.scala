@@ -62,6 +62,26 @@ import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 class ShelleyBbodyBlockRunSuite extends FunSuite:
   import ShelleyBbodyBlockRunSuite.*
 
+  test("Shelley's bbodyTransition is only at the eras whose BBODY is Shelley's") {
+    // every other argument given: the era's evidence alone is resolved (`EraRule "BBODY" era ~
+    // BBODY era`, `Shelley/Rules/Bbody.hs:210`, cardano-ledger f649f975)
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "ShelleyBbody.bbodyTransition[cats.Id, Unit, Shelley](???, ???)(???)(using ???, ???, ???, ???, ???, ???, ???, ???, ???)"
+      )
+    )
+    assert(
+      scala.compiletime.testing.typeChecks(
+        "ShelleyBbody.bbodyTransition[cats.Id, Unit, Mary](???, ???)(???)(using ???, ???, ???, ???, ???, ???, ???, ???, ???)"
+      )
+    )
+    assert(
+      !scala.compiletime.testing.typeChecks(
+        "ShelleyBbody.bbodyTransition[cats.Id, Unit, xyz.kd5ujc.scarab.ledger.state.Alonzo](???, ???)(???)(using ???, ???, ???, ???, ???, ???, ???, ???, ???)"
+      )
+    )
+  }
+
   test(
     "Shelley, Allegra and Mary get a block run with no phase 2; the eras from Alonzo on do not"
   ) {

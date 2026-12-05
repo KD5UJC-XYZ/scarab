@@ -108,6 +108,114 @@ object ShelleyBbody:
         )
       )
 
+  /** `bbodyTransition` (`Shelley/Rules/Bbody.hs:207-238`, cardano-ledger f649f975; `:217-248` at
+    * 29a7d656 and 9df9f98c, the same but for the signal's type, `TPraosBbodySignal`), the one
+    * transition of `STS (BBODY era)` at Shelley, Allegra and Mary, generic in its era over the
+    * block, header and parameter classes, every failure recorded and injected into BBODY's
+    * ([[InjectBbodyFailure]]), in the reference's order:
+    *   - the body's size and hash against its header's (`:222-224`);
+    *   - LEDGERS (`:230-236`), at the header's slot and its epoch (`slotToEpochBoundary`,
+    *     `Slot.hs:93-97`), with the parameters and the chain's account, nested: `ledgers`, the
+    *     era's `EraRule "LEDGERS"` on the BBODY state's ledger state, its failures and events
+    *     embedded by the caller ([[EmbedLedgersInBbody]]);
+    *
+    * then the block counted for its issuer (`incrBlocks`, `:238`), from the blocks made before the
+    * block, which LEDGERS does not change. Unlike Alonzo's (`AlonzoBbody.alonzoBbodyTransition`) it
+    * has no test of the block's execution units: these eras have no scripts that spend them. The
+    * epoch of the slot is `Globals` ' geometry's; one outside `EpochNo` is raised
+    * ([[LedgerFailure.Vocab]]).
+    */
+  def bbodyTransition[F[_], H, E <: EraTag](env: BbodyEnv[E], block: Block[H, E])(
+      ledgers: (LedgersEnv[E], Vector[Tx[TxLevel.Top, E]]) => F[Unit]
+  )(using
+      m: Monad[F],
+      h: EraBlockHeader[H, E],
+      bb: EraBlockBody[E],
+      p: EraPParams[E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, ShelleyBbodyState[E]],
+      judge: Judge[F, BbodyPredFailure[E]],
+      shelley: InjectBbodyFailure[ShelleyBbodyPredFailure[E], E],
+      defect: Raise[F, LedgerDefect]
+  )(using @unused era: ShelleyBbodyEra[E]): F[Unit] =
+    val pp = env.bbodyPp
+    val txs = bb.txSeqBlockBody(block.blockBody)
+    val bhSlot = h.slotNoBlockHeader(block).toBigInt
+    for
+      _ <- bbodyTest(validateBlockBodySize(block, p.ppProtocolVersionL.get(pp)))
+      _ <- bbodyTest(validateBlockBodyHash(block))
+      globals <- ask.ask[Globals]
+      epoch = globals.epochOf(bhSlot)
+      firstSlot = globals.firstSlot(epoch)
+      curEpoch <- Sts.lift[F, LedgerDefect, EpochNo](
+        EpochNo.fromBigInt(epoch).leftMap(LedgerFailure.Vocab(_))
+      )
+      _ <- judge.nest(ledgers(LedgersEnv[E](bhSlot, curEpoch, pp, env.bbodyAccount), txs))
+      _ <- state.modify(s =>
+        s.copy(blocksMade = incrBlocks(block, firstSlot, p.ppDG.get(pp), s.blocksMade))
+      )
+    yield ()
+
+/** BBODY of Shelley, Allegra and Mary, which run Shelley's (`type instance EraRule "BBODY"
+  * ShelleyEra = BBODY ShelleyEra`, `Shelley/Era.hs:191`, cardano-ledger f649f975; `= Shelley.BBODY
+  * AllegraEra`, `Allegra/Era.hs:45`; `= Shelley.BBODY MaryEra`, `Mary/Era.hs:35`): the one
+  * transition of `STS (BBODY era)` (`Shelley/Rules/Bbody.hs:182-205`),
+  * [[ShelleyBbody.bbodyTransition]], with the era's LEDGERS, Shelley's
+  * ([[ShelleyLedgers.shelleyLedgersTransition]], which `EraRule "LEDGERS"` names at the three,
+  * `Shelley/Era.hs:203`, `Allegra/Era.hs:57`, `Mary/Era.hs:47`), its failures and events embedded
+  * ([[EmbedLedgersInBbody]], `Embed ledgers (BBODY era)`, `Shelley/Rules/Bbody.hs:287-298`).
+  * Allegra's and Mary's `Rules/Bbody.hs` hold only the era's failure type and injections
+  * ([[InjectBbodyFailure]]). The signal is the later builds': a block whose header `H` has
+  * `EraBlockHeader` and `TPraosEraBlockHeader` (`TPraosBbodySignal`, `Shelley/Rules/Bbody.hs:204`
+  * and `:229`, cardano-ledger 29a7d656 and 9df9f98c; at f649f975 `BbodySignal`, `EraBlockHeader`
+  * alone), which no rule reads but the entry point asks for, as Alonzo's does ([[AlonzoEraBbody]]).
+  * BBODY's transition is the same at the three builds; what differs by build is below it, in the
+  * injections into LEDGER and UTXO of the build that `context` carries.
+  */
+object ShelleyEraBbody:
+  /** The era's BBODY on `block`, with `context`, `verdicts` and `decoder` for its transactions. */
+  def shelleyEraBbody[F[_]: Monad, H, E <: EraTag](
+      env: BbodyEnv[E],
+      block: Block[H, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      h: EraBlockHeader[H, E],
+      @unused tpraos: TPraosEraBlockHeader[H, E],
+      bb: EraBlockBody[E],
+      t: EraTx[E],
+      c: EraCertState[E],
+      a: ShelleyEraAccounts[E],
+      p: EraPParams[E],
+      rep: IsShelleyTxCert[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      embedDelpl: EmbedDelplInDelegs[E],
+      embedInDelpl: EmbedInDelpl[E],
+      pool: InjectPool[E],
+      annotated: Tx[TxLevel.Top, E] =:= StAnnTx[TxLevel.Top, E],
+      cache: StAnnTxCache[E] =:= Unit,
+      injectLedger: InjectLedgerFailure[ShelleyLedgerPredFailure[E], E],
+      embedInLedger: EmbedInShelleyLedger[E],
+      embedLedger: EmbedLedgerInLedgers[E],
+      embed: EmbedLedgersInBbody[E],
+      shelley: InjectBbodyFailure[ShelleyBbodyPredFailure[E], E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, ShelleyBbodyState[E]],
+      judge: Judge[F, BbodyPredFailure[E]],
+      events: Tell[F, Chain[BbodyEvent[E]]],
+      utxow: UtxowRule[F, E],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, E],
+      era: ShelleyBbodyEra[E]
+  ): F[Unit] =
+    ShelleyBbody.bbodyTransition[F, H, E](env, block) { (ledgersEnv, txs) =>
+      given Stateful[F, LedgerState[E]] = state.focus(ShelleyBbodyState.ls[E])
+      given Judge[F, LedgersPredFailure[E]] = judge.contramap(embed.wrapFailed)
+      given Tell[F, Chain[LedgersEvent[E]]] = told(events)(embed.wrapEvent)
+      ShelleyLedgers.shelleyLedgersTransition[F, E](ledgersEnv, txs, context, verdicts, decoder)
+    }
+
 /** A test of BBODY's predicates, its failures recorded, each injected into era `E` 's BBODY failure
   * (`?! injectFailure`, `failOnJust`).
   */
