@@ -638,6 +638,61 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .fold(e => fail(e.message), _.map(_.hex))
       case other => fail(s"$era: the flat pool did not refuse it: $other")
 
+  test(
+    "a Conway transaction kept across a rollback into Babbage keeps its ticket's reference-script charge, and the next submission waits"
+  ) {
+    // admitted in Conway spending an output with a reference script of `size` bytes (its second
+    // measure), then decoded again in Babbage across the rollback (11.2, Leios): the ticket keeps its
+    // measure (`Mempool/Impl/Common.hs:517-518`, ouroboros-consensus 808e4005), so the pool, whose
+    // Babbage capacity has no reference-script bytes, is over it there and the next submission waits
+    // for room (`Mempool/Update.hs:240-248`, ouroboros-consensus 2416493b)
+    val size = 1000
+    val (scriptOutput, _) = TxKit.tx(
+      Vector(txIn(1)),
+      Vector(bob.address() -> (99 * ada)),
+      ada,
+      Vector(alice),
+      referenceScript = Some(
+        xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2 -> Bytes(Vector.fill(size)(1.toByte))
+      )
+    )
+    val script = MempoolState.parse(scriptOutput).fold(r => fail(r.message), _._2.body.outputs.head)
+    val conway = TxKit.ledger(1)
+    val withScript = conway.withUtxo(conway.utxo.updated(txIn(50), script))
+    val (spend, id) =
+      TxKit.tx(Vector(txIn(50)), Vector(alice.address() -> (89 * ada)), 10 * ada, Vector(bob))
+    val (held, entry) = MempoolState
+      .empty(Right(withScript), tip, None)
+      .add(Submission(Era.Conway.index, spend), redecoding, Source.Local)
+      .fold(r => fail(r.message), identity)
+    assertEquals((entry.id, entry.refScriptBytes), (id, size.toLong))
+    given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
+    val babbage = EarlierPools.ledger(
+      LedgerMempoolEra.SBabbage,
+      NativeRules.stateIn[Babbage](
+        7,
+        Vector(txIn(50) -> script) ++ (2 to 3).toVector.map(i => txIn(i) -> funds)
+      )
+    )
+    val (rolledBack, dropped) = held.sync(Right(babbage), tip, redecoding)
+    assertEquals(dropped, Vector.empty, "the transaction applies in Babbage")
+    assertEquals(
+      rolledBack.entries.map(e => (e.era, e.ticket)),
+      Vector(Era.Babbage -> entry.ticket)
+    )
+    // `GetMeasures`: the ticket's charge, over a capacity of no reference-script bytes
+    val measured = LocalMonitor.snapshot(rolledBack)
+    assertEquals(measured.txs.map(_.measure.refScriptsBytes), Vector(size.toLong))
+    assertEquals(measured.capacity.refScriptsBytes, 0L)
+    assertEquals(rolledBack.used.refScriptsBytes, size.toLong)
+    // the next submission waits for room, in that component
+    val (next, _) = payment(Era.Babbage, i = 2)
+    rolledBack.add(Submission(Era.Babbage.index, next), redecoding, Source.Local) match
+      case Left(full: Rejection.Full) =>
+        assertEquals(full.dimension, xyz.kd5ujc.scarab.ledger.CapacityDimension.RefScriptBytes)
+      case other => fail(s"not waiting for room: $other")
+  }
+
   /** The flat judgments of `raws` in turn on `ledger(era)` 's state. */
   private def flatOf(
       era: Era,

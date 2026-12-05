@@ -195,7 +195,11 @@ object Capacity:
     * kept through revalidation, as the reference keeps a ticket's measure.
     */
   def measure(entry: Entry): TxMeasure = entry.held match
-    case Held.InEarlier(held)  => EarlierEras.measure(held.read)
+    // a ticket keeps its reference-script charge: a Conway transaction held across a rollback into an
+    // earlier era keeps the measure it was admitted with (`Mempool/Impl/Common.hs:517-518`,
+    // ouroboros-consensus 808e4005)
+    case Held.InEarlier(held) =>
+      EarlierEras.measure(held.read).copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InConway(held)   => held.read.measure.copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InDijkstra(held) => dijkstraMeasure(held.read.tx, entry.refScriptBytes)
 
