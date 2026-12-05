@@ -1,0 +1,184 @@
+{
+ "entries": {
+  "def node.ntc.LedgerFailureCbor.allegra": {
+   "class": "Mirror",
+   "digest": "549045b96ea067eb",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "EncCBOR (ShelleyLedgerPredFailure AllegraEra), Allegra's UTXO",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxo.hs",
+     "lines": [
+      339,
+      351
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "OutputTooBigUTxO"
+    }
+   ]
+  },
+  "def node.ntc.LedgerFailureCbor.alonzo": {
+   "class": "Mirror",
+   "digest": "eb120ff5bc18b1ac",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "EncCBOR (ShelleyLedgerPredFailure AlonzoEra), Alonzo's UTXOW, UTXO and UTXOS",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
+     "lines": [
+      169,
+      176
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyInAlonzoUtxowPredFailure"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      647,
+      685
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "UtxosFailure"
+    }
+   ]
+  },
+  "def node.ntc.LedgerFailureCbor.applyTxError": {
+   "class": "Mirror",
+   "digest": "557e3ee8897b96bd",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "EncCBOR (ApplyTxError era) of Shelley to Babbage in the hard-fork combinator's wrapper",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      325,
+      328
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyApplyTxError"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage.hs",
+     "lines": [
+      59,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "BabbageApplyTxError"
+    }
+   ]
+  },
+  "def node.ntc.LedgerFailureCbor.babbage": {
+   "class": "Mirror",
+   "digest": "e937afcec588a8fb",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "EncCBOR (ShelleyLedgerPredFailure BabbageEra), Babbage's UTXOW and UTXO",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxow.hs",
+     "lines": [
+      153,
+      157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AlonzoInBabbageUtxowPredFailure"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Utxo.hs",
+     "lines": [
+      553,
+      556
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AlonzoInBabbageUtxoPredFailure"
+    }
+   ]
+  },
+  "def node.ntc.LedgerFailureCbor.mary": {
+   "class": "Mirror",
+   "digest": "1c0f71f3a1a772cf",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "EncCBOR (ShelleyLedgerPredFailure MaryEra), Allegra's UTXO",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxo.hs",
+     "lines": [
+      339,
+      351
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "OutputTooBigUTxO"
+    }
+   ]
+  },
+  "def node.ntc.LedgerFailureCbor.shelley": {
+   "class": "Mirror",
+   "digest": "db7016f1f9430b83",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "EncCBOR (ShelleyLedgerPredFailure ShelleyEra) and the rules it nests",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      215,
+      221
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyLedgerPredFailure"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.LedgerFailureCbor.NoReferenceEncoding#message",
+    "enum node.ntc.LedgerFailureCbor.NoReferenceEncoding",
+    "object node.ntc.LedgerFailureCbor",
+    "type node.ntc.LedgerFailureCbor.Unencodable"
+   ],
+   "reason": "the encoder's module and what it cannot write: a context error of the node's own or of a version these eras' ledgers never reach, and a certificate no script names, which the reference has no constructor for"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/LedgerFailureCbor.scala"
+}
