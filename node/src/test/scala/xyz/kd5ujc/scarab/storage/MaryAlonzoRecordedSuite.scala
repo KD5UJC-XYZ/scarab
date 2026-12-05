@@ -7,7 +7,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoGenesis
 import xyz.kd5ujc.scarab.ledger.rules.{NativeRules, Translate}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Mary}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, FuturePParams, Mary}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, HaskellStateCodecs}
 
@@ -17,9 +17,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, HaskellStateCodecs
   * its Alonzo genesis is the cluster's (`fixtures/eras/genesis/alonzo-genesis.json`, the same file
   * every run of the cluster writes). The Mary epoch's parameters, upgraded with the genesis
   * (`upgradePParams`, cardano-ledger f649f975 `Alonzo/Translation.hs:64-65`), are the previous
-  * parameters of the first Alonzo epoch, which NEWEPOCH moved there. A Haskell Mary state holds
-  * none of Alonzo's fields, so the flat step this replaced, which kept the record's and set only
-  * the cost per word, gave no prices, units or cost models here.
+  * parameters of the first Alonzo epoch, which NEWEPOCH moved there, and the upgrade of its
+  * potential prediction their current parameters, which NEWEPOCH adopted. A Haskell Mary state
+  * holds none of Alonzo's fields, so the flat step this replaced, which kept the record's and set
+  * only the cost per word, gave no prices, units or cost models here.
   */
 class MaryAlonzoRecordedSuite extends FunSuite:
   private given ReferenceBuild = ReferenceBuild.Default
@@ -55,7 +56,41 @@ class MaryAlonzoRecordedSuite extends FunSuite:
     val globals = NativeRules.globals(NativeRules.ledgerGlobals.copy(alonzo = upgrade))
     val translated = right("translation")(Translate.maryToAlonzo(globals, mary))
     val reference = alonzo.es.ls.utxo.gov.prevPParams
-    assertEquals(translated.es.ls.utxo.gov.curPParams, reference)
+    val maryGov = mary.es.ls.utxo.gov
+    val gov = translated.es.ls.utxo.gov
+    assertEquals(gov.curPParams, reference)
     // the genesis's PlutusV1 cost model only, not the one its `extraConfig` injects
     assertEquals(reference.costModels.keySet, Set(0))
+    // each record is its own Mary record's upgrade: the Mary state holds three that differ (the
+    // previous at protocol 3.0, the current at 4.0, a potential prediction at 5.0), each keeping its
+    // Mary fields but the minimum UTxO value and taking Alonzo's that the reference recorded
+    def upgraded(p: xyz.kd5ujc.scarab.ledger.ProtocolParams) =
+      p.copy(
+        minUTxOValue = 0,
+        coinsPerUTxOWord = reference.coinsPerUTxOWord,
+        costModels = reference.costModels,
+        priceMem = reference.priceMem,
+        priceSteps = reference.priceSteps,
+        maxTxExUnits = reference.maxTxExUnits,
+        maxBlockExUnits = reference.maxBlockExUnits,
+        maxValueSize = reference.maxValueSize,
+        collateralPercentage = reference.collateralPercentage,
+        maxCollateralInputs = reference.maxCollateralInputs
+      )
+    val prediction = maryGov.futurePParams match
+      case FuturePParams.PotentialPParamsUpdate(Some(p)) => p
+      case other => fail(s"not a potential prediction: $other")
+    assertEquals(
+      Vector(maryGov.prevPParams, maryGov.curPParams, prediction).map(_.protocolMajor),
+      Vector(BigInt(3), BigInt(4), BigInt(5))
+    )
+    assertEquals(gov.prevPParams, upgraded(maryGov.prevPParams))
+    assertEquals(gov.curPParams, upgraded(maryGov.curPParams))
+    // the prediction stays a potential one, upgraded; NEWEPOCH adopted it as the reference's
+    // current parameters of the first Alonzo epoch
+    assertEquals(
+      gov.futurePParams,
+      FuturePParams.PotentialPParamsUpdate(Some(upgraded(prediction)))
+    )
+    assertEquals(upgraded(prediction), alonzo.es.ls.utxo.gov.curPParams)
   }
