@@ -1,0 +1,91 @@
+{
+ "_comment": "The scope of the re-pin inventory (scripts/reference_inventory.py, checked by scripts/check_reference_inventory.py; REF-6). repositories: per upstream repository, the files watched (watch), the watched files that are tests, whose test cases form the tests list (tests), and the module rules: each decides not-applicable for every unit of the files its globs match, with a reason class and why. A rule is no broader than its reason: code that a reviewer must read stays out of the rules. builds: per case of ReferenceBuild, the slots (the repository of each pin, where its revision comes from: ReferenceBuild's pins, or the source-repository-package of the node's cabal.project; and the paths it covers when two slots share a repository), the baseline (the pins in force when the inventory began), the repositories the node's cabal.project pins that are not inventoried (unwatched, each with why) and the upstream branch each slot tracks for the scheduled watch. watch: the labels and milestone of the watch issue.",
+ "repositories": {
+  "IntersectMBO/cardano-node": {
+   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
+   "tests": ["**/test/**", "cardano-testnet/**"],
+   "rules": [
+    {"globs": ["bench/**", "scripts/**", "cardano-node-chairman/**", "cardano-node-capi/**", "cardano-submit-api/**", "cardano-tracer/**", "plutus-example/**", "nix/**", "ci/**"], "reason": "tooling", "why": "benchmarks, release scripts, the chairman, the C API, the submit API, the trace collector and the build: programs beside the node, not the node"},
+    {"globs": ["trace-forward/**", "ekg-forward/**", "cardano-node/src/Cardano/Node/Tracing/**", "cardano-node/src/Cardano/Node/Tracing.hs"], "reason": "tracing", "why": "trace and metric forwarding and the node's tracers: what the node reports, which the trace and metric registers cover, not what it does"}
+   ]
+  },
+  "IntersectMBO/ouroboros-consensus": {
+   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
+   "tests": ["**/test/**", "**/unstable-*testlib*/**", "**/unstable-mempool-test-utils/**"],
+   "rules": [
+    {"globs": ["**/bench/**", "**/app/**", "scripts/**", "docs/**", "ouroboros-consensus-cardano/src/unstable-cardano-tools/**", "ouroboros-consensus-cardano/src/unstable-snapshot-conversion/**"], "reason": "tooling", "why": "benchmarks, db-analyser, db-synthesizer, db-truncater, immdb-server, the snapshot converter, release scripts and documentation: programs beside the node"},
+    {"globs": ["tracing/**"], "reason": "tracing", "why": "the consensus tracers' rendering: what the node reports, not what it does"},
+    {"globs": ["ouroboros-consensus/src/unstable-mock-block/**", "ouroboros-consensus-cardano/src/unstable-byronspec/**"], "reason": "test-only", "why": "the mock block and the Byron specification, which only tests run"}
+   ]
+  },
+  "IntersectMBO/cardano-ledger": {
+   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
+   "tests": ["**/test/**", "**/testlib/**", "**/test-suite/**", "**/tasty-compat/**", "libs/cardano-ledger-test/**", "libs/cardano-ledger-conformance/**"],
+   "rules": [
+    {"globs": ["**/bench/**", "**/benchProperty/**", "**/app/**", "libs/ledger-state/**", "libs/plutus-preprocessor/**", "libs/cardano-ledger-repl-environment/**", "scripts/**", "doc/**", "docs/**"], "reason": "tooling", "why": "benchmarks, the ledger-state analyser, the Plutus script preprocessor, the REPL environment and documentation: programs beside the ledger"}
+   ]
+  },
+  "IntersectMBO/ouroboros-network": {
+   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
+   "tests": ["**/test/**", "**/tests/**", "**/tests-lib/**", "**/sim-tests/**", "**/io-tests/**", "quickcheck-monoids/**"],
+   "rules": [
+    {"globs": ["**/bench/**", "**/demo/**", "scripts/**", "docs/**", "cardano-diffusion/ping/**"], "reason": "tooling", "why": "benchmarks, demos, the ping client, scripts and documentation: programs beside the node"},
+    {"globs": ["**/tracing/**"], "reason": "tracing", "why": "the network tracers' rendering: what the node reports, not what it does"}
+   ]
+  },
+  "IntersectMBO/cardano-base": {
+   "watch": ["**/*.hs", "**/*.cabal", "cabal.project"],
+   "tests": ["**/test/**", "**/testlib/**"],
+   "rules": [
+    {"globs": ["**/bench/**", "scripts/**"], "reason": "tooling", "why": "benchmarks and scripts: programs beside the libraries"}
+   ]
+  },
+  "IntersectMBO/cardano-keys": {
+   "watch": ["**/*.hs", "**/*.cabal", "cabal.project"],
+   "tests": ["**/test/**"],
+   "rules": []
+  }
+ },
+ "builds": {
+  "Release11_1": {
+   "slots": {
+    "node": {"repository": "IntersectMBO/cardano-node", "from": "ReferenceBuild"},
+    "ledger": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "excludePaths": ["libs/cardano-ledger-binary/**"]},
+    "binary": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "paths": ["libs/cardano-ledger-binary/**"]},
+    "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"}
+   },
+   "baseline": {"node": "11.1.3", "ledger": "f649f9751074d2ab3de033fc3912f29c9862c1f5", "binary": "048b78d2807ce9644dbe483c605625824f6be88f", "consensus": "82ecba329d7d054340bf707d44fe6e9ac27cec40"},
+   "unwatched": {}
+  },
+  "Release11_2": {
+   "slots": {
+    "node": {"repository": "IntersectMBO/cardano-node", "from": "ReferenceBuild"},
+    "ledger": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "excludePaths": ["libs/cardano-ledger-binary/**"]},
+    "binary": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "paths": ["libs/cardano-ledger-binary/**"]},
+    "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"}
+   },
+   "baseline": {"node": "11.2.1", "ledger": "29a7d65663f476909981d2757da2b07f16d21040", "binary": "29a7d65663f476909981d2757da2b07f16d21040", "consensus": "808e400545729b1246ba4393c69326ec4a04a730"},
+   "unwatched": {}
+  },
+  "Leios": {
+   "slots": {
+    "node": {"repository": "IntersectMBO/cardano-node", "from": "ReferenceBuild"},
+    "ledger": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "excludePaths": ["libs/cardano-ledger-binary/**"]},
+    "binary": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "paths": ["libs/cardano-ledger-binary/**"]},
+    "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"},
+    "network": {"repository": "IntersectMBO/ouroboros-network", "from": "cabal.project"},
+    "base": {"repository": "IntersectMBO/cardano-base", "from": "cabal.project"},
+    "keys": {"repository": "IntersectMBO/cardano-keys", "from": "cabal.project"}
+   },
+   "baseline": {"node": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13", "ledger": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "binary": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "consensus": "d91b355756945df073f0acce83e24c021e7b0d88"},
+   "unwatched": {
+    "IntersectMBO/cardano-api": "not inventoried yet: the node reads its genesis, protocol and key files partly through cardano-api, whose large client surface needs a narrower watch first (#1664)",
+    "IntersectMBO/cardano-cli": "the operator's command-line tool, which the node does not run",
+    "IntersectMBO/typed-protocols": "the mini-protocol framework: its changes reach the node through ouroboros-network's protocol definitions, which are inventoried",
+    "IntersectMBO/cardano-config": "not inventoried yet: the node's configuration file schema, which the node module's configuration reader mirrors (#1664)"
+   },
+   "track": {"node": "leios-main", "ledger": "leios-main", "binary": "leios-main", "consensus": "leios-main", "network": "leios-main", "base": "leios-main"}
+  }
+ },
+ "watch": {"labels": ["area:scripts", "priority:P1", "status:backlog"], "milestone": "leios-dijkstra"}
+}

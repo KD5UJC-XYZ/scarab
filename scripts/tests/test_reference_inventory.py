@@ -1,0 +1,328 @@
+# SPDX-License-Identifier: Apache-2.0
+"""reference_inventory and check_reference_inventory: the generated list, the chain of re-pins, the decisions the
+guard requires, and the watch issue, on synthetic repositories (no network)."""
+from pathlib import Path
+import io
+import json
+import sys
+import tarfile
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_reference_inventory as check
+import reference_inventory as ri
+
+OLD = 'a' * 40
+NEW = 'b' * 40
+LEDGER = 'c' * 40
+CONSENSUS_OLD = 'd' * 40
+CONSENSUS_NEW = 'e' * 40
+NETWORK_OLD = '1' * 40
+NETWORK_NEW = '2' * 40
+
+PROJECT = '''packages: cardano-node
+
+source-repository-package
+  type: git
+  location: https://github.com/IntersectMBO/ouroboros-network
+  tag: {network}
+  --sha256: sha256-x
+  subdir:
+    network-mux
+    ouroboros-network
+
+-- source-repository-package
+--   location: https://github.com/IntersectMBO/cardano-cli
+
+source-repository-package
+  type: git
+  location: https://github.com/IntersectMBO/cardano-api.git
+  tag: {api}
+'''
+
+MEMPOOL_OLD = '''module Mempool where
+
+capacity :: Int -> Int
+capacity x = x
+
+removedRule :: Int
+removedRule = 1
+'''
+MEMPOOL_NEW = '''module Mempool where
+
+-- | Reworded.
+capacity :: Int -> Int
+capacity x = if quorum then x else 0
+
+quorum :: Bool
+quorum = True
+'''
+TEST_OLD = '''module Test.Mempool where
+
+tests :: TestTree
+tests = testGroup "Mempool" [testCase "capacity" t1]
+
+helper :: Int
+helper = 1
+'''
+TEST_NEW = '''module Test.Mempool where
+
+tests :: TestTree
+tests = testGroup "Mempool" [testCase "capacity" t1, testCase "no quorum, no capacity" t2]
+
+helper :: Int
+helper = 2
+'''
+
+TREES = {
+    ('IntersectMBO/cardano-node', OLD): {'cabal.project': PROJECT.format(network=NETWORK_OLD, api='f' * 40)},
+    ('IntersectMBO/cardano-node', NEW): {'cabal.project': PROJECT.format(network=NETWORK_NEW, api='f' * 40)},
+    ('IntersectMBO/cardano-ledger', LEDGER): {'eras/Rules.hs': 'module Rules where\n\nr :: Int\nr = 1\n'},
+    ('IntersectMBO/ouroboros-consensus', CONSENSUS_OLD): {
+        'src/Mempool.hs': MEMPOOL_OLD, 'test/Test/Mempool.hs': TEST_OLD, 'tracing/Trace.hs': 'module Trace where\n',
+        'README.md': 'not watched'},
+    ('IntersectMBO/ouroboros-consensus', CONSENSUS_NEW): {
+        'src/Mempool.hs': MEMPOOL_NEW, 'test/Test/Mempool.hs': TEST_NEW,
+        'tracing/Trace.hs': 'module Trace where\n\nt :: Int\nt = 1\n', 'cddl/notify.cddl': 'notify = [0]\n',
+        'README.md': 'still not watched'},
+    ('IntersectMBO/ouroboros-network', NETWORK_OLD): {'mux/Mux.hs': 'module Mux where\n\nm :: Int\nm = 1\n'},
+    ('IntersectMBO/ouroboros-network', NETWORK_NEW): {'mux/Mux.hs': 'module Mux where\n\nm :: Int\nm = 1\n'},
+}
+
+SCOPE = {
+    'repositories': {
+        'IntersectMBO/cardano-node': {'watch': ['**/*.hs', 'cabal.project'], 'tests': [], 'rules': []},
+        'IntersectMBO/cardano-ledger': {'watch': ['**/*.hs'], 'tests': [], 'rules': []},
+        'IntersectMBO/ouroboros-consensus': {
+            'watch': ['**/*.hs', '**/*.cddl'], 'tests': ['test/**'],
+            'rules': [{'globs': ['tracing/**'], 'reason': 'tracing', 'why': 'what the node reports'}]},
+        'IntersectMBO/ouroboros-network': {'watch': ['**/*.hs'], 'tests': [], 'rules': []},
+    },
+    'builds': {'Leios': {
+        'slots': {
+            'node': {'repository': 'IntersectMBO/cardano-node', 'from': 'ReferenceBuild'},
+            'ledger': {'repository': 'IntersectMBO/cardano-ledger', 'from': 'ReferenceBuild',
+                       'excludePaths': ['libs/binary/**']},
+            'binary': {'repository': 'IntersectMBO/cardano-ledger', 'from': 'ReferenceBuild',
+                       'paths': ['libs/binary/**']},
+            'consensus': {'repository': 'IntersectMBO/ouroboros-consensus', 'from': 'ReferenceBuild'},
+            'network': {'repository': 'IntersectMBO/ouroboros-network', 'from': 'cabal.project'}},
+        'baseline': {'node': OLD, 'ledger': LEDGER, 'binary': LEDGER, 'consensus': CONSENSUS_OLD},
+        'unwatched': {'IntersectMBO/cardano-api': 'a client library'},
+        'track': {'consensus': 'leios-main'}}},
+}
+OLD_PINS = {'node': OLD, 'ledger': LEDGER, 'binary': LEDGER, 'consensus': CONSENSUS_OLD}
+NEW_PINS = {'node': NEW, 'ledger': LEDGER, 'binary': LEDGER, 'consensus': CONSENSUS_NEW}
+
+
+def fake_fetch(repository: str, revision: str, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(target, 'w:gz') as tar:
+        for path, text in TREES[(repository, revision)].items():
+            data = text.encode()
+            info = tarfile.TarInfo(f'{repository.split("/")[1]}-{revision}/{path}')
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.sources = ri.Sources(Path(self.temporary.name), fake_fetch)
+
+    def units(self) -> ri.Units:
+        return ri.generate_units(SCOPE, 'Leios', OLD_PINS, NEW_PINS, self.sources)
+
+    def inventory(self, decisions: dict | None = None, units: ri.Units | None = None) -> ri.Inventory:
+        document = {'schema': ri.DECISIONS_SCHEMA, 'build': 'Leios', 'decisions': decisions or {}}
+        return ri.Inventory('Leios-aaaaaaaa-bbbbbbbb', units or self.units(), document, ri.decisions_text(document))
+
+
+class GlobsAndProjectTest(unittest.TestCase):
+    def test_globs(self):
+        self.assertTrue(ri.matches(['**/test/**'], 'a/test/B.hs'))
+        self.assertTrue(ri.matches(['**/test/**'], 'test/B.hs'))
+        self.assertFalse(ri.matches(['**/test/**'], 'a/testlib/B.hs'))
+        self.assertTrue(ri.matches(['**/*.hs'], 'Setup.hs'))
+        self.assertFalse(ri.matches(['src/*.hs'], 'src/a/B.hs'))
+        self.assertTrue(ri.matches(['src/unstable-*testlib*/**'], 'src/unstable-cardano-testlib/X.hs'))
+
+    def test_the_source_packages_of_a_cabal_project(self):
+        self.assertEqual(ri.source_packages(PROJECT.format(network=NETWORK_NEW, api='f' * 40)),
+                         {'IntersectMBO/ouroboros-network': NETWORK_NEW, 'IntersectMBO/cardano-api': 'f' * 40})
+        with self.assertRaises(ri.InventoryError):
+            ri.source_packages('source-repository-package\n  type: git\n  tag: ' + NEW + '\n')
+
+    def test_reference_build_cases_are_read_and_an_unreadable_one_fails(self):
+        builds = ri.reference_builds()
+        self.assertIn('Leios', builds)
+        self.assertEqual(set(builds['Leios']), set(ri.BUILD_SLOTS))
+
+
+class GenerateTest(Fixture):
+    def test_the_items_of_a_re_pin(self):
+        units = self.units()
+        found = {(i.id, i.list, i.change) for i in units.items}
+        consensus = 'IntersectMBO/ouroboros-consensus'
+        self.assertEqual(found, {
+            (f'IntersectMBO/cardano-node:cabal.project:file', 'definitions', 'changed'),
+            (f'{consensus}:cddl/notify.cddl:file', 'definitions', 'added'),
+            (f'{consensus}:src/Mempool.hs:value capacity', 'definitions', 'changed'),
+            (f'{consensus}:src/Mempool.hs:value quorum', 'definitions', 'added'),
+            (f'{consensus}:src/Mempool.hs:value removedRule', 'definitions', 'removed'),
+            (f'{consensus}:test/Test/Mempool.hs:value tests', 'tests', 'changed'),
+            (f'{consensus}:tracing/Trace.hs:value t', 'definitions', 'added'),
+        })
+        tests = next(i for i in units.items if i.list == 'tests')
+        self.assertEqual(tests.tests, ('Mempool', 'capacity', 'no quorum, no capacity'))
+        self.assertEqual(units.header['to']['network']['revision'], NETWORK_NEW)
+        self.assertIn({'repository': 'IntersectMBO/cardano-api', 'revision': 'f' * 40}, units.header['dependencies'])
+        self.assertEqual(units.header['digest'], ri.items_digest(units))
+
+    def test_the_list_reads_back_and_an_edited_list_is_refused(self):
+        units = self.units()
+        text = units.text()
+        self.assertEqual(ri.parse_units(text, 'x').items, units.items)
+        lines = text.split('\n')
+        with self.assertRaises(ri.InventoryError):
+            ri.parse_units('\n'.join([lines[0]] + lines[2:]) + 'x', 'x')
+        with self.assertRaises(ri.InventoryError):
+            ri.parse_units('\n'.join([lines[0], lines[2], lines[1]] + lines[3:]), 'x')
+
+    def test_two_slots_that_overlap_are_refused(self):
+        scope = json.loads(json.dumps(SCOPE))
+        del scope['builds']['Leios']['slots']['binary']['paths']
+        pins = dict(NEW_PINS, ledger=LEDGER, binary=LEDGER)
+        old = dict(OLD_PINS)
+        TREES[('IntersectMBO/cardano-ledger', 'f' * 40)] = {'eras/Rules.hs': 'module Rules where\n'}
+        self.addCleanup(TREES.pop, ('IntersectMBO/cardano-ledger', 'f' * 40))
+        with self.assertRaises(ri.InventoryError):
+            ri.generate_units(scope, 'Leios', dict(old, ledger='f' * 40, binary='f' * 40), pins, self.sources)
+
+
+class ChainTest(Fixture):
+    def test_binding_pending_and_orphaned_inventories(self):
+        inventory = self.inventory()
+        at_baseline = ri.chain('Leios', OLD_PINS, OLD_PINS, [inventory])
+        self.assertEqual((at_baseline.binding, at_baseline.pending, at_baseline.reached), ((), (inventory,), True))
+        moved = ri.chain('Leios', OLD_PINS, NEW_PINS, [inventory])
+        self.assertEqual((moved.binding, moved.pending, moved.reached), ((inventory,), (), True))
+        elsewhere = dict(NEW_PINS, consensus='9' * 40)
+        missing = ri.chain('Leios', OLD_PINS, elsewhere, [inventory])
+        self.assertFalse(missing.reached)
+        self.assertEqual(missing.orphans, (inventory,))
+
+
+class CheckTest(Fixture):
+    def problems(self, decisions: dict, binding: bool = True) -> list[str]:
+        root = Path(self.temporary.name)
+        (root / 'node').mkdir(exist_ok=True)
+        (root / 'node' / 'Mempool.scala').write_text('')
+        return check.check_inventory(self.inventory(decisions), SCOPE, binding, True,
+                                     {'MempoolSuite'}, root)
+
+    def test_a_binding_inventory_needs_a_decision_for_each_item_a_rule_does_not_decide(self):
+        problems = self.problems({})
+        self.assertIn('6 items have no decision and no module rule', problems[0])
+        self.assertEqual(self.problems({}, binding=False), [])
+
+    def test_a_complete_inventory_passes(self):
+        consensus = 'IntersectMBO/ouroboros-consensus'
+        issue = 'https://github.com/KD5UJC-XYZ/scarab/issues/1573'
+        decisions = {
+            'IntersectMBO/cardano-node:cabal.project:file':
+                {'decision': 'not-applicable', 'reason': 'tooling', 'why': 'the build of the node'},
+            f'{consensus}:cddl/notify.cddl': {'decision': 'gap', 'issue': issue},
+            f'{consensus}:src/Mempool.hs': {'decision': 'gap', 'issue': issue},
+            f'{consensus}:src/Mempool.hs:value capacity':
+                {'decision': 'mirrored', 'scarab': ['node/Mempool.scala#capacity'], 'tests': ['MempoolSuite']},
+            f'{consensus}:test/Test/Mempool.hs:value tests': {'decision': 'covered', 'tests': ['MempoolSuite']},
+        }
+        self.assertEqual(self.problems(decisions), [])
+
+    def test_decisions_without_their_fields_or_on_unknown_items_are_refused(self):
+        consensus = 'IntersectMBO/ouroboros-consensus'
+        cases = [
+            ({f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'mirrored', 'scarab': ['node/Mempool.scala']}},
+             'a mirrored decision has'),
+            ({f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'gap', 'issue': 'https://example.org/1'}},
+             '`issue` is a link'),
+            ({f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'not-applicable', 'reason': 'boring',
+                                                           'why': 'x'}}, '`reason` is one of'),
+            ({f'{consensus}:src/Mempool.hs': {'decision': 'not-applicable', 'reason': 'tracing', 'why': 'x'}},
+             'a module rule'),
+            ({f'{consensus}:test/Test/Mempool.hs:value tests': {'decision': 'mirrored', 'scarab': ['node/Mempool.scala'],
+                                                                'tests': ['MempoolSuite']}}, 'decides a definitions'),
+            ({f'{consensus}:src/Gone.hs:value x': {'decision': 'gap',
+                                                   'issue': 'https://github.com/KD5UJC-XYZ/scarab/issues/1'}},
+             'which the list does not hold'),
+            ({f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'mirrored', 'scarab': ['node/Missing.scala'],
+                                                           'tests': ['NoSuchSuite']}}, 'no Scarab file'),
+        ]
+        for decisions, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertTrue(any(expected in p for p in self.problems(decisions)), self.problems(decisions))
+
+    def test_a_list_edited_by_hand_is_refused(self):
+        units = self.units()
+        edited = ri.Units(units.header, units.items[1:])
+        problems = check.check_inventory(self.inventory({}, edited), SCOPE, False, True, set())
+        self.assertTrue(any('regenerate it, never edit it' in p for p in problems))
+
+    def test_a_dependency_neither_watched_nor_unwatched_is_refused(self):
+        scope = json.loads(json.dumps(SCOPE))
+        scope['builds']['Leios']['unwatched'] = {}
+        problems = check.check_inventory(self.inventory(), scope, False, True, set())
+        self.assertTrue(any('IntersectMBO/cardano-api' in p for p in problems))
+
+    def test_the_scope_form(self):
+        pins = [{'repository': 'IntersectMBO/cardano-node', 'revision': OLD},
+                {'repository': 'IntersectMBO/cardano-ledger', 'revision': LEDGER},
+                {'repository': 'IntersectMBO/ouroboros-consensus', 'revision': CONSENSUS_OLD}]
+        builds = {'Leios': OLD_PINS}
+        self.assertEqual(check.check_scope(SCOPE, builds, pins), [])
+        self.assertTrue(check.check_scope(SCOPE, dict(builds, Release11_1=OLD_PINS), pins))
+        self.assertTrue(check.check_scope(SCOPE, builds, pins[:2]))
+        bad = json.loads(json.dumps(SCOPE))
+        bad['repositories']['IntersectMBO/ouroboros-consensus']['rules'][0]['reason'] = 'convenient'
+        self.assertTrue(check.check_scope(bad, builds, pins))
+
+    def test_the_checked_in_inventories_pass(self):
+        self.assertEqual(check.main([]), 0)
+
+
+class WatchTest(unittest.TestCase):
+    def test_one_issue_created_then_updated_reopened_and_closed(self):
+        calls = []
+        issues = []
+
+        def run(arguments, text=None):
+            calls.append((arguments[:2], text))
+            if arguments[0] == 'api':
+                return json.dumps([issues])
+            return 'https://github.com/KD5UJC-XYZ/scarab/issues/9\n'
+
+        body = ri.WATCH_MARKER + '\nitems\n'
+        self.assertEqual(ri.apply_watch(SCOPE, body, 0, run), 'nothing unclassified, and no watch issue: none created')
+        self.assertTrue(ri.apply_watch(SCOPE, body, 2, run).startswith('created'))
+        issues.append({'number': 9, 'title': ri.WATCH_TITLE, 'body': body, 'state': 'closed'})
+        self.assertEqual(ri.apply_watch(SCOPE, body, 2, run), 'reopened and updated #9')
+        issues[0]['state'] = 'open'
+        self.assertEqual(ri.apply_watch(SCOPE, body.replace('items', 'none'), 0, run), 'updated and closed #9')
+        edits = [c for c in calls if c[0] == ['issue', 'edit']]
+        self.assertEqual(len(edits), 1)
+
+    def test_the_report_stays_under_the_issue_limit(self):
+        items = [ri.Item(f'IntersectMBO/ouroboros-consensus:src/F{n}.hs:value v{k}', 'definitions', 'added', None,
+                         'f' * 16, 1) for n in range(400) for k in range(30)]
+        slots = [{'slot': 'consensus', 'repository': 'IntersectMBO/ouroboros-consensus', 'from': OLD,
+                  'branch': 'leios-main', 'head': NEW, 'count': len(items)}]
+        report = ri.watch_report([{'build': 'Leios', 'items': items, 'slots': slots}])
+        self.assertLess(len(report), 65536)
+        self.assertIn("artifact holds all of them", report)
+
+
+if __name__ == '__main__':
+    unittest.main()

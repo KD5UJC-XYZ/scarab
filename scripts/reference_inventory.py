@@ -1,0 +1,800 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""The re-pin inventory: every upstream definition and test that changed between a reference build's pins, each with
+a decision (REF-6, docs/playbooks/add-a-reference-build.md).
+
+`docs/data/reference-inventory/scope.json` holds, per upstream repository, the files watched (`watch` globs), the
+ones that are tests (`tests`: their test cases form a list of their own) and the module rules (`rules`: a glob, a
+reason class and why, deciding `not-applicable` for every unit of the files it matches); and, per case of
+`ReferenceBuild`, the build's `slots` (which repository each pin is of, where its revision comes from: the
+`ReferenceBuild` pins, or the node's `cabal.project`, and the paths the slot covers), its `baseline` (the pins in
+force when the inventory began: no inventory before them), the `unwatched` repositories that the node's
+`cabal.project` names and that are not inventoried, each with why, and the upstream branches the watch `track`s.
+
+An **inventory** is two files for one re-pin of one build, named `<Build>-<old node>-<new node>`:
+
+  * `<name>.units.jsonl`, generated: a header line (the build, the old and new revision of each slot, the
+    repositories the new node's `cabal.project` pins, the digest of the scope that made it, the reader's version and
+    the digest of the item lines) and one line per **item**, sorted by id: a unit (`haskell_definitions.py`) of a
+    watched file that was added, changed or removed between the two revisions, in the list `definitions`, or a unit
+    of a test file that declares test cases (`testCase`, `testProperty`, `it`, ...: their names are the item's
+    `tests`), or a test module added or removed, in the list `tests`. A watched file that is not Haskell is one unit,
+    `file`. The id is `<repository>:<file>:<key>`.
+  * `<name>.json`, written by hand (the generator creates it, and keeps it when it regenerates the list): a decision
+    for each item that no module rule decides. `check_reference_inventory.py` says what a decision holds.
+
+    python3 scripts/reference_inventory.py generate BUILD [--to SLOT=REV,...] [--from SLOT=REV,...] [--carry FILE]
+        write the inventory from the pins in force (the end of the build's chain) to the pins `ReferenceBuild.scala`
+        names, or to `--to`; `--carry` copies the decisions of another inventory of the build for the items whose
+        id and new digest are the same
+    python3 scripts/reference_inventory.py verify [--changed-since REV]
+        regenerate the latest and the pending inventories of every build from upstream and fail on any difference
+        from the checked-in lists; with `--changed-since`, only when the change since REV touches the inventories,
+        the scope, the reader, this script or `ReferenceBuild.scala`
+    python3 scripts/reference_inventory.py watch [--output FILE] [--summary FILE] [--apply]
+        the items between the newest pins of each build (a pending inventory's, or those in force) and the heads of
+        the branches its scope tracks that no module rule decides; with `--apply`, create or update the one issue
+        that lists them (`gh`, the default token with `issues: write`)
+
+Sources are read from GitHub's archive of each revision (`codeload.github.com/<repository>/tar.gz/<revision>`, a
+full commit), cached under `--cache` (default `reference-inventory` in the repository's dependency cache, `devnet.util.cache_dir`). Members are read in memory; nothing is extracted. Branch heads are read with `git ls-remote`.
+
+Pure standard library.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import argparse
+import gzip
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import haskell_definitions  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+DIRECTORY = 'docs/data/reference-inventory'
+SCOPE = f'{DIRECTORY}/scope.json'
+REFERENCE_BUILD = 'protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala'
+PINS = 'docs/data/reference-pins.json'
+REPOSITORY = 'KD5UJC-XYZ/scarab'
+# The version of the unit reading: raise it with any change to haskell_definitions.py or `units_of` that changes a
+# key or a digest, so that every inventory made before is seen to be stale.
+READER = 1
+UNITS_SCHEMA = 'scarab-reference-inventory-units-v1'
+DECISIONS_SCHEMA = 'scarab-reference-inventory-v1'
+# The pins of a `ReferenceBuild` value, in the order `ReferenceBuild.Pins` takes them.
+BUILD_SLOTS = ('node', 'ledger', 'binary', 'consensus')
+SLOT_SOURCES = ('ReferenceBuild', 'cabal.project')
+LISTS = ('definitions', 'tests')
+CHANGES = ('added', 'changed', 'removed')
+REVISION = re.compile(r'[0-9a-f]{40}')
+SOURCE_FILES = (
+    'scripts/haskell_definitions.py', 'scripts/reference_inventory.py', 'scripts/check_reference_inventory.py',
+    REFERENCE_BUILD)
+WATCH_TITLE = 'Upstream watch: reference changes not yet classified'
+WATCH_MARKER = '<!-- reference-inventory-watch -->'
+# GitHub refuses an issue body over 65536 characters; the full list is the workflow's artifact.
+WATCH_BODY_LIMIT = 60000
+
+
+class InventoryError(Exception):
+    """A scope, inventory or source that cannot be read as this script reads it."""
+
+
+# --- globs -----------------------------------------------------------------------------------------------------
+
+def glob_pattern(glob: str) -> re.Pattern[str]:
+    """A path glob: `**/` any directories (none included), `**` anything, `*` and `?` within one path part."""
+    out, i = '', 0
+    while i < len(glob):
+        if glob.startswith('**/', i):
+            out, i = out + '(?:.*/)?', i + 3
+        elif glob.startswith('**', i):
+            out, i = out + '.*', i + 2
+        elif glob[i] == '*':
+            out, i = out + '[^/]*', i + 1
+        elif glob[i] == '?':
+            out, i = out + '[^/]', i + 1
+        else:
+            out, i = out + re.escape(glob[i]), i + 1
+    return re.compile(out + r'\Z')
+
+
+def matches(globs: list[str], path: str) -> bool:
+    return any(glob_pattern(g).match(path) for g in globs)
+
+
+# --- scope ---------------------------------------------------------------------------------------------------------
+
+def load_scope(root: Path = ROOT) -> dict:
+    try:
+        return json.loads((root / SCOPE).read_text())
+    except (OSError, ValueError) as error:
+        raise InventoryError(f'{SCOPE}: {error}') from error
+
+
+def scope_digest(scope: dict, build: str) -> str:
+    """The digest of what makes a build's list: its slots and the watched and test globs of their repositories (not
+    the rules, which decide items, and not the baseline)."""
+    slots = scope['builds'][build]['slots']
+    repositories = sorted({slot['repository'] for slot in slots.values()})
+    made = {'slots': slots,
+            'repositories': {r: {k: scope['repositories'][r].get(k, []) for k in ('watch', 'tests')}
+                             for r in repositories}}
+    return hashlib.sha256(json.dumps(made, sort_keys=True).encode()).hexdigest()[:16]
+
+
+# --- ReferenceBuild.scala -------------------------------------------------------------------------------------------
+
+CASE = re.compile(r'\bcase\s+(\w+)\s+extends\s+ReferenceBuild\(\s*"([^"]*)",\s*ReferenceBuild\.Stability\.\w+,\s*'
+                  r'ReferenceBuild\.Pins\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*\)\s*\)')
+ANY_CASE = re.compile(r'\bcase\s+\w+\s+extends\s+ReferenceBuild\b')
+
+
+def reference_builds(root: Path = ROOT) -> dict[str, dict[str, str]]:
+    """Each `ReferenceBuild` case's pins by slot, read from its source. Fails closed: a case this cannot read is an
+    error, never a build left out."""
+    try:
+        text = (root / REFERENCE_BUILD).read_text()
+    except OSError as error:
+        raise InventoryError(f'{REFERENCE_BUILD}: {error}') from error
+    found = {m.group(1): dict(zip(BUILD_SLOTS, m.groups()[2:])) for m in CASE.finditer(text)}
+    if len(found) != len(ANY_CASE.findall(text)) or not found:
+        raise InventoryError(f'{REFERENCE_BUILD}: a case of ReferenceBuild is not in the form '
+                             '`case X extends ReferenceBuild("name", ReferenceBuild.Stability.S, '
+                             'ReferenceBuild.Pins("node", "ledger", "binary", "consensus"))`')
+    return found
+
+
+def short(revision: str) -> str:
+    return revision[:8] if REVISION.fullmatch(revision) else revision
+
+
+# --- inventory files -------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    list: str
+    change: str
+    before: str | None
+    after: str | None
+    line: int
+    tests: tuple[str, ...] = ()
+
+    @property
+    def repository(self) -> str:
+        return self.id.split(':', 1)[0]
+
+    @property
+    def file(self) -> str:
+        return self.id.split(':', 2)[1]
+
+    @property
+    def key(self) -> str:
+        return self.id.split(':', 2)[2]
+
+    @property
+    def place(self) -> str:
+        """`<repository>:<file>`, which a decision may name to decide every item of the file."""
+        return f'{self.repository}:{self.file}'
+
+    def record(self) -> list:
+        unit: list = [self.key, self.change, self.before, self.after, self.line]
+        if self.tests:
+            unit.append(list(self.tests))
+        return unit
+
+
+@dataclass(frozen=True)
+class Units:
+    """A generated list: its header, and its items sorted by id, written one line per file and list."""
+    header: dict
+    items: tuple[Item, ...]
+
+    def lines(self) -> list[str]:
+        grouped: dict[tuple[str, str], list[Item]] = {}
+        for item in self.items:
+            grouped.setdefault((item.place, item.list), []).append(item)
+        return [json.dumps({'file': place, 'list': kind, 'units': [i.record() for i in items]}, ensure_ascii=False)
+                for (place, kind), items in grouped.items()]
+
+    def text(self) -> str:
+        return '\n'.join([json.dumps(self.header, ensure_ascii=False)] + self.lines()) + '\n'
+
+
+def items_digest(units: Units) -> str:
+    return hashlib.sha256('\n'.join(units.lines()).encode()).hexdigest()
+
+
+def parse_units(text: str, name: str) -> Units:
+    lines = text.split('\n')
+    if not lines or lines[-1] != '':
+        raise InventoryError(f'{name}: does not end with a line break')
+    try:
+        header = json.loads(lines[0])
+        records = [json.loads(line) for line in lines[1:-1]]
+    except ValueError as error:
+        raise InventoryError(f'{name}: {error}') from error
+    if not isinstance(header, dict) or header.get('schema') != UNITS_SCHEMA:
+        raise InventoryError(f'{name}: schema is not {UNITS_SCHEMA}')
+    items = []
+    for record in records:
+        try:
+            if set(record) != {'file', 'list', 'units'} or record['list'] not in LISTS:
+                raise ValueError(record.get('file'))
+            for unit in record['units']:
+                key, change, before, after, line, *tests = unit
+                if change not in CHANGES or len(tests) > 1:
+                    raise ValueError(key)
+                items.append(Item(f'{record["file"]}:{key}', record['list'], change, before, after, line,
+                                  tuple(tests[0]) if tests else ()))
+        except (ValueError, TypeError, AttributeError, KeyError) as error:
+            raise InventoryError(f'{name}: a line not in the form the generator writes: {error}') from error
+    units = Units(header, tuple(items))
+    if [i.id for i in items] != sorted(i.id for i in items) or len({i.id for i in items}) != len(items) \
+            or units.text() != text:
+        raise InventoryError(f'{name}: not in the form the generator writes (sorted, one line per file and list)')
+    return units
+
+
+def decisions_text(document: dict) -> str:
+    """The decisions file in its one form: one decision per line, sorted by id."""
+    decisions = document['decisions']
+    head = {k: v for k, v in document.items() if k != 'decisions'}
+    lines = ['{'] + [f' {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},' for k, v in head.items()]
+    if not decisions:
+        lines.append(' "decisions": {}')
+    else:
+        lines.append(' "decisions": {')
+        body = [f'  {json.dumps(k, ensure_ascii=False)}: {json.dumps(decisions[k], ensure_ascii=False)}'
+                for k in sorted(decisions)]
+        lines.append(',\n'.join(body))
+        lines.append(' }')
+    lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """An inventory: its name, its generated list, and its decisions as read (`document`) and as written (`text`)."""
+    name: str
+    units: Units
+    document: dict
+    text: str
+
+    @property
+    def build(self) -> str:
+        return self.units.header['build']
+
+    def pins(self, side: str) -> dict[str, str]:
+        """The `ReferenceBuild` slots' revisions on one side (`from` or `to`)."""
+        return {slot: self.units.header[side][slot]['revision'] for slot in BUILD_SLOTS}
+
+
+def inventory_name(build: str, old: dict[str, str], new: dict[str, str]) -> str:
+    return f'{build}-{short(old["node"])}-{short(new["node"])}'
+
+
+def load_inventories(root: Path = ROOT) -> list[Inventory]:
+    directory = root / DIRECTORY
+    found = []
+    for path in sorted(directory.glob('*.units.jsonl')):
+        name = path.name.removesuffix('.units.jsonl')
+        units = parse_units(path.read_text(), path.name)
+        decisions_path = directory / f'{name}.json'
+        try:
+            text = decisions_path.read_text()
+            document = json.loads(text)
+        except (OSError, ValueError) as error:
+            raise InventoryError(f'{decisions_path.name}: {error}') from error
+        if not isinstance(document, dict):
+            raise InventoryError(f'{decisions_path.name}: not an object')
+        found.append(Inventory(name, units, document, text))
+    stray = [p.name for p in directory.glob('*.json')
+             if p.name != Path(SCOPE).name and not (directory / f'{p.stem}.units.jsonl').exists()]
+    if stray:
+        raise InventoryError(f'decisions without a units list: {", ".join(sorted(stray))}')
+    return found
+
+
+@dataclass(frozen=True)
+class Chain:
+    """A build's inventories from its baseline to the pins in force (`binding`), and those that start at the pins in
+    force and lead elsewhere (`pending`: a re-pin prepared before it lands)."""
+    build: str
+    current: dict[str, str]
+    binding: tuple[Inventory, ...]
+    pending: tuple[Inventory, ...]
+    orphans: tuple[Inventory, ...]
+    reached: bool
+
+
+def chain(build: str, baseline: dict[str, str], current: dict[str, str], inventories: list[Inventory]) -> Chain:
+    own = [i for i in inventories if i.build == build]
+    # Breadth first from the baseline over the inventories, each an edge from its old pins to its new.
+    paths: dict[tuple, tuple[Inventory, ...]] = {tuple(sorted(baseline.items())): ()}
+    frontier = [tuple(sorted(baseline.items()))]
+    while frontier:
+        nxt = []
+        for position in frontier:
+            for inventory in own:
+                if tuple(sorted(inventory.pins('from').items())) == position:
+                    target = tuple(sorted(inventory.pins('to').items()))
+                    if target not in paths:
+                        paths[target] = paths[position] + (inventory,)
+                        nxt.append(target)
+        frontier = nxt
+    end = tuple(sorted(current.items()))
+    reached = end in paths
+    binding = paths.get(end, ())
+    pending = tuple(i for i in own if i not in binding and tuple(sorted(i.pins('from').items())) == end)
+    orphans = tuple(i for i in own if i not in binding and i not in pending)
+    return Chain(build, current, binding, pending, orphans, reached)
+
+
+def chains(scope: dict, builds: dict[str, dict[str, str]], inventories: list[Inventory]) -> dict[str, Chain]:
+    return {build: chain(build, scope['builds'][build]['baseline'], builds[build], inventories)
+            for build in builds if build in scope.get('builds', {})}
+
+
+# --- upstream sources ----------------------------------------------------------------------------------------------
+
+def cache_directory() -> Path:
+    """The repository's dependency cache (`devnet.util.cache_dir`: `SCARAB_CACHE_DIR`, or the main checkout's
+    `.cache`, which linked worktrees share), under `reference-inventory`."""
+    from devnet.util import cache_dir
+    return cache_dir() / 'reference-inventory'
+
+
+class Sources:
+    """The files of a repository at a revision, from GitHub's archive of that revision, cached on disk."""
+
+    def __init__(self, cache: Path, fetch=None):
+        self.cache = cache
+        self.fetch = fetch or self.download
+        self.trees: dict[tuple[str, str], dict[str, bytes]] = {}
+
+    def download(self, repository: str, revision: str, target: Path) -> None:
+        url = f'https://codeload.github.com/{repository}/tar.gz/{revision}'
+        request = urllib.request.Request(url, headers={'User-Agent': 'scarab-reference-inventory'})
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    while chunk := response.read(1 << 20):
+                        handle.write(chunk)
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+        temporary.replace(target)
+
+    def tree(self, repository: str, revision: str, wanted) -> dict[str, bytes]:
+        """Every file of `repository` at `revision` whose path `wanted` admits, by its path in the repository."""
+        key = (repository, revision)
+        if key not in self.trees:
+            if not (REVISION.fullmatch(revision) or re.fullmatch(r'[\w.-]+', revision)):
+                raise InventoryError(f'{repository}: not a revision: {revision}')
+            archive = self.cache / f'{repository.replace("/", "-")}-{revision}.tar.gz'
+            if not archive.exists():
+                self.fetch(repository, revision, archive)
+            files: dict[str, bytes] = {}
+            try:
+                with tarfile.open(archive, 'r:gz') as tar:
+                    for member in tar:
+                        if not member.isfile():
+                            continue
+                        parts = member.name.split('/', 1)
+                        if len(parts) < 2:
+                            continue
+                        handle = tar.extractfile(member)
+                        if handle is not None:
+                            files[parts[1]] = handle.read()
+            except (tarfile.TarError, OSError, EOFError, gzip.BadGzipFile) as error:
+                archive.unlink(missing_ok=True)
+                raise InventoryError(f'{repository} at {revision}: unreadable archive: {error}') from error
+            self.trees[key] = files
+        return {path: data for path, data in self.trees[key].items() if wanted(path)}
+
+
+def source_packages(text: str) -> dict[str, str]:
+    """The `source-repository-package` stanzas of a `cabal.project`: each GitHub repository and its tag."""
+    found: dict[str, str] = {}
+    lines = text.split('\n')
+    i = 0
+    while i < len(lines):
+        if lines[i].rstrip() == 'source-repository-package':
+            block = []
+            i += 1
+            while i < len(lines) and (not lines[i].strip() or lines[i][0].isspace()):
+                block.append(lines[i])
+                i += 1
+            fields = {}
+            for line in block:
+                match = re.match(r'\s+(location|tag)\s*:\s*(\S+)', line)
+                if match:
+                    fields[match.group(1)] = match.group(2)
+            location = re.fullmatch(r'https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?/?', fields.get('location', ''))
+            if location is None or 'tag' not in fields:
+                raise InventoryError(f'cabal.project: a source-repository-package without a GitHub location and tag')
+            repository = location.group(1)
+            if found.get(repository, fields['tag']) != fields['tag']:
+                raise InventoryError(f'cabal.project: two revisions of {repository}')
+            found[repository] = fields['tag']
+        else:
+            i += 1
+    return found
+
+
+# --- generation ------------------------------------------------------------------------------------------------
+
+def file_units(path: str, data: bytes) -> dict[str, tuple[str, int, tuple[str, ...]]]:
+    """The units of a watched file by key: (digest, first line, test names)."""
+    text = data.decode('utf-8', errors='replace')
+    if not path.endswith('.hs'):
+        return {'file': (haskell_definitions.digest(' '.join(text.split())), 1, ())}
+    read = haskell_definitions.read(text)
+    units = {u.key: (u.digest, u.line, haskell_definitions.test_names(u)) for u in read.units}
+    lines = text.split('\n')
+    for number in read.unread:
+        units[f'unread {" ".join(lines[number - 1].split())}'] = (
+            haskell_definitions.digest(lines[number - 1].strip()), number, ())
+    return units
+
+
+def compare_file(repository: str, path: str, old: bytes | None, new: bytes | None, test: bool) -> list[Item]:
+    if old == new:
+        return []
+    before = file_units(path, old) if old is not None else {}
+    after = file_units(path, new) if new is not None else {}
+    items = []
+    for key in sorted(before.keys() | after.keys()):
+        b, a = before.get(key), after.get(key)
+        if b is not None and a is not None and b[0] == a[0]:
+            continue
+        change = 'added' if b is None else 'removed' if a is None else 'changed'
+        names = (a or b)[2]
+        if test and not names and not (key == 'module' and change != 'changed'):
+            continue
+        items.append(Item(f'{repository}:{path}:{key}', 'tests' if test else 'definitions', change,
+                          b[0] if b else None, a[0] if a else None, (a or b)[1], names))
+    return items
+
+
+def slot_filter(scope: dict, slot: dict):
+    repository = scope['repositories'][slot['repository']]
+    watch = repository.get('watch', [])
+    only = slot.get('paths', [])
+    exclude = slot.get('excludePaths', [])
+    return lambda path: matches(watch, path) and (not only or matches(only, path)) and not matches(exclude, path)
+
+
+def resolve_slots(scope: dict, build: str, pins: dict[str, str], sources: Sources) -> tuple[dict, dict[str, str]]:
+    """Each slot of a build at `pins`: {slot: {repository, revision}}; and the node's `cabal.project` packages."""
+    slots = scope['builds'][build]['slots']
+    node = slots['node']['repository']
+    project = sources.tree(node, pins['node'], lambda p: p == 'cabal.project').get('cabal.project')
+    packages = source_packages(project.decode()) if project is not None else {}
+    resolved = {}
+    for name, slot in slots.items():
+        if slot['from'] == 'ReferenceBuild':
+            revision = pins[name]
+        else:
+            revision = packages.get(slot['repository'])
+            if revision is None:
+                raise InventoryError(f'{build}: the node at {short(pins["node"])} pins no {slot["repository"]} in '
+                                     'its cabal.project')
+        resolved[name] = {'repository': slot['repository'], 'revision': revision}
+    return resolved, packages
+
+
+def generate_items(scope: dict, build: str, old: dict, new: dict, sources: Sources) -> tuple[Item, ...]:
+    slots = scope['builds'][build]['slots']
+    items: list[Item] = []
+    for name, slot in slots.items():
+        repository = slot['repository']
+        if old[name]['revision'] == new[name]['revision']:
+            continue
+        wanted = slot_filter(scope, slot)
+        tests = scope['repositories'][repository].get('tests', [])
+        before = sources.tree(repository, old[name]['revision'], wanted)
+        after = sources.tree(repository, new[name]['revision'], wanted)
+        for path in sorted(before.keys() | after.keys()):
+            items.extend(compare_file(repository, path, before.get(path), after.get(path), matches(tests, path)))
+    ids = [i.id for i in items]
+    if len(ids) != len(set(ids)):
+        raise InventoryError(f'{build}: two slots list the same item: their paths overlap')
+    return tuple(sorted(items, key=lambda i: i.id))
+
+
+def generate_units(scope: dict, build: str, old_pins: dict[str, str], new_pins: dict[str, str],
+                   sources: Sources) -> Units:
+    old, _ = resolve_slots(scope, build, old_pins, sources)
+    new, packages = resolve_slots(scope, build, new_pins, sources)
+    items = generate_items(scope, build, old, new, sources)
+    header = {'schema': UNITS_SCHEMA, 'build': build, 'from': old, 'to': new,
+              'dependencies': [{'repository': r, 'revision': v} for r, v in sorted(packages.items())],
+              'scope': scope_digest(scope, build),
+              'reader': READER, 'items': len(items)}
+    header['digest'] = items_digest(Units(header, items))
+    return Units(header, items)
+
+
+def parse_pins(text: str | None) -> dict[str, str]:
+    if not text:
+        return {}
+    pins = {}
+    for part in text.split(','):
+        slot, _, revision = part.partition('=')
+        if slot not in BUILD_SLOTS or not revision:
+            raise InventoryError(f'not SLOT=REVISION with a slot of {", ".join(BUILD_SLOTS)}: {part}')
+        pins[slot] = revision
+    return pins
+
+
+def generate(args: argparse.Namespace) -> int:
+    scope = load_scope()
+    builds = reference_builds()
+    if args.build not in scope.get('builds', {}) or args.build not in builds:
+        raise InventoryError(f'{args.build}: not a build of both {SCOPE} and {REFERENCE_BUILD}')
+    inventories = load_inventories()
+    found = chain(args.build, scope['builds'][args.build]['baseline'], builds[args.build], inventories)
+    if not found.reached:
+        raise InventoryError(f'{args.build}: the pins in force are not reached from the baseline; generate the '
+                             'missing inventory with --from and --to first')
+    old = {**builds[args.build], **parse_pins(args.from_pins)}
+    new = {**builds[args.build], **parse_pins(args.to_pins)}
+    if old == new:
+        raise InventoryError(f'{args.build}: the old and new pins are the same; name the new ones with --to')
+    sources = Sources(Path(args.cache) if args.cache else cache_directory())
+    units = generate_units(scope, args.build, old, new, sources)
+    name = inventory_name(args.build, old, new)
+    directory = ROOT / DIRECTORY
+    (directory / f'{name}.units.jsonl').write_text(units.text())
+    decisions_path = directory / f'{name}.json'
+    document = (json.loads(decisions_path.read_text()) if decisions_path.exists()
+                else {'schema': DECISIONS_SCHEMA, 'build': args.build, 'decisions': {}})
+    ids = {i.id: i for i in units.items}
+    if args.carry:
+        carried = load_inventory_files(Path(args.carry))
+        previous = {i.id: i for i in carried.units.items}
+        for id_, decision in carried.document['decisions'].items():
+            if id_ in ids and id_ in previous and previous[id_].after == ids[id_].after \
+                    and previous[id_].change == ids[id_].change:
+                document['decisions'].setdefault(id_, decision)
+    dropped = sorted(k for k in document['decisions'] if k not in ids)
+    for key in dropped:
+        del document['decisions'][key]
+    decisions_path.write_text(decisions_text(document))
+    print(f'{name}: {len(units.items)} items ({sum(i.list == "tests" for i in units.items)} tests); '
+          f'{len(document["decisions"])} decisions kept, {len(dropped)} dropped (their item is gone)')
+    return 0
+
+
+def load_inventory_files(path: Path) -> Inventory:
+    name = path.name.removesuffix('.units.jsonl').removesuffix('.json')
+    directory = path.parent
+    units = parse_units((directory / f'{name}.units.jsonl').read_text(), f'{name}.units.jsonl')
+    text = (directory / f'{name}.json').read_text()
+    return Inventory(name, units, json.loads(text), text)
+
+
+# --- verify --------------------------------------------------------------------------------------------------------
+
+def changed_since(revision: str) -> list[str] | None:
+    done = subprocess.run(['git', 'diff', '--no-renames', '--name-only', '-z', revision, 'HEAD', '--'],
+                          cwd=ROOT, capture_output=True, check=False)
+    if done.returncode != 0:
+        return None
+    return [p for p in done.stdout.decode('utf-8', errors='replace').split('\0') if p]
+
+
+def verify(args: argparse.Namespace) -> int:
+    if args.changed_since:
+        paths = changed_since(args.changed_since)
+        if paths is not None and not any(p.startswith(DIRECTORY + '/') or p in SOURCE_FILES for p in paths):
+            print(f'reference inventory: nothing it reads changed since {args.changed_since}; not verified')
+            return 0
+    scope = load_scope()
+    builds = reference_builds()
+    inventories = load_inventories()
+    sources = Sources(Path(args.cache) if args.cache else cache_directory())
+    failed = 0
+    for build, found in chains(scope, builds, inventories).items():
+        for inventory in found.binding[-1:] + found.pending:
+            header = inventory.units.header
+            old = {slot: header['from'][slot]['revision'] for slot in BUILD_SLOTS}
+            new = {slot: header['to'][slot]['revision'] for slot in BUILD_SLOTS}
+            regenerated = generate_units(scope, build, old, new, sources)
+            if regenerated.text() != inventory.units.text():
+                failed += 1
+                ours = {i.id: i for i in inventory.units.items}
+                theirs = {i.id: i for i in regenerated.items}
+                missing = sorted(theirs.keys() - ours.keys())
+                extra = sorted(ours.keys() - theirs.keys())
+                print(f'{inventory.name}: differs from the list regenerated from upstream: '
+                      f'{len(missing)} items missing, {len(extra)} not upstream, header '
+                      f'{"differs" if regenerated.header != header else "same"}')
+                for id_ in (missing + extra)[:20]:
+                    print(f'  {id_}')
+            else:
+                print(f'{inventory.name}: {len(inventory.units.items)} items, as regenerated from upstream')
+    return 1 if failed else 0
+
+
+# --- watch ---------------------------------------------------------------------------------------------------------
+
+def branch_head(repository: str, branch: str) -> str:
+    done = subprocess.run(['git', 'ls-remote', f'https://github.com/{repository}.git', f'refs/heads/{branch}'],
+                          capture_output=True, text=True, check=False, timeout=120)
+    heads = [line.split('\t')[0] for line in done.stdout.splitlines() if line.endswith(f'refs/heads/{branch}')]
+    if done.returncode != 0 or len(heads) != 1 or not REVISION.fullmatch(heads[0]):
+        raise InventoryError(f'{repository}: no head for branch {branch}')
+    return heads[0]
+
+
+def ruled(scope: dict, item: Item) -> dict | None:
+    for rule in scope['repositories'][item.repository].get('rules', []):
+        if matches(rule['globs'], item.file):
+            return rule
+    return None
+
+
+def watch_items(scope: dict, build: str, newest: dict, sources: Sources, heads: dict) -> list[Item]:
+    slots = scope['builds'][build]['slots']
+    head_slots = {name: {'repository': s['repository'], 'revision': heads[name]} for name, s in slots.items()}
+    return [i for i in generate_items(scope, build, newest, head_slots, sources) if ruled(scope, i) is None]
+
+
+def watch_report(results: list[dict]) -> str:
+    lines = [WATCH_MARKER, '', 'Upstream changes on the branches each reference build tracks, past its newest pins, that '
+             'no module rule of `docs/data/reference-inventory/scope.json` decides. Written by the scheduled '
+             '`reference-watch` workflow (`scripts/reference_inventory.py watch`); updated in place, never commented. '
+             'These are leads for the next re-pin: its inventory decides each one.', '']
+    total = sum(len(r['items']) for r in results)
+    for result in results:
+        lines.append(f'## {result["build"]}')
+        lines.append('')
+        lines.append('| Slot | Repository | From | Branch | Head | Unclassified |')
+        lines.append('|---|---|---|---|---|---|')
+        for slot in result['slots']:
+            lines.append(f'| {slot["slot"]} | `{slot["repository"]}` | `{short(slot["from"])}` | `{slot["branch"]}` '
+                         f'| `{short(slot["head"])}` | {slot["count"]} |')
+        lines.append('')
+    if total == 0:
+        lines.append('Nothing unclassified.')
+        return '\n'.join(lines) + '\n'
+    lines.append('### Items')
+    lines.append('')
+    shown = 0
+    for result in results:
+        by_file: dict[str, list[Item]] = {}
+        for item in result['items']:
+            by_file.setdefault(f'{item.repository}:{item.file}', []).append(item)
+        for path, items in by_file.items():
+            entry = [f'- `{path}`'] + [f'  - {i.change} ({i.list}): `{i.key[:120]}`' for i in items[:40]]
+            if len(items) > 40:
+                entry.append(f'  - and {len(items) - 40} more')
+            if sum(len(line) + 1 for line in lines + entry) > WATCH_BODY_LIMIT:
+                lines.append('')
+                lines.append(f'The list stops here ({shown} of {total} items); the workflow run\'s artifact holds '
+                             'all of them.')
+                return '\n'.join(lines) + '\n'
+            lines.extend(entry)
+            shown += len(items)
+    return '\n'.join(lines) + '\n'
+
+
+def gh(arguments: list[str], text: str | None = None) -> str:
+    done = subprocess.run(['gh', *arguments], input=text, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise InventoryError(f'gh {" ".join(arguments[:2])}: {done.stderr.strip()}')
+    return done.stdout
+
+
+def apply_watch(scope: dict, body: str, count: int, run=gh) -> str:
+    """Create, update, reopen or close the one watch issue: found by its title and marker among the issues the
+    workflow's token created."""
+    pages = json.loads(run(['api', '--paginate', '--slurp',
+                            f'repos/{REPOSITORY}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100']))
+    issues = [i for page in pages for i in page
+              if i.get('title') == WATCH_TITLE and WATCH_MARKER in (i.get('body') or '') and 'pull_request' not in i]
+    issue = max(issues, key=lambda i: i['number']) if issues else None
+    settings = scope.get('watch', {})
+    if issue is None:
+        if count == 0:
+            return 'nothing unclassified, and no watch issue: none created'
+        arguments = ['issue', 'create', '--repo', REPOSITORY, '--title', WATCH_TITLE, '--body-file', '-']
+        for label in settings.get('labels', []):
+            arguments += ['--label', label]
+        if settings.get('milestone'):
+            arguments += ['--milestone', settings['milestone']]
+        return 'created ' + run(arguments, body).strip()
+    number = str(issue['number'])
+    if issue.get('body') != body:
+        run(['issue', 'edit', number, '--repo', REPOSITORY, '--body-file', '-'], body)
+    if count and issue['state'] == 'closed':
+        run(['issue', 'reopen', number, '--repo', REPOSITORY])
+        return f'reopened and updated #{number}'
+    if not count and issue['state'] == 'open':
+        run(['issue', 'close', number, '--repo', REPOSITORY])
+        return f'updated and closed #{number}'
+    return f'updated #{number}'
+
+
+def watch(args: argparse.Namespace) -> int:
+    scope = load_scope()
+    builds = reference_builds()
+    inventories = load_inventories()
+    sources = Sources(Path(args.cache) if args.cache else cache_directory())
+    results = []
+    for build, found in chains(scope, builds, inventories).items():
+        tracked = scope['builds'][build].get('track', {})
+        if not tracked:
+            continue
+        newest = found.pending[-1] if found.pending else (found.binding[-1] if found.binding else None)
+        if newest is not None:
+            pins = newest.units.header['to']
+        else:
+            pins, _ = resolve_slots(scope, build, found.current, sources)
+        heads = {slot: (branch_head(scope['builds'][build]['slots'][slot]['repository'], branch)
+                        if (branch := tracked.get(slot)) else pins[slot]['revision'])
+                 for slot in scope['builds'][build]['slots']}
+        items = watch_items(scope, build, pins, sources, heads)
+        result = {'build': build, 'items': items, 'slots': [
+            {'slot': slot, 'repository': pins[slot]['repository'], 'from': pins[slot]['revision'],
+             'branch': tracked.get(slot, '(pinned)'), 'head': heads[slot],
+             'count': sum(1 for i in items if i.repository == pins[slot]['repository']
+                          and slot_filter(scope, scope['builds'][build]['slots'][slot])(i.file))}
+            for slot in scope['builds'][build]['slots']]}
+        results.append(result)
+    body = watch_report(results)
+    count = sum(len(r['items']) for r in results)
+    if args.output:
+        Path(args.output).write_text(json.dumps(
+            [{'build': r['build'], 'slots': r['slots'], 'items': [{'id': i.id, 'list': i.list, 'unit': i.record()} for i in r['items']]}
+             for r in results], indent=1) + '\n')
+    if args.summary:
+        Path(args.summary).write_text(body)
+    print(f'{count} unclassified upstream items')
+    if args.apply:
+        print(apply_watch(scope, body, count))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command', required=True)
+    one = commands.add_parser('generate')
+    one.add_argument('build')
+    one.add_argument('--from', dest='from_pins')
+    one.add_argument('--to', dest='to_pins')
+    one.add_argument('--carry')
+    one.add_argument('--cache')
+    two = commands.add_parser('verify')
+    two.add_argument('--changed-since')
+    two.add_argument('--cache')
+    three = commands.add_parser('watch')
+    three.add_argument('--output')
+    three.add_argument('--summary')
+    three.add_argument('--apply', action='store_true')
+    three.add_argument('--cache')
+    args = parser.parse_args(argv)
+    try:
+        return {'generate': generate, 'verify': verify, 'watch': watch}[args.command](args)
+    except InventoryError as error:
+        print(f'reference inventory: {error}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
