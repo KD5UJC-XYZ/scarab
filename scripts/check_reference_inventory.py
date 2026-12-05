@@ -15,6 +15,11 @@ consensus). The inventories on that path are **binding**; one that starts at the
     `ReferenceBuild`, a baseline revision that `docs/data/reference-pins.json` does not register), a case of
     `ReferenceBuild` without a build in the scope, and a build of the scope that is no case;
   * pins in force that no chain of inventories reaches from the baseline: a re-pin without its inventory;
+  * a registered pin that Scarab's main sources cite (a word of 7 to 40 hexadecimal digits that starts its commit)
+    and that no build's baseline, pins, lineage or inventory names, nor its repository's `otherPins`; and, when the
+    code cites a revision of a build's `lineage` (the earlier revisions of its line), no inventory of the build that
+    compares that slot from it: code that cites an older revision mirrors it, so the inventory lists what changed
+    since then;
   * a baseline that is not the one the change's base has for that build: a baseline never moves, an inventory carries
     each re-pin. The base is found as `check_correspondence.py` finds its own: on a pull request in CI the merge
     commit's first parent (which must be there), elsewhere the merge base with origin/main where that history is at
@@ -68,9 +73,9 @@ ISSUE = re.compile(r'https://github\.com/KD5UJC-XYZ/scarab/issues/\d+(?:#[\w-]+)
 SUITE = re.compile(r'^\s*(?:(?:final|abstract|sealed|private|protected)\s+)*(?:class|object|trait)\s+(\w+Suite)\b',
                    re.MULTILINE)
 SCOPE_FIELDS = {'_comment', 'repositories', 'builds', 'watch'}
-REPOSITORY_FIELDS = {'watch', 'tests', 'rules'}
+REPOSITORY_FIELDS = {'watch', 'tests', 'rules', 'otherPins'}
 RULE_FIELDS = {'globs', 'reason', 'why'}
-BUILD_FIELDS = {'slots', 'baseline', 'unwatched', 'track'}
+BUILD_FIELDS = {'slots', 'baseline', 'lineage', 'unwatched', 'track'}
 SLOT_FIELDS = {'repository', 'from', 'paths', 'excludePaths'}
 SHOWN = 25
 
@@ -92,7 +97,12 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
         where = f'{ri.SCOPE}: {name}'
         if set(repository) - REPOSITORY_FIELDS or not strings(repository.get('watch')) \
                 or not isinstance(repository.get('tests', []), list) or not strings(repository.get('tests', [])):
-            problems.append(f'{where}: needs `watch` and `tests` lists of globs, and no other field but `rules`')
+            problems.append(f'{where}: needs `watch` and `tests` lists of globs, and no other field but `rules` '
+                            'and `otherPins`')
+        for revision, why in repository.get('otherPins', {}).items():
+            if revision not in ri.registered(pins, name) or not isinstance(why, str) or not why.strip():
+                problems.append(f'{where}: otherPins {revision} is a commit {ri.PINS} registers for {name}, '
+                                'with why')
         for rule in repository.get('rules', []):
             if set(rule) != RULE_FIELDS or not strings(rule['globs']) or not rule['globs'] \
                     or rule['reason'] not in REASONS or not isinstance(rule['why'], str) or not rule['why'].strip():
@@ -124,6 +134,11 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
         for slot, revision in baseline.items():
             if slot in slots and not registered(pins, slots[slot]['repository'], revision):
                 problems.append(f'{where}: baseline {slot} {revision} is not a pin of {ri.PINS}')
+        for slot, lineage in spec.get('lineage', {}).items():
+            if slot not in slots or not strings(lineage) or any(
+                    revision not in ri.registered(pins, slots[slot]['repository']) for revision in lineage):
+                problems.append(f'{where}: lineage of {slot}: commits {ri.PINS} registers for its repository, '
+                                'oldest first')
         unwatched = spec.get('unwatched', {})
         if not isinstance(unwatched, dict) or not all(isinstance(v, str) and v.strip() for v in unwatched.values()):
             problems.append(f'{where}: `unwatched` maps each repository to why it is not inventoried')
@@ -162,6 +177,54 @@ def check_baselines(scope: dict, base: dict) -> list[str]:
         if before is not None and before != spec.get('baseline'):
             problems.append(f'{ri.SCOPE}: build {build}: its baseline is not the base\'s ({before}); a baseline '
                             'never moves: each re-pin is an inventory')
+    return problems
+
+
+def resolved(pins: list[dict], repository: str, value: str) -> str:
+    """A pin as a commit: a release tag (`11.1.3`) is the commit the registry gives that version."""
+    if ri.REVISION.fullmatch(value):
+        return value
+    return next((p['revision'] for p in pins if p.get('repository') == repository and p.get('version') == value
+                 and ri.REVISION.fullmatch(p.get('revision') or '')), value)
+
+
+def check_cited(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict],
+                found_chains: dict[str, ri.Chain], cited: dict[str, dict[str, list[str]]]) -> list[str]:
+    """Every registered pin Scarab's main sources cite is accounted for, and the oldest cited revision of a build's
+    lineage is where an inventory of the build starts."""
+    accounted: dict[str, set[str]] = {r: set(spec.get('otherPins', {})) for r, spec in scope['repositories'].items()}
+    for build, spec in scope['builds'].items():
+        slots = spec['slots']
+        for slot, slot_spec in slots.items():
+            repository = slot_spec['repository']
+            values = [spec['baseline'].get(slot), builds.get(build, {}).get(slot), *spec.get('lineage', {}).get(slot, [])]
+            accounted[repository].update(resolved(pins, repository, v) for v in values if v)
+        found = found_chains.get(build)
+        for inventory in (found.binding + found.pending) if found else ():
+            for side in ('from', 'to'):
+                for value in inventory.units.header.get(side, {}).values():
+                    accounted.setdefault(value['repository'], set()).add(value['revision'])
+            for value in inventory.units.header.get('start', {}).values():
+                accounted.setdefault(value['repository'], set()).update(value['revisions'])
+    problems = []
+    for repository, revisions in sorted(cited.items()):
+        for revision, files in sorted(revisions.items()):
+            if revision not in accounted.get(repository, set()):
+                problems.append(f'Scarab\'s code cites {repository} {revision[:8]} ({len(files)} files, the first '
+                                f'{files[0]}), which no build\'s pins, lineage or inventory names: add it to the '
+                                f'lineage of the build whose code mirrors it (its inventory then starts there), or to '
+                                f'`otherPins` of {repository} with why')
+    for build, found in found_chains.items():
+        spec = scope['builds'][build]
+        for slot, revisions in ri.required_starts(scope, build, cited).items():
+            repository = spec['slots'][slot]['repository']
+            for revision in revisions:
+                if not any(revision in i.units.header.get('start', {}).get(slot, {}).get('revisions', [])
+                           for i in found.binding + found.pending):
+                    problems.append(f'{build}: Scarab\'s code cites {repository} {revision[:8]} '
+                                    f'({len(cited[repository][revision])} files), a revision of the build\'s lineage, '
+                                    f'and no inventory of {build} compares its {slot} from it: generate the '
+                                    'inventory again (it starts at every cited revision of the lineage)')
     return problems
 
 
@@ -291,6 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     for inventory in inventories:
         if inventory.build not in found_chains:
             problems.append(f'{inventory.name}: its build {inventory.build} is not a build of {ri.SCOPE}')
+    problems.extend(check_cited(scope, builds, pins, found_chains, ri.cited_revisions(ROOT, scope, pins)))
     for build, found in found_chains.items():
         if not found.reached:
             problems.append(f'{build}: ReferenceBuild names pins ({", ".join(f"{k} {ri.short(v)}" for k, v in found.current.items())}) '

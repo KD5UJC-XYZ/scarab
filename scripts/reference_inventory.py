@@ -8,20 +8,26 @@ ones that are tests (`tests`: their test cases form a list of their own) and the
 reason class and why, deciding `not-applicable` for every unit of the files it matches); and, per case of
 `ReferenceBuild`, the build's `slots` (which repository each pin is of, where its revision comes from: the
 `ReferenceBuild` pins, or the node's `cabal.project`, and the paths the slot covers), its `baseline` (the pins in
-force when the inventory began: no inventory before them), the `unwatched` repositories that the node's
-`cabal.project` names and that are not inventoried, each with why, and the upstream branches the watch `track`s.
+force when the inventory began), its `lineage` (per slot, the earlier revisions of the build's line, oldest first,
+that its code may still cite), the `unwatched` repositories that the node's `cabal.project` names and that are not
+inventoried, each with why, and the upstream branches the watch `track`s. Per repository, `otherPins` names the
+registered pins Scarab's code cites that are no build's (a test corpus's source, a stable build's network), each with
+why.
 
 An **inventory** is two files for one re-pin of one build, named `<Build>-<old node>-<new node>`:
 
-  * `<name>.units.jsonl`, generated: a header line (the build, the old and new revision of each slot, the
+  * `<name>.units.jsonl`, generated: a header line (the build, the old and new revision of each slot and the
+    revisions each slot's units are compared from, its start: the revisions of the build's `lineage` that Scarab's
+    main sources cite, since code that cites an older revision mirrors it, and its old pin; the
     repositories the new node's `cabal.project` pins, the digest of the scope that made it, the reader's version and
     the digest of the item lines) and one line per **item**, sorted by id: a unit (`haskell_definitions.py`) of a
-    watched file that was added, changed or removed between the two revisions, in the list `definitions`, or a unit
+    watched file that was added, changed or removed between a start revision and the new one, in the list `definitions`, or a unit
     of a test file that declares test cases (`testCase`, `testProperty`, `it`, ...: their names are the item's
     `tests`), or a test module added or removed, in the list `tests`. A watched file that is not Haskell is one unit,
     `file`. The id is `<repository>:<file>:<key>`.
   * `<name>.json`, written by hand (the generator creates it, and keeps the decisions of items still listed when it
-    regenerates the list): a decision for each item that no module rule decides, keyed by the item's id. `check_reference_inventory.py` says what a decision holds.
+    regenerates the list): a decision for each item that no module rule decides, keyed by the item's id.
+    `check_reference_inventory.py` says what a decision holds.
 
     python3 scripts/reference_inventory.py generate BUILD [--to SLOT=REV,...] [--from SLOT=REV,...] [--carry FILE]
         write the inventory from the pins in force (the end of the build's chain) to the pins `ReferenceBuild.scala`
@@ -435,6 +441,53 @@ def source_packages(text: str) -> dict[str, str]:
     return found
 
 
+# --- what Scarab's code cites ----------------------------------------------------------------------------------
+
+CITING = '*/src/main/**/*.scala'
+HEX_WORD = re.compile(r'(?<![0-9A-Za-z])([0-9a-f]{7,40})(?![0-9A-Za-z])')
+
+
+def load_registry(root: Path = ROOT) -> list[dict]:
+    try:
+        return json.loads((root / PINS).read_text())['pins']
+    except (OSError, ValueError, KeyError) as error:
+        raise InventoryError(f'{PINS}: {error}') from error
+
+
+def registered(registry: list[dict], repository: str) -> dict[str, str | None]:
+    """The registered pins of a repository given as full commits, each with its version, if it has one."""
+    return {p['revision']: p.get('version') for p in registry
+            if p.get('repository') == repository and REVISION.fullmatch(p.get('revision') or '')}
+
+
+def cited_revisions(root: Path, scope: dict, registry: list[dict]) -> dict[str, dict[str, list[str]]]:
+    """The registered pins of each scoped repository that Scarab's main sources cite (a word of 7 to 40 hexadecimal
+    digits that starts the pin's commit), with the files citing each. A commit that is not a registered pin (a
+    commit cited as a reference, not as a pin) is not read."""
+    pins = {repository: registered(registry, repository) for repository in scope['repositories']}
+    found: dict[str, dict[str, set[str]]] = {}
+    for path in sorted(root.glob(CITING)):
+        words = set(HEX_WORD.findall(path.read_text(encoding='utf-8', errors='replace')))
+        for repository, revisions in pins.items():
+            for revision in revisions:
+                if any(revision.startswith(word) for word in words):
+                    found.setdefault(repository, {}).setdefault(revision, set()).add(str(path.relative_to(root)))
+    return {r: {v: sorted(files) for v, files in revisions.items()} for r, revisions in found.items()}
+
+
+def required_starts(scope: dict, build: str, cited: dict[str, dict[str, list[str]]]) -> dict[str, list[str]]:
+    """Per slot, the revisions of the build's `lineage` (the earlier revisions of its line, oldest first) that Scarab's
+    code cites: code that cites a revision mirrors it, so the list compares the new pin with each of them too."""
+    spec = scope['builds'][build]
+    starts = {}
+    for slot, lineage in spec.get('lineage', {}).items():
+        repository = spec['slots'][slot]['repository']
+        found = [revision for revision in lineage if revision in cited.get(repository, {})]
+        if found:
+            starts[slot] = found
+    return starts
+
+
 # --- generation ------------------------------------------------------------------------------------------------
 
 def file_units(path: str, data: bytes) -> dict[str, tuple[str, int, tuple[str, ...]]]:
@@ -497,31 +550,52 @@ def resolve_slots(scope: dict, build: str, pins: dict[str, str], sources: Source
     return resolved, packages
 
 
-def generate_items(scope: dict, build: str, old: dict, new: dict, sources: Sources) -> tuple[Item, ...]:
+def generate_items(scope: dict, build: str, start: dict, new: dict, sources: Sources) -> tuple[Item, ...]:
+    """The items of each slot: every unit whose code at the new revision differs from its code at one of the slot's
+    start revisions. A unit is listed once, with its change from the old pin (the last start) when it has one, else
+    from the first start it differs from."""
     slots = scope['builds'][build]['slots']
-    items: list[Item] = []
+    items: dict[str, Item] = {}
     for name, slot in slots.items():
         repository = slot['repository']
-        if old[name]['revision'] == new[name]['revision']:
-            continue
         wanted = slot_filter(scope, slot)
         tests = scope['repositories'][repository].get('tests', [])
-        before = sources.tree(repository, old[name]['revision'], wanted)
-        after = sources.tree(repository, new[name]['revision'], wanted)
-        for path in sorted(before.keys() | after.keys()):
-            items.extend(compare_file(repository, path, before.get(path), after.get(path), matches(tests, path)))
-    ids = [i.id for i in items]
-    if len(ids) != len(set(ids)):
-        raise InventoryError(f'{build}: two slots list the same item: their paths overlap')
-    return tuple(sorted(items, key=lambda i: i.id))
+        after = None
+        for revision in reversed(start[name]['revisions']):
+            if revision == new[name]['revision']:
+                continue
+            after = after if after is not None else sources.tree(repository, new[name]['revision'], wanted)
+            before = sources.tree(repository, revision, wanted)
+            for path in sorted(before.keys() | after.keys()):
+                for item in compare_file(repository, path, before.get(path), after.get(path), matches(tests, path)):
+                    items.setdefault(item.id, item)
+    return tuple(sorted(items.values(), key=lambda i: i.id))
+
+
+def start_revisions(old: dict, starts: dict[str, list[str]] | None) -> dict:
+    """Each slot's start revisions: the cited revisions of its lineage, oldest first, then its old pin."""
+    return {slot: {'repository': value['repository'],
+                   'revisions': list(dict.fromkeys([*(starts or {}).get(slot, []), value['revision']]))}
+            for slot, value in old.items()}
 
 
 def generate_units(scope: dict, build: str, old_pins: dict[str, str], new_pins: dict[str, str],
-                   sources: Sources) -> Units:
+                   sources: Sources, starts: dict[str, list[str]] | None = None) -> Units:
+    """The list from `old_pins` to `new_pins`, each slot's units compared from each of its start revisions (the
+    revisions of the build's lineage that Scarab's code cites, `required_starts`, and the old pin)."""
     old, _ = resolve_slots(scope, build, old_pins, sources)
     new, packages = resolve_slots(scope, build, new_pins, sources)
-    items = generate_items(scope, build, old, new, sources)
-    header = {'schema': UNITS_SCHEMA, 'build': build, 'from': old, 'to': new,
+    start = start_revisions(old, starts)
+    items = generate_items(scope, build, start, new, sources)
+    paths = {}
+    for slot in scope['builds'][build]['slots'].values():
+        for item in items:
+            if item.repository == slot['repository'] and slot_filter(scope, slot)(item.file):
+                paths.setdefault(item.id, 0)
+                paths[item.id] += 1
+    if any(count > 1 for count in paths.values()):
+        raise InventoryError(f'{build}: two slots list the same item: their paths overlap')
+    header = {'schema': UNITS_SCHEMA, 'build': build, 'from': old, 'start': start, 'to': new,
               'dependencies': [{'repository': r, 'revision': v} for r, v in sorted(packages.items())],
               'scope': scope_digest(scope, build),
               'reader': READER, 'items': len(items)}
@@ -556,7 +630,8 @@ def generate(args: argparse.Namespace) -> int:
     if old == new:
         raise InventoryError(f'{args.build}: the old and new pins are the same; name the new ones with --to')
     sources = Sources(Path(args.cache) if args.cache else cache_directory())
-    units = generate_units(scope, args.build, old, new, sources)
+    starts = required_starts(scope, args.build, cited_revisions(ROOT, scope, load_registry()))
+    units = generate_units(scope, args.build, old, new, sources, starts)
     carry = load_inventory_files(Path(args.carry)) if args.carry else None
     name = inventory_name(args.build, old, new)
     kept, carried, dropped = write_inventory(ROOT / DIRECTORY, name, units, carry)
@@ -628,7 +703,8 @@ def verify(args: argparse.Namespace) -> int:
             header = inventory.units.header
             old = {slot: header['from'][slot]['revision'] for slot in BUILD_SLOTS}
             new = {slot: header['to'][slot]['revision'] for slot in BUILD_SLOTS}
-            regenerated = generate_units(scope, build, old, new, sources)
+            starts = {slot: value['revisions'][:-1] for slot, value in header.get('start', {}).items()}
+            regenerated = generate_units(scope, build, old, new, sources, starts)
             if regenerated.text() != inventory.units.text():
                 failed += 1
                 ours = {i.id: i for i in inventory.units.items}

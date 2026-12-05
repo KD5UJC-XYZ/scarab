@@ -178,6 +178,7 @@ class GenerateTest(Fixture):
         tests = next(i for i in units.items if i.list == 'tests')
         self.assertEqual(tests.tests, ('Mempool', 'capacity', 'no quorum, no capacity'))
         self.assertEqual(units.header['to']['network']['revision'], NETWORK_NEW)
+        self.assertEqual(units.header['start']['consensus']['revisions'], [CONSENSUS_OLD])
         self.assertIn({'repository': 'IntersectMBO/cardano-api', 'revision': 'f' * 40}, units.header['dependencies'])
         self.assertEqual(units.header['digest'], ri.items_digest(units))
 
@@ -200,6 +201,61 @@ class GenerateTest(Fixture):
         self.addCleanup(TREES.pop, ('IntersectMBO/cardano-ledger', 'f' * 40))
         with self.assertRaises(ri.InventoryError):
             ri.generate_units(scope, 'Leios', dict(old, ledger='f' * 40, binary='f' * 40), pins, self.sources)
+
+
+class StartTest(Fixture):
+    def test_a_cited_older_revision_of_the_lineage_is_compared_too(self):
+        older = '3' * 40
+        TREES[('IntersectMBO/ouroboros-consensus', older)] = dict(
+            TREES[('IntersectMBO/ouroboros-consensus', CONSENSUS_OLD)],
+            **{'src/Mempool.hs': 'module Mempool where\n\nlegacy :: Int\nlegacy = 0\n'})
+        self.addCleanup(TREES.pop, ('IntersectMBO/ouroboros-consensus', older))
+        units = ri.generate_units(SCOPE, 'Leios', OLD_PINS, NEW_PINS, self.sources, {'consensus': [older]})
+        found = {i.key: (i.change, i.before) for i in units.items if i.file == 'src/Mempool.hs'}
+        self.assertEqual(found['value legacy'][0], 'removed')
+        # a unit that differs from the old pin keeps the change from the old pin
+        self.assertEqual(found['value capacity'][1],
+                         next(i.before for i in self.units().items if i.key == 'value capacity'))
+        self.assertEqual(found['value removedRule'][0], 'removed')
+        self.assertEqual(units.header['start']['consensus']['revisions'], [older, CONSENSUS_OLD])
+
+    def test_the_registered_pins_the_code_cites(self):
+        root = Path(self.temporary.name) / 'tree'
+        source = root / 'node' / 'src' / 'main' / 'scala' / 'A.scala'
+        source.parent.mkdir(parents=True)
+        source.write_text(f'// `Mempool.hs:10` at ouroboros-consensus {CONSENSUS_OLD[:8]}, and commit 0123abcd\n')
+        registry = [{'repository': 'IntersectMBO/ouroboros-consensus', 'revision': CONSENSUS_OLD},
+                    {'repository': 'IntersectMBO/ouroboros-consensus', 'revision': CONSENSUS_NEW}]
+        cited = ri.cited_revisions(root, SCOPE, registry)
+        self.assertEqual(cited, {'IntersectMBO/ouroboros-consensus': {CONSENSUS_OLD: ['node/src/main/scala/A.scala']}})
+        scope = json.loads(json.dumps(SCOPE))
+        scope['builds']['Leios']['lineage'] = {'consensus': [CONSENSUS_NEW, CONSENSUS_OLD]}
+        self.assertEqual(ri.required_starts(scope, 'Leios', cited), {'consensus': [CONSENSUS_OLD]})
+
+
+class CitedTest(Fixture):
+    def test_a_cited_pin_is_accounted_for_and_a_cited_lineage_revision_is_compared_from(self):
+        older = '3' * 40
+        scope = json.loads(json.dumps(SCOPE))
+        scope['builds']['Leios']['lineage'] = {'consensus': [older]}
+        pins = [{'repository': 'IntersectMBO/ouroboros-consensus', 'revision': r} for r in (older, '4' * 40)]
+        inventory = self.inventory()
+        chains = {'Leios': ri.chain('Leios', OLD_PINS, OLD_PINS, [inventory])}
+        builds = {'Leios': OLD_PINS}
+        stray = {'IntersectMBO/ouroboros-consensus': {'4' * 40: ['a.scala']}}
+        self.assertTrue(any('no build\'s pins, lineage or inventory names' in p
+                            for p in check.check_cited(scope, builds, pins, chains, stray)))
+        scope['repositories']['IntersectMBO/ouroboros-consensus']['otherPins'] = {'4' * 40: 'a corpus\'s pin'}
+        self.assertEqual(check.check_cited(scope, builds, pins, chains, stray), [])
+        lineage = {'IntersectMBO/ouroboros-consensus': {older: ['a.scala']}}
+        self.assertTrue(any('compares its consensus from it' in p
+                            for p in check.check_cited(scope, builds, pins, chains, lineage)))
+        TREES[('IntersectMBO/ouroboros-consensus', older)] = TREES[('IntersectMBO/ouroboros-consensus', CONSENSUS_OLD)]
+        self.addCleanup(TREES.pop, ('IntersectMBO/ouroboros-consensus', older))
+        covering = self.inventory({}, ri.generate_units(scope, 'Leios', OLD_PINS, NEW_PINS, self.sources,
+                                                         {'consensus': [older]}))
+        chains = {'Leios': ri.chain('Leios', OLD_PINS, OLD_PINS, [covering])}
+        self.assertEqual(check.check_cited(scope, builds, pins, chains, lineage), [])
 
 
 class ChainTest(Fixture):
