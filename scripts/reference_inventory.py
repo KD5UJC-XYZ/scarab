@@ -21,10 +21,13 @@ An **inventory** is two files for one re-pin of one build, named `<Build>-<old n
     main sources cite, since code that cites an older revision mirrors it, and its old pin; the
     repositories the new node's `cabal.project` pins, the digest of the scope that made it, the reader's version and
     the digest of the item lines) and one line per **item**, sorted by id: a unit (`haskell_definitions.py`) of a
-    watched file that was added, changed or removed between a start revision and the new one, in the list `definitions`, or a unit
-    of a test file that declares test cases (`testCase`, `testProperty`, `it`, ...: their names are the item's
-    `tests`), or a test module added or removed, in the list `tests`. A watched file that is not Haskell is one unit,
-    `file`. The id is `<repository>:<file>:<key>`.
+    watched file that was added, changed or removed between a start revision and the new one, in the list
+    `definitions`; or, in the list `tests`, a test case of a test file (`haskell_definitions.test_cases`, keyed
+    `test <name>`), a test module added or removed, or the whole test file, `file`, where its registrations cannot be
+    read, where it changed while none of its cases did, or where it is not Haskell. A watched file that is not
+    Haskell is one unit, `file`, of its bytes. A slot of a repository the node's `cabal.project` pins is at that
+    revision; a release name is resolved to the commit the registry records before anything is fetched. The id is
+    `<repository>:<file>:<key>`.
   * `<name>.json`, written by hand (the generator creates it, and keeps the decisions of items still listed when it
     regenerates the list): a decision for each item that no module rule decides, keyed by the item's id.
     `check_reference_inventory.py` says what a decision holds.
@@ -73,18 +76,18 @@ PINS = 'docs/data/reference-pins.json'
 REPOSITORY = 'KD5UJC-XYZ/scarab'
 # The version of the unit reading: raise it with any change to haskell_definitions.py or `units_of` that changes a
 # key or a digest, so that every inventory made before is seen to be stale.
-READER = 1
+READER = 2
 UNITS_SCHEMA = 'scarab-reference-inventory-units-v1'
 DECISIONS_SCHEMA = 'scarab-reference-inventory-v1'
 # The pins of a `ReferenceBuild` value, in the order `ReferenceBuild.Pins` takes them.
 BUILD_SLOTS = ('node', 'ledger', 'binary', 'consensus')
-SLOT_SOURCES = ('ReferenceBuild', 'cabal.project')
+SLOT_SOURCES = ('ReferenceBuild', 'cabal.project', 'scope')
 LISTS = ('definitions', 'tests')
 CHANGES = ('added', 'changed', 'removed')
 REVISION = re.compile(r'[0-9a-f]{40}')
 SOURCE_FILES = (
     'scripts/haskell_definitions.py', 'scripts/reference_inventory.py', 'scripts/check_reference_inventory.py',
-    REFERENCE_BUILD)
+    REFERENCE_BUILD, PINS)
 WATCH_TITLE = 'Upstream watch: reference changes not yet classified'
 WATCH_MARKER = '<!-- reference-inventory-watch -->'
 # GitHub refuses an issue body over 65536 characters; the full list is the workflow's artifact.
@@ -152,6 +155,10 @@ def reference_builds(root: Path = ROOT) -> dict[str, dict[str, str]]:
         text = (root / REFERENCE_BUILD).read_text()
     except OSError as error:
         raise InventoryError(f'{REFERENCE_BUILD}: {error}') from error
+    return parse_reference_builds(text)
+
+
+def parse_reference_builds(text: str) -> dict[str, dict[str, str]]:
     found = {m.group(1): dict(zip(BUILD_SLOTS, m.groups()[2:])) for m in CASE.finditer(text)}
     if len(found) != len(ANY_CASE.findall(text)) or not found:
         raise InventoryError(f'{REFERENCE_BUILD}: a case of ReferenceBuild is not in the form '
@@ -162,6 +169,30 @@ def reference_builds(root: Path = ROOT) -> dict[str, dict[str, str]]:
 
 def short(revision: str) -> str:
     return revision[:8] if REVISION.fullmatch(revision) else revision
+
+
+def pinned_slots(scope: dict, build: str) -> tuple[str, ...]:
+    """The slots whose revision is a pin of the build (`ReferenceBuild`'s, or the scope's `pins` for a slot the
+    node does not pin, such as the Plutus the ledger links): the chain of inventories follows them."""
+    slots = scope['builds'][build]['slots']
+    return BUILD_SLOTS + tuple(name for name, slot in slots.items() if slot['from'] == 'scope')
+
+
+def commit(registry: list[dict], repository: str, value: str) -> str:
+    """A pin as a full commit: itself, or the commit the registry records for a release name (`11.2.1`); a release
+    name without one stays as it is, and is refused where something must be fetched."""
+    if REVISION.fullmatch(value):
+        return value
+    return next((p['revision'] for p in registry if p.get('repository') == repository and p.get('version') == value
+                 and REVISION.fullmatch(p.get('revision') or '')), value)
+
+
+def build_pins(scope: dict, build: str, values: dict[str, str], registry: list[dict]) -> dict[str, str]:
+    """A build's pinned slots as commits: `values` (`ReferenceBuild`'s pins, or a baseline) and the scope's `pins`."""
+    slots = scope['builds'][build]['slots']
+    merged = {**scope['builds'][build].get('pins', {}), **values}
+    return {slot: commit(registry, slots[slot]['repository'], merged[slot])
+            for slot in pinned_slots(scope, build) if slot in merged}
 
 
 # --- inventory files -------------------------------------------------------------------------------------------
@@ -281,9 +312,9 @@ class Inventory:
     def build(self) -> str:
         return self.units.header['build']
 
-    def pins(self, side: str) -> dict[str, str]:
-        """The `ReferenceBuild` slots' revisions on one side (`from` or `to`)."""
-        return {slot: self.units.header[side][slot]['revision'] for slot in BUILD_SLOTS}
+    def pins(self, side: str, slots: tuple[str, ...] = BUILD_SLOTS) -> dict[str, str]:
+        """The pinned slots' revisions on one side (`from` or `to`)."""
+        return {slot: self.units.header[side][slot]['revision'] for slot in slots if slot in self.units.header[side]}
 
 
 def inventory_name(build: str, old: dict[str, str], new: dict[str, str]) -> str:
@@ -325,6 +356,7 @@ class Chain:
 
 
 def chain(build: str, baseline: dict[str, str], current: dict[str, str], inventories: list[Inventory]) -> Chain:
+    slots = tuple(current)
     own = [i for i in inventories if i.build == build]
     # Breadth first from the baseline over the inventories, each an edge from its old pins to its new.
     paths: dict[tuple, tuple[Inventory, ...]] = {tuple(sorted(baseline.items())): ()}
@@ -333,8 +365,8 @@ def chain(build: str, baseline: dict[str, str], current: dict[str, str], invento
         nxt = []
         for position in frontier:
             for inventory in own:
-                if tuple(sorted(inventory.pins('from').items())) == position:
-                    target = tuple(sorted(inventory.pins('to').items()))
+                if tuple(sorted(inventory.pins('from', slots).items())) == position:
+                    target = tuple(sorted(inventory.pins('to', slots).items()))
                     if target not in paths:
                         paths[target] = paths[position] + (inventory,)
                         nxt.append(target)
@@ -342,13 +374,16 @@ def chain(build: str, baseline: dict[str, str], current: dict[str, str], invento
     end = tuple(sorted(current.items()))
     reached = end in paths
     binding = paths.get(end, ())
-    pending = tuple(i for i in own if i not in binding and tuple(sorted(i.pins('from').items())) == end)
+    pending = tuple(i for i in own if i not in binding and tuple(sorted(i.pins('from', slots).items())) == end)
     orphans = tuple(i for i in own if i not in binding and i not in pending)
     return Chain(build, current, binding, pending, orphans, reached)
 
 
-def chains(scope: dict, builds: dict[str, dict[str, str]], inventories: list[Inventory]) -> dict[str, Chain]:
-    return {build: chain(build, scope['builds'][build]['baseline'], builds[build], inventories)
+def chains(scope: dict, builds: dict[str, dict[str, str]], inventories: list[Inventory],
+           registry: list[dict]) -> dict[str, Chain]:
+    """Each build's chain over its pinned slots, every pin a commit where the registry records one."""
+    return {build: chain(build, build_pins(scope, build, scope['builds'][build]['baseline'], registry),
+                         build_pins(scope, build, builds[build], registry), inventories)
             for build in builds if build in scope.get('builds', {})}
 
 
@@ -388,8 +423,9 @@ class Sources:
         """Every file of `repository` at `revision` whose path `wanted` admits, by its path in the repository."""
         key = (repository, revision)
         if key not in self.trees:
-            if not (REVISION.fullmatch(revision) or re.fullmatch(r'[\w.-]+', revision)):
-                raise InventoryError(f'{repository}: not a revision: {revision}')
+            if not REVISION.fullmatch(revision):
+                raise InventoryError(f'{repository}: {revision} is not a full commit: register the commit of the release '
+                                     f'in {PINS}; a release name can move, a commit cannot')
             archive = self.cache / f'{repository.replace("/", "-")}-{revision}.tar.gz'
             if not archive.exists():
                 self.fetch(repository, revision, archive)
@@ -475,6 +511,26 @@ def cited_revisions(root: Path, scope: dict, registry: list[dict]) -> dict[str, 
     return {r: {v: sorted(files) for v, files in revisions.items()} for r, revisions in found.items()}
 
 
+QUALIFIED = re.compile(r'\b([a-z][a-z-]*[a-z])\b[\s`\'"(,]{1,3}(?:at\s+|commit\s+)?([0-9a-f]{7,40})(?![0-9A-Za-z])')
+
+
+def cited_commits(root: Path, scope: dict, registry: list[dict]) -> dict[str, dict[str, list[str]]]:
+    """The commits of each scoped repository that Scarab's main sources cite by the repository's name
+    (`ouroboros-consensus d8eb27ce8`, `cardano-ledger at 9df9f98c`) and that no registered pin starts with: each needs
+    a decision of the scope (`citedCommits`), since code that cites a commit may mirror it."""
+    names = {repository.split('/', 1)[1]: repository for repository in scope['repositories']}
+    pins = {repository: registered(registry, repository) for repository in scope['repositories']}
+    found: dict[str, dict[str, set[str]]] = {}
+    for path in sorted(root.glob(CITING)):
+        for match in QUALIFIED.finditer(path.read_text(encoding='utf-8', errors='replace')):
+            repository = names.get(match.group(1))
+            word = match.group(2)
+            if repository is None or any(revision.startswith(word) for revision in pins[repository]):
+                continue
+            found.setdefault(repository, {}).setdefault(word, set()).add(str(path.relative_to(root)))
+    return {r: {w: sorted(files) for w, files in words.items()} for r, words in found.items()}
+
+
 def required_starts(scope: dict, build: str, cited: dict[str, dict[str, list[str]]]) -> dict[str, list[str]]:
     """Per slot, the revisions of the build's `lineage` (the earlier revisions of its line, oldest first) that Scarab's
     code cites: code that cites a revision mirrors it, so the list compares the new pin with each of them too."""
@@ -500,36 +556,77 @@ def uncovered_starts(required: dict[str, list[str]], binding: tuple[Inventory, .
 
 # --- generation ------------------------------------------------------------------------------------------------
 
-def file_units(path: str, data: bytes) -> dict[str, tuple[str, int, tuple[str, ...]]]:
-    """The units of a watched file by key: (digest, first line, test names)."""
-    text = data.decode('utf-8', errors='replace')
+def file_digest(path: str, data: bytes) -> str:
+    """A whole file's digest: a Haskell module's code without its comments (`haskell_definitions.normalized`, layout
+    kept), any other file's bytes."""
+    if path.endswith('.hs'):
+        lexed = haskell_definitions.lex(data.decode('utf-8', errors='replace'))
+        return haskell_definitions.digest(haskell_definitions.normalized(lexed, 0, len(lexed.code)))
+    return hashlib.sha256(data).hexdigest()[:haskell_definitions.DIGEST_LENGTH]
+
+
+def file_units(path: str, data: bytes) -> dict[str, tuple[str, int]]:
+    """The units of a watched file by key: (digest, first line). A file that is not Haskell (a `.cabal` or CDDL file,
+    a literate `.lhs` module, a golden) is one unit, `file`, of its bytes."""
     if not path.endswith('.hs'):
-        return {'file': (haskell_definitions.digest(' '.join(text.split())), 1, ())}
+        return {'file': (file_digest(path, data), 1)}
+    text = data.decode('utf-8', errors='replace')
     read = haskell_definitions.read(text)
-    units = {u.key: (u.digest, u.line, haskell_definitions.test_names(u)) for u in read.units}
+    units = {u.key: (u.digest, u.line) for u in read.units}
     lines = text.split('\n')
     for number in read.unread:
         units[f'unread {" ".join(lines[number - 1].split())}'] = (
-            haskell_definitions.digest(lines[number - 1].strip()), number, ())
+            haskell_definitions.digest(lines[number - 1].strip()), number)
     return units
+
+
+def test_units(path: str, data: bytes) -> tuple[dict[str, tuple[str, int]], bool]:
+    """The items a test file stands for, by key, and whether it stands only as a whole: its test cases
+    (`haskell_definitions.test_cases`) and its module; the whole file, `file`, when it is not Haskell or a
+    registration in it cannot be resolved."""
+    if not path.endswith('.hs'):
+        return {'file': (file_digest(path, data), 1)}, True
+    read = haskell_definitions.read(data.decode('utf-8', errors='replace'))
+    cases = haskell_definitions.test_cases(read)
+    if cases.unresolved:
+        return {'file': (file_digest(path, data), 1)}, True
+    units = {case.key: (case.digest, case.line) for case in cases.cases}
+    units['module'] = next(((u.digest, u.line) for u in read.units if u.key == 'module'), ('', 1))
+    return units, False
 
 
 def compare_file(repository: str, path: str, old: bytes | None, new: bytes | None, test: bool) -> list[Item]:
     if old == new:
         return []
-    before = file_units(path, old) if old is not None else {}
-    after = file_units(path, new) if new is not None else {}
+    if old is not None and new is not None and file_digest(path, old) == file_digest(path, new):
+        return []
+    kind = 'tests' if test else 'definitions'
+    if not test:
+        before = file_units(path, old) if old is not None else {}
+        after = file_units(path, new) if new is not None else {}
+    else:
+        before, whole_before = test_units(path, old) if old is not None else ({}, False)
+        after, whole_after = test_units(path, new) if new is not None else ({}, False)
+        if whole_before or whole_after:
+            # One side stands only as a whole: the file is the item.
+            b = (file_digest(path, old), 1) if old is not None else None
+            a = (file_digest(path, new), 1) if new is not None else None
+            change = 'added' if b is None else 'removed' if a is None else 'changed'
+            return [Item(f'{repository}:{path}:file', kind, change, b and b[0], a and a[0], 1)]
     items = []
     for key in sorted(before.keys() | after.keys()):
         b, a = before.get(key), after.get(key)
         if b is not None and a is not None and b[0] == a[0]:
             continue
-        change = 'added' if b is None else 'removed' if a is None else 'changed'
-        names = (a or b)[2]
-        if test and not names and not (key == 'module' and change != 'changed'):
+        if test and key == 'module' and b is not None and a is not None:
             continue
-        items.append(Item(f'{repository}:{path}:{key}', 'tests' if test else 'definitions', change,
-                          b[0] if b else None, a[0] if a else None, (a or b)[1], names))
+        change = 'added' if b is None else 'removed' if a is None else 'changed'
+        items.append(Item(f'{repository}:{path}:{key}', kind, change, b[0] if b else None, a[0] if a else None,
+                          (a or b)[1]))
+    if test and not items:
+        # The file changed and no case did (a helper no case reaches, a group): the file is the item.
+        items.append(Item(f'{repository}:{path}:file', kind, 'changed', file_digest(path, old),
+                          file_digest(path, new), 1))
     return items
 
 
@@ -542,22 +639,58 @@ def slot_filter(scope: dict, slot: dict):
 
 
 def resolve_slots(scope: dict, build: str, pins: dict[str, str], sources: Sources) -> tuple[dict, dict[str, str]]:
-    """Each slot of a build at `pins`: {slot: {repository, revision}}; and the node's `cabal.project` packages."""
+    """Each slot of a build at `pins` (its pinned slots, as commits): {slot: {repository, revision}}; and the node's
+    `cabal.project` packages. A slot of a repository the node pins in its `cabal.project` must have the node's
+    revision: an inventory of other revisions than the node runs would inventory another build."""
     slots = scope['builds'][build]['slots']
     node = slots['node']['repository']
     project = sources.tree(node, pins['node'], lambda p: p == 'cabal.project').get('cabal.project')
     packages = source_packages(project.decode()) if project is not None else {}
     resolved = {}
     for name, slot in slots.items():
-        if slot['from'] == 'ReferenceBuild':
-            revision = pins[name]
-        else:
+        if slot['from'] == 'cabal.project':
             revision = packages.get(slot['repository'])
             if revision is None:
                 raise InventoryError(f'{build}: the node at {short(pins["node"])} pins no {slot["repository"]} in '
                                      'its cabal.project')
+        else:
+            revision = pins.get(name)
+            if revision is None:
+                raise InventoryError(f'{build}: no revision for the slot {name}')
+        if slot['repository'] in packages and packages[slot['repository']] != revision:
+            raise InventoryError(f'{build}: slot {name} is at {slot["repository"]} {short(revision)}, but the node at '
+                                 f'{short(pins["node"])} pins {short(packages[slot["repository"]])} in its cabal.project')
         resolved[name] = {'repository': slot['repository'], 'revision': revision}
+    check_floors(scope, build, resolved, sources)
     return resolved, packages
+
+
+VERSION_LINE = re.compile(r'^version\s*:\s*([\d.]+)\s*$', re.MULTILINE | re.IGNORECASE)
+
+
+def version_tuple(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split('.') if part.isdigit())
+
+
+def check_floors(scope: dict, build: str, resolved: dict, sources: Sources) -> None:
+    """A slot with a `floor` (`{"slot", "file", "package", "versionFile"}`) must be a release at least the lower
+    bound that the other slot's `.cabal` file puts on the package: the Plutus the ledger requires."""
+    for name, slot in scope['builds'][build]['slots'].items():
+        floor = slot.get('floor')
+        if not floor:
+            continue
+        other = resolved[floor['slot']]
+        cabal = sources.tree(other['repository'], other['revision'], lambda p: p == floor['file']).get(floor['file'])
+        own = sources.tree(slot['repository'], resolved[name]['revision'],
+                           lambda p: p == floor['versionFile']).get(floor['versionFile'])
+        bound = re.search(re.escape(floor['package']) + r'\s*>=\s*([\d.]+)', cabal.decode() if cabal else '')
+        version = VERSION_LINE.search(own.decode() if own else '')
+        if bound is None or version is None:
+            raise InventoryError(f'{build}: cannot read the {floor["package"]} bound in {floor["file"]} or the '
+                                 f'version in {floor["versionFile"]}')
+        if version_tuple(version.group(1)) < version_tuple(bound.group(1)):
+            raise InventoryError(f'{build}: slot {name} is {floor["package"]} {version.group(1)}, below the '
+                                 f'{bound.group(1)} that {floor["file"]} requires')
 
 
 def generate_items(scope: dict, build: str, start: dict, new: dict, sources: Sources) -> tuple[Item, ...]:
@@ -613,14 +746,14 @@ def generate_units(scope: dict, build: str, old_pins: dict[str, str], new_pins: 
     return Units(header, items)
 
 
-def parse_pins(text: str | None) -> dict[str, str]:
+def parse_pins(text: str | None, slots: tuple[str, ...] = BUILD_SLOTS) -> dict[str, str]:
     if not text:
         return {}
     pins = {}
     for part in text.split(','):
         slot, _, revision = part.partition('=')
-        if slot not in BUILD_SLOTS or not revision:
-            raise InventoryError(f'not SLOT=REVISION with a slot of {", ".join(BUILD_SLOTS)}: {part}')
+        if slot not in slots or not revision:
+            raise InventoryError(f'not SLOT=REVISION with a slot of {", ".join(slots)}: {part}')
         pins[slot] = revision
     return pins
 
@@ -628,20 +761,24 @@ def parse_pins(text: str | None) -> dict[str, str]:
 def generate(args: argparse.Namespace) -> int:
     scope = load_scope()
     builds = reference_builds()
+    registry = load_registry()
     if args.build not in scope.get('builds', {}) or args.build not in builds:
         raise InventoryError(f'{args.build}: not a build of both {SCOPE} and {REFERENCE_BUILD}')
     inventories = load_inventories()
-    found = chain(args.build, scope['builds'][args.build]['baseline'], builds[args.build], inventories)
+    found = chains(scope, {args.build: builds[args.build]}, inventories, registry)[args.build]
     if not found.reached:
         raise InventoryError(f'{args.build}: the pins in force are not reached from the baseline; generate the '
                              'missing inventory with --from and --to first')
-    old = {**builds[args.build], **parse_pins(args.from_pins)}
-    new = {**builds[args.build], **parse_pins(args.to_pins)}
+    slots = pinned_slots(scope, args.build)
+    old = {**found.current, **parse_pins(args.from_pins, slots)}
+    new = {**found.current, **parse_pins(args.to_pins, slots)}
+    old = {slot: commit(registry, scope['builds'][args.build]['slots'][slot]['repository'], v) for slot, v in old.items()}
+    new = {slot: commit(registry, scope['builds'][args.build]['slots'][slot]['repository'], v) for slot, v in new.items()}
     if old == new:
         raise InventoryError(f'{args.build}: the old and new pins are the same; name the new ones with --to')
     sources = Sources(Path(args.cache) if args.cache else cache_directory())
     name = inventory_name(args.build, old, new)
-    starts = uncovered_starts(required_starts(scope, args.build, cited_revisions(ROOT, scope, load_registry())),
+    starts = uncovered_starts(required_starts(scope, args.build, cited_revisions(ROOT, scope, registry)),
                               found.binding, name)
     units = generate_units(scope, args.build, old, new, sources, starts)
     carry = load_inventory_files(Path(args.carry)) if args.carry else None
@@ -699,21 +836,27 @@ def changed_since(revision: str) -> list[str] | None:
 
 
 def verify(args: argparse.Namespace) -> int:
+    changed: list[str] | None = None
     if args.changed_since:
-        paths = changed_since(args.changed_since)
-        if paths is not None and not any(p.startswith(DIRECTORY + '/') or p in SOURCE_FILES for p in paths):
+        changed = changed_since(args.changed_since)
+        if changed is not None and not any(p.startswith(DIRECTORY + '/') or p in SOURCE_FILES for p in changed):
             print(f'reference inventory: nothing it reads changed since {args.changed_since}; not verified')
             return 0
     scope = load_scope()
     builds = reference_builds()
+    registry = load_registry()
     inventories = load_inventories()
     sources = Sources(Path(args.cache) if args.cache else cache_directory())
+    edited = {p.removeprefix(DIRECTORY + '/').removesuffix('.units.jsonl') for p in changed or ()
+              if p.startswith(DIRECTORY + '/') and p.endswith('.units.jsonl')}
     failed = 0
-    for build, found in chains(scope, builds, inventories).items():
-        for inventory in found.binding[-1:] + found.pending:
+    for build, found in chains(scope, builds, inventories, registry).items():
+        slots = pinned_slots(scope, build)
+        selected = found.binding[-1:] + found.pending + tuple(i for i in found.binding[:-1] if i.name in edited)
+        for inventory in selected:
             header = inventory.units.header
-            old = {slot: header['from'][slot]['revision'] for slot in BUILD_SLOTS}
-            new = {slot: header['to'][slot]['revision'] for slot in BUILD_SLOTS}
+            old = inventory.pins('from', slots)
+            new = inventory.pins('to', slots)
             starts = {slot: value['revisions'][:-1] for slot, value in header.get('start', {}).items()}
             regenerated = generate_units(scope, build, old, new, sources, starts)
             if regenerated.text() != inventory.units.text():
@@ -836,10 +979,11 @@ def apply_watch(scope: dict, body: str, count: int, run=gh) -> str:
 def watch(args: argparse.Namespace) -> int:
     scope = load_scope()
     builds = reference_builds()
+    registry = load_registry()
     inventories = load_inventories()
     sources = Sources(Path(args.cache) if args.cache else cache_directory())
     results = []
-    for build, found in chains(scope, builds, inventories).items():
+    for build, found in chains(scope, builds, inventories, registry).items():
         tracked = scope['builds'][build].get('track', {})
         if not tracked:
             continue
