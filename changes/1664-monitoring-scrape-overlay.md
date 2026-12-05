@@ -13,3 +13,7 @@
 - `deploy.sh server` tells Prometheus of the files it copied: a reload for rules and scrape jobs, and a restart when
   `prometheus.yml` changed, since that file is mounted on its own and the copy replaces it, which left the running
   container reading the old one. Before, a redeploy's rules took effect only at the container's next restart.
+- `deploy.sh` ships the checkout's tracked files only (`git ls-files`): an untracked local file at the path of an
+  operator's own rule, rule test or dashboard on the server no longer replaces it.
+- `deploy.sh` refuses, before any ssh call, an argument that the remote shell, root on the server, would read as more
+  than one plain word (a space, a quote, a metacharacter, a leading dash).

@@ -209,10 +209,16 @@ The naming rule, since a deploy overwrites whatever shares a name with a file of
   loaded beside the file it backs up.
 
 A file the repository deletes stays on the server until removed there, and a dashboard whose file is removed stays
-in Grafana (the provider sets `disableDeletion: true`) until it is deleted in Grafana as well. After changing a private
-file, check the configuration with `promtool check config` in the `prom/prometheus` image, with `scrape.d/` and `rules/`
-mounted where the compose file mounts them, then reload: `docker compose exec -T prometheus kill -HUP 1` in the server's directory
-(not `docker kill --signal`, which cancels the restart policy for the container's next exit).
+in Grafana (the provider sets `disableDeletion: true`) until it is deleted in Grafana as well.
+
+After changing a scrape job or a rule file, check the configuration with `promtool check config` in the
+`prom/prometheus` image, with `scrape.d/` and `rules/` mounted where the compose file mounts them, then reload
+Prometheus in the server's directory: `docker compose exec -T prometheus kill -HUP 1` (not `docker kill --signal`,
+which cancels the restart policy for the container's next exit). That reload is Prometheus's only. A changed
+`alertmanager.yml` needs Alertmanager's own, after `amtool check-config` in the `prom/alertmanager` image:
+`docker compose exec -T alertmanager kill -HUP 1`; the file is mounted on its own, so one replaced rather than edited in
+place needs `docker compose restart alertmanager`. A dashboard needs nothing: Grafana reads its directory.
+
 These files name the deployment's own hosts, so they belong in a repository of the operator's, not this one; keep
 them versioned there with a check that compares them with what is on the server.
 
