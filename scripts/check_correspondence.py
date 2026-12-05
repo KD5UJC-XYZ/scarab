@@ -54,8 +54,13 @@ guard refuses:
     baseline is read in either layout (`read_flat` reads the earlier one). A base with no baseline at all is the
     first one, which this check admits. So is the first baseline of an area that the base does not have, over
     roots that no area of the base held (`new_areas`), which `--write-baseline` records; an area the base does not
-    have over a root one of its areas held is refused, so that renaming an area or moving a root never admits a
-    key; and while a new area's definitions are not all listed, the check refuses it until `--write-baseline`.
+    have over a root one of its areas held is refused, and so is a key of a new area's first baseline that the base
+    maps or lists as glue in any area, so that renaming an area, moving a root or moving a module never admits a key
+    or discards a reviewed one; and while a new area's definitions are not all listed, the check refuses it until
+    `--write-baseline`;
+  * a root that is not a directory under a module's `src/main`, or that is not written in its one form (`canonical`:
+    relative, no empty, `.` or `..` segment, no trailing slash, no symbolic link), and a root that overlaps
+    another's.
 
 What an entry asserts beyond its counterpart (its class, and whether its structure is the reference's) is the
 reviewer's to check: the guard checks only that the claim is complete. So is whether a bound suite compares what
@@ -82,6 +87,7 @@ from pathlib import Path
 import argparse
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -571,11 +577,24 @@ def definitions(root: Path, area: Area) -> tuple[list[Found], list[str]]:
     return found, unread
 
 
+def canonical(root: Path, directory: str) -> bool:
+    """`directory` is written in the one form of a path under the repository: relative, with no empty, `.` or `..`
+    segment and no trailing slash, and naming no symbolic link on the way, so that two spellings of one directory
+    cannot be told apart from two directories."""
+    segments = directory.split('/')
+    return (posixpath.normpath(directory) == directory and not directory.startswith('/')
+            and all(s not in ('', '.', '..') for s in segments)
+            and (root / directory).resolve() == root.resolve().joinpath(*segments))
+
+
 def root_problems(root: Path, all_areas: list[Area]) -> list[str]:
     out = []
     seen: list[tuple[str, str]] = []
     for area in all_areas:
         for directory in area.roots:
+            if not canonical(root, directory):
+                out.append(f'{area.name}: root {directory} is not written in its one form: relative, with no empty, '
+                           '"." or ".." segment, no trailing slash and no symbolic link')
             if '/src/main/' not in directory + '/' or not (root / directory).is_dir():
                 out.append(f'{area.name}: root {directory} is not a directory under a module\'s src/main')
             for other, taken in seen:
@@ -586,14 +605,24 @@ def root_problems(root: Path, all_areas: list[Area]) -> list[str]:
 
 
 def overlaps(directory: str, other: str) -> bool:
+    directory, other = posixpath.normpath(directory), posixpath.normpath(other)
     return directory == other or directory.startswith(other + '/') or other.startswith(directory + '/')
 
 
-def new_areas(areas: list[Area], before: list[Area]) -> tuple[set[str], list[str]]:
+def new_areas(areas: list[Area], before: list[Area],
+              proposed: dict[str, set[str]]) -> tuple[set[str], list[str]]:
     """The areas that take their first baseline here: those the base does not have, over roots that no area of the
     base held. An area the base does not have over such a root is refused: renaming an area, or moving a root from
-    one area to another, never admits a baseline key."""
+    one area to another, never admits a baseline key. A key `proposed` for a new area's first baseline (listed there,
+    or not listed yet) that the base maps or lists as glue in any area is refused too: moving or renaming a module
+    under a new area never discards a reviewed entry or glue line."""
     held = {area.name: area.roots for area in before}
+    reviewed: dict[str, tuple[str, str]] = {}
+    for area in before:
+        for key in area.glue:
+            reviewed.setdefault(key, (area.name, 'glue'))
+        for key in area.entries:
+            reviewed[key] = (area.name, 'an entry')
     fresh, out = set(), []
     for area in areas:
         if area.name in held:
@@ -604,8 +633,11 @@ def new_areas(areas: list[Area], before: list[Area]) -> tuple[set[str], list[str
             out += [f'{area.name}: an area its base does not have, over {directory}, which its base\'s area {name} '
                     f'held ({root}): a new area takes its first baseline only over code that no area of its base '
                     'held' for name, root, directory in taken]
-        else:
-            fresh.add(area.name)
+            continue
+        fresh.add(area.name)
+        out += [f'{area.name}: {key} is {reviewed[key][1]} of its base\'s area {reviewed[key][0]}: a new area\'s '
+                'first baseline takes no definition its base reviewed; carry its entry or glue line over'
+                for key in sorted(proposed.get(area.name, set())) if key in reviewed]
     return fresh, out
 
 
@@ -1169,7 +1201,8 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
     if isinstance(base, str):
         outcome.notes.append(f'baseline growth not checked: {base}')
     else:
-        fresh, held = new_areas(outcome.mapped.areas, read_map(base_map).areas)
+        proposed = {area: set(baseline.get(area, {})) | now.get(area, set()) for area in names}
+        fresh, held = new_areas(outcome.mapped.areas, read_map(base_map).areas, proposed)
         outcome.problems += held
         outcome.notes += [f'{area}: an area its base does not have: its first baseline is admitted, '
                           f'{len(now.get(area, ()))} definitions' for area in sorted(fresh)]
