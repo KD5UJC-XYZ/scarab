@@ -22,6 +22,13 @@ copy() { # <part> <dest> <dir>: the part's tracked files (git ls-files), so that
         --exclude=prometheus/scrape.d -czf - --null -T - \
     | ssh_ "$2" "mkdir -p '$3' && tar -C '$3' -xzf -"
 }
+valid() { # <what> <value> <extended regular expression>: the arguments reach the remote shell, which runs as root on the
+  # server, so each must be one plain word there (no space, quote or shell metacharacter, no leading dash)
+  [[ $2 =~ $3 ]] || { echo "deploy.sh: the $1 '$2' must match $3" >&2; exit 2; }
+}
+dir_form='^[A-Za-z0-9._/][A-Za-z0-9._/-]*$'
+dest_form='^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$'
+
 job_names() { # the scrape job names of a Prometheus configuration on stdin: its `job_name:` lines, comments skipped
   { grep -v '^[[:space:]]*#' || true; } | { grep -o "job_name:[[:space:]]*[\"']\{0,1\}[^\"',}[:space:]]*" || true; } \
     | sed "s/^job_name:[[:space:]]*[\"']\{0,1\}//" | sort -u
@@ -55,6 +62,8 @@ case "${1:-}" in
   server)
     [ $# -eq 4 ] || { echo "usage: $0 server <dest> <dir> <bind address>" >&2; exit 2; }
     dest=$2 dir=$3 bind=$4
+    valid "ssh destination" "$dest" "$dest_form"; valid "remote directory" "$dir" "$dir_form"
+    valid "bind address" "$bind" '^[0-9A-Fa-f.:]+$'
     keeps_hand_added_jobs "$dest" "$dir"
     copy server "$dest" "$dir"
     ssh_ "$dest" bash -s -- "$dir" "$bind" <<'REMOTE'
@@ -101,6 +110,9 @@ REMOTE
   agent)
     [ $# -eq 5 ] || { echo "usage: $0 agent <dest> <dir> <host name> <server address>" >&2; exit 2; }
     dest=$2 dir=$3 name=$4 server=$5
+    valid "ssh destination" "$dest" "$dest_form"; valid "remote directory" "$dir" "$dir_form"
+    valid "host name" "$name" '^[A-Za-z0-9][A-Za-z0-9._-]*$'; valid "server address" "$server" '^[A-Za-z0-9][A-Za-z0-9.:-]*$'
+    valid "UNIX_DISABLED_COLLECTORS" "${UNIX_DISABLED_COLLECTORS:-}" '^[A-Za-z0-9_,]*$'
     copy agent "$dest" "$dir"
     ssh_ "$dest" bash -s -- "$dir" "$name" "$server" "${UNIX_DISABLED_COLLECTORS:-}" <<'REMOTE'
 set -euo pipefail

@@ -21,6 +21,7 @@ SERVER = MONITORING / "server"
 
 SSH = """#!/usr/bin/env bash
 # drops ssh's options and the destination, and runs the remote command here
+printf '%s\\n' "$*" >> "$STUB_SSH_LOG"
 while [ $# -gt 0 ]; do case "$1" in -o|-i|-p|-l|-F) shift 2 ;; -*) shift ;; *) break ;; esac; done
 shift
 exec bash -c "$*"
@@ -98,9 +99,11 @@ class DeployServerTest(unittest.TestCase):
             (bin_dir / name).write_text(text)
             (bin_dir / name).chmod(0o755)
         self.docker_log = root / "docker.log"
+        self.ssh_log = root / "ssh.log"
         self.container_config = root / "container-prometheus.yml"
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", SSH_OPTS="-i key -o IdentitiesOnly=yes",
-                        STUB_DOCKER_LOG=str(self.docker_log), STUB_CONTAINER_CONFIG=str(self.container_config))
+                        STUB_DOCKER_LOG=str(self.docker_log), STUB_CONTAINER_CONFIG=str(self.container_config),
+                        STUB_SSH_LOG=str(self.ssh_log))
 
     def tearDown(self):
         self.scratch.cleanup()
@@ -182,6 +185,24 @@ class DeployServerTest(unittest.TestCase):
         subprocess.run(git + ["commit", "-q", "-m", "its removal", "--", "server/prometheus/prometheus.yml"], check=True)
         write(self.remote, {"prometheus/prometheus.yml": current + "  - job_name: retired\n"})
         self.deploy(container_config="")
+
+    def test_an_argument_the_remote_shell_would_parse_is_refused_before_any_ssh(self):
+        """deploy.sh's arguments reach a root shell on the server: each must be one plain word there."""
+        script = str(self.checkout / "deploy.sh")
+        here = str(self.remote)   # under the test's directory, should a regression let ssh run
+        for argv in (["server", "root@monitor-host", f"{here} monitoring", "192.0.2.1"],
+                     ["server", "root@monitor-host", f"{here}/it's", "192.0.2.1"],
+                     ["server", "root@monitor-host", here, "192.0.2.1;id"],
+                     ["server", "-oProxyCommand=id", here, "192.0.2.1"],
+                     ["agent", "user@worker", f"{here}/agent", "worker$(id)", "192.0.2.1"],
+                     ["agent", "user@worker", "-rf", "worker-a", "192.0.2.1"]):
+            done = subprocess.run(["bash", script, *argv], env=self.env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 2, (argv, done.stdout, done.stderr))
+            self.assertFalse(self.ssh_log.exists() and self.ssh_log.read_text(), (argv, "ssh ran"))
+        done = subprocess.run(["bash", script, "agent", "user@worker", f"{here}/agent", "worker-a", "192.0.2.1"],
+                              env=dict(self.env, UNIX_DISABLED_COLLECTORS="arp;id"), capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(done.returncode, 2, done.stderr)
 
     def test_prometheus_reads_the_scrape_directory(self):
         compose = (SERVER / "compose.yaml").read_text()
