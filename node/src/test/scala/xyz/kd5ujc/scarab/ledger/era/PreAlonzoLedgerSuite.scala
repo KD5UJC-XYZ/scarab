@@ -404,7 +404,40 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       val era = eraOutcome(j, validation, build)
       sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
       sameBytes(j, validation, build)
+      sameRun(j, validation, build)
       (build, validation) -> era
+
+  /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
+    * case's state at `mkMempoolEnv` of its slot, its governance state written back into the node's
+    * record, under `build` and `validation`: the era LEDGER's failures, or the flat rules' state.
+    */
+  private def sameRun(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
+    val run = mempoolEra.run
+    val context = contextOf(j.at, validation, build)
+    val globals = j.globals.copy(ledger = j.globals.ledger.copy(referenceBuild = build))
+    val judging = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolRun.Judging(
+      globals,
+      context.netId,
+      context.systemStart,
+      context.epochInfo,
+      j.ctx(validation, build).evaluator,
+      j.ctx(validation, build).verdicts,
+      j.ctx(validation, build).decoder
+    )
+    val what = s"${j.name} ($validation, $build): the pool's run"
+    val outcome = run.applyTxWithValidation(
+      judging,
+      run.mkMempoolEnv(j.slot, paramsOf(j.state), j.account),
+      j.state,
+      j.typed,
+      validation
+    )
+    (outcome, eraFailures(j, validation, build), flatOutcome(j, validation, build)) match
+      case (Right(Left(refused)), Left(failures), _) =>
+        assertEquals(refused.failures, failures, what)
+      case (Right(Right((after, _))), _, Outcome.Accepted(state)) =>
+        assertEquals(after, state, what)
+      case other => fail(s"$what: $other")
 
   /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
     * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the

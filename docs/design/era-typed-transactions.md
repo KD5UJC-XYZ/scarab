@@ -4532,8 +4532,15 @@ Conway's rules on the classes follow as the rest of stage 2.
     the flat pool's ledger state after each, and revalidated under 11.1 and the Leios build with its state
     after both (`EraMempoolSuite`); a peer's Babbage transaction whose script fails is held flagged invalid,
     a local one refused (`MempoolInterventionSuite`). No corpus case of these eras holds transactions the
-    reference admitted before it, so the corpus compares refusals only; the crafted admissions hold the
-    states.
+    reference admitted before it, so the corpus compares refusals only. The LEDGER suites of the five eras
+    run the pool's own run (`applyTxWithValidation` at `mkMempoolEnv`, the annotation through the run's
+    clock, the governance state written back) on every case they hold, their recorded accepted transactions
+    and the forecast-horizon cases among them, at every build and policy: the era LEDGER's failures, as
+    printed and as written, or the flat rules' ledger state. The forecast-horizon corpus's Alonzo and
+    Babbage cases go through the pool with the clock of the cluster's era history, the reference's bytes
+    (`PastHorizonReferenceSuite`). Each era's measure refuses a transaction over the maximum size with the
+    flat pool's bytes (`EraMempoolSuite`), and Babbage's over the maximum execution units with the
+    reference's nesting (`MempoolInterventionSuite`).
   - What differs from the flat pool, each the reference's: three refusals' bytes (`LedgerFailureCborSuite`,
     hand-derived from the instances): an Alonzo or Babbage script integrity hash mismatch (Alonzo's UTXOW 8,
     Babbage's 5), which the flat encoder had no bytes for; a wrong network's addresses in the derived `Ord
@@ -4543,7 +4550,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     failure. A held Alonzo transaction applied again at another slot than its validation's under 11.2 and the
     Leios build is validated in full (`reapplyValidatedTx`), where the flat pool skipped the static checks.
     PPUP takes the epoch of the slot judged (`epochFromSlot`) where the flat rule took the state's; the pool's
-    ledger is the state ticked to that slot, so the two are one epoch on every node path.
+    ledger is the state ticked to that slot, so the two are one epoch on every node path. As Conway's, the era
+    encoder writes a coin, a value's quantities and a balance as `encodeInteger`, a bignum past 64 bits, and a
+    delegation certificate a purpose names whatever its credential; no corpus case reaches either.
   - The flat rules, `PreConway` and `PreConwayFailureCbor` remain for the block path's comparisons until the
     removals (slice 13); no path of the pool or of local submission calls them.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that

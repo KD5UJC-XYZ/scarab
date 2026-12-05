@@ -584,6 +584,60 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  /** A ledger of `era` as [[ledger]], its maximum transaction size `maxTxSize`. */
+  private def small[E <: EraTag](era: LedgerMempoolEra[E], major: Int, maxTxSize: BigInt)(using
+      pre: PreConway[E]
+  ): EarlierPoolLedger[E] =
+    given ShelleyBasedEra[E] = pre.era
+    val nes = NativeRules.stateUnder[E](
+      TestLedger.params(major).copy(maxTxSize = maxTxSize),
+      (1 to 2).toVector.map(i => txIn(i) -> funds)
+    )
+    EarlierPools.ledger(era, nes)
+
+  shelleyBased.foreach { era =>
+    test(
+      s"$era: a transaction over the maximum size is refused by the era's measure, as the flat pool refused it"
+    ) {
+      val (raw, _) = payment(era)
+      val l: PoolLedger = era match
+        case Era.Shelley => small[Shelley](LedgerMempoolEra.SShelley, 2, 50)
+        case Era.Allegra => small[Allegra](LedgerMempoolEra.SAllegra, 3, 50)
+        case Era.Mary    => small[Mary](LedgerMempoolEra.SMary, 4, 50)
+        case Era.Alonzo  => small[Alonzo](LedgerMempoolEra.SAlonzo, 5, 50)
+        case Era.Babbage => small[Babbage](LedgerMempoolEra.SBabbage, 7, 50)
+        case other       => fail(s"$other")
+      val refused = MempoolState
+        .empty(Right(l), tip, None)
+        .add(Submission(era.index, raw), translating, Source.Local)
+      val answered: String = refused match
+        case Left(r @ Rejection.EarlierRefused(_, _)) => reply(r, era)
+        case other                                    => fail(s"$era: $other")
+      val flat = l match
+        case e: EarlierPoolLedger[x] => flatMeasure(e, era, raw)
+        case other                   => fail(s"$other")
+      assertEquals(Some(answered), flat, s"$era: the flat pool's bytes")
+    }
+  }
+
+  private def flatMeasure[E <: EraTag](
+      l: EarlierPoolLedger[E],
+      era: Era,
+      raw: Bytes
+  ): Option[String] =
+    given PreConway[E] = l.eraOf match
+      case LedgerMempoolEra.SShelley => summon[PreConway[Shelley]]
+      case LedgerMempoolEra.SAllegra => summon[PreConway[Allegra]]
+      case LedgerMempoolEra.SMary    => summon[PreConway[Mary]]
+      case LedgerMempoolEra.SAlonzo  => summon[PreConway[Alonzo]]
+      case LedgerMempoolEra.SBabbage => summon[PreConway[Babbage]]
+    FlatPool.admit[E](raw, era, translating, l, l.account, l.ls, tip) match
+      case Left(Left(failures)) =>
+        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+          .applyTxError(era, failures.toList.toVector)
+          .fold(e => fail(e.message), _.map(_.hex))
+      case other => fail(s"$era: the flat pool did not refuse it: $other")
+
   /** The flat judgments of `raws` in turn on `ledger(era)` 's state. */
   private def flatOf(
       era: Era,

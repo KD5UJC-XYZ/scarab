@@ -283,7 +283,51 @@ class AlonzoLedgerSuite extends FunSuite:
     val era = eraOutcome(j, validation, build)
     sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
     sameBytes(j, validation, build)
+    sameRun(j, validation, build)
     era
+
+  /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
+    * case's state at `mkMempoolEnv` of its slot, its annotation through the run's own clock and its
+    * governance state written back into the node's record, under `build` and `validation`: the era
+    * LEDGER's failures, or the flat rules' ledger state.
+    */
+  private def sameRun(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
+    val run = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo.run
+    val context = contextOf(j, validation, build)
+    val globals = j.globals.copy(ledger = j.globals.ledger.copy(referenceBuild = build))
+    val judging = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolRun.Judging(
+      globals,
+      context.netId,
+      context.systemStart,
+      context.epochInfo,
+      j.ctx.evaluator,
+      j.ctx.verdicts,
+      j.ctx.decoder
+    )
+    val what = s"${j.name} ($validation, $build): the pool's run"
+    val outcome = run.applyTxWithValidation(
+      judging,
+      run.mkMempoolEnv(j.slot, paramsOf(j), j.account),
+      startOf(j),
+      j.typed,
+      validation
+    )
+    (outcome, eraLedger(j, validation, build), flatOutcome(j, validation, build)) match
+      // the failures as printed and as written: a script's failure holds the context it ran with,
+      // which compares by identity
+      case (Right(Left(refused)), Right(Left(failures)), _) =>
+        assertEquals(refused.failures.toString, failures.toString, what)
+        val era = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo
+        assertEquals(
+          xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
+            .applyTxError(era, refused.failures)
+            .map(_.hex),
+          xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor.applyTxError(era, failures).map(_.hex),
+          what
+        )
+      case (Right(Right((after, _))), _, Outcome.Accepted(state, _)) =>
+        assertEquals(after, state, what)
+      case other => fail(s"$what: $other")
 
   /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
     * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the
