@@ -956,17 +956,23 @@ cites its upstream file and line at the pinned version, a revision registered in
   baseline that only shrinks ([#1026](https://github.com/KD5UJC-XYZ/scarab/issues/1026)), and so are the evidence
   suites that had no contract when the contract rule began
   ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)). A citation in a comment is review only.
-  Moving a pin is checked too: `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value that no
-  re-pin inventory reaches from the value's baseline in `docs/data/reference-inventory/scope.json` (a baseline that
-  moved from the change's base's), and, in an inventory the pins in force depend on, any upstream unit added, changed
-  or removed in the watched files, or upstream test case added or changed, without a decision: `mirrored` (the Scarab
-  files and the suites that test them), `covered` (a test, by the suites that cover it), `not-applicable` (a module
-  rule of the scope with its reason class, or a reason for that item) or `gap` (its issue). An inventory compares the
-  new pins with the old ones and with every earlier revision of the value's line that Scarab's code still cites, since
-  that code mirrors it; a registered pin the code cites that no value's pins, line or inventory names, nor the scope's
-  list of other pins, is refused. CI regenerates each inventory from the pinned upstream commits whenever a change
-  touches one, and a scheduled workflow keeps one issue listing the unclassified changes on the upstream branches each
-  value tracks ([the playbook](playbooks/add-a-reference-build.md#the-re-pin-inventory),
+  Moving a pin is checked too. `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value (or of
+  a slot `docs/data/reference-inventory/scope.json` pins, such as the Plutus the Leios build links) that no re-pin
+  inventory reaches from the value's baseline, and pins that moved since the change's base, in `ReferenceBuild.scala`,
+  the registry or the scope, with no inventory reaching them. An inventory compares the new pins with the old ones and
+  with every earlier revision of the value's line that Scarab's main sources cite; a slot's revision is the one the
+  node's `cabal.project` pins wherever it pins that repository. In an inventory the pins in force depend on, the guard
+  refuses any item without a decision: a unit of a watched file added, changed or removed, a test case added, changed
+  or removed (a test file whose registrations it cannot read, and a non-Haskell test file, is one item), each
+  decided `mirrored` (the Scarab files and the suites that test them), `covered` (a test, by the suites that cover
+  it), `not-applicable` (a module rule of the scope with its reason class, or a reason for that item) or `gap` (its
+  issue). It also refuses a registered pin the main sources cite that no value's pins, line or inventory names, nor
+  the scope's other pins; a commit they cite by repository name that no registered pin starts with and the scope does
+  not decide; a cited revision of a value's line that no inventory on the value's binding path compares from; and a
+  change to an earlier re-pin's list. CI regenerates the latest and pending inventories from the pinned upstream
+  commits, and any other whose list a change touches, whenever a change touches an inventory, the scope, the registry,
+  the reader, the generator or `ReferenceBuild.scala`; a scheduled workflow keeps one issue listing the unclassified
+  changes on the upstream branches each value tracks ([the playbook](playbooks/add-a-reference-build.md#the-re-pin-inventory),
   [#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664)).
 - **Why:** owner's decisions, 2026-10-27, 2026-11-14 and 2026-11-27 ([decisions register](decisions.md#reference-fidelity));
   [ADR 0001, amendment of 2026-11-14](adr/0001-haskell-node-as-reference.md#amendment-2026-11-14-what-mirroring-means);

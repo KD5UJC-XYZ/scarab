@@ -182,45 +182,55 @@ A pin of a build moves only with a decision on every upstream change between the
 revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not this section.
 
 - **What is listed.** `scripts/reference_inventory.py generate` reads each slot of the build from
-  GitHub's archive of each commit and lists, per watched file, the units
+  GitHub's archive of its commit (a release name is first resolved to the commit the registry records;
+  one without a recorded commit is refused) and lists, per watched file, the units
   (`scripts/haskell_definitions.py`: a signature with its equations, a type or class declaration, an
-  instance block by its head, the module header) that were added, removed, or whose code changed
-  between a start revision and the new pin; comment and layout edits do not count. A slot's start
-  revisions are its old pin and every revision of the build's `lineage` that Scarab's main sources cite:
-  code that cites an older revision mirrors it, so what changed since then is listed too. (On
-  2026-12-05 the Leios build was pinned at rc-2026w47 while its code cited rc-2026w44's consensus, which
-  lacks `leiosQuorumPossible`: the rule was missed at that re-pin, #1664.) A watched file that is not Haskell (a `.cabal` file, a CDDL
-  file, `cabal.project`) is one unit. Units of test files that declare test cases (`testCase`,
-  `testProperty`, `testGroup`, `it`, `describe`, `prop`, ...), and test modules added or removed, form a
-  second list, `tests`.
+  instance block by its head, the module header with its imports) that were added, removed, or whose
+  code changed between a start revision and the new pin. Comment edits and spacing inside a line do not
+  count; line breaks and indentation do, since layout is Haskell syntax. A slot's start revisions are its
+  old pin and every revision of the build's `lineage` that Scarab's main sources cite: code that cites an
+  older revision mirrors it, so what changed since then is listed too. (On 2026-12-05 the Leios build was
+  pinned at rc-2026w47 while its code cited rc-2026w44's consensus, which lacks `leiosQuorumPossible`: the
+  rule was missed at that re-pin, #1664.) A slot of a repository the node's `cabal.project` pins must be
+  at that revision. A watched file that is not Haskell (a `.cabal` or CDDL file, `cabal.project`, a
+  literate `.lhs` module, a golden, a cost model) is one unit of its bytes.
+- **Tests.** Test files form a second list, `tests`. Each registered test case (`testCase`,
+  `testProperty`, `it`, `prop`, ..., qualified or not) is an item keyed by its name, whose digest covers
+  its registration and every top-level value of its module it reaches, so a change to the property it
+  runs changes it. A test file whose registrations cannot all be read (a name that is not a literal), a
+  test file that changed while none of its cases did, and a test file that is not Haskell (a golden, a
+  Plutus conformance case) are one item, `file`.
 - **The scope** is [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json):
-  per repository the watched globs (every Haskell source, so that nothing is left out by a guess at what
-  matters), the test globs, the module rules and `otherPins` (registered pins the code cites that are no
-  build's, such as a corpus's source, each with why); per build its slots, baseline, lineage, unwatched
-  repositories and tracked branches. The guard refuses a registered pin that Scarab's main sources cite
-  and that no build's pins, lineage or inventory names, nor `otherPins`, and a cited lineage revision
-  that no inventory of the build compares from. A module rule decides `not-applicable` for every unit of the files it matches,
-  with a reason class (`tracing`, `test-only`, `tooling`, `other-build`, `not-run`, `other`) and why; a
-  rule is no broader than its class, so code a reviewer must read stays out of the rules.
+  per repository the watched globs, the test globs, the module rules, `otherPins` (registered pins the
+  code cites that are no build's, such as a corpus's source, each with why) and `citedCommits` (commits
+  the code cites by repository name that are no registered pin, each with why); per build its slots
+  (from `ReferenceBuild`, from the node's `cabal.project`, or pinned in the scope's `pins`, with the
+  lower bound another slot's `.cabal` file puts on it, as the ledger does on Plutus), baseline, lineage,
+  unwatched repositories and tracked branches. A module rule decides `not-applicable` for every unit of
+  the files it matches, with a reason class (`tracing`, `test-only`, `tooling`, `other-build`, `not-run`,
+  `other`) and why; a rule is no broader than its class, so code a reviewer must read stays out of the
+  rules.
 - **The two files** of a re-pin, `<Build>-<old node>-<new node>`: `.units.jsonl`, the generated list
   (never edited: its header holds the digest of its items, the scope's and the reader's version), and
-  `.json`, the decisions, one a line, each keyed by its item's id: `mirrored` with `scarab` (the Scarab files, `path` or `path#symbol`) and `tests` (the suites that test
-  them), `covered` with `tests` for an upstream test, `not-applicable` with `reason` and `why` for one
-  item, or `gap` with `issue`, the Scarab issue that tracks it; `note` is optional. Regenerating keeps the
-  decisions of items still listed, and `--carry FILE` copies those of another inventory whose item has
-  the same new digest (a re-cut release).
-- **Binding and pending.** The guard follows the inventories from the build's `baseline` to the pins
-  `ReferenceBuild.scala` names. Those on that path bind: every item needs a decision or a rule. One that
-  starts at the pins in force and leads elsewhere is pending, a re-pin prepared before it lands: only its
-  form is checked, and it binds the moment `ReferenceBuild` names its new pins. Pins in force that no
-  inventory reaches fail, as does an inventory on no path (remove it, or carry its decisions). A
-  build's baseline never moves: the guard compares it with the change's base, as the correspondence
-  check finds its own.
+  `.json`, the decisions, one a line, each keyed by its item's id: `mirrored` with `scarab` (the Scarab
+  files, `path` or `path#symbol`) and `tests` (the suites that test them), `covered` with `tests` for an
+  upstream test, `not-applicable` with `reason` and `why` for one item, or `gap` with `issue`, the Scarab
+  issue that tracks it; `note` is optional. Regenerating keeps the decisions of items still listed, and
+  `--carry FILE` copies those of another inventory whose item has the same new digest (a re-cut release).
+- **Binding and pending.** The guard follows the inventories from the build's `baseline` over its pinned
+  slots, as commits. Those on the path to the pins in force bind: every item needs a decision or a rule,
+  and every cited lineage revision must be a start of one of them. One that starts at the pins in force
+  and leads elsewhere is pending, a re-pin prepared before it lands: only its form is checked, and it
+  binds the moment the pins move to its new ones. Pins in force that no inventory reaches fail, as do pins
+  that moved since the change's base with no inventory (a release's commit changed in the registry is a
+  re-pin), an inventory on no path, and an edit of an earlier re-pin's list. A build's baseline never
+  moves.
 - **Where it runs.** The `reference-inventory` guard (`scripts/guards.json`, so `scripts/preflight` and
-  CI's scripts job) reads only the checked-in files: no network, so it runs on every change. CI's scripts
-  job also regenerates the lists from upstream (`verify --changed-since HEAD^1`), but only when the change
-  touches an inventory, the scope, the reader, the generator or `ReferenceBuild.scala`: a pinned commit
-  never changes, so this proves that no item was cut from a checked-in list without fetching on every run.
+  CI's scripts job) reads the checked-in files and the change's base: no network, so it runs on every
+  change. CI's scripts job also regenerates lists from upstream (`verify --changed-since HEAD^1`): the
+  latest binding and the pending inventories, and any other whose list the change touches, when the
+  change touches an inventory, the scope, the registry, the reader, the generator or
+  `ReferenceBuild.scala`.
 - **The watch.** The `reference-watch` workflow runs daily: from the newest pins of each build (a pending
   inventory's, or those in force) to the head of each branch the build's slots `track` (`leios-main` for
   the Leios build), it lists the changes no module rule decides and keeps them in one issue, updated in
@@ -228,7 +238,7 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   artifact. It needs only the workflow's own token with `issues: write`.
 - **Limits.** A revision before a build's baseline is compared only when the code cites it and it is in
   the lineage; a revision off the line (not an ancestor of the pins) is compared as a whole tree, so its
-  own differences from the line are listed too. The repositories in
-  `unwatched` are not inventoried, and the stable builds have only the four `ReferenceBuild` slots. A
-  test is listed when the top-level definition that names it changes; a change to a helper of a test
-  file that names no test case is not listed.
+  own differences from the line are listed too. The repositories in `unwatched` are not inventoried, and
+  the stable builds have only the four `ReferenceBuild` slots. A test case's digest reaches only the
+  values of its own module: a change to a helper in another test module is its own `file` item, not a
+  change of the case.
