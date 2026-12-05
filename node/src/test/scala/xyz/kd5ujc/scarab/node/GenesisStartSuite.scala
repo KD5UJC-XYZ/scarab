@@ -872,10 +872,12 @@ class GenesisStartSuite extends FunSuite:
       .toShelley(context, EpochNo.fromUnsigned(1L), utxo, StateLayout.Node11_1)
       .fold(e => fail(e.toString), identity)
     val allegra = Translate.shelleyToAllegra(shelley).fold(e => fail(e.toString), identity)
-    val alonzo = Translate.maryToAlonzo(
-      Globals(byron.globals, byron.genesis.geometry),
-      Translate.allegraToMary(allegra)
-    )
+    val alonzo = Translate
+      .maryToAlonzo(
+        Globals(byron.globals, byron.genesis.geometry),
+        Translate.allegraToMary(allegra)
+      )
+      .fold(e => fail(e.toString), identity)
     val baseModel = nes.es.ls.utxo.gov.prevPParams.costModels.get(0)
     assert(baseModel.nonEmpty)
     for params <- Vector(

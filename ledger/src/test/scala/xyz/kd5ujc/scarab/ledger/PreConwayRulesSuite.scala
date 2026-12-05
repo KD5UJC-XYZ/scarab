@@ -76,6 +76,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     Network.Testnet,
     systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
     updateQuorum = Word64.fromUnsigned(2L),
+    alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
     kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
   )
 
@@ -788,6 +789,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       updateQuorum = Word64.fromUnsigned(2L),
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
     val adopted = as[Alonzo](afterLastBlock(propose(Vector(0, 1)), globals))
@@ -977,6 +979,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       updateQuorum = Word64.fromUnsigned(2L),
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
     val entered = as[Conway](afterLastBlock(s, globals))
@@ -1182,6 +1185,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         Rational(1, 2),
         Network.Testnet,
         systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
+        alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       )
       // each epoch makes its reward update (a block after the start of rewards creates it) and

@@ -423,8 +423,8 @@ enum ChainError extends NodeError:
     */
   case LeiosCommittee(slot: BigInt, cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
 
-  /** The tick for `slot` that enters Dijkstra met a Conway governance record that does not read
-    * into Dijkstra's ([[rules.TickFailure.GovRecord]]), which only a damaged record gives. The
+  /** The tick for `slot` that enters Dijkstra or Alonzo met a governance record that does not read
+    * into the era's ([[rules.TickFailure.GovRecord]]), which only a damaged record gives. The
     * reference translates its own record, so it does not meet it: this is neither a verdict on a
     * block nor a fault of the peer that sent it, as a state out of range is not
     * ([[StateOutOfRange]]).
@@ -469,7 +469,7 @@ enum ChainError extends NodeError:
     case LeiosCommittee(slot, cause) =>
       s"no Leios committee for the snapshots rotated at slot $slot: $cause"
     case GovRecord(slot, cause) =>
-      s"the governance record does not hold Dijkstra's state at slot $slot: $cause"
+      s"the governance record does not read into the era's at slot $slot: $cause"
     case StateOutOfRange(slot, cause) =>
       s"the ledger state in the rules for slot $slot is out of range: ${cats.Show[xyz.kd5ujc.scarab.ledger.state.VocabError].show(cause)}"
     case StateAcquire(cause)   => cause.message
