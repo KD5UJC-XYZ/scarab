@@ -851,15 +851,18 @@ object DijkstraLedger:
     * computes its capacity from the state (`computeMempoolCapacity`, `Mempool/Capacity.hs:69-82`,
     * into the strict `isCapacity` of `initInternalState` and of every revalidation,
     * `Mempool/Impl/Common.hs:185, 258, 639`), so that parameters the wire cannot carry stop the
-    * node when the pool first learns them.
+    * node when the pool first learns them. The reservation is `mempoolEbReservation` of the state's
+    * `ebCapacityTxMeasure` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:953-958`,
+    * [[Capacity.ebCapacityTxMeasure]]): zero while the committee of the state's epoch cannot reach
+    * a quorum.
     */
   def of(
       nes: NewEpochState[Dijkstra]
   ): Either[Capacity.EndorserBlockReferencesOverWire, DijkstraLedger] =
     val params = EraLedger.curPParams(nes.es.ls.utxo.gov)
     Capacity
-      .endorserBlockReservation(params)
-      .map(DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, _))
+      .ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
+      .map(eb => DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, eb.closure))
 
   /** The inputs at every level whose stored outputs held transactions' rules read. */
   def readSet(txs: Iterable[DijkstraRead]): Vector[TxIn] = DijkstraState.readSet(txs)

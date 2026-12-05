@@ -12,7 +12,7 @@ import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{
@@ -55,7 +55,14 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
-import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Dijkstra,
+  LeiosCommittee,
+  LeiosSeat,
+  NewEpochState,
+  ShelleyBasedEra,
+  SlotNo
+}
 import xyz.kd5ujc.scarab.ledger.era.Mismatch
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Versions}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -499,6 +506,62 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
         case other => fail(s"not the wire limit: $other")
     }
+  }
+
+  private val blsKey: Bytes = hex("ab" * 192)
+
+  private def seat(weight: Rational, keyed: Boolean): LeiosSeat =
+    LeiosSeat(weight, Option.when(keyed)(blsKey))
+
+  test(
+    "leiosQuorumPossible: the seats with a key reach the threshold; keyless seats weigh nothing"
+  ) {
+    val committee = LeiosCommittee(
+      Vector(
+        seat(Rational(1, 2), keyed = true),
+        seat(Rational(1, 4), keyed = false),
+        seat(Rational(1, 4), keyed = true)
+      )
+    )
+    // the keyed seats weigh 3/4, exactly the threshold: possible, as `>=` is
+    assert(Capacity.quorumPossible(committee, Rational(3, 4)))
+    // past the keyed weight, though the whole committee weighs 1: not possible
+    assert(!Capacity.quorumPossible(committee, Rational(3, 4) + Rational(1, BigInt(10).pow(18))))
+    assert(!Capacity.quorumPossible(committee, Rational(4, 5)))
+    // the empty committee reaches a threshold of zero and no other
+    assert(Capacity.quorumPossible(LeiosCommittee.empty, Rational.zero))
+    assert(!Capacity.quorumPossible(LeiosCommittee.empty, Rational(1, 1000)))
+  }
+
+  test(
+    "ebCapacityTxMeasure: the protocol's endorser block while the committee can certify, else none"
+  ) {
+    // Musashi's endorser-block parameters, and its threshold
+    val params = ProtocolParams.empty.copy(
+      maxBlockBodySize = BigInt(90112),
+      leiosQuorumStakeThreshold = Rational(3, 4),
+      maxEndorserBlockReferencesSize = BigInt(40000),
+      maxEndorserBlockTxsSize = BigInt(260000),
+      maxEndorserBlockExUnits = ExUnits(BigInt(720000000), BigInt(200000000000L)),
+      maxRefScriptSizePerEndorserBlock = BigInt(4000000)
+    )
+    val full = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    assertEquals(full.closure.bytes, 260000L)
+    // 3/4 with keys: the whole endorser block
+    val quorate = LeiosCommittee(
+      Vector(seat(Rational(3, 4), keyed = true), seat(Rational(1, 4), keyed = false))
+    )
+    assertEquals(Capacity.ebCapacityTxMeasure(params, quorate), Right(full))
+    // most of the stake keyless, as Musashi's committees before epoch 12: none, references too
+    val keyless = LeiosCommittee(
+      Vector(seat(Rational(3, 4), keyed = false), seat(Rational(1, 4), keyed = true))
+    )
+    assertEquals(Capacity.ebCapacityTxMeasure(params, keyless), Right(EbMeasure.zero))
+    assertEquals(Capacity.ebCapacityTxMeasure(params, LeiosCommittee.empty), Right(EbMeasure.zero))
+    // parameters the wire cannot carry are refused whatever the committee, as before
+    val over = params.copy(maxEndorserBlockReferencesSize = BigInt(LeiosFetch.MaxEbBytes) + 1)
+    assert(Capacity.ebCapacityTxMeasure(over, keyless).isLeft)
+    assert(Capacity.ebCapacityTxMeasure(over, quorate).isLeft)
   }
 
   test("the release builds keep no Dijkstra ledger, and do not read a Dijkstra transaction") {
