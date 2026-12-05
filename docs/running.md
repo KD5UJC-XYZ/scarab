@@ -106,5 +106,5 @@ Each topic of this guide has a page of its own; the section names below are the 
 | [Fuzzing the decoders](running/fuzzing.md) | Fuzzing the decoders (roadmap K3) |
 | [Timing of the secret paths](running/secret-timing.md) | What it measures (and does not cover); The nightly check; What a result means, and what to do; Running it by hand |
 | [Capture and the devnet scenarios](running/devnet.md) | `capture`: recording blocks; Devnet scenarios (`scripts/devnet.py`) |
-| [A local devnet with Docker Compose](running/devnet-compose.md) | What they run; Using it; Stopping, keeping and removing; The network; Your own build of Scarab; The check; When the reference is re-pinned |
+| [A local devnet with Docker Compose](running/devnet-compose.md) | From a release; From a checkout; What they run; Using it; Stopping, keeping and removing; The network; Your own build of Scarab; The check; When the reference is re-pinned |
 | [Conformance reports for node-diversity-conformance](running/conformance.md) | Running a scenario locally; Names and the reports repository; Publishing on demand (and setting up the reports repository and its key); Moving to a newer corpus |
