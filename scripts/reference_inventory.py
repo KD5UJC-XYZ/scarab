@@ -488,6 +488,16 @@ def required_starts(scope: dict, build: str, cited: dict[str, dict[str, list[str
     return starts
 
 
+def uncovered_starts(required: dict[str, list[str]], binding: tuple[Inventory, ...], name: str) -> dict[str, list[str]]:
+    """The cited lineage revisions that no binding inventory of the chain (but the one named `name`, which is being
+    made again) already compares from: an earlier re-pin's inventory lists what changed since them up to its pins,
+    so a later one starts at its own old pins."""
+    covered = {(slot, revision) for inventory in binding if inventory.name != name
+               for slot, value in inventory.units.header.get('start', {}).items() for revision in value['revisions']}
+    found = {slot: [r for r in revisions if (slot, r) not in covered] for slot, revisions in required.items()}
+    return {slot: revisions for slot, revisions in found.items() if revisions}
+
+
 # --- generation ------------------------------------------------------------------------------------------------
 
 def file_units(path: str, data: bytes) -> dict[str, tuple[str, int, tuple[str, ...]]]:
@@ -630,10 +640,11 @@ def generate(args: argparse.Namespace) -> int:
     if old == new:
         raise InventoryError(f'{args.build}: the old and new pins are the same; name the new ones with --to')
     sources = Sources(Path(args.cache) if args.cache else cache_directory())
-    starts = required_starts(scope, args.build, cited_revisions(ROOT, scope, load_registry()))
+    name = inventory_name(args.build, old, new)
+    starts = uncovered_starts(required_starts(scope, args.build, cited_revisions(ROOT, scope, load_registry())),
+                              found.binding, name)
     units = generate_units(scope, args.build, old, new, sources, starts)
     carry = load_inventory_files(Path(args.carry)) if args.carry else None
-    name = inventory_name(args.build, old, new)
     kept, carried, dropped = write_inventory(ROOT / DIRECTORY, name, units, carry)
     print(f'{name}: {len(units.items)} items ({sum(i.list == "tests" for i in units.items)} tests); '
           f'{kept} decisions kept, {carried} carried, {len(dropped)} dropped because their item is gone')
@@ -742,7 +753,8 @@ def ruled(scope: dict, item: Item) -> dict | None:
 def watch_items(scope: dict, build: str, newest: dict, sources: Sources, heads: dict) -> list[Item]:
     slots = scope['builds'][build]['slots']
     head_slots = {name: {'repository': s['repository'], 'revision': heads[name]} for name, s in slots.items()}
-    return [i for i in generate_items(scope, build, newest, head_slots, sources) if ruled(scope, i) is None]
+    items = generate_items(scope, build, start_revisions(newest, None), head_slots, sources)
+    return [i for i in items if ruled(scope, i) is None]
 
 
 def watch_report(results: list[dict]) -> str:

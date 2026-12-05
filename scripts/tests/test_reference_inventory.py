@@ -258,6 +258,28 @@ class CitedTest(Fixture):
         self.assertEqual(check.check_cited(scope, builds, pins, chains, lineage), [])
 
 
+class LaterRepinTest(Fixture):
+    def test_a_later_re_pin_does_not_compare_again_from_what_a_binding_inventory_compared_from(self):
+        older = '3' * 40
+        binding = self.inventory({}, ri.Units({'start': {'consensus': {'repository': 'IntersectMBO/ouroboros-consensus',
+                                                                       'revisions': [older, CONSENSUS_OLD]}}}, ()))
+        required = {'consensus': [older]}
+        self.assertEqual(ri.uncovered_starts(required, (binding,), 'Leios-later'), {})
+        self.assertEqual(ri.uncovered_starts(required, (binding,), binding.name), required)
+        self.assertEqual(ri.uncovered_starts(required, (), 'Leios-later'), required)
+
+
+class WatchItemsTest(Fixture):
+    def test_the_watch_lists_what_no_rule_decides_past_the_newest_pins(self):
+        newest, _ = ri.resolve_slots(SCOPE, 'Leios', OLD_PINS, self.sources)
+        heads = {slot: value['revision'] for slot, value in newest.items()}
+        heads['consensus'] = CONSENSUS_NEW
+        items = ri.watch_items(SCOPE, 'Leios', newest, self.sources, heads)
+        self.assertEqual(sorted(i.key for i in items if i.file == 'src/Mempool.hs'),
+                         ['value capacity', 'value quorum', 'value removedRule'])
+        self.assertFalse([i for i in items if i.file.startswith('tracing/')])
+
+
 class ChainTest(Fixture):
     def test_binding_pending_and_orphaned_inventories(self):
         inventory = self.inventory()
