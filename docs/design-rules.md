@@ -916,7 +916,7 @@ approval. If exact fidelity seems impossible, stop and ask the owner. The Deviat
 <a id="ref-6"></a>
 ### REF-6. Mirror the reference, and cite it at its pin
 
-Mirror by default. In the network, consensus, ledger, Plutus and UPLC, and storage code, structure follows the
+Mirror by default. In the network, consensus, ledger, Plutus and UPLC, storage and node code, structure follows the
 reference at its pin: state machines, decision functions, data types and module boundaries. Each mirrored definition
 cites its upstream file and line at the pinned version, a revision registered in `docs/data/reference-pins.json`.
 
@@ -946,7 +946,7 @@ cites its upstream file and line at the pinned version, a revision registered in
 - **Scope:** main.
 - **Exceptions:** none.
 - **Enforcement:** in the documents `scripts/check_docs.py` reads, it refuses a new citation of an upstream
-  version or revision that no registered pin covers (`UNREGISTERED_PIN`). In the five mirrored areas,
+  version or revision that no registered pin covers (`UNREGISTERED_PIN`). In the mirrored areas (the areas of the map),
   `scripts/check_correspondence.py` refuses a definition that is neither mapped to its counterpart at a registered
   pin nor listed as glue, a mapped definition whose code changed while its entry did not, and an evidence suite of
   a `differs` entry that no comparison contract against the reference (a corpus, an oracle or a running node, which
@@ -958,13 +958,15 @@ cites its upstream file and line at the pinned version, a revision registered in
   ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)). A citation in a comment is review only.
   Moving a pin is checked too: `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value that no
   re-pin inventory reaches from the value's baseline in `docs/data/reference-inventory/scope.json` (a baseline that
-  moved from the change's base's), and, in an
-  inventory the pins in force depend on, any upstream unit added, changed or removed between the old and new pins in
-  the watched files, or upstream test case added or changed, without a decision: `mirrored` (the Scarab files and the
-  suites that test them), `covered` (a test, by the suites that cover it), `not-applicable` (a module rule of the scope
-  with its reason class, or a reason for that item) or `gap` (its issue). CI regenerates each inventory from the pinned
-  upstream commits whenever a change touches one, and a scheduled workflow keeps one issue listing the unclassified
-  changes on the upstream branches each value tracks ([the playbook](playbooks/add-a-reference-build.md#the-re-pin-inventory),
+  moved from the change's base's), and, in an inventory the pins in force depend on, any upstream unit added, changed
+  or removed in the watched files, or upstream test case added or changed, without a decision: `mirrored` (the Scarab
+  files and the suites that test them), `covered` (a test, by the suites that cover it), `not-applicable` (a module
+  rule of the scope with its reason class, or a reason for that item) or `gap` (its issue). An inventory compares the
+  new pins with the old ones and with every earlier revision of the value's line that Scarab's code still cites, since
+  that code mirrors it; a registered pin the code cites that no value's pins, line or inventory names, nor the scope's
+  list of other pins, is refused. CI regenerates each inventory from the pinned upstream commits whenever a change
+  touches one, and a scheduled workflow keeps one issue listing the unclassified changes on the upstream branches each
+  value tracks ([the playbook](playbooks/add-a-reference-build.md#the-re-pin-inventory),
   [#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664)).
 - **Why:** owner's decisions, 2026-10-27, 2026-11-14 and 2026-11-27 ([decisions register](decisions.md#reference-fidelity));
   [ADR 0001, amendment of 2026-11-14](adr/0001-haskell-node-as-reference.md#amendment-2026-11-14-what-mirroring-means);

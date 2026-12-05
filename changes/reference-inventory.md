@@ -4,5 +4,7 @@
   case added or changed; the `reference-inventory` guard, in preflight and CI, refuses new pins with no inventory and
   any listed change without a decision (mirrored, covered, not applicable, or a gap with its issue). CI regenerates the
   lists from the pinned upstream commits when they change, and a daily workflow keeps one issue listing the upstream
-  changes on the tracked branches that are not classified yet. The Leios build's rc-2026w47 to rc-2026w49 inventory is
-  seeded, pending until the re-pin lands.
+  changes on the tracked branches that are not classified yet. An inventory also compares the new pins with every
+  earlier revision of the build's line that Scarab's code still cites, and the guard refuses a cited pin no build
+  accounts for. The Leios build's inventory to rc-2026w49 is seeded from rc-2026w47's pins and the rc-2026w44
+  consensus and node its code cites, pending until the re-pin lands.

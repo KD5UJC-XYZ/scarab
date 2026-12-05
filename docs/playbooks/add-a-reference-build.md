@@ -110,8 +110,9 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
 7. **The inventory scope.** A build in
    [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json) named as the case: its slots
    (the repository of each pin, and whether its revision is `ReferenceBuild`'s or the node's `cabal.project`'s), its
-   `baseline` (the pins it starts with: nothing before them is inventoried), the repositories the node pins that are
-   not inventoried (`unwatched`, each with why), and the upstream branches the watch tracks. The
+   `baseline` (the pins it starts with), its `lineage` (per slot, the earlier revisions of its line that its code
+   may still cite), the repositories the node pins that are not inventoried (`unwatched`, each with why), and the
+   upstream branches the watch tracks. The
    `reference-inventory` guard refuses a case without one ([the re-pin inventory](#the-re-pin-inventory)).
 8. **The tests.** `ReferenceBuildSuite` (the list of names, the pins, the stability and the warning);
    the header golden of `CodecSuite` for the new name's bytes; `SnapshotV10MigrationSuite` for a
@@ -180,18 +181,25 @@ ouroboros-leios releases `rc-<year>w<week>` about weekly. To follow a release:
 A pin of a build moves only with a decision on every upstream change between the old and the new
 revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not this section.
 
-- **What is listed.** `scripts/reference_inventory.py generate` reads each slot of the build at both
-  revisions from GitHub's archive of the commit and lists, per watched file, the units
+- **What is listed.** `scripts/reference_inventory.py generate` reads each slot of the build from
+  GitHub's archive of each commit and lists, per watched file, the units
   (`scripts/haskell_definitions.py`: a signature with its equations, a type or class declaration, an
-  instance block by its head, the module header) that were added, removed, or whose code changed;
-  comment and layout edits do not count. A watched file that is not Haskell (a `.cabal` file, a CDDL
+  instance block by its head, the module header) that were added, removed, or whose code changed
+  between a start revision and the new pin; comment and layout edits do not count. A slot's start
+  revisions are its old pin and every revision of the build's `lineage` that Scarab's main sources cite:
+  code that cites an older revision mirrors it, so what changed since then is listed too. (On
+  2026-12-05 the Leios build was pinned at rc-2026w47 while its code cited rc-2026w44's consensus, which
+  lacks `leiosQuorumPossible`: the rule was missed at that re-pin, #1664.) A watched file that is not Haskell (a `.cabal` file, a CDDL
   file, `cabal.project`) is one unit. Units of test files that declare test cases (`testCase`,
   `testProperty`, `testGroup`, `it`, `describe`, `prop`, ...), and test modules added or removed, form a
   second list, `tests`.
 - **The scope** is [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json):
   per repository the watched globs (every Haskell source, so that nothing is left out by a guess at what
-  matters), the test globs and the module rules; per build its slots, baseline, unwatched repositories
-  and tracked branches. A module rule decides `not-applicable` for every unit of the files it matches,
+  matters), the test globs, the module rules and `otherPins` (registered pins the code cites that are no
+  build's, such as a corpus's source, each with why); per build its slots, baseline, lineage, unwatched
+  repositories and tracked branches. The guard refuses a registered pin that Scarab's main sources cite
+  and that no build's pins, lineage or inventory names, nor `otherPins`, and a cited lineage revision
+  that no inventory of the build compares from. A module rule decides `not-applicable` for every unit of the files it matches,
   with a reason class (`tracing`, `test-only`, `tooling`, `other-build`, `not-run`, `other`) and why; a
   rule is no broader than its class, so code a reviewer must read stays out of the rules.
 - **The two files** of a re-pin, `<Build>-<old node>-<new node>`: `.units.jsonl`, the generated list
@@ -218,8 +226,9 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   the Leios build), it lists the changes no module rule decides and keeps them in one issue, updated in
   place, reopened when changes appear and closed when none are left; the full list is the run's
   artifact. It needs only the workflow's own token with `issues: write`.
-- **Limits.** Nothing before a build's baseline is inventoried: a rule that entered between earlier pins
-  and the baseline is found only by reading. The repositories in
+- **Limits.** A revision before a build's baseline is compared only when the code cites it and it is in
+  the lineage; a revision off the line (not an ancestor of the pins) is compared as a whole tree, so its
+  own differences from the line are listed too. The repositories in
   `unwatched` are not inventoried, and the stable builds have only the four `ReferenceBuild` slots. A
   test is listed when the top-level definition that names it changes; a change to a helper of a test
   file that names no test case is not listed.
