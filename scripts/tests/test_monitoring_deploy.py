@@ -136,15 +136,17 @@ class DeployServerTest(unittest.TestCase):
         self.assertNotEqual((self.remote / ".env").read_text(), LOCAL_FILES["server/.env"])
 
     def test_prometheus_is_reloaded_or_restarted_for_what_was_copied(self):
+        """The whole docker sequence of each branch: a reload sent from inside the container (`docker kill --signal`
+        would cancel the restart policy for the container's next exit) or a restart, and the script run to its last
+        line on both (an exec that read its stdin would have swallowed the rest of the script)."""
+        up = "compose up -d --remove-orphans"
+        read = "compose exec -T prometheus cat /etc/prometheus/prometheus.yml"
+        status = "compose ps --format {{.Name}} {{.Status}}"
         current = (SERVER / "prometheus" / "prometheus.yml").read_text()
-        self.assertIn("compose exec -T prometheus kill -HUP 1", self.deploy(container_config=current))
-        calls = self.deploy(container_config="# the prometheus.yml of an earlier deploy\n")
-        self.assertIn("compose restart prometheus", calls)
-        # and the script ran on to its end: no exec read the rest of it from stdin
-        self.assertEqual(calls[-1], "compose ps --format {{.Name}} {{.Status}}", calls)
-        self.assertNotIn("compose exec -T prometheus kill -HUP 1", calls)
-        # `docker kill --signal` would cancel the restart policy for the container's next exit
-        self.assertFalse([c for c in calls if " kill " in f" {c} " and "exec" not in c], calls)
+        self.assertEqual(self.deploy(container_config=current),
+                         [up, read, "compose exec -T prometheus kill -HUP 1", status])
+        self.assertEqual(self.deploy(container_config="# the prometheus.yml of an earlier deploy\n"),
+                         [up, read, "compose restart prometheus", status])
 
     def test_prometheus_reads_the_scrape_directory(self):
         compose = (SERVER / "compose.yaml").read_text()
@@ -158,8 +160,9 @@ class NamesTest(unittest.TestCase):
     """The repository's own file names, which a private file on the server must not take (README naming rule)."""
 
     def test_the_committed_files_take_no_name_the_operator_examples_use(self):
+        committed = set(tracked())   # tracked, not present: a local server/.env of the operator's is not committed
         for name in OPERATOR_FILES:
-            self.assertFalse((SERVER / name).exists(), name)
+            self.assertNotIn(f"server/{name}", committed)
         self.assertFalse(re.search(r"job_name: private\b", (SERVER / "prometheus" / "prometheus.yml").read_text()))
 
 
