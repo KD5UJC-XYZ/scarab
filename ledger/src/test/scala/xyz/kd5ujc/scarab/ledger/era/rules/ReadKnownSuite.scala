@@ -77,3 +77,22 @@ class ReadKnownSuite extends FunSuite:
       // what was read before does not change which is first
       assertEquals(oneWay(Map(good.head._1 -> (good.head._2, read(good.head._2))), order), expected)
   }
+
+  test("an output held under several inputs is read once, whether it reads or not") {
+    val reads = new java.util.concurrent.atomic.AtomicInteger(0)
+    val counting: StoredTxOut[Shelley] = new StoredTxOut[Shelley]:
+      def toStored(out: TxOut[Shelley]): FlatTxOut = StoredTxOut.shelley.toStored(out)
+      def storedValue(value: xyz.kd5ujc.scarab.ledger.era.Value[Shelley]): FlatValue =
+        StoredTxOut.shelley.storedValue(value)
+      private[ledger] def fromStored(out: FlatTxOut) =
+        reads.incrementAndGet()
+        StoredTxOut.shelley.fromStored(out)
+    val sharedBad = (1 to 3).toVector.map(i => TestLedger.txIn(200 + i) -> withAssets)
+    val shared = readable(3000000)
+    val sharedGood = (1 to 3).toVector.map(i => TestLedger.txIn(300 + i) -> shared)
+    val stored = sharedBad ++ sharedGood
+    val result =
+      ShelleyUtxo.readKnown[Shelley](Map.empty, Random(7).shuffle(stored))(using counting).map(_._1)
+    assertEquals(reads.get(), 2)
+    assertEquals(result, direct(stored.toMap))
+  }

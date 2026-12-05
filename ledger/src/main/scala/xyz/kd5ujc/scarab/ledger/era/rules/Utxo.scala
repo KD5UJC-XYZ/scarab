@@ -632,11 +632,12 @@ object ShelleyUtxo:
   /** The stored outputs `stored` read into era `E` by a run that read `known` before, in one pass
     * with no map of its own of those it knew and those it did not (#85): an input `known` holds
     * with the very output the set holds is given as it was read, the others read, each output once
-    * however many inputs hold it ([[readStored]]). The `Left` is the first input, in input order,
-    * whose output the era does not read, as [[readStored]] raises it: a reading is a function of
-    * the output alone, so the first is the least of those that fail, whatever the order they are
-    * read in. The `Right` is the outputs read and the readings `known` did not hold, each with the
-    * stored output it read.
+    * however many inputs hold it, whether it reads or not ([[readStored]] shares the readings that
+    * succeed). The `Left` is the first input, in input order, whose output the era does not read,
+    * with that output's refusal, as [[readStored]] raises it: a reading is a function of the output
+    * alone, so the first is the least of those that fail, whatever the order they are read in. The
+    * `Right` is the outputs read and the readings `known` did not hold, each with the stored output
+    * it read.
     */
   private[rules] def readKnown[E <: EraTag](
       known: Map[TxIn, (xyz.kd5ujc.scarab.ledger.TxOut, TxOut[E])],
@@ -650,29 +651,32 @@ object ShelleyUtxo:
         case Some((held, read)) if held eq out => acc.copy(outs = acc.outs.updated(in, read))
         case _ =>
           val key = Shared(out)
-          acc.seen.get(key).map(Right(_)).getOrElse(s.fromStored(out)) match
+          val reading = acc.seen.getOrElse(key, s.fromStored(out))
+          val seen = acc.seen.updated(key, reading)
+          reading match
             case Right(read) =>
               acc.copy(
                 outs = acc.outs.updated(in, read),
                 fresh = acc.fresh.updated(in, (out, read)),
-                seen = acc.seen.updated(key, read)
+                seen = seen
               )
             case Left(error) =>
               if acc.failed.forall((first, _) => order.lt(in, first)) then
-                acc.copy(failed = Some((in, error)))
-              else acc
+                acc.copy(failed = Some((in, error)), seen = seen)
+              else acc.copy(seen = seen)
     }
     done.failed match
       case Some((in, error)) => Left(UtxoStateDefect.StoredOutput(in, error))
       case None              => Right((UTxO[E](done.outs), done.fresh))
 
   /** What [[readKnown]] has read so far: the outputs read, the readings new to the run, each output
-    * it read by reference ([[Shared]]), and the least input whose output the era does not read.
+    * it read by reference ([[Shared]]) with its reading or refusal, and the least input whose
+    * output the era does not read.
     */
   private final case class Reading[E <: EraTag](
       outs: Map[TxIn, TxOut[E]],
       fresh: Map[TxIn, (xyz.kd5ujc.scarab.ledger.TxOut, TxOut[E])],
-      seen: Map[Shared, TxOut[E]],
+      seen: Map[Shared, Either[EraTxError, TxOut[E]]],
       failed: Option[(TxIn, EraTxError)]
   )
 
