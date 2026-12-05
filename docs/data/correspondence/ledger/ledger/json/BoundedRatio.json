@@ -11,7 +11,7 @@
    "definitions": [
     "object ledger.json.BoundedRatio"
    ],
-   "reason": "the companion holding boundRational's Word64 check of a component, by sign and bit length (#85); Scala plumbing of BoundedRatio#bound, with no counterpart of its own"
+   "reason": "the companion holding boundRational's Word64 check of a component, compared with maxBound made once as an Integer (#85); Scala plumbing of BoundedRatio#bound, with no counterpart of its own"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/BoundedRatio.scala"

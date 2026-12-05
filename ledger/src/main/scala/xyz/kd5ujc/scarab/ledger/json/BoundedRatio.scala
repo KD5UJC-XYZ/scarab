@@ -68,7 +68,11 @@ enum BoundedRatio(val lower: Rational, val upper: Rational):
       case None      => FromJson.scientific(json).flatMap(fromScientific)
 
 object BoundedRatio:
-  /** `n` within `Word64`, `0 <= n <= 2^64 - 1`: a natural of at most 64 bits, told from its sign
-    * and bit length rather than compared with `maxBound` made a `BigInt` for each (#85).
+  /** `maxBound :: Word64` as an `Integer`, made once rather than for each comparison (#85). */
+  private val WordMax: BigInt = Word64.max.toBigInt
+
+  /** `n` within `Word64`, `0 <= n <= maxBound`, compared with the bounds as
+    * `fromRationalBoundedRatio` compares each component (`BaseTypes.hs:348-360`, cardano-ledger
+    * f649f975).
     */
-  private def inWord(n: BigInt): Boolean = n.signum >= 0 && n.bitLength <= 64
+  private def inWord(n: BigInt): Boolean = n >= 0 && n <= WordMax

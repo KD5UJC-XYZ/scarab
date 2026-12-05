@@ -7,8 +7,8 @@ import xyz.kd5ujc.scarab.ledger.state.Word64
 
 /** `boundRational` 's `Word64` check of a ratio's numerator and denominator
   * ([[BoundedRatio.bound]], `BaseTypes.hs:348-378`, cardano-ledger f649f975): `0 <= n <= maxBound`,
-  * told from the sign and bit length (#85), the same as the comparison with `maxBound` on every
-  * edge of the range.
+  * compared with `maxBound` made once (#85), the same as the comparison written out on every edge
+  * of the range.
   */
 class BoundedRatioWordSuite extends FunSuite:
   private val max = Word64.max.toBigInt
