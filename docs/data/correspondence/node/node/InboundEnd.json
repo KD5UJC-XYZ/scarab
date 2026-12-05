@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.InboundEnd#message": null,
+  "enum node.InboundEnd": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/InboundEnd.scala"
+}

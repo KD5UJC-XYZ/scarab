@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "def node.mempool.LocalMonitor.has": null,
+  "def node.mempool.LocalMonitor.snapshot": null,
+  "def node.mempool.LocalMonitor.source": null,
+  "def node.mempool.LocalMonitor.wrapId": null,
+  "def node.mempool.LocalMonitor.wrapTx": null,
+  "object node.mempool.LocalMonitor": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/LocalMonitor.scala"
+}

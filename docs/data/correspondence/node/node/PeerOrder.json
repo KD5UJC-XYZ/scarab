@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.PeerOrder.apply": null,
+  "def node.PeerOrder.of": null,
+  "enum node.PeerOrder": null,
+  "given node.PeerOrder.given_Ordering_PeerOrder": null,
+  "object node.PeerOrder": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerOrder.scala"
+}

@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "class node.forge.AnnouncedEb": null,
+  "def node.forge.OnForgedLeiosEb#forged": null,
+  "trait node.forge.OnForgedLeiosEb": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/OnForgedLeiosEb.scala"
+}

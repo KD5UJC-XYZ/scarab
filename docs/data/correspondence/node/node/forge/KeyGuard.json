@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "def node.forge.KeyFilePermissions.check": null,
+  "def node.forge.KeyGuard.credentials": null,
+  "def node.forge.KeyGuard.held": null,
+  "def node.forge.KeyGuard.loaded": null,
+  "def node.forge.KeyGuard.lockFile": null,
+  "def node.forge.KeyGuard.permissions": null,
+  "def node.forge.KeyGuard.resource": null,
+  "enum node.forge.KeyFileAccess": null,
+  "object node.forge.KeyFilePermissions": null,
+  "object node.forge.KeyGuard": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyGuard.scala"
+}

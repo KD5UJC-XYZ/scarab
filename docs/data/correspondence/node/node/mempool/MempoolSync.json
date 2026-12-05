@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "def node.mempool.MempoolSync.Target#apply": null,
+  "def node.mempool.MempoolSync.resource": null,
+  "def node.mempool.MempoolSync.unseen": null,
+  "def node.mempool.MempoolSync.watch": null,
+  "object node.mempool.MempoolSync": null,
+  "trait node.mempool.MempoolSync.Target": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/MempoolSync.scala"
+}

@@ -1,0 +1,20 @@
+{
+ "baseline": {
+  "class node.SharedAnswers.Table": null,
+  "def node.SharedAnswers#answer": null,
+  "def node.SharedAnswers#moved": null,
+  "def node.SharedAnswers.Table#ask": null,
+  "def node.SharedAnswers.Table#moved": null,
+  "def node.SharedAnswers.Table#settle": null,
+  "def node.SharedAnswers.Table.empty": null,
+  "def node.SharedAnswers.following": null,
+  "def node.SharedAnswers.of": null,
+  "enum node.SharedAnswers.Ending": null,
+  "enum node.SharedAnswers.Entry": null,
+  "enum node.SharedAnswers.Step": null,
+  "object node.SharedAnswers": null,
+  "object node.SharedAnswers.Table": null,
+  "trait node.SharedAnswers": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/SharedAnswers.scala"
+}

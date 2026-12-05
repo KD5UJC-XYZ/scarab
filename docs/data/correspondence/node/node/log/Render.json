@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.log.Render.apply": null,
+  "def node.log.Render.human": null,
+  "def node.log.Render.json": null,
+  "object node.log.Render": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
+}

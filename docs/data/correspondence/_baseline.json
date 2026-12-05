@@ -4,6 +4,7 @@
   "consensus",
   "ledger",
   "network",
+  "node",
   "plutus",
   "storage"
  ]

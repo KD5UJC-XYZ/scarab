@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.InvalidBlocks": null,
+  "class node.InvalidBlocks.Snapshot": null,
+  "def node.InvalidBlocks#awaitChange": null,
+  "def node.InvalidBlocks#lookup": null,
+  "def node.InvalidBlocks#pruneBefore": null,
+  "def node.InvalidBlocks#record": null,
+  "def node.InvalidBlocks#selectionActive": null,
+  "def node.InvalidBlocks#selectionResource": null,
+  "def node.InvalidBlocks#snapshot": null,
+  "def node.InvalidBlocks.create": null,
+  "object node.InvalidBlocks": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/InvalidBlocks.scala"
+}

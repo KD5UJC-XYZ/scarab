@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.ConnectionResources.retainReleaseDefects": null,
+  "object node.ConnectionResources": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ConnectionResources.scala"
+}

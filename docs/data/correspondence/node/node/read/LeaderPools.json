@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.read.LeaderPools#leaderPools": null,
+  "given node.read.LeaderPools.given_LeaderPools_NewEpochState_E": null,
+  "object node.read.LeaderPools": null,
+  "trait node.read.LeaderPools": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/LeaderPools.scala"
+}

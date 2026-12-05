@@ -1,0 +1,32 @@
+{
+ "baseline": {
+  "class node.ntc.LeiosCommitteeResult": null,
+  "class node.ntc.StakePoolStateResult": null,
+  "def node.ntc.LeiosQueryAnswers.leiosCommittee": [
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     1019,
+     1026
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "queryLeiosCommittee"
+   }
+  ],
+  "def node.ntc.LeiosQueryAnswers.stakePoolState": [
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     630,
+     660
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "queryStakePoolState"
+   }
+  ],
+  "object node.ntc.LeiosQueryAnswers": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryAnswers.scala"
+}

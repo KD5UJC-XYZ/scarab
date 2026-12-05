@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.MemoryReport.procStatus": null,
+  "def node.MemoryReport.sample": null,
+  "object node.MemoryReport": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/MemoryReport.scala"
+}

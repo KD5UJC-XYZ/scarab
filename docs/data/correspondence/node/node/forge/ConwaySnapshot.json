@@ -1,0 +1,14 @@
+{
+ "baseline": {
+  "class node.forge.ConwayHeld": null,
+  "class node.forge.ConwaySnapshot": null,
+  "def node.forge.ConwaySnapshots#forSlot": null,
+  "def node.forge.ConwaySnapshots.ofPool": null,
+  "def node.forge.ConwaySnapshots.unadmitted": null,
+  "object node.forge.ConwaySnapshot": null,
+  "object node.forge.ConwaySnapshots": null,
+  "trait node.forge.ConwaySnapshots": null,
+  "val node.forge.ConwaySnapshot.empty": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ConwaySnapshot.scala"
+}

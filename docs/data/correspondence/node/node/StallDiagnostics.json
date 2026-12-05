@@ -1,0 +1,25 @@
+{
+ "baseline": {
+  "class node.StallDiagnostics.Report": null,
+  "class node.StallDiagnostics.Reporter": null,
+  "class node.StallDiagnostics.Sources": null,
+  "class node.StallDiagnostics.Watch": null,
+  "def node.StallDiagnostics.Reporter#dropped": null,
+  "def node.StallDiagnostics.Reporter#install": null,
+  "def node.StallDiagnostics.Reporter#onStall": null,
+  "def node.StallDiagnostics.Reporter.create": null,
+  "def node.StallDiagnostics.Watch#react": null,
+  "def node.StallDiagnostics.Watch.create": null,
+  "def node.StallDiagnostics.abandoning": null,
+  "def node.StallDiagnostics.bounded": null,
+  "def node.StallDiagnostics.capture": null,
+  "def node.StallDiagnostics.fiberDump": null,
+  "def node.StallDiagnostics.stateFile": null,
+  "enum node.StallDiagnostics.Dump": null,
+  "enum node.StallDiagnostics.DumpError": null,
+  "object node.StallDiagnostics": null,
+  "object node.StallDiagnostics.Reporter": null,
+  "object node.StallDiagnostics.Watch": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StallDiagnostics.scala"
+}

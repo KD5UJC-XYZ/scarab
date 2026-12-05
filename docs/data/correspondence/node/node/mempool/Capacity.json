@@ -1,0 +1,38 @@
+{
+ "baseline": {
+  "class node.mempool.Capacity.EndorserBlockReferencesOverWire": null,
+  "def node.mempool.Capacity.-": null,
+  "def node.mempool.Capacity.Shape#project": null,
+  "def node.mempool.Capacity.Shape.of": null,
+  "def node.mempool.Capacity.blockUnit": null,
+  "def node.mempool.Capacity.component": null,
+  "def node.mempool.Capacity.dijkstraBlockUnit": null,
+  "def node.mempool.Capacity.dijkstraMeasure": null,
+  "def node.mempool.Capacity.endorserBlockCapacity": [
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     884,
+     913
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "leiosEndorserBlockCapacity"
+   }
+  ],
+  "def node.mempool.Capacity.endorserBlockReservation": null,
+  "def node.mempool.Capacity.exceeded": null,
+  "def node.mempool.Capacity.fits": null,
+  "def node.mempool.Capacity.measure": null,
+  "def node.mempool.Capacity.of": null,
+  "def node.mempool.Capacity.ofDijkstra": null,
+  "def node.mempool.Capacity.phase1": null,
+  "enum node.mempool.Capacity.Shape": null,
+  "object node.mempool.Capacity": null,
+  "object node.mempool.Capacity.Shape": null,
+  "val node.mempool.Capacity.DefaultBlocks": null,
+  "val node.mempool.Capacity.FixedBlockBodyOverhead": null,
+  "val node.mempool.Capacity.PerTxOverhead": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/Capacity.scala"
+}

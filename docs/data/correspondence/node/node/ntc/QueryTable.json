@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.ntc.QueryTable.of": null,
+  "enum node.ntc.QueryTable": null,
+  "object node.ntc.QueryTable": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryTable.scala"
+}

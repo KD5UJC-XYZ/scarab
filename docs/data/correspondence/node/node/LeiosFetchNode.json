@@ -1,0 +1,22 @@
+{
+ "baseline": {
+  "class node.LeiosFetchNode": null,
+  "class node.LeiosNotifyContext": null,
+  "def node.LeiosFetchNode#announcedCentrally": null,
+  "def node.LeiosFetchNode#chainSync": null,
+  "def node.LeiosFetchNode#chainSyncOf": null,
+  "def node.LeiosFetchNode#initiator": null,
+  "def node.LeiosFetchNode#kernel": null,
+  "def node.LeiosFetchNode#notifier": null,
+  "def node.LeiosFetchNode#notifyHandling": null,
+  "def node.LeiosFetchNode#notifyInitiator": null,
+  "def node.LeiosFetchNode#responder": null,
+  "def node.LeiosFetchNode.create": null,
+  "def node.LeiosFetchNode.forecast": null,
+  "enum node.LeiosFetchNode.Unforecast": null,
+  "object node.LeiosFetchNode": null,
+  "val node.LeiosFetchNode#onForged": null,
+  "val node.LeiosFetchNode#shared": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchNode.scala"
+}

@@ -1,0 +1,14 @@
+{
+ "baseline": {
+  "def node.ntc.ByronUpdateInterface.concat": null,
+  "def node.ntc.ByronUpdateInterface.encode": null,
+  "def node.ntc.ByronUpdateInterface.hash": null,
+  "def node.ntc.ByronUpdateInterface.map": null,
+  "def node.ntc.ByronUpdateInterface.params": null,
+  "def node.ntc.ByronUpdateInterface.set": null,
+  "def node.ntc.ByronUpdateInterface.word": null,
+  "object node.ntc.ByronUpdateInterface": null,
+  "type node.ntc.ByronUpdateInterface.Out": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/ByronUpdateInterface.scala"
+}

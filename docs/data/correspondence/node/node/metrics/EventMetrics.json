@@ -1,0 +1,21 @@
+{
+ "baseline": {
+  "class node.metrics.EventMetrics": null,
+  "def node.metrics.EventMetrics#fetchMode": null,
+  "def node.metrics.EventMetrics#gsm": null,
+  "def node.metrics.EventMetrics#headers": null,
+  "def node.metrics.EventMetrics#peer": null,
+  "def node.metrics.EventMetrics#peerSelection": null,
+  "def node.metrics.EventMetrics#phase": null,
+  "def node.metrics.EventMetrics#stall": null,
+  "def node.metrics.EventMetrics.create": null,
+  "object node.metrics.EventMetrics": null,
+  "val node.metrics.EventMetrics#connection": null,
+  "val node.metrics.EventMetrics#follower": null,
+  "val node.metrics.EventMetrics#forge": null,
+  "val node.metrics.EventMetrics#inbound": null,
+  "val node.metrics.EventMetrics#mempool": null,
+  "val node.metrics.EventMetrics#storage": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/EventMetrics.scala"
+}

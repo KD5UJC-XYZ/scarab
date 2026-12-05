@@ -1,0 +1,28 @@
+{
+ "baseline": {
+  "class node.mempool.EbMeasure": [
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     822,
+     843
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "DijkstraEbMeasure"
+   }
+  ],
+  "def node.mempool.EbCapacityScale.apply": null,
+  "def node.mempool.EbCapacityScale.factor": null,
+  "def node.mempool.EbCapacityScale.of": null,
+  "def node.mempool.EbMeasure#+": null,
+  "def node.mempool.EbMeasure#within": null,
+  "def node.mempool.EbMeasure.of": null,
+  "object node.mempool.EbCapacityScale": null,
+  "object node.mempool.EbMeasure": null,
+  "type node.mempool.EbCapacityScale": null,
+  "val node.mempool.EbCapacityScale.full": null,
+  "val node.mempool.EbMeasure.zero": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/EbMeasure.scala"
+}

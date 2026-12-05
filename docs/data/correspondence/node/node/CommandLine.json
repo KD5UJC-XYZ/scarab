@@ -1,0 +1,15 @@
+{
+ "baseline": {
+  "def node.CommandLine.encoding": null,
+  "def node.CommandLine.exact": null,
+  "def node.CommandLine.utf8Output": null,
+  "def node.NameError#message": null,
+  "def node.NameError.among": null,
+  "def node.NameError.of": null,
+  "def node.NameError.utf8": null,
+  "enum node.NameError": null,
+  "object node.CommandLine": null,
+  "object node.NameError": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/CommandLine.scala"
+}

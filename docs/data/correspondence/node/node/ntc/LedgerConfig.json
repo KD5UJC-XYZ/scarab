@@ -1,0 +1,32 @@
+{
+ "baseline": {
+  "class node.ntc.LedgerConfig.Source": null,
+  "def node.ntc.LedgerConfig.Error#message": null,
+  "def node.ntc.LedgerConfig.answer": null,
+  "def node.ntc.LedgerConfig.encode": null,
+  "enum node.ntc.LedgerConfig.Error": null,
+  "object node.ntc.LedgerConfig": [
+   {
+    "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+    "lines": [
+     662,
+     666
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "partialLedgerConfigByron"
+   },
+   {
+    "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+    "lines": [
+     712,
+     843
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "partialLedgerConfigShelley"
+   }
+  ]
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/LedgerConfig.scala"
+}

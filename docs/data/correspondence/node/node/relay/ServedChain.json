@@ -1,0 +1,25 @@
+{
+ "baseline": {
+  "class node.relay.Served": null,
+  "class node.relay.ServedChain": null,
+  "def node.relay.ServedChain#anchorPoint": null,
+  "def node.relay.ServedChain#close": null,
+  "def node.relay.ServedChain#containsVolatile": null,
+  "def node.relay.ServedChain#extend": null,
+  "def node.relay.ServedChain#extendStored": null,
+  "def node.relay.ServedChain#move": null,
+  "def node.relay.ServedChain#open": null,
+  "def node.relay.ServedChain#predecessorOf": null,
+  "def node.relay.ServedChain#raw": null,
+  "def node.relay.ServedChain#read": null,
+  "def node.relay.ServedChain#rollback": null,
+  "def node.relay.ServedChain#tip": null,
+  "def node.relay.ServedChain#tipRef": null,
+  "def node.relay.ServedChain.empty": null,
+  "def node.relay.ServedChain.isConsistent": null,
+  "enum node.relay.Cursor": null,
+  "enum node.relay.Read": null,
+  "object node.relay.ServedChain": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/relay/ServedChain.scala"
+}

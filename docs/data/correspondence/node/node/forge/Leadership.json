@@ -1,0 +1,17 @@
+{
+ "baseline": {
+  "def node.forge.Leadership.Evaluator#output": null,
+  "def node.forge.Leadership.Evaluator#prove": null,
+  "def node.forge.Leadership.Evaluator.again": null,
+  "def node.forge.Leadership.Evaluator.of": null,
+  "def node.forge.Leadership.Keys#evaluating": null,
+  "def node.forge.Leadership.Keys#lent": null,
+  "def node.forge.Leadership.check": null,
+  "def node.forge.Leadership.decide": null,
+  "object node.forge.Leadership": null,
+  "object node.forge.Leadership.Evaluator": null,
+  "trait node.forge.Leadership.Evaluator": null,
+  "trait node.forge.Leadership.Keys": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Leadership.scala"
+}

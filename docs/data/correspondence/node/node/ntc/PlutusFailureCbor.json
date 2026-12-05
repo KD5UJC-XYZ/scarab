@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.ntc.PlutusFailureCbor.context": null,
+  "def node.ntc.PlutusFailureCbor.description": null,
+  "def node.ntc.PlutusFailureCbor.reconstruction": null,
+  "object node.ntc.PlutusFailureCbor": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/PlutusFailureCbor.scala"
+}

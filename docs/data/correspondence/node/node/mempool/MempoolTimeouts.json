@@ -1,0 +1,18 @@
+{
+ "baseline": {
+  "class node.mempool.MempoolTimeout": null,
+  "class node.mempool.MempoolTimeouts": null,
+  "def node.mempool.MempoolTimeout#message": null,
+  "def node.mempool.MempoolTimeouts#admissionCapacity": null,
+  "def node.mempool.MempoolTimeouts#hardLimit": null,
+  "def node.mempool.Timing#within": null,
+  "def node.mempool.Timing.interruptible": null,
+  "enum node.mempool.MempoolTimeouts.HardLimit": null,
+  "enum node.mempool.Timed": null,
+  "object node.mempool.MempoolTimeouts": null,
+  "object node.mempool.Timing": null,
+  "trait node.mempool.Timing": null,
+  "val node.mempool.MempoolTimeouts.default": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/MempoolTimeouts.scala"
+}

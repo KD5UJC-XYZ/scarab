@@ -1,0 +1,46 @@
+{
+ "baseline": {
+  "def node.ntc.CertStateAnswers.delegationsAndRewards": null,
+  "def node.ntc.CertStateAnswers.futureParams": null,
+  "def node.ntc.CertStateAnswers.poolState": [
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     485,
+     514
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "mkQueryPoolStateResult"
+   },
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     485,
+     514
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "queryPoolState"
+   }
+  ],
+  "def node.ntc.CertStateAnswers.stakeDelegDeposits": null,
+  "def node.ntc.CertStateAnswers.stakePoolParams": null,
+  "def node.ntc.CertStateAnswers.stakePools": null,
+  "def node.ntc.CertStateAnswers.stakeSnapshots": [
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     644,
+     700
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "queryStakeSnapshots"
+   }
+  ],
+  "def node.ntc.CertStateAnswers.stakeSnapshotsOf": null,
+  "object node.ntc.CertStateAnswers": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/CertStateAnswers.scala"
+}

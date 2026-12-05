@@ -1,0 +1,27 @@
+{
+ "baseline": {
+  "class node.VerifyAhead": null,
+  "class node.VerifyAhead.Counts": null,
+  "class node.VerifyAhead.Request": null,
+  "class node.VerifyAhead.Verifier": null,
+  "def node.VerifyAhead#ahead": null,
+  "def node.VerifyAhead#counts": null,
+  "def node.VerifyAhead#held": null,
+  "def node.VerifyAhead#passed": null,
+  "def node.VerifyAhead#reached": null,
+  "def node.VerifyAhead#skipped": null,
+  "def node.VerifyAhead#stopped": null,
+  "def node.VerifyAhead.Counts#counted": null,
+  "def node.VerifyAhead.Counts#skip": null,
+  "def node.VerifyAhead.idle": null,
+  "def node.VerifyAhead.parallelism": null,
+  "def node.VerifyAhead.resource": null,
+  "enum node.VerifyAhead.Reach": null,
+  "enum node.VerifyAhead.Slot": null,
+  "object node.VerifyAhead": null,
+  "object node.VerifyAhead.Counts": null,
+  "val node.VerifyAhead.Counts.zero": null,
+  "val node.VerifyAhead.Requests": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/VerifyAhead.scala"
+}

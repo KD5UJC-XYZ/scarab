@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.ntc.NtcQueryPrefix.prefix": null,
+  "enum node.ntc.NtcQueryPrefix.Level": null,
+  "enum node.ntc.NtcQueryPrefix.Reading": null,
+  "enum node.ntc.NtcQueryPrefix.Refusal": null,
+  "object node.ntc.NtcQueryPrefix": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/NtcQueryPrefix.scala"
+}

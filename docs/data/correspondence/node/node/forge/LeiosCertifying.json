@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "def node.forge.LeiosCertifying#certificate": null,
+  "def node.forge.LeiosCertifying#closed": null,
+  "def node.forge.LeiosCertifying#closureHeld": null,
+  "def node.forge.LeiosCertifying.memoized": null,
+  "def node.forge.LeiosCertifying.none": null,
+  "object node.forge.LeiosCertifying": null,
+  "trait node.forge.LeiosCertifying": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/LeiosCertifying.scala"
+}

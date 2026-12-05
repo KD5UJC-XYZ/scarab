@@ -1,0 +1,57 @@
+{
+ "baseline": {
+  "def node.mempool.ByronGenTxId#hash": null,
+  "def node.mempool.GenTxId#hash": null,
+  "def node.mempool.GenTxId.decode": [
+   {
+    "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs",
+    "lines": [
+     368,
+     379
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "decodeByronGenTxId"
+   }
+  ],
+  "def node.mempool.GenTxId.prefix": null,
+  "enum node.mempool.ByronGenTxId": [
+   {
+    "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs",
+    "lines": [
+     194,
+     198
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "TxId"
+   }
+  ],
+  "enum node.mempool.GenTxId": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Mempool.hs",
+    "lines": [
+     603,
+     606
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "TxId"
+   },
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/AcrossEras.hs",
+    "lines": [
+     128,
+     128
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "OneEraGenTxId"
+   }
+  ],
+  "enum node.mempool.GenTxId.Refusal": null,
+  "object node.mempool.GenTxId": null,
+  "val node.mempool.GenTxId.reader": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/GenTxId.scala"
+}

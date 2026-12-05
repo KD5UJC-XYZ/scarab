@@ -1,0 +1,24 @@
+{
+ "baseline": {
+  "class node.ntc.RatioOutOfRange": null,
+  "class node.ntc.WordOutOfRange": null,
+  "def node.ntc.BoundedWord.fromJson": null,
+  "def node.ntc.BoundedWord.of": null,
+  "def node.ntc.BoundedWord.value": null,
+  "def node.ntc.RatioOutOfRange#message": null,
+  "def node.ntc.WordOutOfRange#message": null,
+  "def node.ntc.WordRatio.denominator": null,
+  "def node.ntc.WordRatio.numerator": null,
+  "def node.ntc.WordRatio.of": null,
+  "def node.ntc.ratio": null,
+  "def node.ntc.untaggedRatio": null,
+  "def node.ntc.word": null,
+  "enum node.ntc.WordWidth": null,
+  "object node.ntc.BoundedWord": null,
+  "object node.ntc.WordRatio": null,
+  "type node.ntc.BoundedWord": null,
+  "type node.ntc.WordRatio": null,
+  "val node.ntc.BoundedWord.zero": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/BoundedWord.scala"
+}

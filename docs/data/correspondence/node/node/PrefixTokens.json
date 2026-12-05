@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "class node.PrefixTokens": null,
+  "class node.PrefixTokens.Head": null,
+  "def node.PrefixTokens#head": null,
+  "def node.PrefixTokens#listLength": null,
+  "def node.PrefixTokens#listOf": null,
+  "def node.PrefixTokens#word8": null,
+  "object node.PrefixTokens": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PrefixTokens.scala"
+}
