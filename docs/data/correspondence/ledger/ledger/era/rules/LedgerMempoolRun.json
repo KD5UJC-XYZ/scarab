@@ -1,0 +1,656 @@
+{
+ "entries": {
+  "class ledger.era.rules.LedgerApplyTxError": {
+   "class": "Mirror",
+   "digest": "00c2b9dd345ec3b9",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "the era's ApplyTxError of Shelley to Babbage, LEDGER's non-empty failures",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      326,
+      328
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyApplyTxError"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage.hs",
+     "lines": [
+      60,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "BabbageApplyTxError"
+    }
+   ]
+  },
+  "class ledger.era.rules.LedgerMempoolRun": {
+   "class": "Mirror",
+   "digest": "21391d40a2731788",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "class ApplyTx, one sealed instance per era from Shelley to Babbage",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      165,
+      215
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyTx"
+    }
+   ]
+  },
+  "class ledger.era.rules.LedgerValidatedTx": {
+   "class": "Mirror",
+   "digest": "094d46f47a31babf",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "the constructor not exported (:27) but to the run's admission and unsafeMakeValidatedTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ValidatedTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#applyTx": {
+   "class": "Mirror",
+   "digest": "69e00ce7aa33ff3c",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "applyTxWithFullValidation, which 11.1 calls as applyTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      406,
+      413
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "applyTxWithFullValidation"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#applyTxWithValidation": {
+   "class": "Mirror",
+   "digest": "a1dd57d4eca6d476",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "internalApplyTxWithValidation, the default over LEDGER and Shelley's and Alonzo's own",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      267,
+      296
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "defaultApplyTxWithValidation"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs",
+     "lines": [
+      84,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "internalApplyTxWithValidation"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#internalReapplyValidatedTx": {
+   "class": "Mirror",
+   "digest": "3bd5b84de539ed55",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "the default over LEDGER; Alonzo's slot check in its instance",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      298,
+      323
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "defaultReapplyValidatedTx"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs",
+     "lines": [
+      96,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "internalReapplyValidatedTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#ledger": {
+   "class": "Mirror",
+   "digest": "4cc505542bb16bb6",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "EraRule LEDGER of the era: Shelley's to Mary, Alonzo's for Alonzo and Babbage",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      300,
+      340
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgerTransition"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Ledger.hs",
+     "lines": [
+      90,
+      139
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgerTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#mkMempoolEnv": {
+   "class": "Mirror",
+   "digest": "d25c151469ebcf48",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "mkMempoolEnv: no epoch, the least index",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      363,
+      377
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkMempoolEnv"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#mkStAnnTx": {
+   "class": "Mirror",
+   "digest": "8e0308c3446ff2cc",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "each era's mkStAnnTx: the transaction itself to Mary, Alonzo's annotation from Alonzo",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      183,
+      190
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkStAnnTx"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs",
+     "lines": [
+      82,
+      82
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "mkStAnnTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#reapply": {
+   "class": "Mirror",
+   "digest": "8262f3b51c54726f",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "the build's consensus's reapplication",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      325,
+      348
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "reapplyShelleyTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#reapplyTranslated": {
+   "class": "Mirror",
+   "digest": "90a1c9bd8537a7f8",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "a held transaction translated across a boundary, reapplied by 11.1's reapplyTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      157,
+      163
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "translateValidated"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      465,
+      473
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "reapplyTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#reapplyTx": {
+   "class": "Mirror",
+   "digest": "a7990f1d6eab6005",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "11.1's reapplication",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      465,
+      473
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "reapplyTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#reapplyValidatedTx": {
+   "class": "Mirror",
+   "digest": "6a88dc1e0678243d",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "11.2's and the Leios build's reapplication, the major version compared",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      420,
+      439
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "reapplyValidatedTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#rule": {
+   "class": "Mirror",
+   "digest": "2538061114243cda",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "ruleApplyTxValidation @LEDGER, every failure accumulated, events discarded",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      230,
+      262
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ruleApplyTxValidation"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerMempoolRun#unsafeMakeValidatedTx": {
+   "class": "Mirror",
+   "digest": "11767d0cb21bd4be",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "for tests only, as the reference's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      131,
+      151
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "unsafeMakeValidatedTx"
+    }
+   ]
+  },
+  "def ledger.era.rules.LedgerValidatedTx#tx": {
+   "class": "Mirror",
+   "digest": "8683bbd72e7a6cd5",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "extractValidatedTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      108,
+      109
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "extractValidatedTx"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerMempoolRun.allegra": {
+   "class": "Mirror",
+   "digest": "45f8b6bc3d179667",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "instance ApplyTx AllegraEra",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra.hs",
+     "lines": [
+      37,
+      47
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyTx AllegraEra"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerMempoolRun.alonzo": {
+   "class": "Mirror",
+   "digest": "f8fc48683ed1a9bb",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "instance ApplyTx AlonzoEra",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs",
+     "lines": [
+      77,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyTx AlonzoEra"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerMempoolRun.babbage": {
+   "class": "Mirror",
+   "digest": "dd37ab588780618f",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "instance ApplyTx BabbageEra",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage.hs",
+     "lines": [
+      59,
+      69
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyTx BabbageEra"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerMempoolRun.mary": {
+   "class": "Mirror",
+   "digest": "ee2f6c36d926b0cf",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "instance ApplyTx MaryEra",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary.hs",
+     "lines": [
+      44,
+      53
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyTx MaryEra"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerMempoolRun.shelley": {
+   "class": "Mirror",
+   "digest": "ff40e4d108d4b0f4",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "instance ApplyTx ShelleyEra",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      325,
+      344
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ApplyTx ShelleyEra"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerValidatedTx#protocolVersion": {
+   "class": "Mirror",
+   "digest": "8fb4b0d54924a61f",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "vtProtocolVersion",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "vtProtocolVersion"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerValidatedTx#slot": {
+   "class": "Mirror",
+   "digest": "e0561e963a8bd2bd",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "vtSlotNo",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "vtSlotNo"
+    }
+   ]
+  },
+  "val ledger.era.rules.LedgerValidatedTx#stAnnTx": {
+   "class": "Mirror",
+   "digest": "c5c7401641b8b35f",
+   "evidence": [
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "vtStAnnTx",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "vtStAnnTx"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.LedgerMempoolEra#run",
+    "def ledger.era.rules.LedgerMempoolEra#same",
+    "def ledger.era.rules.LedgerMempoolEra.Same#apply",
+    "def ledger.era.rules.LedgerMempoolEra.Same.refl",
+    "def ledger.era.rules.LedgerMempoolEra.of",
+    "enum ledger.era.rules.LedgerMempoolEra",
+    "object ledger.era.rules.LedgerMempoolEra",
+    "object ledger.era.rules.LedgerMempoolEra.Same",
+    "trait ledger.era.rules.LedgerMempoolEra.Same"
+   ],
+   "reason": "the closed witness of the eras whose mempool rule is LEDGER, their run, the evidence that two witnesses are one era and the witness of a hard-fork era: the type-level dispatch Haskell's instance resolution gives (`ApplyTx era`), with no counterpart"
+  },
+  {
+   "definitions": [
+    "class ledger.era.rules.LedgerMempoolRun#S",
+    "class ledger.era.rules.LedgerMempoolRun.Judging",
+    "def ledger.era.rules.LedgerMempoolRun#evaluating",
+    "def ledger.era.rules.LedgerMempoolRun#injectShelley",
+    "def ledger.era.rules.LedgerMempoolRun#utxoOf",
+    "def ledger.era.rules.LedgerMempoolRun.Judging#build",
+    "enum ledger.era.rules.LedgerMempoolDefect",
+    "enum ledger.era.rules.LedgerMempoolRun#Holding",
+    "given ledger.era.rules.LedgerMempoolRun#discarded",
+    "given ledger.era.rules.LedgerMempoolRun#given_Raise_F_LedgerDefect",
+    "given ledger.era.rules.LedgerMempoolRun#given_Raise_F_ScriptVerdictUnavailable",
+    "given ledger.era.rules.LedgerMempoolRun#given_Raise_F_UtxoStateDefect",
+    "given ledger.era.rules.LedgerMempoolRun#given_Stateful_F_LedgerState_E",
+    "given ledger.era.rules.LedgerMempoolRun#given_Stateful_F_ShelleyGovState_E",
+    "object ledger.era.rules.LedgerMempoolRun",
+    "type ledger.era.rules.LedgerMempoolRun#F",
+    "type ledger.era.rules.LedgerMempoolRun#Outcome",
+    "type ledger.era.rules.LedgerMempoolRun#ValidatedTx"
+   ],
+   "reason": "the run of LEDGER as the node's pool applies a transaction of Shelley to Babbage (#85) on the fused interpreter: its state (the ledger state and the governance state held of the node's record, read where PPUP first reads it and written back after the transaction), its capabilities, its defects (the node's own, none the reference's), what it is judged with besides the environment and the state (Judging, its build), the era's injection of Shelley's UTXO failures that UTXO's context holds, the read of the stored outputs of the inputs into the era, and its outcome: Scala containers with no counterpart"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/LedgerMempoolRun.scala"
+}
