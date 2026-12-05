@@ -5,12 +5,7 @@ import cats.Order
 import cats.data.{NonEmptyChain, NonEmptySet}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  Address,
-  Mismatch as FlatMismatch,
-  PredicateFailure,
-  UtxoFailure
-}
+import xyz.kd5ujc.scarab.ledger.{Address, Mismatch as FlatMismatch, PredicateFailure, UtxoFailure}
 import xyz.kd5ujc.scarab.ledger.era.Mismatch
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Network, Shelley}
@@ -60,13 +55,17 @@ class LedgerFailureCborSuite extends FunSuite:
     assertEquals(
       flat(
         Era.Babbage,
-        PredicateFailure.utxo(UtxoFailure.ExUnitsTooBig(FlatMismatch(ExUnits(10, 20), ExUnits(5, 6))))
+        PredicateFailure.utxo(
+          UtxoFailure.ExUnitsTooBig(FlatMismatch(ExUnits(10, 20), ExUnits(5, 6)))
+        )
       ),
       Some("81820581820082028201820f82820a14820506")
     )
   }
 
-  test("the script integrity hash's mismatch of Alonzo and Babbage, which the flat encoder could not write") {
+  test(
+    "the script integrity hash's mismatch of Alonzo and Babbage, which the flat encoder could not write"
+  ) {
     // `Sum ScriptIntegrityHashMismatch 8 !> To x !> To y` (`Alonzo/Rules/Utxow.hs:176`) and `5`
     // (`Babbage/Rules/Utxow.hs:157`), cardano-ledger f649f975: the mismatch of strict maybes as a
     // record, then the bytes it is over as a strict maybe
@@ -91,7 +90,9 @@ class LedgerFailureCborSuite extends FunSuite:
     // (header 0x70) comes before a base address of a key (header 0x00), whose bytes sort first
     def address(header: Int): Address =
       Address
-        .decode(Bytes(Vector(header.toByte) ++ Vector.fill(if header == 0 then 56 else 28)(0x22.toByte)))
+        .decode(
+          Bytes(Vector(header.toByte) ++ Vector.fill(if header == 0 then 56 else 28)(0x22.toByte))
+        )
         .fold(e => fail(e.message), identity)
     val base = address(0x00)
     val script = address(0x70)
@@ -106,7 +107,10 @@ class LedgerFailureCborSuite extends FunSuite:
     val baseBytes = "5839" + base.raw.hex
     assertEquals(era(LedgerMempoolEra.SShelley, failure), head + scriptBytes + baseBytes)
     assertEquals(
-      flat(Era.Shelley, PredicateFailure.utxo(UtxoFailure.WrongNetwork(1, Set(base.raw, script.raw)))),
+      flat(
+        Era.Shelley,
+        PredicateFailure.utxo(UtxoFailure.WrongNetwork(1, Set(base.raw, script.raw)))
+      ),
       Some(head + baseBytes + scriptBytes)
     )
   }

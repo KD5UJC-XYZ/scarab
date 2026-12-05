@@ -19,9 +19,9 @@ object FlatRefusal:
   ): Either[RefusalPresentationError, Option[Bytes]] =
     PreConwayFailureCbor.applyTxError(era, failures)
 
-  /** The reason item of `rejection` under the ledger's era `era` as local submission wrote a refusal
-    * by the flat rules before the pool ran the era rules before Conway: the flat failures in the
-    * era's encoding ([[applyTxError]]), none where the era has no encoding of one; any other
+  /** The reason item of `rejection` under the ledger's era `era` as local submission wrote a
+    * refusal by the flat rules before the pool ran the era rules before Conway: the flat failures
+    * in the era's encoding ([[applyTxError]]), none where the era has no encoding of one; any other
     * rejection as local submission writes it. The suites that hold the flat rules' answers to the
     * reference's write them so, while the flat rules remain (#85).
     */

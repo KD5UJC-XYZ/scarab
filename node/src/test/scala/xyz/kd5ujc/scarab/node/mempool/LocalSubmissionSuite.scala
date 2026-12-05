@@ -322,7 +322,9 @@ class LocalSubmissionSuite extends FailsOnUncaught:
       }
   }
 
-  test("a refusal with no reference encoding sends no MsgRejectTx and a fresh client can still submit") {
+  test(
+    "a refusal with no reference encoding sends no MsgRejectTx and a fresh client can still submit"
+  ) {
     import xyz.kd5ujc.scarab.ledger.era.rules.*
     import xyz.kd5ujc.scarab.ledger.state.Babbage
     // a Babbage refusal whose context error the reference has no constructor for: a time past the
@@ -337,7 +339,9 @@ class LocalSubmissionSuite extends FailsOnUncaught:
     )
     val failure: ShelleyLedgerPredFailure[Babbage] = ShelleyLedgerPredFailure.UtxowFailure(
       BabbageUtxowPredFailure.UtxoFailure(
-        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(AlonzoUtxoPredFailure.UtxosFailure(utxos))
+        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+          AlonzoUtxoPredFailure.UtxosFailure(utxos)
+        )
       )
     )
     val rejection = Rejection.EarlierRefused(

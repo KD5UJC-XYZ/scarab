@@ -142,8 +142,8 @@ final class EventMetrics[F[_]: Sync] private (
           case Rejection.TooSlow(_, _, _) => metrics.inc(txsMempoolTimeoutSoft)
           case Rejection.TimedOut(_)      => metrics.inc(txsMempoolTimeoutHard)
           case Rejection.Malformed(_) | Rejection.AlreadyHeld(_) | Rejection.Ledger(_) |
-              Rejection.Full(_, _) | Rejection.WrongEra(_, _) |
-              Rejection.NoLedger(_) | Rejection.InputDefect(_) | Rejection.RulesDefect(_) |
+              Rejection.Full(_, _) | Rejection.WrongEra(_, _) | Rejection.NoLedger(_) |
+              Rejection.InputDefect(_) | Rejection.RulesDefect(_) |
               Rejection.DijkstraRefused(_, _) | Rejection.DijkstraUnjudged(_, _) |
               Rejection.ConwayRefused(_, _) | Rejection.ConwayUnjudged(_, _) |
               Rejection.EarlierRefused(_, _) | Rejection.EarlierUnjudged(_, _) =>

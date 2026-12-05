@@ -78,8 +78,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, 
   *   - UTXO: Shelley's (`Shelley/Rules/Utxo.hs:226-240`), Allegra's for Allegra and Mary
   *     (`Allegra/Rules/Utxo.hs:339-351`), Alonzo's (`Alonzo/Rules/Utxo.hs:647-685`), which holds
   *     UTXOS at 7 (`Alonzo/Rules/Utxos.hs:353-356`, PPUP at 2 there), and Babbage's
-  *     (`Babbage/Rules/Utxo.hs:553-556`), which holds Alonzo's at 1. PPUP
-  *     (`Shelley/Rules/Ppup.hs`) sits under UTXO at 7 before Alonzo.
+  *     (`Babbage/Rules/Utxo.hs:553-556`), which holds Alonzo's at 1. PPUP (`Shelley/Rules/Ppup.hs`)
+  *     sits under UTXO at 7 before Alonzo.
   *
   * A `Mismatch` is the record `[supplied, expected]` in one field (`To m`, `EncCBOR (Mismatch r
   * a)`, `BaseTypes.hs:854-859`). A coin, a value and a balance are `encodeInteger` 's (a bignum
@@ -268,8 +268,8 @@ object LedgerFailureCbor:
   private def units(w: W, u: xyz.kd5ujc.scarab.plutus.ExUnits): Unit =
     w.array(2).integer(u.mem).integer(u.steps); ()
 
-  /** `EncCBOR ValidityInterval` (`Allegra/Scripts.hs:144-148`, cardano-ledger f649f975): two
-    * strict maybes.
+  /** `EncCBOR ValidityInterval` (`Allegra/Scripts.hs:144-148`, cardano-ledger f649f975): two strict
+    * maybes.
     */
   private def interval(w: W, vi: xyz.kd5ujc.scarab.ledger.era.ValidityInterval): Unit =
     w.array(2)
@@ -369,7 +369,8 @@ object LedgerFailureCbor:
       case StakePoolRetirementWrongEpochPOOL(current, latest) =>
         w.array(4).uint(1); epoch(w, current.expected); epoch(w, latest.supplied)
         epoch(w, latest.expected)
-      case StakePoolCostTooLowPOOL(m) => w.array(3).uint(3); coin(w, m.supplied); coin(w, m.expected)
+      case StakePoolCostTooLowPOOL(m) =>
+        w.array(3).uint(3); coin(w, m.supplied); coin(w, m.expected)
       case WrongNetworkPOOL(m, p) =>
         w.array(4).uint(4).uint(m.expected.wire).uint(m.supplied.wire).bytes(p.bytes)
       case PoolMedataHashTooBig(p, size)     => w.array(3).uint(5).bytes(p.bytes).int(size)
@@ -448,7 +449,9 @@ object LedgerFailureCbor:
       case ExtraRedeemers(ps) =>
         Right(build { w =>
           w.array(2).uint(7)
-          list(w, ps.toList.map(pointer)) { case (k, (tag, ix)) => k.array(2).uint(tag).uint(ix); () }
+          list(w, ps.toList.map(pointer)) { case (k, (tag, ix)) =>
+            k.array(2).uint(tag).uint(ix); ()
+          }
         })
       case ScriptIntegrityHashMismatch(m, over) =>
         Right(build { w =>
@@ -493,7 +496,8 @@ object LedgerFailureCbor:
   )(using ProtVer): Result[Bytes] =
     import ShelleyUtxoPredFailure.*
     f match
-      case BadInputsUTxO(ins) => Right(build(w => { w.array(2).uint(0); set(w, ins.toSortedSet)(txIn); () }))
+      case BadInputsUTxO(ins) =>
+        Right(build(w => { w.array(2).uint(0); set(w, ins.toSortedSet)(txIn); () }))
       case ExpiredUTxO(m) =>
         Right(build { w =>
           w.array(2).uint(1); mismatch(w, m)(uint)
@@ -515,7 +519,7 @@ object LedgerFailureCbor:
         Right(build { w =>
           w.array(2).uint(6); list(w, os.toList)(output(stored))
         })
-      case UpdateFailure(p) => Right(sum(7)(ppup(p)))
+      case UpdateFailure(p)                 => Right(sum(7)(ppup(p)))
       case WrongNetwork(network, addresses) => Right(wrongNetwork(8, network, addresses))
       case WrongNetworkWithdrawal(network, accounts) =>
         Right(wrongNetworkWithdrawal(9, network, accounts))
@@ -556,7 +560,8 @@ object LedgerFailureCbor:
   )(using ProtVer): Result[Bytes] =
     import AllegraUtxoPredFailure.*
     f match
-      case BadInputsUTxO(ins) => Right(build(w => { w.array(2).uint(0); set(w, ins.toSortedSet)(txIn); () }))
+      case BadInputsUTxO(ins) =>
+        Right(build(w => { w.array(2).uint(0); set(w, ins.toSortedSet)(txIn); () }))
       case OutsideValidityIntervalUTxO(vi, slot) =>
         Right(build { w =>
           w.array(3).uint(1); interval(w, vi); w.uint(slot); ()
@@ -578,7 +583,7 @@ object LedgerFailureCbor:
         Right(build { w =>
           w.array(2).uint(6); list(w, os.toList)(output(stored))
         })
-      case UpdateFailure(p) => Right(sum(7)(ppup(p)))
+      case UpdateFailure(p)                 => Right(sum(7)(ppup(p)))
       case WrongNetwork(network, addresses) => Right(wrongNetwork(8, network, addresses))
       case WrongNetworkWithdrawal(network, accounts) =>
         Right(wrongNetworkWithdrawal(9, network, accounts))
@@ -605,7 +610,8 @@ object LedgerFailureCbor:
         w.array(2).uint(tag); list(w, os.toList)(output(stored))
       })
     f match
-      case BadInputsUTxO(ins) => Right(build(w => { w.array(2).uint(0); set(w, ins.toSortedSet)(txIn); () }))
+      case BadInputsUTxO(ins) =>
+        Right(build(w => { w.array(2).uint(0); set(w, ins.toSortedSet)(txIn); () }))
       case OutsideValidityIntervalUTxO(vi, slot) =>
         Right(build { w =>
           w.array(3).uint(1); interval(w, vi); w.uint(slot); ()
@@ -737,8 +743,8 @@ object LedgerFailureCbor:
           (text.getOrElse(failure.cause.message), PlutusFailureCbor.reconstruction(failure))
         )
 
-  /** `EncCBOR (ShelleyPpupPredFailure era)` (`Shelley/Rules/Ppup.hs`, cardano-ledger f649f975):
-    * the proposers' mismatch a record of key-hash sets, the voting period `0` for this epoch and `1`
+  /** `EncCBOR (ShelleyPpupPredFailure era)` (`Shelley/Rules/Ppup.hs`, cardano-ledger f649f975): the
+    * proposers' mismatch a record of key-hash sets, the voting period `0` for this epoch and `1`
     * for the next, the protocol version `[major, minor]`.
     */
   private def ppup[E <: EraTag](f: ShelleyPpupPredFailure[E])(using ProtVer): Bytes = build { w =>
@@ -819,9 +825,9 @@ object LedgerFailureCbor:
       case TxOutSource.TxOutFromOutput(index) => w.array(2).uint(1).uint(index); ()
   }
 
-  /** `EncCBORGroup (AlonzoPlutusPurpose AsItem era)` in its list of two (`Alonzo/Scripts.hs:370-397`,
-    * cardano-ledger f649f975): the purpose's tag, then the item (`AsItem` 's `EncCBOR` is its
-    * item's, `:285-287`), a certificate by `cert`.
+  /** `EncCBORGroup (AlonzoPlutusPurpose AsItem era)` in its list of two
+    * (`Alonzo/Scripts.hs:370-397`, cardano-ledger f649f975): the purpose's tag, then the item
+    * (`AsItem` 's `EncCBOR` is its item's, `:285-287`), a certificate by `cert`.
     */
   private def purpose[E <: EraTag](p: AlonzoPlutusPurpose[AsItem, E])(
       cert: xyz.kd5ujc.scarab.ledger.era.TxCert[E] => Result[Bytes]

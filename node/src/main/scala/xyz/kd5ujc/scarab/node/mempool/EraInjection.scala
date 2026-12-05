@@ -74,11 +74,11 @@ enum EraInjection:
   case Translate
   case Redecode
 
-  /** `t` in the era of the pool's ledger `ledger`, read in its types and its layout; or the refusal:
-    * the era mismatch, naming the era the combinator names ([[EraInjection]]), or no verdict where
-    * the node's two readings of a transaction of the ledger's era disagree. Only [[Redecode]]
-    * reaches Dijkstra, or leaves it: [[Translate]] is cardano-node 11.1.3's, whose node never
-    * enters it.
+  /** `t` in the era of the pool's ledger `ledger`, read in its types and its layout; or the
+    * refusal: the era mismatch, naming the era the combinator names ([[EraInjection]]), or no
+    * verdict where the node's two readings of a transaction of the ledger's era disagree. Only
+    * [[Redecode]] reaches Dijkstra, or leaves it: [[Translate]] is cardano-node 11.1.3's, whose
+    * node never enters it.
     */
   def into(t: InEra, ledger: PoolLedger): Either[Rejection, InEra] =
     def mismatch(era: Era): Rejection = Rejection.WrongEra(era.index, ledger.era)
@@ -166,7 +166,8 @@ object EraInjection:
       case LedgerMempoolEra.SAlonzo  => Some(LedgerMempoolEra.SBabbage)
       case LedgerMempoolEra.SBabbage => None
 
-  /** Whether the era `to` comes after `from`: an era from Shelley to Babbage after it, or Conway. */
+  /** Whether the era `to` comes after `from`: an era from Shelley to Babbage after it, or Conway.
+    */
   private def after[E <: EraTag](from: LedgerMempoolEra[E], to: Era): Boolean =
     to == Era.Conway || successor(from).exists(next =>
       EarlierEras.protocolEra(next) == to || after(next, to)
@@ -257,9 +258,9 @@ object EraInjection:
   /** The transaction serialised in its era ([[InEra.raw]]) and decoded whole in the ledger's era,
     * with nothing left over (`deserialiseFromBytes fromCBOR`, `InjectTxs.hs:239-247` at
     * ouroboros-consensus 808e4005; the same file at 2416493b): by the era's decoders before Conway
-    * ([[EarlierRead.of]]), Conway's as Conway's pool reads a submission ([[ConwayPoolLedger.read]]),
-    * Dijkstra's by its mempool decoder (`decodeDijkstraTopTx`, [[DijkstraRead.submitted]]). The era
-    * the mismatch names is the transaction's.
+    * ([[EarlierRead.of]]), Conway's as Conway's pool reads a submission
+    * ([[ConwayPoolLedger.read]]), Dijkstra's by its mempool decoder (`decodeDijkstraTopTx`,
+    * [[DijkstraRead.submitted]]). The era the mismatch names is the transaction's.
     */
   private def redecode(t: InEra, ledger: PoolLedger): Either[Rejection, InEra] =
     val from = t.era

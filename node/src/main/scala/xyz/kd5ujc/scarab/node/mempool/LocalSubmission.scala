@@ -196,7 +196,7 @@ object LocalSubmission:
       case Rejection.AlreadyHeld(_) =>
         text(era, MempoolProblem.AllInputsSpent)
       case malformed: Rejection.Malformed => Left(malformed)
-      case full: Rejection.Full => text(era, full.problem)
+      case full: Rejection.Full           => text(era, full.problem)
       case Rejection.NoLedger(why) =>
         val cause = why match
           case xyz.kd5ujc.scarab.node.read.ConwayView.Unavailable.InByron =>
@@ -210,9 +210,9 @@ object LocalSubmission:
         text(era, MempoolProblem.NoLedger(cause))
 
   /** The refusal of a transaction of an era from Shelley to Babbage in the era's types, by the
-    * era's encoder (`EncCBOR (ApplyTxError era)`, [[LedgerFailureCbor]]). A failure the reference has
-    * no constructor for has no reply: before Conway there is no free-text failure to send instead
-    * ([[LedgerFailureCbor.NoReferenceEncoding]]).
+    * era's encoder (`EncCBOR (ApplyTxError era)`, [[LedgerFailureCbor]]). A failure the reference
+    * has no constructor for has no reply: before Conway there is no free-text failure to send
+    * instead ([[LedgerFailureCbor.NoReferenceEncoding]]).
     */
   private def earlierRefusal[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
       refusal: EarlierRefusal[E]

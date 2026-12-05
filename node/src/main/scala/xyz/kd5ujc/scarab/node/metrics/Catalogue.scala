@@ -128,8 +128,8 @@ object RejectionLabel:
     // and so are Conway's
     case Rejection.EarlierRefused(_, _)  => Ledger
     case Rejection.EarlierUnjudged(_, _) => NoVerdict
-    case Rejection.ConwayRefused(_, _)  => Ledger
-    case Rejection.ConwayUnjudged(_, _) => NoVerdict
+    case Rejection.ConwayRefused(_, _)   => Ledger
+    case Rejection.ConwayUnjudged(_, _)  => NoVerdict
 
 /** Why the forger gave a slot up before the leader check: the reference's `TraceSlotIsImmutable`,
   * `TraceBlockFromFuture` and `TraceNoLedgerView`. `Other` remains as a zero-valued series for

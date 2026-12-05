@@ -6,14 +6,7 @@ import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
-import xyz.kd5ujc.scarab.ledger.{
-  Horizon,
-  LedgerDefect,
-  PosixClock,
-  SystemStart,
-  TxEnv,
-  Verdicts
-}
+import xyz.kd5ujc.scarab.ledger.{Horizon, LedgerDefect, PosixClock, SystemStart, TxEnv, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoStAnnTx,
   EraPParams,
@@ -122,23 +115,23 @@ enum LedgerMempoolEra[E <: EraTag] derives CanEqual:
     this match
       case SShelley =>
         that match
-          case SShelley                                => Some(refl[Shelley])
+          case SShelley                              => Some(refl[Shelley])
           case SAllegra | SMary | SAlonzo | SBabbage => None
       case SAllegra =>
         that match
-          case SAllegra                                => Some(refl[Allegra])
+          case SAllegra                              => Some(refl[Allegra])
           case SShelley | SMary | SAlonzo | SBabbage => None
       case SMary =>
         that match
-          case SMary                                      => Some(refl[Mary])
+          case SMary                                    => Some(refl[Mary])
           case SShelley | SAllegra | SAlonzo | SBabbage => None
       case SAlonzo =>
         that match
-          case SAlonzo                                  => Some(refl[Alonzo])
+          case SAlonzo                                => Some(refl[Alonzo])
           case SShelley | SAllegra | SMary | SBabbage => None
       case SBabbage =>
         that match
-          case SBabbage                                => Some(refl[Babbage])
+          case SBabbage                              => Some(refl[Babbage])
           case SShelley | SAllegra | SMary | SAlonzo => None
 
 object LedgerMempoolEra:
@@ -146,11 +139,11 @@ object LedgerMempoolEra:
   def of(era: xyz.kd5ujc.scarab.protocol.Era): Option[LedgerMempoolEra[?]] =
     import xyz.kd5ujc.scarab.protocol.Era as P
     era match
-      case P.Shelley                          => Some(SShelley)
-      case P.Allegra                          => Some(SAllegra)
-      case P.Mary                             => Some(SMary)
-      case P.Alonzo                           => Some(SAlonzo)
-      case P.Babbage                          => Some(SBabbage)
+      case P.Shelley                       => Some(SShelley)
+      case P.Allegra                       => Some(SAllegra)
+      case P.Mary                          => Some(SMary)
+      case P.Alonzo                        => Some(SAlonzo)
+      case P.Babbage                       => Some(SBabbage)
       case P.Byron | P.Conway | P.Dijkstra => None
 
   /** That the eras `A` and `B` are one: what holds of `A` holds of `B`, for any family of eras. */
@@ -188,8 +181,8 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
 ):
   import LedgerMempoolRun.Judging
 
-  /** What the run holds of the governance state: not yet read from the node's record, or the
-    * era's, as the rules left it.
+  /** What the run holds of the governance state: not yet read from the node's record, or the era's,
+    * as the rules left it.
     */
   protected enum Holding:
     case Unread
@@ -306,9 +299,9 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
       )
     )
 
-  /** `ruleApplyTxValidation @"LEDGER"` (`Shelley/API/Mempool.hs:230-262`, cardano-ledger
-    * f649f975) of `stAnnTx` with `validation`: a defect, the refusal, or the ledger state after,
-    * with the governance state the rules held written back into the node's record.
+  /** `ruleApplyTxValidation @"LEDGER"` (`Shelley/API/Mempool.hs:230-262`, cardano-ledger f649f975)
+    * of `stAnnTx` with `validation`: a defect, the refusal, or the ledger state after, with the
+    * governance state the rules held written back into the node's record.
     */
   def rule(
       judging: Judging,
@@ -388,8 +381,8 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
 
   /** `reapplyTx` (`Shelley/API/Mempool.hs:465-473`, cardano-ledger f649f975), which 11.1's
     * consensus calls (`reapplyShelleyTx`, ouroboros-consensus 82ecba32
-    * `Shelley/Ledger/Mempool.hs:325-348`): the held transaction, annotated again against the
-    * state, through [[applyTxWithValidation]] without the static checks (`ValidateSuchThat (notElem
+    * `Shelley/Ledger/Mempool.hs:325-348`): the held transaction, annotated again against the state,
+    * through [[applyTxWithValidation]] without the static checks (`ValidateSuchThat (notElem
     * lblStatic)`); the annotation of its validation and its version are not read.
     */
   def reapplyTx(
@@ -456,7 +449,7 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
       held: ValidatedTx
   ): Outcome[LedgerState[E]] =
     ConwayMempoolRun.Reapply.of(judging.build) match
-      case ConwayMempoolRun.Reapply.ReapplyTx          => reapplyTx(judging, env, state, held)
+      case ConwayMempoolRun.Reapply.ReapplyTx => reapplyTx(judging, env, state, held)
       case ConwayMempoolRun.Reapply.ReapplyValidatedTx =>
         reapplyValidatedTx(judging, env, state, held)
 
@@ -560,13 +553,13 @@ object LedgerMempoolRun:
     def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =
       MaryUtxo.injectShelleyFailure(build)
 
-  /** Alonzo's `ApplyTx` (`instance ApplyTx AlonzoEra`, `Alonzo.hs:77-115`, cardano-ledger
-    * f649f975, the same at 29a7d656 and 9df9f98c): Alonzo's `mkStAnnTx` through the epoch
-    * information extended linearly from the environment's slot (`unsafeLinearExtendEpochInfo
-    * (env ^. ledgerSlotNoL)`, `:87`, [[PosixClock.Extended]]), Alonzo's LEDGER, and a
-    * reapplication of the annotation of the transaction's validation only at the slot it was
-    * validated at (`getValidatedTxSlotNo vtx == env ^. ledgerSlotNoL`, `:97`), every check on the
-    * transaction annotated again at any other.
+  /** Alonzo's `ApplyTx` (`instance ApplyTx AlonzoEra`, `Alonzo.hs:77-115`, cardano-ledger f649f975,
+    * the same at 29a7d656 and 9df9f98c): Alonzo's `mkStAnnTx` through the epoch information
+    * extended linearly from the environment's slot (`unsafeLinearExtendEpochInfo (env ^.
+    * ledgerSlotNoL)`, `:87`, [[PosixClock.Extended]]), Alonzo's LEDGER, and a reapplication of the
+    * annotation of the transaction's validation only at the slot it was validated at
+    * (`getValidatedTxSlotNo vtx == env ^. ledgerSlotNoL`, `:97`), every check on the transaction
+    * annotated again at any other.
     */
   val alonzo: LedgerMempoolRun[Alonzo] = new LedgerMempoolRun[Alonzo]:
     import RuleT.given

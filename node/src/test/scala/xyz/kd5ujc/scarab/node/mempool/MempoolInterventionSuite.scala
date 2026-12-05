@@ -117,7 +117,7 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     def babbageUtxo(u: BabbageUtxoPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
       u match
         case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(a) => utxos(a)
-        case _ => false
+        case _                                                        => false
     refusal.era match
       case LedgerMempoolEra.SBabbage => babbage(refusal.failures.head)
       case _                         => false

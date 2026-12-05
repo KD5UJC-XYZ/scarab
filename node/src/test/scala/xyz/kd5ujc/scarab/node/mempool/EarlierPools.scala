@@ -30,7 +30,12 @@ object EarlierPools:
       EarlierAdmitted(
         read,
         run
-          .unsafeMakeValidatedTx(env.judging, run.mkMempoolEnv(env.slot, l.pp, l.account), l.ls, read.tx)
+          .unsafeMakeValidatedTx(
+            env.judging,
+            run.mkMempoolEnv(env.slot, l.pp, l.account),
+            l.ls,
+            read.tx
+          )
           .fold(d => munit.Assertions.fail(s"a stored output the era cannot read: $d"), identity)
       )
 

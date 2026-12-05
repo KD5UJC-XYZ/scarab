@@ -454,11 +454,14 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def ptrs[E <: EraTag](l: EarlierPoolLedger[E]): Set[xyz.kd5ujc.scarab.ledger.Ptr] =
     l.eraOf match
-      case LedgerMempoolEra.SShelley => PreConway[Shelley].dState.get(l.ls).accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SAllegra => PreConway[Allegra].dState.get(l.ls).accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SMary    => PreConway[Mary].dState.get(l.ls).accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SAlonzo  => PreConway[Alonzo].dState.get(l.ls).accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SBabbage => PreConway[Babbage].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SShelley =>
+        PreConway[Shelley].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SAllegra =>
+        PreConway[Allegra].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SMary   => PreConway[Mary].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SAlonzo => PreConway[Alonzo].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SBabbage =>
+        PreConway[Babbage].dState.get(l.ls).accounts.ptrs.keySet.toSet
 
   shelleyBased.foreach { era =>
     test(
@@ -582,7 +585,11 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   /** The flat judgments of `raws` in turn on `ledger(era)` 's state. */
-  private def flatOf(era: Era, raws: Vector[Bytes], validation: TxEnv.Validation): Vector[Option[Any]] =
+  private def flatOf(
+      era: Era,
+      raws: Vector[Bytes],
+      validation: TxEnv.Validation
+  ): Vector[Option[Any]] =
     era match
       case Era.Shelley =>
         flatRun(earlier[Shelley](LedgerMempoolEra.SShelley, 2), era, raws, validation)

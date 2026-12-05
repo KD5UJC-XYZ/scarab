@@ -195,7 +195,7 @@ object Capacity:
     * kept through revalidation, as the reference keeps a ticket's measure.
     */
   def measure(entry: Entry): TxMeasure = entry.held match
-    case Held.InEarlier(held) => EarlierEras.measure(held.read)
+    case Held.InEarlier(held)  => EarlierEras.measure(held.read)
     case Held.InConway(held)   => held.read.measure.copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InDijkstra(held) => dijkstraMeasure(held.read.tx, entry.refScriptBytes)
 

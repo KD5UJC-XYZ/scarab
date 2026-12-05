@@ -16,13 +16,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyBasedEra,
   SlotNo
 }
-import xyz.kd5ujc.scarab.node.mempool.{
-  FlatPool,
-  LocalSubmission,
-  MempoolState,
-  PoolLedger,
-  Source
-}
+import xyz.kd5ujc.scarab.node.mempool.{FlatPool, LocalSubmission, MempoolState, PoolLedger, Source}
 
 /** The pre-Conway mempool on the era rules against the flat one it replaced (#85, stage 5, slice
   * 12), on every case of the reference-refusal corpus of an era from Shelley to Babbage
@@ -56,9 +50,8 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
   loaded match
     case Left(problem) => test("the refusal corpus reads")(fail(problem.show))
     case Right(corpus) =>
-      val earlier = corpus.corpora.flatMap(c =>
-        c.cases.filter(_.era != RefusalEra.Conway).map(c -> _)
-      )
+      val earlier =
+        corpus.corpora.flatMap(c => c.cases.filter(_.era != RefusalEra.Conway).map(c -> _))
       test("the corpus holds cases of every era from Shelley to Babbage") {
         assertEquals(
           earlier.map(_._2.era).toSet,
@@ -84,8 +77,7 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
           outcome match
             case (Side.Refused(Some(era)), Side.Refused(flat)) =>
               assertEquals(era.hex, rc.reason.hex, s"$key: the era's bytes are the reference's")
-              if flatDiffers(key) then
-                assertNotEquals(flat.map(_.hex), Some(rc.reason.hex), key)
+              if flatDiffers(key) then assertNotEquals(flat.map(_.hex), Some(rc.reason.hex), key)
               else assertEquals(flat.map(_.hex), Some(rc.reason.hex), key)
             case other => fail(s"$key: $other")
         }
@@ -111,10 +103,15 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
       case ((pool, flatState), (raw, index)) =>
         val submission = LocalSubmission.unwrap(raw).fold(r => fail(r.message), identity)
         val eraSide = pool.add(submission, env, Source.Local)
-        val flatSide = FlatPool.admit[E](submission.raw, era, env, base, ticked.es.chainAccount, flatState, rc.tipSlot)
+        val flatSide = FlatPool
+          .admit[E](submission.raw, era, env, base, ticked.es.chainAccount, flatState, rc.tipSlot)
         (eraSide, flatSide) match
           case (Right((next, _)), Right(after)) =>
-            assertEquals(FlatPool.stateOf(next), Some(after), s"${rc.label}: the state after item $index")
+            assertEquals(
+              FlatPool.stateOf(next),
+              Some(after),
+              s"${rc.label}: the state after item $index"
+            )
             (next, after)
           case other => fail(s"${rc.label}: item $index before the case: $other")
     }
@@ -126,7 +123,15 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
           .reasonItem(rejection, Some(era))
           .fold(e => Side.Unjudged(e.message), b => Side.Refused(Some(b)))
     val flatSide =
-      FlatPool.admit[E](submission.raw, era, env, base, ticked.es.chainAccount, flatState, rc.tipSlot) match
+      FlatPool.admit[E](
+        submission.raw,
+        era,
+        env,
+        base,
+        ticked.es.chainAccount,
+        flatState,
+        rc.tipSlot
+      ) match
         case Right(_) => Side.Accepted
         case Left(Left(failures)) =>
           Side.Refused(

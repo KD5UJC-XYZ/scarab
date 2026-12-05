@@ -78,13 +78,15 @@ final case class EarlierRead[E <: EraTag] private (
   /** The era as the hard-fork combinator names it. */
   def protocolEra: Era = EarlierEras.protocolEra(era)
 
-  /** The transaction as the reference writes it to relay and to list it ([[EraInjection.envelope]]):
-    * before Alonzo `[body, witnesses, auxiliary data or null]`, from Alonzo with the flag.
+  /** The transaction as the reference writes it to relay and to list it
+    * ([[EraInjection.envelope]]): before Alonzo `[body, witnesses, auxiliary data or null]`, from
+    * Alonzo with the flag.
     */
   lazy val raw: Bytes = EraInjection.envelope(parts, protocolEra)
 
   /** `sizeTxF` of the era (`sizeShelleyTxF`, `Shelley/Tx.hs:151-173`; `sizeAlonzoTxF`,
-    * `Alonzo/Tx.hs:323-332`, cardano-ledger f649f975). */
+    * `Alonzo/Tx.hs:323-332`, cardano-ledger f649f975).
+    */
   def size: Long = t.sizeTxF[TxLevel.Top](tx)(using t.bodyOf.top)
 
   /** What the transaction reads from the UTxO set, which the pool fetches from the store before the
@@ -166,8 +168,8 @@ enum EarlierUnjudged extends DomainError:
 
 object EarlierUnjudged:
   /** What a defect of the era's rules on the transaction `id` comes to for the pool, as Conway's
-    * ([[ConwayUnjudged.rejection]]): a defect the flat rules raise too keeps their route, a quantity
-    * of the state out of range is the state's, the rest no verdict.
+    * ([[ConwayUnjudged.rejection]]): a defect the flat rules raise too keeps their route, a
+    * quantity of the state out of range is the state's, the rest no verdict.
     */
   def rejection(id: Bytes, defect: LedgerMempoolDefect): Rejection = defect match
     case LedgerMempoolDefect.Unavailable(cause) =>
@@ -271,9 +273,9 @@ object EarlierEras:
 
   /** `isIncorrectClaimedFlag` of the era (`SupportsTwoPhaseValidation`, ouroboros-consensus
     * 82ecba32 `Shelley/Eras.hs:272-313`): the only failure is UTXOS's `ValidationTagMismatch`,
-    * under LEDGER's UTXOW and UTXO, whatever the flag it names: Alonzo's one nesting; Babbage's two,
-    * through Babbage's UTXOW and Alonzo's, and through Babbage's UTXOW's own UTXO failure. None
-    * before Alonzo, whose eras have no such class.
+    * under LEDGER's UTXOW and UTXO, whatever the flag it names: Alonzo's one nesting; Babbage's
+    * two, through Babbage's UTXOW and Alonzo's, and through Babbage's UTXOW's own UTXO failure.
+    * None before Alonzo, whose eras have no such class.
     */
   def isIncorrectClaimedFlag[E <: EraTag](
       era: LedgerMempoolEra[E],
@@ -324,12 +326,12 @@ object EarlierEras:
 
   private def babbageUtxo(u: BabbageUtxoPredFailure[Babbage]): Boolean = u match
     case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(a) => tagMismatch[Babbage](a)
-    case _                                                         => false
+    case _                                                        => false
 
   /** `txMeasurePhase1` of the era (ouroboros-consensus 82ecba32 `Shelley/Ledger/Mempool.hs`): from
-    * Shelley to Mary the size alone (`txInBlockSize`, `:402-415`, the instances of `:522-544`), from
-    * Alonzo the size and the execution units (`txMeasureAlonzo`, `:590-612`), accumulated, size
-    * first, as `Validation` accumulates them; each failure the era's (`MaxTxSizeUTxO era`,
+    * Shelley to Mary the size alone (`txInBlockSize`, `:402-415`, the instances of `:522-544`),
+    * from Alonzo the size and the execution units (`txMeasureAlonzo`, `:590-612`), accumulated,
+    * size first, as `Validation` accumulates them; each failure the era's (`MaxTxSizeUTxO era`,
     * `:424-475`; `ExUnitsTooBigUTxO era`, `:614-650`). The measure's bytes are the size plus
     * [[Capacity.PerTxOverhead]].
     */
@@ -384,7 +386,9 @@ object EarlierEras:
   private def babbageTooBig(m: SizeMismatch): ShelleyLedgerPredFailure[Babbage] =
     ShelleyLedgerPredFailure.UtxowFailure(
       BabbageUtxowPredFailure.UtxoFailure(
-        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(AlonzoUtxoPredFailure.MaxTxSizeUTxO(m))
+        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+          AlonzoUtxoPredFailure.MaxTxSizeUTxO(m)
+        )
       )
     )
 
@@ -461,9 +465,9 @@ object EarlierEras:
   /** `translateEra` of a transaction of `from` into the era after it (`translateEraThroughCBOR`,
     * the instances of `Allegra/Translation.hs:74-76`, `Mary/Translation.hs:63-65`,
     * `Alonzo/Translation.hs:73-88`, `Babbage/Translation.hs:61-78`, cardano-ledger f649f975), a
-    * pool's parameters in `layout`: the next era's read, or none where it refuses. From Mary to Alonzo
-    * the transaction is marked as passing its scripts (`Phase2Valid`); from Alonzo the flag is kept.
-    * Babbage's next is Conway's ([[ConwayTx.translate]]).
+    * pool's parameters in `layout`: the next era's read, or none where it refuses. From Mary to
+    * Alonzo the transaction is marked as passing its scripts (`Phase2Valid`); from Alonzo the flag
+    * is kept. Babbage's next is Conway's ([[ConwayTx.translate]]).
     */
   def next[E <: EraTag](read: EarlierRead[E], layout: StateLayout): Option[Translated] =
     read.era match
@@ -471,12 +475,16 @@ object EarlierEras:
         AllegraTx
           .translate(read.tx, layout)
           .toOption
-          .map(tx => Translated.Earlier(EarlierRead.translated(LedgerMempoolEra.SAllegra, read.parts, tx)))
+          .map(tx =>
+            Translated.Earlier(EarlierRead.translated(LedgerMempoolEra.SAllegra, read.parts, tx))
+          )
       case LedgerMempoolEra.SAllegra =>
         MaryTx
           .translate(read.tx, layout)
           .toOption
-          .map(tx => Translated.Earlier(EarlierRead.translated(LedgerMempoolEra.SMary, read.parts, tx)))
+          .map(tx =>
+            Translated.Earlier(EarlierRead.translated(LedgerMempoolEra.SMary, read.parts, tx))
+          )
       case LedgerMempoolEra.SMary =>
         AlonzoTx
           .translate(read.tx, layout)

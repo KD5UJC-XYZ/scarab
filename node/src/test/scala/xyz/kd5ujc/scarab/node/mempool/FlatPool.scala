@@ -12,7 +12,13 @@ import xyz.kd5ujc.scarab.ledger.{
   TxEnv,
   UtxoFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Counted, Judgment, PreConway, ShelleyLedger, ShelleyLedgerEnv}
+import xyz.kd5ujc.scarab.ledger.rules.{
+  Counted,
+  Judgment,
+  PreConway,
+  ShelleyLedger,
+  ShelleyLedgerEnv
+}
 import xyz.kd5ujc.scarab.ledger.state.{ChainAccountState, EraTag, LedgerState}
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -47,7 +53,9 @@ object FlatPool:
           tx.size <= params.maxTxSize,
           (),
           NonEmptyChain.one(
-            PredicateFailure.utxo(UtxoFailure.MaxTxSize(Mismatch(BigInt(tx.size), params.maxTxSize)))
+            PredicateFailure.utxo(
+              UtxoFailure.MaxTxSize(Mismatch(BigInt(tx.size), params.maxTxSize))
+            )
           )
         )
       case Capacity.Shape.Alonzo | Capacity.Shape.Conway =>

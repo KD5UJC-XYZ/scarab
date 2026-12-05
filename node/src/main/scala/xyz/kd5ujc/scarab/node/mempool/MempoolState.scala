@@ -102,10 +102,10 @@ enum Rejection:
     */
   case DijkstraUnjudged(id: Option[Bytes], cause: xyz.kd5ujc.scarab.node.mempool.DijkstraUnjudged)
 
-  /** The refusal of the transaction `id` by the rules of its era from Shelley to Babbage (`ApplyTxError
-    * era`, `Shelley/API/Mempool.hs:326-328`, `Allegra.hs:38-41`, `Mary.hs:45-47`, `Alonzo.hs:78-80`,
-    * `Babbage.hs:60-63`, cardano-ledger f649f975): LEDGER's failures in the reference's order, or a
-    * measure's (`txMeasurePhase1`), each in the era's types, with the era.
+  /** The refusal of the transaction `id` by the rules of its era from Shelley to Babbage
+    * (`ApplyTxError era`, `Shelley/API/Mempool.hs:326-328`, `Allegra.hs:38-41`, `Mary.hs:45-47`,
+    * `Alonzo.hs:78-80`, `Babbage.hs:60-63`, cardano-ledger f649f975): LEDGER's failures in the
+    * reference's order, or a measure's (`txMeasurePhase1`), each in the era's types, with the era.
     */
   case EarlierRefused(id: Bytes, refusal: EarlierRefusal[?])
 
@@ -129,11 +129,11 @@ enum Rejection:
     case Malformed(d)    => s"malformed transaction: ${d.message}"
     case AlreadyHeld(id) => s"tx ${id.hex.take(16)} is already in the mempool"
     case Ledger(f)       => f.message
-    case f: Full        => f.problem.message
-    case WrongEra(e, l) => s"era $e is not the ledger's, $l"
-    case NoLedger(why)  => s"no ledger state: ${cats.Show[ConwayView.Unavailable].show(why)}"
-    case InputDefect(t) => s"the transaction decoder threw: $t"
-    case RulesDefect(t) => s"the ledger rules threw on the transaction: $t"
+    case f: Full         => f.problem.message
+    case WrongEra(e, l)  => s"era $e is not the ledger's, $l"
+    case NoLedger(why)   => s"no ledger state: ${cats.Show[ConwayView.Unavailable].show(why)}"
+    case InputDefect(t)  => s"the transaction decoder threw: $t"
+    case RulesDefect(t)  => s"the ledger rules threw on the transaction: $t"
     case TooSlow(id, era, took) => MempoolProblem.TooSlow(took, era, id).message
     case TimedOut(timeout)      => timeout.message
     case DijkstraRefused(id, fs) =>
@@ -430,7 +430,7 @@ final case class MempoolState private (
         // as in a revalidation, a Dijkstra snapshot takes only the Dijkstra transactions
         val held = entries.flatMap(e =>
           e.held match
-            case Held.InDijkstra(admitted)             => Vector(e -> admitted)
+            case Held.InDijkstra(admitted)            => Vector(e -> admitted)
             case Held.InEarlier(_) | Held.InConway(_) => Vector.empty
         )
         lazy val cheapTick = slot > judgedAt &&

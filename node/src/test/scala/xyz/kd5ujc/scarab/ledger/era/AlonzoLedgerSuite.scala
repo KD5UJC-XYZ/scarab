@@ -286,8 +286,8 @@ class AlonzoLedgerSuite extends FunSuite:
     era
 
   /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
-    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the pool's
-    * switch to the era rules).
+    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the
+    * pool's switch to the era rules).
     */
   private def sameBytes(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
     (

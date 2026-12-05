@@ -79,9 +79,9 @@ import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
   *
   * Each era applies a transaction by its own rule (`ApplyTx`, cardano-ledger f649f975): LEDGER from
   * Shelley to Babbage on the era's types ([[EarlierPoolLedger]]; `Shelley/API/Mempool.hs:325-344`,
-  * `Allegra.hs:37-47`, `Mary.hs:44-53`, `Alonzo.hs:77-115`, `Babbage.hs:59-69`), Conway's MEMPOOL on the era's types in
-  * Conway ([[ConwayPoolLedger]]; `Conway.hs:50-59`), and Dijkstra's MEMPOOL in the Leios build
-  * ([[DijkstraLedger]]; `Dijkstra.hs:87-96`, cardano-ledger 9df9f98c).
+  * `Allegra.hs:37-47`, `Mary.hs:44-53`, `Alonzo.hs:77-115`, `Babbage.hs:59-69`), Conway's MEMPOOL
+  * on the era's types in Conway ([[ConwayPoolLedger]]; `Conway.hs:50-59`), and Dijkstra's MEMPOOL
+  * in the Leios build ([[DijkstraLedger]]; `Dijkstra.hs:87-96`, cardano-ledger 9df9f98c).
   */
 sealed trait PoolLedger:
   /** The era of the ledger, which every transaction the pool holds is of. */
@@ -216,8 +216,9 @@ final case class EarlierPoolLedger[E <: EraTag] private (
     copy(ls = ls.copy[E](utxo = ls.utxo.copy[E](utxo = UtxoTables(u))))
 
   /** `t`, which the flat decoders read in the ledger's era, read by the era's decoders in the
-    * ledger's layout ([[EarlierRead.of]]): where they refuse what the flat ones read, the node's two
-    * readings disagree, which is no verdict on the transaction ([[EarlierUnjudged.Projection]]).
+    * ledger's layout ([[EarlierRead.of]]): where they refuse what the flat ones read, the node's
+    * two readings disagree, which is no verdict on the transaction
+    * ([[EarlierUnjudged.Projection]]).
     */
   def read(t: xyz.kd5ujc.scarab.node.mempool.EraTx): Either[Rejection, EarlierRead[E]] =
     EarlierRead
@@ -242,8 +243,9 @@ final case class EarlierPoolLedger[E <: EraTag] private (
   /** `mkMempoolEnv` of the slot (`Shelley/API/Mempool.hs:363-377`, cardano-ledger f649f975). */
   private def mempoolEnv(slot: BigInt): EraLedgerEnv[E] = run.mkMempoolEnv(slot, pp, account)
 
-  /** A judgment of the era's rules on the transaction `id`: a defect ([[EarlierUnjudged.rejection]]),
-    * the refusal ([[Rejection.EarlierRefused]]), or what the transaction leaves.
+  /** A judgment of the era's rules on the transaction `id`: a defect
+    * ([[EarlierUnjudged.rejection]]), the refusal ([[Rejection.EarlierRefused]]), or what the
+    * transaction leaves.
     */
   private def judged[A](id: Bytes)(outcome: run.Outcome[A]): Either[Rejection, A] =
     outcome
@@ -292,7 +294,7 @@ final case class EarlierPoolLedger[E <: EraTag] private (
           applied(claimed, env).flatMap {
             case Left(failures) if EarlierEras.isIncorrectClaimedFlag(eraOf, failures) =>
               r.withIsValid(IsPhase2Valid.Phase2Invalid).fold(applyFull(r, env))(applyFull(_, env))
-            case Left(failures) => Left(refused(r.id)(failures))
+            case Left(failures)  => Left(refused(r.id)(failures))
             case Right(admitted) => Right(admitted)
           }
         }
@@ -301,7 +303,10 @@ final case class EarlierPoolLedger[E <: EraTag] private (
     * ([[LedgerMempoolRun.reapply]]: 11.1's `reapplyTx`, 11.2's and the Leios build's
     * `reapplyValidatedTx`). The transaction stays as held.
     */
-  def reapply(held: EarlierAdmitted[E], env: EarlierPoolEnv): Either[Rejection, EarlierPoolLedger[E]] =
+  def reapply(
+      held: EarlierAdmitted[E],
+      env: EarlierPoolEnv
+  ): Either[Rejection, EarlierPoolLedger[E]] =
     judged(held.read.id)(
       run.reapply(env.judging, mempoolEnv(env.slot), ls, held.validated)
     ).map(after => copy(ls = after))

@@ -407,13 +407,14 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       (build, validation) -> era
 
   /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
-    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the pool's
-    * switch to the era rules).
+    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the
+    * pool's switch to the era rules).
     */
   private def sameBytes(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
     (
       eraFailures(j, validation, build),
-      PreConwayLedgerRun.flatLedger[E](j.globals, j.ctx(validation, build), j.account, j.state, j.flat)
+      PreConwayLedgerRun
+        .flatLedger[E](j.globals, j.ctx(validation, build), j.account, j.state, j.flat)
     ) match
       case (Left(eraFails), RuleT.Outcome.Refused(flatFails)) =>
         xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor

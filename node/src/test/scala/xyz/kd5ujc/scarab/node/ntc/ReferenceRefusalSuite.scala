@@ -469,7 +469,6 @@ object ReferenceRefusalSuite:
       )
     )
 
-
   enum Judgement:
     case Refused(reason: Bytes)
     case Accepted
