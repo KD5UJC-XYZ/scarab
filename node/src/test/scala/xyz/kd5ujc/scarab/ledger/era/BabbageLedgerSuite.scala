@@ -282,7 +282,39 @@ class BabbageLedgerSuite extends FunSuite:
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
     val era = eraOutcome(j, validation, build)
     sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
+    sameBytes(j, validation, build)
     era
+
+  /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
+    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the pool's
+    * switch to the era rules).
+    */
+  private def sameBytes(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
+    (
+      eraLedger(j, validation, build),
+      PreConwayLedgerRun.flatLedger[Babbage](
+        j.globals,
+        flatCtx(j, validation, build),
+        j.account,
+        startOf(j),
+        j.flat
+      )
+    ) match
+      case (Right(Left(eraFailures)), RuleT.Outcome.Refused(flatFailures)) =>
+        PreConwayFailureCbor.applyTxError(ProtocolEra.Babbage, flatFailures.toList.toVector) match
+          case Right(Some(flat)) =>
+            assertEquals(
+              xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
+                .applyTxError(
+                  xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
+                  eraFailures
+                )
+                .map(_.hex),
+              Right(flat.hex),
+              s"${j.name} ($validation, $build): the era's bytes"
+            )
+          case _ => ()
+      case _ => ()
 
   private def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
     for
@@ -300,7 +332,13 @@ class BabbageLedgerSuite extends FunSuite:
 
   private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
     LocalSubmission.reasonItem(
-      Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatLOf(j)))),
+      Rejection.EarlierRefused(
+        j.flat.body.id,
+        xyz.kd5ujc.scarab.node.mempool.EarlierRefusal(
+          xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
+          eraFailures(j)
+        )
+      ),
       Some(ProtocolEra.Babbage)
     )
 

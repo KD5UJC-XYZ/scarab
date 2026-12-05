@@ -322,40 +322,31 @@ class LocalSubmissionSuite extends FailsOnUncaught:
       }
   }
 
-  test("a malformed refusal context sends no MsgRejectTx and a fresh client can still submit") {
-    val original = xyz.kd5ujc.scarab.uplc.ledger.EvaluationError.Cek(
-      xyz.kd5ujc.scarab.uplc.cek.CekFailure(xyz.kd5ujc.scarab.uplc.cek.CekError.ErrorTerm, None)
+  test("a refusal with no reference encoding sends no MsgRejectTx and a fresh client can still submit") {
+    import xyz.kd5ujc.scarab.ledger.era.rules.*
+    import xyz.kd5ujc.scarab.ledger.state.Babbage
+    // a Babbage refusal whose context error the reference has no constructor for: a time past the
+    // horizon of a clock with no era history, the node's own (`LedgerFailureCbor`)
+    val context: xyz.kd5ujc.scarab.ledger.era.BabbageContextError[Babbage] =
+      xyz.kd5ujc.scarab.ledger.era.BabbageContextError.AlonzoContextError(
+        xyz.kd5ujc.scarab.ledger.era.AlonzoContextError
+          .TimeTranslationPastHorizon(xyz.kd5ujc.scarab.ledger.TranslationError.NoEraHistory)
+      )
+    val utxos: AlonzoUtxosPredFailure[Babbage] = AlonzoUtxosPredFailure.CollectErrors(
+      cats.data.NonEmptyList.one(xyz.kd5ujc.scarab.ledger.era.CollectError.BadTranslation(context))
     )
-    val failure = xyz.kd5ujc.scarab.ledger.PlutusFailure(
-      xyz.kd5ujc.scarab.plutus.EvalFailure
-        .Script(xyz.kd5ujc.scarab.plutus.ScriptFailure.Uplc(original, Vector("trace"))),
+    val failure: ShelleyLedgerPredFailure[Babbage] = ShelleyLedgerPredFailure.UtxowFailure(
+      BabbageUtxowPredFailure.UtxoFailure(
+        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(AlonzoUtxoPredFailure.UtxosFailure(utxos))
+      )
+    )
+    val rejection = Rejection.EarlierRefused(
       Bytes.empty,
-      Some(
-        xyz.kd5ujc.scarab.plutus.EvalRequest(
-          xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1,
-          10,
-          Bytes.empty,
-          Vector.fill(2)(xyz.kd5ujc.scarab.plutus.PlutusData.int(0)),
-          Vector.empty,
-          xyz.kd5ujc.scarab.plutus.ExUnits.zero
-        )
-      )
+      EarlierRefusal(LedgerMempoolEra.SBabbage, cats.data.NonEmptyChain.one(failure))
     )
-    val rejection = Rejection.Ledger(
-      xyz.kd5ujc.scarab.ledger.LedgerFailure.Rejected(
-        Bytes.empty,
-        xyz.kd5ujc.scarab.ledger.PredicateFailure.utxo(
-          xyz.kd5ujc.scarab.ledger.UtxoFailure.Utxos(
-            xyz.kd5ujc.scarab.ledger.UtxosFailure.ValidationTagMismatch(true, Some(Vector(failure)))
-          )
-        )
-      )
-    )
-    // a flat refusal is a Babbage ledger's: Conway's pool refuses in the era's types
     LocalSubmission.reasonItem(rejection, Some(Era.Babbage)) match
-      case Left(error: xyz.kd5ujc.scarab.node.ntc.RefusalPresentationError) =>
-        assert(error.failure eq failure)
-      case other => fail(s"presentation defect became rejection bytes: $other")
+      case Left(_: xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor.NoReferenceEncoding) => ()
+      case other => fail(s"a refusal with no reference encoding became rejection bytes: $other")
     val (good, id) = pay(1)
     Resource
       .eval(for
@@ -428,15 +419,18 @@ class LocalSubmissionSuite extends FailsOnUncaught:
           serverEnd match
             case LocalTxSubmissionServer.End.ServiceUnavailable(
                   LocalTxSubmissionServer.Unavailable.Presentation(
-                    error: xyz.kd5ujc.scarab.node.ntc.RefusalPresentationError
+                    error: xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor.NoReferenceEncoding
                   )
                 ) =>
-              assert(error.failure eq failure)
-              error.failure.cause match
-                case xyz.kd5ujc.scarab.plutus.EvalFailure
-                      .Script(xyz.kd5ujc.scarab.plutus.ScriptFailure.Uplc(cause, _)) =>
-                  assertEquals(cause, original)
-                case other => fail(s"original evaluator cause lost: $other")
+              assertEquals(
+                error,
+                xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor.NoReferenceEncoding
+                  .BabbageContext(
+                    xyz.kd5ujc.scarab.ledger.era.AlonzoContextError.TimeTranslationPastHorizon(
+                      xyz.kd5ujc.scarab.ledger.TranslationError.NoEraHistory
+                    )
+                  )
+              )
             case other => fail(s"unexpected server end: $other")
           assertEquals(healthy, Right(LocalTxSubmission.Message.AcceptTx))
           assert(held)
@@ -495,8 +489,7 @@ class LocalSubmissionSuite extends FailsOnUncaught:
   test(
     "a flat refusal under a ledger whose rules refuse in their era's types, or none, has no reply"
   ) {
-    // only a ledger from Shelley to Babbage refuses with the flat failures; Conway's and
-    // Dijkstra's pools refuse in their era's types
+    // every pool's ledger refuses in its era's types: no flat refusal has an encoding
     val id = Bytes(Vector.fill(32)(7.toByte))
     val failure = xyz.kd5ujc.scarab.ledger.PredicateFailure.utxo(
       xyz.kd5ujc.scarab.ledger.UtxoFailure.InputSetEmpty
@@ -505,18 +498,15 @@ class LocalSubmissionSuite extends FailsOnUncaught:
       Rejection.Ledger(
         xyz.kd5ujc.scarab.ledger.LedgerFailure
           .Rejected(id, cats.data.NonEmptyChain.one(failure))
-      ),
-      Rejection.Limits(id, cats.data.NonEmptyList.one(failure))
+      )
     )
     for
       rejection <- refusals
-      era <- Vector(None, Some(Era.Byron), Some(Era.Conway), Some(Era.Dijkstra))
+      era <- None +: Era.values.toVector.map(Some(_))
     do
       assertEquals(
         LocalSubmission.reasonItem(rejection, era),
         Left(LocalSubmission.NoEncoding(era, Vector(failure))),
         s"$era"
       )
-    // a Babbage ledger's is written in Babbage's encoding
-    refusals.foreach(r => assert(LocalSubmission.reasonItem(r, Some(Era.Babbage)).isRight, s"$r"))
   }

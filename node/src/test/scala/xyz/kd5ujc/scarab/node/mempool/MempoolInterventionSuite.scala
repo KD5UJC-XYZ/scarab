@@ -88,6 +88,40 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
   /** The refusal of a flag its scripts contradict, UTXOS's `ValidationTagMismatch` of the flag
     * `flag` alone: an earlier era's, in the flat form, or Conway's.
     */
+  /** Babbage's single UTXOS `ValidationTagMismatch` claiming `flag`, under Babbage's UTXOW's own
+    * UTXO failure, of an era refusal before Conway.
+    */
+  private def earlierTagMismatch[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+      refusal: EarlierRefusal[E],
+      flag: Boolean
+  ): Boolean =
+    import era.rules.*
+    def utxos(u: AlonzoUtxoPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
+      u match
+        case AlonzoUtxoPredFailure.UtxosFailure(
+              AlonzoUtxosPredFailure.ValidationTagMismatch(claimed, _)
+            ) =>
+          claimed == era.IsPhase2Valid.of(flag)
+        case _ => false
+    def babbage(f: ShelleyLedgerPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
+      f match
+        case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+          babbageUtxow(w)
+        case _ => false
+    def babbageUtxow(
+        w: BabbageUtxowPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]
+    ): Boolean =
+      w match
+        case BabbageUtxowPredFailure.UtxoFailure(u) => babbageUtxo(u)
+        case _                                      => false
+    def babbageUtxo(u: BabbageUtxoPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
+      u match
+        case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(a) => utxos(a)
+        case _ => false
+    refusal.era match
+      case LedgerMempoolEra.SBabbage => babbage(refusal.failures.head)
+      case _                         => false
+
   private def tagMismatch(flag: Boolean): PartialFunction[Any, Boolean] =
     case Left(
           Rejection.Ledger(
@@ -100,6 +134,8 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           )
         ) =>
       true
+    case Left(Rejection.EarlierRefused(_, refusal)) if refusal.failures.length == 1 =>
+      earlierTagMismatch(refusal, flag)
     case Left(Rejection.ConwayRefused(_, failures)) if failures.length == 1 =>
       failures.head match
         case era.rules.ConwayLedgerPredFailure.ConwayUtxowFailure(
@@ -334,11 +370,9 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     val funds = plutus.spent ++ plutus.references ++ collateral
     val nes =
       Build.funded(Build.nes[xyz.kd5ujc.scarab.ledger.state.Babbage](5, plutus.params), funds)
-    val ledger = EarlierLedger(
-      xyz.kd5ujc.scarab.ledger.rules.PreConway[xyz.kd5ujc.scarab.ledger.state.Babbage],
-      nes.es.ls,
-      nes.es.chainAccount,
-      nes.epoch.toBigInt
+    val ledger = EarlierPools.ledger(
+      xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
+      nes
     )
     val pool = MempoolState.empty(Right(ledger), plutus.slot - 1, None)
     val claimed = Submission(

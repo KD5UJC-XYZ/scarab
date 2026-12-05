@@ -79,7 +79,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{UtxoTables, Word64}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.Rejection
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ScarabEvaluator, ScriptEvaluator}
@@ -971,7 +971,7 @@ class BabbageUtxosSuite extends FunSuite:
     alone.foreach { r =>
       val failures = typedFailures(r.judged).map(flatOf)
       assertEquals(
-        LocalSubmission.reasonItem(
+        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
           Rejection.Ledger(
             xyz.kd5ujc.scarab.ledger.LedgerFailure.Rejected(r.judged.flat.body.id, failures)
           ),
@@ -1006,7 +1006,7 @@ class BabbageUtxosSuite extends FunSuite:
         assertEquals(m.supplied.size, 1)
         assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet.map(_.bytes))
       case other => fail(s"not NonGenesisUpdatePPUP: $other")
-    val encoded = LocalSubmission.reasonItem(
+    val encoded = xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
       Rejection.Ledger(
         xyz.kd5ujc.scarab.ledger.LedgerFailure
           .Rejected(r.judged.flat.body.id, PredicateFailure.utxo(UtxoFailure.Update(failure)))

@@ -12,7 +12,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.ledger.rules.{NativeRules, PreConway}
+import xyz.kd5ujc.scarab.ledger.rules.NativeRules
 import xyz.kd5ujc.scarab.ledger.state.{Babbage, Build, Conway, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.network.{DiffTime, LocalTxSubmissionServer, NetworkError}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
@@ -219,12 +219,11 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** A ledger of Babbage with two outputs of 100 ada for alice, at txIn(1) and txIn(2). */
   private def babbage: PoolLedger =
-    val pre = summon[PreConway[Babbage]]
-    given ShelleyBasedEra[Babbage] = pre.era
+    given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
     val nes =
       NativeRules
         .stateIn[Babbage](7, (1 to 2).toVector.map(i => txIn(i) -> out(alice.address(), 100 * ada)))
-    EarlierLedger(pre, nes.es.ls, nes.es.chainAccount, nes.epoch.toBigInt)
+    EarlierPools.ledger(xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage, nes)
 
   /** Alice pays bob from `txIn(i)` in Babbage: `{0: inputs, 1: outputs, 2: fee, 3: ttl}`. */
   private def babbagePayment(i: Int): (Bytes, Bytes) =

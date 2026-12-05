@@ -316,7 +316,7 @@ class AlonzoUtxoSuite extends FunSuite:
       case Right(_)       => fail(s"${j.name}: not refused")
 
   private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    LocalSubmission.reasonItem(
+    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
       Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatOf))),
       Some(ProtocolEra.Alonzo)
     )

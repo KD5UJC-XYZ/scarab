@@ -248,6 +248,12 @@ object EraInjection:
         if next.protocolEra == ledger.era then Right(InEra.InEarlier(next))
         else step(next, ledger, layout)
 
+  /** [[redecode]] into a Dijkstra ledger: Dijkstra's mempool decoder of the transaction serialised
+    * in its era; the era the mismatch names is the transaction's.
+    */
+  private[mempool] def intoDijkstra(t: InEra): Either[Era, InEra] =
+    DijkstraRead.submitted(t.raw).bimap(_ => t.era, InEra.InDijkstra(_))
+
   /** The transaction serialised in its era ([[InEra.raw]]) and decoded whole in the ledger's era,
     * with nothing left over (`deserialiseFromBytes fromCBOR`, `InjectTxs.hs:239-247` at
     * ouroboros-consensus 808e4005; the same file at 2416493b): by the era's decoders before Conway
@@ -265,8 +271,7 @@ object EraInjection:
         DetachedRecords.Shapes.transaction(to)
       )(_ => mismatch)(root => Tx.envelopeParts(root, to).leftMap(_ => mismatch))
     ledger match
-      case _: DijkstraLedger =>
-        DijkstraRead.submitted(t.raw).bimap(_ => mismatch, InEra.InDijkstra(_))
+      case _: DijkstraLedger => intoDijkstra(t).leftMap(_ => mismatch)
       case e: EarlierPoolLedger[?] =>
         parts(e.era).flatMap(p =>
           EarlierRead.of(e.eraOf, p, e.layout).bimap(_ => mismatch, InEra.InEarlier(_))
