@@ -6,6 +6,7 @@ import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
+import scala.annotation.unused
 import xyz.kd5ujc.scarab.ledger.{Horizon, LedgerDefect, PosixClock, SystemStart, TxEnv, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoStAnnTx,
@@ -242,14 +243,23 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
   /** The era's `mkStAnnTx` of `tx` with the parameters of `env` and an empty cache, as
     * `internalApplyTxWithValidation` makes it (`Shelley/API/Mempool.hs:283-292`, cardano-ledger
     * f649f975): from Shelley to Mary the transaction itself, which reads nothing of the state; from
-    * Alonzo the annotation against the stored outputs of `state` that the transaction reads.
+    * Alonzo the annotation against the stored outputs of `state` that the transaction reads, its
+    * scripts' slots translated through `clock`.
     */
   protected def mkStAnnTx(
-      judging: Judging,
+      clock: PosixClock,
       env: LedgerEnv[E],
       state: LedgerState[E],
       tx: Tx[TxLevel.Top, E]
   ): Either[LedgerMempoolDefect, StAnnTx[TxLevel.Top, E]]
+
+  /** The clock `internalApplyTxWithValidation` annotates through: the epoch information of
+    * `Globals` as it is (`epochInfo globals`, `defaultApplyTxWithValidation`,
+    * `Shelley/API/Mempool.hs:283-292`, cardano-ledger f649f975), which `unsafeMakeValidatedTx`
+    * passes too (`:139-151`); Alonzo's own extends it from the environment's slot.
+    */
+  protected def annotationClock(judging: Judging, @unused env: LedgerEnv[E]): PosixClock =
+    LedgerMempoolRun.forecast(judging)
 
   /** The era's LEDGER (`EraRule "LEDGER" era`) on `stAnnTx` with `context`, on the run's
     * capabilities.
@@ -353,7 +363,7 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
       tx: Tx[TxLevel.Top, E],
       validation: TxEnv.Validation
   ): Outcome[(LedgerState[E], ValidatedTx)] =
-    mkStAnnTx(judging, env, state, tx).flatMap(stAnnTx =>
+    mkStAnnTx(annotationClock(judging, env), env, state, tx).flatMap(stAnnTx =>
       rule(judging, env, state, stAnnTx, validation).map(_.map(_ -> validatedIn(env, stAnnTx)))
     )
 
@@ -377,7 +387,7 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
       state: LedgerState[E],
       tx: Tx[TxLevel.Top, E]
   ): Either[LedgerMempoolDefect, ValidatedTx] =
-    mkStAnnTx(judging, env, state, tx).map(validatedIn(env, _))
+    mkStAnnTx(LedgerMempoolRun.forecast(judging), env, state, tx).map(validatedIn(env, _))
 
   /** `reapplyTx` (`Shelley/API/Mempool.hs:465-473`, cardano-ledger f649f975), which 11.1's
     * consensus calls (`reapplyShelleyTx`, ouroboros-consensus 82ecba32
@@ -454,6 +464,10 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
         reapplyValidatedTx(judging, env, state, held)
 
 object LedgerMempoolRun:
+  /** The clock of `Globals` ' epoch information as it is (`epochInfo globals`). */
+  def forecast(judging: Judging): PosixClock.Forecast =
+    PosixClock.Forecast(judging.systemStart, judging.epochInfo)
+
   /** What a transaction is judged with besides the environment and the state, the reference's
     * `Globals` and the UTXO rules' context but for its validation: the constants of the rules, the
     * network, the system start and the era history the annotation's clock and the script contexts
@@ -486,7 +500,7 @@ object LedgerMempoolRun:
       annotated: Tx[TxLevel.Top, E] =:= StAnnTx[TxLevel.Top, E]
   ) extends LedgerMempoolRun[E]:
     protected def mkStAnnTx(
-        judging: Judging,
+        clock: PosixClock,
         env: LedgerEnv[E],
         state: LedgerState[E],
         tx: Tx[TxLevel.Top, E]
@@ -563,16 +577,16 @@ object LedgerMempoolRun:
     */
   val alonzo: LedgerMempoolRun[Alonzo] = new LedgerMempoolRun[Alonzo]:
     import RuleT.given
+    // `unsafeLinearExtendEpochInfo (env ^. ledgerSlotNoL) (epochInfo globals)` (`Alonzo.hs:87`,
+    // cardano-ledger f649f975)
+    override protected def annotationClock(judging: Judging, env: LedgerEnv[Alonzo]): PosixClock =
+      PosixClock.Extended(env.ledgerSlotNo, LedgerMempoolRun.forecast(judging))
     protected def mkStAnnTx(
-        judging: Judging,
+        clock: PosixClock,
         env: LedgerEnv[Alonzo],
         state: LedgerState[Alonzo],
         tx: Tx[TxLevel.Top, Alonzo]
     ): Either[LedgerMempoolDefect, StAnnTx[TxLevel.Top, Alonzo]] =
-      val clock = PosixClock.Extended(
-        env.ledgerSlotNo,
-        PosixClock.Forecast(judging.systemStart, judging.epochInfo)
-      )
       utxoOf(state, tx).bimap(
         LedgerMempoolDefect.UtxoState(_),
         AlonzoStAnnTx.mkAlonzoStAnnTx[Alonzo](clock.posix, env.ledgerPp, _, Map.empty, tx)
@@ -612,12 +626,11 @@ object LedgerMempoolRun:
   val babbage: LedgerMempoolRun[Babbage] = new LedgerMempoolRun[Babbage]:
     import RuleT.given
     protected def mkStAnnTx(
-        judging: Judging,
+        clock: PosixClock,
         env: LedgerEnv[Babbage],
         state: LedgerState[Babbage],
         tx: Tx[TxLevel.Top, Babbage]
     ): Either[LedgerMempoolDefect, StAnnTx[TxLevel.Top, Babbage]] =
-      val clock = PosixClock.Forecast(judging.systemStart, judging.epochInfo)
       utxoOf(state, tx).bimap(
         LedgerMempoolDefect.UtxoState(_),
         AlonzoStAnnTx.mkAlonzoStAnnTx[Babbage](clock.posix, env.ledgerPp, _, Map.empty, tx)
