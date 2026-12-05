@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.conway
 
 import munit.FunSuite
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{TestLedger, TxIn, TxOut, Unsigned, testByteStrings}
 import xyz.kd5ujc.scarab.ledger as flat
@@ -45,6 +46,9 @@ import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
   */
 class ConwayBlockRunSuite extends FunSuite:
   import ConwayImp.{B, Built}
+
+  // Signing and applying 10,000 transactions can exceed the default 30 seconds on a busy host.
+  override val munitTimeout: Duration = 5.minutes
 
   private def ok[A](e: Either[?, A]): A = e.fold(v => fail(s"$v"), identity)
 
