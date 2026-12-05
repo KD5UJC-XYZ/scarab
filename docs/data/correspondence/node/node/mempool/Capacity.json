@@ -16,10 +16,11 @@
  },
  "entries": {
   "def node.mempool.Capacity.blockUnit": {
-   "class": "Gap",
+   "class": "Deviation",
    "digest": "89d60012c9a700ee",
-   "note": "blockCapacityConwayMeasure of the 11.1 build: the body size less fixedBlockBodyOverhead (txsMaxBytes) and the block's execution units (blockCapacityAlonzoMeasure), and the reference-script bytes of a block, Conway's ppMaxRefScriptSizePerBlockG, the constant 1 MiB (RefScripts.MaxRefScriptSizePerBlock). The structure differs at one boundary: the reference subtracts in Word32, so a body size under 1,024 bytes wraps to nearly 2^32, where Scarab saturates at 0. No record approves the saturation, and whether #845's approval of the capacity computed without wrapping covers it is a question for the owner: a Gap until it is answered. No network's parameters reach it",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444231231",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "blockCapacityConwayMeasure of the 11.1 build: the body size less fixedBlockBodyOverhead (txsMaxBytes) and the block's execution units (blockCapacityAlonzoMeasure), and the reference-script bytes of a block, Conway's ppMaxRefScriptSizePerBlockG, the constant 1 MiB (RefScripts.MaxRefScriptSizePerBlock). The structure differs at one boundary: the reference subtracts in Word32, so a body size under 1,024 bytes wraps to nearly 2^32, where Scarab clamps at 0, within #845's approved exact capacity by the owner's decision of 2026-12-05 (the record); no network's parameters reach it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685",
    "structure": "differs",
    "upstream": [
     {
@@ -65,10 +66,11 @@
    ]
   },
   "def node.mempool.Capacity.dijkstraBlockUnit": {
-   "class": "Gap",
+   "class": "Deviation",
    "digest": "a180c852e9729d04",
-   "note": "blockCapacityTxMeasure of Dijkstra in the Leios build, Conway's blockCapacityConwayMeasure: the body size less fixedBlockBodyOverhead, the block's execution units, and the reference-script bytes of a block, which Dijkstra reads from its parameters (ppMaxRefScriptSizePerBlockG). The structure differs as blockUnit's does: under 1,024 bytes of body Scarab saturates at 0 where the reference's Word32 subtraction wraps, a Gap until the owner's question on #845's scope is answered",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444231231",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "blockCapacityTxMeasure of Dijkstra in the Leios build, Conway's blockCapacityConwayMeasure: the body size less fixedBlockBodyOverhead, the block's execution units, and the reference-script bytes of a block, which Dijkstra reads from its parameters (ppMaxRefScriptSizePerBlockG). The structure differs as blockUnit's does: under 1,024 bytes of body Scarab clamps at 0 where the reference's Word32 subtraction wraps, within #845's approved exact capacity (the owner's decision of 2026-12-05, the record)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685",
    "structure": "differs",
    "upstream": [
     {
@@ -205,7 +207,7 @@
    "class": "Deviation",
    "digest": "b332cb53e8a65b03",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
-   "note": "both overloads: computeMempoolCapacity of Conway's parameters, and of the pool ledger's era in the measure the hard-fork combinator injects it into (Shape: bytes alone to Mary, execution units from Alonzo, reference-script bytes from Conway); under Dijkstra the Leios build's, one ranking block (dijkstraBlockUnit) plus the endorser-block reservation the DijkstraLedger holds (endorserBlockReservation, whose Gap it carries). The structure differs where the reference works in Word32: its count rounds down where rounding up would overflow and its capacity's bytes wrap, while Scarab's are exact, the approved deviation of #845. It also counts one unit where a unit holds no transaction bytes and the reference, given an override, divides by zero: part of the owner's question on #845's scope (https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444231231)",
+   "note": "both overloads: computeMempoolCapacity of Conway's parameters, and of the pool ledger's era in the measure the hard-fork combinator injects it into (Shape: bytes alone to Mary, execution units from Alonzo, reference-script bytes from Conway); under Dijkstra the Leios build's, one ranking block (dijkstraBlockUnit) plus the endorser-block reservation the DijkstraLedger holds (endorserBlockReservation, whose Gap it carries). The structure differs where the reference works in Word32: its count rounds down where rounding up would overflow and its capacity's bytes wrap, while Scarab's are exact, the approved deviation of #845. It also counts one unit where a unit holds no transaction bytes and the reference, given an override, divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-6747479546",
    "structure": "differs",
    "upstream": [
@@ -255,7 +257,7 @@
    "class": "Deviation",
    "digest": "3639d8b58e3d0b28",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
-   "note": "computeMempoolCapacity under Dijkstra in the Leios build: the unit one ranking block (dijkstraBlockUnit) plus one endorser block's reservation (endorserBlockReservation, whose Gap it carries), the override counted in units of their bytes together. The structure differs as of's does: exact where the reference works in Word32 (#845), and one unit where a unit holds no transaction bytes and the reference divides by zero (the owner's question on #845's scope, https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444231231)",
+   "note": "computeMempoolCapacity under Dijkstra in the Leios build: the unit one ranking block (dijkstraBlockUnit) plus one endorser block's reservation (endorserBlockReservation, whose Gap it carries), the override counted in units of their bytes together. The structure differs as of's does: exact where the reference works in Word32 (#845), and one unit where a unit holds no transaction bytes and the reference divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-6747479546",
    "structure": "differs",
    "upstream": [
