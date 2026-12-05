@@ -32,9 +32,10 @@ throwaway keys of the run, as `leios-traffic --follow --follow-forge` runs it, a
   `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:75-91, 152-172`),
   so EBs announced while no quorum is possible step every reference node's capacity down. The run checks the setting
   in the configuration the nodes read and reports the reference nodes' `LeiosAdaptiveEb` samples.
-- **Sustained load.** From the chain's entry into Dijkstra, waves of padded transactions keep reference node 1's
-  mempool at `--overflow` (1.75) RBs, under the two RBs it holds while no quorum is possible, so the RBs overflow: a
-  forger has more than an RB can take.
+- **Sustained load.** Shortly after the chain enters Dijkstra, once the early registrations and the load's funding
+  are in blocks, waves of padded transactions keep reference node 1's mempool at `--overflow` (1.75) RBs, under the
+  two RBs it holds while no quorum is possible, so the RBs overflow: a forger has more than an RB can take. The
+  Dijkstra slots before the load are judged as the rest; they hold no overflow.
 
 A reference forge's silence is evidence only on the prepared path. Unprepared (`TraceForgeUnprepared`), the block
 takes only the transactions it carries itself and announces no EB whatever the committee (a65b396b
@@ -57,12 +58,13 @@ blocks holding the two registrations on node 1's ImmutableDB), and requires:
 - every producer's log whole (`log_problems`): there, not empty, not cut short, every record parsed, and holding the
   producer's start, its forging loop and its orderly end; a producer whose log is not can have announced anything,
   so the run is incomplete;
-
 - while no quorum is possible, no producer, Scarab included, announced an EB (any announcement fails, as does a block
   of node 1's chain that announces one), and Scarab and the reference producers each forged an RB that overflowed:
   without one, their silence shows nothing and the run is incomplete (CNF-2);
 - once the committee is quorate, Scarab and the reference producers each announced an EB: none from a side that
-  forged an overflowing RB there fails, none from a side that forged none is incomplete.
+  forged an overflowing RB there fails, none from a side that forged none is incomplete. An announcement needs no
+  measured overflow: an EB holds the transactions its RB could not, and none is forged without them (`forgedEb`,
+  a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:101-110`).
 """
 import hashlib
 import json

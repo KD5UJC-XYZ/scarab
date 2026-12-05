@@ -46,7 +46,7 @@
                                    and its chain, endorser-block store, log and ledger state are judged
     devnet.py leios-regimes        the leios-traffic cluster with the Scala node as one forging pool, BLS keys
                                    registered in two waves (no quorum possible, then a quorate committee), adaptive
-                                   endorsements on and a load from Dijkstra's start: no producer may announce an
+                                   endorsements on and a load soon after Dijkstra starts: no producer may announce an
                                    endorser block while no quorum is possible though ranking blocks overflow, and
                                    the Scala node and the reference producers must announce one once it is quorate
     devnet.py e2e [--keep]         up-eras + Scala follower from Origin; assert every era and
