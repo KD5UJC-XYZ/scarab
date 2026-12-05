@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlockHeader, ConwayPParams}
 import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoBlockRun, BabbageBlockRun}
-import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, PreConway, ShelleyBbody}
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -35,10 +35,12 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * block's slot, as the rules take them for a block applied on that state (`MirrorRules.shelley`).
   * An Alonzo, Babbage or Conway block has its requests collected as its era's rules collect them
   * (`collectPlutusScriptsWithContext`), through the clock its era's LEDGERS annotates through
-  * (Alonzo's extended from the block's slot, `AlonzoBlockRun.clockOf`, #85); a block of an earlier
-  * era as the flat rules collect them ([[ScriptsAhead.flat]]). Byron and Dijkstra blocks, and a
+  * (Alonzo's extended from the block's slot, `AlonzoBlockRun.clockOf`, #85). Shelley, Allegra and
+  * Mary blocks run no Plutus script, so none is speculated: what such a block creates would matter
+  * only to a later queued block of an era with scripts on a tip of the same era, and a tip of
+  * Shelley, Allegra or Mary speculates no block of another era. Byron and Dijkstra blocks, and a
   * block that does not decode or whose redeemers declare more units than the block may hold, are
-  * not speculated.
+  * not speculated either.
   */
 private[scarab] object ScriptsAheadEras:
   def scripts(
@@ -49,7 +51,7 @@ private[scarab] object ScriptsAheadEras:
       raw: xyz.kd5ujc.scarab.codec.Bytes
   ): Option[ScriptsAhead.Scripts] =
     xyz.kd5ujc.scarab.consensus.state.MirrorStep.nesOf(state).flatMap {
-      case i: EraNes.InEra[e] if EraNes.eraOf(i.era) == header.era =>
+      case i: EraNes.InEra[e] if EraNes.eraOf(i.era) == header.era && scripted(header.era) =>
         val horizon = MirrorClock.horizon(state, placement, header.era, header.slot)
         Prepared.decode(raw, state.ext.layout.stateLayout).flatMap { prepared =>
           (i.era, prepared) match
@@ -77,36 +79,25 @@ private[scarab] object ScriptsAheadEras:
                 read.block.toOption,
                 p => ConwayPParams.fromStored(p).map(PParams[Conway](_))
               )
-            // Shelley, Allegra and Mary, by the flat rules, which collect no script: what their
-            // blocks create, for the blocks after them
-            case (era, Prepared.Flat(_, decoded)) =>
-              PreConway.of(era).flatMap { pre =>
-                given PreConway[e] = pre
-                given ShelleyBasedEra[e] = era
-                decoded.sequence.toOption.flatMap { txs =>
-                  val pp = pre.curPParams.get(i.nes.es.ls.utxo)
-                  Option.when(ShelleyBbody.exUnitsExceeded[e](pp, txs).isEmpty) {
-                    val clock = MirrorClock.of(start, state, placement, header.era, header.slot)
-                    val scripted = txs.filter(_.witnesses.redeemers.nonEmpty)
-                    ScriptsAhead.Scripts(
-                      scripted.size,
-                      txs.foldLeft(Map.empty[TxIn, FlatTxOut])(_ ++ ScriptsAhead.created(_)),
-                      reads(scripted),
-                      pp.maxBlockExUnits,
-                      outputs =>
-                        ScriptsAhead.flat[e](scripted, pp, slot => clock.posix(slot), outputs)
-                    )
-                  }
-                }
-              }
+            // Shelley, Allegra and Mary run no Plutus script; a block the era's types refuse is not
+            // speculated
             case _ => None
         }
       case _ => None
     }
 
-  /** What transactions with redeemers read: their inputs and reference inputs. */
-  private def reads(scripted: Vector[FlatTx]): SortedSet[TxIn] =
-    SortedSet.from(scripted.iterator.flatMap(t => t.body.inputs ++ t.body.referenceInputs))
+  /** Whether a block of `era` can hold a script this speculates: Alonzo's, Babbage's and Conway's.
+    * Shelley, Allegra and Mary run no Plutus script, and a Dijkstra block is not speculated, so
+    * their blocks are not decoded here.
+    */
+  private def scripted(era: xyz.kd5ujc.scarab.protocol.Era): Boolean = era match
+    case xyz.kd5ujc.scarab.protocol.Era.Alonzo | xyz.kd5ujc.scarab.protocol.Era.Babbage |
+        xyz.kd5ujc.scarab.protocol.Era.Conway =>
+      true
+    case xyz.kd5ujc.scarab.protocol.Era.Byron | xyz.kd5ujc.scarab.protocol.Era.Shelley |
+        xyz.kd5ujc.scarab.protocol.Era.Allegra | xyz.kd5ujc.scarab.protocol.Era.Mary |
+        xyz.kd5ujc.scarab.protocol.Era.Dijkstra =>
+      false
 
   /** Whether the units the transactions `txs` declare fit the block's limit of `pp`. */
   private def fits(pp: ProtocolParams, txs: Vector[FlatTx]): Boolean =

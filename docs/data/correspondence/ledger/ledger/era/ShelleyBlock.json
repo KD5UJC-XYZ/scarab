@@ -145,6 +145,48 @@
     }
    ]
   },
+  "def ledger.era.ShelleyEraBlock.allegraOf": {
+   "class": "Mirror",
+   "digest": "af4d1bdf6e5ebd1f",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "an Allegra block read up to its segments by the block decoder (Block.decodeByEra, the node's one parse of a block's bytes, #85 stage 5's switch), then read as readAllegra reads it after them: its header, then the body's segments in the reference's order; ShelleyEraBlockSuite holds the node's reading (Prepared.decode) to readAllegra on every captured block of the three eras in every layout and on byte mutants of four of each era's blocks",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyEraBlock.maryOf": {
+   "class": "Mirror",
+   "digest": "93ede1e929f85e00",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "a Mary block read up to its segments by the block decoder (Block.decodeByEra, the node's one parse of a block's bytes, #85 stage 5's switch), then read as readMary reads it after them: its header, then the body's segments in the reference's order; ShelleyEraBlockSuite holds the node's reading (Prepared.decode) to readMary on every captured block of the three eras in every layout and on byte mutants of four of each era's blocks",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
   "def ledger.era.ShelleyEraBlock.readAllegra": {
    "class": "Mirror",
    "digest": "eea6fd5e3c4531e0",
@@ -194,6 +236,27 @@
     "ShelleyEraBlockSuite"
    ],
    "note": "a Shelley block's bytes: the envelope and header as the block decoder reads them, then the body's segments in the reference's order, the block decoder's reading of them made once they are read; ShelleyEraBlockSuite holds it to the block decoder and the era's body reader through it on every captured block of the era (the era-walking captures, the mainnet Shelley and Mary blocks, Preprod's first Shelley blocks) and byte mutants of them, the causes alike but where the block decoder checks the length, counts or indices first; to the reference's recorded block bodies of the three eras (31 rows of recd-detached, era-decoders and bootstrap-chain-codes, all accepted as the reference accepted them, 13 with the body hash and transaction ids it recorded); and to the reference's order on blocks refused for two causes, each expected cause the part decoder's own or the block decoder's named failure; the whole block's CBOR is parsed before any of it is read, as for every era, and the TPraos header's own order is the block decoder's (#85 item 7259823157)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      99,
+      111
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (Block h era))"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyEraBlock.shelleyOf": {
+   "class": "Mirror",
+   "digest": "f50e41d02652c353",
+   "evidence": [
+    "ShelleyEraBlockSuite"
+   ],
+   "note": "a Shelley block read up to its segments by the block decoder (Block.decodeByEra, the node's one parse of a block's bytes, #85 stage 5's switch), then read as readShelley reads it after them: its header, then the body's segments in the reference's order; ShelleyEraBlockSuite holds the node's reading (Prepared.decode) to readShelley on every captured block of the three eras in every layout and on byte mutants of four of each era's blocks",
    "structure": "differs",
    "upstream": [
     {

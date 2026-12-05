@@ -48,6 +48,12 @@
   },
   {
    "definitions": [
+    "def ledger.Block.decodeByEra"
+   ],
+   "reason": "a block's bytes parsed once and read by the era its envelope names: a Shelley, Allegra or Mary block up to its segments for the era readers (as decodeSegments), any other as decodeShelley reads it, so that the node reads a block's bytes once whichever era's reader takes it (Prepared.decode, #85 stage 5's switch); the reference's block decoder reads the era's tag, then that era's block (decodeDiskHfcBlock, ouroboros-consensus 2416493b Ouroboros/Consensus/Cardano/Node.hs:174-196), which the readers' entries map"
+  },
+  {
+   "definitions": [
     "def ledger.Block.decodeHeader"
    ],
    "reason": "the header of a whole block read without decoding its body's contents, for the node's ChainSync server, through the envelope and header code Block.decode and LeiosBlock.read use: the reference's ChainSync server reads a stored block's header bytes alone, at the offset and size its storage indexes keep (getBinaryBlockInfo, ouroboros-consensus Cardano/Node.hs getHfcBinaryBlockInfo; readHeader, ImmutableDB/Impl/Iterator.hs), which Scarab's immutable index does not keep"

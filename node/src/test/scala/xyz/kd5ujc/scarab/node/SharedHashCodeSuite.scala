@@ -155,7 +155,7 @@ class SharedHashCodeSuite extends CatsEffectSuite:
       )
     }
 
-  readSet(Era.Mary) { case p: Prepared.Flat => p.inputs }
+  readSet(Era.Mary) { case p: Prepared.Mary => p.inputs }
   readSet(Era.Alonzo) { case p: Prepared.Alonzo => p.inputs }
   readSet(Era.Conway) { case p: Prepared.Conway => p.inputs }
 

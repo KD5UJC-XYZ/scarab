@@ -7,7 +7,13 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError, DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{
+  Block as FlatBlock,
+  ChainError,
+  DecodeField,
+  LedgerDecodeError,
+  Prepared
+}
 import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTxAuxData, AllegraTxBody, AllegraTxWits}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb
 import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxAuxData, MaryTxBody, MaryTxWits}
@@ -201,6 +207,46 @@ class ShelleyEraBlockSuite extends FunSuite:
             at
           )
         )
+    }
+  }
+
+  private type Reading =
+    (Era, FlatBlock.Shelley, scala.collection.immutable.SortedSet[xyz.kd5ujc.scarab.ledger.TxIn])
+
+  /** The envelope and inputs of the node's one reading of `raw` (`Prepared.decode`, #85) where it
+    * is a Shelley, Allegra or Mary block read into its era's types, with that era.
+    */
+  private def prepared(raw: Bytes, layout: StateLayout): Option[Reading] =
+    Prepared.decode(raw, layout).collect {
+      case Prepared.Shelley(read) => (Era.Shelley, read.envelope, read.inputs)
+      case Prepared.Allegra(read) => (Era.Allegra, read.envelope, read.inputs)
+      case Prepared.Mary(read)    => (Era.Mary, read.envelope, read.inputs)
+    }
+
+  /** The era readers' reading of `raw`, as [[prepared]] gives it: the first that reads it. */
+  private def byReaders(raw: Bytes, layout: StateLayout): Option[Reading] =
+    readers.iterator
+      .flatMap(r => r.read(raw, layout).toOption.map(read => (r.era, read.envelope, read.inputs)))
+      .nextOption()
+
+  // the node reads a block's bytes once (`Block.decodeByEra`): a block of these eras from its
+  // segments by its era's reader, so the node's reading is the era reader's, block for block, and
+  // where a byte mutant is refused by every reader it is not prepared (the rules read it again)
+  test("the node's one reading of a Shelley, Allegra or Mary block is its era reader's") {
+    captured.foreach { (at, era, raw) =>
+      layouts.foreach { layout =>
+        assertEquals(prepared(raw, layout), byReaders(raw, layout), s"$at at $layout")
+        assertEquals(prepared(raw, layout).map(_._1), Some(era), s"$at at $layout")
+      }
+    }
+    captured.groupBy(_._2).values.flatMap(_.take(4)).foreach { (at, _, raw) =>
+      mutants(raw).zipWithIndex.foreach { (m, i) =>
+        assertEquals(
+          prepared(m, StateLayout.Node11_1),
+          byReaders(m, StateLayout.Node11_1),
+          s"$at mutant $i"
+        )
+      }
     }
   }
 

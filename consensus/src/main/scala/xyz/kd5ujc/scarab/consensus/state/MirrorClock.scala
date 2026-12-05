@@ -55,8 +55,9 @@ object MirrorClock:
 
   /** The clock of the era rules of an era-`era` block at `slot` applied on `state`: the era history
     * at its transition, not extended, from `start`, the `EpochInfo` of the ledger's `Globals` and
-    * its system start. Babbage's and Conway's rules take the epoch info as it is; Alonzo's LEDGERS
-    * extends it linearly from the block's slot itself (`unsafeLinearExtendEpochInfo`,
+    * its system start. Shelley's, Allegra's, Mary's (TPraos's eras, whose LEDGERS is Shelley's),
+    * Babbage's and Conway's rules take the epoch info as it is; Alonzo's LEDGERS extends it
+    * linearly from the block's slot itself (`unsafeLinearExtendEpochInfo`,
     * `Alonzo/Rules/Ledgers.hs:129`, cardano-ledger f649f975; `AlonzoBlockRun`), so its run's times
     * are those of [[of]] (#85).
     */
