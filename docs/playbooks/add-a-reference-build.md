@@ -107,7 +107,13 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
    [haskell-snapshots.md](../design/haskell-snapshots.md); a row in `docs/data/compatibility.json` and
    its page under `docs/compatibility/`, rendered with `python3 scripts/render_compatibility.py`; a
    changelog fragment in `changes/`.
-7. **The tests.** `ReferenceBuildSuite` (the list of names, the pins, the stability and the warning);
+7. **The inventory scope.** A build in
+   [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json) named as the case: its slots
+   (the repository of each pin, and whether its revision is `ReferenceBuild`'s or the node's `cabal.project`'s), its
+   `baseline` (the pins it starts with: nothing before them is inventoried), the repositories the node pins that are
+   not inventoried (`unwatched`, each with why), and the upstream branches the watch tracks. The
+   `reference-inventory` guard refuses a case without one ([the re-pin inventory](#the-re-pin-inventory)).
+8. **The tests.** `ReferenceBuildSuite` (the list of names, the pins, the stability and the warning);
    the header golden of `CodecSuite` for the new name's bytes; `SnapshotV10MigrationSuite` for a
    snapshot recorded under another layout; the log golden (`fixtures/log/golden.jsonl`, one
    `referenceBuild` line per value, `LogGoldenSuite`); and, for a new layout, round trips on
@@ -131,9 +137,11 @@ ouroboros-leios releases `rc-<year>w<week>` about weekly. To follow a release:
 
 1. **Read what changed.** Read the release notes and the release's pins: the image's
    `cardano-node --version` revision, and that commit's `cabal.project` (ouroboros-consensus,
-   cardano-ledger, ouroboros-network). Compare `leios-prototype` with the current pins
-   (`gh api repos/IntersectMBO/ouroboros-consensus/compare/<pin>...<new>`), and note "No resync, no
-   respin" or its absence.
+   cardano-ledger, ouroboros-network). Note "No resync, no respin" or its absence. Then list every
+   upstream change between the pins in force and the release's:
+   `python3 scripts/reference_inventory.py generate Leios --to node=<rev>,ledger=<rev>,binary=<rev>,consensus=<rev>`
+   writes the inventory ([below](#the-re-pin-inventory)); the open watch issue of the `reference-watch`
+   workflow already lists most of it. Each item gets its decision in steps 6 and 7.
 2. **Decide the layout.** If cardano-ledger or the state codecs changed, the `state` layout may have
    changed: compare the release's ledger state against `StateLayout.Leios`'s codecs.
 3. **Ask the owner first.** The name a snapshot records changes, so a re-pin is a storage format change
@@ -158,7 +166,57 @@ ouroboros-leios releases `rc-<year>w<week>` about weekly. To follow a release:
      `docs/leios.md`'s pins list.
 6. **Mirror the behaviour that changed,** each change with its citation at the new pin. List what is
    left as gaps on the re-pin's issue.
-7. **Deploy.**
+7. **Decide every item of the inventory.** In `<Build>-<old node>-<new node>.json`, each item that no
+   module rule of the scope decides gets `mirrored`, `covered`, `not-applicable` or `gap`
+   ([below](#the-re-pin-inventory)). Once `ReferenceBuild.scala` names the new pins, the inventory binds:
+   `bash scripts/preflight` and CI fail on any item left open, and on new pins with no inventory at all.
+8. **Deploy.**
    - Same layout: restart the node on the new build; its snapshots load under the former name.
    - Changed layout: import the reference's ledger snapshot under the new name
      (`import-ledger-snapshot --reference-build leios-<tag>`).
+
+## The re-pin inventory
+
+A pin of a build moves only with a decision on every upstream change between the old and the new
+revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not this section.
+
+- **What is listed.** `scripts/reference_inventory.py generate` reads each slot of the build at both
+  revisions from GitHub's archive of the commit and lists, per watched file, the units
+  (`scripts/haskell_definitions.py`: a signature with its equations, a type or class declaration, an
+  instance block by its head, the module header) that were added, removed, or whose code changed;
+  comment and layout edits do not count. A watched file that is not Haskell (a `.cabal` file, a CDDL
+  file, `cabal.project`) is one unit. Units of test files that declare test cases (`testCase`,
+  `testProperty`, `testGroup`, `it`, `describe`, `prop`, ...), and test modules added or removed, form a
+  second list, `tests`.
+- **The scope** is [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json):
+  per repository the watched globs (every Haskell source, so that nothing is left out by a guess at what
+  matters), the test globs and the module rules; per build its slots, baseline, unwatched repositories
+  and tracked branches. A module rule decides `not-applicable` for every unit of the files it matches,
+  with a reason class (`tracing`, `test-only`, `tooling`, `other-build`, `not-run`, `other`) and why; a
+  rule is no broader than its class, so code a reviewer must read stays out of the rules.
+- **The two files** of a re-pin, `<Build>-<old node>-<new node>`: `.units.jsonl`, the generated list
+  (never edited: its header holds the digest of its items, the scope's and the reader's version), and
+  `.json`, the decisions, one a line. A decision names an item, or a file for every item of it:
+  `mirrored` with `scarab` (the Scarab files, `path` or `path#symbol`) and `tests` (the suites that test
+  them), `covered` with `tests` for an upstream test, `not-applicable` with `reason` and `why` for one
+  item, or `gap` with `issue`, the Scarab issue that tracks it; `note` is optional. Regenerating keeps the
+  decisions of items still listed, and `--carry FILE` copies those of another inventory whose item has
+  the same new digest (a re-cut release).
+- **Binding and pending.** The guard follows the inventories from the build's `baseline` to the pins
+  `ReferenceBuild.scala` names. Those on that path bind: every item needs a decision or a rule. One that
+  starts at the pins in force and leads elsewhere is pending, a re-pin prepared before it lands: only its
+  form is checked, and it binds the moment `ReferenceBuild` names its new pins. Pins in force that no
+  inventory reaches fail, as does an inventory on no path (remove it, or carry its decisions).
+- **Where it runs.** The `reference-inventory` guard (`scripts/guards.json`, so `scripts/preflight` and
+  CI's scripts job) reads only the checked-in files: no network, so it runs on every change. CI's scripts
+  job also regenerates the lists from upstream (`verify --changed-since HEAD^1`), but only when the change
+  touches an inventory, the scope, the reader, the generator or `ReferenceBuild.scala`: a pinned commit
+  never changes, so this proves that no item was cut from a checked-in list without fetching on every run.
+- **The watch.** The `reference-watch` workflow runs daily: from the newest pins of each build (a pending
+  inventory's, or those in force) to the head of each branch the build's slots `track` (`leios-main` for
+  the Leios build), it lists the changes no module rule decides and keeps them in one issue, updated in
+  place, reopened when changes appear and closed when none are left; the full list is the run's
+  artifact. It needs only the workflow's own token with `issues: write`.
+- **Limits.** Nothing before a build's baseline is inventoried: a rule that entered between earlier pins
+  and the baseline is found only by reading. The repositories in
+  `unwatched` are not inventoried, and the stable builds have only the four `ReferenceBuild` slots.

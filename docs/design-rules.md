@@ -956,6 +956,15 @@ cites its upstream file and line at the pinned version, a revision registered in
   baseline that only shrinks ([#1026](https://github.com/KD5UJC-XYZ/scarab/issues/1026)), and so are the evidence
   suites that had no contract when the contract rule began
   ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)). A citation in a comment is review only.
+  Moving a pin is checked too: `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value that no
+  re-pin inventory reaches from the value's baseline in `docs/data/reference-inventory/scope.json`, and, in an
+  inventory the pins in force depend on, any upstream unit added, changed or removed between the old and new pins in
+  the watched files, or upstream test case added or changed, without a decision: `mirrored` (the Scarab files and the
+  suites that test them), `covered` (a test, by the suites that cover it), `not-applicable` (a module rule of the scope
+  with its reason class, or a reason for that item) or `gap` (its issue). CI regenerates each inventory from the pinned
+  upstream commits whenever a change touches one, and a scheduled workflow keeps one issue listing the unclassified
+  changes on the upstream branches each value tracks ([the playbook](playbooks/add-a-reference-build.md#the-re-pin-inventory),
+  [#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664)).
 - **Why:** owner's decisions, 2026-10-27, 2026-11-14 and 2026-11-27 ([decisions register](decisions.md#reference-fidelity));
   [ADR 0001, amendment of 2026-11-14](adr/0001-haskell-node-as-reference.md#amendment-2026-11-14-what-mirroring-means);
   [ADR 0008](adr/0008-networking-mirrors-ouroboros-network.md).
