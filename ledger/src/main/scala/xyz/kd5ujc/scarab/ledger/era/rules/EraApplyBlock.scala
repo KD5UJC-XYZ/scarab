@@ -54,6 +54,11 @@ abstract class EraApplyBlock[E <: EraTag](using stored: StoredTxOut[E]):
     */
   protected def readHeld(ls: LedgerState[E]): Either[RuleDefect, Held]
 
+  /** What the run holds of the governance state, read in the run's state `state`: its ledger
+    * state's record ([[readHeld]]), unless a run says what else of its state the read may take.
+    */
+  protected def readHeldIn(state: State): Either[RuleDefect, Held] = readHeld(bbodyOf.get(state).ls)
+
   /** `bbody` with `held` written back into the node's record, under the rules' `globals`. */
   protected def writeHeld(held: Held, globals: Globals)(
       bbody: ShelleyBbodyState[E]
@@ -121,7 +126,7 @@ abstract class EraApplyBlock[E <: EraTag](using stored: StoredTxOut[E]):
       holdingOf.get(s) match
         case Holding.Read(held) => Monad[F].pure(held)
         case Holding.Unread =>
-          readHeld(bbodyOf.get(s).ls)
+          readHeldIn(s)
             .fold(
               summon[Raise[F, RuleDefect]].raise[RuleDefect, Held],
               held => set(held).as(held)

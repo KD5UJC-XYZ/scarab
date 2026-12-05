@@ -9,6 +9,7 @@ import monocle.Lens
 import xyz.kd5ujc.scarab.ledger.{
   Horizon,
   LedgerDefect,
+  ProtocolParams,
   SystemStart,
   TxIn,
   TxOut as FlatTxOut,
@@ -18,6 +19,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Block,
   EraBlockHeader,
   LanguageViews,
+  PParamsError,
   ShelleyGovState,
   ShelleyGovStateReadError,
   ShelleyGovStateRecord,
@@ -28,6 +30,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, RuleT}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
+  ChainAccountState,
   EraTag,
   GovState,
   LedgerState,
@@ -134,13 +137,15 @@ abstract class ShelleyBbodyBlockRun[E <: EraTag](using
   )(using h: EraBlockHeader[H, E], header: TPraosEraBlockHeader[H, E]): F[Unit]
 
   /** The state of a run: BBODY's, what it holds of the governance state and the stored outputs it
-    * read into the era, each with the stored output it read ([[EraApplyBlock.State]]); nothing
-    * else, as no script runs.
+    * read into the era, each with the stored output it read ([[EraApplyBlock.State]]), and the
+    * parameters in force as BBODY's environment was read from the node's record, if the caller read
+    * them so (`params`, [[bbodyIn]]); nothing else, as no script runs.
     */
   protected final case class S(
       bbody: ShelleyBbodyState[E],
       held: Holding,
-      read: Map[TxIn, (FlatTxOut, TxOut[E])]
+      read: Map[TxIn, (FlatTxOut, TxOut[E])],
+      params: Option[ShelleyGovStateRecord.ReadPParams[E]]
   )
 
   protected type State = S
@@ -169,6 +174,13 @@ abstract class ShelleyBbodyBlockRun[E <: EraTag](using
   protected def readHeld(ls: LedgerState[E]): Either[ShelleyRuleDefect, ShelleyGovState[E]] =
     ShelleyGovStateRecord
       .fromStored[E](record(ls.utxo.gov))
+      .leftMap(ShelleyRuleDefect.GovStateRead(_))
+
+  // a parameter record of the governance state that is the very record BBODY's environment was
+  // read from is taken as it was read, not read again (#85)
+  override protected def readHeldIn(s: S): Either[ShelleyRuleDefect, ShelleyGovState[E]] =
+    ShelleyGovStateRecord
+      .fromStored[E](record(s.bbody.ls.utxo.gov), s.params)
       .leftMap(ShelleyRuleDefect.GovStateRead(_))
 
   // written back over the record it was read from, the ledger state's, which no rule of the run
@@ -209,12 +221,61 @@ abstract class ShelleyBbodyBlockRun[E <: EraTag](using
       verdicts: Verdicts,
       decoder: ScriptDecoder[Id]
   )(using h: EraBlockHeader[H, E], header: Header[H]): Result =
+    run[H](globals, env, None, block, systemStart, epochInfo, state, verdicts, decoder)
+
+  /** [[bbody]] on BBODY's environment of the parameters in force as `params` read them from the
+    * node's record and the chain account `account`: the run's read of the governance state takes
+    * the parameters read here for each of its records that is the very record `params` read
+    * ([[ShelleyGovStateRecord.fromStored]]), so that the block reads it once (#85).
+    */
+  def bbodyIn[H](
+      globals: Globals,
+      params: ShelleyGovStateRecord.ReadPParams[E],
+      account: ChainAccountState,
+      block: Block[H, E],
+      systemStart: SystemStart,
+      epochInfo: Horizon,
+      state: ShelleyBbodyState[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using h: EraBlockHeader[H, E], header: Header[H]): Result =
+    run[H](
+      globals,
+      BbodyEnv[E](params.pp, account),
+      Some(params),
+      block,
+      systemStart,
+      epochInfo,
+      state,
+      verdicts,
+      decoder
+    )
+
+  private def run[H](
+      globals: Globals,
+      env: BbodyEnv[E],
+      params: Option[ShelleyGovStateRecord.ReadPParams[E]],
+      block: Block[H, E],
+      systemStart: SystemStart,
+      epochInfo: Horizon,
+      state: ShelleyBbodyState[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using h: EraBlockHeader[H, E], header: Header[H]): Result =
     val context = utxoContext(globals, systemStart, epochInfo, LanguageViews.direct[E])
     judged(
       eraBbody[H](env, block, context, verdicts, decoder),
       globals,
-      S(state, Holding.Unread, Map.empty)
+      S(state, Holding.Unread, Map.empty, params)
     ).map(_.map((bbody, _) => Applied(bbody)))
+
+  /** The parameters in force `stored` read into the era's by its record, kept with the record
+    * ([[ShelleyGovStateRecord.readPParams]]), for [[bbodyIn]].
+    */
+  def readPParams(
+      stored: ProtocolParams
+  ): Either[PParamsError, ShelleyGovStateRecord.ReadPParams[E]] =
+    ShelleyGovStateRecord.readPParams[E](stored)
 
 /** Shelley's rules on a block, run as the node applies the block ([[ShelleyBbodyBlockRun]],
   * `instance (EraBlockHeader h ShelleyEra, TPraosEraBlockHeader h ShelleyEra) => ApplyBlock h

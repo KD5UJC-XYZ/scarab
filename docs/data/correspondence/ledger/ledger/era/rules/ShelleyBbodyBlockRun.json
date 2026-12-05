@@ -99,6 +99,14 @@
     "type ledger.era.rules.ShelleyBbodyBlockRun#State"
    ],
    "reason": "the run of the rules on a block of an era whose BBODY is Shelley's (Shelley, Allegra, Mary, #85), which has no phase 2 (Shelley/Rules/Bbody.hs bbodyTransition, cardano-ledger f649f975): what every era's run has (EraApplyBlock, the reference's applyBlock) and nothing of the node's phase-2 observations, counters or body program, its events discarded (ComputeLedgerEvents off), what an admitted block comes to (Applied, the BBODY state), its state (S), the governance state held of the node's record through ShelleyGovStateRecord as Alonzo's and Babbage's runs hold theirs, the header evidence the 9df9f98c instances of ApplyBlock ask for (TPraosEraBlockHeader), the era's injection of Shelley's UTXO failures (ShelleyBbodyEra) and its defects (ShelleyRuleDefect), each typed as its rule raises it, the governance state the node's record cannot give among them, with no case of its own for a script without a verdict (a defect of the rules below is carried whole, LedgerDefect, as they raise it through the shared capability); its BBODY (eraBbody) is Shelley's bbodyTransition, #85 stage 5 slice 10b's"
+  },
+  {
+   "definitions": [
+    "def ledger.era.rules.ShelleyBbodyBlockRun#bbodyIn",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#readHeldIn",
+    "def ledger.era.rules.ShelleyBbodyBlockRun#readPParams"
+   ],
+   "reason": "the run on BBODY's environment of the parameters in force read with the node's record they were read from, whose governance state read takes them for that very record (#85), as the node runs it; Scala plumbing of the node's record, with no counterpart"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ShelleyBbodyBlockRun.scala"
