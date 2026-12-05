@@ -24,6 +24,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -58,21 +59,24 @@ def gh(args: Sequence[str]) -> str:
 def job_log(job_id: int, run: Run) -> str:
     endpoint = f"repos/{REPOSITORY}/actions/jobs/{job_id}/logs"
     try:
-        return run(["api", endpoint])
-    except RuntimeError as error:
-        # Older gh versions accept coloured logs and do not recognise this flag.
-        if "pass --allow-escape-sequences" not in str(error):
-            raise
         return run(["api", "--allow-escape-sequences", endpoint])
+    except RuntimeError as error:
+        # Older clients reject the flag before downloading anything and accept coloured logs by default.
+        if "unknown flag: --allow-escape-sequences" not in str(error):
+            raise
+        return run(["api", endpoint])
 
 
 def failures(log: str) -> list[tuple[str, str]]:
     """The (suite, test) pairs MUnit reports as failed in a job log."""
     found = []
-    for line in ANSI.sub("", log).splitlines():
-        match = FAILURE.search(line)
-        if match and match.group(3).isprintable() and (match.group(2), match.group(3).strip()) not in found:
-            found.append((match.group(2), match.group(3).strip()))
+    for line in log.splitlines():
+        match = FAILURE.search(ANSI.sub("", line))
+        if match:
+            test = match.group(3).strip()
+            pair = (match.group(2), test)
+            if test and all(c.isprintable() or unicodedata.category(c) == "Zs" for c in test) and pair not in found:
+                found.append(pair)
     return found
 
 

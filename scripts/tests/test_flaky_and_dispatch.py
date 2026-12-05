@@ -28,29 +28,30 @@ class FlakyCase(unittest.TestCase):
         run_url = "https://github.com/KD5UJC-XYZ/scarab/actions/runs/1"
         runs = [{"id": 1, "head_sha": "a", "status": "completed", "conclusion": "failure", "html_url": run_url},
                 {"id": 2, "head_sha": "a", "status": "completed", "conclusion": "success"}]
-        jobs = [{"id": i, "conclusion": "failure"} for i in (3, 4, 5, 6)]
+        jobs = [{"id": i, "conclusion": "failure"} for i in (3, 4, 5, 6, 7)]
         actions = f"repos/{ft.REPOSITORY}/actions"
-        logs = f"{actions}/jobs/5/logs"
-        later_logs = f"{actions}/jobs/6/logs"
+        test = "a failed prefetch is landed while draining"
+        spaced = test.replace("failed prefetch", "failed\u00a0prefetch")
         gh = mock.Mock(side_effect=[
             json.dumps([{"workflow_runs": runs}]), json.dumps({"jobs": jobs}),
             RuntimeError("HTTP 410"), "Could not create the Java Virtual Machine.",
-            RuntimeError("the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"),
-            LOG.replace("prefetch", "\x1b[31mprefetch\x1b[0m"), LOG.replace("PipelineBackpressureSuite", "OtherSuite"),
+            LOG.replace(test, "  "), LOG.replace(test, f"\x1b[31m{spaced}\x1b[0m"),
+            RuntimeError("unknown flag: --allow-escape-sequences"),
+            LOG.replace("PipelineBackpressureSuite", "OtherSuite"),
         ])
         with mock.patch("sys.stderr", new_callable=io.StringIO) as warnings:
             flakes = ft.collect(26, gh)
         self.assertEqual([(f.suite, f.test) for f in flakes],
-                         [(suite, "a failed prefetch is landed while draining") for suite in
-                          ("PipelineBackpressureSuite", "OtherSuite")])
-        self.assertEqual(gh.call_args_list[2:], [
-            mock.call(["api", f"{actions}/jobs/3/logs"]), mock.call(["api", f"{actions}/jobs/4/logs"]),
-            mock.call(["api", logs]), mock.call(["api", "--allow-escape-sequences", logs]),
-            mock.call(["api", later_logs]),
-        ])
+                         [("PipelineBackpressureSuite", spaced), ("OtherSuite", test)])
+        steps = ft.plan(flakes, [], lambda *_: False, {})
+        self.assertEqual([step.title for step in steps],
+                         [f'Flaky: PipelineBackpressureSuite "{spaced}"', f'Flaky: OtherSuite "{test}"'])
+        flagged = [mock.call(["api", "--allow-escape-sequences", f"{actions}/jobs/{job['id']}/logs"]) for job in jobs]
+        self.assertEqual(gh.call_args_list[2:], flagged + [mock.call(["api", f"{actions}/jobs/7/logs"])])
         self.assertEqual(warnings.getvalue().splitlines(), [
             f"unknown: {run_url}/job/3 (unreadable job log)",
             f"unknown: {run_url}/job/4 (no MUnit failure found)",
+            f"unknown: {run_url}/job/5 (no MUnit failure found)",
         ])
 
     def test_a_commit_that_failed_and_passed_is_flaky(self):
