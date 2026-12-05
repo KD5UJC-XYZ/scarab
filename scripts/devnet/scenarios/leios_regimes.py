@@ -51,6 +51,10 @@ nodes' `TraceForgedBlock`, `LeiosBlockForged` and `LeiosBlockAnnounced`; Scarab'
 `leiosBlockAnnounced`), places each by its slot's epoch in the epoch regime (`epoch_regimes`, from the slots of the
 blocks holding the two registrations on node 1's ImmutableDB), and requires:
 
+- every producer's log whole (`log_problems`): there, not empty, not cut short, every record parsed, and holding the
+  producer's start, its forging loop and its orderly end; a producer whose log is not can have announced anything,
+  so the run is incomplete;
+
 - while no quorum is possible, no producer, Scarab included, announced an EB (any announcement fails, as does a block
   of node 1's chain that announces one), and Scarab and the reference producers each forged an RB that overflowed:
   without one, their silence shows nothing and the run is incomplete (CNF-2);
@@ -60,6 +64,7 @@ blocks holding the two registrations on node 1's ImmutableDB), and requires:
 import hashlib
 import json
 import os
+import pathlib
 import subprocess
 import time
 from fractions import Fraction
@@ -67,7 +72,8 @@ from types import SimpleNamespace
 from ..dijkstra import (IMAGE_CONFIG, dijkstra_plan, describe_block, make_network, running_reference, socket,
                         split_chunk, start_nodes, start_reference, tip)
 from ..load import submission_outcomes, submit_all_script
-from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
+from ..util import (ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_final_log, read_json, read_log,
+                    ref)
 from . import leios_follow
 from . import leios_traffic as lt
 
@@ -83,6 +89,13 @@ REFERENCE_FORGED = "TraceForgedBlock"
 REFERENCE_ADAPTIVE = "LeiosAdaptiveEb"
 # Scarab's lines removing a held transaction from its pool (`MempoolEvent`): its size comes off the pool's bytes
 SCARAB_REMOVALS = ("mempoolAdopted", "mempoolRemoved", "mempoolDropped")
+# the records a producer's log must hold to be read as evidence: its start, its forging loop, and its orderly end
+# (a reference node is stopped with SIGINT and closes its ChainDB; Scarab with SIGTERM and writes its shutdown
+# snapshot under `--db`)
+REFERENCE_RECORDS = {"start": "OpenedDB", "forging": "TraceStartLeadershipCheck", "end": "TraceOpenEvent.ClosedDB"}
+SCARAB_RECORDS = {"start": "started", "forging": "forgeStarted", "end": "shutdownSnapshot"}
+# the text a reference node writes to its log before its first record, which is not a record
+REFERENCE_PREAMBLE = ("cardano-config: ", "Node configuration: ")
 # the announcements of every reference node, read while the load runs
 ANNOUNCED_COMMAND = f"grep -h '\"kind\":\"{REFERENCE_ANNOUNCED}\"' /work/node*.log || true"
 EXAMPLES = 3
@@ -145,14 +158,25 @@ def regime_of(slot, epoch_length, regimes):
 
 # ---------------------------------------------------------------- the logs
 
-def _data(line):
-    """The `data` object of a reference node's JSON log line, or None."""
-    try:
-        obj = json.loads(line)
-    except ValueError:
-        return None
-    data = obj.get("data") if isinstance(obj, dict) else None
-    return data if isinstance(data, dict) else None
+def usability(present, lines, unparsed, truncated, seen, required):
+    """What can be read of a producer's log: whether it is there, its records, those that did not parse, whether it
+    ends cut short, and which of the `required` records ({role: kind}) it lacks."""
+    return {"present": present, "records": lines, "unparsed": len(unparsed), "unparsedExamples": unparsed[:EXAMPLES],
+            "truncated": truncated, "missing": sorted(role for role, kind in required.items() if kind not in seen)}
+
+
+def log_problems(usable):
+    """Why a producer's log cannot stand for what the producer did, or nothing: a log that is missing, empty, cut
+    short, holds a record that does not parse, or lacks the producer's start, forging loop or end."""
+    if not usable["present"]:
+        return ["missing"]
+    problems = [] if usable["records"] else ["empty"]
+    if usable["unparsed"]:
+        problems.append(f"{usable['unparsed']} records that do not parse")
+    if usable["truncated"]:
+        problems.append("cut short")
+    problems += [f"no {role} record" for role in usable["missing"]]
+    return problems
 
 
 def _slot(data, *keys):
@@ -163,49 +187,70 @@ def _slot(data, *keys):
     return None
 
 
-def reference_log(lines):
-    """What a reference node's log shows of its forging, in order: its forged RBs ({slot, block, mempoolBytes, mode,
-    line}), the size its mempool last reported before each (`mempoolSize.bytes` of any mempool line), the forge path
-    (`FORGE_MODES`) of the same slot, its announcements ({slot, ebHash, rbHash, line}) with the EB's transactions, and
-    its adaptive-endorsement samples ({slot, scale, line})."""
-    size, modes, forged, ebs, announced, adaptive = None, {}, [], {}, [], []
+def reference_log(text):
+    """What a reference node's log (`text`, None when there is none) shows of its forging: its forged RBs ({slot,
+    block, mempoolBytes, mode, line}), the size its mempool last reported before each (`mempoolSize.bytes` of any
+    line), the forge path (`FORGE_MODES`) of the same slot, its announcements ({slot, ebHash, rbHash, line}) with the
+    EB's transactions, its adaptive-endorsement samples ({slot, scale, line}), and the log's `usability`."""
+    if text is None:
+        return {"forged": [], "announced": [], "adaptive": [],
+                "usability": usability(False, 0, [], False, set(), REFERENCE_RECORDS)}
+    lines = text.split("\n")
+    truncated = bool(lines[-1])
+    if not truncated:
+        lines = lines[:-1]
+    records, unparsed = [], []
     for line in lines:
-        data = _data(line)
-        if data is None:
+        if not line.strip() or (not line.startswith("{") and line.startswith(REFERENCE_PREAMBLE)):
             continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            obj = None
+        data = obj.get("data") if isinstance(obj, dict) else None
+        if not isinstance(data, dict):
+            unparsed.append(line[:300])
+            continue
+        records.append((obj.get("at"), (data, line.strip())))
+    size, modes, forged, ebs, announced, adaptive, seen = None, {}, [], {}, [], [], set()
+    for _, (data, line) in records:
+        kind = data.get("kind")
+        seen.add(kind)
         mempool = data.get("mempoolSize")
         if isinstance(mempool, dict) and isinstance(mempool.get("bytes"), int):
             size = mempool["bytes"]
-        kind = data.get("kind")
         if kind in FORGE_MODES:
             slot = _slot(data, "slot", "slotNo", "currentSlot")
             if slot is not None:
                 modes[slot] = FORGE_MODES[kind]
         elif kind == REFERENCE_FORGED and isinstance(data.get("slot"), int):
-            forged.append({"slot": data["slot"], "block": data.get("block"), "mempoolBytes": size,
-                           "line": line.strip()})
+            forged.append({"slot": data["slot"], "block": data.get("block"), "mempoolBytes": size, "line": line})
         elif kind == REFERENCE_EB and isinstance(data.get("slot"), int):
             ebs[data["slot"]] = data.get("numTxs")
         elif kind == REFERENCE_ANNOUNCED and isinstance(data.get("ebSlot"), int):
             announced.append({"slot": data["ebSlot"], "ebHash": data.get("ebHash"), "rbHash": data.get("rbHash"),
-                              "line": line.strip()})
+                              "line": line})
         elif kind == REFERENCE_ADAPTIVE:
             scale = next((v for k, v in data.items() if "scale" in k.lower() and isinstance(v, (int, float))), None)
-            adaptive.append({"slot": _slot(data, "ebSlot", "slot"), "scale": scale, "line": line.strip()})
+            adaptive.append({"slot": _slot(data, "ebSlot", "slot"), "scale": scale, "line": line})
     for f in forged:
         f["mode"] = modes.get(f["slot"])
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
-    return {"forged": forged, "announced": announced, "adaptive": adaptive}
+    return {"forged": forged, "announced": announced, "adaptive": adaptive,
+            "usability": usability(True, len(records), unparsed, truncated, seen, REFERENCE_RECORDS)}
 
 
-def scarab_log(events):
-    """The same of Scarab's log (`read_log` events): its `forged` RBs with the bytes its pool held then, rebuilt from
-    `mempoolAdded` and `mempoolSynced` (the pool's whole size) and the removals of a transaction whose size an earlier
-    `mempoolAdded` gave, and its `leiosBlockAnnounced` lines with the `leiosBlockForged` transactions of their EB."""
-    size, sizes, forged, ebs, announced = None, {}, [], {}, []
+def scarab_log(events, other=(), cut=None, present=True):
+    """The same of Scarab's log (`util.read_final_log`: its events, its lines that are not, its last line when the
+    log ends without a newline): its `forged` RBs with the bytes its pool held then, rebuilt from `mempoolAdded` and
+    `mempoolSynced` (the pool's whole size) and the removals of a transaction whose size an earlier `mempoolAdded`
+    gave; its `leiosBlockAnnounced` lines with the `leiosBlockForged` transactions of their EB; and the log's
+    `usability`."""
+    size, sizes, forged, ebs, announced, seen = None, {}, [], {}, [], set()
     for e in events:
         kind = e.get("event")
+        seen.add(kind)
         if kind == "mempoolAdded":
             sizes[e.get("tx")] = e.get("size")
             size = e.get("bytes", size)
@@ -216,8 +261,9 @@ def scarab_log(events):
             if size is not None and isinstance(removed, int):
                 size -= removed
         elif kind == "forged" and isinstance(e.get("slot"), int):
-            forged.append({"slot": e["slot"], "block": e.get("hash"), "mempoolBytes": size, "mode": None,
-                           "txs": len(e.get("txs") or ()), "bodySize": e.get("bodySize"), "line": json.dumps(e)})
+            forged.append({"slot": e["slot"], "block": e.get("hash"), "mempoolBytes": size,
+                           "mode": None, "txs": len(e.get("txs") or ()), "bodySize": e.get("bodySize"),
+                           "line": json.dumps(e)})
         elif kind == "leiosBlockForged" and isinstance(e.get("slot"), int):
             ebs[e["slot"]] = e.get("numTxs")
         elif kind == "leiosBlockAnnounced" and isinstance(e.get("ebSlot"), int):
@@ -225,7 +271,9 @@ def scarab_log(events):
                               "line": json.dumps(e)})
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
-    return {"forged": forged, "announced": announced, "adaptive": []}
+    unparsed = [line[:300] for line in other]
+    return {"forged": forged, "announced": announced, "adaptive": [],
+            "usability": usability(present, len(events), unparsed, cut is not None, seen, SCARAB_RECORDS)}
 
 
 def overflowed(forging, rb_capacity, reference):
@@ -243,19 +291,27 @@ def _side(name):
     return SCARAB if name == SCARAB else "reference"
 
 
-def judge(producers, regimes, epoch_length, rb_capacity, chain=None):
+def judge(producers, regimes, epoch_length, rb_capacity, chain=None, expected=()):
     """The verdict on the producers' logs ({name: `reference_log` or `scarab_log`}, Scarab's under `SCARAB`, every
     other a reference node's) in the epoch regimes (`epoch_regimes`), with `chain` node 1's immutable chain
-    ([{slot, announces}]) as a second witness of the announcements.
+    ([{slot, announces}]) as a second witness of the announcements. Each producer of `expected` must have a log that
+    `log_problems` finds nothing wrong with: a producer whose log is missing, empty, cut short or unreadable announced
+    nothing as far as its log shows, which shows nothing, so the run is incomplete.
 
-    Returns {"verdict": "passed" | "incomplete" | "failed", "problems", "incomplete", "noQuorum", "quorate"}; each
-    window counts, per side and per producer, the RBs forged, those that overflowed and the EBs announced, with the
-    first lines of each as examples."""
+    Returns {"verdict": "passed" | "incomplete" | "failed", "problems", "incomplete", "logs", "noQuorum", "quorate"};
+    each window counts, per side and per producer, the RBs forged, those that overflowed and the EBs announced, with
+    the first lines of each as examples."""
     def blank():
         return {"forged": 0, "overflowed": 0, "announced": 0, "overflowExamples": [], "announcedExamples": []}
     windows = {False: {"sides": {SCARAB: blank(), "reference": blank()}, "producers": {}, "epochs": set()},
                True: {"sides": {SCARAB: blank(), "reference": blank()}, "producers": {}, "epochs": set()}}
     problems, incomplete = [], []
+    logs = {name: producers[name]["usability"] if name in producers else None for name in sorted(expected)}
+    for name, usable in logs.items():
+        found = ["missing"] if usable is None else log_problems(usable)
+        if found:
+            incomplete.append(f"the log of {name} cannot show what it forged ({', '.join(found)}): its silence shows "
+                              f"nothing")
     for name, seen in sorted(producers.items()):
         reference = name != SCARAB
         for f in seen["forged"]:
@@ -305,7 +361,7 @@ def judge(producers, regimes, epoch_length, rb_capacity, chain=None):
         return {"epochs": sorted(w["epochs"]), "sides": w["sides"],
                 "producers": {n: {k: v for k, v in c.items() if not k.endswith("Examples")}
                               for n, c in sorted(w["producers"].items())}}
-    return {"verdict": verdict, "problems": problems, "incomplete": incomplete,
+    return {"verdict": verdict, "problems": problems, "incomplete": incomplete, "logs": logs,
             "noQuorum": shown(windows[False]), "quorate": shown(windows[True])}
 
 
@@ -350,6 +406,61 @@ def node_chain(name, node=1):
             blocks.append({"slot": described["slot"], "blockNo": described["blockNo"],
                            "announces": described["announces"], "txIds": describe_block(raw)["txIds"]})
     return blocks
+
+
+# ---------------------------------------------------------------- a finished run
+
+def read_producers(root, nodes):
+    """{name: parsed log} of the reference nodes `nodes` (`<root>/node<n>.log`) and of Scarab (`follower.jsonl`) a
+    finished run left in `root`; a log that is not there is read as missing."""
+    producers = {}
+    for n in nodes:
+        path = root / f"node{n}.log"
+        producers[f"reference node {n}"] = reference_log(path.read_text(errors="replace") if path.exists() else None)
+    path = SINGLE_FOLLOWER.log(root)
+    events, other, cut = read_final_log(path) if path.exists() else ([], [], None)
+    producers[SCARAB] = scarab_log(events, other, cut, present=path.exists())
+    return producers
+
+
+def judge_run(root, waves, cluster, chain):
+    """The verdict on the logs a finished run left in `root`, with the epoch regimes from `waves` ({label: {pools,
+    txid, slot, epoch}}, the epochs of the registrations' blocks) and `cluster` (the run's `cluster` summary), and
+    `chain` the blocks of node 1's immutable chain that announce an EB ([{slot, announces}], None when the run kept
+    none). Returns (verdict, regimes, adaptive samples)."""
+    nodes = [n for n in range(1, cluster["pools"] + 1) if n != cluster["forger"]]
+    producers = read_producers(root, nodes)
+    last_slot = max([b["slot"] for b in chain or ()] + [f["slot"] for p in producers.values() for f in p["forged"]]
+                    + [0])
+    regimes = epoch_regimes(cluster["dijkstraEpoch"], last_slot // cluster["epochLength"],
+                            [(w["pools"], w.get("epoch")) for w in waves.values()], cluster["pools"],
+                            Fraction(cluster["threshold"]))
+    verdict = judge(producers, regimes, cluster["epochLength"], cluster["rbCapacityBytes"], chain,
+                    expected=[*(f"reference node {n}" for n in nodes), SCARAB])
+    missing = [w["txid"] for w in waves.values() if w.get("slot") is None]
+    if missing or "late" not in waves:
+        verdict["problems"].append(f"registrations not on node 1's immutable chain: {missing or 'the late wave'}")
+        verdict["verdict"] = "failed"
+    return verdict, regimes, adaptive_summary(producers, regimes, cluster["epochLength"])
+
+
+def rejudge(args):
+    """`--rejudge RUN_DIR`: judge again the logs a finished run left in RUN_DIR, with its `regimes.json`; no devnet
+    runs. A run that kept no chain witness is judged from the logs alone."""
+    root = pathlib.Path(args.rejudge)
+    summary = json.loads((root / "regimes.json").read_text())
+    chain = (summary.get("chain") or {}).get("announcing")
+    verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain)
+    print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveSamples": adaptive,
+                      "chainWitness": chain is not None}), flush=True)
+    _exit_on(verdict)
+
+
+def _exit_on(verdict):
+    if verdict["verdict"] == "failed":
+        raise SystemExit(f"leios-regimes failed: {verdict['problems']}")
+    if verdict["verdict"] == "incomplete":
+        raise SystemExit(f"INCOMPLETE: leios-regimes: {verdict['incomplete']}")
 
 
 # ---------------------------------------------------------------- commands
@@ -399,6 +510,8 @@ def _json(name, command, timeout=60):
 
 
 def leios_regimes(args):
+    if getattr(args, "rejudge", None):
+        return rejudge(args)
     started = time.monotonic()
     root = data_root(args.name)
     if root.exists():
@@ -571,7 +684,7 @@ def _drive(args, root, started, early, late):
                 log({"scarabFailed": failure})
                 break
             scarab_seen = scarab_log(read_log(SINGLE_FOLLOWER.log(root))[0])
-            reference_seen = reference_log(in_ref(args.name, ANNOUNCED_COMMAND, check=False).stdout.splitlines())
+            reference_seen = reference_log(in_ref(args.name, ANNOUNCED_COMMAND, check=False).stdout)
             counts = {"scarabForged": len(scarab_seen["forged"]), "scarabAnnounced": len(scarab_seen["announced"]),
                       "referenceAnnounced": len(reference_seen["announced"])}
             log({"submitted": submitted, "left": len(left), **window, **counts, "tip": now})
@@ -583,44 +696,34 @@ def _drive(args, root, started, early, late):
     log({"loadStopped": submitted, "left": len(left), "rejected": rejected, "scarabFailure": failure})
     status = leios_follow.stop(follower_args, follower)
     lt.stop_nodes(args.name)
-    producers = {}
     for n in ports:
-        lines = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"],
-                               capture_output=True, text=True, check=True).stdout.splitlines()
-        producers[f"reference node {n}"] = reference_log(lines)
-    events, other = leios_follow.final_log(root)
-    producers[SCARAB] = scarab_log(events)
-    chain = node_chain(args.name)
-    slots = inclusion_slots(chain, [w["txid"] for w in waves.values()])
+        # kept before the judge reads them; a log that cannot be read is judged missing
+        r = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"], capture_output=True)
+        if r.returncode == 0:
+            (root / f"node{n}.log").write_bytes(r.stdout)
+    blocks = node_chain(args.name)
+    slots = inclusion_slots(blocks, [w["txid"] for w in waves.values()])
     for w in waves.values():
         w["slot"] = slots.get(w["txid"])
         w["epoch"] = None if w["slot"] is None else w["slot"] // args.epoch_length
-    last_slot = max([b["slot"] for b in chain] + [f["slot"] for p in producers.values() for f in p["forged"]])
-    regimes = epoch_regimes(args.dijkstra_epoch, last_slot // args.epoch_length,
-                            [(w["pools"], w["epoch"]) for w in waves.values()], args.pools, threshold)
-    verdict = judge(producers, regimes, args.epoch_length, capacity, chain)
-    missing = [w["txid"] for w in waves.values() if w["slot"] is None]
-    if missing or "late" not in waves:
-        verdict["problems"].append(f"registrations not on node 1's immutable chain: {missing or 'the late wave'}")
-        verdict["verdict"] = "failed"
+    chain = [{"slot": b["slot"], "announces": b["announces"]} for b in blocks if b["announces"]]
+    cluster = {"pools": args.pools, "forger": args.forger, "epochLength": args.epoch_length,
+               "slotLength": args.slot_length, "activeSlotsCoeff": args.active_slots_coeff,
+               "securityParam": args.security_param, "dijkstraEpoch": args.dijkstra_epoch,
+               "threshold": str(threshold), "leiosMinOfferLead": args.min_offer_lead,
+               "rbCapacityBytes": capacity, "loadTxBytes": tx_bytes, "mempoolTargetBytes": target}
+    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain)
+    other = read_final_log(SINGLE_FOLLOWER.log(root))[1] if SINGLE_FOLLOWER.log(root).exists() else []
     if failure:
         verdict["problems"].append(f"Scarab failed: {failure}")
         verdict["verdict"] = "failed"
     summary = {"image": image, "nodeRevision": revision, "scarabCapacityClass": class_digest(root),
                "scarabOwnBuild": not os.environ.get("SCARAB_FOLLOW_CLASSES"),
                "seconds": round(time.monotonic() - started), "verdict": verdict, "regimes": regimes,
-               "waves": waves, "adaptiveEndorsements": written,
-               "adaptiveSamples": adaptive_summary(producers, regimes, args.epoch_length),
+               "waves": waves, "adaptiveEndorsements": written, "adaptiveSamples": adaptive_samples,
+               "chain": {"lastSlot": max((b["slot"] for b in blocks), default=None), "announcing": chain},
                "scarabStopped": status, "scarabUnparsed": other[:5],
-               "loadSubmitted": submitted, "loadRejected": rejected,
-               "cluster": {"pools": args.pools, "forger": args.forger, "epochLength": args.epoch_length,
-                           "slotLength": args.slot_length, "activeSlotsCoeff": args.active_slots_coeff,
-                           "securityParam": args.security_param, "dijkstraEpoch": args.dijkstra_epoch,
-                           "threshold": str(threshold), "leiosMinOfferLead": args.min_offer_lead,
-                           "rbCapacityBytes": capacity, "loadTxBytes": tx_bytes, "mempoolTargetBytes": target}}
+               "loadSubmitted": submitted, "loadRejected": rejected, "cluster": cluster}
     (root / "regimes.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary), flush=True)
-    if verdict["verdict"] == "failed":
-        raise SystemExit(f"leios-regimes failed: {verdict['problems']}")
-    if verdict["verdict"] == "incomplete":
-        raise SystemExit(f"INCOMPLETE: leios-regimes: {verdict['incomplete']}")
+    _exit_on(verdict)

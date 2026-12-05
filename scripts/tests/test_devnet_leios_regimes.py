@@ -5,11 +5,17 @@ ranking block, and the judge. No Docker.
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import contextlib
+import io
 import json
 import pathlib
 import sys
+import tempfile
 import unittest
+import unittest.mock
+from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -21,12 +27,32 @@ EPOCH = 800
 CAPACITY = 89_088
 
 
-def ref_line(kind, **fields):
-    return json.dumps({"at": "t", "ns": "x", "data": {"kind": kind, **fields}, "sev": "Info"})
+BASE = datetime(2026, 12, 5, 19, 40, tzinfo=timezone.utc)
 
 
-def mempool(size):
-    return ref_line("TraceMempoolAddedTx", mempoolSize={"bytes": size, "numTxs": size // 14_000}, tx={"txid": "ab"})
+def at(second):
+    """The log time `second` seconds into the run, with microseconds as Scarab writes them."""
+    return (BASE + timedelta(seconds=second)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def ref_line(kind, when=None, **fields):
+    """A reference node's JSON log line; without `when` it has no readable time and keeps its place in the file."""
+    return json.dumps({"at": at(when) if when is not None else "t", "ns": "x", "data": {"kind": kind, **fields},
+                       "sev": "Info"})
+
+
+def ref_text(lines, end=True):
+    """A whole reference log around `lines`: the text the node writes before its records, its start and forging
+    loop, and (with `end`) the closing of its ChainDB, ended by a newline."""
+    head = ["cardano-config: unrecognised configuration key(s): LeiosMinOfferLead (ignored)",
+            "Node configuration: NodeConfiguration {ncSocketConfig = ...}",
+            ref_line("OpenedDB"), ref_line("TraceStartLeadershipCheck", slot=0)]
+    return "\n".join(head + lines + ([ref_line("TraceOpenEvent.ClosedDB")] if end else [])) + "\n"
+
+
+def mempool(size, when=None):
+    return ref_line("TraceMempoolAddedTx", when, mempoolSize={"bytes": size, "numTxs": size // 14_000},
+                    tx={"txid": "ab"})
 
 
 def reference_forge(slot, size, mode="TraceForgePrepared", eb=None):
@@ -41,12 +67,19 @@ def reference_forge(slot, size, mode="TraceForgePrepared", eb=None):
 def scarab_forge(slot, size, eb=None):
     """Scarab's lines of one forge at `slot` with `size` bytes in its pool, announcing `eb` if given."""
     events = [{"event": "mempoolAdded", "tx": f"t{slot}", "size": 14_000, "count": 1, "bytes": size},
+              {"event": "nodeIsLeader", "slot": slot},
               {"event": "forged", "slot": slot, "epoch": slot // EPOCH, "hash": f"s{slot}", "txs": ["a"] * 6,
                "bodySize": 84_000}]
     if eb:
         events += [{"event": "leiosBlockForged", "slot": slot, "hash": eb, "numTxs": 2},
                    {"event": "leiosBlockAnnounced", "rbHash": f"s{slot}", "ebSlot": slot, "ebHash": eb}]
     return events
+
+
+def scarab_events(events, end=True):
+    """Scarab's whole log around `events`: its start and its forging, and (with `end`) its shutdown snapshot."""
+    return ([{"event": "started"}, {"event": "forgeStarted"}] + events
+            + ([{"event": "shutdownSnapshot", "written": False}] if end else []))
 
 
 # Dijkstra at epoch 1, the early wave (pools 1 and 2) in epoch 1, the late wave in epoch 2: no quorum possible in
@@ -96,9 +129,10 @@ class RegimeTest(unittest.TestCase):
 class LogTest(unittest.TestCase):
     def test_a_reference_forge_reads_its_mempool_its_path_and_its_announcement(self):
         lines = (reference_forge(900, 150_000) + reference_forge(950, 150_000, mode="TraceForgeUnprepared")
-                 + reference_forge(3300, 150_000, eb="e1") + ["not json", ref_line("LeiosAdaptiveEb", ebSlot=3300,
-                                                                                   ebCapacityScale=0.8)])
-        seen = lr.reference_log(lines)
+                 + reference_forge(3300, 150_000, eb="e1") + [ref_line("LeiosAdaptiveEb", ebSlot=3300,
+                                                                       ebCapacityScale=0.8)])
+        seen = lr.reference_log(ref_text(lines))
+        self.assertEqual(lr.log_problems(seen["usability"]), [], "the text before the first record is no record")
         self.assertEqual([(f["slot"], f["mempoolBytes"], f["mode"]) for f in seen["forged"]],
                          [(900, 150_000, "prepared"), (950, 150_000, "unprepared"), (3300, 150_000, "prepared")])
         self.assertEqual([(a["slot"], a["ebHash"], a["ebTxs"]) for a in seen["announced"]], [(3300, "e1", 3)])
@@ -115,7 +149,7 @@ class LogTest(unittest.TestCase):
         self.assertEqual([f["mempoolBytes"] for f in lr.scarab_log(events)["forged"]], [100_000, 50_000, 0])
 
     def test_scarabs_announcement_carries_its_eb(self):
-        seen = lr.scarab_log(scarab_forge(900, 150_000, eb="e9"))
+        seen = lr.scarab_log(scarab_events(scarab_forge(900, 150_000, eb="e9")))
         self.assertEqual([(a["slot"], a["ebHash"], a["ebTxs"]) for a in seen["announced"]], [(900, "e9", 2)])
 
     def test_an_rb_overflows_on_a_fuller_mempool_and_a_reference_one_only_when_prepared(self):
@@ -134,7 +168,8 @@ class JudgeTest(unittest.TestCase):
                      + reference_forge(3300, 150_000, eb=reference_quorate_eb))
         scarab = scarab_forge(2500, no_quorum_size, eb=scarab_no_quorum_eb) + scarab_forge(3400, 150_000,
                                                                                          eb=scarab_quorate_eb)
-        return {"reference node 1": lr.reference_log(reference), lr.SCARAB: lr.scarab_log(scarab)}
+        return {"reference node 1": lr.reference_log(ref_text(reference)),
+                lr.SCARAB: lr.scarab_log(scarab_events(scarab))}
 
     def test_no_announcement_without_a_quorum_and_both_sides_once_quorate_pass(self):
         verdict = lr.judge(self.producers(), REGIMES, EPOCH, CAPACITY, chain=[{"slot": 3300, "announces": "r4"}])
@@ -182,9 +217,81 @@ class JudgeTest(unittest.TestCase):
         lines = [ref_line("LeiosAdaptiveEb", ebSlot=1700, ebCapacityScale=0.8),
                  ref_line("LeiosAdaptiveEb", ebSlot=1800, ebCapacityScale=0.64),
                  ref_line("LeiosAdaptiveEb", ebSlot=3300, ebCapacityScale=0.66)]
-        summary = lr.adaptive_summary({"reference node 1": lr.reference_log(lines)}, REGIMES, EPOCH)
+        summary = lr.adaptive_summary({"reference node 1": lr.reference_log(ref_text(lines))}, REGIMES, EPOCH)
         self.assertEqual(summary["reference node 1"]["noQuorum"]["leastScale"], 0.64)
         self.assertEqual(summary["reference node 1"]["quorate"]["samples"], 1)
+
+
+class UsabilityTest(unittest.TestCase):
+    """A producer's silence is evidence only when its log can be read whole (#1667 review)."""
+    EXPECTED = ["reference node 1", "reference node 3", lr.SCARAB]
+
+    def producers(self, node3):
+        quiet = reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4")
+        return {"reference node 1": lr.reference_log(ref_text(quiet)), "reference node 3": lr.reference_log(node3),
+                lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000,
+                                                                                                    eb="s4")))}
+
+    def verdict(self, node3):
+        return lr.judge(self.producers(node3), REGIMES, EPOCH, CAPACITY, expected=self.EXPECTED)
+
+    def test_every_expected_log_whole_passes(self):
+        self.assertEqual(self.verdict(ref_text(reference_forge(1800, 150_000)))["verdict"], "passed")
+
+    def test_an_empty_missing_cut_or_unreadable_reference_log_is_incomplete_not_silence(self):
+        announcement = ref_line("LeiosBlockAnnounced", ebSlot=1800, ebHash="ee", rbHash="rr")
+        for text, reason in (("", "empty"), (None, "missing"),
+                             (ref_text([]) + announcement[:40], "cut short"),
+                             (ref_text([announcement[:40]]), "1 records that do not parse"),
+                             (ref_text(reference_forge(1800, 150_000), end=False), "no end record")):
+            verdict = self.verdict(text)
+            self.assertEqual(verdict["verdict"], "incomplete", reason)
+            self.assertTrue(any("reference node 3" in i and reason in i for i in verdict["incomplete"]),
+                            (reason, verdict["incomplete"]))
+
+    def test_an_expected_producer_with_no_log_at_all_is_incomplete(self):
+        producers = self.producers(ref_text([]))
+        del producers["reference node 3"]
+        verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=self.EXPECTED)
+        self.assertEqual(verdict["verdict"], "incomplete")
+        self.assertEqual(verdict["logs"]["reference node 3"], None)
+
+    def test_scarabs_log_must_be_whole_too(self):
+        whole = scarab_events(scarab_forge(2500, 150_000))
+        self.assertEqual(lr.log_problems(lr.scarab_log(whole)["usability"]), [])
+        self.assertEqual(lr.log_problems(lr.scarab_log(whole, other=["Exception in thread"])["usability"]),
+                         ["1 records that do not parse"])
+        self.assertEqual(lr.log_problems(lr.scarab_log(whole, cut='{"event":"for')["usability"]), ["cut short"])
+        self.assertEqual(lr.log_problems(lr.scarab_log(whole[1:])["usability"]), ["no start record"])
+        self.assertEqual(lr.log_problems(lr.scarab_log([], present=False)["usability"]), ["missing"])
+
+    def test_a_failure_stays_a_failure_beside_an_unusable_log(self):
+        producers = self.producers(None)
+        producers[lr.SCARAB] = lr.scarab_log(scarab_events(scarab_forge(2500, 150_000, eb="bad")))
+        self.assertEqual(lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=self.EXPECTED)["verdict"], "failed")
+
+
+class RejudgeTest(unittest.TestCase):
+    def test_a_finished_runs_files_are_judged_again(self):
+        cluster = {"pools": 3, "forger": 2, "epochLength": EPOCH, "dijkstraEpoch": 1, "threshold": "3/4",
+                   "rbCapacityBytes": CAPACITY}
+        waves = {"early": {"pools": [2], "txid": "e", "slot": 830, "epoch": 1},
+                 "late": {"pools": [1, 3], "txid": "l", "slot": 1650, "epoch": 2}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "regimes.json").write_text(json.dumps({"waves": waves, "cluster": cluster}))
+            for n in (1, 3):
+                (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
+                                                            + reference_forge(3300 + n, 150_000, eb=f"r{n}")))
+            (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
+                scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4"))))
+            verdict, regimes, _ = lr.judge_run(root, waves, cluster, None)
+            self.assertEqual(verdict["verdict"], "passed", verdict)
+            self.assertEqual(verdict["noQuorum"]["epochs"], [2, 3])
+            (root / "node3.log").write_text("")
+            with self.assertRaises(SystemExit) as raised, contextlib.redirect_stdout(io.StringIO()):
+                lr.rejudge(SimpleNamespace(rejudge=str(root)))
+            self.assertIn("INCOMPLETE", str(raised.exception))
 
 
 class ChainTest(unittest.TestCase):
@@ -213,6 +320,12 @@ class CommandTest(unittest.TestCase):
 class CliTest(unittest.TestCase):
     def test_the_command_is_a_run(self):
         self.assertIn("leios-regimes", cli.RUNS)
+
+    def test_the_command_rejudges_a_run_directory(self):
+        with unittest.mock.patch.object(sys, "argv", ["devnet.py", "leios-regimes", "--rejudge", "/nowhere"]), \
+                unittest.mock.patch.object(cli, "run") as run:
+            cli.main()
+        self.assertEqual(run.call_args.args[0].rejudge, "/nowhere")
 
 
 if __name__ == "__main__":

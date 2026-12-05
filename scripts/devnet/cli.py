@@ -297,6 +297,9 @@ def main():
     lr.add_argument("--memory", default="12g", help="memory of the reference container")
     lr.add_argument("--work-size", default="4g", help="size of the reference container's /work tmpfs")
     lr.add_argument("--scala-cpus", type=float, default=2, help="CPUs of the Scala node's container")
+    lr.add_argument("--rejudge", metavar="RUN_DIR",
+                    help="start no devnet: judge again the logs a finished run left in RUN_DIR (its regimes.json, "
+                         "node<N>.log and follower.jsonl) and print the verdict")
     lr.set_defaults(run=leios_regimes)
     sc = sub.add_parser("sample-chain-dep", help="next to up-eras: record the reference's DebugChainDepState answers at chosen tips")
     sc.add_argument("--out", required=True, help="JSON file of the recorded points")
