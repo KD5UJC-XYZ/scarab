@@ -34,9 +34,10 @@ class FlakyCase(unittest.TestCase):
         spaced = test.replace("failed prefetch", "failed\u00a0prefetch")
         gh = mock.Mock(side_effect=[
             json.dumps([{"workflow_runs": runs}]), json.dumps({"jobs": jobs}),
-            RuntimeError("HTTP 410"), "Could not create the Java Virtual Machine.",
+            ft.GhError(["api"], "gh: unknown flag: --allow-escape-sequences (HTTP 502)"),
+            "Could not create the Java Virtual Machine.",
             LOG.replace(test, "  "), LOG.replace(test, f"\x1b[31m{spaced}\x1b[0m"),
-            RuntimeError("unknown flag: --allow-escape-sequences"),
+            ft.GhError(["api"], "unknown flag: --allow-escape-sequences\n\nUsage: gh api"),
             LOG.replace("PipelineBackpressureSuite", "OtherSuite"),
         ])
         with mock.patch("sys.stderr", new_callable=io.StringIO) as warnings:

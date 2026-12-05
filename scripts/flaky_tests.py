@@ -49,10 +49,16 @@ class Flake:
     run_at: str = ""
 
 
+class GhError(RuntimeError):
+    def __init__(self, args: Sequence[str], stderr: str):
+        super().__init__(f"gh {' '.join(args[:2])}: {stderr.strip()}")
+        self.diagnostic = stderr.partition("\n")[0]
+
+
 def gh(args: Sequence[str]) -> str:
     done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
     if done.returncode != 0:
-        raise RuntimeError(f"gh {' '.join(args[:2])}: {done.stderr.strip()}")
+        raise GhError(args, done.stderr)
     return done.stdout
 
 
@@ -60,9 +66,9 @@ def job_log(job_id: int, run: Run) -> str:
     endpoint = f"repos/{REPOSITORY}/actions/jobs/{job_id}/logs"
     try:
         return run(["api", "--allow-escape-sequences", endpoint])
-    except RuntimeError as error:
+    except GhError as error:
         # Older clients reject the flag before downloading anything and accept coloured logs by default.
-        if "unknown flag: --allow-escape-sequences" not in str(error):
+        if error.diagnostic != "unknown flag: --allow-escape-sequences":
             raise
         return run(["api", endpoint])
 
@@ -169,7 +175,7 @@ def collect(hours: int, run: Run) -> list[Flake]:
             job_url = f"{r['html_url']}/job/{job['id']}"
             try:
                 named = failures(job_log(job["id"], run))
-            except (RuntimeError, UnicodeDecodeError):
+            except (GhError, UnicodeDecodeError):
                 print(f"unknown: {job_url} (unreadable job log)", file=sys.stderr)
                 continue
             if not named:
