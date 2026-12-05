@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import io
 import json
 import sys
 import unittest
@@ -19,6 +20,38 @@ LOG = ("2026-10-29T23:30:55Z \x1b[31m==> X xyz.kd5ujc.scarab.node.PipelineBackpr
 class FlakyCase(unittest.TestCase):
     def test_munit_failures_are_read_once_each_without_colour(self):
         self.assertEqual(ft.failures(LOG), [("PipelineBackpressureSuite", "a failed prefetch is landed while draining")])
+
+    def test_terminal_controls_in_a_test_name_are_not_reported(self):
+        self.assertEqual(ft.failures(LOG.replace("prefetch", "prefetch\x1b[2J")), [])
+
+    def test_collect_reports_unknown_jobs_and_keeps_named_failures(self):
+        run_url = "https://github.com/KD5UJC-XYZ/scarab/actions/runs/1"
+        runs = [{"id": 1, "head_sha": "a", "status": "completed", "conclusion": "failure", "html_url": run_url},
+                {"id": 2, "head_sha": "a", "status": "completed", "conclusion": "success"}]
+        jobs = [{"id": i, "conclusion": "failure"} for i in (3, 4, 5, 6)]
+        actions = f"repos/{ft.REPOSITORY}/actions"
+        logs = f"{actions}/jobs/5/logs"
+        later_logs = f"{actions}/jobs/6/logs"
+        gh = mock.Mock(side_effect=[
+            json.dumps([{"workflow_runs": runs}]), json.dumps({"jobs": jobs}),
+            RuntimeError("HTTP 410"), "Could not create the Java Virtual Machine.",
+            RuntimeError("the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"),
+            LOG.replace("prefetch", "\x1b[31mprefetch\x1b[0m"), LOG.replace("PipelineBackpressureSuite", "OtherSuite"),
+        ])
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as warnings:
+            flakes = ft.collect(26, gh)
+        self.assertEqual([(f.suite, f.test) for f in flakes],
+                         [(suite, "a failed prefetch is landed while draining") for suite in
+                          ("PipelineBackpressureSuite", "OtherSuite")])
+        self.assertEqual(gh.call_args_list[2:], [
+            mock.call(["api", f"{actions}/jobs/3/logs"]), mock.call(["api", f"{actions}/jobs/4/logs"]),
+            mock.call(["api", logs]), mock.call(["api", "--allow-escape-sequences", logs]),
+            mock.call(["api", later_logs]),
+        ])
+        self.assertEqual(warnings.getvalue().splitlines(), [
+            f"unknown: {run_url}/job/3 (unreadable job log)",
+            f"unknown: {run_url}/job/4 (no MUnit failure found)",
+        ])
 
     def test_a_commit_that_failed_and_passed_is_flaky(self):
         runs = [{"id": 1, "head_sha": "a", "conclusion": "failure"}, {"id": 2, "head_sha": "a", "conclusion": "success"},
