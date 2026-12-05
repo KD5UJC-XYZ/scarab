@@ -13,7 +13,8 @@ declaration it sits inside; between declarations, `#else`, `#elif` and `#endif` 
 (`#if`, `#define`, ...) to the next one. A **unit** is what a reviewer decides on, one or more
 declarations under one key:
 
-  * `module` - the pragmas at the head of the file and the module header with its export list; imports are no unit;
+  * `module` - the pragmas at the head of the file, the module header with its export list, and the imports (with
+    the C preprocessor lines around them);
   * `value NAME` - a type signature and the equations of NAME (a signature for several names belongs to each), with
     the `INLINE`, `SPECIALISE` and like pragmas, fixity declarations and `foreign import`s that name it;
   * `type NAME` - a `data`, `newtype`, `type` synonym, `type family`, `data family`, `class` or standalone kind
@@ -25,9 +26,14 @@ declarations under one key:
     of a name defined elsewhere, a `RULES`/`ANN`/`COMPLETE` pragma, a `default` declaration, a Template Haskell
     declaration splice (keyed by its collapsed text).
 
-Its **digest** is of its code: comments removed and every run of white space outside a literal collapsed to one
-space, so that a comment edit, a re-indentation or a reflow leaves it as it was, and a change to its code changes
-it. Two declarations under one key (a CPP `#if`/`#else` pair) are one unit.
+Its **digest** is of its code, line by line: comments and blank lines removed, each line's indentation kept (layout is
+Haskell syntax: dedenting a statement out of a block changes what runs), and every other run of white space outside a
+literal collapsed to one space. A comment edit or a change of spacing inside a line leaves it as it was; a change to
+its code, its line breaks or its indentation changes it. Two declarations under one key (a CPP `#if`/`#else` pair) are one unit.
+
+`test_cases` gives the test cases a test module registers (tasty's `testCase`, `testProperty`, ... and hspec's `it`,
+`prop`, ..., qualified or not), each keyed by its name, with a digest of its registration and of every top-level
+value of the module it reaches, and says whether a registration could not be resolved.
 
 A non-blank line that no declaration holds (code indented before the first declaration) is reported as **unread**,
 so that a construct this reader does not know fails instead of passing unseen.
@@ -193,19 +199,34 @@ def lex(source: str) -> Lexed:
 
 
 def normalized(lexed: Lexed, start: int, end: int) -> str:
-    """The code between two offsets with every run of white space outside a literal collapsed to one space."""
+    """The code between two offsets, one line per line of code: its indentation kept (layout is syntax), every other
+    run of white space outside a literal collapsed to one space, and blank or comment-only lines dropped. A line that
+    starts inside a literal is kept as written."""
     out: list[str] = []
-    space = False
-    for k in range(start, end):
-        c = lexed.code[k]
-        if not lexed.literal[k] and c.isspace():
-            space = True
-            continue
-        if space and out:
-            out.append(' ')
-        space = False
-        out.append(c)
-    return ''.join(out)
+    k = start
+    while k < end:
+        newline = lexed.code.find('\n', k, end)
+        stop = end if newline < 0 else newline
+        line = lexed.code[k:stop]
+        inside = lexed.literal[k] and k > 0 and lexed.literal[k - 1]
+        if inside:
+            out.append(line)
+        elif line.strip():
+            indent = len(line) - len(line.lstrip())
+            parts: list[str] = []
+            space = False
+            for offset in range(k + indent, stop):
+                c = lexed.code[offset]
+                if not lexed.literal[offset] and c.isspace():
+                    space = True
+                    continue
+                if space and parts:
+                    parts.append(' ')
+                space = False
+                parts.append(c)
+            out.append(' ' * indent + ''.join(parts))
+        k = stop + 1
+    return '\n'.join(out)
 
 
 def digest(text: str) -> str:
@@ -391,6 +412,17 @@ def binding_names(toks: list[tuple[str, str]]) -> tuple[str, list[str]]:
     named = operator_name(lhs, 0)
     if named is not None:
         return 'equation', [named]
+    if lhs[0] == ('bracket', '('):
+        depth = 0
+        for kind, text in lhs:
+            if kind == 'bracket':
+                depth += 1 if text in '([{' else -1
+                if depth == 0:
+                    break
+            elif depth == 1 and kind == 'backtick':
+                return 'equation', [text.strip('`')]
+            elif depth == 1 and kind == 'op' and text not in RESERVED_OPS:
+                return 'equation', [text]
     if lhs[0][0] == 'name':
         return 'equation', [lhs[0][1]]
     names = [text for kind, text in until_body(lhs) if kind == 'name']
@@ -434,7 +466,7 @@ def classify(head_tokens: list[tuple[str, str]], text: str) -> list[tuple[str, s
     if word == 'module':
         return [('module', 'module')]
     if word == 'import':
-        return []
+        return [('module', 'module')]
     if word in ('infixl', 'infixr', 'infix'):
         ops = []
         for k, t in rest:
@@ -535,22 +567,109 @@ def read(source: str) -> Read:
     for key in sorted(order, key=lambda k: min(s[0] for s in building[k].spans)):
         unit = building[key]
         spans = sorted(set(unit.spans))
-        code = ' '.join(normalized(lexed, start, end) for _, _, start, end in spans)
+        code = '\n'.join(normalized(lexed, start, end) for _, _, start, end in spans)
         units.append(Unit(key, unit.kind, tuple((first + 1, last + 1) for first, last, _, _ in spans),
                           digest(code), code))
     return Read(tuple(units), tuple(sorted(set(unread))))
 
 
-def test_names(unit: Unit) -> tuple[str, ...]:
-    """The names of the test cases and groups a unit of a test module declares: the string literal after `testCase`,
-    `testProperty`, `testGroup` and the other tasty and hspec functions in TEST_FUNCTIONS."""
-    return tuple(dict.fromkeys(m.group(2) for m in TEST_NAME.finditer(unit.code)))
+CASE_FUNCTIONS = frozenset(('testCase', 'testCaseSteps', 'testCaseInfo', 'testProperty', 'testPropertyNamed',
+                            'goldenVsString', 'goldenVsFile', 'goldenVsStringDiff', 'it', 'xit', 'specify', 'prop'))
+GROUP_FUNCTIONS = frozenset(('testGroup', 'describe', 'xdescribe', 'context'))
+# The registrations that are never anything else: one of them that is not given its name as a literal (a name built
+# at run time, or the function passed on) leaves its test unresolved. `it`, `prop`, `context` and the like are common
+# variable names, so they count only when a literal follows.
+TASTY = frozenset(('testCase', 'testCaseSteps', 'testCaseInfo', 'testProperty', 'testPropertyNamed', 'testGroup',
+                   'goldenVsString', 'goldenVsFile', 'goldenVsStringDiff'))
+CODE_TOKEN = re.compile(r"""
+    (?P<string>"(?:[^"\\\n]|\\.)*")
+  | (?P<char>'(?:[^'\\\n]|\\.)')
+  | (?P<name>(?:[A-Z][\w']*\.)*[A-Za-z_][\w']*)
+  | (?P<op>[!#$%&*+./<=>?@\\^|\-~:]+)
+  | (?P<bracket>[()\[\]{}])
+  | (?P<comma>,)
+  | (?P<other>\S)
+""", re.VERBOSE)
 
 
-TEST_FUNCTIONS = ('testCase', 'testCaseSteps', 'testCaseInfo', 'testProperty', 'testPropertyNamed', 'testGroup',
-                  'goldenVsString', 'goldenVsFile', 'it', 'xit', 'describe', 'xdescribe', 'context', 'specify',
-                  'prop')
-TEST_NAME = re.compile(r'(?<![\w.\'])(' + '|'.join(TEST_FUNCTIONS) + r')\s+"((?:[^"\\]|\\.)*)"')
+@dataclass(frozen=True)
+class TestCase:
+    """A test case a module registers: `test <name>` (with ` (n)` for the n-th of one name), the first line of the
+    definition that registers it, and the digest of its registration with the code of every top-level value of the
+    module it reaches, so that a change to the property or assertion it runs changes it."""
+    key: str
+    line: int
+    digest: str
+
+
+@dataclass(frozen=True)
+class TestCases:
+    """The test cases of a module, and whether a registration could not be resolved (its name is not a literal):
+    then only the module as a whole stands for its tests."""
+    cases: tuple[TestCase, ...]
+    unresolved: bool
+
+
+def code_tokens(code: str) -> list[tuple[str, str, int, bool]]:
+    """(kind, text, indentation of its line, whether it starts its line) of each token of a unit's code."""
+    out = []
+    for line in code.split('\n'):
+        indent = len(line) - len(line.lstrip())
+        first = True
+        for m in CODE_TOKEN.finditer(line):
+            out.append((m.lastgroup or 'other', m.group(), indent, first))
+            first = False
+    return out
+
+
+def test_cases(read: Read) -> TestCases:
+    """The test cases the units of a module register, each with the code it reaches."""
+    values = {u.key.split(' ', 1)[1]: u for u in read.units if u.key.startswith('value ')}
+    cases: list[TestCase] = []
+    seen: dict[str, int] = {}
+    unresolved = False
+    for unit in read.units:
+        if unit.key == 'module':
+            continue
+        toks = code_tokens(unit.code)
+        for i, (kind, text, indent, _) in enumerate(toks):
+            function = text.rsplit('.', 1)[-1] if kind == 'name' else ''
+            if function not in CASE_FUNCTIONS and function not in GROUP_FUNCTIONS:
+                continue
+            literal = i + 1 < len(toks) and toks[i + 1][0] == 'string'
+            if not literal:
+                unresolved = unresolved or function in TASTY
+                continue
+            if function in GROUP_FUNCTIONS:
+                continue
+            name = toks[i + 1][1][1:-1]
+            depth, k = 0, i + 2
+            while k < len(toks):
+                t_kind, t_text, t_indent, t_first = toks[k]
+                if t_kind == 'bracket' and t_text in '([{':
+                    depth += 1
+                elif t_kind == 'bracket':
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif depth == 0 and (t_kind == 'comma' or (t_first and t_indent <= indent)):
+                    break
+                k += 1
+            registration = ' '.join(t for _, t, _, _ in toks[i:k])
+            reached: dict[str, Unit] = {}
+            pending = [t for kd, t, _, _ in toks[i:k] if kd == 'name']
+            while pending:
+                word = pending.pop()
+                target = values.get(word)
+                if target is None or target.key == unit.key or word in reached:
+                    continue
+                reached[word] = target
+                pending.extend(t for kd, t, _, _ in code_tokens(target.code) if kd == 'name')
+            seen[name] = seen.get(name, 0) + 1
+            key = f'test {name}' if seen[name] == 1 else f'test {name} ({seen[name]})'
+            body = '\n'.join([registration] + [reached[w].code for w in sorted(reached)])
+            cases.append(TestCase(key, unit.line, digest(body)))
+    return TestCases(tuple(cases), unresolved)
 
 
 def main(argv: list[str]) -> int:

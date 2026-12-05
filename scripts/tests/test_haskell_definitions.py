@@ -115,21 +115,38 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(unit(MODULE, 'type Tagged').kind, 'data')
         self.assertEqual(len(unit(MODULE, 'type Tagged').lines), 2)
 
-    def test_the_module_header_ends_where_its_export_list_closes_and_keeps_the_pragmas(self):
+    def test_the_module_header_ends_where_its_export_list_closes_and_keeps_the_pragmas_and_imports(self):
         header = unit(MODULE, 'module')
-        self.assertEqual(header.lines, ((1, 1), (2, 2), (5, 9)))
+        self.assertEqual(header.lines, ((1, 1), (2, 2), (5, 9), (11, 11), (12, 12)))
 
-    def test_a_comment_reflow_or_reindentation_keeps_the_digest_and_a_code_change_changes_it(self):
+    def test_a_comment_or_spacing_edit_keeps_the_digest_and_a_code_change_changes_it(self):
         base = unit(MODULE, 'value leiosQuorumPossible').digest
         edits = [
             MODULE.replace('-- the seats with a key', '-- {- reworded -} seats'),
-            MODULE.replace('  seated >= threshold', '  seated\n    >= threshold'),
+            MODULE.replace('  seated >= threshold', '  seated  >=   threshold'),
             MODULE.replace('-- | Whether the committee can reach a quorum.', '{- | Whether\n  it can. -}'),
         ]
         for edited in edits:
             self.assertEqual(unit(edited, 'value leiosQuorumPossible').digest, base)
         self.assertNotEqual(unit(MODULE.replace('threshold = 2', 'threshold = 3'),
                                  'value leiosQuorumPossible').digest, base)
+
+    def test_layout_is_code_a_statement_dedented_out_of_its_block_changes_the_digest(self):
+        source = ('leave :: IO ()\nleave = do\n  when member $ do\n    leaveBudget\n    floorLeave\n  pure ()\n')
+        dedented = source.replace('    floorLeave', '  floorLeave')
+        self.assertNotEqual(unit(source, 'value leave').digest, unit(dedented, 'value leave').digest)
+
+    def test_imports_and_their_cpp_conditions_are_the_module_unit(self):
+        source = ("module M where\n\n#if MIN_VERSION_base(4,18,0)\nimport Data.List (foldl')\n#endif\n"
+                  "import qualified Data.Map as Map\n\nf :: Int\nf = 1\n")
+        self.assertEqual(keys(source), ['module', 'value f'])
+        for edited in (source.replace('4,18,0', '4,19,0'), source.replace('Data.Map', 'Data.Map.Strict')):
+            self.assertNotEqual(unit(source, 'module').digest, unit(edited, 'module').digest)
+            self.assertEqual(unit(source, 'value f').digest, unit(edited, 'value f').digest)
+
+    def test_an_operator_defined_on_a_section_shares_its_signature_key(self):
+        source = '(.:) :: (c -> d) -> (a -> b -> c) -> a -> b -> d\n(f .: g) x0 x1 = f (g x0 x1)\n'
+        self.assertEqual(keys(source), ['value .:'])
 
     def test_a_literal_is_code_and_hides_what_looks_like_a_comment_or_a_bracket(self):
         source = 'f :: String\nf = "a -- b {- c ("\n\ng :: Char\ng = \'(\'\n\nh :: Int\nh = 1\n'
@@ -177,15 +194,57 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(keys(source), ['value f'])
 
 
-class TestNamesTest(unittest.TestCase):
-    def test_tasty_and_hspec_names(self):
-        source = ('tests :: TestTree\ntests = testGroup "Mempool"\n  [ testCase "capacity is zero" test1\n'
-                  '  , testProperty "fresh max" prop1\n  ]\n\nspec :: Spec\nspec = describe "LEDGERS" $ do\n'
-                  '  it "refuses an oversized block" $ pure ()\n  prop "round trips" $ \\x -> x == x\n')
-        read = hd.read(source)
-        names = {u.key: hd.test_names(u) for u in read.units}
-        self.assertEqual(names['value tests'], ('Mempool', 'capacity is zero', 'fresh max'))
-        self.assertEqual(names['value spec'], ('LEDGERS', 'refuses an oversized block', 'round trips'))
+class TestCasesTest(unittest.TestCase):
+    SPEC = ('''module Test.Capacity where
+
+import qualified Test.Tasty.QuickCheck as TT
+import Test.Tasty.HUnit (testCase)
+
+tests :: TestTree
+tests =
+  testGroup
+    "Capacity"
+    [ TT.testProperty "Dijkstra without a quorum" prop_noQuorum
+    , testCase "transaction" $
+        measure 1 @?= 2
+    ]
+
+prop_noQuorum :: Property
+prop_noQuorum = capacityOf emptyCommittee === zero
+
+emptyCommittee :: Committee
+emptyCommittee = []
+
+spec :: Spec
+spec = describe "LEDGERS" $ do
+  it "refuses an oversized block" $ pure ()
+  prop "round trips" $ \\x -> x == x
+''')
+
+    def cases(self, source: str) -> dict[str, str]:
+        found = hd.test_cases(hd.read(source))
+        self.assertFalse(found.unresolved)
+        return {c.key: c.digest for c in found.cases}
+
+    def test_each_case_is_keyed_by_its_name_qualified_registrations_included(self):
+        self.assertEqual(sorted(self.cases(self.SPEC)), [
+            'test Dijkstra without a quorum', 'test refuses an oversized block', 'test round trips',
+            'test transaction'])
+
+    def test_a_change_to_the_property_or_what_it_reaches_changes_only_its_case(self):
+        base = self.cases(self.SPEC)
+        for edited in (self.SPEC.replace('emptyCommittee = []', 'emptyCommittee = [Seat 1 Nothing]'),
+                       self.SPEC.replace('=== zero', '=== one')):
+            changed = {k for k, v in self.cases(edited).items() if base[k] != v}
+            self.assertEqual(changed, {'test Dijkstra without a quorum'})
+        changed = {k for k, v in self.cases(self.SPEC.replace('@?= 2', '@?= 3')).items() if base[k] != v}
+        self.assertEqual(changed, {'test transaction'})
+
+    def test_a_registration_whose_name_is_not_a_literal_leaves_the_module_unresolved(self):
+        source = 'tests :: TestTree\ntests = testProperty (show n) prop\n'
+        self.assertTrue(hd.test_cases(hd.read(source)).unresolved)
+        # a variable named like an hspec function is not a registration
+        self.assertFalse(hd.test_cases(hd.read('f :: Int -> Int\nf it = it + 1\n')).unresolved)
 
 
 if __name__ == '__main__':
