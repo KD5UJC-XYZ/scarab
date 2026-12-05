@@ -51,6 +51,14 @@ if [ ! -s grafana/dashboards/imported/node-exporter-full.json ]; then
     || echo "could not fetch the Node Exporter Full dashboard; skipped"
 fi
 docker compose up -d --remove-orphans
+# compose recreates a container only when its definition changed, so Prometheus is told of new files here. Its rules
+# and scrape.d/ are directories and take a reload; prometheus.yml is mounted as one file, which tar replaced (a new
+# inode), so the container still reads the old one until it restarts.
+if docker compose exec -T prometheus cat /etc/prometheus/prometheus.yml | cmp -s - prometheus/prometheus.yml; then
+  docker compose kill -s SIGHUP prometheus
+else
+  docker compose restart prometheus
+fi
 docker compose ps --format '{{.Name}} {{.Status}}'
 REMOTE
     ;;

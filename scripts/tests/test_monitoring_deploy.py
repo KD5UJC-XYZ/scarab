@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """`ops/monitoring/deploy.sh server` keeps the operator's own files on a redeploy (ops/monitoring/README.md, "The
 operator's own files"): it never ships `.env`, `data/`, the receivers or `prometheus/scrape.d/`, creates that
-directory empty and leaves privately named rules, tests and dashboards alone.
+directory empty, leaves privately named rules, tests and dashboards alone, and tells Prometheus of what it copied.
 
 deploy.sh runs from a copy of `ops/monitoring` whose checkout also holds operator files of its own, against a
 directory standing in for the server: `ssh` runs the command here, and `docker`, `chown` and `curl` are stand-ins
@@ -109,6 +109,13 @@ class DeployServerTest(unittest.TestCase):
         self.assertEqual((self.remote / "alertmanager" / "alertmanager.yml").read_bytes(),
                          (SERVER / "alertmanager" / "alertmanager.example.yml").read_bytes())
         self.assertNotEqual((self.remote / ".env").read_text(), LOCAL_FILES["server/.env"])
+
+    def test_prometheus_is_reloaded_or_restarted_for_what_was_copied(self):
+        current = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        self.assertIn("compose kill -s SIGHUP prometheus", self.deploy(container_config=current))
+        calls = self.deploy(container_config="# the prometheus.yml of an earlier deploy\n")
+        self.assertIn("compose restart prometheus", calls)
+        self.assertNotIn("compose kill -s SIGHUP prometheus", calls)
 
     def test_prometheus_reads_the_scrape_directory(self):
         compose = (SERVER / "compose.yaml").read_text()
