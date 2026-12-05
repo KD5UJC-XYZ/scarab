@@ -161,11 +161,51 @@ UNIX_DISABLED_COLLECTORS=arp,netdev,netstat,softnet SSH_OPTS="-p 2222" \
   ./deploy.sh agent <user>@<worker> /home/<user>/git/scarab/monitoring-agent worker-b <server VPN address>
 ```
 
-Rerunning a deploy updates the files and restarts what changed; the server's `.env` and data are
-kept. Containers restart with the host (`restart: unless-stopped`).
+Rerunning a deploy updates the files, recreates the containers whose definition changed and reloads Prometheus
+(restarting it when `prometheus.yml` changed, since that file is mounted on its own); the server's `.env`, data and
+the operator's own files below are kept. Containers restart with the host (`restart: unless-stopped`).
 
-To try the server locally: copy `server/.env.example` to `server/.env`, set a password, and
-`docker compose up -d` in `server/` (ports on 127.0.0.1).
+To try the server locally: copy `server/.env.example` to `server/.env`, set a password, `mkdir -p
+prometheus/scrape.d` and `docker compose up -d` in `server/` (ports on 127.0.0.1).
+
+### The operator's own files
+
+A deployment adds what the repository must not hold: scrape jobs for hosts that run no agent, alert rules and
+dashboards of its own, the receivers. `deploy.sh server` copies the repository's `server/` over the server's
+directory with `tar`, which replaces a file of the same name and deletes nothing, and never ships these paths:
+`.env`, `data/`, `alertmanager/alertmanager.yml` and `prometheus/scrape.d/`.
+
+| What | Where on the server | On a redeploy |
+|---|---|---|
+| Receivers | `alertmanager/alertmanager.yml` | Never shipped; written from the example only when missing. |
+| Scrape jobs | `prometheus/scrape.d/*.yml` | Never shipped; the directory is created empty when missing. `prometheus.yml` appends its files' jobs (`scrape_config_files`). |
+| Alert rules | `prometheus/rules/<name>.yml` | Kept if the repository has no file of that name; loaded by `rule_files`. |
+| Rule tests | `prometheus/tests/<name>.test.yml` | Kept likewise (run with `promtool test rules`; not loaded). |
+| Dashboards | `grafana/dashboards/<name>.json` | Kept likewise; Grafana provisions them with the stack's own. |
+
+A file in `scrape.d/` holds a top-level `scrape_configs:` list, as `prometheus.yml` does:
+
+```yaml
+scrape_configs:
+  - job_name: my-exporter
+    static_configs:
+      - targets: ["<address>:<port>"]
+        labels: {host: <host>}
+```
+
+The naming rule, since a deploy overwrites whatever shares a name with a file of the repository's:
+
+- a private rule, test or dashboard file takes a name no file under `ops/monitoring/server/` has (`git ls-files`), for
+  example with a prefix of the deployment's own, and a dashboard a `uid` no committed dashboard uses;
+- a job name is unique across `prometheus.yml` and every `scrape.d/` file (Prometheus refuses a duplicate);
+- a backup kept in `scrape.d/` or `rules/` does not end in `.yml`, nor one in `grafana/dashboards/` in `.json`, or it is
+  loaded beside the file it backs up.
+
+A file the repository deletes stays on the server until removed there. After changing a private file, check the
+configuration with `promtool check config` in the `prom/prometheus` image, with `scrape.d/` and `rules/` mounted where
+the compose file mounts them, then reload: `docker compose kill -s SIGHUP prometheus` in the server's directory.
+These files name the deployment's own hosts, so they belong in a repository of the operator's, not this one; keep
+them versioned there with a check that compares them with what is on the server.
 
 ## Runs
 
