@@ -346,6 +346,71 @@ class GuardTest(unittest.TestCase):
         self.fixture.source(CODE + '\n  def sneaked(n: Int): Int = n\n')
         self.fixture.set_baseline('def net.KeepAlive.sneaked', None)
 
+    def add_area(self, name: str, root: str, source: str, code: str) -> None:
+        """A second area, `name`, over `root`, with one source."""
+        path = self.fixture.root / root / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code)
+        (self.fixture.root / guard.MAP / name).mkdir(parents=True, exist_ok=True)
+        (self.fixture.root / guard.MAP / name / guard.AREA_FILE).write_text(
+            guard.render({'area': name, 'roots': [root]}))
+
+    def test_a_new_area_takes_its_first_baseline_and_then_it_only_shrinks(self):
+        root = self.fixture.root
+        self.commit_base()
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.add_area('more', 'more/src/main/scala', 'xyz/kd5ujc/scarab/more/Forge.scala',
+                      'package xyz.kd5ujc.scarab.more\n\nobject Forge:\n  def forge(n: Int): Int = n\n')
+        self.assertEqual(self.fixture.run('--tidy')[0], 0)
+        status, out = self.fixture.run()
+        self.assertEqual(status, 1, out)
+        self.assertIn('more: a new area whose definitions are not all listed: run with --write-baseline', out)
+        status, out = self.fixture.run('--write-baseline')
+        self.assertEqual(status, 0, out)
+        more = root / guard.MAP / 'more/more/Forge.json'
+        self.assertEqual(json.loads(more.read_text())['baseline'],
+                         {'object more.Forge': None, 'def more.Forge.forge': None})
+        status, out = self.fixture.run()
+        self.assertEqual(status, 0, out)
+        self.assertIn('more: an area its base does not have: its first baseline is admitted, 2 definitions', out)
+        self.sneak()
+        status, out = self.fixture.run()
+        self.assertEqual(status, 1, out)
+        self.assertIn('  net: def net.KeepAlive.sneaked', out, 'an area its base has still only shrinks')
+        self.fixture.source(CODE)
+        body = self.fixture.document()
+        del body['baseline']['def net.KeepAlive.sneaked']
+        self.fixture.write(body)
+        git(root, 'add', '.')
+        git(root, 'commit', '-q', '-m', 'the new area')
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        (root / 'more/src/main/scala/xyz/kd5ujc/scarab/more/Forge.scala').write_text(
+            'package xyz.kd5ujc.scarab.more\n\nobject Forge:\n  def forge(n: Int): Int = n\n\n'
+            '  def sneaked(n: Int): Int = n\n')
+        body = json.loads(more.read_text())
+        body['baseline']['def more.Forge.sneaked'] = None
+        more.write_text(guard.render(body))
+        status, out = self.fixture.run('--write-baseline')
+        self.assertEqual(status, 1, out)
+        self.assertIn('  more: def more.Forge.sneaked', out, 'once its base has the area, its baseline only shrinks')
+
+    def test_a_renamed_area_or_a_root_its_base_held_admits_no_key(self):
+        root = self.fixture.root
+        self.commit_base()
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.sneak()
+        renamed = root / guard.MAP / 'renamed'
+        (root / guard.MAP / 'net').rename(renamed)
+        (renamed / guard.AREA_FILE).write_text(guard.render({'area': 'renamed', 'roots': ['net/src/main/scala']}))
+        (root / guard.BASELINE).write_text(guard.render(guard.baseline_document(['renamed'])))
+        for args in ((), ('--write-baseline',)):
+            with self.subTest(args=args):
+                status, out = self.fixture.run(*args)
+                self.assertEqual(status, 1, out)
+                self.assertIn('renamed: an area its base does not have, over net/src/main/scala, which its base\'s '
+                              'area net held (net/src/main/scala)', out)
+                self.assertIn('  renamed: def net.KeepAlive.sneaked', out)
+
     def test_writing_the_baseline_checks_its_growth_first(self):
         self.commit_base()
         git(self.fixture.root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
