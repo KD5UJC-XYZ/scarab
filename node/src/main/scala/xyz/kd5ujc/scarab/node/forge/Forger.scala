@@ -1876,8 +1876,9 @@ final class Forger[F[_]: Async, S](
     * scaled by the share read for the slot (`scaleEbCapacity` of `readEbCapacityScale`,
     * `NodeKernel/Forge.hs:784-789` at ouroboros-consensus 2416493b), or none where the node keeps
     * no endorser block ([[onForgedEb]]). Where it is nothing, the block announces none. Parameters
-    * whose endorser block the LeiosFetch codec cannot carry stop the node, as `guardLeiosWireLimit`
-    * 's `error` stops the reference's (`Shelley/Ledger/Mempool.hs:915-939`).
+    * whose endorser block the LeiosFetch codec cannot carry stop the node while a quorum is
+    * possible, as `guardLeiosWireLimit` 's `error` stops the reference's
+    * (`Shelley/Ledger/Mempool.hs:915-939` at 2416493b).
     */
   private def endorserLimit(params: ProtocolParams, nes: NewEpochState[Dijkstra])(using
       Raise[F, Fatal]

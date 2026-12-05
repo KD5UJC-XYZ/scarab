@@ -854,7 +854,7 @@ object DijkstraLedger:
     * node when the pool first learns them. The reservation is `mempoolEbReservation` of the state's
     * `ebCapacityTxMeasure` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:954-958`,
     * [[Capacity.ebCapacityTxMeasure]]): zero while the committee of the state's epoch cannot reach
-    * a quorum.
+    * a quorum, and then without the wire limit's refusal, which applies only to a quorate state.
     */
   def of(
       nes: NewEpochState[Dijkstra]
