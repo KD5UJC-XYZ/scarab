@@ -1,0 +1,7 @@
+### Fixed (forging, #1573)
+
+- Under the Leios build a pool forges no endorser block, and its mempool reserves no room for one, while the
+  committee of the epoch cannot reach a quorum: the seats with a voting key must weigh at least
+  `leiosQuorumStakeThreshold`, as the rc-2026w49 build's `ebCapacityTxMeasure` requires. Before, Scarab forged
+  endorser blocks that no committee could certify, and each one stepped the reference nodes' adaptive
+  endorser-block capacity down.
