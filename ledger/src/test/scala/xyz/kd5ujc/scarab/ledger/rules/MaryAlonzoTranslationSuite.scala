@@ -47,10 +47,11 @@ class MaryAlonzoTranslationSuite extends FunSuite:
     val gov = nes.es.ls.utxo.gov
     Vector(gov.curPParams, gov.prevPParams) ++ gov.futurePParams.nextParams
 
-  // A network that starts in Byron or Shelley: its Mary parameters are those of the genesis
+  // A public network (Preview starts in Alonzo, through the translations at its first slot): its
+  // Mary parameters are those of the genesis
   // (`translatedFromGenesis`, the Alonzo genesis's fields already in the flat record, PlutusV1 its
   // only cost model), so the upgrade gives what the record holds, with the minimum UTxO value gone.
-  Vector("mainnet", "preprod").foreach { network =>
+  Vector("mainnet", "preprod", "preview").foreach { network =>
     test(s"$network: entering Alonzo changes nothing of the genesis's parameters but the minimum") {
       val shelley = json(s"fixtures/$network/genesis/shelley-genesis.json")
       val alonzo = json(s"fixtures/$network/genesis/alonzo-genesis.json")

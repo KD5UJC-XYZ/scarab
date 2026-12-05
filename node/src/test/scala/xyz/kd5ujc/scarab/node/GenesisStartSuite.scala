@@ -843,6 +843,67 @@ class GenesisStartSuite extends FunSuite:
     assertEquals(nes.es.ls.utxo.gov.drepPulsing.ratify.enact.params.costModels.get(1), None)
   }
 
+  /** A chain that starts in Conway is carried from Shelley through every era to Conway at its first
+    * slot (`GenesisStart.translateTo`). Its parameters hold the Conway genesis's PlutusV3 model
+    * from the start (`translatedFromGenesis`), but each era's translation is the reference's:
+    * Mary's to Alonzo upgrades them with the Alonzo genesis, PlutusV1 the only cost model
+    * (`upgradePParams`, cardano-ledger f649f975 `Alonzo/PParams.hs:599-633`), Babbage's keeps them,
+    * and Conway's adds the Conway genesis's PlutusV3 model again (`Conway/Translation.hs:109`).
+    */
+  test(
+    "a Conway start's passing Alonzo and Babbage states hold PlutusV1 alone, its Conway one V3"
+  ) {
+    val shelleyJson = json("shelley-genesis.json")
+    val params = ProtocolParams
+      .translatedFromGenesis(
+        shelleyJson,
+        json("alonzo-genesis.json"),
+        Some(json("conway-genesis.json"))
+      )
+      .fold(e => fail(e.message), identity)
+    assertEquals(params.costModels.keySet, Set(0, 2))
+    val genDelegs = GenesisState.genDelegs(shelleyJson).fold(e => fail(e.message), identity)
+    val shelley = Handover
+      .toShelley(
+        xyz.kd5ujc.scarab.ledger.rules.FromByron(genDelegs, params, setup.globals.maxSupply),
+        EpochNo.fromUnsigned(0L),
+        Map.empty,
+        StateLayout.Node11_1
+      )
+      .fold(e => fail(e.toString), identity)
+    val globals = Globals(setup.globals, setup.genesis.geometry)
+    def at(era: xyz.kd5ujc.scarab.protocol.Era) =
+      GenesisStart
+        .translateTo(
+          globals,
+          era,
+          xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(ShelleyBasedEra.SShelley, shelley)
+        )
+        .fold(e => fail(e.toString), identity)
+    val v1Only =
+      Vector(xyz.kd5ujc.scarab.protocol.Era.Alonzo, xyz.kd5ujc.scarab.protocol.Era.Babbage)
+        .map(at)
+        .flatMap {
+          case xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(ShelleyBasedEra.SAlonzo, a) =>
+            Vector(a.es.ls.utxo.gov.curPParams, a.es.ls.utxo.gov.prevPParams)
+          case xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(ShelleyBasedEra.SBabbage, b) =>
+            Vector(b.es.ls.utxo.gov.curPParams, b.es.ls.utxo.gov.prevPParams)
+          case other => fail(s"not Alonzo or Babbage: $other")
+        }
+    assertEquals(v1Only.size, 4)
+    v1Only.foreach(p => assertEquals(p.costModels, params.costModels.view.filterKeys(_ == 0).toMap))
+    val v3 = setup.globals.conway.map(_.plutusV3CostModel).getOrElse(fail("no Conway genesis"))
+    at(xyz.kd5ujc.scarab.protocol.Era.Conway) match
+      case xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(ShelleyBasedEra.SConway, c) =>
+        Vector(c.es.ls.utxo.gov.curPParams, c.es.ls.utxo.gov.prevPParams).foreach(p =>
+          assertEquals(p.costModels, params.costModels)
+        )
+      case other => fail(s"not Conway: $other")
+    assertEquals(params.costModels.get(2), Some(v3))
+    // the start itself: the previous parameters hold PlutusV1 and the Conway genesis's PlutusV3
+    assertEquals(nes.es.ls.utxo.gov.prevPParams.costModels, params.costModels)
+  }
+
   private def byronStart(name: String, value: Json): Json = name match
     case "configuration.yaml" =>
       Vector("Shelley", "Allegra", "Mary", "Alonzo", "Babbage", "Conway").zipWithIndex

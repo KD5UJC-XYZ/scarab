@@ -22,8 +22,11 @@
   "def ledger.rules.Translate.maryToAlonzo": {
    "class": "Mirror",
    "digest": "52f925fad204ed75",
-   "note": "each parameter record upgraded with the Alonzo genesis's upgrade (upgradePParams), read from and written to the flat record by the era's glue; the proposals by upgradePParamsUpdate def",
-   "structure": "same",
+   "evidence": [
+    "MaryAlonzoRecordedSuite"
+   ],
+   "note": "each parameter record upgraded with the Alonzo genesis's upgrade (upgradePParams) and the proposals by upgradePParamsUpdate def; the records are read from and written to the node's flat record by the era's glue, so a record outside Mary's types, which only a damaged one holds, is a TickFailure where the reference's translation has no failure (Void)",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
