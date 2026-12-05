@@ -122,7 +122,9 @@ class FixtureCoverageTest(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 path = ROOT / ".github/workflows" / f"{workflow}.yml"
                 steps = read_yaml(path.read_text())["jobs"][job]["steps"]
-                [gate] = [step for step in steps if step.get("run") == command]
+                gates = [step for step in steps if step.get("run") == command]
+                self.assertEqual(len(gates), 1, f"{job} must run the candidate coverage check once")
+                gate = gates[0]
                 self.assertNotIn("if", gate)
                 self.assertNotIn("continue-on-error", gate)
                 result = subprocess.run([*gate["run"].split(), "--root", str(self.root)], cwd=ROOT,
