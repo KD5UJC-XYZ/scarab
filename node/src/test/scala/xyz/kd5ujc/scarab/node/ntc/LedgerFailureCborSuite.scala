@@ -157,6 +157,7 @@ class LedgerFailureCborSuite extends FunSuite:
     )
     val head = "8182018182008204" + "8205" + "82" + "01"
     assertEquals(era(LedgerMempoolEra.SShelley, failure), head + "c249" + "01" + "00" * 8)
+    // the flat writer: the low 64 bits of 2^64, zero, in eight bytes
     assertEquals(
       flat(
         Era.Shelley,
@@ -169,7 +170,6 @@ class LedgerFailureCborSuite extends FunSuite:
           )
         )
       ),
-      // the low 64 bits of 2^64, zero, in eight bytes
       Some(head + "1b" + "00" * 8)
     )
   }
