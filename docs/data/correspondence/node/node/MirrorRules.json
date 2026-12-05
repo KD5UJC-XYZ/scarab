@@ -82,5 +82,65 @@
   "val node.MirrorRules.ConwayBodyRun.run": null,
   "val node.MirrorRules.EraBodyRun#run": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.MirrorRules.Scriptless",
+    "def node.MirrorRules.Scriptless#declared",
+    "def node.MirrorRules.Scriptless#hasScripts",
+    "def node.MirrorRules.Scriptless#preparable",
+    "def node.MirrorRules.Scriptless#prepare",
+    "def node.MirrorRules.Scriptless#serial"
+   ],
+   "reason": "the body program of a run that evaluates no Plutus script, in the interface of Scarab's phase-2 workers (ADR 0018): run serially, never prepared; the reference has no such worker interface"
+  },
+  {
+   "definitions": [
+    "def node.MirrorRules.AllegraBodyRun.era",
+    "def node.MirrorRules.AllegraBodyRun.eraField",
+    "def node.MirrorRules.AllegraBodyRun.evidence",
+    "def node.MirrorRules.AllegraBodyRun.header",
+    "def node.MirrorRules.AllegraBodyRun.pparams",
+    "def node.MirrorRules.AllegraBodyRun.read",
+    "def node.MirrorRules.AllegraBodyRun.refused",
+    "def node.MirrorRules.MaryBodyRun.era",
+    "def node.MirrorRules.MaryBodyRun.eraField",
+    "def node.MirrorRules.MaryBodyRun.evidence",
+    "def node.MirrorRules.MaryBodyRun.header",
+    "def node.MirrorRules.MaryBodyRun.pparams",
+    "def node.MirrorRules.MaryBodyRun.read",
+    "def node.MirrorRules.MaryBodyRun.refused",
+    "def node.MirrorRules.ShelleyBodyRun#era",
+    "def node.MirrorRules.ShelleyBodyRun#eraField",
+    "def node.MirrorRules.ShelleyBodyRun#evidence",
+    "def node.MirrorRules.ShelleyBodyRun#header",
+    "def node.MirrorRules.ShelleyBodyRun#pparams",
+    "def node.MirrorRules.ShelleyBodyRun#read",
+    "def node.MirrorRules.ShelleyBodyRun#refused",
+    "def node.MirrorRules.ShelleyBodyRun.era",
+    "def node.MirrorRules.ShelleyBodyRun.eraField",
+    "def node.MirrorRules.ShelleyBodyRun.evidence",
+    "def node.MirrorRules.ShelleyBodyRun.header",
+    "def node.MirrorRules.ShelleyBodyRun.pparams",
+    "def node.MirrorRules.ShelleyBodyRun.read",
+    "def node.MirrorRules.ShelleyBodyRun.refused",
+    "object node.MirrorRules.AllegraBodyRun",
+    "object node.MirrorRules.MaryBodyRun",
+    "object node.MirrorRules.ShelleyBodyRun",
+    "trait node.MirrorRules.ShelleyBodyRun",
+    "val node.MirrorRules.AllegraBodyRun.run",
+    "val node.MirrorRules.MaryBodyRun.run",
+    "val node.MirrorRules.ShelleyBodyRun#run",
+    "val node.MirrorRules.ShelleyBodyRun.run"
+   ],
+   "reason": "the node's per-era dispatch for the eras without phase 2 (#85): which block run, TPraos header and header evidence, block reader, parameter reading and refusal route each of Shelley, Allegra and Mary takes, as EraBodyRun does for the eras with phase 2. Scala plumbing selecting mapped parts; the rules they select are the ledger area's, and the reference reaches them through the hard-fork combinator's per-era instances, not a table of its own"
+  },
+  {
+   "definitions": [
+    "def node.MirrorRules.shelleyDefect"
+   ],
+   "reason": "the node's placement of a Shelley-, Allegra- or Mary-era block's defect into its typed chain errors (ERR-1), as conwayDefect does for Conway: Scarab's error routing, no upstream counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorRules.scala"
 }
