@@ -1,28 +1,209 @@
 {
- "baseline": {
-  "class node.mempool.EbMeasure": [
-   {
-    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
-    "lines": [
-     822,
-     843
-    ],
-    "repository": "IntersectMBO/ouroboros-consensus",
-    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-    "symbol": "DijkstraEbMeasure"
-   }
-  ],
-  "def node.mempool.EbCapacityScale.apply": null,
-  "def node.mempool.EbCapacityScale.factor": null,
-  "def node.mempool.EbCapacityScale.of": null,
-  "def node.mempool.EbMeasure#+": null,
-  "def node.mempool.EbMeasure#within": null,
-  "def node.mempool.EbMeasure.of": null,
-  "object node.mempool.EbCapacityScale": null,
-  "object node.mempool.EbMeasure": null,
-  "type node.mempool.EbCapacityScale": null,
-  "val node.mempool.EbCapacityScale.full": null,
-  "val node.mempool.EbMeasure.zero": null
+ "entries": {
+  "class node.mempool.EbMeasure": {
+   "class": "Mirror",
+   "digest": "28b6571fc9d25837",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "its two fields, the closure's measure and the bytes of the references without the body's head; the bytes a Long where the reference's are IgnoringOverflow ByteSize32 (the sum is +'s)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      836,
+      847
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "DijkstraEbMeasure"
+    }
+   ]
+  },
+  "def node.mempool.EbCapacityScale.apply": {
+   "class": "Mirror",
+   "digest": "57b2f1ba31abc419",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "scaleDijkstraEbMeasure, scaleEbCapacity of Dijkstra: each component of the closure and the references the factor times it, rounded down",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      863,
+      886
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "scaleDijkstraEbMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      1015,
+      1015
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "scaleEbCapacity"
+    }
+   ]
+  },
+  "def node.mempool.EbMeasure#+": {
+   "class": "Mirror",
+   "digest": "bdd2645c76d17575",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "plus of the Measure derived via InstantiatedAt Generic: pointwise. The reference's byte components add modulo 2^32 (IgnoringOverflow); Scarab's add exactly, which differs only for a sum of 4 GiB of one component, more than any pool holds",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      845,
+      847
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "Measure"
+    }
+   ]
+  },
+  "def node.mempool.EbMeasure#within": {
+   "class": "Mirror",
+   "digest": "c83dadf3cdae0711",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "the partial order of Data.Measure (<=, the order min induces) on the derived Measure: every component of the closure and the references at most the limit's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      845,
+      847
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "Measure"
+    },
+    {
+     "file": "measures/src/Data/Measure.hs",
+     "lines": [
+      35,
+      36
+     ],
+     "repository": "IntersectMBO/cardano-base",
+     "revision": "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c",
+     "symbol": "<="
+    }
+   ]
+  },
+  "def node.mempool.EbMeasure.of": {
+   "class": "Mirror",
+   "digest": "3bd49d6a133b3b50",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "txEbMeasureDijkstra (txEbMeasure of Dijkstra, :1008): the closure the transaction's measure, the reference encodeLeiosEbItemSize of the measure's bytes (LeiosEb.itemSize)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      852,
+      859
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "txEbMeasureDijkstra"
+    }
+   ]
+  },
+  "type node.mempool.EbCapacityScale": {
+   "class": "Mirror",
+   "digest": "1edff7019f9b2876",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "the factor readEbCapacityScale gives the forge, a Rational; the type holds it in [0, 1], where every scale of the reference's controller is (aebMinScale to 1)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      497,
+      511
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "readEbCapacityScale"
+    }
+   ]
+  },
+  "val node.mempool.EbCapacityScale.full": {
+   "class": "Mirror",
+   "digest": "b6625070bc3200a2",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "the scale without adaptive endorsements, pure 1: the whole capacity",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      500,
+      502
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "readEbCapacityScale"
+    }
+   ]
+  },
+  "val node.mempool.EbMeasure.zero": {
+   "class": "Mirror",
+   "digest": "b67545ba5d27314d",
+   "evidence": [
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "zero of the Measure derived via InstantiatedAt Generic: every component zero",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      845,
+      847
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "Measure"
+    }
+   ]
+  }
  },
+ "glue": [
+  {
+   "definitions": [
+    "object node.mempool.EbCapacityScale",
+    "object node.mempool.EbMeasure"
+   ],
+   "reason": "a companion object: the home of members mapped on their own, with no code of its own"
+  },
+  {
+   "definitions": [
+    "def node.mempool.EbCapacityScale.factor",
+    "def node.mempool.EbCapacityScale.of"
+   ],
+   "reason": "the opaque scale's constructor from a Rational in [0, 1] and its accessor (TYP-3): Scala plumbing; the reference passes the Rational itself"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/EbMeasure.scala"
 }
