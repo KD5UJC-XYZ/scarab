@@ -5,7 +5,17 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.{DecodeField, ProtocolParams, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{
+  ConfigProblem,
+  CostModelLanguage,
+  CostModelProblem,
+  DecodeField,
+  GenesisFieldError,
+  GenesisFile,
+  ProtocolParams,
+  TestLedger
+}
+import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.era.{
   GovStateParams,
   PParamsError,
@@ -65,6 +75,42 @@ class MaryAlonzoTranslationSuite extends FunSuite:
       records(translated).foreach(q => assertEquals(q, expected))
       assertEquals(records(translated).size, 3)
     }
+  }
+
+  // `FromJSON AlonzoGenesis` (cardano-ledger f649f975 `Alonzo/Genesis.hs:222-242`) parses
+  // `costModels` second but requires its PlutusV1 model last, after the other fields and
+  // `extraConfig`: an empty model map is refused only when nothing before it is
+  test("the Alonzo genesis's upgrade refuses in the order FromJSON AlonzoGenesis reads") {
+    val mainnet = json("fixtures/mainnet/genesis/alonzo-genesis.json")
+    // each field of `edit` replaces the genesis's whole (`deepMerge` would merge `costModels`)
+    def refusal(edit: Json) =
+      AlonzoGenesis
+        .upgrade(
+          mainnet.mapObject(o => edit.asObject.fold(o)(_.toIterable.foldLeft(o)(_.add.tupled(_))))
+        )
+        .left
+        .map(_.problem)
+    val noModels = Json.obj("costModels" -> Json.obj())
+    assertEquals(
+      refusal(noModels.deepMerge(Json.obj("maxValueSize" -> Json.fromInt(-1)))),
+      Left(
+        ConfigProblem.GenesisField(
+          GenesisFile.Alonzo,
+          Vector("maxValueSize"),
+          GenesisFieldError.Number(NumberError.NotWord(32, Scientific(BigInt(-1), 0)))
+        )
+      )
+    )
+    assertEquals(
+      refusal(noModels.deepMerge(Json.obj("extraConfig" -> Json.fromInt(1)))),
+      Left(ConfigProblem.GenesisCostModel(CostModelProblem.NotObject(Json.fromInt(1))))
+    )
+    assertEquals(
+      refusal(noModels),
+      Left(
+        ConfigProblem.GenesisCostModel(CostModelProblem.MissingLanguage(CostModelLanguage.PlutusV1))
+      )
+    )
   }
 
   test("a second language of a Mary record is gone in Alonzo: PlutusV1 is its only cost model") {

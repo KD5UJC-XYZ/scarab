@@ -19,5 +19,61 @@
   "val ledger.GenesisCostModels.Models.empty": null,
   "val ledger.GenesisCostModels.genesisNamesV1": null
  },
+ "entries": {
+  "def ledger.GenesisCostModels.alonzoBase": {
+   "class": "Mirror",
+   "digest": "fa2a756e9efdf04a",
+   "note": "the costModels step of FromJSON AlonzoGenesis",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      225,
+      225
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "parseCostModels"
+    }
+   ]
+  },
+  "def ledger.GenesisCostModels.alonzoExtra": {
+   "class": "Mirror",
+   "digest": "b2d2b1d3f622e749",
+   "note": "the extraConfig step of FromJSON AlonzoGenesis",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      232,
+      232
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "extraConfig"
+    }
+   ]
+  },
+  "def ledger.GenesisCostModels.alonzoPlutusV1": {
+   "class": "Mirror",
+   "digest": "7c16d047ec81085a",
+   "note": "the required PlutusV1 model of FromJSON AlonzoGenesis, after extraConfig; the branch for other languages is unreachable, as costModels is parsed for PlutusV1 alone",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      233,
+      241
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "PlutusV1"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisCostModels.scala"
 }

@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import io.circe.{ACursor, Json}
 import xyz.kd5ujc.scarab.ledger.{
   ConfigError,
+  CostModelProblem,
   ConfigProblem,
   GenesisCostModels,
   GenesisFieldError,
@@ -28,13 +29,16 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   */
 object AlonzoGenesis:
   /** The upgrade of `FromJSON AlonzoGenesis` (`Alonzo/Genesis.hs:222-242`, cardano-ledger
-    * f649f975), its fields in the instance's order, each with the `FromJSON` instance of its type
-    * and the reader of the genesis check ([[GenesisSchema]]), so a file the check accepts is read
-    * and a refusal is the check's: the cost per UTxO word a `CoinPerWord`, a `Coin`, so an
-    * `Integer` (`Alonzo/PParams.hs:401-403`); the PlutusV1 cost model of `costModels`
-    * ([[GenesisCostModels.alonzo]]); the prices and the units of `FromJSON Prices` and `FromJSON
-    * ExUnits` (`Plutus/ExUnits.hs:118-128, 176-181`); the largest value a `Word32`, and the
-    * collateral's percentage and inputs `Word16` s.
+    * f649f975), its fields read in the instance's order, so its first refusal is the instance's:
+    * the cost per UTxO word a `CoinPerWord`, a `Coin`, so an `Integer`
+    * (`Alonzo/PParams.hs:401-403`); `costModels` parsed for PlutusV1
+    * ([[GenesisCostModels.alonzoBase]]); the prices and the units of `FromJSON Prices` and
+    * `FromJSON ExUnits` (`Plutus/ExUnits.hs:118-128, 176-181`); the largest value a `Word32`, and
+    * the collateral's percentage and inputs `Word16` s; then `extraConfig`
+    * ([[GenesisCostModels.alonzoExtra]]), and last the PlutusV1 model `costModels` must hold. Each
+    * is read with the reader of the genesis check ([[GenesisSchema]]), so a file the check accepts
+    * is read. The node's start runs that check ([[GenesisSchema.alonzo]]) first, so its refusal,
+    * not this one, is what an operator sees.
     */
   def upgrade(alonzo: Json)(using
       ReferenceBuild
@@ -42,11 +46,12 @@ object AlonzoGenesis:
     val a = alonzo.hcursor
     def number[A](read: Json => Either[NumberError, A])(name: String) =
       GenesisSchema.numberAt(GenesisFile.Alonzo, read)(a.downField(name), Vector(name))
+    def costModels[A](read: Either[CostModelProblem, A]) =
+      read.leftMap(e => ConfigError(ConfigProblem.GenesisCostModel(e)))
     for
+      _ <- costModels(alonzo.asObject.toRight(CostModelProblem.NotObject(alonzo)))
       perWord <- number(FromJson.integer)("lovelacePerUTxOWord")
-      costModels <- GenesisCostModels
-        .alonzo(alonzo)
-        .leftMap(e => ConfigError(ConfigProblem.GenesisCostModel(e)))
+      base <- costModels(GenesisCostModels.alonzoBase(alonzo))
       // `prSteps` before `prMem`, as `FromJSON Prices` reads them (`Plutus/ExUnits.hs:179-180`,
       // cardano-ledger f649f975)
       priceSteps <- price(a, "priceSteps", "prSteps")
@@ -56,9 +61,12 @@ object AlonzoGenesis:
       maxValSize <- number(unsigned[W32](32))("maxValueSize")
       collateralPercentage <- number(unsigned[W16](16))("collateralPercentage")
       maxCollateralInputs <- number(unsigned[W16](16))("maxCollateralInputs")
+      // `extraConfig` is read, and refused if malformed, before the PlutusV1 model is required
+      _ <- costModels(GenesisCostModels.alonzoExtra(alonzo))
+      v1 <- costModels(GenesisCostModels.alonzoPlutusV1(base))
     yield UpgradeAlonzoPParams[Identity](
       CoinPerWord(Coin(perWord)),
-      CostModel.mkCostModel[Language.PlutusV1](costModels.plutusV1),
+      CostModel.mkCostModel[Language.PlutusV1](v1),
       Prices(priceMem, priceSteps),
       maxTxExUnits,
       maxBlockExUnits,

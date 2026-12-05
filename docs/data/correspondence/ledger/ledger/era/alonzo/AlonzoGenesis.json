@@ -20,8 +20,8 @@
   },
   "def ledger.era.alonzo.AlonzoGenesis.upgrade": {
    "class": "Mirror",
-   "digest": "670707783d2caded",
-   "note": "the upgrade fields of FromJSON AlonzoGenesis in its order; extraConfig is GenesisCostModels.alonzo's",
+   "digest": "1750c4ece70d3c8e",
+   "note": "the upgrade fields of FromJSON AlonzoGenesis read in its order, extraConfig and then the required PlutusV1 model last, so its first refusal is the instance's; the node's start runs GenesisSchema.alonzo first, whose refusal is the one an operator sees",
    "structure": "same",
    "upstream": [
     {
