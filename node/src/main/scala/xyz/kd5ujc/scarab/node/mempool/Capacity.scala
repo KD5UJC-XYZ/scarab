@@ -167,7 +167,7 @@ object Capacity:
       case SnapShots.Layout.Node11_1            => LeiosCommittee.empty
 
   /** `ebCapacityTxMeasure` of Dijkstra (ouroboros-consensus a65b396b
-    * `Shelley/Ledger/Mempool.hs:953-955`): what one endorser block may hold on a ticked state whose
+    * `Shelley/Ledger/Mempool.hs:954-956`): what one endorser block may hold on a ticked state whose
     * parameters are `params` and whose epoch's committee is `committee` ([[epochCommittee]]): the
     * protocol's capacity ([[endorserBlockCapacity]]) while the committee can reach a quorum of
     * `leiosQuorumStakeThreshold` ([[quorumPossible]]), and nothing otherwise, for no endorser block

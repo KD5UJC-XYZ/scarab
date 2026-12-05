@@ -852,7 +852,7 @@ object DijkstraLedger:
     * into the strict `isCapacity` of `initInternalState` and of every revalidation,
     * `Mempool/Impl/Common.hs:185, 258, 639`), so that parameters the wire cannot carry stop the
     * node when the pool first learns them. The reservation is `mempoolEbReservation` of the state's
-    * `ebCapacityTxMeasure` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:953-958`,
+    * `ebCapacityTxMeasure` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:954-958`,
     * [[Capacity.ebCapacityTxMeasure]]): zero while the committee of the state's epoch cannot reach
     * a quorum.
     */

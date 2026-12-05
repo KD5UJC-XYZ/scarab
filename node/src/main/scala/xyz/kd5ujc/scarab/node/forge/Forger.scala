@@ -1871,7 +1871,7 @@ final class Forger[F[_]: Async, S](
       )
 
   /** The capacity of the endorser block forged in a slot: `ebCapacityTxMeasure` of the state ticked
-    * to the slot, `nes` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:953-955`,
+    * to the slot, `nes` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:954-956`,
     * [[Capacity.ebCapacityTxMeasure]]: nothing while its epoch's committee cannot reach a quorum),
     * scaled by the share read for the slot (`scaleEbCapacity` of `readEbCapacityScale`,
     * `NodeKernel/Forge.hs:784-789` at ouroboros-consensus 2416493b), or none where the node keeps
