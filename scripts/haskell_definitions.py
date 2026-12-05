@@ -32,8 +32,10 @@ literal collapsed to one space. A comment edit or a change of spacing inside a l
 its code, its line breaks or its indentation changes it. Two declarations under one key (a CPP `#if`/`#else` pair) are one unit.
 
 `test_cases` gives the test cases a test module registers (tasty's `testCase`, `testProperty`, ... and hspec's `it`,
-`prop`, ..., qualified or not), each keyed by its name, with a digest of its registration and of every top-level
-value of the module it reaches, and says whether a registration could not be resolved.
+`prop`, ..., qualified or not), each keyed by its name, with a digest of its registration (layout kept) and of every
+top-level value of the module it reaches by name or operator; whether a registration could not be resolved (any
+registering function not followed by a literal name, `it s test` or `(if c then it else skip) "name"` among them);
+and the digest of the module's code without the registrations, so that a change no case accounts for shows.
 
 A non-blank line that no declaration holds (code indented before the first declaration) is reported as **unread**,
 so that a construct this reader does not know fails instead of passing unseen.
@@ -576,11 +578,6 @@ def read(source: str) -> Read:
 CASE_FUNCTIONS = frozenset(('testCase', 'testCaseSteps', 'testCaseInfo', 'testProperty', 'testPropertyNamed',
                             'goldenVsString', 'goldenVsFile', 'goldenVsStringDiff', 'it', 'xit', 'specify', 'prop'))
 GROUP_FUNCTIONS = frozenset(('testGroup', 'describe', 'xdescribe', 'context'))
-# The registrations that are never anything else: one of them that is not given its name as a literal (a name built
-# at run time, or the function passed on) leaves its test unresolved. `it`, `prop`, `context` and the like are common
-# variable names, so they count only when a literal follows.
-TASTY = frozenset(('testCase', 'testCaseSteps', 'testCaseInfo', 'testProperty', 'testPropertyNamed', 'testGroup',
-                   'goldenVsString', 'goldenVsFile', 'goldenVsStringDiff'))
 CODE_TOKEN = re.compile(r"""
     (?P<string>"(?:[^"\\\n]|\\.)*")
   | (?P<char>'(?:[^'\\\n]|\\.)')
@@ -604,48 +601,57 @@ class TestCase:
 
 @dataclass(frozen=True)
 class TestCases:
-    """The test cases of a module, and whether a registration could not be resolved (its name is not a literal):
-    then only the module as a whole stands for its tests."""
+    """The test cases of a module; whether a registration could not be resolved (a registering function whose name
+    is not followed by a literal: a name built at run time, the function passed on or chosen by a condition), and
+    then only the module as a whole stands for its tests; and `rest`, the digest of the module's code without the
+    cases' registrations, so that a change no case accounts for is seen as a change of the module."""
     cases: tuple[TestCase, ...]
     unresolved: bool
+    rest: str
 
 
-def code_tokens(code: str) -> list[tuple[str, str, int, bool]]:
-    """(kind, text, indentation of its line, whether it starts its line) of each token of a unit's code."""
+def code_tokens(code: str) -> list[tuple[str, str, int, bool, int, int]]:
+    """(kind, text, indentation of its line, whether it starts its line, start, end) of each token of a unit's code,
+    the offsets into `code`."""
     out = []
+    offset = 0
     for line in code.split('\n'):
         indent = len(line) - len(line.lstrip())
         first = True
         for m in CODE_TOKEN.finditer(line):
-            out.append((m.lastgroup or 'other', m.group(), indent, first))
+            out.append((m.lastgroup or 'other', m.group(), indent, first, offset + m.start(), offset + m.end()))
             first = False
+        offset += len(line) + 1
     return out
 
 
 def test_cases(read: Read) -> TestCases:
-    """The test cases the units of a module register, each with the code it reaches."""
+    """The test cases the units of a module register, each with the code it reaches (by name or by operator)."""
     values = {u.key.split(' ', 1)[1]: u for u in read.units if u.key.startswith('value ')}
     cases: list[TestCase] = []
     seen: dict[str, int] = {}
     unresolved = False
+    rest: list[str] = []
     for unit in read.units:
         if unit.key == 'module':
+            rest.append(unit.code)
             continue
         toks = code_tokens(unit.code)
-        for i, (kind, text, indent, _) in enumerate(toks):
+        cut: list[tuple[int, int]] = []
+        for i, (kind, text, indent, *_) in enumerate(toks):
             function = text.rsplit('.', 1)[-1] if kind == 'name' else ''
             if function not in CASE_FUNCTIONS and function not in GROUP_FUNCTIONS:
                 continue
             literal = i + 1 < len(toks) and toks[i + 1][0] == 'string'
             if not literal:
-                unresolved = unresolved or function in TASTY
+                unresolved = True
                 continue
             if function in GROUP_FUNCTIONS:
                 continue
             name = toks[i + 1][1][1:-1]
             depth, k = 0, i + 2
             while k < len(toks):
-                t_kind, t_text, t_indent, t_first = toks[k]
+                t_kind, t_text, t_indent, t_first, *_ = toks[k]
                 if t_kind == 'bracket' and t_text in '([{':
                     depth += 1
                 elif t_kind == 'bracket':
@@ -655,21 +661,29 @@ def test_cases(read: Read) -> TestCases:
                 elif depth == 0 and (t_kind == 'comma' or (t_first and t_indent <= indent)):
                     break
                 k += 1
-            registration = ' '.join(t for _, t, _, _ in toks[i:k])
+            first, last = toks[i][4], toks[k - 1][5]
+            registration = unit.code[first:last]
+            cut.append((first, last))
             reached: dict[str, Unit] = {}
-            pending = [t for kd, t, _, _ in toks[i:k] if kd == 'name']
+            pending = [t[1] for t in toks[i:k] if t[0] in ('name', 'op')]
             while pending:
                 word = pending.pop()
                 target = values.get(word)
                 if target is None or target.key == unit.key or word in reached:
                     continue
                 reached[word] = target
-                pending.extend(t for kd, t, _, _ in code_tokens(target.code) if kd == 'name')
+                pending.extend(t[1] for t in code_tokens(target.code) if t[0] in ('name', 'op'))
             seen[name] = seen.get(name, 0) + 1
             key = f'test {name}' if seen[name] == 1 else f'test {name} ({seen[name]})'
             body = '\n'.join([registration] + [reached[w].code for w in sorted(reached)])
             cases.append(TestCase(key, unit.line, digest(body)))
-    return TestCases(tuple(cases), unresolved)
+        kept, at = [], 0
+        for first, last in cut:
+            kept.append(unit.code[at:first])
+            at = last
+        kept.append(unit.code[at:])
+        rest.append(unit.key + '\n' + ''.join(kept))
+    return TestCases(tuple(cases), unresolved, digest('\n'.join(rest)))
 
 
 def main(argv: list[str]) -> int:

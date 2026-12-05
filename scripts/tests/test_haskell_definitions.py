@@ -243,8 +243,43 @@ spec = describe "LEDGERS" $ do
     def test_a_registration_whose_name_is_not_a_literal_leaves_the_module_unresolved(self):
         source = 'tests :: TestTree\ntests = testProperty (show n) prop\n'
         self.assertTrue(hd.test_cases(hd.read(source)).unresolved)
-        # a variable named like an hspec function is not a registration
-        self.assertFalse(hd.test_cases(hd.read('f :: Int -> Int\nf it = it + 1\n')).unresolved)
+        # hspec registrations the reader cannot follow, as cardano-ledger's SubUtxowSpec writes them at fa5547e6
+        for body in ('spec = do\n  let s = "hash"\n      test = pure ()\n  it s test\n',
+                     'spec = (if old then it else disableInConformanceIt) "malformed" $ pure ()\n'):
+            self.assertTrue(hd.test_cases(hd.read('spec :: Spec\n' + body)).unresolved, body)
+        # a variable named like a registering function counts too: the reader cannot tell, so it over-approximates
+        self.assertTrue(hd.test_cases(hd.read('f :: Int -> Int\nf it = it + 1\n')).unresolved)
+
+    def test_a_case_reaches_local_operators_and_keeps_its_layout(self):
+        source = ('''tests :: TestTree
+tests = testGroup "LedgerDB" [testProperty "LedgerSimple" prop_simple]
+
+prop_simple :: Property
+prop_simple = db ! 3 === 4
+
+(!) :: DB -> Int -> Int
+db ! n = n + 1
+
+spec :: Spec
+spec = it "rolls back" $ do
+  when rolled $ do
+    check 1
+    check 2
+''')
+        base = self.cases(source)
+        changed = {k for k, v in self.cases(source.replace('n + 1', 'n + 2')).items() if base[k] != v}
+        self.assertEqual(changed, {'test LedgerSimple'})
+        changed = {k for k, v in self.cases(source.replace('    check 2', '  check 2')).items() if base[k] != v}
+        self.assertEqual(changed, {'test rolls back'})
+
+    def test_code_no_case_accounts_for_changes_the_rest_digest(self):
+        source = self.SPEC
+        rest = hd.test_cases(hd.read(source)).rest
+        # a helper no case reaches, and a case added beside it
+        edited = source.replace('emptyCommittee = []', 'emptyCommittee = []\n\nunused :: Int\nunused = 1')
+        self.assertNotEqual(hd.test_cases(hd.read(edited)).rest, rest)
+        # a change inside a registration alone is the case's, not the rest's
+        self.assertEqual(hd.test_cases(hd.read(source.replace('@?= 2', '@?= 3'))).rest, rest)
 
 
 if __name__ == '__main__':
