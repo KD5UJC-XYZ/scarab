@@ -1600,7 +1600,7 @@ final class Forger[F[_]: Async, S](
             LeiosCertification.announcement(crossed.view.protocol.dep)
           )
           for
-            ebLimit <- perform(endorserLimit(ticked.params))
+            ebLimit <- perform(endorserLimit(ticked.params, nes))
             decision <- perform(
               DijkstraForge.decide(slot, BigInt(geometry.slotLengthMillis), parent, certifying)
             )
@@ -1870,16 +1870,21 @@ final class Forger[F[_]: Async, S](
           snapshot.withheld
       )
 
-  /** The capacity of the endorser block forged in a slot: `leiosEndorserBlockCapacity` scaled by
-    * the share read for the slot (`scaleEbCapacity` of `readEbCapacityScale`,
+  /** The capacity of the endorser block forged in a slot: `ebCapacityTxMeasure` of the state ticked
+    * to the slot, `nes` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:954-956`,
+    * [[Capacity.ebCapacityTxMeasure]]: nothing while its epoch's committee cannot reach a quorum),
+    * scaled by the share read for the slot (`scaleEbCapacity` of `readEbCapacityScale`,
     * `NodeKernel/Forge.hs:784-789` at ouroboros-consensus 2416493b), or none where the node keeps
-    * no endorser block ([[onForgedEb]]). Parameters whose endorser block the LeiosFetch codec
-    * cannot carry stop the node, as `guardLeiosWireLimit` 's `error` stops the reference's
-    * (`Shelley/Ledger/Mempool.hs:915-939`).
+    * no endorser block ([[onForgedEb]]). Where it is nothing, the block announces none. Parameters
+    * whose endorser block the LeiosFetch codec cannot carry stop the node while a quorum is
+    * possible, as `guardLeiosWireLimit` 's `error` stops the reference's
+    * (`Shelley/Ledger/Mempool.hs:915-939` at 2416493b).
     */
-  private def endorserLimit(params: ProtocolParams)(using Raise[F, Fatal]): F[EbMeasure] =
+  private def endorserLimit(params: ProtocolParams, nes: NewEpochState[Dijkstra])(using
+      Raise[F, Fatal]
+  ): F[EbMeasure] =
     Capacity
-      .endorserBlockCapacity(params)
+      .ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
       .fold(
         over =>
           (Fatal.Internal(

@@ -11,9 +11,15 @@ import xyz.kd5ujc.scarab.ledger.{
   Tx,
   UtxoFailure
 }
-import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.codec.{DomainError, Rational}
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx as EraTxOf, Tx as EraTx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.state.Dijkstra
+import xyz.kd5ujc.scarab.ledger.state.{
+  Dijkstra,
+  LeiosCommittee,
+  LeiosSeat,
+  NewEpochState,
+  SnapShots
+}
 import xyz.kd5ujc.scarab.network.Word32
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.protocol.{Era, LeiosFetch}
@@ -140,6 +146,42 @@ object Capacity:
       params: ProtocolParams
   ): Either[EndorserBlockReferencesOverWire, TxMeasure] =
     endorserBlockCapacity(params).map(_.closure)
+
+  /** `leiosQuorumPossible` (ouroboros-consensus a65b396b
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs:858-869`):
+    * whether a committee can reach a quorum, its seats with a voting key weighing at least
+    * `threshold`, summed exactly as the reference sums its `Rational` weights.
+    */
+  def quorumPossible(committee: LeiosCommittee, threshold: Rational): Boolean =
+    committee.seats.iterator
+      .collect { case LeiosSeat(weight, Some(_)) => weight }
+      .foldLeft(Rational.zero)(_ + _) >= threshold
+
+  /** The committee of a ticked Dijkstra state's epoch, its set snapshot's (`ssStakeSetL .
+    * ssLeiosCommitteeL`), which [[ebCapacityTxMeasure]] judges. A state in the 11.1 layout, which
+    * no Dijkstra state of the reference has, holds the empty committee (`emptyLeiosCommittee`).
+    */
+  def epochCommittee(nes: NewEpochState[Dijkstra]): LeiosCommittee =
+    nes.es.snapshots.layout match
+      case SnapShots.Layout.Leios(_, _, _, set) => set
+      case SnapShots.Layout.Node11_1            => LeiosCommittee.empty
+
+  /** `ebCapacityTxMeasure` of Dijkstra (ouroboros-consensus a65b396b
+    * `Shelley/Ledger/Mempool.hs:954-956`): what one endorser block may hold on a ticked state whose
+    * parameters are `params` and whose epoch's committee is `committee` ([[epochCommittee]]): the
+    * protocol's capacity ([[endorserBlockCapacity]], with its refusal of references the LeiosFetch
+    * codec cannot carry) while the committee can reach a quorum of `leiosQuorumStakeThreshold`
+    * ([[quorumPossible]]), and nothing otherwise, for no endorser block could certify: the forger
+    * fills none and the pool reserves no room for one. The quorum is judged first, as the
+    * reference's guard is, so parameters are not looked at when it fails.
+    */
+  def ebCapacityTxMeasure(
+      params: ProtocolParams,
+      committee: LeiosCommittee
+  ): Either[EndorserBlockReferencesOverWire, EbMeasure] =
+    if quorumPossible(committee, params.leiosQuorumStakeThreshold) then
+      endorserBlockCapacity(params)
+    else Right(EbMeasure.zero)
 
   /** `computeMempoolCapacity` under Dijkstra (ouroboros-consensus 2416493b
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs:69-95`):

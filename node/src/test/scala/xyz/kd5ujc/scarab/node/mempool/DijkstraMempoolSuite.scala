@@ -12,7 +12,7 @@ import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{
@@ -55,7 +55,15 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
-import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Dijkstra,
+  LeiosCommittee,
+  LeiosSeat,
+  NewEpochState,
+  ShelleyBasedEra,
+  SlotNo,
+  SnapShots
+}
 import xyz.kd5ujc.scarab.ledger.era.Mismatch
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Versions}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -176,7 +184,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** The ledger of `state` 's tip ticked to the slot after it, its parameters in force changed by
     * `f`, under `build`.
     */
-  private def withParams(state: MirrorState, tip: BlockRef, build: ReferenceBuild)(
+  private def withParams(
+      state: MirrorState,
+      tip: BlockRef,
+      build: ReferenceBuild,
+      quorate: Boolean = false
+  )(
       f: ProtocolParams => ProtocolParams
   ) =
     // the era's parameters changed through the node's flat record of them
@@ -184,12 +197,39 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       GovStateRecord.dijkstra
         .pparams(f(GovStateRecord.view(pp)))
         .fold(e => fail(s"the changed parameters: $e"), identity)
-    withGov(state, tip, build)(gov =>
-      gov.copy(
-        cgsCurPParams = changedParams(gov.cgsCurPParams),
-        cgsPrevPParams = changedParams(gov.cgsPrevPParams)
+    withNes(state, tip, build)(nes =>
+      val ls = nes.es.ls
+      val gov = ls.utxo.gov
+      val changed = nes.copy[Dijkstra](es =
+        nes.es.copy[Dijkstra](ls =
+          ls.copy[Dijkstra](utxo =
+            ls.utxo.copy[Dijkstra](gov =
+              gov.copy(
+                cgsCurPParams = changedParams(gov.cgsCurPParams),
+                cgsPrevPParams = changedParams(gov.cgsPrevPParams)
+              )
+            )
+          )
+        )
       )
+      if quorate then quorateOf(changed) else changed
     )
+
+  /** `nes` with its epoch's committee (the set snapshot's) one keyed seat of the whole weight: a
+    * committee that can reach any quorum, where the devnet's own first Dijkstra committee has no
+    * key.
+    */
+  private def quorateOf(nes: NewEpochState[Dijkstra]): NewEpochState[Dijkstra] =
+    nes.es.snapshots.layout match
+      case l: SnapShots.Layout.Leios =>
+        nes.copy[Dijkstra](es =
+          nes.es.copy[Dijkstra](snapshots =
+            nes.es.snapshots.copy(layout =
+              l.copy(setCommittee = LeiosCommittee(Vector(seat(Rational.one, keyed = true))))
+            )
+          )
+        )
+      case SnapShots.Layout.Node11_1 => fail("a Dijkstra state in the 11.1 layout")
 
   /** The ledger of `state` 's tip ticked to the slot after it, its governance state changed by `g`,
     * under `build`.
@@ -197,14 +237,24 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def withGov(state: MirrorState, tip: BlockRef, build: ReferenceBuild)(
       g: EraConwayGovState[Dijkstra] => EraConwayGovState[Dijkstra]
   ) =
-    val nes = nesOf(state)
-    val ls = nes.es.ls
-    val changed = nes.copy[Dijkstra](es =
-      nes.es
-        .copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = ls.utxo.copy[Dijkstra](gov = g(ls.utxo.gov))))
-    )
+    withNes(state, tip, build) { nes =>
+      val ls = nes.es.ls
+      nes.copy[Dijkstra](es =
+        nes.es
+          .copy[Dijkstra](ls =
+            ls.copy[Dijkstra](utxo = ls.utxo.copy[Dijkstra](gov = g(ls.utxo.gov)))
+          )
+      )
+    }
+
+  /** The pool's ledger of `state` 's new-epoch state changed by `f`, at its tip ticked to the slot
+    * after it, under `build`.
+    */
+  private def withNes(state: MirrorState, tip: BlockRef, build: ReferenceBuild)(
+      f: NewEpochState[Dijkstra] => NewEpochState[Dijkstra]
+  ) =
     PoolLedger.ticked(
-      EraNes.InEra(ShelleyBasedEra.SDijkstra, changed),
+      EraNes.InEra(ShelleyBasedEra.SDijkstra, f(nesOf(state))),
       MirrorStep.afterVotingOf(state),
       Some(tip.slot),
       envOf(state, tip).copy(globals = setup.globals.copy(referenceBuild = build)),
@@ -446,22 +496,31 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "the capacity is a ranking block and an endorser block's reservation; a byte short is full"
+    "the capacity is a ranking block and, while the committee can certify, an endorser block's reservation; a byte short is full"
   ) {
     states.map { s =>
       val tip = tipOf(36)
       val env = envOf(s(37), tip)
       val ledger = ledgerOf(s(37), tip)
-      // `computeMempoolCapacity`: two units without an override
-      assertEquals(
-        pool(ledger, tip).capacity,
-        Capacity.ofDijkstra(ledger.params, None).fold(e => fail(e.toString), identity)
-      )
+      // the devnet's first Dijkstra committee holds no key (its genesis pools register none), so no
+      // endorser block can certify: `computeMempoolCapacity` takes two ranking blocks and nothing more
+      val rb = Capacity.dijkstraBlockUnit(ledger.params)
+      assertEquals(ledger.reservation, TxMeasure.zero)
+      assertEquals(pool(ledger, tip).capacity, rb + rb)
+      // the same state with a committee that can certify: two units of a ranking block and an
+      // endorser block's reservation
+      withParams(s(37), tip, ReferenceBuild.Leios, quorate = true)(identity) match
+        case Right(Right(quorate: DijkstraLedger)) =>
+          assertEquals(
+            pool(quorate, tip).capacity,
+            Capacity.ofDijkstra(quorate.params, None).fold(e => fail(e.toString), identity)
+          )
+        case other => fail(s"no ledger: $other")
       val needed = submitted.size + 4L
       // one unit whose bytes are exactly the transaction's measure, or a byte fewer: the ranking
       // block's bytes and the endorser block's split between them
       def unit(bytes: Long) =
-        withParams(s(37), tip, ReferenceBuild.Leios)(
+        withParams(s(37), tip, ReferenceBuild.Leios, quorate = true)(
           _.copy(
             maxBlockBodySize = BigInt(bytes / 2 + Capacity.FixedBlockBodyOverhead),
             maxEndorserBlockTxsSize = BigInt(bytes - bytes / 2)
@@ -477,11 +536,20 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  test("guardLeiosWireLimit: references the LeiosFetch codec cannot carry stop the node") {
+  test(
+    "guardLeiosWireLimit: references the LeiosFetch codec cannot carry stop the node while a quorum is possible"
+  ) {
     states.map { s =>
       val tip = tipOf(36)
+      // without a quorum the reference returns no endorser block before it looks at the parameters
+      withParams(s(37), tip, ReferenceBuild.Leios)(
+        _.copy(maxEndorserBlockReferencesSize = BigInt(LeiosFetch.MaxEbBytes) + 1)
+      ) match
+        case Right(Right(keyless: DijkstraLedger)) =>
+          assertEquals(keyless.reservation, TxMeasure.zero)
+        case other => fail(s"a keyless committee refused the parameters: $other")
       def at(size: BigInt) =
-        withParams(s(37), tip, ReferenceBuild.Leios)(
+        withParams(s(37), tip, ReferenceBuild.Leios, quorate = true)(
           _.copy(maxEndorserBlockReferencesSize = size)
         )
       assert(at(BigInt(LeiosFetch.MaxEbBytes)).exists(_.isRight))
@@ -499,6 +567,63 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
         case other => fail(s"not the wire limit: $other")
     }
+  }
+
+  private val blsKey: Bytes = hex("ab" * 192)
+
+  private def seat(weight: Rational, keyed: Boolean): LeiosSeat =
+    LeiosSeat(weight, Option.when(keyed)(blsKey))
+
+  test(
+    "leiosQuorumPossible: the seats with a key reach the threshold; keyless seats weigh nothing"
+  ) {
+    val committee = LeiosCommittee(
+      Vector(
+        seat(Rational(1, 2), keyed = true),
+        seat(Rational(1, 4), keyed = false),
+        seat(Rational(1, 4), keyed = true)
+      )
+    )
+    // the keyed seats weigh 3/4, exactly the threshold: possible, as `>=` is
+    assert(Capacity.quorumPossible(committee, Rational(3, 4)))
+    // past the keyed weight, though the whole committee weighs 1: not possible
+    assert(!Capacity.quorumPossible(committee, Rational(3, 4) + Rational(1, BigInt(10).pow(18))))
+    assert(!Capacity.quorumPossible(committee, Rational(4, 5)))
+    // the empty committee reaches a threshold of zero and no other
+    assert(Capacity.quorumPossible(LeiosCommittee.empty, Rational.zero))
+    assert(!Capacity.quorumPossible(LeiosCommittee.empty, Rational(1, 1000)))
+  }
+
+  test(
+    "ebCapacityTxMeasure: the protocol's endorser block while the committee can certify, else none"
+  ) {
+    // Musashi's endorser-block parameters, and its threshold
+    val params = ProtocolParams.empty.copy(
+      maxBlockBodySize = BigInt(90112),
+      leiosQuorumStakeThreshold = Rational(3, 4),
+      maxEndorserBlockReferencesSize = BigInt(40000),
+      maxEndorserBlockTxsSize = BigInt(260000),
+      maxEndorserBlockExUnits = ExUnits(BigInt(720000000), BigInt(200000000000L)),
+      maxRefScriptSizePerEndorserBlock = BigInt(4000000)
+    )
+    val full = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    assertEquals(full.closure.bytes, 260000L)
+    // 3/4 with keys: the whole endorser block
+    val quorate = LeiosCommittee(
+      Vector(seat(Rational(3, 4), keyed = true), seat(Rational(1, 4), keyed = false))
+    )
+    assertEquals(Capacity.ebCapacityTxMeasure(params, quorate), Right(full))
+    // most of the stake keyless, as Musashi's committees before epoch 12: none, references too
+    val keyless = LeiosCommittee(
+      Vector(seat(Rational(3, 4), keyed = false), seat(Rational(1, 4), keyed = true))
+    )
+    assertEquals(Capacity.ebCapacityTxMeasure(params, keyless), Right(EbMeasure.zero))
+    assertEquals(Capacity.ebCapacityTxMeasure(params, LeiosCommittee.empty), Right(EbMeasure.zero))
+    // parameters the wire cannot carry are refused only where a quorum is possible: without one
+    // the reference returns nothing before it looks at them
+    val over = params.copy(maxEndorserBlockReferencesSize = BigInt(LeiosFetch.MaxEbBytes) + 1)
+    assertEquals(Capacity.ebCapacityTxMeasure(over, keyless), Right(EbMeasure.zero))
+    assert(Capacity.ebCapacityTxMeasure(over, quorate).isLeft)
   }
 
   test("the release builds keep no Dijkstra ledger, and do not read a Dijkstra transaction") {
