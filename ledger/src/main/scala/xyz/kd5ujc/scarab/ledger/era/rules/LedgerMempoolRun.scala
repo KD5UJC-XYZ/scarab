@@ -82,6 +82,22 @@ final case class LedgerApplyTxError[E <: EraTag](
     failures: NonEmptyChain[ShelleyLedgerPredFailure[E]]
 )
 
+/** `ValidatedTx era` (`Shelley/API/Mempool.hs:81-88`, cardano-ledger f649f975), of an era from
+  * Shelley to Babbage, whose constructor the reference does not export (`:27`): the annotation the
+  * transaction was admitted with (`vtStAnnTx`), the protocol version of the environment's
+  * parameters then (`vtProtocolVersion`) and the slot (`vtSlotNo`). Only an admission makes one
+  * ([[LedgerMempoolRun.applyTxWithValidation]]), or, for tests,
+  * [[LedgerMempoolRun.unsafeMakeValidatedTx]], as the reference's own; a plain class, so that no
+  * `Mirror` builds or copies one from other fields.
+  */
+final class LedgerValidatedTx[E <: EraTag] private[rules] (
+    val stAnnTx: StAnnTx[TxLevel.Top, E],
+    val protocolVersion: ProtVer,
+    val slot: BigInt
+)(using t: EraTx[E]):
+  /** `extractValidatedTx` (`Shelley/API/Mempool.hs:108-109`, cardano-ledger f649f975). */
+  def tx: Tx[TxLevel.Top, E] = t.txStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top)
+
 /** The eras whose mempool rule is LEDGER, a witness each: the closed set the mempool takes a
   * transaction of before Conway, and the run of each ([[run]]).
   */
@@ -100,28 +116,51 @@ enum LedgerMempoolEra[E <: EraTag] derives CanEqual:
     case SAlonzo  => LedgerMempoolRun.alonzo
     case SBabbage => LedgerMempoolRun.babbage
 
-  /** The evidence that this era is `that` 's, if it is. */
-  def same[F <: EraTag](that: LedgerMempoolEra[F]): Option[E =:= F] = this match
-    case SShelley =>
-      that match
-        case SShelley                                => Some(summon[Shelley =:= Shelley])
-        case SAllegra | SMary | SAlonzo | SBabbage => None
-    case SAllegra =>
-      that match
-        case SAllegra                                => Some(summon[Allegra =:= Allegra])
-        case SShelley | SMary | SAlonzo | SBabbage => None
-    case SMary =>
-      that match
-        case SMary                                      => Some(summon[Mary =:= Mary])
-        case SShelley | SAllegra | SAlonzo | SBabbage => None
-    case SAlonzo =>
-      that match
-        case SAlonzo                                  => Some(summon[Alonzo =:= Alonzo])
-        case SShelley | SAllegra | SMary | SBabbage => None
-    case SBabbage =>
-      that match
-        case SBabbage                                => Some(summon[Babbage =:= Babbage])
-        case SShelley | SAllegra | SMary | SAlonzo => None
+  /** The evidence that this era is `that` 's, if it is ([[LedgerMempoolEra.Same]]). */
+  def same[F <: EraTag](that: LedgerMempoolEra[F]): Option[LedgerMempoolEra.Same[E, F]] =
+    import LedgerMempoolEra.Same.refl
+    this match
+      case SShelley =>
+        that match
+          case SShelley                                => Some(refl[Shelley])
+          case SAllegra | SMary | SAlonzo | SBabbage => None
+      case SAllegra =>
+        that match
+          case SAllegra                                => Some(refl[Allegra])
+          case SShelley | SMary | SAlonzo | SBabbage => None
+      case SMary =>
+        that match
+          case SMary                                      => Some(refl[Mary])
+          case SShelley | SAllegra | SAlonzo | SBabbage => None
+      case SAlonzo =>
+        that match
+          case SAlonzo                                  => Some(refl[Alonzo])
+          case SShelley | SAllegra | SMary | SBabbage => None
+      case SBabbage =>
+        that match
+          case SBabbage                                => Some(refl[Babbage])
+          case SShelley | SAllegra | SMary | SAlonzo => None
+
+object LedgerMempoolEra:
+  /** The witness of `era`, if it is one from Shelley to Babbage. */
+  def of(era: xyz.kd5ujc.scarab.protocol.Era): Option[LedgerMempoolEra[?]] =
+    import xyz.kd5ujc.scarab.protocol.Era as P
+    era match
+      case P.Shelley                          => Some(SShelley)
+      case P.Allegra                          => Some(SAllegra)
+      case P.Mary                             => Some(SMary)
+      case P.Alonzo                           => Some(SAlonzo)
+      case P.Babbage                          => Some(SBabbage)
+      case P.Byron | P.Conway | P.Dijkstra => None
+
+  /** That the eras `A` and `B` are one: what holds of `A` holds of `B`, for any family of eras. */
+  sealed trait Same[A <: EraTag, B <: EraTag]:
+    def apply[G[_ <: EraTag]](g: G[A]): G[B]
+
+  object Same:
+    /** An era is itself. */
+    def refl[A <: EraTag]: Same[A, A] = new Same[A, A]:
+      def apply[G[_ <: EraTag]](g: G[A]): G[A] = g
 
 /** An era's `ApplyTx` whose rule is LEDGER (`class ApplyTx era`, `Shelley/API/Mempool.hs:165-215`,
   * cardano-ledger f649f975), one instance per era from Shelley to Babbage ([[LedgerMempoolEra]]),
@@ -232,28 +271,17 @@ sealed abstract class LedgerMempoolRun[E <: EraTag](using
   /** The era's injection of the failures of Shelley's UTXO predicates under `build`. */
   def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[E]
 
+  /** What a transaction of the era is held with ([[LedgerValidatedTx]]). */
+  type ValidatedTx = LedgerValidatedTx[E]
+
   /** A judgment's outcome: a defect, the refusal, or what the transaction leaves. */
   type Outcome[A] = Either[LedgerMempoolDefect, Either[LedgerApplyTxError[E], A]]
-
-  /** `ValidatedTx era` (`Shelley/API/Mempool.hs:81-88`, cardano-ledger f649f975), whose constructor
-    * the reference does not export (`:27`): the annotation the transaction was admitted with
-    * (`vtStAnnTx`), the protocol version of the environment's parameters then
-    * (`vtProtocolVersion`) and the slot (`vtSlotNo`). Only an admission makes one, or, for tests,
-    * [[unsafeMakeValidatedTx]], as the reference's own.
-    */
-  final class ValidatedTx private[LedgerMempoolRun] (
-      val stAnnTx: StAnnTx[TxLevel.Top, E],
-      val protocolVersion: ProtVer,
-      val slot: BigInt
-  ):
-    /** `extractValidatedTx` (`Shelley/API/Mempool.hs:108-109`, cardano-ledger f649f975). */
-    def tx: Tx[TxLevel.Top, E] = t.txStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top)
 
   /** What `stAnnTx` is held with after its validation in `env` (`ruleApplyTxValidation`,
     * `Shelley/API/Mempool.hs:254-261`, cardano-ledger f649f975).
     */
   private def validatedIn(env: LedgerEnv[E], stAnnTx: StAnnTx[TxLevel.Top, E]): ValidatedTx =
-    ValidatedTx(stAnnTx, p.ppProtocolVersionL.get(env.ledgerPp), env.ledgerSlotNo)
+    LedgerValidatedTx[E](stAnnTx, p.ppProtocolVersionL.get(env.ledgerPp), env.ledgerSlotNo)
 
   /** `mkMempoolEnv nes slot` (`Shelley/API/Mempool.hs:363-377`, cardano-ledger f649f975): the slot,
     * no epoch (LEDGER takes the slot's), the least index, the parameters in force and the chain's

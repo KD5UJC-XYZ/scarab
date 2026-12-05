@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.node.mempool
 import xyz.kd5ujc.scarab.ledger.{CapacityDimension, TransactionDecodeProblem, MempoolProblem}
 import xyz.kd5ujc.scarab.ledger.byron.ByronTransport
 import scala.concurrent.duration.{Duration, FiniteDuration}
-import cats.data.NonEmptyList
 import cats.syntax.all.*
 import cats.Id
 import xyz.kd5ujc.scarab.network.{DiffTime, Word32}
@@ -19,14 +18,13 @@ import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, DijkstraMempoolPredFailure}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, EraTag}
 import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, EpochGeometry, PosixClock}
 import xyz.kd5ujc.scarab.ledger.{
   Credential,
   LedgerDecodeError,
   LedgerFailure,
   LedgerGlobals,
-  PredicateFailure,
   Tx,
   TxEnv
 }
@@ -42,12 +40,6 @@ enum Rejection:
 
   /** The ledger rules (phase 1, and phase 2 for scripts) refuse it in the current state. */
   case Ledger(failure: LedgerFailure)
-
-  /** The transaction on its own exceeds a limit of the protocol parameters, its size or execution
-    * units (the failures are those of the reference's `txMeasurePhase1`, all of them as it reports
-    * them), and the ledger rules did not run.
-    */
-  case Limits(id: Bytes, failures: NonEmptyList[PredicateFailure])
 
   /** Holding it would exceed the mempool's capacity in a component of the measure vector: `needed`
     * is what the transaction counts for and `free` the capacity left, whose components are negative
@@ -110,6 +102,18 @@ enum Rejection:
     */
   case DijkstraUnjudged(id: Option[Bytes], cause: xyz.kd5ujc.scarab.node.mempool.DijkstraUnjudged)
 
+  /** The refusal of the transaction `id` by the rules of its era from Shelley to Babbage (`ApplyTxError
+    * era`, `Shelley/API/Mempool.hs:326-328`, `Allegra.hs:38-41`, `Mary.hs:45-47`, `Alonzo.hs:78-80`,
+    * `Babbage.hs:60-63`, cardano-ledger f649f975): LEDGER's failures in the reference's order, or a
+    * measure's (`txMeasurePhase1`), each in the era's types, with the era.
+    */
+  case EarlierRefused(id: Bytes, refusal: EarlierRefusal[?])
+
+  /** No verdict on a transaction of an era from Shelley to Babbage, its id when it was read: the
+    * node's own limit or defect ([[EarlierUnjudged]]), which no peer is charged for.
+    */
+  case EarlierUnjudged(id: Option[Bytes], cause: xyz.kd5ujc.scarab.node.mempool.EarlierUnjudged)
+
   /** Conway's refusal of the transaction `id` (`ConwayApplyTxError`, cardano-ledger f649f975
     * `eras/conway/impl/src/Cardano/Ledger/Conway.hs:50-53`): MEMPOOL's failures in the reference's
     * order, or a measure's (`txMeasurePhase1`, `txMeasurePhase2`), each in the era's types.
@@ -125,8 +129,6 @@ enum Rejection:
     case Malformed(d)    => s"malformed transaction: ${d.message}"
     case AlreadyHeld(id) => s"tx ${id.hex.take(16)} is already in the mempool"
     case Ledger(f)       => f.message
-    case Limits(id, fs) =>
-      s"tx ${id.hex.take(16)} violates ${fs.map(_.detail).toList.mkString("; ")}"
     case f: Full        => f.problem.message
     case WrongEra(e, l) => s"era $e is not the ledger's, $l"
     case NoLedger(why)  => s"no ledger state: ${cats.Show[ConwayView.Unavailable].show(why)}"
@@ -138,6 +140,11 @@ enum Rejection:
       s"tx ${id.hex.take(16)} is refused by Dijkstra's rules: ${fs.toChain.toVector.mkString("; ")}"
     case DijkstraUnjudged(id, cause) =>
       s"no verdict on ${id.fold("the transaction")(i => s"tx ${i.hex.take(16)}")}: $cause"
+    case EarlierRefused(id, refusal) =>
+      s"tx ${id.hex.take(16)} is refused by its era's rules: " +
+        refusal.failures.toChain.toVector.mkString("; ")
+    case EarlierUnjudged(id, cause) =>
+      s"no verdict on ${id.fold("the transaction")(i => s"tx ${i.hex.take(16)}")}: ${cause.message}"
     case ConwayRefused(id, fs) =>
       s"tx ${id.hex.take(16)} is refused by Conway's rules: ${fs.toChain.toVector.mkString("; ")}"
     case ConwayUnjudged(id, cause) =>
@@ -169,26 +176,25 @@ enum Source:
     */
   case Remote
 
-/** A held transaction, of the era of the pool's ledger: one of an era from Shelley to Babbage, its
-  * parts with the flag of the verdict and the transaction they make in that era ([[Held.Flat]]);
-  * one of Conway ([[Held.InConway]]) or of Dijkstra ([[Held.InDijkstra]]), each judged by its era's
-  * rules, with what it was validated with.
+/** A held transaction, of the era of the pool's ledger, judged by its era's rules, with what it was
+  * validated with: one of an era from Shelley to Babbage ([[Held.InEarlier]]), of Conway
+  * ([[Held.InConway]]) or of Dijkstra ([[Held.InDijkstra]]).
   */
 enum Held:
-  case Flat(of: Era, parts: Block.Transaction, tx: Tx)
+  case InEarlier(held: EarlierAdmitted[?])
   case InConway(held: ConwayAdmitted)
   case InDijkstra(held: DijkstraAdmitted)
 
   def era: Era = this match
-    case Flat(era, _, _) => era
+    case InEarlier(held) => held.read.protocolEra
     case InConway(_)     => Era.Conway
     case InDijkstra(_)   => Era.Dijkstra
 
-  /** The transaction as it was read, in its era. */
+  /** The transaction as it was read, in its era's types. */
   def in: InEra = this match
-    case Flat(era, parts, tx) => InEra.Flat(era, EraTx(parts, tx))
-    case InConway(held)       => InEra.InConway(held.read)
-    case InDijkstra(held)     => InEra.InDijkstra(held.read)
+    case InEarlier(held)  => InEra.InEarlier(held.read)
+    case InConway(held)   => InEra.InConway(held.read)
+    case InDijkstra(held) => InEra.InDijkstra(held.read)
 
 /** A held transaction ([[Held]]). `ticket` grows with arrival order and is how peers are given each
   * transaction once. `refScriptBytes` is the size of the reference scripts the transaction names
@@ -231,7 +237,7 @@ final case class Entry(
     case Held.InDijkstra(admitted) =>
       val bytes = DijkstraTx.forBlockInclusion(admitted.read.tx)
       Some(LeiosEb.hashTx(bytes) -> bytes)
-    case Held.Flat(_, _, _) | Held.InConway(_) => None
+    case Held.InEarlier(_) | Held.InConway(_) => None
 
   /** What it counts for against the pool's capacity ([[Capacity.measure]]), computed once, as the
     * reference keeps a transaction's measure in its ticket (`txTicketSize`, ouroboros-consensus
@@ -239,17 +245,6 @@ final case class Entry(
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/TxSeq.hs:62-69`).
     */
   lazy val measure: TxMeasure = Capacity.measure(this)
-
-object Entry:
-  /** A held transaction of an era from Shelley to Babbage. */
-  def apply(
-      era: Era,
-      parts: Block.Transaction,
-      tx: Tx,
-      ticket: Long,
-      refScriptBytes: Long = 0L,
-      validation: FiniteDuration = Duration.Zero
-  ): Entry = Entry(Held.Flat(era, parts, tx), ticket, refScriptBytes, validation)
 
 /** What the transaction rules need besides the ledger state. `clock` is the slot to time
   * translation of the era history at the chain tip the pool is judged against, with its forecast
@@ -436,7 +431,7 @@ final case class MempoolState private (
         val held = entries.flatMap(e =>
           e.held match
             case Held.InDijkstra(admitted)             => Vector(e -> admitted)
-            case Held.Flat(_, _, _) | Held.InConway(_) => Vector.empty
+            case Held.InEarlier(_) | Held.InConway(_) => Vector.empty
         )
         lazy val cheapTick = slot > judgedAt &&
           (held.foldMap((_, admitted) => SlotRange.dijkstraTx(admitted.read.tx)) |+|
@@ -549,9 +544,8 @@ final case class MempoolState private (
     for
       ledger <- current.leftMap(Rejection.NoLedger(_))
       baseLedger <- base.leftMap(Rejection.NoLedger(_))
-      matched <- MempoolState.inject(read, env.injection, ledger.era) match
-        case Right((submitted, in)) =>
-          MempoolState.projected(ledger, in).map(MempoolState.Measured.Matched(submitted, _))
+      matched <- MempoolState.inject(read, env.injection, ledger) match
+        case Right((submitted, in)) => Right(MempoolState.Measured.Matched(submitted, in))
         case Left(mismatch: Rejection.WrongEra) =>
           env.mismatch match
             case EraInjection.Mismatch.InMeasure => Left(mismatch)
@@ -633,7 +627,7 @@ final case class MempoolState private (
               Rejection.AlreadyHeld(in.id)
             )
             admitted <- MempoolState
-              .admit(measured.ledger, in, env, tipSlot, measured.base, source)
+              .admit(measured.ledger, in, env, tipSlot, source)
               .map((next, held) => MempoolState.Admitted(next, held, refScriptBytes))
           yield admitted
         )
@@ -748,17 +742,20 @@ object MempoolState:
     case Credential.Script(h) => "ScriptHashObj (ScriptHash \"" + h.hex + "\")"
 
   /** The inputs whose stored outputs the rules of `txs` read, the pool fetching them from the UTxO
-    * store as the block path does: of a flat transaction its spent, reference and collateral inputs
-    * ([[xyz.kd5ujc.scarab.storage.UtxoStore.readSet]]); of a Conway one every input of its body
-    * ([[ConwayRead.inputs]]); of a Dijkstra one every level's ([[DijkstraLedger.readSet]]).
+    * store as the block path does: of a transaction as the flat decoders read it its spent,
+    * reference and collateral inputs ([[xyz.kd5ujc.scarab.storage.UtxoStore.readSet]]); of one of
+    * an era from Shelley to Babbage every input of its body ([[EarlierRead.inputs]]); of a Conway
+    * one every input of its body ([[ConwayRead.inputs]]); of a Dijkstra one every level's
+    * ([[DijkstraLedger.readSet]]).
     */
   def readSet(txs: Iterable[InEra]): Vector[xyz.kd5ujc.scarab.ledger.TxIn] =
     val all = txs.toVector
     val flat = all.collect { case InEra.Flat(_, t) => t.tx }
+    val earlier = all.collect { case InEra.InEarlier(read) => read }
     val conway = all.collect { case InEra.InConway(read) => read }
     val dijkstra = all.collect { case InEra.InDijkstra(read) => read }
-    xyz.kd5ujc.scarab.storage.UtxoStore.readSet(flat) ++ conway.iterator.flatMap(_.inputs) ++
-      DijkstraLedger.readSet(dijkstra)
+    xyz.kd5ujc.scarab.storage.UtxoStore.readSet(flat) ++ earlier.iterator.flatMap(_.inputs) ++
+      conway.iterator.flatMap(_.inputs) ++ DijkstraLedger.readSet(dijkstra)
 
   def empty(
       ledger: Either[ConwayView.Unavailable, PoolLedger],
@@ -840,44 +837,32 @@ object MempoolState:
         EraTxError.StoredOutputDiffers | EraTxError.TranslationReadBack(_) =>
       Rejection.DijkstraUnjudged(None, DijkstraUnjudged.Projection(cause))
 
-  /** The transaction read, in the ledger's era `to`, or the era mismatch. */
+  /** The transaction read, with the era it was read in, in the era and the types of the pool's
+    * ledger `ledger` ([[EraInjection.into]]); or the era mismatch, or no verdict where the node's
+    * two readings of it disagree.
+    */
   private[mempool] def inject(
       read: Read,
       injection: EraInjection,
-      to: Era
+      ledger: PoolLedger
   ): Either[Rejection, (Era, InEra)] =
     read match
-      case Read.Foreign(index) => Left(Rejection.WrongEra(index, to))
+      case Read.Foreign(index) => Left(Rejection.WrongEra(index, ledger.era))
       case Read.Decoded(transaction) =>
-        decoding(
-          injection
-            .into(transaction, to)
-            .bimap(e => Rejection.WrongEra(e.index, to), transaction.era -> _)
-        )
-
-  /** `in`, a transaction of the ledger's era, as the ledger's rules read it: a Conway one read into
-    * Conway's types too, in the layout of the Conway ledger ([[ConwayPoolLedger.read]]); any other
-    * as it is.
-    */
-  private def projected(ledger: PoolLedger, in: InEra): Either[Rejection, InEra] =
-    (ledger, in) match
-      case (c: ConwayPoolLedger, InEra.Flat(_, t)) => decoding(c.read(t)).map(InEra.InConway(_))
-      case (_: FlatLedger | _: DijkstraLedger, _) |
-          (_: ConwayPoolLedger, InEra.InConway(_) | InEra.InDijkstra(_)) =>
-        Right(in)
+        decoding(injection.into(transaction, ledger)).map(transaction.era -> _)
 
   /** The first measure of `in` against `ledger` ([[Capacity.phase1]], [[DijkstraLedger.phase1]]): a
     * transaction of another era than the ledger's is the era mismatch.
     */
   private def phase1(ledger: PoolLedger, in: InEra): Either[Rejection, TxMeasure] =
     (ledger, in) match
-      case (flat: FlatLedger, InEra.Flat(_, t)) =>
-        Capacity.phase1(t.tx, flat).leftMap(Rejection.Limits(t.parts.id, _))
+      case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
+        e.ofEra(t).toRight(Rejection.WrongEra(in.era.index, ledger.era)).flatMap(e.phase1)
       case (c: ConwayPoolLedger, InEra.InConway(t)) => c.phase1(t)
       case (d: DijkstraLedger, InEra.InDijkstra(t)) => d.phase1(t)
-      case (_: FlatLedger, InEra.InDijkstra(_) | InEra.InConway(_)) |
-          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InConway(_)) =>
+      case (_: EarlierPoolLedger[?], InEra.Flat(_, _) | InEra.InDijkstra(_) | InEra.InConway(_)) |
+          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InDijkstra(_)) |
+          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
 
   /** The second measure of `in` against `ledger`: the reference-script bytes in Conway
@@ -887,46 +872,52 @@ object MempoolState:
     */
   private def phase2(ledger: PoolLedger, in: InEra): Either[Rejection, Long] =
     (ledger, in) match
-      case (_: FlatLedger, InEra.Flat(_, _))        => Right(0L)
-      case (c: ConwayPoolLedger, InEra.InConway(t)) => c.phase2(t)
-      case (d: DijkstraLedger, InEra.InDijkstra(t)) => d.phase2(t)
-      case (_: FlatLedger, InEra.InDijkstra(_) | InEra.InConway(_)) |
-          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InConway(_)) =>
+      case (_: EarlierPoolLedger[?], InEra.InEarlier(_)) => Right(0L)
+      case (c: ConwayPoolLedger, InEra.InConway(t))      => c.phase2(t)
+      case (d: DijkstraLedger, InEra.InDijkstra(t))      => d.phase2(t)
+      case (_: EarlierPoolLedger[?], InEra.Flat(_, _) | InEra.InDijkstra(_) | InEra.InConway(_)) |
+          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InDijkstra(_)) |
+          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
 
-  /** `in` admitted from `source` by `ledger` 's rule, the pool's base `base` ticked to the
-    * successor of `tipSlot`, with the transaction as it is to be held. A flat transaction is held
-    * with its other parts as received and the flag of the verdict: the flag is neither hashed nor
-    * signed (the id is the hash of the body alone), as the reference relays the transaction it
-    * rebuilt.
+  /** `in` admitted from `source` by `ledger` 's rule, judged at the successor of `tipSlot`, with
+    * the transaction as it is to be held: its parts as received and the flag of the verdict (the
+    * flag is neither hashed nor signed, the id is the hash of the body alone), as the reference
+    * relays the transaction it rebuilt.
     */
   private def admit(
       ledger: PoolLedger,
       in: InEra,
       env: MempoolEnv,
       tipSlot: BigInt,
-      base: PoolLedger,
       source: Source
   ): Either[Rejection, (PoolLedger, Held)] =
     (ledger, in) match
-      case (flat: FlatLedger, InEra.Flat(era, t)) =>
-        flat
-          .admit(t.tx, env.txEnv(tipSlot, base), env.rules, source)
-          .bimap(
-            Rejection.Ledger(_),
-            (next, held) => next -> Held.Flat(era, t.parts.copy(isValid = held.isValid), held)
-          )
+      case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) => admitEarlier(e, t, env, tipSlot, source)
       case (c: ConwayPoolLedger, InEra.InConway(t)) =>
         c.admit(t, ConwayPoolEnv.of(env, tipSlot + 1), source)
           .map((next, held) => next -> Held.InConway(held))
       case (d: DijkstraLedger, InEra.InDijkstra(t)) =>
         d.admit(t, DijkstraPoolEnv.of(env, tipSlot + 1), source)
           .map((next, held) => next -> Held.InDijkstra(held))
-      case (_: FlatLedger, InEra.InDijkstra(_) | InEra.InConway(_)) |
-          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InConway(_)) =>
+      case (_: EarlierPoolLedger[?], InEra.Flat(_, _) | InEra.InDijkstra(_) | InEra.InConway(_)) |
+          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InDijkstra(_)) |
+          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
+
+  /** [[admit]] of a transaction of an era from Shelley to Babbage by the ledger of that era. */
+  private def admitEarlier[E <: EraTag, F <: EraTag](
+      ledger: EarlierPoolLedger[E],
+      t: EarlierRead[F],
+      env: MempoolEnv,
+      tipSlot: BigInt,
+      source: Source
+  ): Either[Rejection, (PoolLedger, Held)] =
+    ledger
+      .ofEra(t)
+      .toRight(Rejection.WrongEra(t.protocolEra.index, ledger.era))
+      .flatMap(ledger.admit(_, EarlierPoolEnv.of(env, tipSlot + 1, ledger.era), source))
+      .map((next, held) => next -> Held.InEarlier(held))
 
   /** A transaction past the steps of an admission before the timed one ([[MempoolState.measure]]):
     * the ledger and its base, the transaction in the ledger's era or the era mismatch the rules
@@ -989,32 +980,23 @@ object MempoolState:
       slot: BigInt
   ): Either[Rejection, (PoolLedger, Entry)] =
     (current, entry.held) match
-      case (flat: FlatLedger, Held.Flat(era, _, tx)) if era == ledger.era =>
-        flat
-          .reapply(tx, env.txEnv(slot, ledger), env.rules)
-          .bimap(Rejection.Ledger(_), _ -> entry)
+      case (e: EarlierPoolLedger[?], Held.InEarlier(held)) if held.read.protocolEra == e.era =>
+        reapplyEarlier(e, held, env, slot).map(_ -> entry)
       case (c: ConwayPoolLedger, Held.InConway(held)) =>
         c.reapply(held, ConwayPoolEnv.of(env, slot + 1)).map(_ -> entry)
       case (d: DijkstraLedger, Held.InDijkstra(held)) =>
         d.reapply(held, DijkstraPoolEnv.of(env, slot + 1)).map(_ -> entry)
       case _ =>
         for
-          into <- decoding(
-            env.injection
-              .into(entry.held.in, ledger.era)
-              .leftMap(e => Rejection.WrongEra(e.index, ledger.era))
-          )
-          in <- projected(current, into)
+          in <- decoding(env.injection.into(entry.held.in, current))
           out <- env.injection.revalidation match
             case EraInjection.Revalidation.Reapply =>
               (current, in) match
-                case (flat: FlatLedger, InEra.Flat(era, t)) =>
-                  flat
-                    .reapply(t.tx, env.txEnv(slot, ledger), env.rules)
-                    .bimap(
-                      Rejection.Ledger(_),
-                      _ -> entry.copy(held = Held.Flat(era, t.parts, t.tx))
-                    )
+                // a transaction of an earlier era translated into this one before Conway, still
+                // held as validated ([[EarlierPoolLedger.reapplyTranslated]])
+                case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
+                  reapplyTranslatedEarlier(e, t, env, slot)
+                    .map((next, held) => next -> entry.copy(held = held))
                 // a transaction of the era before translated into Conway, still held as validated
                 // ([[ConwayPoolLedger.reapplyTranslated]])
                 case (c: ConwayPoolLedger, InEra.InConway(t)) =>
@@ -1024,9 +1006,38 @@ object MempoolState:
                 // stops short of it
                 case (_, _) => Left(Rejection.WrongEra(entry.era.index, ledger.era))
             case EraInjection.Revalidation.Apply =>
-              admit(current, in, env, slot, ledger, Source.Remote)
+              admit(current, in, env, slot, Source.Remote)
                 .map((next, held) => next -> entry.copy(held = held))
         yield out
+
+  /** A held transaction of the ledger's era from Shelley to Babbage applied again as the build's
+    * consensus applies it ([[EarlierPoolLedger.reapply]]), judged at the successor of `slot`.
+    */
+  private def reapplyEarlier[E <: EraTag, F <: EraTag](
+      ledger: EarlierPoolLedger[E],
+      held: EarlierAdmitted[F],
+      env: MempoolEnv,
+      slot: BigInt
+  ): Either[Rejection, PoolLedger] =
+    ledger
+      .heldOfEra(held)
+      .toRight(Rejection.WrongEra(held.read.protocolEra.index, ledger.era))
+      .flatMap(ledger.reapply(_, EarlierPoolEnv.of(env, slot + 1, ledger.era)))
+
+  /** A held transaction translated into the ledger's era, reapplied as 11.1's consensus reapplies
+    * it across the crossing ([[EarlierPoolLedger.reapplyTranslated]]).
+    */
+  private def reapplyTranslatedEarlier[E <: EraTag, F <: EraTag](
+      ledger: EarlierPoolLedger[E],
+      t: EarlierRead[F],
+      env: MempoolEnv,
+      slot: BigInt
+  ): Either[Rejection, (PoolLedger, Held)] =
+    ledger
+      .ofEra(t)
+      .toRight(Rejection.WrongEra(t.protocolEra.index, ledger.era))
+      .flatMap(ledger.reapplyTranslated(_, EarlierPoolEnv.of(env, slot + 1, ledger.era)))
+      .map((next, held) => next -> Held.InEarlier(held))
 
   /** The held Dijkstra transactions of `entries` that still apply on `state`, the ledger state
     * ticked to the slot being forged, in order, each reapplied at that slot (`env`) on the state
@@ -1070,7 +1081,7 @@ object MempoolState:
             case Left(_) => acc
         // a Dijkstra block takes Dijkstra transactions: the pool's ledger is of the era of the slot
         // after the tip, so a pool behind a crossing holds none yet
-        case Held.Flat(_, _, _) | Held.InConway(_) => acc
+        case Held.InEarlier(_) | Held.InConway(_) => acc
     }
 
   /** The held Conway transactions of `entries` that still apply on `ledger`, the ledger state
@@ -1108,7 +1119,7 @@ object MempoolState:
         // a Conway block takes Conway transactions: the pool's ledger is of the era of the slot
         // after the tip, so a pool behind the crossing holds those of the era before, and one in
         // Dijkstra (the Leios build) none of Conway
-        case Held.Flat(_, _, _) | Held.InDijkstra(_) => acc
+        case Held.InEarlier(_) | Held.InDijkstra(_) => acc
     }
     (done.kept, done.withheld)
 

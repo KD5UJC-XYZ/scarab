@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{LedgerFailure, PredicateFailure}
 import xyz.kd5ujc.scarab.node.ntc.{
   ConwayFailureCbor,
   FailureCbor,
-  PreConwayFailureCbor,
+  LedgerFailureCbor,
   RefusalPresentationError
 }
 import xyz.kd5ujc.scarab.node.{Fatal, StorageBoundary}
@@ -28,13 +28,14 @@ object LocalSubmission:
   /** What has no rejection bytes to send: a transaction its decoder refuses (the reference's codec
     * ends the connection), an implementation limit, a crypto provider that failed on a witness, a
     * decoder or the rules that threw on the transaction, a validation the hard time limit cut off
-    * in an era with no error for it, no verdict on a Conway or a Dijkstra transaction, or a refusal
-    * this build has no encoding for.
+    * in an era with no error for it, no verdict on a transaction of an era from Shelley to Babbage,
+    * of Conway or of Dijkstra, or a refusal this build has no encoding for.
     */
   type NoReply = Rejection.Malformed | LedgerFailure.Unavailable | LedgerFailure.Unverifiable |
     Rejection.InputDefect | Rejection.RulesDefect | Rejection.TimedOut | RefusalPresentationError |
     NoEncoding | DijkstraNoEncoding | Rejection.DijkstraUnjudged | Rejection.ConwayUnjudged |
-    ConwayFailureCbor.NoReferenceEncoding
+    ConwayFailureCbor.NoReferenceEncoding | Rejection.EarlierUnjudged |
+    LedgerFailureCbor.NoReferenceEncoding
 
   /** A refusal under a Dijkstra ledger that this build cannot write: Dijkstra's `ApplyTxError` of
     * MEMPOOL's failures (`DijkstraApplyTxError`, cardano-ledger 9df9f98c
@@ -52,15 +53,11 @@ object LocalSubmission:
         s"no Dijkstra encoding of the refusal: ${failures.toChain.toVector.mkString("; ")}"
       case Text(problem) => s"no Dijkstra text of the refusal: ${problem.message}"
 
-  /** A refusal by the flat rules that this build cannot write: one of `failures` has no encoding in
-    * the ledger's era `era` ([[PreConwayFailureCbor]]), or the pool's ledger is not of an era whose
-    * rules refuse with the flat failures (Conway's and Dijkstra's refuse in their era's types,
-    * [[Rejection.ConwayRefused]] and [[Rejection.DijkstraRefused]], and no encoder of the flat
-    * failures in Conway remains since the flat MEMPOOL went, #85), or there is none. There is no
-    * free-text failure before Conway to send instead, so there is no reply. Only a ledger from
-    * Shelley to Babbage refuses with the flat failures, so the second case arises on no node path;
-    * the flat refusal does not carry its era in its type, which would rule it out (#85, item
-    * 7124654870).
+  /** A refusal in the flat rules' failures, which this build does not write: every pool's ledger
+    * refuses in its era's types since the pool runs the era rules in every era
+    * ([[Rejection.EarlierRefused]], [[Rejection.ConwayRefused]], [[Rejection.DijkstraRefused]],
+    * #85), so no node path gives one; the flat failure type remains until the flat rules go (stage
+    * 5's removals). There is no reply.
     */
   final case class NoEncoding(era: Option[Era], failures: Vector[PredicateFailure])
       extends DomainError:
@@ -82,6 +79,8 @@ object LocalSubmission:
       case d: Rejection.DijkstraUnjudged            => d.message
       case d: Rejection.ConwayUnjudged              => d.message
       case d: ConwayFailureCbor.NoReferenceEncoding => d.message
+      case d: Rejection.EarlierUnjudged             => d.message
+      case d: LedgerFailureCbor.NoReferenceEncoding => d.message
 
   val ConwayEra = 6
 
@@ -176,6 +175,8 @@ object LocalSubmission:
       case cutOff: Rejection.TimedOut                          => Left(cutOff)
       case unjudged: Rejection.DijkstraUnjudged                => Left(unjudged)
       case unjudged: Rejection.ConwayUnjudged                  => Left(unjudged)
+      case unjudged: Rejection.EarlierUnjudged                 => Left(unjudged)
+      case Rejection.EarlierRefused(_, refusal)                => earlierRefusal(refusal)
       case Rejection.DijkstraRefused(_, failures) => Left(DijkstraNoEncoding.Refused(failures))
       case Rejection.ConwayRefused(_, failures)   => conwayRefusal(failures.toNonEmptyList)
       // Conway's `ConwayMempoolFailure` with the reference's text (`Mempool/Update.hs` 278-283)
@@ -190,13 +191,11 @@ object LocalSubmission:
           )
         )
       case Rejection.Ledger(LedgerFailure.Rejected(_, failures)) =>
-        inEra(era, failures.toChain.toVector)
+        Left(NoEncoding(era, failures.toChain.toVector))
       case Rejection.Ledger(error) => text(era, MempoolProblem.Ledger(error))
       case Rejection.AlreadyHeld(_) =>
         text(era, MempoolProblem.AllInputsSpent)
       case malformed: Rejection.Malformed => Left(malformed)
-      case Rejection.Limits(_, failures) =>
-        inEra(era, failures.toList.toVector)
       case full: Rejection.Full => text(era, full.problem)
       case Rejection.NoLedger(why) =>
         val cause = why match
@@ -210,18 +209,15 @@ object LocalSubmission:
             MempoolLedgerProblem.Params(error)
         text(era, MempoolProblem.NoLedger(cause))
 
-  /** The `ApplyTxErr` of the flat rules' `failures` in the ledger's era, the era's own
-    * ([[PreConwayFailureCbor]]). Only a ledger of an era from Shelley to Babbage refuses with them
-    * ([[FlatLedger]]); under any other, or with no ledger, there is none to write ([[NoEncoding]]).
+  /** The refusal of a transaction of an era from Shelley to Babbage in the era's types, by the
+    * era's encoder (`EncCBOR (ApplyTxError era)`, [[LedgerFailureCbor]]). A failure the reference has
+    * no constructor for has no reply: before Conway there is no free-text failure to send instead
+    * ([[LedgerFailureCbor.NoReferenceEncoding]]).
     */
-  private def inEra(era: Option[Era], failures: Vector[PredicateFailure]): Either[NoReply, Bytes] =
-    era match
-      case Some(e @ (Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage)) =>
-        PreConwayFailureCbor
-          .applyTxError(e, failures)
-          .leftMap[NoReply](identity)
-          .flatMap(_.toRight[NoReply](NoEncoding(era, failures)))
-      case Some(Era.Byron | Era.Conway | Era.Dijkstra) | None => Left(NoEncoding(era, failures))
+  private def earlierRefusal[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+      refusal: EarlierRefusal[E]
+  ): Either[NoReply, Bytes] =
+    LedgerFailureCbor.applyTxError(refusal.era, refusal.failures).leftMap[NoReply](identity)
 
   /** Conway's refusal in the era's types, by its own encoder (`EncCBOR (ApplyTxError ConwayEra)`,
     * `Conway.hs:50-53`, cardano-ledger f649f975). A failure the reference has no constructor for
@@ -292,6 +288,20 @@ object LocalSubmission:
           LocalTxSubmissionServer.Response.ServiceUnavailable(
             LocalTxSubmissionServer.Unavailable.Presentation(error)
           )
+        case error: LedgerFailureCbor.NoReferenceEncoding =>
+          LocalTxSubmissionServer.Response.ServiceUnavailable(
+            LocalTxSubmissionServer.Unavailable.Presentation(error)
+          )
+        // no verdict on a transaction of an era from Shelley to Babbage, answered as a Conway one
+        case unjudged: Rejection.EarlierUnjudged =>
+          unjudged.cause match
+            case cause: EarlierUnjudged.Unavailable =>
+              LocalTxSubmissionServer.Response.ServiceUnavailable(
+                LocalTxSubmissionServer.Unavailable.ScriptEvaluation(cause)
+              )
+            case cause @ (EarlierUnjudged.UtxoState(_) | EarlierUnjudged.GovStateRead(_) |
+                EarlierUnjudged.Projection(_)) =>
+              LocalTxSubmissionServer.Response.Aborted(cause)
         // no verdict on a Conway transaction: a script the evaluator cannot judge is answered as
         // the flat rules' unavailable script is; the node's other limits and defects give no
         // reply, the client's connection ending, as for a Dijkstra transaction

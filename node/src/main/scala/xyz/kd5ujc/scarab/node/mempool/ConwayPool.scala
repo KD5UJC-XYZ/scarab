@@ -78,6 +78,12 @@ object ConwayRead:
   def of(t: EraTx, layout: StateLayout): Either[EraTxError, ConwayRead] =
     ConwayTx.decode(t.parts, layout).map(ConwayRead(t.parts, _))
 
+  /** A Babbage transaction translated into Conway ([[ConwayTx.translate]]), its parts those it was
+    * read from, whose bytes the translation keeps, with its flag.
+    */
+  private[mempool] def translated(parts: Block.Transaction, tx: ConwayTx): ConwayRead =
+    ConwayRead(parts, tx)
+
 /** A Conway transaction the pool holds: the transaction with the flag of its verdict, and what it
   * was validated with (`Validated (GenTx (ShelleyBlock proto ConwayEra))`, `ShelleyValidatedTx`,
   * ouroboros-consensus 82ecba32 `Shelley/Ledger/Mempool.hs:138-141`; `ValidatedTx`,

@@ -42,6 +42,9 @@ final class AlonzoTx private (
   override def hashCode(): Int = fields.hashCode
   override def toString: String = s"AlonzoTx($fields)"
 
+  /** The transaction with the phase-two flag `valid` (`isValidTxL`), its parts as they are. */
+  def withIsValid(valid: IsPhase2Valid): AlonzoTx = new AlonzoTx(body, wits, valid, auxData)
+
   /** `sizeTxForFeeCalculation`: a list header of one byte and the parts' bytes, one for no
     * auxiliary data.
     */

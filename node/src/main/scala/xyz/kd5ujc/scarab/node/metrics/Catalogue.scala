@@ -115,7 +115,6 @@ object RejectionLabel:
     case Rejection.Malformed(_)     => Malformed
     case Rejection.AlreadyHeld(_)   => AlreadyHeld
     case Rejection.Ledger(_)        => Ledger
-    case Rejection.Limits(_, _)     => Ledger
     case Rejection.Full(_, _)       => Full
     case Rejection.WrongEra(_, _)   => WrongEra
     case Rejection.NoLedger(_)      => NoLedger
@@ -127,6 +126,8 @@ object RejectionLabel:
     case Rejection.DijkstraRefused(_, _)  => Ledger
     case Rejection.DijkstraUnjudged(_, _) => NoVerdict
     // and so are Conway's
+    case Rejection.EarlierRefused(_, _)  => Ledger
+    case Rejection.EarlierUnjudged(_, _) => NoVerdict
     case Rejection.ConwayRefused(_, _)  => Ledger
     case Rejection.ConwayUnjudged(_, _) => NoVerdict
 
