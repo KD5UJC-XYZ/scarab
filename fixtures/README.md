@@ -20,8 +20,17 @@ a test or turn a divergence into a passing comparison. `covered` means the asser
 the entry's scope names. `bounded` means the assertion holds but proves less than that, for example failure
 membership instead of list equality, or a projection instead of a whole state. The rationale states the
 gap, and the tracking issue owns the stronger contract. `open` and `pending-integration` mean the assertion
-is not yet enforced. `--candidate` additionally rejects unresolved
-entries designated as candidate requirements. External datasets still require their own executed
+is not yet enforced.
+
+[Pull request CI](../.github/workflows/ci.yml) and local preflight validate the inventory and register
+in ordinary mode, so a documented open requirement can land. [Candidate acceptance](../.github/workflows/candidate-acceptance.yml)
+runs `python3 scripts/check_test_coverage.py --candidate` before provisioning its inputs.
+[Release publication](../.github/workflows/release-publication.yml) runs the same command on the exact
+source commit before staging a release. The [candidate packaging workflow](../.github/workflows/release-candidate.yml)
+also runs it on the exact source before building a tagged candidate, including when dispatched directly.
+Untagged development builds can exercise packaging with an open requirement.
+Each candidate coverage gate requires `status: covered` for every entry with
+`candidateRequired: true`. External datasets still require their own executed
 acceptance receipts; their absence is not evidence of compatibility. The maintained overview and
 run evidence remain in [compatibility.md](../docs/compatibility.md).
 

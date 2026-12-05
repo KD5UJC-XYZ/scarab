@@ -146,14 +146,15 @@ jobs:
           ref: ${{ inputs.source }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Tooling and inventory controls at the actual release cut
+      - name: Validate required coverage at the actual release cut
+        run: python3 scripts/check_test_coverage.py --candidate
+      - name: Tooling controls at the actual release cut
         run: |
           python3 -m venv "$RUNNER_TEMP/controls"
           "$RUNNER_TEMP/controls/bin/pip" install --require-hashes -r scripts/release/requirements.txt
           "$RUNNER_TEMP/controls/bin/pip" install --require-hashes -r scripts/release/publication-requirements.txt
           "$RUNNER_TEMP/controls/bin/python" scripts/check_publication_schema.py
           "$RUNNER_TEMP/controls/bin/python" -m unittest discover -s scripts/tests
-          python3 scripts/check_test_coverage.py
           python3 scripts/check_error_channels.py
           python3 scripts/check_crypto_guard.py
       - name: Full-history secret scan at the exact cut

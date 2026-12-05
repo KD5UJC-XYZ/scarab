@@ -69,6 +69,9 @@ jobs:
           ref: ${{ inputs.expected-commit }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Validate required coverage before building a tagged candidate
+        if: inputs.release-tag != ''
+        run: python3 scripts/check_test_coverage.py --candidate
       - name: Cache dependency downloads, never compiled outputs
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
