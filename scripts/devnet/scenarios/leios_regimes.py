@@ -29,21 +29,22 @@ throwaway keys of the run, as `leios-traffic --follow --follow-forge` runs it, a
   default, as the testnet's published configuration has it): a reference node cuts its EB capacity by a factor of 0.8
   for each announced EB that could certify and missed its quorum, and adds back 0.02 of it for each certified one
   (`stepAdaptiveEb`, `defaultLeiosAdaptiveEbConfig`, a65b396b
-  `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:75-91, 155-171`),
+  `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:75-91, 152-172`),
   so EBs announced while no quorum is possible step every reference node's capacity down. The run checks the setting
   in the configuration the nodes read and reports the reference nodes' `LeiosAdaptiveEb` samples.
 - **Sustained load.** From the chain's entry into Dijkstra, waves of padded transactions keep reference node 1's
   mempool at `--overflow` (1.75) RBs, under the two RBs it holds while no quorum is possible, so the RBs overflow: a
   forger has more than an RB can take.
 
-A reference forge announces no EB on two paths whatever the committee: unprepared (`TraceForgeUnprepared`: the block
-takes only the transactions it carries itself, a65b396b
-`ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:215-240`),
-and prepared on a mempool that did not fill the block (`TraceForgePreparedPartial`, `Forge.hs:161-172`). So an RB a
-reference node forged counts as overflowed only when the forge was prepared (`TraceForgePrepared`) and the node's
-mempool, at the last mempool line of its log before the forge, held more than the RB's transaction bytes; an RB
-Scarab forged (it has no prepared path, #1573) counts when its own mempool, rebuilt from its `mempoolAdded`,
-`mempoolSynced` and removal lines, did.
+A reference forge's silence is evidence only on the prepared path. Unprepared (`TraceForgeUnprepared`), the block
+takes only the transactions it carries itself and announces no EB whatever the committee (a65b396b
+`ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:215-240`).
+Prepared, it forges the transactions prepared ahead of the slot (`Forge.hs:161-172`): `TraceForgePrepared` when they
+filled the block and its EB, or nothing more had arrived, `TraceForgePreparedPartial` when they did not and more had,
+so a partial forge does not show that its mempool overflowed the block. So an RB a reference node forged counts as
+overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at the last mempool line of its log
+before the forge, held more than the RB's transaction bytes; an RB Scarab forged (it has no prepared path, #1573)
+counts when its own mempool, rebuilt from its `mempoolAdded`, `mempoolSynced` and removal lines, did.
 
 The judge (`judge`) reads every producer's forgings and announcements from its log after the run (the reference
 nodes' `TraceForgedBlock`, `LeiosBlockForged` and `LeiosBlockAnnounced`; Scarab's `forged`, `leiosBlockForged` and
@@ -229,8 +230,9 @@ def scarab_log(events):
 
 def overflowed(forging, rb_capacity, reference):
     """Whether a forged RB overflowed: the producer's mempool held more than the RB's transaction bytes when it was
-    forged, and a reference forge was prepared (an unprepared or partly prepared one announces no EB whatever the
-    committee, `Forge.hs:161-172, 215-240` at a65b396b)."""
+    forged, and a reference forge was `TraceForgePrepared` (an unprepared one announces no EB whatever the committee,
+    and a partly prepared one forged transactions that did not fill the block and its EB, `Forge.hs:161-172,
+    215-240` at a65b396b)."""
     held = forging.get("mempoolBytes")
     return isinstance(held, int) and held > rb_capacity and (not reference or forging.get("mode") == "prepared")
 
