@@ -112,10 +112,12 @@ class DeployServerTest(unittest.TestCase):
 
     def test_prometheus_is_reloaded_or_restarted_for_what_was_copied(self):
         current = (SERVER / "prometheus" / "prometheus.yml").read_text()
-        self.assertIn("compose kill -s SIGHUP prometheus", self.deploy(container_config=current))
+        self.assertIn("compose exec -T prometheus kill -HUP 1", self.deploy(container_config=current))
         calls = self.deploy(container_config="# the prometheus.yml of an earlier deploy\n")
         self.assertIn("compose restart prometheus", calls)
-        self.assertNotIn("compose kill -s SIGHUP prometheus", calls)
+        self.assertNotIn("compose exec -T prometheus kill -HUP 1", calls)
+        # `docker kill --signal` would cancel the restart policy for the container's next exit
+        self.assertFalse([c for c in calls if " kill " in f" {c} " and "exec" not in c], calls)
 
     def test_prometheus_reads_the_scrape_directory(self):
         compose = (SERVER / "compose.yaml").read_text()
