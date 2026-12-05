@@ -8,7 +8,6 @@
   "def ledger.rules.Translate.alonzoToBabbage": null,
   "def ledger.rules.Translate.babbageToConway": null,
   "def ledger.rules.Translate.conwayToDijkstra": null,
-  "def ledger.rules.Translate.maryToAlonzo": null,
   "def ledger.rules.Translate.next": null,
   "def ledger.rules.Translate.populateVRFKeyHashes": null,
   "def ledger.rules.Translate.reencodedInDijkstra": null,
@@ -18,6 +17,36 @@
   "enum ledger.rules.EraNes": null,
   "object ledger.rules.EraNes": null,
   "object ledger.rules.Translate": null
+ },
+ "entries": {
+  "def ledger.rules.Translate.maryToAlonzo": {
+   "class": "Mirror",
+   "digest": "52f925fad204ed75",
+   "note": "each parameter record upgraded with the Alonzo genesis's upgrade (upgradePParams), read from and written to the flat record by the era's glue; the proposals by upgradePParamsUpdate def",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
+     "lines": [
+      51,
+      71
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParams"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Translation.hs",
+     "lines": [
+      156,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "upgradePParamsUpdate"
+    }
+   ]
+  }
  },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Translate.scala"
 }

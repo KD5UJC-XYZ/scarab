@@ -1722,6 +1722,25 @@
       "candidateRequired": false
     },
     {
+      "id": "mary-alonzo-parameter-upgrade",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The translation of Mary's parameters into Alonzo (Translate.maryToAlonzo): the recorded Haskell Mary state mary-2308 against the reference's recorded Alonzo state alonzo-3013 of the same chain, with the cluster's Alonzo genesis.",
+      "assertion": "The Mary epoch's current parameters, upgraded with the Alonzo genesis, equal the previous parameters the reference recorded in the first Alonzo epoch, field for field, PlutusV1 the only cost model.",
+      "rationale": "The node keeps one flat parameter record while the reference upgrades its typed one; the reference's recorded state is the comparison.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "MaryAlonzoRecordedSuite translates the recorded Mary state and compares; MaryAlonzoTranslationSuite holds the mainnet and preprod genesis parameters unchanged by the step.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/storage/MaryAlonzoRecordedSuite.scala",
+        "fixtures/haskell-state/mary-2308/state",
+        "fixtures/haskell-state/alonzo-3013/state",
+        "fixtures/haskell-state/README.md",
+        "fixtures/eras/genesis/alonzo-genesis.json"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "dijkstra-headers-the-reference-adopted",
       "classification": "native-parity",
       "status": "covered",
