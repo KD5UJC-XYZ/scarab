@@ -42,9 +42,12 @@ takes only the transactions it carries itself and announces no EB whatever the c
 Prepared, it forges the transactions prepared ahead of the slot (`Forge.hs:161-172`): `TraceForgePrepared` when they
 filled the block and its EB, or nothing more had arrived, `TraceForgePreparedPartial` when they did not and more had,
 so a partial forge does not show that its mempool overflowed the block. So an RB a reference node forged counts as
-overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at the last mempool line of its log
-before the forge, held more than the RB's transaction bytes; an RB Scarab forged (it has no prepared path, #1573)
-counts when its own mempool, rebuilt from its `mempoolAdded`, `mempoolSynced` and removal lines, did.
+overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at its last mempool line before that
+trace, held more than the RB's transaction bytes (what the mempool does after the trace, the forge does not take).
+Scarab has no prepared path (#1573): it selects the block's transactions between its `nodeIsLeader` line for the
+slot and its `forged` line, so its RB counts when its pool, rebuilt from its `mempoolAdded`, `mempoolSynced` and
+removal lines, held more all through that interval. Every log is read in the order of its lines' times, not of the
+file: a node writes some lines later than the events they record.
 
 The judge (`judge`) reads every producer's forgings and announcements from its log after the run (the reference
 nodes' `TraceForgedBlock`, `LeiosBlockForged` and `LeiosBlockAnnounced`; Scarab's `forged`, `leiosBlockForged` and
@@ -67,6 +70,7 @@ import os
 import pathlib
 import subprocess
 import time
+from datetime import datetime
 from fractions import Fraction
 from types import SimpleNamespace
 from ..dijkstra import (IMAGE_CONFIG, dijkstra_plan, describe_block, make_network, running_reference, socket,
@@ -158,6 +162,33 @@ def regime_of(slot, epoch_length, regimes):
 
 # ---------------------------------------------------------------- the logs
 
+def event_time(at):
+    """The nanoseconds since 1970 of a log line's `at` (`2026-12-05T19:45:17.156348Z`: Scarab writes microseconds, the
+    reference nanoseconds), or None."""
+    if not isinstance(at, str) or not at.endswith("Z"):
+        return None
+    whole, _, fraction = at[:-1].partition(".")
+    if fraction and not fraction.isdigit():
+        return None
+    try:
+        seconds = int(datetime.fromisoformat(whole + "+00:00").timestamp())
+    except ValueError:
+        return None
+    return seconds * 10**9 + int((fraction + "0" * 9)[:9])
+
+
+def in_time_order(records):
+    """`records` ([(at, record)]) in the order of their `at`, file order among equal times; a record without a time
+    keeps the place of the one before it. A node writes some lines later than the events they record (Scarab's
+    `forged` after mempool lines of later events), so file order is not event order."""
+    keyed, last = [], 0
+    for index, (at, record) in enumerate(records):
+        t = event_time(at)
+        last = t if t is not None else last
+        keyed.append((last, index, record))
+    return [record for _, _, record in sorted(keyed, key=lambda k: k[:2])]
+
+
 def usability(present, lines, unparsed, truncated, seen, required):
     """What can be read of a producer's log: whether it is there, its records, those that did not parse, whether it
     ends cut short, and which of the `required` records ({role: kind}) it lacks."""
@@ -189,9 +220,12 @@ def _slot(data, *keys):
 
 def reference_log(text):
     """What a reference node's log (`text`, None when there is none) shows of its forging: its forged RBs ({slot,
-    block, mempoolBytes, mode, line}), the size its mempool last reported before each (`mempoolSize.bytes` of any
-    line), the forge path (`FORGE_MODES`) of the same slot, its announcements ({slot, ebHash, rbHash, line}) with the
-    EB's transactions, its adaptive-endorsement samples ({slot, scale, line}), and the log's `usability`."""
+    block, mempoolBytes, mode, line}), each with the size its mempool last reported (`mempoolSize.bytes` of any line)
+    when the forge's path was traced (`FORGE_MODES`): the prepared forge selected its transactions before
+    `TraceForgePrepared` and forges them whatever the mempool does after it (`Forge.hs:161-172` at a65b396b), so a
+    later size is not read; its announcements ({slot, ebHash, rbHash, line}) with the EB's transactions; its
+    adaptive-endorsement samples ({slot, scale, line}); and the log's `usability`. The records are read in the order
+    of their times."""
     if text is None:
         return {"forged": [], "announced": [], "adaptive": [],
                 "usability": usability(False, 0, [], False, set(), REFERENCE_RECORDS)}
@@ -212,8 +246,8 @@ def reference_log(text):
             unparsed.append(line[:300])
             continue
         records.append((obj.get("at"), (data, line.strip())))
-    size, modes, forged, ebs, announced, adaptive, seen = None, {}, [], {}, [], [], set()
-    for _, (data, line) in records:
+    size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
+    for data, line in in_time_order(records):
         kind = data.get("kind")
         seen.add(kind)
         mempool = data.get("mempoolSize")
@@ -222,9 +256,9 @@ def reference_log(text):
         if kind in FORGE_MODES:
             slot = _slot(data, "slot", "slotNo", "currentSlot")
             if slot is not None:
-                modes[slot] = FORGE_MODES[kind]
+                modes[slot], selected[slot] = FORGE_MODES[kind], size
         elif kind == REFERENCE_FORGED and isinstance(data.get("slot"), int):
-            forged.append({"slot": data["slot"], "block": data.get("block"), "mempoolBytes": size, "line": line})
+            forged.append({"slot": data["slot"], "block": data.get("block"), "mempoolBytes": None, "line": line})
         elif kind == REFERENCE_EB and isinstance(data.get("slot"), int):
             ebs[data["slot"]] = data.get("numTxs")
         elif kind == REFERENCE_ANNOUNCED and isinstance(data.get("ebSlot"), int):
@@ -234,7 +268,7 @@ def reference_log(text):
             scale = next((v for k, v in data.items() if "scale" in k.lower() and isinstance(v, (int, float))), None)
             adaptive.append({"slot": _slot(data, "ebSlot", "slot"), "scale": scale, "line": line})
     for f in forged:
-        f["mode"] = modes.get(f["slot"])
+        f["mode"], f["mempoolBytes"] = modes.get(f["slot"]), selected.get(f["slot"])
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
     return {"forged": forged, "announced": announced, "adaptive": adaptive,
@@ -243,12 +277,13 @@ def reference_log(text):
 
 def scarab_log(events, other=(), cut=None, present=True):
     """The same of Scarab's log (`util.read_final_log`: its events, its lines that are not, its last line when the
-    log ends without a newline): its `forged` RBs with the bytes its pool held then, rebuilt from `mempoolAdded` and
-    `mempoolSynced` (the pool's whole size) and the removals of a transaction whose size an earlier `mempoolAdded`
-    gave; its `leiosBlockAnnounced` lines with the `leiosBlockForged` transactions of their EB; and the log's
-    `usability`."""
-    size, sizes, forged, ebs, announced, seen = None, {}, [], {}, [], set()
-    for e in events:
+    log ends without a newline), read in the order of the events' times: its `forged` RBs, each with the least its
+    pool held from its `nodeIsLeader` line for the slot to its `forged` line, between which it selected the block's
+    transactions (none without that line), the pool rebuilt from `mempoolAdded` and `mempoolSynced` (the pool's whole
+    size) and the removals of a transaction whose size an earlier `mempoolAdded` gave; its `leiosBlockAnnounced`
+    lines with the `leiosBlockForged` transactions of their EB; and the log's `usability`."""
+    size, sizes, leading, forged, ebs, announced, seen = None, {}, {}, [], {}, [], set()
+    for e in in_time_order([(e.get("at"), e) for e in events]):
         kind = e.get("event")
         seen.add(kind)
         if kind == "mempoolAdded":
@@ -260,8 +295,10 @@ def scarab_log(events, other=(), cut=None, present=True):
             removed = sizes.pop(e.get("tx"), None)
             if size is not None and isinstance(removed, int):
                 size -= removed
+        elif kind == "nodeIsLeader" and isinstance(e.get("slot"), int):
+            leading[e["slot"]] = size
         elif kind == "forged" and isinstance(e.get("slot"), int):
-            forged.append({"slot": e["slot"], "block": e.get("hash"), "mempoolBytes": size,
+            forged.append({"slot": e["slot"], "block": e.get("hash"), "mempoolBytes": leading.pop(e["slot"], None),
                            "mode": None, "txs": len(e.get("txs") or ()), "bodySize": e.get("bodySize"),
                            "line": json.dumps(e)})
         elif kind == "leiosBlockForged" and isinstance(e.get("slot"), int):
@@ -269,6 +306,9 @@ def scarab_log(events, other=(), cut=None, present=True):
         elif kind == "leiosBlockAnnounced" and isinstance(e.get("ebSlot"), int):
             announced.append({"slot": e["ebSlot"], "ebHash": e.get("ebHash"), "rbHash": e.get("rbHash"),
                               "line": json.dumps(e)})
+        if kind in ("mempoolAdded", "mempoolSynced", *SCARAB_REMOVALS):
+            leading = {slot: None if least is None or size is None else min(least, size)
+                       for slot, least in leading.items()}
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
     unparsed = [line[:300] for line in other]

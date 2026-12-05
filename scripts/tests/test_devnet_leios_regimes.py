@@ -141,12 +141,17 @@ class LogTest(unittest.TestCase):
     def test_scarabs_pool_is_rebuilt_from_its_additions_and_removals(self):
         events = [{"event": "mempoolAdded", "tx": "a", "size": 50_000, "count": 1, "bytes": 50_000},
                   {"event": "mempoolAdded", "tx": "b", "size": 50_000, "count": 2, "bytes": 100_000},
+                  {"event": "nodeIsLeader", "slot": 900},
                   {"event": "forged", "slot": 900, "hash": "s1", "txs": ["a"], "bodySize": 50_100},
                   {"event": "mempoolAdopted", "tx": "a"},
+                  {"event": "nodeIsLeader", "slot": 950},
                   {"event": "forged", "slot": 950, "hash": "s2", "txs": ["b"], "bodySize": 50_100},
                   {"event": "mempoolSynced", "count": 0, "bytes": 0, "dropped": 1},
-                  {"event": "forged", "slot": 990, "hash": "s3", "txs": [], "bodySize": 10}]
-        self.assertEqual([f["mempoolBytes"] for f in lr.scarab_log(events)["forged"]], [100_000, 50_000, 0])
+                  {"event": "nodeIsLeader", "slot": 990},
+                  {"event": "forged", "slot": 990, "hash": "s3", "txs": [], "bodySize": 10},
+                  {"event": "forged", "slot": 995, "hash": "s4", "txs": [], "bodySize": 10}]
+        self.assertEqual([f["mempoolBytes"] for f in lr.scarab_log(events)["forged"]], [100_000, 50_000, 0, None],
+                         "a forge without its leader line has no selection-time size")
 
     def test_scarabs_announcement_carries_its_eb(self):
         seen = lr.scarab_log(scarab_events(scarab_forge(900, 150_000, eb="e9")))
@@ -269,6 +274,56 @@ class UsabilityTest(unittest.TestCase):
         producers = self.producers(None)
         producers[lr.SCARAB] = lr.scarab_log(scarab_events(scarab_forge(2500, 150_000, eb="bad")))
         self.assertEqual(lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=self.EXPECTED)["verdict"], "failed")
+
+
+class SelectionTimeTest(unittest.TestCase):
+    """Overflow is the pool a forge selected from, in the order of the events' times (#1667 review)."""
+
+    def scarab(self, events):
+        return lr.scarab_log(scarab_events(events))["forged"][0]["mempoolBytes"]
+
+    def test_a_scarab_pool_line_written_before_its_forge_but_timed_after_it_does_not_count(self):
+        # the pre-fix run's slot 1682: 69,215 bytes at the leader check, 166,116 only after the forge
+        events = [{"event": "mempoolAdded", "at": at(1.0), "tx": "a", "size": 14_000, "count": 5, "bytes": 69_215},
+                  {"event": "nodeIsLeader", "at": at(1.1), "slot": 1682},
+                  {"event": "mempoolAdded", "at": at(1.3), "tx": "b", "size": 14_000, "count": 12, "bytes": 166_116},
+                  {"event": "forged", "at": at(1.2), "slot": 1682, "hash": "s", "txs": ["a"] * 5}]
+        self.assertEqual(self.scarab(events), 69_215)
+        self.assertFalse(lr.overflowed({"mempoolBytes": self.scarab(events)}, CAPACITY, reference=False))
+
+    def test_a_scarab_pool_line_written_after_its_forge_but_timed_before_it_counts(self):
+        events = [{"event": "mempoolAdded", "at": at(1.0), "tx": "a", "size": 14_000, "count": 12, "bytes": 166_116},
+                  {"event": "nodeIsLeader", "at": at(1.1), "slot": 900},
+                  {"event": "forged", "at": at(1.3), "slot": 900, "hash": "s", "txs": ["a"] * 6},
+                  {"event": "mempoolAdopted", "at": at(1.2), "tx": "a"}]
+        self.assertEqual(self.scarab(events), 152_116, "the least the pool held between leader check and forge")
+
+    def test_a_scarab_pool_that_fell_below_the_block_before_the_forge_is_no_overflow(self):
+        events = [{"event": "mempoolAdded", "at": at(1.0), "tx": "a", "size": 14_000, "count": 12, "bytes": 166_116},
+                  {"event": "nodeIsLeader", "at": at(1.1), "slot": 900},
+                  {"event": "mempoolSynced", "at": at(1.2), "count": 4, "bytes": 55_000, "dropped": 8},
+                  {"event": "mempoolAdded", "at": at(1.25), "tx": "b", "size": 14_000, "count": 12, "bytes": 166_116},
+                  {"event": "forged", "at": at(1.3), "slot": 900, "hash": "s", "txs": ["a"] * 4}]
+        self.assertEqual(self.scarab(events), 55_000)
+
+    def test_a_reference_mempool_after_its_prepared_trace_is_not_read(self):
+        def forge(before, after):
+            lines = [mempool(before, 1.0), ref_line("TraceForgePrepared", 1.1, slot=900, txs=6), mempool(after, 1.2),
+                     ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]
+            return lr.reference_log(ref_text(lines))["forged"][0]
+        self.assertEqual(forge(150_000, 60_000)["mempoolBytes"], 150_000)
+        self.assertEqual(forge(60_000, 150_000)["mempoolBytes"], 60_000)
+        self.assertFalse(lr.overflowed(forge(60_000, 150_000), CAPACITY, reference=True))
+
+    def test_a_reference_mempool_line_written_after_its_prepared_trace_but_timed_before_it_counts(self):
+        lines = [mempool(60_000, 1.0), ref_line("TraceForgePrepared", 1.2, slot=900, txs=6),
+                 mempool(150_000, 1.1), ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]
+        self.assertEqual(lr.reference_log(ref_text(lines))["forged"][0]["mempoolBytes"], 150_000)
+
+    def test_times_with_micro_and_nanoseconds_compare(self):
+        self.assertLess(lr.event_time("2026-12-05T19:45:17.156348Z"), lr.event_time("2026-12-05T19:45:17.1563481Z"))
+        self.assertLess(lr.event_time("2026-12-05T19:45:17.9Z"), lr.event_time("2026-12-05T19:45:18Z"))
+        self.assertIsNone(lr.event_time("t"))
 
 
 class RejudgeTest(unittest.TestCase):
