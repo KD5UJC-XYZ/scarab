@@ -44,6 +44,11 @@
                                    requires an endorser block announced, votes and a certifying block on every node's
                                    chain; reference only, unless --follow: then the Scala node follows the cluster too,
                                    and its chain, endorser-block store, log and ledger state are judged
+    devnet.py leios-regimes        the leios-traffic cluster with the Scala node as one forging pool, BLS keys
+                                   registered in two waves (no quorum possible, then a quorate committee), adaptive
+                                   endorsements on and a load from Dijkstra's start: no producer may announce an
+                                   endorser block while no quorum is possible though ranking blocks overflow, and
+                                   the Scala node and the reference producers must announce one once it is quorate
     devnet.py e2e [--keep]         up-eras + Scala follower from Origin; assert every era and
                                    era transition was followed with no validation error
     devnet.py refusal-corpus       the reference-refusal corpus (#401): each transaction of `refusalcases` submitted to the
@@ -86,6 +91,7 @@ from .scenarios.ntc import ntc
 from .scenarios.peercut import peercut
 from .scenarios.inbound_flood import inbound_flood
 from .scenarios.leios_traffic import leios_traffic
+from .scenarios.leios_regimes import leios_regimes
 from .scenarios.pool import dynamic_forging_scenario, kes_rotate_scenario, pool
 from .scenarios.relay import relay
 from .scenarios.peer_sharing import peer_sharing
@@ -96,7 +102,7 @@ from .scenarios.solo import solo
 from .util import GIB, REPO, data_root, free_space_shortfall, human_bytes, tree_size
 
 # the subcommands that start containers and fill a run directory: the free-space check and the size report apply
-RUNS = frozenset({"up", "up-eras", "capture-eras", "up-dijkstra", "capture-dijkstra", "leios-traffic", "e2e", "follow", "soak", "relay", "peer-sharing", "peercut",
+RUNS = frozenset({"up", "up-eras", "capture-eras", "up-dijkstra", "capture-dijkstra", "leios-traffic", "leios-regimes", "e2e", "follow", "soak", "relay", "peer-sharing", "peercut",
                   "inbound-flood", "governor", "ntc", "pool", "solo", "kes-rotate", "dynamic-forging", "faults", "restart",
                   "v1-context"})
 DEFAULT_MIN_FREE_GIB = 5.0
@@ -257,6 +263,41 @@ def main():
                          "database stays in the run directory; `devnet.py --name <name> down` removes them (the "
                          "default name is scarab-leios)")
     lt.set_defaults(run=leios_traffic)
+    lr = sub.add_parser("leios-regimes",
+                        help="the leios-traffic cluster with the Scala node as one forging pool, driven through a "
+                             "committee that cannot reach a quorum, then a quorate one, under adaptive endorsements "
+                             "and a load past the ranking block; judged from every producer's log")
+    lr.add_argument("--pools", type=int, default=5, help="block-producing pools of equal stake, the Scala node's among them")
+    lr.add_argument("--forger", type=int, default=2, help="the pool the Scala node is, forging and voting with its "
+                    "throwaway keys of the run; its reference node is not started (2..pools)")
+    lr.add_argument("--keyed-early", type=int, action="append", default=[], metavar="POOL",
+                    help="a pool whose BLS key is registered when the chain enters Dijkstra (repeatable; default "
+                         "pool 1 and --forger); every other pool's is registered one epoch later. The early pools' "
+                         "stake must stay below leiosQuorumStakeThreshold")
+    lr.add_argument("--adaptive-endorsements", choices=["on", "off"], default="on",
+                    help="LeiosAdaptiveEndorsements.Enabled of the nodes' configuration (on, as the testnet's)")
+    lr.add_argument("--epoch-length", type=int, default=800, help="slots per epoch (twice 4k/f)")
+    lr.add_argument("--slot-length", type=float, default=0.1,
+                    help="slot length in seconds; the Leios periods are the testnet's scaled by it")
+    lr.add_argument("--active-slots-coeff", type=float, default=0.05, help="Praos active slot coefficient f (the testnet's)")
+    lr.add_argument("--security-param", type=int, default=5, help="security parameter k")
+    lr.add_argument("--dijkstra-epoch", type=int, default=1, help="TestDijkstraHardForkAtEpoch (at least 1)")
+    lr.add_argument("--genesis-protocol-major", type=int, default=12, help="protocol major of the Shelley genesis")
+    lr.add_argument("--min-offer-lead", type=int, default=2,
+                    help="LeiosMinOfferLead in slots: below the immutable tip's lag of about k/f slots")
+    lr.add_argument("--load-txs", type=int, default=1000, help="padded load transactions built before the load")
+    lr.add_argument("--load-tx-bytes", type=int, default=14000, help="the size of a load transaction, about")
+    lr.add_argument("--build-parallelism", type=int, default=6, help="loops that build the load transactions at once")
+    lr.add_argument("--overflow", type=float, default=1.75,
+                    help="the mempool the load keeps, as a multiple of the ranking block's transaction bytes: under "
+                         "the two ranking blocks a mempool holds while no quorum is possible")
+    lr.add_argument("--check-seconds", type=float, default=15, help="seconds between looks at the nodes' logs")
+    lr.add_argument("--timeout", type=int, default=1500, help="overall time limit in seconds")
+    lr.add_argument("--cpus", type=int, default=6, help="CPUs of the reference container")
+    lr.add_argument("--memory", default="12g", help="memory of the reference container")
+    lr.add_argument("--work-size", default="4g", help="size of the reference container's /work tmpfs")
+    lr.add_argument("--scala-cpus", type=float, default=2, help="CPUs of the Scala node's container")
+    lr.set_defaults(run=leios_regimes)
     sc = sub.add_parser("sample-chain-dep", help="next to up-eras: record the reference's DebugChainDepState answers at chosen tips")
     sc.add_argument("--out", required=True, help="JSON file of the recorded points")
     sc.add_argument("--interval", type=float, default=0.8, help="seconds between acquires")
@@ -549,5 +590,5 @@ def main():
         scenario.add_argument("--consensus-mode", choices=["PraosMode", "GenesisMode"],
                               help="Scala consensus mode; reference pools retain their original configuration")
     args = p.parse_args()
-    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command == "leios-traffic" else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
+    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command in ("leios-traffic", "leios-regimes") else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
     run(args)
