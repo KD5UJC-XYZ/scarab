@@ -20,8 +20,8 @@ An **inventory** is two files for one re-pin of one build, named `<Build>-<old n
     of a test file that declares test cases (`testCase`, `testProperty`, `it`, ...: their names are the item's
     `tests`), or a test module added or removed, in the list `tests`. A watched file that is not Haskell is one unit,
     `file`. The id is `<repository>:<file>:<key>`.
-  * `<name>.json`, written by hand (the generator creates it, and keeps it when it regenerates the list): a decision
-    for each item that no module rule decides. `check_reference_inventory.py` says what a decision holds.
+  * `<name>.json`, written by hand (the generator creates it, and keeps the decisions of items still listed when it
+    regenerates the list): a decision for each item that no module rule decides, keyed by the item's id. `check_reference_inventory.py` says what a decision holds.
 
     python3 scripts/reference_inventory.py generate BUILD [--to SLOT=REV,...] [--from SLOT=REV,...] [--carry FILE]
         write the inventory from the pins in force (the end of the build's chain) to the pins `ReferenceBuild.scala`
@@ -184,7 +184,7 @@ class Item:
 
     @property
     def place(self) -> str:
-        """`<repository>:<file>`, which a decision may name to decide every item of the file."""
+        """`<repository>:<file>`: the items of one file share it, and one line of the list."""
         return f'{self.repository}:{self.file}'
 
     def record(self) -> list:
@@ -557,27 +557,41 @@ def generate(args: argparse.Namespace) -> int:
         raise InventoryError(f'{args.build}: the old and new pins are the same; name the new ones with --to')
     sources = Sources(Path(args.cache) if args.cache else cache_directory())
     units = generate_units(scope, args.build, old, new, sources)
+    carry = load_inventory_files(Path(args.carry)) if args.carry else None
     name = inventory_name(args.build, old, new)
-    directory = ROOT / DIRECTORY
+    kept, carried, dropped = write_inventory(ROOT / DIRECTORY, name, units, carry)
+    print(f'{name}: {len(units.items)} items ({sum(i.list == "tests" for i in units.items)} tests); '
+          f'{kept} decisions kept, {carried} carried, {len(dropped)} dropped because their item is gone')
+    for key in dropped:
+        print(f'  dropped: {key}')
+    return 0
+
+
+def write_inventory(directory: Path, name: str, units: Units,
+                    carry: Inventory | None = None) -> tuple[int, int, list[str]]:
+    """Write a generated list and its decisions file: the decisions it had for items still listed, and with `carry`
+    those of another inventory for items whose change and new digest are the same there. (kept, carried, dropped)"""
+    directory.mkdir(parents=True, exist_ok=True)
     (directory / f'{name}.units.jsonl').write_text(units.text())
     decisions_path = directory / f'{name}.json'
     document = (json.loads(decisions_path.read_text()) if decisions_path.exists()
-                else {'schema': DECISIONS_SCHEMA, 'build': args.build, 'decisions': {}})
+                else {'schema': DECISIONS_SCHEMA, 'build': units.header['build'], 'decisions': {}})
     ids = {i.id: i for i in units.items}
-    if args.carry:
-        carried = load_inventory_files(Path(args.carry))
-        previous = {i.id: i for i in carried.units.items}
-        for id_, decision in carried.document['decisions'].items():
-            if id_ in ids and id_ in previous and previous[id_].after == ids[id_].after \
-                    and previous[id_].change == ids[id_].change:
-                document['decisions'].setdefault(id_, decision)
     dropped = sorted(k for k in document['decisions'] if k not in ids)
     for key in dropped:
         del document['decisions'][key]
+    kept = len(document['decisions'])
+    carried = 0
+    if carry is not None:
+        previous = {i.id: i for i in carry.units.items}
+        for id_, decision in carry.document.get('decisions', {}).items():
+            item, before = ids.get(id_), previous.get(id_)
+            if item is not None and before is not None and (before.change, before.after) == (item.change, item.after) \
+                    and id_ not in document['decisions']:
+                document['decisions'][id_] = decision
+                carried += 1
     decisions_path.write_text(decisions_text(document))
-    print(f'{name}: {len(units.items)} items ({sum(i.list == "tests" for i in units.items)} tests); '
-          f'{len(document["decisions"])} decisions kept, {len(dropped)} dropped (their item is gone)')
-    return 0
+    return kept, carried, dropped
 
 
 def load_inventory_files(path: Path) -> Inventory:

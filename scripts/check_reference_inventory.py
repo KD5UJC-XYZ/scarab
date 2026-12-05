@@ -15,20 +15,22 @@ consensus). The inventories on that path are **binding**; one that starts at the
     `ReferenceBuild`, a baseline revision that `docs/data/reference-pins.json` does not register), a case of
     `ReferenceBuild` without a build in the scope, and a build of the scope that is no case;
   * pins in force that no chain of inventories reaches from the baseline: a re-pin without its inventory;
+  * a baseline that is not the one the change's base has for that build: a baseline never moves, an inventory carries
+    each re-pin. The base is found as `check_correspondence.py` finds its own: on a pull request in CI the merge
+    commit's first parent (which must be there), elsewhere the merge base with origin/main where that history is at
+    hand (without it the check says it did not run); a base with no scope, or without the build, admits it;
   * an inventory on no chain and not pending (a re-pin abandoned for another: remove it);
   * a units list not in the form the generator writes, or whose `digest` is not of its items; a pending or latest
     binding list made with another scope (`scope`, the digest of the build's slots and of their repositories' watch
     and test globs) or another reader version (`reader`): regenerate it;
   * a repository the new node's `cabal.project` pins that is neither a slot of the build nor `unwatched` with why;
-  * a decision not in its form (any inventory, pending included): its key is an item id, or `<repository>:<file>` for
-    every item of that file; `decision` is one of
+  * a decision not in its form (any inventory, pending included): its key is an item id; `decision` is one of
       - `mirrored` (a definitions item): `scarab`, the Scarab files that mirror it (`path` or `path#symbol`), and
         `tests`, the suites that test them;
       - `covered` (a tests item): `tests`, the Scarab suites that cover the upstream test;
-      - `not-applicable`: `reason`, one of REASONS, and `why`; only for one item (a whole file is a module rule of
-        the scope);
+      - `not-applicable`: `reason`, one of REASONS, and `why` (a whole file is a module rule of the scope);
       - `gap`: `issue`, the link of the Scarab issue that tracks it;
-    with an optional `note`; and a decision for an id or file that the list does not hold;
+    with an optional `note`; and a decision for an id that the list does not hold;
   * in a binding inventory, an item that no decision and no module rule decides, a `scarab` file that does not
     exist, and a suite that no test source defines.
 
@@ -44,7 +46,9 @@ from __future__ import annotations
 from pathlib import Path
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -129,6 +133,38 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
     return problems
 
 
+def base_scope(root: Path, environment: dict[str, str]) -> dict | str:
+    """The scope at the change's base, or why there is none to compare with (an error where there must be one)."""
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True)
+    if environment.get('GITHUB_ACTIONS') == 'true' and environment.get('GITHUB_EVENT_NAME') == 'pull_request':
+        base = git('rev-parse', '--verify', '--quiet', 'HEAD^1')
+        if base.returncode != 0:
+            raise ri.InventoryError('the pull request\'s target is not in this checkout: check it out two commits deep')
+    else:
+        base = git('merge-base', 'HEAD', 'origin/main')
+        if base.returncode != 0:
+            return 'no history of origin/main here'
+    shown = git('show', f'{base.stdout.strip()}:{ri.SCOPE}')
+    if shown.returncode != 0:
+        return 'the base has no inventory scope'
+    try:
+        return json.loads(shown.stdout)
+    except ValueError as error:
+        raise ri.InventoryError(f'{ri.SCOPE} at the base: {error}') from error
+
+
+def check_baselines(scope: dict, base: dict) -> list[str]:
+    """A build's baseline is the one the base has for it."""
+    problems = []
+    for build, spec in scope.get('builds', {}).items():
+        before = base.get('builds', {}).get(build, {}).get('baseline')
+        if before is not None and before != spec.get('baseline'):
+            problems.append(f'{ri.SCOPE}: build {build}: its baseline is not the base\'s ({before}); a baseline '
+                            'never moves: each re-pin is an inventory')
+    return problems
+
+
 def suites(root: Path) -> set[str]:
     found: set[str] = set()
     for path in root.glob('*/src/test/**/*.scala'):
@@ -136,7 +172,7 @@ def suites(root: Path) -> set[str]:
     return found
 
 
-def check_decision(key: str, decision, item_list: str | None, whole_file: bool) -> list[str]:
+def check_decision(key: str, decision, item_list: str) -> list[str]:
     if not isinstance(decision, dict) or decision.get('decision') not in DECISIONS:
         return [f'{key}: `decision` is one of {", ".join(DECISIONS)}']
     kind = decision['decision']
@@ -147,11 +183,9 @@ def check_decision(key: str, decision, item_list: str | None, whole_file: bool) 
         problems.append(f'{key}: a {kind} decision has {", ".join(sorted(required))}'
                         f'{" and may have " + ", ".join(sorted(optional)) if optional else ""}, nothing else')
         return problems
-    if kind in LIST_OF and item_list is not None and LIST_OF[kind] != item_list:
+    if kind in LIST_OF and LIST_OF[kind] != item_list:
         problems.append(f'{key}: {kind} decides a {LIST_OF[kind]} item; this is a {item_list} item')
     if kind == 'not-applicable':
-        if whole_file:
-            problems.append(f'{key}: not-applicable for a whole file is a module rule of {ri.SCOPE}')
         if decision['reason'] not in REASONS or not isinstance(decision['why'], str) or not decision['why'].strip():
             problems.append(f'{key}: `reason` is one of {", ".join(REASONS)}, and `why` says why')
     if kind == 'gap' and not (isinstance(decision['issue'], str) and ISSUE.fullmatch(decision['issue'])):
@@ -170,7 +204,7 @@ def classify(inventory: ri.Inventory, scope: dict) -> tuple[dict[str, str], list
     decisions = inventory.document.get('decisions', {})
     found, undecided = {}, []
     for item in inventory.units.items:
-        decision = decisions.get(item.id) or decisions.get(item.place)
+        decision = decisions.get(item.id)
         rule = ri.ruled(scope, item)
         if isinstance(decision, dict) and 'decision' in decision:
             found[item.id] = 'decision:' + str(decision['decision'])
@@ -207,15 +241,11 @@ def check_inventory(inventory: ri.Inventory, scope: dict, binding: bool, latest:
             problems.append(f'{name}: the node pins {repository} in its cabal.project; make it a slot of '
                             f'{inventory.build} or list it in `unwatched` with why')
     items = {i.id: i for i in inventory.units.items}
-    places = {i.place: i.list for i in inventory.units.items}
     for key, decision in document['decisions'].items():
-        if key in items:
-            problems.extend(f'{name}: {p}' for p in check_decision(key, decision, items[key].list, False))
-        elif key in places:
-            problems.extend(f'{name}: {p}' for p in check_decision(key, decision, places[key], True))
-        else:
+        if key not in items:
             problems.append(f'{name}: decision for {key}, which the list does not hold')
             continue
+        problems.extend(f'{name}: {p}' for p in check_decision(key, decision, items[key].list))
         if binding and known_suites is not None and isinstance(decision, dict):
             for path in decision.get('scarab', []) if isinstance(decision.get('scarab'), list) else []:
                 if isinstance(path, str) and not (root / path.split('#', 1)[0]).is_file():
@@ -244,6 +274,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f'reference inventory: {error}')
         return 1
     problems = check_scope(scope, builds, pins)
+    try:
+        base = base_scope(ROOT, dict(os.environ))
+    except ri.InventoryError as error:
+        print(f'reference inventory: {error}')
+        return 1
+    if isinstance(base, str):
+        print(f'baselines not compared with the base: {base}')
+    else:
+        problems.extend(check_baselines(scope, base))
     if problems:
         print('\n'.join(problems))
         return 1

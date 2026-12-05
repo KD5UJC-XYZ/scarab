@@ -234,8 +234,10 @@ class CheckTest(Fixture):
         decisions = {
             'IntersectMBO/cardano-node:cabal.project:file':
                 {'decision': 'not-applicable', 'reason': 'tooling', 'why': 'the build of the node'},
-            f'{consensus}:cddl/notify.cddl': {'decision': 'gap', 'issue': issue},
-            f'{consensus}:src/Mempool.hs': {'decision': 'gap', 'issue': issue},
+            f'{consensus}:cddl/notify.cddl:file': {'decision': 'gap', 'issue': issue},
+            f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'gap', 'issue': issue, 'note': 'the quorum rule'},
+            f'{consensus}:src/Mempool.hs:value removedRule':
+                {'decision': 'not-applicable', 'reason': 'not-run', 'why': 'no build runs it'},
             f'{consensus}:src/Mempool.hs:value capacity':
                 {'decision': 'mirrored', 'scarab': ['node/Mempool.scala#capacity'], 'tests': ['MempoolSuite']},
             f'{consensus}:test/Test/Mempool.hs:value tests': {'decision': 'covered', 'tests': ['MempoolSuite']},
@@ -251,8 +253,9 @@ class CheckTest(Fixture):
              '`issue` is a link'),
             ({f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'not-applicable', 'reason': 'boring',
                                                            'why': 'x'}}, '`reason` is one of'),
-            ({f'{consensus}:src/Mempool.hs': {'decision': 'not-applicable', 'reason': 'tracing', 'why': 'x'}},
-             'a module rule'),
+            ({f'{consensus}:src/Mempool.hs': {'decision': 'gap',
+                                              'issue': 'https://github.com/KD5UJC-XYZ/scarab/issues/1'}},
+             'which the list does not hold'),
             ({f'{consensus}:test/Test/Mempool.hs:value tests': {'decision': 'mirrored', 'scarab': ['node/Mempool.scala'],
                                                                 'tests': ['MempoolSuite']}}, 'decides a definitions'),
             ({f'{consensus}:src/Gone.hs:value x': {'decision': 'gap',
@@ -291,6 +294,53 @@ class CheckTest(Fixture):
 
     def test_the_checked_in_inventories_pass(self):
         self.assertEqual(check.main([]), 0)
+
+
+class WriteTest(Fixture):
+    def test_regenerating_keeps_the_decisions_of_items_still_listed_and_drops_the_others(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        units = self.units()
+        consensus = 'IntersectMBO/ouroboros-consensus'
+        issue = 'https://github.com/KD5UJC-XYZ/scarab/issues/1573'
+        self.assertEqual(ri.write_inventory(directory, 'Leios-x-y', units), (0, 0, []))
+        document = json.loads((directory / 'Leios-x-y.json').read_text())
+        document['decisions'] = {f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'gap', 'issue': issue},
+                                 f'{consensus}:src/Gone.hs:value g': {'decision': 'gap', 'issue': issue}}
+        (directory / 'Leios-x-y.json').write_text(ri.decisions_text(document))
+        self.assertEqual(ri.write_inventory(directory, 'Leios-x-y', units),
+                         (1, 0, [f'{consensus}:src/Gone.hs:value g']))
+        written = ri.load_inventory_files(directory / 'Leios-x-y.json')
+        self.assertEqual(list(written.document['decisions']), [f'{consensus}:src/Mempool.hs:value quorum'])
+        self.assertEqual(written.text, ri.decisions_text(written.document))
+
+    def test_carry_copies_only_the_decisions_of_items_whose_new_code_is_the_same(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        consensus = 'IntersectMBO/ouroboros-consensus'
+        issue = 'https://github.com/KD5UJC-XYZ/scarab/issues/1573'
+        ri.write_inventory(directory, 'Leios-a-b', self.units())
+        document = json.loads((directory / 'Leios-a-b.json').read_text())
+        document['decisions'] = {f'{consensus}:src/Mempool.hs:value quorum': {'decision': 'gap', 'issue': issue},
+                                 f'{consensus}:src/Mempool.hs:value capacity': {'decision': 'gap', 'issue': issue}}
+        (directory / 'Leios-a-b.json').write_text(ri.decisions_text(document))
+        previous = ri.load_inventory_files(directory / 'Leios-a-b.json')
+        recut = 'f' * 40
+        TREES[('IntersectMBO/ouroboros-consensus', recut)] = dict(
+            TREES[('IntersectMBO/ouroboros-consensus', CONSENSUS_NEW)],
+            **{'src/Mempool.hs': MEMPOOL_NEW.replace('else 0', 'else 1')})
+        self.addCleanup(TREES.pop, ('IntersectMBO/ouroboros-consensus', recut))
+        units = ri.generate_units(SCOPE, 'Leios', OLD_PINS, dict(NEW_PINS, consensus=recut), self.sources)
+        self.assertEqual(ri.write_inventory(directory, 'Leios-a-c', units, previous), (0, 1, []))
+        carried = ri.load_inventory_files(directory / 'Leios-a-c.json')
+        self.assertEqual(list(carried.document['decisions']), [f'{consensus}:src/Mempool.hs:value quorum'])
+
+
+class BaselineTest(unittest.TestCase):
+    def test_a_baseline_never_moves(self):
+        moved = json.loads(json.dumps(SCOPE))
+        moved['builds']['Leios']['baseline'] = NEW_PINS
+        self.assertEqual(check.check_baselines(SCOPE, SCOPE), [])
+        self.assertEqual(len(check.check_baselines(moved, SCOPE)), 1)
+        self.assertEqual(check.check_baselines(moved, {'builds': {}}), [])
 
 
 class WatchTest(unittest.TestCase):
