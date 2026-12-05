@@ -280,28 +280,28 @@
     "MempoolMeasureSuite",
     "LocalMonitorSuite"
    ],
-   "note": "the count of computeMempoolCapacity without an override, 2 (blocks at 82ecba32, units of a ranking block and an endorser block's reservation at d91b3557)",
+   "note": "the count computeMempoolCapacity takes without an override (NoMempoolCapacityBytesOverride -> 2): blocks at 82ecba32, units of a ranking block and an endorser block's reservation at d91b3557",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
      "lines": [
-      68,
+      62,
       69
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
-     "symbol": "NoMempoolCapacityBytesOverride"
+     "symbol": "computeMempoolCapacity"
     },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
      "lines": [
-      84,
+      76,
       85
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
-     "symbol": "NoMempoolCapacityBytesOverride"
+     "symbol": "computeMempoolCapacity"
     }
    ]
   },
