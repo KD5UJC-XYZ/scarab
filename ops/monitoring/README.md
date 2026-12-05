@@ -148,7 +148,14 @@ registry does not change what a deploy runs; a new version is a new tag and dige
 
 ## Deploy
 
-From a checkout, with ssh access to the hosts:
+**Before the first deploy that brings `prometheus/scrape.d/`** (#1664) to a server whose `prometheus.yml` has scrape
+jobs added by hand: move those jobs into a file of `prometheus/scrape.d/` on the server, under a top-level
+`scrape_configs:` ([The operator's own files](#the-operators-own-files)). The running Prometheus does not read that
+directory until the deploy has replaced `prometheus.yml`, so the jobs are not doubled meanwhile. `deploy.sh server`
+checks this: it refuses (exit 3, copying nothing) to replace a `prometheus.yml` whose `job_name:` entries neither any
+version of the repository's `prometheus.yml` nor `scrape.d/` holds; `DEPLOY_DROP_JOBS=1` drops them on purpose.
+
+From a git checkout (`deploy.sh` ships its tracked files only), with ssh access to the hosts:
 
 ```bash
 cd ops/monitoring

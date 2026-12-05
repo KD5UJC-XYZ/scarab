@@ -2,9 +2,11 @@
 
 - The monitoring server's Prometheus also reads the operator's own scrape jobs, from `prometheus/scrape.d/*.yml` on
   the server (`scrape_config_files`). `deploy.sh server` creates that directory empty and never ships into it, as it
-  already keeps `.env` and the receivers, so a redeploy no longer drops jobs that were added by hand to
-  `prometheus.yml`. The README states the naming rule under which privately added rules, rule tests and dashboards
-  also survive a redeploy.
+  already keeps `.env` and the receivers, so jobs kept there survive every redeploy. Jobs added by hand to the
+  server's `prometheus.yml` are not carried over: move them into a `scrape.d/` file before the first deploy of this
+  version. `deploy.sh server` refuses to replace a `prometheus.yml` that holds jobs no version of the repository's has
+  and `scrape.d/` does not hold (`DEPLOY_DROP_JOBS=1` drops them). The README states the naming rule under which
+  privately added rules, rule tests and dashboards also survive a redeploy.
 
 ### Fixed (monitoring, #1664)
 

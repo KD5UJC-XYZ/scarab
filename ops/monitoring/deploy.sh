@@ -22,6 +22,29 @@ copy() { # <part> <dest> <dir>: the part's tracked files (git ls-files), so that
         --exclude=prometheus/scrape.d -czf - --null -T - \
     | ssh_ "$2" "mkdir -p '$3' && tar -C '$3' -xzf -"
 }
+job_names() { # the scrape job names of a Prometheus configuration on stdin: its `job_name:` lines, comments skipped
+  { grep -v '^[[:space:]]*#' || true; } | { grep -o "job_name:[[:space:]]*[\"']\{0,1\}[^\"',}[:space:]]*" || true; } \
+    | sed "s/^job_name:[[:space:]]*[\"']\{0,1\}//" | sort -u
+}
+
+keeps_hand_added_jobs() { # <dest> <dir>: refuse to replace a live prometheus.yml whose own scrape jobs would be lost
+  local live repo dropped
+  live=$(ssh_ "$1" "cd '$2' 2>/dev/null || exit 0; cat prometheus/prometheus.yml 2>/dev/null; echo '#--- scrape.d ---';
+    cat prometheus/scrape.d/*.yml 2>/dev/null; true" </dev/null)
+  # the repository's jobs: the prometheus.yml shipped now and every earlier version of it
+  repo=$({ cat "$here/server/prometheus/prometheus.yml"
+           git -C "$here" log -p --format= -- server/prometheus/prometheus.yml | sed -n 's/^[-+ ]//p'; } | job_names)
+  dropped=$(comm -23 <(printf '%s\n' "$live" | sed '/^#--- scrape.d ---$/,$d' | job_names) \
+                     <({ printf '%s\n' "$repo"; printf '%s\n' "$live" | sed '1,/^#--- scrape.d ---$/d' | job_names; } | sort -u))
+  if [ -n "$dropped" ] && [ "${DEPLOY_DROP_JOBS:-}" != 1 ]; then
+    echo "deploy.sh: the server's prometheus.yml has scrape jobs that no version of the repository's has and" \
+      "prometheus/scrape.d/ does not hold: $(echo $dropped). Move them into a file of $2/prometheus/scrape.d/" \
+      "(a top-level scrape_configs: list; README.md, \"The operator's own files\") and deploy again;" \
+      "DEPLOY_DROP_JOBS=1 drops them." >&2
+    exit 3
+  fi
+}
+
 git -C "$here" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || { echo "deploy.sh ships the checkout's tracked files: run it from a git checkout" >&2; exit 2; }
 if [ -n "$(git -C "$here" ls-files --deleted -- .)" ]; then
@@ -32,6 +55,7 @@ case "${1:-}" in
   server)
     [ $# -eq 4 ] || { echo "usage: $0 server <dest> <dir> <bind address>" >&2; exit 2; }
     dest=$2 dir=$3 bind=$4
+    keeps_hand_added_jobs "$dest" "$dir"
     copy server "$dest" "$dir"
     ssh_ "$dest" bash -s -- "$dir" "$bind" <<'REMOTE'
 set -euo pipefail

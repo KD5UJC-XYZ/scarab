@@ -105,12 +105,15 @@ class DeployServerTest(unittest.TestCase):
     def tearDown(self):
         self.scratch.cleanup()
 
-    def deploy(self, container_config: str) -> list[str]:
+    def run_deploy(self, container_config: str = "", **env: str) -> subprocess.CompletedProcess:
         self.container_config.write_text(container_config)
         self.docker_log.write_text("")
-        done = subprocess.run(["bash", str(self.checkout / "deploy.sh"), "server", "root@monitor-host",
+        return subprocess.run(["bash", str(self.checkout / "deploy.sh"), "server", "root@monitor-host",
                                str(self.remote), "192.0.2.1"],
-                              env=self.env, capture_output=True, text=True, timeout=120)
+                              env=dict(self.env, **env), capture_output=True, text=True, timeout=120)
+
+    def deploy(self, container_config: str) -> list[str]:
+        done = self.run_deploy(container_config)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return self.docker_log.read_text().splitlines()
 
@@ -147,6 +150,38 @@ class DeployServerTest(unittest.TestCase):
                          [up, read, "compose exec -T prometheus kill -HUP 1", status])
         self.assertEqual(self.deploy(container_config="# the prometheus.yml of an earlier deploy\n"),
                          [up, read, "compose restart prometheus", status])
+
+    def test_a_first_upgrade_refuses_to_drop_scrape_jobs_added_by_hand(self):
+        """The server's prometheus.yml with a job of the operator's own: replacing it would lose the job, until the
+        job is in scrape.d/ (or DEPLOY_DROP_JOBS=1 says to drop it)."""
+        repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        live = repository + "  - job_name: 'private'\n    static_configs: [{targets: ['192.0.2.2:9100']}]\n"
+        write(self.remote, {"prometheus/prometheus.yml": live})
+        refused = self.run_deploy()
+        self.assertEqual(refused.returncode, 3, refused.stdout + refused.stderr)
+        self.assertIn("private", refused.stderr)
+        self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_text(), live)
+        self.assertFalse((self.remote / "compose.yaml").exists(), "a refused deploy copied files")
+        write(self.remote, {"prometheus/scrape.d/private.yml": OPERATOR_FILES["prometheus/scrape.d/private.yml"]})
+        self.deploy(container_config="")
+        self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_text(), repository)
+
+    def test_dropping_a_hand_added_job_takes_its_say_so(self):
+        write(self.remote, {"prometheus/prometheus.yml": "scrape_configs:\n  - job_name: private\n"})
+        done = self.run_deploy(DEPLOY_DROP_JOBS="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_job_an_earlier_version_of_the_repository_had_is_not_hand_added(self):
+        """A job the repository itself removed is replaced without a refusal: its name is in prometheus.yml's history."""
+        config = self.checkout / "server" / "prometheus" / "prometheus.yml"
+        current = config.read_text()
+        git = ["git", "-C", str(self.checkout), "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        config.write_text(current + "  - job_name: retired\n")
+        subprocess.run(git + ["commit", "-q", "-m", "a job", "--", "server/prometheus/prometheus.yml"], check=True)
+        config.write_text(current)
+        subprocess.run(git + ["commit", "-q", "-m", "its removal", "--", "server/prometheus/prometheus.yml"], check=True)
+        write(self.remote, {"prometheus/prometheus.yml": current + "  - job_name: retired\n"})
+        self.deploy(container_config="")
 
     def test_prometheus_reads_the_scrape_directory(self):
         compose = (SERVER / "compose.yaml").read_text()
