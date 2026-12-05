@@ -236,9 +236,15 @@ The baseline shrinks:
 
 A [new area](#a-new-area) is the one exception: an area that the base does not have, over roots that no area of
 the base held, takes its first baseline as the map took its own. `--write-baseline` records each of its
-definitions, and the check admits their keys and hints. An area the base does not have over a root one of the
-base's areas held is refused, so renaming an area or moving a root admits no key. Once the area is on the target
-branch, its baseline only shrinks.
+definitions, and the check admits their keys and hints. Two refusals keep that exception to new code:
+- an area the base does not have over a root one of the base's areas held, so renaming an area or moving a root
+  admits no key;
+- a key of the new area's first baseline that the base maps or lists as glue in any area, so moving a module under
+  a new area discards no reviewed entry or glue line.
+
+A root is compared in its one form: relative, with no empty, `.` or `..` segment, no trailing slash and no symbolic
+link, and the guard refuses a root written otherwise, so that another spelling of a directory is not another
+directory. Once the area is on the target branch, its baseline only shrinks.
 
 The base is the target branch on a pull request in CI: the merge commit's first parent, which the scripts job
 checks out two commits deep for this. Without it the check fails. Elsewhere the base is the merge base with
@@ -308,9 +314,9 @@ An area covers whole module source roots that no other area holds, baseline firs
    [the baseline](#the-baseline) holds, and each hint is checked with `--sources`.
 4. Map what the change is about, as for any baselined definition.
 
-Each step is a commit of its own, so that a reviewer can tell the baseline from what was mapped. The first
-baseline of `node` was written so. The script that seeded its hints is not kept in the repository: it applied the
-four conditions above and then the guard's own upstream check.
+Commit steps 1 to 3 apart from step 4, so that a reviewer can tell the baseline from what was mapped. `node`'s
+area, baseline and hints went in one commit, and its first mapping in the next. The script that seeded its hints
+is not kept in the repository: it applied the four conditions above and then the guard's own upstream check.
 
 ## What the guard does not check
 
