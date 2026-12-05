@@ -201,9 +201,10 @@ The naming rule, since a deploy overwrites whatever shares a name with a file of
 - a backup kept in `scrape.d/` or `rules/` does not end in `.yml`, nor one in `grafana/dashboards/` in `.json`, or it is
   loaded beside the file it backs up.
 
-A file the repository deletes stays on the server until removed there. After changing a private file, check the
-configuration with `promtool check config` in the `prom/prometheus` image, with `scrape.d/` and `rules/` mounted where
-the compose file mounts them, then reload: `docker compose exec -T prometheus kill -HUP 1` in the server's directory
+A file the repository deletes stays on the server until removed there, and a dashboard whose file is removed stays
+in Grafana (the provider sets `disableDeletion: true`) until it is deleted in Grafana as well. After changing a private
+file, check the configuration with `promtool check config` in the `prom/prometheus` image, with `scrape.d/` and `rules/`
+mounted where the compose file mounts them, then reload: `docker compose exec -T prometheus kill -HUP 1` in the server's directory
 (not `docker kill --signal`, which cancels the restart policy for the container's next exit).
 These files name the deployment's own hosts, so they belong in a repository of the operator's, not this one; keep
 them versioned there with a check that compares them with what is on the server.
