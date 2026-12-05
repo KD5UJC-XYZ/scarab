@@ -76,3 +76,32 @@ class ShelleyGovStateReadOnceSuite extends FunSuite:
     assert(ShelleyGovStateRecord.fromStored[Shelley](unread).isLeft)
     bothWays(unread, known(current))
   }
+
+  /** The very same value, not an equal one. */
+  private def same(a: Any, b: Any): Boolean = (a, b) match
+    case (x: AnyRef, y: AnyRef) => x eq y
+    case _                      => false
+
+  test("a hit gives the very reading taken; an equal record that is another is read again") {
+    val g = record(current, current.copy(minFeeA = 43))
+    val hit = known(g.curPParams)
+    val read = right("read")(ShelleyGovStateRecord.fromStored[Shelley](g, Some(hit)))
+    assert(same(read.sgsCurPParams, hit.pp), "the reading taken")
+    val copy = known(current.copy())
+    val again = right("read")(ShelleyGovStateRecord.fromStored[Shelley](g, Some(copy)))
+    assertEquals(again.sgsCurPParams, copy.pp)
+    assert(!same(again.sgsCurPParams, copy.pp), "an equal record that is another is read again")
+  }
+
+  test("a future record the era does not read is refused, though the current one is a hit") {
+    val g = StoredShelleyGovState(
+      Sorted.empty,
+      Sorted.empty,
+      current,
+      current,
+      StoredFuturePParams.DefinitePParamsUpdate(current.copy(nOpt = 70000))
+    )
+    val refused = ShelleyGovStateRecord.fromStored[Shelley](g)
+    assert(refused.isLeft)
+    assertEquals(ShelleyGovStateRecord.fromStored[Shelley](g, Some(known(g.curPParams))), refused)
+  }
