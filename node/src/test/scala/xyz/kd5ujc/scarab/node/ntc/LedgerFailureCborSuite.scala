@@ -140,7 +140,9 @@ class LedgerFailureCborSuite extends FunSuite:
     )
   }
 
-  test("a value not conserved past 2^64 - 1 written whole, where the flat writer kept its low 64 bits") {
+  test(
+    "a value not conserved past 2^64 - 1 written whole, where the flat writer kept its low 64 bits"
+  ) {
     // `ValueNotConservedUTxO`, 5, `Rec Mismatch` `[supplied, expected]` (`Shelley/Rules/Utxo.hs:235`,
     // `BaseTypes.hs:854-859`, cardano-ledger f649f975), each coin `encodeInteger`'s: two outputs of
     // 2^63 lovelace produce 2^64, a bignum (tag 2, nine bytes)
