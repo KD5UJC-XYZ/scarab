@@ -78,6 +78,7 @@
    "name": "cardano-node",
    "repository": "IntersectMBO/cardano-node",
    "version": "11.1.3",
+   "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
    "role": "Reference node: checksum-pinned release archive behind the reference image (db-analyser, oracles, devnet comparison).",
    "dependents": [
