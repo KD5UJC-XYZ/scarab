@@ -419,7 +419,7 @@ object ConwayFailureCbor:
       case WrongNetwork(network, addresses) =>
         Right(build { w =>
           w.array(3).uint(7).uint(network.wire)
-          set(w, addresses.toSortedSet.toList)((k, a) => { k.bytes(a.raw); () })(using addrOrder)
+          FailureCbor.addressSet(w, addresses.toSortedSet.toList)(addrOrder); ()
         })
       case WrongNetworkWithdrawal(network, accounts) =>
         Right(build { w =>

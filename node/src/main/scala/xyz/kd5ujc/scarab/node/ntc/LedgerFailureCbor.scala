@@ -145,7 +145,7 @@ object LedgerFailureCbor:
     val stored = StoredTxOut.shelley
     ledger[Shelley](f)(
       shelleyUtxow[Shelley](_)(
-        shelleyUtxo[Shelley](_)(ppup[Shelley], stored),
+        shelleyUtxo[Shelley](_)(ppup[Shelley], stored, output(stored)),
         identity
       ),
       shelleyDelegs[Shelley](_)(shelleyDelpl[Shelley](_)(pool[Shelley], shelleyDeleg[Shelley]))
@@ -156,7 +156,7 @@ object LedgerFailureCbor:
     val stored = StoredTxOut.allegra
     ledger[Allegra](f)(
       shelleyUtxow[Allegra](_)(
-        allegraUtxo[Allegra](_)(ppup[Allegra], stored),
+        allegraUtxo[Allegra](_)(ppup[Allegra], stored, output(stored)),
         identity
       ),
       shelleyDelegs[Allegra](_)(shelleyDelpl[Allegra](_)(pool[Allegra], shelleyDeleg[Allegra]))
@@ -166,7 +166,7 @@ object LedgerFailureCbor:
     given ProtVer = Versions.eraLow(ShelleyBasedEra.SMary)
     val stored = StoredTxOut.mary
     ledger[Mary](f)(
-      shelleyUtxow[Mary](_)(allegraUtxo[Mary](_)(ppup[Mary], stored), identity),
+      shelleyUtxow[Mary](_)(allegraUtxo[Mary](_)(ppup[Mary], stored, output(stored)), identity),
       shelleyDelegs[Mary](_)(shelleyDelpl[Mary](_)(pool[Mary], shelleyDeleg[Mary]))
     )
 
@@ -179,7 +179,8 @@ object LedgerFailureCbor:
           collect[Alonzo](_)(purpose[Alonzo](_)(certOf(_.rep)), alonzoContext),
           ppup[Alonzo]
         ),
-        stored
+        stored,
+        alonzoOutput
       )
     ledger[Alonzo](f)(
       alonzoUtxow[Alonzo](_)(
@@ -202,9 +203,10 @@ object LedgerFailureCbor:
             collect[Babbage](_)(itemPurpose, babbageContext),
             ppup[Babbage]
           ),
-          stored
+          stored,
+          output(stored)
         ),
-        stored
+        output(stored)
       )
     ledger[Babbage](f)(
       babbageUtxow(_)(
@@ -244,6 +246,14 @@ object LedgerFailureCbor:
 
   private def epoch(w: W, e: xyz.kd5ujc.scarab.ledger.state.EpochNo): Unit =
     put(w, e)(using HaskellStateCodecs.epochNo); ()
+
+  /** `EncCBOR (AlonzoTxOut era)` (`Alonzo/TxOut.hs:374-386`, cardano-ledger f649f975): an Alonzo
+    * output written from its fields, its address the compact bytes the output holds
+    * (`mkTxOutCompact`, `:471-481`): of lovelace only, the address written again; of a value with
+    * assets, the bytes read ([[xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut.encCBOR]]).
+    */
+  private def alonzoOutput(w: W, o: TxOut[Alonzo]): Unit =
+    w.raw(xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxOut.encCBOR.encCBOR(o).bytes); ()
 
   private def output[E <: EraTag](stored: StoredTxOut[E])(w: W, o: TxOut[E]): Unit =
     FailureCbor.txOut(w, stored.toStored(o)); ()
@@ -492,7 +502,8 @@ object LedgerFailureCbor:
     */
   private def shelleyUtxo[E <: EraTag](f: ShelleyUtxoPredFailure[E])(
       ppup: xyz.kd5ujc.scarab.ledger.era.rules.PpupPredFailure[E] => Bytes,
-      stored: StoredTxOut[E]
+      stored: StoredTxOut[E],
+      out: (W, TxOut[E]) => Unit
   )(using ProtVer): Result[Bytes] =
     import ShelleyUtxoPredFailure.*
     f match
@@ -517,7 +528,7 @@ object LedgerFailureCbor:
         })
       case OutputTooSmallUTxO(os) =>
         Right(build { w =>
-          w.array(2).uint(6); list(w, os.toList)(output(stored))
+          w.array(2).uint(6); list(w, os.toList)(out)
         })
       case UpdateFailure(p)                 => Right(sum(7)(ppup(p)))
       case WrongNetwork(network, addresses) => Right(wrongNetwork(8, network, addresses))
@@ -525,7 +536,7 @@ object LedgerFailureCbor:
         Right(wrongNetworkWithdrawal(9, network, accounts))
       case OutputBootAddrAttrsTooBig(os) =>
         Right(build { w =>
-          w.array(2).uint(10); list(w, os.toList)(output(stored))
+          w.array(2).uint(10); list(w, os.toList)(out)
         })
 
   private def wrongNetwork(
@@ -534,9 +545,7 @@ object LedgerFailureCbor:
       addresses: cats.data.NonEmptySet[xyz.kd5ujc.scarab.ledger.Address]
   )(using ProtVer): Bytes = build { w =>
     w.array(3).uint(tag).uint(network.wire)
-    set(w, addresses.toSortedSet.toList)((k, a) => { k.bytes(a.raw); () })(using
-      ConwayFailureCbor.addrOrder
-    )
+    FailureCbor.addressSet(w, addresses.toSortedSet.toList)(ConwayFailureCbor.addrOrder)
     ()
   }
 
@@ -556,7 +565,8 @@ object LedgerFailureCbor:
     */
   private def allegraUtxo[E <: EraTag](f: AllegraUtxoPredFailure[E])(
       ppup: xyz.kd5ujc.scarab.ledger.era.rules.PpupPredFailure[E] => Bytes,
-      stored: StoredTxOut[E]
+      stored: StoredTxOut[E],
+      out: (W, TxOut[E]) => Unit
   )(using ProtVer): Result[Bytes] =
     import AllegraUtxoPredFailure.*
     f match
@@ -581,7 +591,7 @@ object LedgerFailureCbor:
         })
       case OutputTooSmallUTxO(os) =>
         Right(build { w =>
-          w.array(2).uint(6); list(w, os.toList)(output(stored))
+          w.array(2).uint(6); list(w, os.toList)(out)
         })
       case UpdateFailure(p)                 => Right(sum(7)(ppup(p)))
       case WrongNetwork(network, addresses) => Right(wrongNetwork(8, network, addresses))
@@ -589,11 +599,11 @@ object LedgerFailureCbor:
         Right(wrongNetworkWithdrawal(9, network, accounts))
       case OutputBootAddrAttrsTooBig(os) =>
         Right(build { w =>
-          w.array(2).uint(10); list(w, os.toList)(output(stored))
+          w.array(2).uint(10); list(w, os.toList)(out)
         })
       case OutputTooBigUTxO(os) =>
         Right(build { w =>
-          w.array(2).uint(12); list(w, os.toList)(output(stored))
+          w.array(2).uint(12); list(w, os.toList)(out)
         })
 
   /** `EncCBOR (AlonzoUtxoPredFailure era)` (`Alonzo/Rules/Utxo.hs:647-685`, cardano-ledger
@@ -602,12 +612,13 @@ object LedgerFailureCbor:
     */
   private def alonzoUtxo[E <: EraTag](f: AlonzoUtxoPredFailure[E])(
       utxos: xyz.kd5ujc.scarab.ledger.era.rules.UtxosPredFailure[E] => Result[Bytes],
-      stored: StoredTxOut[E]
+      stored: StoredTxOut[E],
+      out: (W, TxOut[E]) => Unit
   )(using ProtVer): Result[Bytes] =
     import AlonzoUtxoPredFailure.*
     def outs(tag: Int, os: NonEmptyList[TxOut[E]]): Result[Bytes] =
       Right(build { w =>
-        w.array(2).uint(tag); list(w, os.toList)(output(stored))
+        w.array(2).uint(tag); list(w, os.toList)(out)
       })
     f match
       case BadInputsUTxO(ins) =>
@@ -639,7 +650,7 @@ object LedgerFailureCbor:
         Right(build { w =>
           w.array(2).uint(12)
           list(w, os.toList) { case (k, (size, max, o)) =>
-            k.array(3).int(size).int(max); output(stored)(k, o)
+            k.array(3).int(size).int(max); out(k, o)
           }
         })
       case InsufficientCollateral(balance, required) =>
@@ -649,7 +660,7 @@ object LedgerFailureCbor:
       case ScriptsNotPaidUTxO(os) =>
         Right(build { w =>
           w.array(2).uint(14)
-          map(w, os.toSortedMap.toMap)(txIn, output(stored))
+          map(w, os.toSortedMap.toMap)(txIn, out)
           ()
         })
       case ExUnitsTooBigUTxO(m) =>
@@ -676,7 +687,7 @@ object LedgerFailureCbor:
     */
   private def babbageUtxo(f: BabbageUtxoPredFailure[Babbage])(
       alonzo: AlonzoUtxoPredFailure[Babbage] => Result[Bytes],
-      stored: StoredTxOut[Babbage]
+      out: (W, TxOut[Babbage]) => Unit
   ): Result[Bytes] =
     import BabbageUtxoPredFailure.*
     f match
@@ -689,7 +700,7 @@ object LedgerFailureCbor:
         Right(build { w =>
           w.array(2).uint(3)
           list(w, os.toList) { case (k, (o, least)) =>
-            k.array(2); output(stored)(k, o); coin(k, least)
+            k.array(2); out(k, o); coin(k, least)
           }
         })
       case BabbageNonDisjointRefInputs(ins) =>

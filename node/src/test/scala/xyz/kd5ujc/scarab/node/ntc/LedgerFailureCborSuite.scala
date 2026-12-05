@@ -64,24 +64,46 @@ class LedgerFailureCborSuite extends FunSuite:
   }
 
   test(
-    "the script integrity hash's mismatch of Alonzo and Babbage, which the flat encoder could not write"
+    "Babbage's integrity hash mismatch is Alonzo's under Babbage's UTXOW: tag 4 below version 11, 8 from it"
   ) {
-    // `Sum ScriptIntegrityHashMismatch 8 !> To x !> To y` (`Alonzo/Rules/Utxow.hs:176`) and `5`
-    // (`Babbage/Rules/Utxow.hs:157`), cardano-ledger f649f975: the mismatch of strict maybes as a
-    // record, then the bytes it is over as a strict maybe
+    // Babbage's UTXOW checks the integrity hash by Alonzo's `checkScriptIntegrityHash`, its failure
+    // in `AlonzoInBabbageUtxowPredFailure`, 1 (`Babbage/Rules/Utxow.hs:385-391`, cardano-ledger
+    // f649f975); below major 11 it is `PPViewHashesDontMatch`, 4, from 11
+    // `ScriptIntegrityHashMismatch`, 8, with the bytes the computed hash is over
+    // (`Alonzo/Rules/Utxow.hs:275-286`); no Babbage ledger is at version 11, so its submissions get
+    // the first, which the flat encoder wrote too
+    val over = hex("a0" + "80" + "a0")
+    val computed = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(over)
     val supplied = Bytes(Vector.fill(32)(0x11.toByte))
     val m: Mismatch[xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ, Option[Bytes]] =
-      Mismatch(Some(supplied), None)
-    val over = Some(hex("aabb"))
-    val alonzo: ShelleyLedgerPredFailure[Alonzo] = ShelleyLedgerPredFailure.UtxowFailure(
-      AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch[Alonzo](m, over)
+      Mismatch(Some(supplied), Some(computed))
+    def inBabbage(a: AlonzoUtxowPredFailure[Babbage]): ShelleyLedgerPredFailure[Babbage] =
+      ShelleyLedgerPredFailure.UtxowFailure(
+        BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a)
+      )
+    val record = "82" + "815820" + "11" * 32 + "815820" + computed.hex
+    assertEquals(
+      era(LedgerMempoolEra.SBabbage, inBabbage(AlonzoUtxowPredFailure.PPViewHashesDontMatch(m))),
+      "818205818200820182" + "04" + record
     )
-    val babbage: ShelleyLedgerPredFailure[Babbage] = ShelleyLedgerPredFailure.UtxowFailure(
-      BabbageUtxowPredFailure.ScriptIntegrityHashMismatch[Babbage](m, over)
+    assertEquals(
+      flat(
+        Era.Babbage,
+        PredicateFailure.utxow(
+          xyz.kd5ujc.scarab.ledger.UtxowFailure.PPViewHashesDontMatch(
+            FlatMismatch(Some(supplied), Some(computed))
+          )
+        )
+      ),
+      Some("818205818200820182" + "04" + record)
     )
-    val tail = "8281" + "5820" + "11" * 32 + "80" + "8142aabb"
-    assertEquals(era(LedgerMempoolEra.SAlonzo, alonzo), "81820481820083" + "08" + tail)
-    assertEquals(era(LedgerMempoolEra.SBabbage, babbage), "81820581820083" + "05" + tail)
+    assertEquals(
+      era(
+        LedgerMempoolEra.SBabbage,
+        inBabbage(AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch(m, Some(over)))
+      ),
+      "818205818200820183" + "08" + record + "8143" + over.hex
+    )
   }
 
   test("a wrong network's addresses in the reference's order of addresses, not their bytes'") {
@@ -113,4 +135,93 @@ class LedgerFailureCborSuite extends FunSuite:
       ),
       Some(head + baseBytes + scriptBytes)
     )
+  }
+
+  /** A bootstrap address of a 64-byte key on network magic 42, as the reference writes it, and the
+    * same address with its checksum widened from four bytes to eight, which the readers take.
+    */
+  private val bootstrap: (Bytes, Bytes) =
+    val canonical = xyz.kd5ujc.scarab.ledger.byron.ByronAddress
+      .make(0, Bytes(Vector.fill(64)(0x33.toByte)), Some(42L))
+    val head = canonical.take(canonical.size - 5)
+    val crc = canonical.drop(canonical.size - 4)
+    (canonical, head ++ hex("1b00000000") ++ crc)
+
+  private def address(raw: Bytes): Address =
+    Address.decode(raw).fold(e => fail(e.message), identity)
+
+  test(
+    "a wrong network's bootstrap address written as the reference writes it, its two encodings one"
+  ) {
+    // `Set Addr`: a bootstrap address equal by root, attributes and type, written again
+    // (`putAddr`, `Address.hs:278-281`, cardano-ledger f649f975)
+    val (canonical, widened) = bootstrap
+    val script = address(hex("70" + "44" * 28))
+    given Order[Address] = Order.by(_.raw.hex)
+    val one = NonEmptySet.of(address(widened), address(canonical), script)
+    val failure: ShelleyLedgerPredFailure[Shelley] = ShelleyLedgerPredFailure.UtxowFailure(
+      ShelleyUtxowPredFailure.UtxoFailure(
+        ShelleyUtxoPredFailure.WrongNetwork[Shelley](Network.Mainnet, one)
+      )
+    )
+    val set = "82" + "581d" + script.raw.hex + "58" + f"${canonical.size}%02x" + canonical.hex
+    assertEquals(era(LedgerMempoolEra.SShelley, failure), "81820181820082048308" + "01" + set)
+    // Conway's encoder, which the node runs, writes the same set, tagged as a set from version 9
+    val conway = xyz.kd5ujc.scarab.ledger.era.rules.ConwayLedgerPredFailure
+      .ConwayUtxowFailure[xyz.kd5ujc.scarab.ledger.state.Conway](
+        ConwayUtxowPredFailure.UtxoFailure(
+          ConwayUtxoPredFailure.WrongNetwork[xyz.kd5ujc.scarab.ledger.state.Conway](
+            Network.Mainnet,
+            one
+          )
+        )
+      )
+    assertEquals(
+      ConwayFailureCbor.applyTxError(cats.data.NonEmptyList.one(conway)).map(_.hex),
+      Right("81820681820182008307" + "01" + "d90102" + set)
+    )
+  }
+
+  test(
+    "an Alonzo output of lovelace only holds its bootstrap address written again, one with assets as read"
+  ) {
+    // `mkTxOutCompact` (`Alonzo/TxOut.hs:471-481`, cardano-ledger f649f975): the output of a body
+    // of lovelace only is built again from the address read; of a value with assets the bytes read
+    val (canonical, widened) = bootstrap
+    def bstr(b: Bytes) = "58" + f"${b.size}%02x" + b.hex
+    val coin = "1a0016e360"
+    val assets = "821a0016e360a1581c" + "01" * 28 + "a1410101"
+    def output(value: String): xyz.kd5ujc.scarab.ledger.era.TxOut[Alonzo] =
+      val body = hex(
+        "a3" + "00" + "81" + "825820" + "55" * 32 + "00" + "01" + "81" + "82" + bstr(widened) +
+          value + "02" + "1a000f4240"
+      )
+      val tx = xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+        .decode(
+          xyz.kd5ujc.scarab.ledger.Block.Transaction(body, hex("a0"), None, true),
+          xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
+        )
+        .fold(e => fail(s"$e"), identity)
+      val t = xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo
+      t.bodyOf
+        .outputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+          t.body[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](tx)(using t.bodyOf.top)
+        )(using
+          t.bodyOf.top
+        )
+        .head
+    def tooSmall(o: xyz.kd5ujc.scarab.ledger.era.TxOut[Alonzo]): String =
+      era(
+        LedgerMempoolEra.SAlonzo,
+        ShelleyLedgerPredFailure.UtxowFailure(
+          AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+            ShelleyUtxowPredFailure.UtxoFailure[Alonzo](
+              AlonzoUtxoPredFailure.OutputTooSmallUTxO(cats.data.NonEmptyList.one(o))
+            )
+          )
+        )
+      )
+    val prefix = "818204818200820082048206" + "81"
+    assertEquals(tooSmall(output(coin)), prefix + "82" + bstr(canonical) + coin)
+    assertEquals(tooSmall(output(assets)), prefix + "82" + bstr(widened) + assets)
   }
