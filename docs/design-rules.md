@@ -957,7 +957,8 @@ cites its upstream file and line at the pinned version, a revision registered in
   suites that had no contract when the contract rule began
   ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)). A citation in a comment is review only.
   Moving a pin is checked too: `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value that no
-  re-pin inventory reaches from the value's baseline in `docs/data/reference-inventory/scope.json`, and, in an
+  re-pin inventory reaches from the value's baseline in `docs/data/reference-inventory/scope.json` (a baseline that
+  moved from the change's base's), and, in an
   inventory the pins in force depend on, any upstream unit added, changed or removed between the old and new pins in
   the watched files, or upstream test case added or changed, without a decision: `mirrored` (the Scarab files and the
   suites that test them), `covered` (a test, by the suites that cover it), `not-applicable` (a module rule of the scope

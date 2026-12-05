@@ -196,8 +196,7 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   rule is no broader than its class, so code a reviewer must read stays out of the rules.
 - **The two files** of a re-pin, `<Build>-<old node>-<new node>`: `.units.jsonl`, the generated list
   (never edited: its header holds the digest of its items, the scope's and the reader's version), and
-  `.json`, the decisions, one a line. A decision names an item, or a file for every item of it:
-  `mirrored` with `scarab` (the Scarab files, `path` or `path#symbol`) and `tests` (the suites that test
+  `.json`, the decisions, one a line, each keyed by its item's id: `mirrored` with `scarab` (the Scarab files, `path` or `path#symbol`) and `tests` (the suites that test
   them), `covered` with `tests` for an upstream test, `not-applicable` with `reason` and `why` for one
   item, or `gap` with `issue`, the Scarab issue that tracks it; `note` is optional. Regenerating keeps the
   decisions of items still listed, and `--carry FILE` copies those of another inventory whose item has
@@ -206,7 +205,9 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   `ReferenceBuild.scala` names. Those on that path bind: every item needs a decision or a rule. One that
   starts at the pins in force and leads elsewhere is pending, a re-pin prepared before it lands: only its
   form is checked, and it binds the moment `ReferenceBuild` names its new pins. Pins in force that no
-  inventory reaches fail, as does an inventory on no path (remove it, or carry its decisions).
+  inventory reaches fail, as does an inventory on no path (remove it, or carry its decisions). A
+  build's baseline never moves: the guard compares it with the change's base, as the correspondence
+  check finds its own.
 - **Where it runs.** The `reference-inventory` guard (`scripts/guards.json`, so `scripts/preflight` and
   CI's scripts job) reads only the checked-in files: no network, so it runs on every change. CI's scripts
   job also regenerates the lists from upstream (`verify --changed-since HEAD^1`), but only when the change
@@ -219,4 +220,6 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   artifact. It needs only the workflow's own token with `issues: write`.
 - **Limits.** Nothing before a build's baseline is inventoried: a rule that entered between earlier pins
   and the baseline is found only by reading. The repositories in
-  `unwatched` are not inventoried, and the stable builds have only the four `ReferenceBuild` slots.
+  `unwatched` are not inventoried, and the stable builds have only the four `ReferenceBuild` slots. A
+  test is listed when the top-level definition that names it changes; a change to a helper of a test
+  file that names no test case is not listed.
