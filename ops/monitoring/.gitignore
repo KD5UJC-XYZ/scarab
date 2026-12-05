@@ -2,6 +2,8 @@
 .env
 # the operator's receivers (alertmanager.example.yml is the committed template)
 server/alertmanager/alertmanager.yml
+# the operator's own scrape jobs (server/prometheus/scrape.d/*.yml on the server; deploy.sh never ships this directory)
+server/prometheus/scrape.d/
 data/
 server/grafana/dashboards/imported/
 .docker/

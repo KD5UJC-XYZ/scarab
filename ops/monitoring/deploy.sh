@@ -13,8 +13,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 ssh_() { ssh $SSH_OPTS -o BatchMode=yes "$@"; }
 SSH_OPTS=${SSH_OPTS:-}
 
-copy() { # <part> <dest> <dir>: the part's files, keeping .env, data and the receivers on the remote side
-  tar -C "$here/$1" --exclude=.env --exclude=data --exclude=.docker --exclude=alertmanager/alertmanager.yml -czf - . | ssh_ "$2" "mkdir -p '$3' && tar -C '$3' -xzf -"
+copy() { # <part> <dest> <dir>: the part's files, keeping .env, data, the receivers and the operator's scrape jobs
+  # on the remote side (tar replaces files of the same name and deletes none: see README.md, "The operator's own files")
+  tar -C "$here/$1" --exclude=.env --exclude=data --exclude=.docker --exclude=alertmanager/alertmanager.yml \
+    --exclude=prometheus/scrape.d -czf - . | ssh_ "$2" "mkdir -p '$3' && tar -C '$3' -xzf -"
 }
 
 case "${1:-}" in
@@ -34,6 +36,8 @@ if [ ! -f .env ]; then
   echo "wrote $dir/.env (Grafana admin password inside)"
 fi
 mkdir -p data/prometheus data/alertmanager data/loki data/grafana grafana/dashboards/imported
+# the operator's scrape jobs (prometheus.yml's scrape_config_files): created empty, never written
+mkdir -p prometheus/scrape.d
 chown -R 65534:65534 data/prometheus data/alertmanager; chown -R 10001:10001 data/loki; chown -R 472:0 data/grafana
 # the receivers are the operator's: start from the example (which sends nothing), never overwrite
 if [ ! -f alertmanager/alertmanager.yml ]; then

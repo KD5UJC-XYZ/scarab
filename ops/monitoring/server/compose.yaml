@@ -20,6 +20,9 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro
+      # the operator's own scrape jobs (prometheus.yml's scrape_config_files): deploy.sh creates the directory and
+      # never writes into it
+      - ./prometheus/scrape.d:/etc/prometheus/scrape.d:ro
       - ${DATA_DIR:-./data}/prometheus:/prometheus
     ports:
       - ${BIND_ADDR:-127.0.0.1}:9090:9090

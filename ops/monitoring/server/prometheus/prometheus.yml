@@ -14,6 +14,12 @@ alerting:
     - static_configs:
         - targets: [alertmanager:9093]
 
+# The operator's own scrape jobs, in files of prometheus/scrape.d/ on the server (each with a top-level
+# scrape_configs:), appended to the jobs below. deploy.sh creates the directory and never writes into it, so a
+# redeploy keeps them; a job name must not repeat one here or in another file. An empty directory is fine.
+scrape_config_files:
+  - /etc/prometheus/scrape.d/*.yml
+
 scrape_configs:
   - job_name: prometheus
     static_configs:

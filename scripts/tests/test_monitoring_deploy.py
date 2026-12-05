@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`ops/monitoring/deploy.sh server` keeps the operator's own files on a redeploy (ops/monitoring/README.md, "The
+operator's own files"): it never ships `.env`, `data/`, the receivers or `prometheus/scrape.d/`, creates that
+directory empty and leaves privately named rules, tests and dashboards alone.
+
+deploy.sh runs from a copy of `ops/monitoring` whose checkout also holds operator files of its own, against a
+directory standing in for the server: `ssh` runs the command here, and `docker`, `chown` and `curl` are stand-ins
+(no container, no network). Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
+"""
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+MONITORING = pathlib.Path(__file__).resolve().parents[2] / "ops" / "monitoring"
+SERVER = MONITORING / "server"
+
+SSH = """#!/usr/bin/env bash
+# drops ssh's options and the destination, and runs the remote command here
+while [ $# -gt 0 ]; do case "$1" in -o|-i|-p|-l|-F) shift 2 ;; -*) shift ;; *) break ;; esac; done
+shift
+exec bash -c "$*"
+"""
+# `compose exec ... cat` answers with the prometheus.yml the running container reads
+DOCKER = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$STUB_DOCKER_LOG"
+case "$*" in "compose exec -T prometheus cat /etc/prometheus/prometheus.yml") cat "$STUB_CONTAINER_CONFIG" ;; esac
+"""
+CURL = "#!/usr/bin/env bash\nexit 22\n"
+CHOWN = "#!/usr/bin/env bash\nexit 0\n"
+
+# what the operator has on the server, which a redeploy must leave byte for byte
+OPERATOR_FILES = {
+    ".env": "BIND_ADDR=192.0.2.1\nGRAFANA_ADMIN_PASSWORD=operator\n",
+    "alertmanager/alertmanager.yml": "route: {receiver: operator}\nreceivers: [{name: operator}]\n",
+    "prometheus/scrape.d/private.yml": "scrape_configs:\n  - job_name: private\n"
+                                       "    static_configs: [{targets: ['192.0.2.2:9100']}]\n",
+    "prometheus/rules/private-parity.yml": "groups: []\n",
+    "prometheus/tests/private-parity.test.yml": "rule_files: [../rules/private-parity.yml]\ntests: []\n",
+    "grafana/dashboards/private-side-by-side.json": '{"uid": "private-side-by-side"}\n',
+    "data/prometheus/wal-marker": "kept\n",
+}
+# what the checkout deploy.sh runs from holds beside the repository's files, none of which may reach the server
+LOCAL_FILES = {
+    "server/.env": "BIND_ADDR=127.0.0.1\n",
+    "server/alertmanager/alertmanager.yml": "route: {receiver: local}\n",
+    "server/prometheus/scrape.d/local.yml": "scrape_configs: [{job_name: local}]\n",
+    "server/data/prometheus/local-marker": "local\n",
+}
+
+
+def write(root: pathlib.Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+class DeployServerTest(unittest.TestCase):
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(dir="/tmp")
+        root = pathlib.Path(self.scratch.name)
+        self.checkout = root / "monitoring"
+        shutil.copytree(MONITORING, self.checkout, symlinks=True, ignore=shutil.ignore_patterns(
+            ".env", "data", "imported", "alertmanager.yml", "scrape.d", "__pycache__", ".docker"))
+        write(self.checkout, LOCAL_FILES)
+        self.remote = root / "server"
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        for name, text in (("ssh", SSH), ("docker", DOCKER), ("curl", CURL), ("chown", CHOWN)):
+            (bin_dir / name).write_text(text)
+            (bin_dir / name).chmod(0o755)
+        self.docker_log = root / "docker.log"
+        self.container_config = root / "container-prometheus.yml"
+        self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", SSH_OPTS="-i key -o IdentitiesOnly=yes",
+                        STUB_DOCKER_LOG=str(self.docker_log), STUB_CONTAINER_CONFIG=str(self.container_config))
+
+    def tearDown(self):
+        self.scratch.cleanup()
+
+    def deploy(self, container_config: str) -> list[str]:
+        self.container_config.write_text(container_config)
+        self.docker_log.write_text("")
+        done = subprocess.run(["bash", str(self.checkout / "deploy.sh"), "server", "root@monitor-host",
+                               str(self.remote), "192.0.2.1"],
+                              env=self.env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return self.docker_log.read_text().splitlines()
+
+    def test_a_redeploy_keeps_the_operators_files(self):
+        write(self.remote, OPERATOR_FILES)
+        self.deploy(container_config="")
+        for name, text in OPERATOR_FILES.items():
+            self.assertEqual((self.remote / name).read_text(), text, f"the redeploy changed the operator's {name}")
+        self.assertEqual(sorted(p.name for p in (self.remote / "prometheus" / "scrape.d").iterdir()), ["private.yml"])
+        self.assertFalse((self.remote / "data" / "prometheus" / "local-marker").exists())
+        # and the repository's own files did arrive
+        self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_bytes(),
+                         (SERVER / "prometheus" / "prometheus.yml").read_bytes())
+
+    def test_a_first_deploy_creates_the_scrape_directory_empty(self):
+        self.deploy(container_config="")
+        scrape_d = self.remote / "prometheus" / "scrape.d"
+        self.assertTrue(scrape_d.is_dir(), "deploy.sh did not create prometheus/scrape.d")
+        self.assertEqual(list(scrape_d.iterdir()), [], "deploy.sh shipped files into prometheus/scrape.d")
+        self.assertEqual((self.remote / "alertmanager" / "alertmanager.yml").read_bytes(),
+                         (SERVER / "alertmanager" / "alertmanager.example.yml").read_bytes())
+        self.assertNotEqual((self.remote / ".env").read_text(), LOCAL_FILES["server/.env"])
+
+    def test_prometheus_reads_the_scrape_directory(self):
+        compose = (SERVER / "compose.yaml").read_text()
+        self.assertRegex(compose, r"(?m)^\s*- \./prometheus/scrape\.d:/etc/prometheus/scrape\.d:ro$")
+        config = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        self.assertRegex(config, r"(?m)^scrape_config_files:\n  - /etc/prometheus/scrape\.d/\*\.yml$")
+        self.assertIn("server/prometheus/scrape.d/", (MONITORING / ".gitignore").read_text().splitlines())
+
+
+class NamesTest(unittest.TestCase):
+    """The repository's own file names, which a private file on the server must not take (README naming rule)."""
+
+    def test_the_committed_files_take_no_name_the_operator_examples_use(self):
+        for name in OPERATOR_FILES:
+            self.assertFalse((SERVER / name).exists(), name)
+        self.assertFalse(re.search(r"job_name: private\b", (SERVER / "prometheus" / "prometheus.yml").read_text()))
+
+
+if __name__ == "__main__":
+    unittest.main()
