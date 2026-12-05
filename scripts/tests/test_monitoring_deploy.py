@@ -24,9 +24,11 @@ while [ $# -gt 0 ]; do case "$1" in -o|-i|-p|-l|-F) shift 2 ;; -*) shift ;; *) b
 shift
 exec bash -c "$*"
 """
-# `compose exec ... cat` answers with the prometheus.yml the running container reads
+# `compose exec ... cat` answers with the prometheus.yml the running container reads; `compose exec` passes its stdin to
+# the container, as the real one does, which would swallow the rest of a script that bash reads from stdin
 DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_DOCKER_LOG"
+case "$*" in "compose exec "*) cat > /dev/null ;; esac
 case "$*" in "compose exec -T prometheus cat /etc/prometheus/prometheus.yml") cat "$STUB_CONTAINER_CONFIG" ;; esac
 """
 CURL = "#!/usr/bin/env bash\nexit 22\n"
@@ -115,6 +117,8 @@ class DeployServerTest(unittest.TestCase):
         self.assertIn("compose exec -T prometheus kill -HUP 1", self.deploy(container_config=current))
         calls = self.deploy(container_config="# the prometheus.yml of an earlier deploy\n")
         self.assertIn("compose restart prometheus", calls)
+        # and the script ran on to its end: no exec read the rest of it from stdin
+        self.assertEqual(calls[-1], "compose ps --format {{.Name}} {{.Status}}", calls)
         self.assertNotIn("compose exec -T prometheus kill -HUP 1", calls)
         # `docker kill --signal` would cancel the restart policy for the container's next exit
         self.assertFalse([c for c in calls if " kill " in f" {c} " and "exec" not in c], calls)

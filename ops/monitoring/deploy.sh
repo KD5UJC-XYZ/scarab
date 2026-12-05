@@ -55,9 +55,10 @@ docker compose up -d --remove-orphans
 # and scrape.d/ are directories and take a reload; prometheus.yml is mounted as one file, which tar replaced (a new
 # inode), so the container still reads the old one until it restarts. The reload's SIGHUP is sent from inside the
 # container: `docker kill --signal` cancels the restart policy for the container's next exit, so a Prometheus that
-# crashed after it would stay down.
-if docker compose exec -T prometheus cat /etc/prometheus/prometheus.yml | cmp -s - prometheus/prometheus.yml; then
-  docker compose exec -T prometheus kill -HUP 1
+# crashed after it would stay down. An exec reads its stdin, which is the rest of this script: hence </dev/null.
+if docker compose exec -T prometheus cat /etc/prometheus/prometheus.yml </dev/null | cmp -s - prometheus/prometheus.yml
+then
+  docker compose exec -T prometheus kill -HUP 1 </dev/null
 else
   docker compose restart prometheus
 fi
