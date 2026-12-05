@@ -76,7 +76,7 @@ PINS = 'docs/data/reference-pins.json'
 REPOSITORY = 'KD5UJC-XYZ/scarab'
 # The version of the unit reading: raise it with any change to haskell_definitions.py or `units_of` that changes a
 # key or a digest, so that every inventory made before is seen to be stale.
-READER = 2
+READER = 3
 UNITS_SCHEMA = 'scarab-reference-inventory-units-v1'
 DECISIONS_SCHEMA = 'scarab-reference-inventory-v1'
 # The pins of a `ReferenceBuild` value, in the order `ReferenceBuild.Pins` takes them.
@@ -511,7 +511,9 @@ def cited_revisions(root: Path, scope: dict, registry: list[dict]) -> dict[str, 
     return {r: {v: sorted(files) for v, files in revisions.items()} for r, revisions in found.items()}
 
 
-QUALIFIED = re.compile(r'\b([a-z][a-z-]*[a-z])\b[\s`\'"(,]{1,3}(?:at\s+|commit\s+)?([0-9a-f]{7,40})(?![0-9A-Za-z])')
+QUALIFIED = re.compile(r'\b([a-z][a-z-]*[a-z])\b[\s`\'"(,]{1,8}(?:at\s+|commit\s+)?`?([0-9a-f]{7,40})(?![0-9A-Za-z])')
+# A comment's continuation: the line break and the `*` or `//` that starts the next line of a Scaladoc or line comment.
+CONTINUATION = re.compile(r'\n[ \t]*(?:\*(?!/)|//)[ \t]?')
 
 
 def cited_commits(root: Path, scope: dict, registry: list[dict]) -> dict[str, dict[str, list[str]]]:
@@ -522,7 +524,8 @@ def cited_commits(root: Path, scope: dict, registry: list[dict]) -> dict[str, di
     pins = {repository: registered(registry, repository) for repository in scope['repositories']}
     found: dict[str, dict[str, set[str]]] = {}
     for path in sorted(root.glob(CITING)):
-        for match in QUALIFIED.finditer(path.read_text(encoding='utf-8', errors='replace')):
+        text = CONTINUATION.sub(' ', path.read_text(encoding='utf-8', errors='replace'))
+        for match in QUALIFIED.finditer(text):
             repository = names.get(match.group(1))
             word = match.group(2)
             if repository is None or any(revision.startswith(word) for revision in pins[repository]):
@@ -580,19 +583,19 @@ def file_units(path: str, data: bytes) -> dict[str, tuple[str, int]]:
     return units
 
 
-def test_units(path: str, data: bytes) -> tuple[dict[str, tuple[str, int]], bool]:
-    """The items a test file stands for, by key, and whether it stands only as a whole: its test cases
-    (`haskell_definitions.test_cases`) and its module; the whole file, `file`, when it is not Haskell or a
-    registration in it cannot be resolved."""
+def test_units(path: str, data: bytes) -> tuple[dict[str, tuple[str, int]], bool, str]:
+    """The items a test file stands for, by key, whether it stands only as a whole, and the digest of its code that no
+    test case accounts for: its test cases (`haskell_definitions.test_cases`) and its module; the whole file, `file`,
+    when it is not Haskell or a registration in it cannot be resolved."""
     if not path.endswith('.hs'):
-        return {'file': (file_digest(path, data), 1)}, True
+        return {'file': (file_digest(path, data), 1)}, True, ''
     read = haskell_definitions.read(data.decode('utf-8', errors='replace'))
     cases = haskell_definitions.test_cases(read)
     if cases.unresolved:
-        return {'file': (file_digest(path, data), 1)}, True
+        return {'file': (file_digest(path, data), 1)}, True, ''
     units = {case.key: (case.digest, case.line) for case in cases.cases}
     units['module'] = next(((u.digest, u.line) for u in read.units if u.key == 'module'), ('', 1))
-    return units, False
+    return units, False, cases.rest
 
 
 def compare_file(repository: str, path: str, old: bytes | None, new: bytes | None, test: bool) -> list[Item]:
@@ -601,18 +604,20 @@ def compare_file(repository: str, path: str, old: bytes | None, new: bytes | Non
     if old is not None and new is not None and file_digest(path, old) == file_digest(path, new):
         return []
     kind = 'tests' if test else 'definitions'
+    whole = Item(f'{repository}:{path}:file', kind,
+                 'added' if old is None else 'removed' if new is None else 'changed',
+                 file_digest(path, old) if old is not None else None,
+                 file_digest(path, new) if new is not None else None, 1)
+    rest_changed = False
     if not test:
         before = file_units(path, old) if old is not None else {}
         after = file_units(path, new) if new is not None else {}
     else:
-        before, whole_before = test_units(path, old) if old is not None else ({}, False)
-        after, whole_after = test_units(path, new) if new is not None else ({}, False)
+        before, whole_before, rest_before = test_units(path, old) if old is not None else ({}, False, '')
+        after, whole_after, rest_after = test_units(path, new) if new is not None else ({}, False, '')
         if whole_before or whole_after:
-            # One side stands only as a whole: the file is the item.
-            b = (file_digest(path, old), 1) if old is not None else None
-            a = (file_digest(path, new), 1) if new is not None else None
-            change = 'added' if b is None else 'removed' if a is None else 'changed'
-            return [Item(f'{repository}:{path}:file', kind, change, b and b[0], a and a[0], 1)]
+            return [whole]
+        rest_changed = old is not None and new is not None and rest_before != rest_after
     items = []
     for key in sorted(before.keys() | after.keys()):
         b, a = before.get(key), after.get(key)
@@ -623,11 +628,11 @@ def compare_file(repository: str, path: str, old: bytes | None, new: bytes | Non
         change = 'added' if b is None else 'removed' if a is None else 'changed'
         items.append(Item(f'{repository}:{path}:{key}', kind, change, b[0] if b else None, a[0] if a else None,
                           (a or b)[1]))
-    if test and not items:
-        # The file changed and no case did (a helper no case reaches, a group): the file is the item.
-        items.append(Item(f'{repository}:{path}:file', kind, 'changed', file_digest(path, old),
-                          file_digest(path, new), 1))
-    return items
+    if rest_changed:
+        # The file's code beyond its cases' registrations changed (a helper, a case the reader does not register,
+        # the imports): no change of a case may hide it, so the file is an item too.
+        items.append(whole)
+    return sorted(items, key=lambda i: i.id)
 
 
 def slot_filter(scope: dict, slot: dict):
@@ -672,6 +677,11 @@ def version_tuple(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in text.split('.') if part.isdigit())
 
 
+def cabal_fields(text: str) -> str:
+    """A `.cabal` file without its comments (Cabal comments are whole lines that start with `--`)."""
+    return '\n'.join(line for line in text.split('\n') if not line.lstrip().startswith('--'))
+
+
 def check_floors(scope: dict, build: str, resolved: dict, sources: Sources) -> None:
     """A slot with a `floor` (`{"slot", "file", "package", "versionFile"}`) must be a release at least the lower
     bound that the other slot's `.cabal` file puts on the package: the Plutus the ledger requires."""
@@ -683,14 +693,15 @@ def check_floors(scope: dict, build: str, resolved: dict, sources: Sources) -> N
         cabal = sources.tree(other['repository'], other['revision'], lambda p: p == floor['file']).get(floor['file'])
         own = sources.tree(slot['repository'], resolved[name]['revision'],
                            lambda p: p == floor['versionFile']).get(floor['versionFile'])
-        bound = re.search(re.escape(floor['package']) + r'\s*>=\s*([\d.]+)', cabal.decode() if cabal else '')
-        version = VERSION_LINE.search(own.decode() if own else '')
-        if bound is None or version is None:
+        bounds = [version_tuple(b) for b in re.findall(re.escape(floor['package']) + r'\s*>=\s*([\d.]+)',
+                                                       cabal_fields(cabal.decode() if cabal else ''))]
+        version = VERSION_LINE.search(cabal_fields(own.decode() if own else ''))
+        if not bounds or version is None:
             raise InventoryError(f'{build}: cannot read the {floor["package"]} bound in {floor["file"]} or the '
                                  f'version in {floor["versionFile"]}')
-        if version_tuple(version.group(1)) < version_tuple(bound.group(1)):
+        if version_tuple(version.group(1)) < max(bounds):
             raise InventoryError(f'{build}: slot {name} is {floor["package"]} {version.group(1)}, below the '
-                                 f'{bound.group(1)} that {floor["file"]} requires')
+                                 f'{".".join(map(str, max(bounds)))} that {floor["file"]} requires')
 
 
 def generate_items(scope: dict, build: str, start: dict, new: dict, sources: Sources) -> tuple[Item, ...]:

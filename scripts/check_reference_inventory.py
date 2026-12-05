@@ -16,9 +16,10 @@ consensus). The inventories on that path are **binding**; one that starts at the
     `ReferenceBuild` without a build in the scope, and a build of the scope that is no case;
   * pins in force that no chain of inventories reaches from the baseline: a re-pin without its inventory;
   * pins that moved since the change's base (in `ReferenceBuild.scala`, in the registry, where a release name now
-    resolves to another commit, or in the scope's `pins`) when no inventory reaches them;
-  * an earlier re-pin's list (neither the latest binding one nor a pending one) that differs from the base's: it is a
-    record, and CI regenerates only the latest and pending lists and those a change touches;
+    resolves to another commit, or in the scope's `pins`) when no inventories lead from the base's pins to them (a
+    rollback to pins an earlier inventory reached is a movement too; those inventories bind);
+  * an earlier re-pin's list (neither the latest binding one, a pending one nor one of a movement) that differs from
+    the base's, and an inventory binding at the base that the change removes: they are records;
   * an inventory whose new revision of a slot is not the one the node's `cabal.project` pins for that repository;
   * a commit that the main sources cite by repository name (`ouroboros-consensus d8eb27ce8`) and that no registered
     pin starts with, unless the repository's `citedCommits` decides it with why;
@@ -149,8 +150,10 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
         if set(baseline) != pinned:
             problems.append(f'{where}: the baseline names each pinned slot, {", ".join(sorted(pinned))}')
         for slot, revision in baseline.items():
-            if slot in slots and not registered(pins, slots[slot]['repository'], revision):
-                problems.append(f'{where}: baseline {slot} {revision} is not a pin of {ri.PINS}')
+            if slot in slots and not (ri.REVISION.fullmatch(revision)
+                                      and revision in ri.registered(pins, slots[slot]['repository'])):
+                problems.append(f'{where}: baseline {slot} {revision} is not a full commit {ri.PINS} registers: '
+                                'a baseline is immutable, a release name is not')
         for slot, lineage in spec.get('lineage', {}).items():
             if slot not in slots or not strings(lineage) or any(
                     revision not in ri.registered(pins, slots[slot]['repository']) for revision in lineage):
@@ -194,6 +197,12 @@ class Base:
         done = self.git('show', f'{self.revision}:{path}')
         return done.stdout if done.returncode == 0 else None
 
+    def names(self, directory: str) -> list[str]:
+        if self.revision is None:
+            return []
+        done = self.git('ls-tree', '--name-only', f'{self.revision}:{directory}')
+        return done.stdout.split() if done.returncode == 0 else []
+
     def json(self, path: str):
         text = self.show(path)
         try:
@@ -221,28 +230,66 @@ def base_pins(base: Base) -> dict[str, dict[str, str]] | None:
     return found
 
 
-def check_moved(before: dict[str, dict[str, str]], found_chains: dict[str, ri.Chain]) -> list[str]:
-    """Pins that moved since the base (in `ReferenceBuild.scala`, the registry or the scope's `pins`) are reached by
-    an inventory: a re-pin that only edits a release's commit in the registry is still a re-pin."""
-    problems = []
+def check_movement(before: dict[str, dict[str, str]], found_chains: dict[str, ri.Chain],
+                   inventories: list[ri.Inventory]) -> tuple[list[str], dict[str, tuple[ri.Inventory, ...]]]:
+    """Pins that moved since the base (in `ReferenceBuild.scala`, in the registry or in the scope's `pins`) are
+    reached by inventories from the base's pins: a rollback to pins an earlier inventory reached is a movement of its
+    own. A base value that is not a full commit (a release name its registry did not resolve) is not compared: its
+    first resolution is no movement. Returns the problems and, per build, the inventories of the movement."""
+    problems, movement = [], {}
     for build, found in found_chains.items():
-        old = before.get(build)
-        if old is None:
+        old = {slot: v for slot, v in (before.get(build) or {}).items()
+               if slot in found.current and ri.REVISION.fullmatch(v)}
+        new = {slot: found.current[slot] for slot in old}
+        if old == new:
             continue
-        common = {slot: v for slot, v in old.items() if slot in found.current}
-        if common != {slot: found.current[slot] for slot in common} and not found.binding:
-            moved = ', '.join(f'{slot} {ri.short(common[slot])} -> {ri.short(found.current[slot])}' for slot in common
-                              if common[slot] != found.current[slot])
-            problems.append(f'{build}: its pins moved since the base ({moved}) and no inventory reaches them: '
-                            'each re-pin is an inventory (python3 scripts/reference_inventory.py generate)')
-    return problems
+        path = ri.chain(build, old, new, inventories)
+        if not path.reached or not path.binding:
+            moved = ', '.join(f'{slot} {ri.short(old[slot])} -> {ri.short(new[slot])}' for slot in old
+                              if old[slot] != new[slot])
+            problems.append(f'{build}: its pins moved since the base ({moved}) and no inventory leads from the '
+                            'base\'s pins to them: each movement of pins is an inventory, a rollback included '
+                            '(python3 scripts/reference_inventory.py generate)')
+        else:
+            movement[build] = path.binding
+    return problems, movement
 
 
-def check_frozen(base: Base, inventories: list[ri.Inventory], found_chains: dict[str, ri.Chain]) -> list[str]:
-    """A list the base has changes only where CI regenerates it: the latest binding inventory or a pending one. An
-    earlier list is a record of its re-pin."""
+def base_records(base: 'Base') -> set[str]:
+    """The names of the inventories binding at the base: its records, which a change keeps."""
+    scope = base.json(ri.SCOPE)
+    text = base.show(ri.REFERENCE_BUILD)
+    registry = base.json(ri.PINS)
+    if scope is None or text is None or registry is None:
+        return set()
+    inventories = []
+    for name in base.names(ri.DIRECTORY):
+        if not name.endswith('.units.jsonl'):
+            continue
+        stem = name.removesuffix('.units.jsonl')
+        units_text = base.show(f'{ri.DIRECTORY}/{name}')
+        decisions = base.show(f'{ri.DIRECTORY}/{stem}.json') or '{}'
+        try:
+            inventories.append(ri.Inventory(stem, ri.parse_units(units_text or '', name), json.loads(decisions),
+                                            decisions))
+        except (ri.InventoryError, ValueError):
+            continue
+    builds = ri.parse_reference_builds(text)
+    found = ri.chains(scope, {b: v for b, v in builds.items() if b in scope.get('builds', {})}, inventories,
+                      registry['pins'])
+    return {i.name for f in found.values() for i in f.binding}
+
+
+def check_frozen(base: 'Base', inventories: list[ri.Inventory], found_chains: dict[str, ri.Chain],
+                 movement: dict[str, tuple[ri.Inventory, ...]] | None = None,
+                 records: set[str] | None = None) -> list[str]:
+    """A list the base has changes only where CI regenerates it: the latest binding inventory, a pending one, or one
+    of a movement. An inventory binding at the base (`records`) is kept, never removed or replaced."""
     regenerated = {i.name for f in found_chains.values() for i in f.binding[-1:] + f.pending}
-    problems = []
+    regenerated |= {i.name for path in (movement or {}).values() for i in path}
+    present = {i.name for i in inventories}
+    problems = [f'{name}: an inventory binding at the base was removed; a re-pin\'s record is kept'
+                for name in sorted((records or set()) - present)]
     for inventory in inventories:
         before = base.show(f'{ri.DIRECTORY}/{inventory.name}.units.jsonl')
         if before is not None and before != inventory.units.text() and inventory.name not in regenerated:
@@ -458,9 +505,11 @@ def main(argv: list[str] | None = None) -> int:
     for inventory in inventories:
         if inventory.build not in found_chains:
             problems.append(f'{inventory.name}: its build {inventory.build} is not a build of {ri.SCOPE}')
+    movement: dict[str, tuple[ri.Inventory, ...]] = {}
     if before is not None:
-        problems.extend(check_moved(before, found_chains))
-    problems.extend(check_frozen(base, inventories, found_chains))
+        moved, movement = check_movement(before, found_chains, inventories)
+        problems.extend(moved)
+    problems.extend(check_frozen(base, inventories, found_chains, movement, base_records(base)))
     problems.extend(check_cited(scope, builds, pins, found_chains, ri.cited_revisions(ROOT, scope, pins),
                                 ri.cited_commits(ROOT, scope, pins)))
     for build, found in found_chains.items():
@@ -468,12 +517,14 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f'{build}: ReferenceBuild names pins ({", ".join(f"{k} {ri.short(v)}" for k, v in found.current.items())}) '
                             'that no inventory reaches from the baseline: generate the re-pin\'s inventory '
                             f'(python3 scripts/reference_inventory.py generate {build})')
-        for inventory in found.orphans:
+        for inventory in [i for i in found.orphans if i not in movement.get(build, ())]:
             problems.append(f'{inventory.name}: on no chain of {build} and not pending (it starts at other pins than '
                             'those in force): remove it, or carry its decisions into the inventory of the re-pin')
         for index, inventory in enumerate(found.binding):
             latest = index == len(found.binding) - 1
             problems.extend(check_inventory(inventory, scope, True, latest, known))
+        for inventory in [i for i in movement.get(build, ()) if i not in found.binding]:
+            problems.extend(check_inventory(inventory, scope, True, True, known))
         for inventory in found.pending:
             problems.extend(check_inventory(inventory, scope, False, True, known))
             decided, undecided = classify(inventory, scope)

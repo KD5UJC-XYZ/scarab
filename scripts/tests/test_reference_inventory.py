@@ -4,6 +4,8 @@ guard requires, and the watch issue, on synthetic repositories (no network)."""
 from pathlib import Path
 import io
 import json
+import os
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -181,6 +183,7 @@ class GenerateTest(Fixture):
             (f'{consensus}:src/Mempool.hs:value quorum', 'definitions', 'added'),
             (f'{consensus}:src/Mempool.hs:value removedRule', 'definitions', 'removed'),
             (f'{consensus}:test/Test/Mempool.hs:test no quorum, no capacity', 'tests', 'added'),
+            (f'{consensus}:test/Test/Mempool.hs:file', 'tests', 'changed'),
             (f'{consensus}:tracing/Trace.hs:value t', 'definitions', 'added'),
         })
         self.assertEqual(units.header['to']['network']['revision'], NETWORK_NEW)
@@ -267,16 +270,39 @@ class CitedTest(Fixture):
 class ReviewFindingsTest(Fixture):
     """The findings of the review of #1666 at 89c40e374, each a case that passed there."""
 
-    def test_a_registry_only_re_pin_is_a_re_pin(self):
+    @staticmethod
+    def edge(name: str, old: dict, new: dict) -> ri.Inventory:
+        """An inventory of no items from `old` to `new` pins."""
+        header = {'build': 'Leios', 'from': {k: {'repository': 'r', 'revision': v} for k, v in old.items()},
+                  'to': {k: {'repository': 'r', 'revision': v} for k, v in new.items()}, 'start': {}}
+        return ri.Inventory(name, ri.Units(header, ()), {}, '')
+
+    def test_a_registry_only_re_pin_is_a_re_pin_and_passes_with_its_edge(self):
         # The registry moves the commit of a release name; ReferenceBuild still names the release.
+        baseline = dict(OLD_PINS, node=OLD)
         registry = [{'repository': 'IntersectMBO/cardano-node', 'version': '11.2.1', 'revision': NEW}]
-        before = {'Leios': dict(OLD_PINS, node=OLD)}
         current = ri.build_pins(SCOPE, 'Leios', dict(OLD_PINS, node='11.2.1'), registry)
-        found = {'Leios': ri.chain('Leios', current, current, [])}
-        self.assertEqual(found['Leios'].binding, ())
-        problems = check.check_moved(before, found)
+        self.assertEqual(current['node'], NEW)
+        found = {'Leios': ri.chain('Leios', baseline, current, [])}
+        problems, _ = check.check_movement({'Leios': baseline}, found, [])
         self.assertTrue(any('moved since the base' in p for p in problems), problems)
-        self.assertEqual(check.check_moved({'Leios': current}, found), [])
+        edge = self.edge('Leios-aaaaaaaa-bbbbbbbb', baseline, current)
+        found = {'Leios': ri.chain('Leios', baseline, current, [edge])}
+        self.assertEqual((found['Leios'].binding, found['Leios'].orphans), ((edge,), ()))
+        self.assertEqual(check.check_movement({'Leios': baseline}, found, [edge]), ([], {'Leios': (edge,)}))
+        # a base whose registry did not resolve the release name yet: its first resolution is no movement
+        self.assertEqual(check.check_movement({'Leios': dict(baseline, node='11.2.1')}, found, [edge])[0], [])
+
+    def test_a_rollback_is_a_movement_of_its_own(self):
+        a, b, c = OLD_PINS, dict(OLD_PINS, node=NEW), dict(OLD_PINS, node='6' * 40)
+        ab, bc = self.edge('Leios-a-b', a, b), self.edge('Leios-b-c', b, c)
+        found = {'Leios': ri.chain('Leios', a, b, [ab, bc])}
+        problems, _ = check.check_movement({'Leios': c}, found, [ab, bc])
+        self.assertTrue(any('rollback included' in p for p in problems), problems)
+        cb = self.edge('Leios-c-b', c, b)
+        found = {'Leios': ri.chain('Leios', a, b, [ab, bc, cb])}
+        problems, movement = check.check_movement({'Leios': c}, found, [ab, bc, cb])
+        self.assertEqual((problems, movement), ([], {'Leios': (cb,)}))
 
     def test_the_inventory_runs_the_revisions_the_node_pins(self):
         with self.assertRaises(ri.InventoryError):
@@ -343,7 +369,8 @@ emptyCommittee = []
 ''')
         new = old.replace('emptyCommittee = []', 'emptyCommittee = [Seat 1 Nothing]')
         items = ri.compare_file(consensus, 'test/Test/Capacity.hs', old.encode(), new.encode(), True)
-        self.assertEqual([(i.key, i.change) for i in items], [('test Dijkstra without a quorum', 'changed')])
+        self.assertEqual([(i.key, i.change) for i in items],
+                         [('file', 'changed'), ('test Dijkstra without a quorum', 'changed')])
         unresolved = old.replace('TT.testProperty "Conway"', 'TT.testProperty (show era)')
         items = ri.compare_file(consensus, 'test/Test/Capacity.hs', unresolved.encode(),
                                 unresolved.replace('= []', '= [x]').encode(), True)
@@ -363,18 +390,45 @@ emptyCommittee = []
 
     def test_a_slot_below_the_bound_another_slot_requires_is_refused(self):
         scope = json.loads(json.dumps(SCOPE))
+        scope['repositories']['IntersectMBO/plutus'] = {'watch': ['**/*.hs'], 'tests': [], 'rules': []}
         scope['builds']['Leios']['slots']['plutus'] = {
-            'repository': 'IntersectMBO/ouroboros-network', 'from': 'scope',
+            'repository': 'IntersectMBO/plutus', 'from': 'scope',
             'floor': {'slot': 'ledger', 'file': 'core.cabal', 'package': 'plutus-ledger-api',
                       'versionFile': 'api.cabal'}}
-        TREES[('IntersectMBO/cardano-ledger', LEDGER)] = dict(
-            TREES[('IntersectMBO/cardano-ledger', LEDGER)], **{'core.cabal': 'build-depends: plutus-ledger-api >=1.73,'})
-        TREES[('IntersectMBO/ouroboros-network', '7' * 40)] = {'api.cabal': 'version: 1.71.0.0\n'}
-        self.addCleanup(TREES.pop, ('IntersectMBO/ouroboros-network', '7' * 40))
-        self.addCleanup(TREES.__setitem__, ('IntersectMBO/cardano-ledger', LEDGER),
-                        {'eras/Rules.hs': 'module Rules where\n\nr :: Int\nr = 1\n'})
-        with self.assertRaises(ri.InventoryError):
-            ri.resolve_slots(scope, 'Leios', dict(OLD_PINS, plutus='7' * 40), self.sources)
+        rules = TREES[('IntersectMBO/cardano-ledger', LEDGER)]
+        self.addCleanup(TREES.__setitem__, ('IntersectMBO/cardano-ledger', LEDGER), rules)
+        self.addCleanup(TREES.pop, ('IntersectMBO/plutus', '7' * 40))
+        TREES[('IntersectMBO/plutus', '7' * 40)] = {'api.cabal': 'version: 1.71.0.0\n'}
+        for cabal in ('  build-depends:\n    plutus-ledger-api >=1.73,\n',
+                      # a comment that names an older bound is not the field
+                      '  build-depends:\n    -- previously plutus-ledger-api >=1.71\n    plutus-ledger-api >=1.73,\n'):
+            TREES[('IntersectMBO/cardano-ledger', LEDGER)] = dict(rules, **{'core.cabal': cabal})
+            sources = ri.Sources(Path(self.temporary.name) / cabal.count('--').__str__(), fake_fetch)
+            with self.assertRaises(ri.InventoryError) as raised:
+                ri.resolve_slots(scope, 'Leios', dict(OLD_PINS, plutus='7' * 40), sources)
+            self.assertIn('plutus-ledger-api 1.71.0.0, below the 1.73', str(raised.exception))
+        TREES[('IntersectMBO/plutus', '7' * 40)] = {'api.cabal': 'version: 1.73.0.0\n'}
+        sources = ri.Sources(Path(self.temporary.name) / 'met', fake_fetch)
+        resolved, _ = ri.resolve_slots(scope, 'Leios', dict(OLD_PINS, plutus='7' * 40), sources)
+        self.assertEqual(resolved['plutus']['revision'], '7' * 40)
+
+    def test_a_citation_split_over_a_scaladoc_line_is_read(self):
+        root = Path(self.temporary.name) / 'tree'
+        source = root / 'network' / 'src' / 'main' / 'scala' / 'Policy.scala'
+        source.parent.mkdir(parents=True)
+        source.write_text('  *   completion: `policyPeerShareFailureRetryTime` of ouroboros-network\n'
+                          '  *   `e0c05c8be` (PR #5439, in 2fb69829).\n')
+        self.assertEqual(ri.cited_commits(root, SCOPE, []),
+                         {'IntersectMBO/ouroboros-network': {'e0c05c8be': ['network/src/main/scala/Policy.scala']}})
+
+    def test_the_repository_s_own_citations_are_decided(self):
+        scope = ri.load_scope()
+        commits = ri.cited_commits(ri.ROOT, scope, ri.load_registry())
+        self.assertIn('e0c05c8be', commits.get('IntersectMBO/ouroboros-network', {}))
+        undecided = json.loads(json.dumps(scope))
+        del undecided['repositories']['IntersectMBO/ouroboros-network']['citedCommits']['e0c05c8be']
+        problems = check.check_cited(undecided, {}, [], {}, {}, commits)
+        self.assertTrue(any('e0c05c8be' in p for p in problems), problems)
 
     def test_an_earlier_list_is_a_record(self):
         class FakeBase:
@@ -391,6 +445,59 @@ emptyCommittee = []
         problems = check.check_frozen(FakeBase('an older text\n'), [earlier], found)
         self.assertTrue(any('earlier re-pin' in p for p in problems), problems)
         self.assertEqual(check.check_frozen(FakeBase('an older text\n'), [later], found), [])
+        # replaced: the base's binding records A->B and B->C, the change keeps only a new A->C
+        problems = check.check_frozen(FakeBase(None), [later], found, {}, {'Leios-a-b', 'Leios-b-c'})
+        self.assertEqual(len([p for p in problems if 'was removed' in p]), 2, problems)
+
+
+def reference_trees() -> Path:
+    """The pinned reference trees: SCARAB_REFERENCE_TREES, or `.workspace/reference` of the main checkout."""
+    if os.environ.get('SCARAB_REFERENCE_TREES'):
+        return Path(os.environ['SCARAB_REFERENCE_TREES'])
+    done = subprocess.run(['git', '-C', str(ri.ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                          capture_output=True, text=True, check=False)
+    common = Path(done.stdout.strip()) if done.returncode == 0 else ri.ROOT / '.git'
+    return common.parent / '.workspace' / 'reference'
+
+
+REFERENCE = reference_trees()
+
+
+@unittest.skipUnless((REFERENCE / 'IntersectMBO-cardano-ledger-cf400247').is_dir(),
+                     'the pinned reference trees are not here (they are not in the repository)')
+class PinnedTreeMutationsTest(unittest.TestCase):
+    """Seeded mutations on real files of the pinned reference trees, where those trees are at hand (#1664)."""
+
+    def read(self, tree: str, path: str) -> bytes:
+        return (REFERENCE / tree / path).read_bytes()
+
+    def test_sub_utxow_spec_changes_are_an_item(self):
+        path = 'eras/dijkstra/impl/testlib/Test/Cardano/Ledger/Dijkstra/Imp/SubUtxowSpec.hs'
+        items = ri.compare_file('IntersectMBO/cardano-ledger', path, self.read('IntersectMBO-cardano-ledger-9df9f98c', path),
+                                self.read('IntersectMBO-cardano-ledger-cf400247', path), True)
+        self.assertEqual([(i.key, i.change) for i in items], [('file', 'changed')])
+
+    def test_a_second_case_does_not_hide_a_changed_operator(self):
+        path = 'ouroboros-consensus/test/storage-test/Test/Ouroboros/Storage/LedgerDB/OnDisk.hs'
+        old = self.read('IntersectMBO-ouroboros-consensus-d91b3557', path).decode()
+        new = (old.replace('env ! r = fromJust (lookup r env)', 'env ! r = fromJust (lookup r (reverse env))')
+                  .replace('[ testProperty "LedgerSimple" prop_sequential',
+                           '[ testProperty "LedgerSimple" prop_sequential\n    , testProperty "Added" prop_sequential'))
+        items = ri.compare_file('IntersectMBO/ouroboros-consensus', path, old.encode(), new.encode(), True)
+        keys = {i.key for i in items}
+        # The operator is reached through an instance, which a case's walk does not follow: the file item keeps the
+        # change, beside the added case.
+        self.assertIn('file', keys)
+        self.assertIn('test Added', keys)
+
+    def test_a_dedent_in_bucket_is_an_item(self):
+        path = 'network-mux/src/Network/Mux/Egress/Bucket.hs'
+        old = self.read('IntersectMBO-ouroboros-network-7732e7ec', path).decode()
+        new = old.replace('        leaveBudget now key waiters\n        floorLeave fkey_m',
+                          '        leaveBudget now key waiters\n      floorLeave fkey_m', 1)
+        self.assertNotEqual(old, new)
+        items = ri.compare_file('IntersectMBO/ouroboros-network', path, old.encode(), new.encode(), False)
+        self.assertEqual([i.key for i in items], ['value awaitGrantWith'])
 
 
 class LaterRepinTest(Fixture):
@@ -438,7 +545,7 @@ class CheckTest(Fixture):
 
     def test_a_binding_inventory_needs_a_decision_for_each_item_a_rule_does_not_decide(self):
         problems = self.problems({})
-        self.assertIn('6 items have no decision and no module rule', problems[0])
+        self.assertIn('7 items have no decision and no module rule', problems[0])
         self.assertEqual(self.problems({}, binding=False), [])
 
     def test_a_complete_inventory_passes(self):
@@ -455,6 +562,8 @@ class CheckTest(Fixture):
                 {'decision': 'mirrored', 'scarab': ['node/Mempool.scala#capacity'], 'tests': ['MempoolSuite']},
             f'{consensus}:test/Test/Mempool.hs:test no quorum, no capacity':
                 {'decision': 'covered', 'tests': ['MempoolSuite']},
+            f'{consensus}:test/Test/Mempool.hs:file':
+                {'decision': 'not-applicable', 'reason': 'test-only', 'why': 'a helper of the tests'},
         }
         self.assertEqual(self.problems(decisions), [])
 
