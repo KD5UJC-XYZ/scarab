@@ -1,17 +1,17 @@
 {
- "_comment": "The scope of the re-pin inventory (scripts/reference_inventory.py, checked by scripts/check_reference_inventory.py; REF-6). repositories: per upstream repository, the files watched (watch), the watched files that are tests, whose test cases form the tests list (tests), and the module rules: each decides not-applicable for every unit of the files its globs match, with a reason class and why. A rule is no broader than its reason: code that a reviewer must read stays out of the rules. otherPins: the registered pins of the repository that Scarab's code cites and that are no build's, each with why. builds: per case of ReferenceBuild, the slots (the repository of each pin, where its revision comes from: ReferenceBuild's pins, or the source-repository-package of the node's cabal.project; and the paths it covers when two slots share a repository), the baseline (the pins in force when the inventory began, which never moves), the lineage (per slot, the earlier revisions of the build's line, oldest first: an inventory starts at the oldest of them that Scarab's code cites), the repositories the node's cabal.project pins that are not inventoried (unwatched, each with why) and the upstream branch each slot tracks for the scheduled watch. watch: the labels and milestone of the watch issue.",
+ "_comment": "The scope of the re-pin inventory (scripts/reference_inventory.py, checked by scripts/check_reference_inventory.py; REF-6). repositories: per upstream repository, the files watched (watch), the watched files that are tests, whose test cases form the tests list (tests), and the module rules: each decides not-applicable for every unit of the files its globs match, with a reason class and why. A rule is no broader than its reason: code that a reviewer must read stays out of the rules. otherPins: the registered pins of the repository that Scarab's code cites and that are no build's, each with why. citedCommits: the commits of the repository that Scarab's code cites by the repository's name and that no registered pin starts with, each with why. builds: per case of ReferenceBuild, the slots (the repository of each pin, where its revision comes from: ReferenceBuild's pins, the source-repository-package of the node's cabal.project, or the build's pins here for what the node links from a package index, such as Plutus, with the lower bound another slot's .cabal file puts on it; and the paths it covers when two slots share a repository), the baseline (the pins in force when the inventory began, which never moves), the lineage (per slot, the earlier revisions of the build's line, oldest first: an inventory starts at the oldest of them that Scarab's code cites), the repositories the node's cabal.project pins that are not inventoried (unwatched, each with why) and the upstream branch each slot tracks for the scheduled watch. watch: the labels and milestone of the watch issue.",
  "repositories": {
   "IntersectMBO/cardano-node": {
-   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
-   "tests": ["**/test/**", "cardano-testnet/**"],
+   "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/*.cddl", "**/golden/**"],
+   "tests": ["**/test/**", "cardano-testnet/**", "**/golden/**"],
    "rules": [
     {"globs": ["bench/**", "scripts/**", "cardano-node-chairman/**", "cardano-node-capi/**", "cardano-submit-api/**", "cardano-tracer/**", "plutus-example/**", "nix/**", "ci/**"], "reason": "tooling", "why": "benchmarks, release scripts, the chairman, the C API, the submit API, the trace collector and the build: programs beside the node, not the node"},
     {"globs": ["trace-forward/**", "ekg-forward/**", "cardano-node/src/Cardano/Node/Tracing/**", "cardano-node/src/Cardano/Node/Tracing.hs"], "reason": "tracing", "why": "trace and metric forwarding and the node's tracers: what the node reports, which the trace and metric registers cover, not what it does"}
    ]
   },
   "IntersectMBO/ouroboros-consensus": {
-   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
-   "tests": ["**/test/**", "**/unstable-*testlib*/**", "**/unstable-mempool-test-utils/**"],
+   "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/*.cddl", "**/golden/**"],
+   "tests": ["**/test/**", "**/unstable-*testlib*/**", "**/unstable-mempool-test-utils/**", "**/golden/**"],
    "rules": [
     {"globs": ["**/bench/**", "**/app/**", "scripts/**", "docs/**", "ouroboros-consensus-cardano/src/unstable-cardano-tools/**", "ouroboros-consensus-cardano/src/unstable-snapshot-conversion/**"], "reason": "tooling", "why": "benchmarks, db-analyser, db-synthesizer, db-truncater, immdb-server, the snapshot converter, release scripts and documentation: programs beside the node"},
     {"globs": ["tracing/**"], "reason": "tracing", "why": "the consensus tracers' rendering: what the node reports, not what it does"},
@@ -20,31 +20,42 @@
   },
   "IntersectMBO/cardano-ledger": {
    "otherPins": {"4c81e909df7555b6a58a000db8f8f4f89c7acdc4": "the source of the released reward API oracle (scripts/oracle/rewards): an oracle's pin, no build's"},
-   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
-   "tests": ["**/test/**", "**/testlib/**", "**/test-suite/**", "**/tasty-compat/**", "libs/cardano-ledger-test/**", "libs/cardano-ledger-conformance/**"],
+   "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/*.cddl", "**/golden/**"],
+   "tests": ["**/test/**", "**/testlib/**", "**/test-suite/**", "**/tasty-compat/**", "libs/cardano-ledger-test/**", "libs/cardano-ledger-conformance/**", "**/golden/**"],
    "rules": [
     {"globs": ["**/bench/**", "**/benchProperty/**", "**/app/**", "libs/ledger-state/**", "libs/plutus-preprocessor/**", "libs/cardano-ledger-repl-environment/**", "scripts/**", "doc/**", "docs/**"], "reason": "tooling", "why": "benchmarks, the ledger-state analyser, the Plutus script preprocessor, the REPL environment and documentation: programs beside the ledger"}
    ]
   },
   "IntersectMBO/ouroboros-network": {
+   "citedCommits": {"3e6802b18": "upstream PR #5435's commit (ProtocolErrorDuplicateTxIds), contained in the corpus pin 2fb69829: a reference", "6a49b6f6": "upstream PR #5455's commit (local root DNS answers kept across a reload), which the 11.1 build follows ahead of its network c45735a5, as its comment records: a reference"},
    "otherPins": {"2fb69829a19b5c04e4fb212bdd78fb63f9d2d776": "the commit the protocol codec and behaviour corpora were exported from, in neither build: a corpus's pin", "4646039f05eb809bd5252af17121644ec1dc0c2c": "the network cardano-node 11.2.1 links: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)", "c45735a56c567fa977969173d18943bac6bb3821": "the network cardano-node 11.1.3 links: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)", "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167": "cardano-diffusion as cardano-node 11.1.3 links it: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)"},
-   "watch": ["**/*.hs", "**/*.cabal", "cabal.project", "**/*.cddl"],
-   "tests": ["**/test/**", "**/tests/**", "**/tests-lib/**", "**/sim-tests/**", "**/io-tests/**", "quickcheck-monoids/**"],
+   "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/*.cddl", "**/golden/**"],
+   "tests": ["**/test/**", "**/tests/**", "**/tests-lib/**", "**/sim-tests/**", "**/io-tests/**", "quickcheck-monoids/**", "**/golden/**"],
    "rules": [
     {"globs": ["**/bench/**", "**/demo/**", "scripts/**", "docs/**", "cardano-diffusion/ping/**"], "reason": "tooling", "why": "benchmarks, demos, the ping client, scripts and documentation: programs beside the node"},
     {"globs": ["**/tracing/**"], "reason": "tracing", "why": "the network tracers' rendering: what the node reports, not what it does"}
    ]
   },
   "IntersectMBO/cardano-base": {
+   "citedCommits": {"9c964bec": "the commit whose verifyDSIGN and VRF verify the comment of ProviderDefect.scala quotes for their accept-or-reject contract: a reference, not a pin; the builds' cardano-base is their slot"},
    "otherPins": {"060819b59c184b951a54e3c563304983c53a3eac": "the 11.1.3 Sum6KES verification source: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)", "12168e4b32b44d30dd401010ccd969accaf2add7": "cardano-crypto-class as cardano-node 11.2.1 links it: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)", "5813d21182c91fa00f8e799a787ef1759d469b26": "cardano-base 0.1.7.1 as cardano-node 11.2.1 links it: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)"},
-   "watch": ["**/*.hs", "**/*.cabal", "cabal.project"],
-   "tests": ["**/test/**", "**/testlib/**"],
+   "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/golden/**"],
+   "tests": ["**/test/**", "**/testlib/**", "**/golden/**"],
    "rules": [
     {"globs": ["**/bench/**", "scripts/**"], "reason": "tooling", "why": "benchmarks and scripts: programs beside the libraries"}
    ]
   },
+  "IntersectMBO/plutus": {
+   "otherPins": {"507cab8cf6192e5143f12be5b2d3005a2928dc6d": "the Plutus conformance reference (1.70.0.0) of the 11.1 build: a stable build's, which is not a slot of that build yet (#1664, the stable builds' network and base pins)"},
+   "watch": ["cabal.project", "plutus-core/**/*.hs", "plutus-core/**/*.cabal", "plutus-core/cost-model/data/**", "plutus-ledger-api/**/*.hs", "plutus-ledger-api/**/*.cabal", "plutus-conformance/**"],
+   "tests": ["**/test/**", "**/testlib/**", "**/golden/**", "plutus-conformance/**"],
+   "rules": [
+    {"globs": ["**/bench/**", "plutus-core/docs/**", "plutus-core/executables/**", "plutus-ledger-api/exe/**", "plutus-ledger-api/executables/**", "plutus-conformance/agda/**", "plutus-conformance/agda-gen/**"], "reason": "tooling", "why": "benchmarks, documentation, executables and the Agda model's generator: programs beside the evaluator"},
+    {"globs": ["plutus-core/plutus-ir/**"], "reason": "not-run", "why": "the Plutus IR compiler: the node only decodes and evaluates Untyped Plutus Core, never Plutus IR"}
+   ]
+  },
   "IntersectMBO/cardano-keys": {
-   "watch": ["**/*.hs", "**/*.cabal", "cabal.project"],
+   "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/golden/**"],
    "tests": ["**/test/**"],
    "rules": []
   }
@@ -78,9 +89,11 @@
     "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"},
     "network": {"repository": "IntersectMBO/ouroboros-network", "from": "cabal.project"},
     "base": {"repository": "IntersectMBO/cardano-base", "from": "cabal.project"},
-    "keys": {"repository": "IntersectMBO/cardano-keys", "from": "cabal.project"}
+    "keys": {"repository": "IntersectMBO/cardano-keys", "from": "cabal.project"},
+    "plutus": {"repository": "IntersectMBO/plutus", "from": "scope", "floor": {"slot": "ledger", "file": "libs/cardano-ledger-core/cardano-ledger-core.cabal", "package": "plutus-ledger-api", "versionFile": "plutus-ledger-api/plutus-ledger-api.cabal"}}
    },
-   "baseline": {"node": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13", "ledger": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "binary": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "consensus": "d91b355756945df073f0acce83e24c021e7b0d88"},
+   "baseline": {"node": "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13", "ledger": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "binary": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c", "consensus": "d91b355756945df073f0acce83e24c021e7b0d88", "plutus": "261766ad1d582bce8c86bad1af7a3b0e5355b21c"},
+   "pins": {"plutus": "261766ad1d582bce8c86bad1af7a3b0e5355b21c"},
    "lineage": {"consensus": ["7b239a16465f1e517a1f3dd2a3761a2b2a153b51", "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b"], "node": ["b004fe0c50913dcdaa827a98e68a43d0ccce152a"]},
    "unwatched": {
     "IntersectMBO/cardano-api": "not inventoried yet: the node reads its genesis, protocol and key files partly through cardano-api, whose large client surface needs a narrower watch first (#1664)",
