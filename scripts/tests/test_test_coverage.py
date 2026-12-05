@@ -121,12 +121,26 @@ class FixtureCoverageTest(unittest.TestCase):
         for workflow, job in (("candidate-acceptance", "acceptance"), ("release-publication", "exact-cut-controls")):
             with self.subTest(workflow=workflow):
                 path = ROOT / ".github/workflows" / f"{workflow}.yml"
-                steps = read_yaml(path.read_text())["jobs"][job]["steps"]
+                jobs = read_yaml(path.read_text())["jobs"]
+                steps = jobs[job]["steps"]
                 gates = [step for step in steps if step.get("run") == command]
                 self.assertEqual(len(gates), 1, f"{job} must run the candidate coverage check once")
                 gate = gates[0]
                 self.assertNotIn("if", gate)
                 self.assertNotIn("continue-on-error", gate)
+                gate_index = steps.index(gate)
+                if workflow == "candidate-acceptance":
+                    provisions = [i for i, step in enumerate(steps)
+                                  if step.get("run", "").startswith("python3 scripts/candidate_acceptance.py ")]
+                    self.assertEqual(len(provisions), 1)
+                    self.assertLess(gate_index, provisions[0])
+                else:
+                    checkouts = [i for i, step in enumerate(steps)
+                                 if step.get("uses", "").startswith("actions/checkout@")]
+                    self.assertEqual(len(checkouts), 1)
+                    self.assertEqual(steps[checkouts[0]]["with"]["ref"], "${{ inputs.source }}")
+                    self.assertLess(checkouts[0], gate_index)
+                    self.assertIn(job, jobs["stage"]["needs"])
                 result = subprocess.run([*gate["run"].split(), "--root", str(self.root)], cwd=ROOT,
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 1)
