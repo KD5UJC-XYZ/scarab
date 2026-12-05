@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.Reports.forgeReport": null,
+  "def node.Reports.forgeStats": null,
+  "def node.Reports.scheduling": null,
+  "def node.Reports.schedulingTotal": null,
+  "object node.Reports": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Reports.scala"
+}

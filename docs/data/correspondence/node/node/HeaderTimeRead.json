@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.HeaderTimeRead#forecast": null,
+  "def node.HeaderTimeRead.mirror": null,
+  "given node.HeaderTimeRead.given_HeaderTimeRead_MirrorState": null,
+  "object node.HeaderTimeRead": null,
+  "trait node.HeaderTimeRead": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderTimeRead.scala"
+}

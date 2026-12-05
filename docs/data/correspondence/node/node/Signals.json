@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.Signals.hangup": null,
+  "def node.Signals.interrupt": null,
+  "object node.Signals": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Signals.scala"
+}

@@ -1,0 +1,28 @@
+{
+ "baseline": {
+  "class node.ntc.CborOut": null,
+  "def node.ntc.CborOut#array": null,
+  "def node.ntc.CborOut#bool": null,
+  "def node.ntc.CborOut#break": null,
+  "def node.ntc.CborOut#bytes": null,
+  "def node.ntc.CborOut#double": null,
+  "def node.ntc.CborOut#head": null,
+  "def node.ntc.CborOut#indefiniteArray": null,
+  "def node.ntc.CborOut#indefiniteMap": null,
+  "def node.ntc.CborOut#int": null,
+  "def node.ntc.CborOut#integer": null,
+  "def node.ntc.CborOut#map": null,
+  "def node.ntc.CborOut#nul": null,
+  "def node.ntc.CborOut#rational": null,
+  "def node.ntc.CborOut#raw": null,
+  "def node.ntc.CborOut#result": null,
+  "def node.ntc.CborOut#set": null,
+  "def node.ntc.CborOut#tag": null,
+  "def node.ntc.CborOut#text": null,
+  "def node.ntc.CborOut#uint": null,
+  "def node.ntc.CborOut.array": null,
+  "def node.ntc.CborOut.build": null,
+  "object node.ntc.CborOut": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/CborOut.scala"
+}

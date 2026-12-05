@@ -52,7 +52,15 @@ guard refuses:
     first parent, which the scripts job fetches; without it the check fails), and otherwise the merge base with
     origin/main where that history is at hand (without it the check prints that it did not run). The base's
     baseline is read in either layout (`read_flat` reads the earlier one). A base with no baseline at all is the
-    first one, which this check admits.
+    first one, which this check admits. So is the first baseline of an area that the base does not have, over
+    roots that no area of the base held (`new_areas`), which `--write-baseline` records; an area the base does not
+    have over a root one of its areas held is refused, and so is a key of a new area's first baseline that the base
+    maps or lists as glue in any area, so that renaming an area, moving a root or moving a module never admits a key
+    or discards a reviewed one; and while a new area's definitions are not all listed, the check refuses it until
+    `--write-baseline`;
+  * a root that is not a directory under a module's `src/main`, or that is not written in its one form (`canonical`:
+    relative, no empty, `.` or `..` segment, no trailing slash, no symbolic link), and a root that overlaps
+    another's.
 
 What an entry asserts beyond its counterpart (its class, and whether its structure is the reference's) is the
 reviewer's to check: the guard checks only that the claim is complete. So is whether a bound suite compares what
@@ -61,7 +69,8 @@ its contract says: the guard checks that the contract exists and that the suite'
     python3 scripts/check_correspondence.py                      check (the default)
     python3 scripts/check_correspondence.py --sources DIR        check, and the upstream symbols in DIR's clones
     python3 scripts/check_correspondence.py --write-baseline     record smaller baselines, of definitions and of
-                                                                 evidence suites; refuses any new key or suite
+                                                                 evidence suites, and a new area's first one;
+                                                                 refuses any other new key or suite
     python3 scripts/check_correspondence.py --tidy               move each key to its source's map file and write
                                                                  every map file in its one form; changes no data
     python3 scripts/check_correspondence.py --show KEY ...       a definition's file, lines, digest, listing and
@@ -78,6 +87,7 @@ from pathlib import Path
 import argparse
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -567,18 +577,68 @@ def definitions(root: Path, area: Area) -> tuple[list[Found], list[str]]:
     return found, unread
 
 
+def canonical(root: Path, directory: str) -> bool:
+    """`directory` is written in the one form of a path under the repository: relative, with no empty, `.` or `..`
+    segment and no trailing slash, and naming no symbolic link on the way, so that two spellings of one directory
+    cannot be told apart from two directories."""
+    segments = directory.split('/')
+    return (posixpath.normpath(directory) == directory and not directory.startswith('/')
+            and all(s not in ('', '.', '..') for s in segments)
+            and (root / directory).resolve() == root.resolve().joinpath(*segments))
+
+
 def root_problems(root: Path, all_areas: list[Area]) -> list[str]:
     out = []
     seen: list[tuple[str, str]] = []
     for area in all_areas:
         for directory in area.roots:
+            if not canonical(root, directory):
+                out.append(f'{area.name}: root {directory} is not written in its one form: relative, with no empty, '
+                           '"." or ".." segment, no trailing slash and no symbolic link')
             if '/src/main/' not in directory + '/' or not (root / directory).is_dir():
                 out.append(f'{area.name}: root {directory} is not a directory under a module\'s src/main')
             for other, taken in seen:
-                if directory == taken or directory.startswith(taken + '/') or taken.startswith(directory + '/'):
+                if overlaps(directory, taken):
                     out.append(f'{area.name}: root {directory} overlaps {other}\'s {taken}')
             seen.append((area.name, directory))
     return out
+
+
+def overlaps(directory: str, other: str) -> bool:
+    directory, other = posixpath.normpath(directory), posixpath.normpath(other)
+    return directory == other or directory.startswith(other + '/') or other.startswith(directory + '/')
+
+
+def new_areas(areas: list[Area], before: list[Area],
+              proposed: dict[str, set[str]]) -> tuple[set[str], list[str]]:
+    """The areas that take their first baseline here: those the base does not have, over roots that no area of the
+    base held. An area the base does not have over such a root is refused: renaming an area, or moving a root from
+    one area to another, never admits a baseline key. A key `proposed` for a new area's first baseline (listed there,
+    or not listed yet) that the base maps or lists as glue in any area is refused too: moving or renaming a module
+    under a new area never discards a reviewed entry or glue line."""
+    held = {area.name: area.roots for area in before}
+    reviewed: dict[str, tuple[str, str]] = {}
+    for area in before:
+        for key in area.glue:
+            reviewed.setdefault(key, (area.name, 'glue'))
+        for key in area.entries:
+            reviewed[key] = (area.name, 'an entry')
+    fresh, out = set(), []
+    for area in areas:
+        if area.name in held:
+            continue
+        taken = [(name, root, directory) for directory in area.roots for name, roots in sorted(held.items())
+                 for root in roots if overlaps(directory, root)]
+        if taken:
+            out += [f'{area.name}: an area its base does not have, over {directory}, which its base\'s area {name} '
+                    f'held ({root}): a new area takes its first baseline only over code that no area of its base '
+                    'held' for name, root, directory in taken]
+            continue
+        fresh.add(area.name)
+        out += [f'{area.name}: {key} is {reviewed[key][1]} of its base\'s area {reviewed[key][0]}: a new area\'s '
+                'first baseline takes no definition its base reviewed; carry its entry or glue line over'
+                for key in sorted(proposed.get(area.name, set())) if key in reviewed]
+    return fresh, out
 
 
 def test_suites(root: Path) -> dict[str, set[str]]:
@@ -1137,10 +1197,17 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
     except NoBase as error:
         outcome.problems.append(f'baseline growth cannot be checked: {error}')
         return
+    fresh: set[str] = set()
     if isinstance(base, str):
         outcome.notes.append(f'baseline growth not checked: {base}')
     else:
-        grown = sorted((area, k) for area, keys in baseline.items() for k in keys if k not in base.get(area, {}))
+        proposed = {area: set(baseline.get(area, {})) | now.get(area, set()) for area in names}
+        fresh, held = new_areas(outcome.mapped.areas, read_map(base_map).areas, proposed)
+        outcome.problems += held
+        outcome.notes += [f'{area}: an area its base does not have: its first baseline is admitted, '
+                          f'{len(now.get(area, ()))} definitions' for area in sorted(fresh)]
+        grown = sorted((area, k) for area, keys in baseline.items() if area not in fresh for k in keys
+                       if k not in base.get(area, {}))
         if grown:
             outcome.problems.append('keys added to the baseline since its base: a new definition is mapped or glue, '
                                     'never baselined:')
@@ -1151,8 +1218,13 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
             outcome.problems.append('baseline hints added or changed since its base: a counterpart goes into an '
                                     'entry, not the baseline:')
             outcome.problems += [f'  {area}: {key}' for area, key in hinted]
-    new = sorted((area, k) for area, keys in now.items() for k in keys if k not in baseline.get(area, {}))
+    unlisted = sorted((area, k) for area, keys in now.items() for k in keys if k not in baseline.get(area, {}))
+    seeding = sorted({area for area, _ in unlisted if area in fresh})
+    new = [(area, k) for area, k in unlisted if area not in fresh]
     gone = sorted((area, k) for area, keys in baseline.items() for k in keys if k not in now.get(area, set()))
+    if seeding and not write:
+        outcome.problems += [f'{area}: a new area whose definitions are not all listed: run with --write-baseline '
+                             f'to record its first baseline ({DESIGN})' for area in seeding]
     if new:
         outcome.problems.append(f'new definitions that are neither mapped nor glue ({RULE}, {DESIGN}): add an entry '
                                 'that names the upstream counterpart at its pin, or a glue line with its reason:')
@@ -1160,7 +1232,8 @@ def baseline_check(root: Path, baseline: dict[str, dict] | None, outcome: Outcom
             found = outcome.unmapped[area][key]
             outcome.problems.append(f'  {key} ({found.file}:{found.definition.line})')
     if write and not outcome.problems:
-        record({area: {k: v for k, v in baseline.get(area, {}).items() if k in now.get(area, set())}
+        record({area: ({k: baseline.get(area, {}).get(k) for k in now.get(area, set())} if area in fresh else
+                       {k: v for k, v in baseline.get(area, {}).items() if k in now.get(area, set())})
                 for area in sorted(names)})
         outcome.notes.append(f'wrote the baseline: {sum(map(len, now.values()))} definitions')
     elif gone and not write:
@@ -1218,7 +1291,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT, environment: dict[str
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--sources', type=Path, default=None,
                         help=f'a directory of upstream clones, one per repository (default: ${SOURCES_ENV})')
-    parser.add_argument('--write-baseline', action='store_true', help='record a smaller baseline; refuses new keys')
+    parser.add_argument('--write-baseline', action='store_true',
+                        help='record a smaller baseline, or a new area\'s first; refuses other new keys')
     parser.add_argument('--tidy', action='store_true',
                         help='move each key to its source\'s map file and write every file in its one form')
     parser.add_argument('--show', nargs='+', metavar='KEY', help='print where each definition is and its digest')

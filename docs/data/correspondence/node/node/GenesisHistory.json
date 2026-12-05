@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "class node.GenesisHistory.Current": null,
+  "class node.GenesisHistory.Parameters": null,
+  "def node.GenesisHistory.parameters": null,
+  "def node.GenesisHistory.query": null,
+  "def node.GenesisHistory.transitionEpoch": null,
+  "def node.GenesisHistory.window": null,
+  "object node.GenesisHistory": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisHistory.scala"
+}

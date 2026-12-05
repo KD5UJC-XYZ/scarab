@@ -1,0 +1,29 @@
+{
+ "baseline": {
+  "class node.metrics.Labels": null,
+  "def node.metrics.LabelName.apply": null,
+  "def node.metrics.LabelName.value": null,
+  "def node.metrics.LabelValue#render": null,
+  "def node.metrics.LabelValue.derived": null,
+  "def node.metrics.LabelValue.instance": null,
+  "def node.metrics.Labels.one": null,
+  "def node.metrics.Labels.three": null,
+  "def node.metrics.Labels.two": null,
+  "def node.metrics.MetricName.apply": null,
+  "def node.metrics.MetricName.value": null,
+  "given node.metrics.LabelValue.given_LabelValue_String": null,
+  "given node.metrics.MetricName.given_Ordering_MetricName": null,
+  "object node.metrics.LabelName": null,
+  "object node.metrics.LabelValue": null,
+  "object node.metrics.Labels": null,
+  "object node.metrics.MetricName": null,
+  "trait node.metrics.LabelValue": null,
+  "type node.metrics.LabelName": null,
+  "type node.metrics.LabelName.NotLe": null,
+  "type node.metrics.LabelName.Valid": null,
+  "type node.metrics.MetricName": null,
+  "type node.metrics.MetricName.Valid": null,
+  "val node.metrics.Labels.none": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Labels.scala"
+}

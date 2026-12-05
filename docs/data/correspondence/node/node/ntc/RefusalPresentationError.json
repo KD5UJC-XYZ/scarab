@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "class node.ntc.RefusalPresentationError.InvalidPlutusContext": null,
+  "def node.ntc.RefusalPresentationError#failure": null,
+  "def node.ntc.RefusalPresentationError#message": null,
+  "def node.ntc.RefusalPresentationError#toString": null,
+  "def node.ntc.RefusalPresentationError.InvalidPlutusContext#message": null,
+  "object node.ntc.RefusalPresentationError": null,
+  "trait node.ntc.RefusalPresentationError": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/RefusalPresentationError.scala"
+}

@@ -1,0 +1,26 @@
+{
+ "baseline": {
+  "class node.metrics.Buckets": null,
+  "class node.metrics.CounterDef": null,
+  "class node.metrics.GaugeDef": null,
+  "class node.metrics.HistogramDef": null,
+  "def node.metrics.Buckets#equals": null,
+  "def node.metrics.Buckets#hashCode": null,
+  "def node.metrics.Buckets#indexOf": null,
+  "def node.metrics.Buckets.exponential": null,
+  "def node.metrics.Buckets.of": null,
+  "def node.metrics.CounterDef#labelNames": null,
+  "def node.metrics.CounterDef.apply": null,
+  "def node.metrics.GaugeDef#labelNames": null,
+  "def node.metrics.GaugeDef.apply": null,
+  "def node.metrics.HistogramDef#labelNames": null,
+  "def node.metrics.MetricDef#help": null,
+  "def node.metrics.MetricDef#labelNames": null,
+  "def node.metrics.MetricDef#name": null,
+  "object node.metrics.Buckets": null,
+  "object node.metrics.CounterDef": null,
+  "object node.metrics.GaugeDef": null,
+  "trait node.metrics.MetricDef": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Definitions.scala"
+}

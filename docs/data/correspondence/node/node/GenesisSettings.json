@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "class node.GenesisSettings": null,
+  "def node.GenesisSettings#bucket": null,
+  "def node.GenesisSettings.parse": null,
+  "object node.GenesisSettings": null,
+  "val node.GenesisSettings.PicosPerSecond": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisSettings.scala"
+}

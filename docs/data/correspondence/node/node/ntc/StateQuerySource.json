@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.ntc.StateQuerySource.apply": null,
+  "object node.ntc.StateQuerySource": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/StateQuerySource.scala"
+}

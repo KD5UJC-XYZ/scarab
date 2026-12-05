@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "class node.LeiosAdaptiveSettings": null,
+  "class node.LeiosSettings": null,
+  "def node.LeiosSettings#unused": null,
+  "def node.LeiosSettings.parse": null,
+  "enum node.LeiosDbBackend": null,
+  "object node.LeiosSettings": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosSettings.scala"
+}

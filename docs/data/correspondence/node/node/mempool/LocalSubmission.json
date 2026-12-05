@@ -1,0 +1,17 @@
+{
+ "baseline": {
+  "class node.mempool.LocalSubmission.NoEncoding": null,
+  "def node.mempool.LocalSubmission.DijkstraNoEncoding#message": null,
+  "def node.mempool.LocalSubmission.NoEncoding#message": null,
+  "def node.mempool.LocalSubmission.handler": null,
+  "def node.mempool.LocalSubmission.message": null,
+  "def node.mempool.LocalSubmission.reasonItem": null,
+  "def node.mempool.LocalSubmission.response": null,
+  "def node.mempool.LocalSubmission.unwrap": null,
+  "enum node.mempool.LocalSubmission.DijkstraNoEncoding": null,
+  "object node.mempool.LocalSubmission": null,
+  "type node.mempool.LocalSubmission.NoReply": null,
+  "val node.mempool.LocalSubmission.ConwayEra": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/LocalSubmission.scala"
+}

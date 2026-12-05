@@ -1,0 +1,24 @@
+{
+ "baseline": {
+  "def node.Fatal#message": null,
+  "def node.Fatal.of": null,
+  "def node.Fault.fiber": null,
+  "def node.Fault.land": null,
+  "def node.SessionEnd.initiatorReturnDelay": null,
+  "def node.SessionEnd.networkFailure": null,
+  "def node.SessionEnd.of": null,
+  "def node.SessionEnd.peerError": null,
+  "def node.SessionEnd.raiseOf": null,
+  "def node.SessionEnd.returnDelay": null,
+  "def node.SessionEnd.returnReason": null,
+  "def node.SessionEnd.scoped": null,
+  "enum node.Disposition": null,
+  "enum node.Fatal": null,
+  "enum node.Fault": null,
+  "enum node.SessionEnd": null,
+  "object node.Fatal": null,
+  "object node.Fault": null,
+  "object node.SessionEnd": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/SessionEnd.scala"
+}

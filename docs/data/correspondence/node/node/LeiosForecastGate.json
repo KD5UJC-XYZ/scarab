@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "class node.LeiosForecastGate": null,
+  "def node.LeiosForecastGate#gate": null,
+  "def node.LeiosForecastGate#kept": null,
+  "def node.LeiosForecastGate.create": null,
+  "object node.LeiosForecastGate": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosForecastGate.scala"
+}

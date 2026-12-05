@@ -1,0 +1,20 @@
+{
+ "baseline": {
+  "class node.forge.ForgedLeiosEb": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+    "lines": [
+     1262,
+     1271
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "ForgedLeiosEb"
+   }
+  ],
+  "def node.forge.ForgedLeiosEb#announcement": null,
+  "def node.forge.ForgedLeiosEb.forge": null,
+  "object node.forge.ForgedLeiosEb": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ForgedLeiosEb.scala"
+}

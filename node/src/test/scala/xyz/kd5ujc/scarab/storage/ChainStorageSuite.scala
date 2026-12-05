@@ -1516,8 +1516,9 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val eb = xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(Bytes.fromArray(Array.fill(32)(7.toByte)))
     // the closure's read from the endorser-block store fails; the store gives no closure; a
     // Dijkstra block the node has no verdict on; a Conway block the node has no verdict on (#85);
-    // an Alonzo or Babbage block the node has no verdict on (#85, the switch); the evaluator cannot
-    // judge a script
+    // an Alonzo or Babbage block the node has no verdict on (#85, the switch); a Shelley, Allegra or
+    // Mary block the node has no verdict on (#85, stage 5's switch); the evaluator cannot judge a
+    // script
     val failures: Vector[Header => NodeError] = Vector(
       _ => StorageError.LeiosStore(LeiosStoreError.Closed),
       h =>
@@ -1545,6 +1546,17 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           h.slot,
           xyz.kd5ujc.scarab.protocol.Era.Babbage,
           xyz.kd5ujc.scarab.ledger.AlonzoBlockDefect.GovStateRead(
+            xyz.kd5ujc.scarab.ledger.era.ShelleyGovStateReadError.Parameters(
+              xyz.kd5ujc.scarab.ledger.era.GovStateParams.Current,
+              xyz.kd5ujc.scarab.ledger.era.PParamsError.UnknownKey(99)
+            )
+          )
+        ),
+      h =>
+        ChainError.ShelleyBlock(
+          h.slot,
+          xyz.kd5ujc.scarab.protocol.Era.Mary,
+          xyz.kd5ujc.scarab.ledger.ShelleyBlockDefect.GovStateRead(
             xyz.kd5ujc.scarab.ledger.era.ShelleyGovStateReadError.Parameters(
               xyz.kd5ujc.scarab.ledger.era.GovStateParams.Current,
               xyz.kd5ujc.scarab.ledger.era.PParamsError.UnknownKey(99)
@@ -1674,6 +1686,51 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           if header.hash == last.hash then
             Raise[IO, ValidationError].raise[ValidationError, MirrorState](
               ValidationError(header.point, BlockFailure.AlonzoBbody(refusal))
+            )
+          else base(state, header, raw)
+        }
+    tempDir.use { dir =>
+      for
+        first <- session(dir, 500)
+        tail = first.chain.blocks.lastOption.getOrElse(fail("expected a volatile suffix"))._1
+        header = headers.find(_.hash == tail.hash).getOrElse(fail("missing fixture header"))
+        again <- session(dir, 500, wrapRules = refusingOn(header))
+      yield
+        assertEquals(again.resumed, k - 1)
+        assertEquals(again.dropped, 1)
+    }
+  }
+
+  // the same for a Shelley, Allegra or Mary block refused by its era rules (#85, stage 5's switch)
+  test(
+    "a stored Mary block refused on failures recorded before a defect of the node is cut back"
+  ) {
+    val defect = xyz.kd5ujc.scarab.ledger.era.rules.ShelleyRuleDefect.Ledger(
+      LedgerFailure.Unverifiable(
+        Bytes.fromArray(Array.fill(32)(3.toByte)),
+        ProviderDefect.Ed25519(
+          VerificationError.ImplementationFailure(new IllegalStateException("provider broke"))
+        )
+      )
+    )
+    val refusal = xyz.kd5ujc.scarab.ledger.era.rules.MaryBlockRun.Refusal.Stopped(
+      cats.data.NonEmptyChain.one(
+        xyz.kd5ujc.scarab.ledger.era.rules.ShelleyBbodyPredFailure
+          .WrongBlockBodySizeBBODY[xyz.kd5ujc.scarab.ledger.state.Mary](
+            xyz.kd5ujc.scarab.ledger.era.Mismatch[
+              xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ,
+              Long
+            ](10L, 5L)
+          )
+      ),
+      defect
+    )
+    def refusingOn(last: Header): BlockRules[IO, MirrorState] => BlockRules[IO, MirrorState] =
+      base =>
+        BlockRules.from { (state, header, raw) =>
+          if header.hash == last.hash then
+            Raise[IO, ValidationError].raise[ValidationError, MirrorState](
+              ValidationError(header.point, BlockFailure.MaryBbody(refusal))
             )
           else base(state, header, raw)
         }

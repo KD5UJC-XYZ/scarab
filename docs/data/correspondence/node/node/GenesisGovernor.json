@@ -1,0 +1,28 @@
+{
+ "baseline": {
+  "class node.GenesisGovernor": null,
+  "class node.GenesisGovernor.Config": null,
+  "class node.GenesisGovernor.Entry": null,
+  "class node.GenesisGovernor.Observation": null,
+  "class node.GenesisGovernor.Session": null,
+  "class node.GenesisGovernor.View": null,
+  "def node.GenesisGovernor#candidates": null,
+  "def node.GenesisGovernor#changed": null,
+  "def node.GenesisGovernor#inputFingerprint": null,
+  "def node.GenesisGovernor#limit": null,
+  "def node.GenesisGovernor#limitAt": null,
+  "def node.GenesisGovernor#phase": null,
+  "def node.GenesisGovernor#revision": null,
+  "def node.GenesisGovernor#run": null,
+  "def node.GenesisGovernor#select": null,
+  "def node.GenesisGovernor#selectionChanged": null,
+  "def node.GenesisGovernor#selectionRevision": null,
+  "def node.GenesisGovernor#session": null,
+  "def node.GenesisGovernor#setPhase": null,
+  "def node.GenesisGovernor.Session#publish": null,
+  "def node.GenesisGovernor.create": null,
+  "object node.GenesisGovernor": null,
+  "type node.GenesisGovernor.InputFingerprint": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisGovernor.scala"
+}

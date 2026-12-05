@@ -1,0 +1,19 @@
+{
+ "baseline": {
+  "def node.PeerSnapshot.decode": null,
+  "def node.PeerSnapshot.read": null,
+  "def node.PeerSnapshot.use": null,
+  "def node.PeerSnapshotRefusal#message": null,
+  "def node.SnapshotFormats.of": null,
+  "def node.SnapshotUse#snapshot": null,
+  "enum node.PeerSnapshotError": null,
+  "enum node.PeerSnapshotRefusal": null,
+  "enum node.SnapshotFormats": null,
+  "enum node.SnapshotPhase": null,
+  "enum node.SnapshotUse": null,
+  "object node.PeerSnapshot": null,
+  "object node.SnapshotFormats": null,
+  "type node.PeerSnapshot.Result": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerSnapshot.scala"
+}

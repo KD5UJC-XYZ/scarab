@@ -1,0 +1,24 @@
+{
+ "baseline": {
+  "def node.ntc.ReferenceDocument.Doc#++": null,
+  "def node.ntc.ReferenceDocument.Doc#align": null,
+  "def node.ntc.ReferenceDocument.Doc#group": null,
+  "def node.ntc.ReferenceDocument.Doc#hang": null,
+  "def node.ntc.ReferenceDocument.Doc#indent": null,
+  "def node.ntc.ReferenceDocument.Doc#nest": null,
+  "def node.ntc.ReferenceDocument.Doc#render": null,
+  "def node.ntc.ReferenceDocument.Doc#space": null,
+  "def node.ntc.ReferenceDocument.join": null,
+  "def node.ntc.ReferenceDocument.list": null,
+  "def node.ntc.ReferenceDocument.parens": null,
+  "def node.ntc.ReferenceDocument.sep": null,
+  "def node.ntc.ReferenceDocument.text": null,
+  "def node.ntc.ReferenceDocument.tuple": null,
+  "def node.ntc.ReferenceDocument.vsep": null,
+  "enum node.ntc.ReferenceDocument.Doc": null,
+  "object node.ntc.ReferenceDocument": null,
+  "val node.ntc.ReferenceDocument.line": null,
+  "val node.ntc.ReferenceDocument.lineBreak": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceDocument.scala"
+}

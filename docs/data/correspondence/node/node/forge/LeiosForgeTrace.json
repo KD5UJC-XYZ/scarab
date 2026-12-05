@@ -1,0 +1,6 @@
+{
+ "baseline": {
+  "enum node.forge.LeiosForgeTrace": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/LeiosForgeTrace.scala"
+}

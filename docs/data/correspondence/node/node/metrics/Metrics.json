@@ -1,0 +1,32 @@
+{
+ "baseline": {
+  "class node.metrics.Family.Counter": null,
+  "class node.metrics.Family.Gauge": null,
+  "class node.metrics.Family.Histogram": null,
+  "class node.metrics.Family.Observations": null,
+  "class node.metrics.Snapshot": null,
+  "def node.metrics.Family#help": null,
+  "def node.metrics.Family#labelNames": null,
+  "def node.metrics.Family#name": null,
+  "def node.metrics.Metrics#advance": null,
+  "def node.metrics.Metrics#clear": null,
+  "def node.metrics.Metrics#inc": null,
+  "def node.metrics.Metrics#observe": null,
+  "def node.metrics.Metrics#set": null,
+  "def node.metrics.Metrics#snapshot": null,
+  "def node.metrics.Metrics.advance": null,
+  "def node.metrics.Metrics.apply": null,
+  "def node.metrics.Metrics.clear": null,
+  "def node.metrics.Metrics.create": null,
+  "def node.metrics.Metrics.inc": null,
+  "def node.metrics.Metrics.none": null,
+  "def node.metrics.Metrics.observe": null,
+  "def node.metrics.Metrics.scrape": null,
+  "def node.metrics.Metrics.set": null,
+  "object node.metrics.Family": null,
+  "object node.metrics.Metrics": null,
+  "trait node.metrics.Family": null,
+  "trait node.metrics.Metrics": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Metrics.scala"
+}

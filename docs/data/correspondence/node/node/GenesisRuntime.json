@@ -1,0 +1,19 @@
+{
+ "baseline": {
+  "class node.GenesisRuntime": null,
+  "class node.GenesisRuntime.Bound": null,
+  "class node.GenesisRuntime.Jumper": null,
+  "def node.GenesisRuntime#bind": null,
+  "def node.GenesisRuntime#demoteDynamo": null,
+  "def node.GenesisRuntime#gsmReadings": null,
+  "def node.GenesisRuntime#session": null,
+  "def node.GenesisRuntime.Bound#chain": null,
+  "def node.GenesisRuntime.controls": null,
+  "def node.GenesisRuntime.create": null,
+  "def node.GenesisRuntime.retainedHeaders": null,
+  "object node.GenesisRuntime": null,
+  "val node.GenesisRuntime#governor": null,
+  "val node.GenesisRuntime#work": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisRuntime.scala"
+}

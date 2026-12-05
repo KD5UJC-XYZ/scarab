@@ -1,0 +1,17 @@
+{
+ "baseline": {
+  "def node.ntc.ConwayFailureCbor.NoReferenceEncoding#message": null,
+  "def node.ntc.ConwayFailureCbor.applyTxError": null,
+  "def node.ntc.ConwayFailureCbor.certs": null,
+  "def node.ntc.ConwayFailureCbor.described": null,
+  "def node.ntc.ConwayFailureCbor.gov": null,
+  "def node.ntc.ConwayFailureCbor.ledger": null,
+  "def node.ntc.ConwayFailureCbor.utxo": null,
+  "def node.ntc.ConwayFailureCbor.utxos": null,
+  "def node.ntc.ConwayFailureCbor.utxow": null,
+  "enum node.ntc.ConwayFailureCbor.NoReferenceEncoding": null,
+  "object node.ntc.ConwayFailureCbor": null,
+  "type node.ntc.ConwayFailureCbor.Unencodable": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/ConwayFailureCbor.scala"
+}

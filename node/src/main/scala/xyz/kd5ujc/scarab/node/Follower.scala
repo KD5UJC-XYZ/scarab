@@ -539,6 +539,9 @@ final class Follower[F[_]: Async, S] private (
         // so is an Alonzo or Babbage block's (#85)
         case Right(Left(alonzo: xyz.kd5ujc.scarab.ledger.ChainError.AlonzoBlock)) =>
           F.pure(Left(Judged.NoVerdict(BlockNoVerdict.ofAlonzo(alonzo.cause))))
+        // and a Shelley, Allegra or Mary block's (#85)
+        case Right(Left(shelley: xyz.kd5ujc.scarab.ledger.ChainError.ShelleyBlock)) =>
+          F.pure(Left(Judged.NoVerdict(BlockNoVerdict.ofShelley(shelley.cause))))
         // storage and every other failure of the node stay the node's
         case Right(Left(other)) => other.raise[F, Either[Judged, S]]
         case Left(thrown)       => F.pure(Left(Judged.NoVerdict(BlockNoVerdict.Defect(thrown))))
@@ -1157,7 +1160,8 @@ object Follower:
           ChainError.MempoolTick(_, _) | ChainError.StateOutOfRange(_, _) |
           ChainError.CommitDefect(_) | ChainError.LeiosCommittee(_, _) |
           ChainError.GovRecord(_, _) | ChainError.DijkstraBlock(_, _) |
-          ChainError.ConwayBlock(_, _) | ChainError.AlonzoBlock(_, _, _) =>
+          ChainError.ConwayBlock(_, _) | ChainError.AlonzoBlock(_, _, _) |
+          ChainError.ShelleyBlock(_, _, _) =>
         None
 
   /** Where a forged block is kept ([[Follower.submitForged]]): the processed forest of the

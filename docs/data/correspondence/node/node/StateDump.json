@@ -1,0 +1,23 @@
+{
+ "baseline": {
+  "class node.StateDump.Digest": null,
+  "class node.StateDump.Dumper": null,
+  "def node.StateDump.Digest#add": null,
+  "def node.StateDump.Digest#json": null,
+  "def node.StateDump.Dumper#afterBlock": null,
+  "def node.StateDump.Dumper.create": null,
+  "def node.StateDump.Targets.parse": null,
+  "def node.StateDump.canon": null,
+  "def node.StateDump.reduce": null,
+  "def node.StateDump.utxoDigest": null,
+  "enum node.StateDump.Targets": null,
+  "object node.StateDump": null,
+  "object node.StateDump.Digest": null,
+  "object node.StateDump.Dumper": null,
+  "object node.StateDump.Targets": null,
+  "val node.StateDump.Digest.empty": null,
+  "val node.StateDump.Format": null,
+  "val node.StateDump.Threshold": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StateDump.scala"
+}

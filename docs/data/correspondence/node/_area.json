@@ -1,0 +1,7 @@
+{
+ "_comment": "Node: block production (the forger, its block builder, hot keys and leader schedule), the mempool and its capacity, transaction submission, the Leios notify and fetch servers and clients, voting and certification, the chain sync and block fetch servers, the follower, fetch coordination and the governors, node-to-client queries, and the node's wiring, log, metrics, assertions and command-line tools (module node). Its reference is ouroboros-consensus (the mempool, forging, the node kernel and the Leios prototype) and cardano-node, with ouroboros-network for the diffusion it runs and cardano-ledger for the ledger state it queries. Its wiring, log, metrics, assertions and command-line tools are mostly Scarab's own and become glue as they are reviewed. docs/design/correspondence-map.md says what an entry holds; scripts/check_correspondence.py checks it.",
+ "area": "node",
+ "roots": [
+  "node/src/main/scala"
+ ]
+}

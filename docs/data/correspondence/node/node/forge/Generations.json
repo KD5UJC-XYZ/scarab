@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "class node.forge.Generations": null,
+  "def node.forge.Generations#install": null,
+  "def node.forge.Generations#leased": null,
+  "def node.forge.Generations#present": null,
+  "def node.forge.Generations.of": null,
+  "object node.forge.Generations": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Generations.scala"
+}

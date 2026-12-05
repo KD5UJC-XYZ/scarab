@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.ntc.PlutusContextText.arguments": null,
+  "def node.ntc.PlutusContextText.render": null,
+  "enum node.ntc.PlutusContextText.Error": null,
+  "enum node.ntc.PlutusContextText.Kind": null,
+  "object node.ntc.PlutusContextText": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/PlutusContextText.scala"
+}

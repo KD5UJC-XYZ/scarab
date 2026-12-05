@@ -1,0 +1,24 @@
+{
+ "baseline": {
+  "class node.LeiosVotes": null,
+  "class node.LeiosVotes.Verified": null,
+  "def node.LeiosVotes#add": null,
+  "def node.LeiosVotes#certificate": null,
+  "def node.LeiosVotes#commit": null,
+  "def node.LeiosVotes#received": null,
+  "def node.LeiosVotes#subscribe": null,
+  "def node.LeiosVotes#subscribeWith": null,
+  "def node.LeiosVotes#verify": null,
+  "def node.LeiosVotes#voters": null,
+  "def node.LeiosVotes.Verified#verdict": null,
+  "def node.LeiosVotes.Verified.against": null,
+  "def node.LeiosVotes.Verified.unread": null,
+  "def node.LeiosVotes.create": null,
+  "enum node.LeiosVotesDefect": null,
+  "object node.LeiosVotes": null,
+  "object node.LeiosVotes.Verified": null,
+  "val node.LeiosVotes#checksAtOnce": null,
+  "val node.LeiosVotes.Verified#vote": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotes.scala"
+}

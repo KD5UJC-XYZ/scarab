@@ -1,0 +1,29 @@
+{
+ "baseline": {
+  "def node.ntc.GovStateAnswers.currentPParams": null,
+  "def node.ntc.GovStateAnswers.govState": [
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     177,
+     178
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+    "symbol": "queryGovState"
+   },
+   {
+    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+    "lines": [
+     198,
+     199
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "queryGovState"
+   }
+  ],
+  "object node.ntc.GovStateAnswers": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/GovStateAnswers.scala"
+}

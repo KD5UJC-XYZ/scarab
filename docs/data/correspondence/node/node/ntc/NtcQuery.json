@@ -1,0 +1,50 @@
+{
+ "baseline": {
+  "class node.ntc.NtcQuery.QueryReading": null,
+  "class node.ntc.NtcQuery.Reading": null,
+  "def node.ntc.LedgerQuery.cborLayers": null,
+  "def node.ntc.NtcQuery.Error#message": null,
+  "def node.ntc.NtcQuery.Reading#strings": null,
+  "def node.ntc.NtcQuery.Reading.of": null,
+  "def node.ntc.NtcQuery.decode": null,
+  "def node.ntc.NtcQuery.describe": null,
+  "def node.ntc.NtcQuery.ledgerQueryTakes": null,
+  "def node.ntc.NtcQuery.readerFor": null,
+  "def node.ntc.NtcQuery.requires": null,
+  "def node.ntc.NtcQuery.shelley": null,
+  "def node.ntc.QueryEra#index": null,
+  "def node.ntc.QueryEra#name": null,
+  "def node.ntc.QueryEra.fromIndex": null,
+  "def node.ntc.QueryEra.of": null,
+  "def node.ntc.QueryVersion.of": null,
+  "enum node.ntc.HardForkQuery": null,
+  "enum node.ntc.LedgerPeerKind": null,
+  "enum node.ntc.LedgerQuery": null,
+  "enum node.ntc.NtcQuery": null,
+  "enum node.ntc.NtcQuery.Error": null,
+  "enum node.ntc.PoolDelegators": null,
+  "enum node.ntc.QueryEra": null,
+  "enum node.ntc.QueryVersion": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Query/Version.hs",
+    "lines": [
+     10,
+     31
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "QueryVersion"
+   }
+  ],
+  "object node.ntc.LedgerQuery": null,
+  "object node.ntc.NtcQuery": null,
+  "object node.ntc.NtcQuery.Reading": null,
+  "object node.ntc.QueryEra": null,
+  "object node.ntc.QueryVersion": null,
+  "val node.ntc.NtcQuery.Reading.dijkstra": null,
+  "val node.ntc.NtcQuery.governanceQueries": null,
+  "val node.ntc.NtcQuery.reader": null,
+  "val node.ntc.NtcQuery.shape": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/NtcQuery.scala"
+}

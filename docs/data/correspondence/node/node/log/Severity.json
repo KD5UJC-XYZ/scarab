@@ -1,0 +1,13 @@
+{
+ "baseline": {
+  "def node.log.Severity.parse": null,
+  "def node.log.Threshold#admits": null,
+  "def node.log.Threshold.parse": null,
+  "enum node.log.Severity": null,
+  "enum node.log.Threshold": null,
+  "given node.log.Severity.given_Order_Severity": null,
+  "object node.log.Severity": null,
+  "object node.log.Threshold": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Severity.scala"
+}

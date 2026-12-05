@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.LeiosFocus.arrived": null,
+  "def node.LeiosFocus.run": null,
+  "object node.LeiosFocus": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFocus.scala"
+}

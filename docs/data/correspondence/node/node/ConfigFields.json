@@ -1,0 +1,24 @@
+{
+ "baseline": {
+  "class node.ConfigFields": null,
+  "def node.ConfigFieldError#message": null,
+  "def node.ConfigFields#diffTime": null,
+  "def node.ConfigFields#int": null,
+  "def node.ConfigFields#integer": null,
+  "def node.ConfigFields#machineWord": null,
+  "def node.ConfigFields#nonZeroWord64": null,
+  "def node.ConfigFields#obj": null,
+  "def node.ConfigFields#optional": null,
+  "def node.ConfigFields#realFloat": null,
+  "def node.ConfigFields#required": null,
+  "def node.ConfigFields#value": null,
+  "def node.ConfigFields#word": null,
+  "def node.ConfigFields#word64": null,
+  "def node.ConfigFields.error": null,
+  "def node.ConfigFields.keyed": null,
+  "def node.ConfigFields.read": null,
+  "enum node.ConfigFieldError": null,
+  "object node.ConfigFields": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ConfigFields.scala"
+}

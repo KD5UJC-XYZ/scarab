@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "class node.AnnouncedHeaders": null,
+  "def node.AnnouncedHeaders#read": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/AnnouncedHeaders.scala"
+}

@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "def node.LeiosStorage.directory": null,
+  "def node.LeiosStorage.follows": null,
+  "def node.LeiosStorage.lifted": null,
+  "def node.LeiosStorage.resource": null,
+  "enum node.LeiosStorage.Plan": null,
+  "object node.LeiosStorage": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosStorage.scala"
+}

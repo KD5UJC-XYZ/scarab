@@ -1,0 +1,31 @@
+{
+ "baseline": {
+  "class node.NodeSetup": null,
+  "def node.ChainStoreK.blocks": null,
+  "def node.ChainStoreK.from": null,
+  "def node.NodeSetup#byronHistory": null,
+  "def node.NodeSetup#byronRules": null,
+  "def node.NodeSetup#defaultSnapshotPolicy": null,
+  "def node.NodeSetup#forgedProtocolVersion": null,
+  "def node.NodeSetup#geometry": null,
+  "def node.NodeSetup#immutableChunkSlots": null,
+  "def node.NodeSetup#layout": null,
+  "def node.NodeSetup#mirrorAsk": null,
+  "def node.NodeSetup#mirrorEnv": null,
+  "def node.NodeSetup#mirroring": null,
+  "def node.NodeSetup#origin": null,
+  "def node.NodeSetup#retainedHeaders": null,
+  "def node.NodeSetup#txClock": null,
+  "def node.NodeSetup.assemble": null,
+  "def node.NodeSetup.fromConfigFile": null,
+  "def node.NodeSetup.fromDirectory": null,
+  "def node.NodeSetup.fromFiles": null,
+  "def node.NodeSetup.readConfig": null,
+  "def node.NodeSetup.verifyHashes": null,
+  "object node.ChainStoreK": null,
+  "object node.NodeSetup": null,
+  "type node.ChainStoreK": null,
+  "val node.NodeSetup.ConfigNames": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeSetup.scala"
+}

@@ -1,0 +1,11 @@
+{
+ "baseline": {
+  "def node.metrics.Exposition.escapeHelp": null,
+  "def node.metrics.Exposition.escapeLabel": null,
+  "def node.metrics.Exposition.number": null,
+  "def node.metrics.Exposition.render": null,
+  "object node.metrics.Exposition": null,
+  "val node.metrics.Exposition.ContentType": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Exposition.scala"
+}

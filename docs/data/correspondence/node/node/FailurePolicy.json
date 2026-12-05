@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.FailurePolicy.classify": null,
+  "def node.FailurePolicy.disposition": null,
+  "object node.FailurePolicy": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FailurePolicy.scala"
+}
