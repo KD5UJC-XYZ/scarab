@@ -47,7 +47,8 @@ object AlonzoGenesis:
       costModels <- GenesisCostModels
         .alonzo(alonzo)
         .leftMap(e => ConfigError(ConfigProblem.GenesisCostModel(e)))
-      // `prSteps` before `prMem`, as `FromJSON Prices` reads them (`Plutus/ExUnits.hs:179-180`)
+      // `prSteps` before `prMem`, as `FromJSON Prices` reads them (`Plutus/ExUnits.hs:179-180`,
+      // cardano-ledger f649f975)
       priceSteps <- price(a, "priceSteps", "prSteps")
       priceMem <- price(a, "priceMemory", "prMem")
       maxTxExUnits <- exUnits(a, "maxTxExUnits")
