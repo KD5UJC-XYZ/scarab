@@ -25,7 +25,7 @@
    "class": "Gap",
    "digest": "f9629d1da2c4037e",
    "note": "what a held transaction counts for, recomputed from the transaction as held: the value txInBlockSize (to Mary) and txMeasureAlonzo (from Alonzo) return when they admit it, without their limits. The reference computes it once, at admission, and keeps it in the transaction's ticket (TxTicket's txTicketSize) through revalidation, across a translation into a later era too; Scarab recomputes it from the translated transaction, whose size can differ from the admitted one's (a Mary transaction gains Alonzo's flag). No suite compares held measures with the reference",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7447351038",
    "structure": "differs",
    "upstream": [
     {
