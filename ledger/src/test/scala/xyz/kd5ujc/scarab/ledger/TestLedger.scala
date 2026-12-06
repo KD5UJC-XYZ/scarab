@@ -214,6 +214,26 @@ object TestLedger:
             Vector.empty
           )
 
+  /** An evaluator that runs `underlying` and counts the scripts it is asked to run, by outcome:
+    * what a test asserts of the scripts a rule evaluated, which the evaluator's interface returns
+    * one result at a time.
+    */
+  final class Counting(underlying: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id])
+      extends xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id]:
+    private val succeeded = java.util.concurrent.atomic.AtomicLong(0)
+    private val failed = java.util.concurrent.atomic.AtomicLong(0)
+    def evaluate(
+        request: xyz.kd5ujc.scarab.plutus.EvalRequest
+    ): xyz.kd5ujc.scarab.plutus.EvalResult =
+      val result = underlying.evaluate(request)
+      val _ = result match
+        case xyz.kd5ujc.scarab.plutus.EvalResult.Success(_, _)    => succeeded.incrementAndGet()
+        case xyz.kd5ujc.scarab.plutus.EvalResult.Failure(_, _, _) => failed.incrementAndGet()
+      result
+
+    /** The scripts run so far that succeeded, and those that failed. */
+    def counts: (Long, Long) = (succeeded.get, failed.get)
+
   def body(
       id: String,
       inputs: Vector[TxIn],

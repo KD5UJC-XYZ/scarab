@@ -127,19 +127,25 @@ class EraNotVersionUtxosSuite extends FunSuite:
       mismatch(run(4, Locked.funds, Locked.spending(isValid = true), failing)),
       IsPhase2Valid.Phase2Valid
     )
-    val passing = env.copy(evaluator = scripted(true))
-    val (_, scripts) = run(4, Locked.funds, Locked.spending(isValid = true), passing)
-      .fold(f => fail(f.toString), identity)
+    val counting = TestLedger.Counting(scripted(true))
+    val (_, scripts) =
+      run(4, Locked.funds, Locked.spending(isValid = true), env.copy(evaluator = counting))
+        .fold(f => fail(f.toString), identity)
     assertEquals(scripts, 1L)
+    // the one script ran, and succeeded
+    assertEquals(counting.counts, (1L, 0L))
   }
 
   test("Alonzo at version 4 takes the collateral of a transaction that fails phase 2") {
     // admitted although flagged invalid: its one script failed (a script that passes is a tag
     // mismatch, as above)
-    val failing = env.copy(evaluator = scripted(false))
-    val (after, scripts) = run(4, Locked.funds, Locked.spending(isValid = false), failing)
-      .fold(f => fail(f.toString), identity)
+    val counting = TestLedger.Counting(scripted(false))
+    val (after, scripts) =
+      run(4, Locked.funds, Locked.spending(isValid = false), env.copy(evaluator = counting))
+        .fold(f => fail(f.toString), identity)
     assertEquals(scripts, 1L)
+    // the one script ran, and failed
+    assertEquals(counting.counts, (0L, 1L))
     assertEquals(
       mismatch(
         run(4, Locked.funds, Locked.spending(isValid = false), env.copy(evaluator = scripted(true)))

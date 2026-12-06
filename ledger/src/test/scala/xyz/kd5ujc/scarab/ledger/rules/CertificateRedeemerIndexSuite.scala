@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.ledger.rules
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
+import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgerPredFailure
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag, ShelleyBasedEra}
 
 /** The scripts a transaction needs and the redeemers its UTXOW asks for (cardano-ledger f649f975).
   * Before Conway a certificate that occurs again takes the redeemer index of its first occurrence
@@ -20,10 +22,38 @@ import xyz.kd5ujc.scarab.ledger.state.Conway
   * reference's refusal bytes (`RedeemerIndexReferenceSuite`, `alonzo-*` and `babbage-*`;
   * `MissingRedeemersRefusalSuite` for Babbage's every purpose). Conway's pool judges by its era
   * rules: its distinct certificates and its missing redeemers of every purpose are held to the
-  * reference node's answers through them (`RedeemerIndexReferenceSuite`).
+  * reference node's answers through them (`RedeemerIndexReferenceSuite`). The two transactions
+  * Alonzo and Babbage accept are held here too, by the scripts the evaluator is asked to run.
   */
 class CertificateRedeemerIndexSuite extends FunSuite:
   import RedeemerIndexCases.*
+
+  /** The era LEDGER's verdict on the transaction `of` builds, as the pool judges it, at version
+    * `major` ([[RedeemerIndexCases.judged]]), with an evaluator that passes every script and counts
+    * them: the refusal, or the scripts it ran, by outcome.
+    */
+  private def runs[E <: EraTag](major: Int)(of: ProtocolParams => Tx)(using
+      ShelleyBasedEra[E],
+      PreConwayPool.Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], (Long, Long)] =
+    val counting = TestLedger.Counting(TestLedger.scripted(succeeds = true))
+    val nes = state[E](major)
+    val pp = xyz.kd5ujc.scarab.ledger.rules.EraLedger.curPParams(nes.es.ls.utxo.gov)
+    judged[E](nes, pp, ctx.copy(evaluator = counting))(
+      PreConwayPool.partsOf[E](of(pp), Vector(alice))
+    ).map(_ => counting.counts)
+
+  test("Alonzo and Babbage run the script for each certificate, a repeat on its first redeemer") {
+    // each certificate is a purpose, both at index 0 (`Alonzo/UTxO.hs:351-361`, `Babbage/UTxO.hs:52`,
+    // cardano-ledger f649f975): the script runs twice, on the one redeemer
+    assertEquals(runs[Alonzo](6)(twice[Alonzo](_, Vector(0))), Right((2L, 0L)))
+    assertEquals(runs[Babbage](8)(twice[Babbage](_, Vector(0))), Right((2L, 0L)))
+  }
+
+  test("Alonzo and Babbage accept distinct certificates with redeemers 0 and 1, running both") {
+    assertEquals(runs[Alonzo](6)(distinct[Alonzo](_, Vector(0, 1))), Right((2L, 0L)))
+    assertEquals(runs[Babbage](8)(distinct[Babbage](_, Vector(0, 1))), Right((2L, 0L)))
+  }
 
   // ---- a certificate that occurs twice
 
