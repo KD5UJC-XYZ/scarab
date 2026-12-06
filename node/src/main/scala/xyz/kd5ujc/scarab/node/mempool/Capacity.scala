@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import cats.data.NonEmptyList
-import xyz.kd5ujc.scarab.ledger.{
-  CapacityDimension,
-  Mismatch,
-  PredicateFailure,
-  ProtocolParams,
-  RefScripts,
-  Tx,
-  UtxoFailure
-}
+import xyz.kd5ujc.scarab.ledger.{CapacityDimension, ProtocolParams, RefScripts}
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx as EraTxOf, Tx as EraTx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
@@ -202,23 +193,6 @@ object Capacity:
       EarlierEras.measure(held.read).copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InConway(held)   => held.read.measure.copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InDijkstra(held) => dijkstraMeasure(held.read.tx, entry.refScriptBytes)
-
-  /** The first phase (`txMeasurePhase1`, `txMeasureAlonzo`): the transaction's size against the
-    * maximum and its execution units, pointwise, against the maximum. The two checks accumulate,
-    * size first, as `Validation` does in the reference, so a transaction over both limits is
-    * refused with both failures. The reference-script component is zero until [[phase2]].
-    */
-  def phase1(tx: Tx, params: ProtocolParams): Either[NonEmptyList[PredicateFailure], TxMeasure] =
-    val units = tx.witnesses.totalExUnits
-    val tooBig = Option.unless(tx.size <= params.maxTxSize)(
-      PredicateFailure.utxo(UtxoFailure.MaxTxSize(Mismatch(BigInt(tx.size), params.maxTxSize)))
-    )
-    val tooMuch = Option.unless(units.fits(params.maxTxExUnits))(
-      PredicateFailure.utxo(UtxoFailure.ExUnitsTooBig(Mismatch(units, params.maxTxExUnits)))
-    )
-    NonEmptyList
-      .fromList(tooBig.toList ++ tooMuch.toList)
-      .toLeft(TxMeasure(tx.size + PerTxOverhead, units.mem, units.steps, 0L))
 
   /** Which components of the measure an era has, in the hard-fork combinator's measure
     * (`hardForkInjTxMeasurePhase1` and `hardForkInjTxMeasurePhase2`,
