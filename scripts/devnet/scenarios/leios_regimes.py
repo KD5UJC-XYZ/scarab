@@ -68,6 +68,15 @@ blocks holding the two registrations on node 1's ImmutableDB), and requires:
   announcement may be in what is missing); none from a side that forged none is incomplete. An announcement needs no
   measured overflow: an EB holds the transactions its RB could not, and none is forged without them (`forgedEb`,
   a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:101-110`);
+- once the committee is quorate, the reference nodes take Scarab's EBs in (#1678; `diffusion`): every reference node
+  acquired the body and the closure of each EB Scarab announced there that node 1's immutable chain shows announced,
+  which it can only fetch once a peer offered it, Scarab first, and some reference node's vote state certified at
+  least one of them (`LeiosCertified`). A node whose log is not whole leaves what it lacks incomplete; no chain
+  witness, or no such EB on the chain, leaves the window incomplete. The live run waits, once both sides announced
+  while quorate, until a reference node certifies one of Scarab's EBs or `--diffusion-seconds` pass. The cluster's
+  configuration holds no `LeiosMinOfferLead` unless `--min-offer-lead` is given: rc-2026w49's nodes read none, and a
+  Scala build that still reads it (rc-2026w47's rule) takes its default of 3,600 slots, as on the public testnet,
+  where it suppressed every offer of Scarab's;
 - no line of Scarab's log at an error severity, and no failure the live run saw (`observedFailures` of
   `regimes.json`: the follower failing while the load ran, or ending otherwise than on SIGTERM); `--rejudge` keeps
   those, so a run judged again never passes where it failed.
@@ -99,6 +108,15 @@ REFERENCE_ANNOUNCED = "LeiosBlockAnnounced"
 REFERENCE_EB = "LeiosBlockForged"
 REFERENCE_FORGED = "TraceForgedBlock"
 REFERENCE_ADAPTIVE = "LeiosAdaptiveEb"
+# a reference node's traces of an endorser block reaching it and of its vote state certifying one: its body and its
+# closure acquired (`ebHash`), its own vote for it (`ebHash`), and a certificate its vote state assembled for the
+# announcing block (`rbHash`)
+REFERENCE_ACQUIRED = "LeiosBlockAcquired"
+REFERENCE_TXS_ACQUIRED = "LeiosBlockTxsAcquired"
+REFERENCE_VOTED = "LeiosVoted"
+REFERENCE_CERTIFIED = "LeiosCertified"
+DIFFUSION_KINDS = {REFERENCE_ACQUIRED: "acquired", REFERENCE_TXS_ACQUIRED: "txsAcquired", REFERENCE_VOTED: "voted",
+                   REFERENCE_CERTIFIED: "certified"}
 # Scarab's lines removing a held transaction from its pool (`MempoolEvent`): its size comes off the pool's bytes
 SCARAB_REMOVALS = ("mempoolAdopted", "mempoolRemoved", "mempoolDropped")
 # the records a producer's log must hold to be read as evidence: its start, its forging loop, and its orderly end
@@ -111,12 +129,16 @@ REFERENCE_PREAMBLE = ("cardano-config: ", "Node configuration: ")
 # the fields the verdict reads of each record it reads, with their types; every such record also needs a readable
 # `at`, by which it is ordered: one without them cannot be placed, and makes its producer's log incomplete
 REFERENCE_FIELDS = {REFERENCE_ANNOUNCED: {"ebSlot": int}, REFERENCE_EB: {"slot": int}, REFERENCE_FORGED: {"slot": int},
-                    **{kind: {"slot": int} for kind in FORGE_MODES}}
+                    **{kind: {"slot": int} for kind in FORGE_MODES},
+                    REFERENCE_ACQUIRED: {"ebHash": str}, REFERENCE_TXS_ACQUIRED: {"ebHash": str},
+                    REFERENCE_VOTED: {"ebHash": str}, REFERENCE_CERTIFIED: {"rbHash": str}}
 SCARAB_FIELDS = {"forged": {"slot": int}, "nodeIsLeader": {"slot": int}, "leiosBlockAnnounced": {"ebSlot": int},
                  "leiosBlockForged": {"slot": int}, "mempoolAdded": {"tx": str, "size": int, "bytes": int},
                  "mempoolSynced": {"bytes": int}, **{kind: {"tx": str} for kind in SCARAB_REMOVALS}}
 # the announcements of every reference node, read while the load runs
 ANNOUNCED_COMMAND = f"grep -h '\"kind\":\"{REFERENCE_ANNOUNCED}\"' /work/node*.log || true"
+# the certificates every reference node's vote state assembled, read once both sides announced while quorate
+CERTIFIED_COMMAND = f"grep -h '\"kind\":\"{REFERENCE_CERTIFIED}\"' /work/node*.log || true"
 EXAMPLES = 3
 SCARAB = "scarab"
 
@@ -215,8 +237,13 @@ def usability(present, lines, unparsed, truncated, seen, required, unplaced=(), 
 
 def unreadable(error, required):
     """The reading of a log that exists and could not be read (`error`, an `OSError`)."""
-    return {"forged": [], "announced": [], "adaptive": [], "errors": [],
+    return {"forged": [], "announced": [], "adaptive": [], "errors": [], **nothing_taken_in(),
             "usability": usability(True, 0, [], False, set(), required, read_error=type(error).__name__)}
+
+
+def nothing_taken_in():
+    """A reference node's `DIFFUSION_KINDS` sets, empty."""
+    return {k: set() for k in DIFFUSION_KINDS.values()}
 
 
 def lacking(record, at, fields):
@@ -260,10 +287,12 @@ def reference_log(text):
     when the forge's path was traced (`FORGE_MODES`): the prepared forge selected its transactions before
     `TraceForgePrepared` and forges them whatever the mempool does after it (`Forge.hs:161-172` at a65b396b), so a
     later size is not read; its announcements ({slot, ebHash, rbHash, line}) with the EB's transactions; its
-    adaptive-endorsement samples ({slot, scale, line}); and the log's `usability`. The records are read in the order
-    of their times."""
+    adaptive-endorsement samples ({slot, scale, line}); the EBs it acquired the body (`acquired`) and the closure
+    (`txsAcquired`) of and voted for (`voted`), by hash, and the announcing blocks its vote state certified
+    (`certified`) (`DIFFUSION_KINDS`); and the log's `usability`. The records are read in the order of their
+    times."""
     if text is None:
-        return {"forged": [], "announced": [], "adaptive": [], "errors": [],
+        return {"forged": [], "announced": [], "adaptive": [], "errors": [], **nothing_taken_in(),
                 "usability": usability(False, 0, [], False, set(), REFERENCE_RECORDS)}
     lines = text.split("\n")
     truncated = bool(lines[-1])
@@ -294,9 +323,12 @@ def reference_log(text):
             continue
         records.append((obj.get("at"), (data, line.strip())))
     size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
+    diffusion = nothing_taken_in()
     for data, line in in_time_order(records):
         kind = data.get("kind")
         seen.add(kind)
+        if kind in DIFFUSION_KINDS:
+            diffusion[DIFFUSION_KINDS[kind]].add(data["rbHash" if kind == REFERENCE_CERTIFIED else "ebHash"])
         if "mempoolSize" in data:
             size = data["mempoolSize"]["bytes"]
         if kind in FORGE_MODES:
@@ -315,7 +347,7 @@ def reference_log(text):
         f["mode"], f["mempoolBytes"] = modes.get(f["slot"]), selected.get(f["slot"])
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
-    return {"forged": forged, "announced": announced, "adaptive": adaptive, "errors": [],
+    return {"forged": forged, "announced": announced, "adaptive": adaptive, "errors": [], **diffusion,
             "usability": usability(True, count, unparsed, truncated, seen, REFERENCE_RECORDS, unplaced)}
 
 
@@ -464,6 +496,9 @@ def judge(producers, regimes, epoch_length, rb_capacity, chain=None, expected=()
                                 f"committee was quorate, and announced no endorser block")
             else:
                 incomplete.append(f"{who} forged no ranking block that overflowed once the committee was quorate")
+    reached = diffusion(producers, regimes, epoch_length, chain, members["reference"], unusable)
+    problems += reached["problems"]
+    incomplete += reached["incomplete"]
     verdict = "failed" if problems else "incomplete" if incomplete else "passed"
 
     def shown(w):
@@ -471,7 +506,61 @@ def judge(producers, regimes, epoch_length, rb_capacity, chain=None, expected=()
                 "producers": {n: {k: v for k, v in c.items() if not k.endswith("Examples")}
                               for n, c in sorted(w["producers"].items())}}
     return {"verdict": verdict, "problems": problems, "incomplete": incomplete, "logs": logs,
-            "noQuorum": shown(windows[False]), "quorate": shown(windows[True])}
+            "noQuorum": shown(windows[False]), "quorate": shown(windows[True]), "scarabEbs": reached["ebs"]}
+
+
+def diffusion(producers, regimes, epoch_length, chain, references, unusable):
+    """Whether the reference nodes took in, voted on and certified the EBs Scarab announced once the committee was
+    quorate (#1678): an EB no peer of Scarab's was offered is never fetched, and one never fetched is never voted on.
+
+    Judged are Scarab's announcements of the quorate window whose EB node 1's immutable chain shows announced
+    (`chain`, [{slot, announces}]): such a block is k blocks deep when the run stops, so its EB had time to diffuse;
+    an announcement after it did not, and is only counted. Every reference node of `references` must have acquired the
+    body and the closure of each (`LeiosBlockAcquired`, `LeiosBlockTxsAcquired`), which it can only fetch once some
+    peer offered it, and Scarab first; and some reference node's vote state must have certified at least one of them
+    (`LeiosCertified` naming its announcing block), which takes the votes of a quorum. A node whose log is in
+    `unusable` (`log_problems`) shows nothing by its silence: what it lacks is incomplete, not a failure. With no
+    chain witness, or no judged EB, the window shows nothing either, and is incomplete (CNF-2).
+
+    Returns {"problems", "incomplete", "ebs"}, `ebs` per judged EB the reference nodes that acquired its body, its
+    closure, voted for it, and whether one certified it."""
+    scarab = producers.get(SCARAB)
+    quorate = [a for a in (scarab or {}).get("announced", ())
+               if (row := regime_of(a["slot"], epoch_length, regimes)) is not None and row["quorumPossible"]]
+    problems, incomplete, ebs = [], [], []
+    if chain is None:
+        return {"problems": [], "ebs": [],
+                "incomplete": ["no chain witness: which of Scarab's endorser blocks had time to diffuse is unknown"]}
+    on_chain = {b.get("announces") for b in chain}
+    judged = [a for a in quorate if a["ebHash"] in on_chain]
+    if not judged:
+        incomplete.append(f"none of Scarab's {len(quorate)} endorser blocks announced once the committee was quorate "
+                          f"is on node 1's immutable chain: nothing shows whether the reference nodes took one in")
+        return {"problems": problems, "incomplete": incomplete, "ebs": ebs}
+    seen = {name: producers.get(name) for name in references}
+    for a in judged:
+        took = {k: sorted(n for n, p in seen.items()
+                          if p is not None and a["rbHash" if k == "certified" else "ebHash"] in p.get(k, ()))
+                for k in DIFFUSION_KINDS.values()}
+        ebs.append({"ebHash": a["ebHash"], "slot": a["slot"], **took})
+        for k, what in (("acquired", "body"), ("txsAcquired", "closure")):
+            for name in references:
+                if name in took[k]:
+                    continue
+                message = (f"{name} never acquired the {what} of Scarab's endorser block {str(a['ebHash'])[:16]} "
+                           f"(slot {a['slot']}): it was not offered, or not fetched")
+                if name in unusable:
+                    incomplete.append(message + "; its log cannot show it whole")
+                else:
+                    problems.append(message)
+    if not any(e["certified"] for e in ebs):
+        message = (f"no reference node certified any of Scarab's {len(judged)} endorser blocks on node 1's chain once "
+                   f"the committee was quorate (votes: {[len(e['voted']) for e in ebs]})")
+        if set(references) & unusable:
+            incomplete.append(message + f"; the logs of {sorted(set(references) & unusable)} cannot be read whole")
+        else:
+            problems.append(message)
+    return {"problems": problems, "incomplete": incomplete, "ebs": ebs}
 
 
 def adaptive_summary(producers, regimes, epoch_length):
@@ -679,8 +768,10 @@ def _drive(args, root, started, early, late):
     adaptive = args.adaptive_endorsements == "on"
     in_ref(args.name, f"mkdir -p {ENV}-spec {TX} {LOAD}")
     put_file(args.name, f"{ENV}-spec/dijkstra.json", json.dumps(spec, indent=2))
-    make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json",
-                 config_extra={"LeiosMinOfferLead": args.min_offer_lead, **adaptive_config(adaptive)})
+    # the offer lead is written only when given: rc-2026w49's nodes and Scarab's read none, and a build that still
+    # reads one (rc-2026w47's rule) then takes its default, as on the public testnet, whose configuration has none
+    lead = {} if args.min_offer_lead is None else {"LeiosMinOfferLead": args.min_offer_lead}
+    make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json", config_extra={**lead, **adaptive_config(adaptive)})
     written = read_json(args.name, f"{ENV}/config.json").get("LeiosAdaptiveEndorsements")
     if written != adaptive_config(adaptive)["LeiosAdaptiveEndorsements"]:
         raise SystemExit(f"the nodes' configuration has LeiosAdaptiveEndorsements {written}, not {adaptive}")
@@ -783,7 +874,7 @@ def _drive(args, root, started, early, late):
     early_epoch = waves["early"]["seenAtEpoch"] if early else entered["epoch"] - 1
     left = list(range(args.load_txs))
     submitted, rejected, last_check = 0, 0, time.monotonic()
-    quorate_from, failure, counts = None, None, {}
+    quorate_from, failure, counts, announced_both = None, None, {}, None
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
     while time.monotonic() < deadline and left:
         size = _json(args.name, f"{CLI} query tx-mempool info {net}")["sizeInBytes"]
@@ -823,9 +914,17 @@ def _drive(args, root, started, early, late):
                       "referenceAnnounced": len(reference_seen["announced"])}
             log({"submitted": submitted, "left": len(left), **window, **counts, "tip": now})
             window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
-            if quorate_from is not None and all(
+            if announced_both is None and quorate_from is not None and all(
                     any(a["slot"] >= quorate_from for a in seen["announced"]) for seen in (scarab_seen, reference_seen)):
-                break
+                announced_both = time.monotonic()
+                log({"announcedOnceQuorate": True})
+            # then until a reference node certifies an EB Scarab announced once quorate, or --diffusion-seconds pass
+            if announced_both is not None:
+                ours = {a["rbHash"] for a in scarab_seen["announced"] if a["slot"] >= quorate_from}
+                certified = reference_log(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout)["certified"]
+                if ours & certified or time.monotonic() - announced_both > args.diffusion_seconds:
+                    log({"scarabCertified": sorted(ours & certified)})
+                    break
         time.sleep(0.5)
     log({"loadStopped": submitted, "left": len(left), "rejected": rejected, "scarabFailure": failure})
     status = leios_follow.stop(follower_args, follower)

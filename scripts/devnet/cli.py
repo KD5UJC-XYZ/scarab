@@ -284,8 +284,13 @@ def main():
     lr.add_argument("--security-param", type=int, default=5, help="security parameter k")
     lr.add_argument("--dijkstra-epoch", type=int, default=1, help="TestDijkstraHardForkAtEpoch (at least 1)")
     lr.add_argument("--genesis-protocol-major", type=int, default=12, help="protocol major of the Shelley genesis")
-    lr.add_argument("--min-offer-lead", type=int, default=2,
-                    help="LeiosMinOfferLead in slots: below the immutable tip's lag of about k/f slots")
+    lr.add_argument("--min-offer-lead", type=int, default=None,
+                    help="LeiosMinOfferLead in slots, written to the cluster's configuration only when given: the "
+                         "rc-2026w49 nodes and the Scala node read no such key, and a build that still reads it "
+                         "takes 3,600 slots without it, as on the public Leios testnet (#1678)")
+    lr.add_argument("--diffusion-seconds", type=float, default=90,
+                    help="once both sides announced while quorate, the longest the run waits for a reference node "
+                         "to certify an endorser block Scarab announced then")
     lr.add_argument("--load-txs", type=int, default=1000, help="padded load transactions built before the load")
     lr.add_argument("--load-tx-bytes", type=int, default=14000, help="the size of a load transaction, about")
     lr.add_argument("--build-parallelism", type=int, default=6, help="loops that build the load transactions at once")
