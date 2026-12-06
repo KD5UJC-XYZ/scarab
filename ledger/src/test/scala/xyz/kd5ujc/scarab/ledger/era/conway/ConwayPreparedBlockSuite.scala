@@ -16,8 +16,9 @@ import xyz.kd5ujc.scarab.plutus.*
   * flat body's preparation (`EraBlock.Body`, #85) had these checks on Babbage blocks before it was
   * deleted; the era runs of Alonzo and Babbage, the same body, are prepared on their blocks in the
   * node's `AlonzoBbodySuite` and `BabbageBbodySuite` (two transactions, the later spending what the
-  * earlier makes, and the forecast-horizon cases, whose collection fails), Conway's on the
-  * reference's cases in `ConwayBbodyImpSuite`.
+  * earlier makes), Conway's on the reference's cases in `ConwayBbodyImpSuite`; the order of a
+  * collection error behind an earlier script's verdict, both ways, observed and through four
+  * workers, is `ConwayBbodySuite` 's (node).
   */
 class ConwayPreparedBlockSuite extends FunSuite:
   private val passing = TestLedger.scripted(true)

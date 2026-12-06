@@ -24,12 +24,14 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TranslationError,
   TxEnv,
+  V1ContextRefusal,
   Verdicts
 }
 import xyz.kd5ujc.scarab.ledger.era.PreConwayLedgerRun.Defect
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraImpBatch as B
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoBbodyPredFailure,
+  AlonzoUtxosPredFailure,
   AlonzoRuleDefect,
   AlonzoBlockRun,
   AlonzoEraBbody,
@@ -225,10 +227,29 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     (String, NewEpochState[E], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
   ]
 
-  /** The V1-context submissions the reference refused, each as [[accepted]]. */
+  /** The V1-context submissions the reference refused, each as [[accepted]], with the submission
+    * and the text of the reference's refusal.
+    */
   protected def refused: Vector[
-    (String, NewEpochState[E], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
+    (
+        (String, NewEpochState[E], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon),
+        PlutusCase,
+        String
+    )
   ]
+
+  /** UTXOS's failure a failure of the era's BBODY holds, if it holds one. */
+  protected def utxosOf(f: AlonzoBbodyPredFailure[E]): Option[AlonzoUtxosPredFailure[E]]
+
+  /** The context error a failure to collect holds, as the flat rules name it, if it holds one. */
+  protected def translationOf(e: CollectError[E]): Option[TranslationError]
+
+  /** The protocol version at which the era's stored decentralisation parameter is or is not its
+    * `ppDG` (Alonzo's at 7, which is still the parameter; Babbage's at 6, which is zero), and
+    * whether a block in an overlay slot is then counted for its issuer.
+    */
+  protected def overlayMajor: Int
+  protected def overlayCounted: Boolean
 
   /** The forecast-horizon corpus's cases, each with the state it was judged on (its ledger state in
     * a new-epoch state of the era), its network, slot, transaction and clock.
@@ -847,14 +868,16 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     )
     Case(what, block, nes, globals, _ => None, start, horizon, StateLayout.Node11_1)
 
-  // a block of each V1-context submission the reference refused is refused, as the flat BBODY
-  // refused it (`V1ContextSuite` holds Conway's blocks of them, and every case's transaction)
+  // a block of each V1-context submission the reference refused is refused, serially and
+  // prepared, for the failure the reference's refusal names (`V1ContextSuite` holds Conway's blocks
+  // of them, and every case's transaction): a run with no verdict, stopped by a defect, is not a
+  // refusal, and fails here (CNF-2)
   test(
     s"$name: blocks of the refused V1-context submissions, refused as the reference refused them"
   ) {
-    val built = refused.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
-    assert(built.nonEmpty)
-    built.foreach { c =>
+    assert(refused.nonEmpty)
+    refused.foreach { case ((w, n, g, s, t, cl, h), plutus, text) =>
+      val c = builtCase(w, n, g, s, t, cl, h)
       val Ran(serial, planned, _, _) = eraRun(
         c.globals,
         envOf(c),
@@ -865,13 +888,63 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         c.clock.posix,
         None
       )
-      // a failing script's machine cause compares by identity: compared by its text
-      assertEquals(planned.toString, serial.toString, s"${c.what}: the prepared plan")
-      assert(
-        !serial.isInstanceOf[Norm.Applied],
-        s"${c.what}: admitted a block the reference refused"
-      )
+      (serial, planned) match
+        case (Norm.Refused(fs), Norm.Refused(ps)) =>
+          // a failing script's machine cause compares by identity: compared by its text
+          assertEquals(ps.toString, fs.toString, s"${c.what}: the prepared plan")
+          val utxos = fs.flatMap(utxosOf)
+          assertEquals(utxos.size, fs.size, s"${c.what}: not UTXOS's alone: $fs")
+          V1ContextRefusal.translation(plutus, text) match
+            case Some(error) =>
+              utxos match
+                case Vector(AlonzoUtxosPredFailure.CollectErrors(es)) if es.tail.isEmpty =>
+                  assertEquals(translationOf(es.head), Some(error), c.what)
+                case other => fail(s"${c.what}: not the reference's translation refusal: $other")
+            case None =>
+              assert(V1ContextRefusal.mismatch(text), s"${c.what}: $text")
+              utxos match
+                case Vector(AlonzoUtxosPredFailure.ValidationTagMismatch(flag, _)) =>
+                  assertEquals(flag == IsPhase2Valid.Phase2Valid, plutus.tx.isValid, c.what)
+                case other => fail(s"${c.what}: not a validation tag mismatch: $other")
+        case other => fail(s"${c.what}: refused both ways? (no verdict is incomplete) $other")
     }
+  }
+
+  // the overlay schedule at the era's boundary version: the stored decentralisation parameter one
+  // (every slot an overlay slot), the era's `ppDG` reads it (Alonzo at 7) or is zero (Babbage at
+  // 6), and the block is not or is counted for its issuer; with zero, counted at both
+  test(s"$name: a block in an overlay slot of the stored d at version $overlayMajor") {
+    // a recorded block of the era that proposes no update, which the version changed would refuse
+    val base = recorded(
+      Path.of("fixtures/eras", "genesis"),
+      Path.of("fixtures/eras", "blocks.hex"),
+      builds.head
+    )
+      .find(c => c.flatTxs.forall(_.exists(_.body.update.isEmpty)))
+      .getOrElse(fail("no recorded block of the era without an update"))
+    def counted(d: xyz.kd5ujc.scarab.codec.Rational): Boolean =
+      val c = base.copy(
+        what = s"d $d at $overlayMajor",
+        ticked = withParams(base.ticked)(_.copy(d = d, protocolMajor = overlayMajor))
+      )
+      eraRun(
+        c.globals,
+        envOf(c),
+        decodeBlock(c.raw, layoutOf(c)),
+        c.start,
+        c.horizon,
+        bbodyStateOf(c),
+        c.clock.posix,
+        None
+      ).serial match
+        case Norm.Applied(_, made, _) =>
+          val before = BlocksMade.iso.get(c.ticked.bcur).values.map(_.bits).sum
+          val after = BlocksMade.iso.get(made).values.map(_.bits).sum
+          assert(after == before || after == before + 1, s"${c.what}: $before -> $after")
+          after == before + 1
+        case other => fail(s"${c.what}: not admitted: $other")
+    assertEquals(counted(xyz.kd5ujc.scarab.codec.Rational(1)), overlayCounted, "d one")
+    assert(counted(xyz.kd5ujc.scarab.codec.Rational.zero), "d zero")
   }
 
   recordedTest(
@@ -1782,6 +1855,36 @@ class AlonzoBbodySuite
       .fold(d => fail(s"defect $d"), _.fold(_.toChain.toVector, _ => Vector.empty))
       .map(rules.EmbedLedgersInBbody.alonzo.wrapFailed)
 
+  protected def utxosOf(f: AlonzoBbodyPredFailure[Alonzo]): Option[AlonzoUtxosPredFailure[Alonzo]] =
+    f match
+      case AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+            ShelleyBbodyPredFailure.LedgersFailure(ledgers)
+          ) =>
+        (ledgers: rules.ShelleyLedgersPredFailure[Alonzo]) match
+          case rules.ShelleyLedgersPredFailure.LedgerFailure(ledger) =>
+            (ledger: rules.ShelleyLedgerPredFailure[Alonzo]) match
+              case rules.ShelleyLedgerPredFailure.UtxowFailure(w) =>
+                val utxow: rules.AlonzoUtxowPredFailure[Alonzo] = w
+                utxow match
+                  case rules.AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(shelley) =>
+                    (shelley: rules.ShelleyUtxowPredFailure[Alonzo]) match
+                      case rules.ShelleyUtxowPredFailure.UtxoFailure(utxo) =>
+                        (utxo: rules.AlonzoUtxoPredFailure[Alonzo]) match
+                          case rules.AlonzoUtxoPredFailure.UtxosFailure(u) => Some(u)
+                          case _                                           => None
+                      case _ => None
+                  case _ => None
+              case _ => None
+      case _ => None
+
+  protected def overlayMajor: Int = 7
+  protected def overlayCounted: Boolean = false
+
+  protected def translationOf(e: CollectError[Alonzo]): Option[TranslationError] = e match
+    case CollectError.BadTranslation(t) =>
+      Some(xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit.flatContextError(t))
+    case _ => None
+
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[TPraosBlockHeader, Alonzo] =
     ok("Alonzo block")(AlonzoBlock.decodeAlonzo(raw, layout))
 
@@ -1921,19 +2024,35 @@ class AlonzoBbodySuite
     }
 
   protected def refused: Vector[
-    (String, NewEpochState[Alonzo], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
+    (
+        (
+            String,
+            NewEpochState[Alonzo],
+            Globals,
+            BigInt,
+            FlatBlock.Transaction,
+            PosixClock,
+            Horizon
+        ),
+        PlutusCase,
+        String
+    )
   ] =
     AlonzoRecorded.v1.collect {
       case (c, v) if !v.accepted =>
         val j = AlonzoRecorded.v1Judged(c)
         (
-          c.name,
-          Build.funded(Build.nes[Alonzo](5, c.params), j.known),
-          j.globals,
-          j.slot,
-          transactionOf(c),
-          j.clock,
-          j.epochInfo
+          (
+            c.name,
+            Build.funded(Build.nes[Alonzo](5, c.params), j.known),
+            j.globals,
+            j.slot,
+            transactionOf(c),
+            j.clock,
+            j.epochInfo
+          ),
+          c,
+          v.text
         )
     }
 
@@ -2035,6 +2154,38 @@ class BabbageBbodySuite
       )
       .fold(d => fail(s"defect $d"), _.fold(_.toChain.toVector, _ => Vector.empty))
       .map(rules.EmbedLedgersInBbody.babbage.wrapFailed)
+
+  protected def utxosOf(
+      f: AlonzoBbodyPredFailure[Babbage]
+  ): Option[AlonzoUtxosPredFailure[Babbage]] =
+    f match
+      case AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+            ShelleyBbodyPredFailure.LedgersFailure(ledgers)
+          ) =>
+        (ledgers: rules.ShelleyLedgersPredFailure[Babbage]) match
+          case rules.ShelleyLedgersPredFailure.LedgerFailure(ledger) =>
+            (ledger: rules.ShelleyLedgerPredFailure[Babbage]) match
+              case rules.ShelleyLedgerPredFailure.UtxowFailure(w) =>
+                val utxow: rules.BabbageUtxowPredFailure[Babbage] = w
+                utxow match
+                  case rules.BabbageUtxowPredFailure.UtxoFailure(utxo) =>
+                    (utxo: rules.BabbageUtxoPredFailure[Babbage]) match
+                      case rules.BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(alonzo) =>
+                        (alonzo: rules.AlonzoUtxoPredFailure[Babbage]) match
+                          case rules.AlonzoUtxoPredFailure.UtxosFailure(u) => Some(u)
+                          case _                                           => None
+                      case _ => None
+                  case _ => None
+              case _ => None
+      case _ => None
+
+  protected def overlayMajor: Int = 6
+  protected def overlayCounted: Boolean = true
+
+  protected def translationOf(e: CollectError[Babbage]): Option[TranslationError] = e match
+    case CollectError.BadTranslation(t) =>
+      Some(xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.flatContextError(t))
+    case _ => None
 
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[PraosBlockHeader, Babbage] =
     ok("Alonzo block")(AlonzoBlock.decodeBabbage(raw, layout))
@@ -2176,19 +2327,35 @@ class BabbageBbodySuite
     }
 
   protected def refused: Vector[
-    (String, NewEpochState[Babbage], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
+    (
+        (
+            String,
+            NewEpochState[Babbage],
+            Globals,
+            BigInt,
+            FlatBlock.Transaction,
+            PosixClock,
+            Horizon
+        ),
+        PlutusCase,
+        String
+    )
   ] =
     BabbageRecorded.v1.collect {
       case (c, v) if !v.accepted =>
         val j = BabbageRecorded.v1Judged(c)
         (
-          c.name,
-          Build.funded(Build.nes[Babbage](5, c.params), j.known),
-          j.globals,
-          j.slot,
-          transactionOf(c),
-          j.clock,
-          j.epochInfo
+          (
+            c.name,
+            Build.funded(Build.nes[Babbage](5, c.params), j.known),
+            j.globals,
+            j.slot,
+            transactionOf(c),
+            j.clock,
+            j.epochInfo
+          ),
+          c,
+          v.text
         )
     }
 

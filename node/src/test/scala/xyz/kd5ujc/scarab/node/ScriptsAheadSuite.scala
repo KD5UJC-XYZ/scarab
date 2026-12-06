@@ -432,44 +432,41 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("an input made by an earlier queued block: the second block's scripts found") {
-    // the first block of one transaction; the second's first transaction spends its output (17
-    // ada and its token), minting another
-    val a = ConwayScriptedBlocks.declaring(1, script, units)
-    val made = TxIn(a.ids(0), 0)
+    // the first block of two transactions; each of the second's spends one of their outputs (17
+    // ada and a token), minting another, its collateral the one the first's transaction of the same
+    // place took and left
+    val a = ConwayScriptedBlocks.declaring(2, script, units)
+    val made = Vector(TxIn(a.ids(0), 0), TxIn(a.ids(1), 0))
     val b0 = ConwayScriptedBlocks.shaped(
       2,
       script,
       units,
-      unfunded = Set(ConwayScriptedBlocks.funding(0))
+      unfunded = Set(ConwayScriptedBlocks.funding(0), ConwayScriptedBlocks.funding(1))
     ) { (i, _, spec) =>
-      if i != 0 then spec
-      else
-        spec.copy(
-          inputs = SortedSet(made),
-          outputs = Vector(
-            ConwayImp.Out(
-              ConwayScriptedBlocks.payerAddress,
-              14000000,
-              assets = Some(ConwayScriptedBlocks.held(script, 2))
-            )
+      spec.copy(
+        inputs = SortedSet(made(i)),
+        outputs = Vector(
+          ConwayImp.Out(
+            ConwayScriptedBlocks.payerAddress,
+            14000000,
+            assets = Some(ConwayScriptedBlocks.held(script, 2))
           )
         )
+      )
     }
-    // the second block applied on what the first leaves of the input it spends
-    val createdByA = createdOf(a).getOrElse(made, fail("the first block makes no output"))
-    val b = b0.copy(state = withOutput(b0.state, made, createdByA))
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
     val calls = new AtomicInteger()
     val underlying = deterministic(_ => false)
     // the speculation of both blocks on the tip, the second through the first's outputs
+    val createdByA = createdOf(a)
     val first =
       speculate(results, block(1), a, ConwayScriptedBlocks.params, outputsOf(a), underlying)
     val second = speculate(
       results,
       block(2),
-      b,
+      b0,
       ConwayScriptedBlocks.params,
-      in => if in == made then Some(createdByA) else outputsOf(b)(in),
+      in => createdByA.get(in).orElse(outputsOf(a)(in)),
       underlying
     )
     assertEquals((first.skipped, second.skipped), (0, 0))
@@ -479,14 +476,19 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val (baseA, baseObservedA) = applied(a, underlying)
     assertEquals(afterA, baseA)
     assertEquals(observedA, baseObservedA)
+    // the second block applied on the state the first's application left
+    def after(r: ConwayBlockRun.Result): LedgerState[Conway] = r match
+      case Right(Right(applied)) => applied.state.ls
+      case other                 => fail(s"the first block not admitted: $other")
+    val b = b0.copy(state = after(afterA))
     val (afterB, observedB) = applied(b, rules, results.ahead.conway)
-    val (baseB, baseObservedB) = applied(b, underlying)
+    val (baseB, baseObservedB) = applied(b0.copy(state = after(baseA)), underlying)
     assertEquals(afterB, baseB)
     assertEquals(observedB, baseObservedB)
     assert(afterB.exists(_.isRight), s"$afterB")
     assertEquals(calls.get, 0)
-    assertEquals(results.counts.hit, 3L)
-    assertEquals(results.collectionCounts, ScriptsAhead.Collections(3, 0, 3, 3))
+    assertEquals(results.counts.hit, 4L)
+    assertEquals(results.collectionCounts, ScriptsAhead.Collections(4, 0, 4, 4))
   }
 
   test("an input that changed between the speculation and the application is not found") {
@@ -785,12 +787,6 @@ object ScriptsAheadSuite:
           .flatMap(Tx.fromBlock(_, b.era).toOption)
           .foldLeft(Map.empty[TxIn, TxOut])(_ ++ ScriptsAhead.created(_))
       case other => throw new AssertionError(s"not a Shelley-based block: $other")
-
-  /** `ls` with `out` at `in`. */
-  def withOutput(ls: LedgerState[Conway], in: TxIn, out: TxOut): LedgerState[Conway] =
-    ls.copy[Conway](utxo =
-      ls.utxo.copy[Conway](utxo = UtxoTables(ls.utxo.utxo.utxo.updated(in, out)))
-    )
 
   /** The contexts of the scripts of the block of `scripted` collected as the speculator collects
     * them (`ScriptsAheadEras.eraCollection`), with `pp`, the clock `clock` and the outputs

@@ -37,29 +37,10 @@ class V1ContextSuite extends FunSuite:
   /** What the reference did with a case. */
   private final case class Verdict(accepted: Boolean, text: String):
     /** The context error the reference's refusal names, if it names one. */
-    def translation(c: PlutusCase): Option[TranslationError] =
-      val inputSource = (c.spent.keys ++ c.references.keys)
-        .find { in =>
-          text.contains(in.id.hex) && text.contains(s"unTxIx = ${in.index}")
-        }
-        .map(TxOutSource.TxOutFromInput(_))
-      val outputSource = "TxOutFromOutput.*?unTxIx = ([0-9]+)".r
-        .findFirstMatchIn(text)
-        .map(m => TxOutSource.TxOutFromOutput(m.group(1).toInt))
-      val source = inputSource.orElse(outputSource)
-      if text.contains("ReferenceInputsNotSupported") then
-        Some(TranslationError.ReferenceInputsNotSupported(c.tx.body.referenceInputs.toSet))
-      else
-        source.flatMap { from =>
-          Vector(
-            "InlineDatumsNotSupported" -> TranslationError.InlineDatumsNotSupported(from),
-            "ByronTxOutInContext" -> TranslationError.ByronTxOutInContext(from),
-            "ReferenceScriptsNotSupported" -> TranslationError.ReferenceScriptsNotSupported(from)
-          ).collectFirst { case (name, error) if text.contains(name) => error }
-        }
+    def translation(c: PlutusCase): Option[TranslationError] = V1ContextRefusal.translation(c, text)
 
     /** The refusal is a disagreement between the validity flag and the outcome of the scripts. */
-    def mismatch: Boolean = !accepted && text.contains("ValidationTagMismatch")
+    def mismatch: Boolean = !accepted && V1ContextRefusal.mismatch(text)
 
   private final case class Recorded(file: String, plutus: PlutusCase, verdict: Verdict)
 

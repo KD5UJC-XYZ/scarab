@@ -8,11 +8,13 @@ import xyz.kd5ujc.scarab.codec.Rational
   * (`isOverlaySlot`). The rest is held where the era runs use it: a block counted for its issuer,
   * once each and not on an overlay slot (`incrBlocks`), in `DijkstraBbodySuite` and
   * `ConwayBlockRunSuite`, and on the captured blocks of Shelley, Allegra and Mary in the node's
-  * `PreAlonzoBbodySuite`; the decentralisation parameter each era's `ppDG` reads (Alonzo's the
-  * parameter at any version, Babbage's zero) in `AlonzoPParamsSuite`, `BabbagePParamsSuite` and
-  * `ShelleyPParamsSuite`; the body's commitment and the block's execution units (`validateExUnits`,
-  * every transaction's summed, the limit point-wise) in `DijkstraBbodySuite`, `ConwayBbodySuite`
-  * and the node's `PreConwayBbodySuite`.
+  * `PreAlonzoBbodySuite`; a block in an overlay slot of a nonzero stored decentralisation, not
+  * counted by Alonzo's run at version 7 and counted by Babbage's at 6, in the node's
+  * `AlonzoBbodySuite` and `BabbageBbodySuite`; the decentralisation parameter each era's `ppDG`
+  * reads in `AlonzoPParamsSuite`, `BabbagePParamsSuite` and `ShelleyPParamsSuite`; the body's
+  * commitment and the block's execution units (`validateExUnits`, every transaction's summed, the
+  * limit point-wise) in `DijkstraBbodySuite`, `ConwayBbodySuite` and the node's
+  * `PreConwayBbodySuite`.
   */
 class ShelleyBbodySuite extends FunSuite:
   test("isOverlaySlot is the reference's: the slots of the schedule spread over the epoch") {
