@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import cats.data.NonEmptyChain
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.ledger.rules.RedeemerIndexCases.*
 import xyz.kd5ujc.scarab.ledger.state.Babbage
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The LocalTxSubmission refusal of a transaction that spends a script-locked output, withdraws
   * from the script's account, delegates it and mints with it as the policy, with no redeemer: the
@@ -15,16 +16,16 @@ import xyz.kd5ujc.scarab.protocol.Era
   * certifying, minting (`Alonzo/UTxO.hs:318-322`, `Conway/UTxO.hs:67-73`, cardano-ledger f649f975),
   * by UTXOW's `MissingRedeemers` (`extSymmetricDifference`, `Alonzo/Rules/Utxow.hs:378-383`) and in
   * reverse by UTXOS's `CollectErrors` (`merge`, `Alonzo/Plutus/Evaluate.hs:141-185`). Each expected
-  * value is derived by hand from the `EncCBOR` instances, field by field, as
-  * [[PreConwayFailureCborSuite]]'s are; the nesting of each era's failures, and which of the two
-  * Conway's MEMPOOL and Babbage's LEDGER report first, are those of the refusals the reference node
-  * answered in [[PlutusFailureReferenceSuite]]. The reference node's refusal of such a transaction
-  * on the devnet, in each era, is checked byte for byte in [[RedeemerIndexReferenceSuite]],
-  * Conway's on its era rules (`conway-missing-redeemers-every-purpose`). Conway's case here is
-  * encoder coverage only: no rule runs, the failures and their order are built by hand in its era's
-  * types and written by [[ConwayFailureCbor]]. The crafted transaction has neither a body nor
-  * witnesses in bytes Conway's decoder could read, so its era rules cannot judge it; the order the
-  * rules give is the recorded case's.
+  * value is derived by hand from the `EncCBOR` instances, field by field, as the era encoders'
+  * suites' are; the nesting of each era's failures, and which of the two Conway's MEMPOOL and
+  * Babbage's LEDGER report first, are those of the refusals the reference node answered in
+  * [[PlutusFailureReferenceSuite]]. The reference node's refusal of such a transaction on the
+  * devnet, in each era, is checked byte for byte in [[RedeemerIndexReferenceSuite]], Conway's on
+  * its era rules (`conway-missing-redeemers-every-purpose`). Conway's case here is encoder coverage
+  * only: no rule runs, the failures and their order are built by hand in its era's types and
+  * written by [[ConwayFailureCbor]]. The crafted transaction has neither a body nor witnesses in
+  * bytes Conway's decoder could read, so its era rules cannot judge it; the order the rules give is
+  * the recorded case's.
   */
 class MissingRedeemersRefusalSuite extends FunSuite:
   private val h = script.hash.hex
@@ -98,14 +99,15 @@ class MissingRedeemersRefusalSuite extends FunSuite:
     // [5 era, [[0 UTXOW, [1 Alonzo's UTXOW, [1 MissingRedeemers, [...]]]],
     //          [0 UTXOW, [2 UTXO, [1 Alonzo's UTXO, [7 UTXOS, [1 CollectErrors, [...]]]]]]]]
     assertEquals(
-      FlatRefusal
-        .applyTxError(Era.Babbage, failures)
-        .fold(error => fail(error.message), identity)
-        .map(_.hex),
-      Some(
-        "81" + "8205" + "82" +
-          "8200" + "8201" + "8201" + missing +
-          "8200" + "8202" + "8201" + "8207" + "8201" + noRedeemers
-      )
+      LedgerFailureCbor
+        .applyTxError(
+          LedgerMempoolEra.SBabbage,
+          NonEmptyChain.fromSeq(failures).getOrElse(fail("no failure"))
+        )
+        .fold(error => fail(error.toString), identity)
+        .hex,
+      "81" + "8205" + "82" +
+        "8200" + "8201" + "8201" + missing +
+        "8200" + "8202" + "8201" + "8207" + "8201" + noRedeemers
     )
   }

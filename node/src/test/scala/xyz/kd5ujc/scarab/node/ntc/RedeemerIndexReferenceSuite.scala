@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import cats.data.NonEmptyChain
 import io.circe.HCursor
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -9,6 +10,8 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.testByteStrings
+import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
+import xyz.kd5ujc.scarab.ledger.era.rules.{LedgerMempoolEra, ShelleyLedgerPredFailure}
 import xyz.kd5ujc.scarab.ledger.rules.RedeemerIndexCases
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
@@ -58,9 +61,10 @@ import xyz.kd5ujc.scarab.protocol.Era
   * Each transaction is put to the node's pool rules ([[RedeemerIndexCases.judged]], the node's
   * evaluator) in a chain that holds the outputs it spends, the script's stake credential registered
   * and the pools it delegates to, at the recorded protocol version and cost model. One the
-  * reference accepted must be accepted; one it refused must be refused with the failures that
-  * [[PreConwayFailureCbor]] writes as exactly the recorded bytes. Conway's cases run its era UTXOW
-  * and LEDGER, whose failures [[ConwayFailureCbor]] writes as exactly the recorded bytes.
+  * reference accepted must be accepted; one it refused must be refused with the failures that the
+  * era's encoder ([[LedgerFailureCbor]]) writes as exactly the recorded bytes. Conway's cases run
+  * its era UTXOW and LEDGER, whose failures [[ConwayFailureCbor]] writes as exactly the recorded
+  * bytes.
   */
 class RedeemerIndexReferenceSuite extends FunSuite:
   private final case class Record(
@@ -140,8 +144,9 @@ class RedeemerIndexReferenceSuite extends FunSuite:
     * they delegate to, and the recorded cost model of Plutus V1 (language 0).
     */
   private def judge[E <: EraTag](r: Record)(using
-      ShelleyBasedEra[E]
-  ): Either[Vector[PredicateFailure], Long] =
+      ShelleyBasedEra[E],
+      PreConwayPool.Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], Long] =
     val tx = r.tx
     val delegations = tx.body.certificates.collect {
       case Certificate.Delegate(credential, Some(pool), _, _) => credential -> pool
@@ -152,12 +157,26 @@ class RedeemerIndexReferenceSuite extends FunSuite:
     val pp = TestLedger.params(r.major).copy(costModels = Map(0 -> r.costModel))
     val nes =
       RedeemerIndexCases.chain[E](pp, r.spent, credential, delegations.map(_._2).distinct)
-    RedeemerIndexCases.judged[E](nes, TestLedger.env)(tx)
+    val witnesses = tx.witnesses.raw.getOrElse(fail(s"${r.label}: no witness bytes"))
+    RedeemerIndexCases.judged[E](nes, pp, TestLedger.env)(
+      Block.Transaction(tx.body.raw, witnesses, tx.auxiliary, tx.isValid)
+    )
 
-  private def verdict(r: Record): Either[Vector[PredicateFailure], Long] = r.era match
-    case Era.Alonzo  => judge[Alonzo](r)
-    case Era.Babbage => judge[Babbage](r)
-    case other       => fail(s"${r.label}: era $other")
+  /** The node's verdict on `r` and, for a refusal, the bytes the node's encoder writes for it
+    * (`LedgerFailureCbor.applyTxError`, the era's `ApplyTxError`).
+    */
+  private def verdict(r: Record): Either[(String, Bytes), Long] =
+    def encoded[E <: EraTag](era: LedgerMempoolEra[E])(
+        failures: Vector[ShelleyLedgerPredFailure[E]]
+    ): (String, Bytes) =
+      val chain = NonEmptyChain.fromSeq(failures).getOrElse(fail(s"${r.label}: no failure"))
+      failures.toString -> LedgerFailureCbor
+        .applyTxError(era, chain)
+        .fold(error => fail(s"${r.label}: $error"), identity)
+    r.era match
+      case Era.Alonzo  => judge[Alonzo](r).left.map(encoded(LedgerMempoolEra.SAlonzo))
+      case Era.Babbage => judge[Babbage](r).left.map(encoded(LedgerMempoolEra.SBabbage))
+      case other       => fail(s"${r.label}: era $other")
 
   /** Every case of a complete recording (`erarefusal.redeemer_index_labels`), with the reference's
     * verdict on it (true: accepted). A recording missing one is incomplete, not a pass (CNF-2).
@@ -196,17 +215,10 @@ class RedeemerIndexReferenceSuite extends FunSuite:
         case (Right(_), None) => assert(r.accepted, s"${r.label}: no reason, yet refused")
         case (Right(scripts), Some(_)) =>
           fail(s"${r.label}: accepted ($scripts scripts), the reference refused it: ${r.cli}")
-        case (Left(failures), None) =>
+        case (Left((failures, _)), None) =>
           fail(s"${r.label}: refused with $failures, the reference accepted it")
-        case (Left(failures), Some(reason)) =>
-          assertEquals(
-            FlatRefusal
-              .applyTxError(r.era, failures)
-              .fold(error => fail(error.message), identity)
-              .map(_.hex),
-            Some(reason.hex),
-            s"${r.label}: $failures"
-          )
+        case (Left((failures, bytes)), Some(reason)) =>
+          assertEquals(bytes.hex, reason.hex, s"${r.label}: $failures")
     }
   }
 

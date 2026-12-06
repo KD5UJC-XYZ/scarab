@@ -5,6 +5,8 @@ import munit.Assertions
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*
+import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
+import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgerPredFailure
 import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   KeyHash,
@@ -174,37 +176,29 @@ object RedeemerIndexCases extends Assertions:
     )
 
   /** The verdict on the transaction `of` builds from the parameters in force, at version `major`,
-    * with every predicate failure in the reference's order, as the node's pool judges a submitted
-    * transaction ([[judged]]). The refusal, or the number of scripts evaluated.
+    * signed by alice, as the node's pool judges a submitted transaction ([[judged]]). The refusal,
+    * or the number of scripts evaluated.
     */
   def verdict[E <: EraTag](major: Int)(of: ProtocolParams => Tx)(using
-      ShelleyBasedEra[E]
-  ): Either[Vector[PredicateFailure], Long] =
+      ShelleyBasedEra[E],
+      PreConwayPool.Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], Long] =
     val nes = state[E](major)
-    judged[E](nes, ctx)(of(EraLedger.curPParams(nes.es.ls.utxo.gov)))
+    val pp = EraLedger.curPParams(nes.es.ls.utxo.gov)
+    judged[E](nes, pp, ctx)(PreConwayPool.parts(of(pp), Vector(alice)))
 
-  /** The verdict on `tx` in the chain `nes` of an era before Conway with the rules' context
-    * `context`, as the node's pool judges a submitted transaction: the era's LEDGER, every
-    * predicate failure in the reference's order. The refusal, or the number of scripts evaluated.
-    * Conway's cases run its era rules (`RedeemerIndexReferenceSuite`), not these.
+  /** The verdict on the transaction of `parts` in the chain `nes` of an era before Conway under the
+    * parameters `pp` and the rules' context `context`, as the node's pool judges a submitted
+    * transaction ([[PreConwayPool.judge]]): the era's LEDGER, every predicate failure in the
+    * reference's order. The refusal, or the number of scripts evaluated (those the admission's
+    * annotation collected). Conway's cases run its era rules (`RedeemerIndexReferenceSuite`).
     */
-  def judged[E <: EraTag](nes: NewEpochState[E], context: TxEnv)(tx: Tx)(using
-      era: ShelleyBasedEra[E]
-  ): Either[Vector[PredicateFailure], Long] =
-    given PreConway[E] = PreConway.of(era).getOrElse(fail(s"$era is not before Conway"))
-    val judgment = Judgment
-      .run(ShelleyLedger.sts[E], Judgment.Policy.Accumulate)(
-        NativeRules.globalsOf(context),
-        ShelleyLedgerEnv(context, nes.es.chainAccount),
-        Counted(nes.es.ls, PlutusStats.zero),
-        tx
-      )
-      .map(_.map(_.plutus))
-    judgment
-      .fold(defect => fail(s"no verdict: ${defect.message}"), identity)
-      .left
-      .map(_.toChain.toVector)
-      .map(_.scripts)
+  def judged[E <: EraTag](nes: NewEpochState[E], pp: ProtocolParams, context: TxEnv)(
+      parts: Block.Transaction
+  )(using
+      o: PreConwayPool.Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], Long] =
+    PreConwayPool.judge[E](nes, pp, parts, context).map((_, validated) => o.collected(validated))
 
   /** A transaction that spends the script-locked output, withdraws nothing from the script's
     * account, delegates it and mints with the script as the policy, with no redeemer.
