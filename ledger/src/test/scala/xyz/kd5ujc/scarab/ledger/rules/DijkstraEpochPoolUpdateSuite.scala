@@ -196,7 +196,7 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
   test(
     "are in the mark snapshot with their new parameters from the epoch boundary after the next one"
   ) {
-    // `expectMarkParams` (`EpochSpec.hs:97-108, 428-440`)
+    // `expectMarkParams` (`EpochSpec.hs:97-108, 428-440`, cardano-ledger 7e72138b)
     val mark1 = b1.es.snapshots.mark.pools(poolId(1))
     assertEquals(mark1.vrf, old.vrf)
     assertEquals(mark1.blsKey, old.blsKey)
@@ -214,7 +214,8 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
   }
 
   test("use their new VRF key for leader election from the third epoch boundary on") {
-    // `expectLeaderVrf`, the set snapshot's (`EpochSpec.hs:110-123, 452-457`)
+    // `expectLeaderVrf`, the set snapshot's (`EpochSpec.hs:110-123, 452-457`, cardano-ledger
+    // 7e72138b)
     def leader(s: EpochGovState[Dijkstra]) =
       PoolDistr.of(s.es.snapshots.set).distribution(poolId(1)).vrf
     assertEquals(leader(b1), old.vrf)
