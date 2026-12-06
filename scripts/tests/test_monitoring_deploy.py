@@ -40,8 +40,8 @@ CHOWN = "#!/usr/bin/env bash\nexit 0\n"
 OPERATOR_FILES = {
     ".env": "BIND_ADDR=192.0.2.1\nGRAFANA_ADMIN_PASSWORD=operator\n",
     "alertmanager/alertmanager.yml": "route: {receiver: operator}\nreceivers: [{name: operator}]\n",
-    "prometheus/scrape.d/private.yml": "scrape_configs:\n  - job_name: private\n"
-                                       "    static_configs: [{targets: ['192.0.2.2:9100']}]\n",
+    "prometheus/scrape.d/private.yml": "scrape_configs:\n  - job_name: private\n    static_configs:\n"
+                                       "      - targets: ['192.0.2.2:9100']\n",
     "prometheus/rules/private-parity.yml": "groups: []\n",
     "prometheus/tests/private-parity.test.yml": "rule_files: [../rules/private-parity.yml]\ntests: []\n",
     "grafana/dashboards/private-side-by-side.json": '{"uid": "private-side-by-side"}\n',
@@ -66,16 +66,22 @@ def tracked() -> list[str]:
     return [p[len("ops/monitoring/"):] for p in out.decode().split("\0") if p]
 
 
-def checkout_of_tracked_files(into: pathlib.Path) -> None:
-    """A git checkout holding ops/monitoring's tracked files, committed, as deploy.sh is run from."""
-    files = tracked()
+# the repository's files deploy.sh reads besides ops/monitoring: the YAML reader of its upgrade check
+READER = "scripts/check_ci_parity.py"
+
+
+def checkout_of_tracked_files(top: pathlib.Path) -> pathlib.Path:
+    """A git checkout holding ops/monitoring's tracked files and the reader, committed, as deploy.sh is run from;
+    its ops/monitoring."""
+    files = ["ops/monitoring/" + rel for rel in tracked()] + [READER]
     for rel in files:
-        (into / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(MONITORING / rel, into / rel)
-    git = ["git", "-C", str(into), "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        (top / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, top / rel)
+    git = ["git", "-C", str(top), "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
     subprocess.run(git + ["init", "-q"], check=True)
     subprocess.run(git + ["add", "--", *files], check=True)
     subprocess.run(git + ["commit", "-q", "-m", "tracked files"], check=True)
+    return top / "ops" / "monitoring"
 
 
 def write(root: pathlib.Path, files: dict[str, str]) -> None:
@@ -89,8 +95,7 @@ class DeployServerTest(unittest.TestCase):
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory(dir="/tmp")
         root = pathlib.Path(self.scratch.name)
-        self.checkout = root / "monitoring"
-        checkout_of_tracked_files(self.checkout)
+        self.checkout = checkout_of_tracked_files(root / "checkout")
         write(self.checkout, LOCAL_FILES)
         self.remote = root / "server"
         bin_dir = root / "bin"
@@ -158,7 +163,7 @@ class DeployServerTest(unittest.TestCase):
         """The server's prometheus.yml with a job of the operator's own: replacing it would lose the job, until the
         job is in scrape.d/ (or DEPLOY_DROP_JOBS=1 says to drop it)."""
         repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
-        live = repository + "  - job_name: 'private'\n    static_configs: [{targets: ['192.0.2.2:9100']}]\n"
+        live = repository + "  - job_name: 'private'\n    static_configs:\n      - targets: ['192.0.2.2:9100']\n"
         write(self.remote, {"prometheus/prometheus.yml": live})
         refused = self.run_deploy()
         self.assertEqual(refused.returncode, 3, refused.stdout + refused.stderr)
@@ -168,6 +173,51 @@ class DeployServerTest(unittest.TestCase):
         write(self.remote, {"prometheus/scrape.d/private.yml": OPERATOR_FILES["prometheus/scrape.d/private.yml"]})
         self.deploy(container_config="")
         self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_text(), repository)
+
+    def assert_refused(self, live: dict[str, str], code: int, named: str = "") -> None:
+        """deploy.sh stops with that code before copying anything, and the server's files are as they were."""
+        write(self.remote, live)
+        done = self.run_deploy()
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        self.assertIn(named, done.stderr)
+        self.assertFalse((self.remote / "compose.yaml").exists(), "a refused deploy copied files")
+        for name, text in live.items():
+            self.assertEqual((self.remote / name).read_text(), text)
+
+    def test_the_upgrade_check_compares_parsed_job_names_not_text(self):
+        """Each case was let through by a check that matched `job_name:` text: the job names are read from the parsed
+        documents and compared exactly."""
+        repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        with self.subTest("a quoted key"):
+            self.assert_refused({"prometheus/prometheus.yml": repository + '  - "job_name": private\n'}, 3, "private")
+        with self.subTest("a quoted value that begins with a repository job's name"):
+            self.assert_refused({"prometheus/prometheus.yml": repository + '  - job_name: "loki external"\n'}, 3,
+                                "loki external")
+        with self.subTest("a comment in a fragment naming the job"):
+            self.assert_refused({"prometheus/prometheus.yml": repository + "  - job_name: private\n",
+                                 "prometheus/scrape.d/other.yml":
+                                     "scrape_configs:\n  - job_name: other # formerly job_name: private\n"}, 3, "private")
+
+    def test_a_document_the_check_cannot_read_stops_the_deploy(self):
+        """Fail closed: a server file outside the reader's YAML subset is not guessed at."""
+        repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        self.assert_refused({"prometheus/prometheus.yml": repository + "  - &private\n    job_name: private\n"}, 4)
+        (self.remote / "prometheus" / "prometheus.yml").unlink()
+        self.assert_refused({"prometheus/prometheus.yml": repository,
+                             "prometheus/scrape.d/private.yml":
+                                 "scrape_configs: [{job_name: private, static_configs: [{targets: [x]}]}]\n"}, 4)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_a_server_file_that_cannot_be_read_stops_the_deploy(self):
+        """An existing prometheus.yml that cannot be read is not taken for an absent one (a fresh install)."""
+        write(self.remote, {"prometheus/prometheus.yml": (SERVER / "prometheus" / "prometheus.yml").read_text()})
+        (self.remote / "prometheus" / "prometheus.yml").chmod(0)
+        try:
+            done = self.run_deploy()
+        finally:
+            (self.remote / "prometheus" / "prometheus.yml").chmod(0o644)
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertFalse((self.remote / "compose.yaml").exists(), "a refused deploy copied files")
 
     def test_dropping_a_hand_added_job_takes_its_say_so(self):
         write(self.remote, {"prometheus/prometheus.yml": "scrape_configs:\n  - job_name: private\n"})

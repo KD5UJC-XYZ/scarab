@@ -152,8 +152,12 @@ registry does not change what a deploy runs; a new version is a new tag and dige
 jobs added by hand: move those jobs into a file of `prometheus/scrape.d/` on the server, under a top-level
 `scrape_configs:` ([The operator's own files](#the-operators-own-files)). The running Prometheus does not read that
 directory until the deploy has replaced `prometheus.yml`, so the jobs are not doubled meanwhile. `deploy.sh server`
-checks this: it refuses (exit 3, copying nothing) to replace a `prometheus.yml` whose `job_name:` entries neither any
-version of the repository's `prometheus.yml` nor `scrape.d/` holds; `DEPLOY_DROP_JOBS=1` drops them on purpose.
+checks this before it copies anything ([`scrape_jobs.py`](scrape_jobs.py)): it reads the server's `prometheus.yml` and
+`scrape.d/*.yml`, parses each document whole and compares the exact `scrape_configs[].job_name` values. It refuses
+(exit 3) when the server's `prometheus.yml` has a job that neither any version of the repository's `prometheus.yml` nor
+`scrape.d/` holds, and stops (exit 4) when a file cannot be read or a document is outside the YAML its reader takes
+(block collections, quoted and plain scalars, one-line flow collections of scalars: write the file as below).
+`DEPLOY_DROP_JOBS=1` skips the check, dropping such jobs on purpose.
 
 From a git checkout (`deploy.sh` ships its tracked files only), with ssh access to the hosts:
 

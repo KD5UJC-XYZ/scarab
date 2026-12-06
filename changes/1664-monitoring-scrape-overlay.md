@@ -5,7 +5,8 @@
   already keeps `.env` and the receivers, so jobs kept there survive every redeploy. Jobs added by hand to the
   server's `prometheus.yml` are not carried over: move them into a `scrape.d/` file before the first deploy of this
   version. `deploy.sh server` refuses to replace a `prometheus.yml` that holds jobs no version of the repository's has
-  and `scrape.d/` does not hold (`DEPLOY_DROP_JOBS=1` drops them). The README states the naming rule under which
+  and `scrape.d/` does not hold, comparing the job names of the parsed documents, and stops when it cannot read or
+  parse one of them (`DEPLOY_DROP_JOBS=1` skips the check). The README states the naming rule under which
   privately added rules, rule tests and dashboards also survive a redeploy.
 
 ### Fixed (monitoring, #1664)
