@@ -14,11 +14,24 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyLedgerPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.rules.Globals
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, EraTag, LedgerState, NewEpochState}
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyPParams, ShelleyTx}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  ChainAccountState,
+  EraTag,
+  LedgerState,
+  Mary,
+  NewEpochState,
+  Shelley
+}
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
-/** A transaction of Alonzo or Babbage put to the era's LEDGER as the node's pool judges a submitted
-  * one (`LedgerMempoolRun.applyTxWithValidation`, every check; `applyTx`,
+/** A transaction of an era from Shelley to Babbage put to the era's LEDGER as the node's pool
+  * judges a submitted one (`LedgerMempoolRun.applyTxWithValidation`, every check; `applyTx`,
   * `Shelley/API/Mempool.hs:406-413`, cardano-ledger f649f975): read by the era's decoder from its
   * parts, from a chain's ledger state, under a test environment. A transaction the flat test
   * vocabulary builds ([[TestLedger.body]], whose body bytes are a name) is given its parts first
@@ -27,13 +40,34 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 object PreConwayPool:
   /** What the pool's run takes of an era: its witness, its decoder of a transaction's parts at the
     * 11.1 build's layout, its parameters' form, and the number of Plutus scripts an admission's
-    * annotation collected with their contexts (each run once at admission).
+    * annotation collected with their contexts (each run once at admission; none before Alonzo).
     */
   final class Of[E <: EraTag](
       val era: LedgerMempoolEra[E],
       val decode: Block.Transaction => Either[?, Tx[TxLevel.Top, E]],
       val params: ProtocolParams => Either[?, PParams[E]],
       val collected: LedgerValidatedTx[E] => Long
+  )
+
+  given shelley: Of[Shelley] = Of[Shelley](
+    LedgerMempoolEra.SShelley,
+    ShelleyTx.decode(_, StateLayout.Node11_1),
+    p => ShelleyPParams.fromStored(p).map(PParams[Shelley](_)),
+    _ => 0L
+  )
+
+  given allegra: Of[Allegra] = Of[Allegra](
+    LedgerMempoolEra.SAllegra,
+    AllegraTx.decode(_, StateLayout.Node11_1),
+    p => ShelleyPParams.fromStored(p).map(PParams[Allegra](_)),
+    _ => 0L
+  )
+
+  given mary: Of[Mary] = Of[Mary](
+    LedgerMempoolEra.SMary,
+    MaryTx.decode(_, StateLayout.Node11_1),
+    p => ShelleyPParams.fromStored(p).map(PParams[Mary](_)),
+    _ => 0L
   )
 
   given alonzo: Of[Alonzo] = Of[Alonzo](
@@ -87,13 +121,25 @@ object PreConwayPool:
   )(using
       o: Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
+    judgeIn[E](nes.es.ls, nes.es.chainAccount, pp, parts, ctx)
+
+  /** [[judge]] from the ledger state `state`, the treasury and reserves `account`. */
+  def judgeIn[E <: EraTag](
+      state: LedgerState[E],
+      account: ChainAccountState,
+      pp: ProtocolParams,
+      parts: Block.Transaction,
+      ctx: TxEnv = TestLedger.env
+  )(using
+      o: Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
     val tx = o.decode(parts).fold(e => fail(s"the era's decoder: $e"), identity)
     val params = o.params(pp).fold(e => fail(s"parameters: $e"), identity)
     val run = o.era.run
     run.applyTxWithValidation(
       judging(ctx),
-      run.mkMempoolEnv(ctx.slot, params, nes.es.chainAccount),
-      nes.es.ls,
+      run.mkMempoolEnv(ctx.slot, params, account),
+      state,
       tx,
       TxEnv.Validation.All
     ) match
