@@ -1,0 +1,159 @@
+{"case":"genesis-delegates|wits update delegated#0","r":"de875923d5bad19c"}
+{"case":"genesis-delegates|wits update#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 10#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 11#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 12#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 13#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 14#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 15#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 16#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 17#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 18#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 19#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 2#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 20#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 21#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 22#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 23#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 24#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 25#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 26#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 27#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 28#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 29#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 3#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 30#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 31#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 4#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 5#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 6#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 7#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 8#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits admission 9#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-bootstrap-attributes case 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-certificate-order case 0#0","r":"29952a505bb2dd99"}
+{"case":"needed|wits babbage-certificate-order case 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-certificate-order case 2#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-collateral case 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-collateral case 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-collateral case 2#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 10#0","r":"d9cc6bb8ee7c7331"}
+{"case":"needed|wits babbage-devnet case 11#0","r":"d9cc6bb8ee7c7331"}
+{"case":"needed|wits babbage-devnet case 12#0","r":"d9cc6bb8ee7c7331"}
+{"case":"needed|wits babbage-devnet case 13#0","r":"10260e2d30ffcf3e"}
+{"case":"needed|wits babbage-devnet case 14#0","r":"86f400a201c4f18f"}
+{"case":"needed|wits babbage-devnet case 15#0","r":"6aa997f854fb4b58"}
+{"case":"needed|wits babbage-devnet case 16#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 17#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 18#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 19#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 2#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 20#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 21#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 22#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 23#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 3#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 4#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 5#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 6#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 7#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 8#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits babbage-devnet case 9#0","r":"10260e2d30ffcf3e"}
+{"case":"needed|wits babbage-ppup case 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/chain-dep/blocks.hex transaction 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/chain-dep/blocks.hex transaction 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/eras/blocks.hex transaction 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/eras/blocks.hex transaction 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/babbage-mint.hex transaction 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/deeply-nested-datum.hex transaction 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/deeply-nested-datum.hex transaction 1#0","r":"c130b7fcc912db2b"}
+{"case":"needed|wits fixtures/preview/empty-redeemers.hex transaction 0#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/empty-redeemers.hex transaction 1#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/empty-redeemers.hex transaction 2#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/empty-redeemers.hex transaction 3#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/empty-redeemers.hex transaction 4#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits fixtures/preview/empty-redeemers.hex transaction 5#0","r":"325fcd7b2a61a864"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-all-purposes#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-certifying#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-minting#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-rewarding#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-spending-inline-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-spending-reference-inline#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v1-spending-reference-script#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-all-purposes#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-certifying#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-minting#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-rewarding#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-spending-inline-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-spending-reference-inline#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv7-v2-spending-reference-script#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-all-purposes#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-certifying#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-minting#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-rewarding#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-spending-inline-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-spending-reference-inline#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v1-spending-reference-script#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-all-purposes#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-certifying#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-minting#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-rewarding#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-spending-inline-spending#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-spending-reference-inline#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/api-babbage-pv8-v2-spending-reference-script#0","r":"cdc837bab674b74c"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-input-inline-datum#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-input-refscript#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-output-byron#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-output-inline-datum#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-output-refscript#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-plain#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-plain-fail-valid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-plain-invalid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-plain-pass-invalid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-refinput-plain#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv7-v1-refinput-plain-invalid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-input-inline-datum#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-input-refscript#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-output-byron#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-output-inline-datum#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-output-refscript#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-plain#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-plain-fail-valid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-plain-invalid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-plain-pass-invalid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-refinput-plain#0","r":"cb1927845bf19757"}
+{"case":"needed|wits matrix/original-babbage-pv8-v1-refinput-plain-invalid-tag#0","r":"cb1927845bf19757"}
+{"case":"needed|wits preprod/preprod-c70243bb#0","r":"cfa2453d2aa4241a"}
+{"case":"needed|wits preview/slot1140200-450a242a#0","r":"79d86a5882cd63c6"}
+{"case":"needed|wits preview/slot1156258-842a18e8#0","r":"eff6c884292efa4d"}
+{"case":"needed|wits preview/slot1160386-23a8f478#0","r":"eff6c884292efa4d"}
+{"case":"needed|wits preview/slot1165060-1186a43c#0","r":"d948155339d4a98c"}
+{"case":"needed|wits preview/slot1171902-884ebf42#0","r":"d948155339d4a98c"}
+{"case":"needed|wits preview/slot1178938-3cfa1a9c#0","r":"122e3e31196759c5"}
+{"case":"needed|wits preview/slot1236218-38aa02d3#0","r":"e69979a04b6d551a"}
+{"case":"needed|wits preview/slot1251657-d88c5eda#0","r":"e69979a04b6d551a"}
+{"case":"needed|wits preview/slot12924758-e5e7f3de#0","r":"406b5546698572ac"}
+{"case":"needed|wits preview/slot1528828-ec8834c3#0","r":"41dcb2de0619f0c4"}
+{"case":"needed|wits preview/slot1613451-f42cda3f#0","r":"438804c0871cc2fa"}
+{"case":"needed|wits preview/slot1706004-51613c7a#0","r":"ac6d351d1e8ba284"}
+{"case":"needed|wits preview/slot2130867-ad457dd7#0","r":"298efccdee57b8a9"}
+{"case":"needed|wits preview/slot2394838-c8b77a98#0","r":"8ff0e4cfb2aa4977"}
+{"case":"needed|wits preview/slot2437468-9ca304c9#0","r":"8e8ce782131d1ef4"}
+{"case":"needed|wits preview/slot2513949-7a102e6c#0","r":"17f94fa8dafdc133"}
+{"case":"needed|wits preview/slot2518061-84478afa#0","r":"17f94fa8dafdc133"}
+{"case":"needed|wits preview/slot2893402-8e1d4f29#0","r":"0ab18dfa13cdb4d6"}
+{"case":"needed|wits preview/slot3761914-f4156ed5#0","r":"c05d6c57333be6a9"}
+{"case":"needed|wits preview/slot732765-eeae94f8#0","r":"669e4a7b429a967d"}
+{"case":"needed|wits preview/slot742072-788efde4#0","r":"b77453b4a85c543d"}
+{"case":"needed|wits preview/slot788688-c2c84d18#0","r":"988b27cd5a06e09d"}
+{"case":"needed|wits preview/slot848770-a7dd8b31#0","r":"bdaa7f984d2d099c"}
+{"case":"needed|wits preview/slot899223-19860e14#0","r":"a420e8feee5a21a7"}
+{"case":"needed|wits preview/slot907889-598312af#0","r":"adb5fef2b6e5afab"}
