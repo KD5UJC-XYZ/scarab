@@ -21,7 +21,6 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TranslationError,
   Tx as FlatTx,
-  TxChecks,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
@@ -43,8 +42,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Babbage's Plutus side on the era types (`EraPlutusTxInfo 'PlutusV1` and `'PlutusV2 BabbageEra`,
   * `EraPlutusContext BabbageEra`, `EraUTxO` and `AlonzoEraUTxO BabbageEra`, `mkStAnnTx`) against
-  * the flat path the node runs for Babbage (`ScriptContexts`, `Phase2.collect`, the flat `StAnnTx`
-  * and `TxChecks`) and, where it recorded them, the reference's contexts byte for byte.
+  * the flat path the node runs for Babbage (`ScriptContexts`, `Phase2.collect` and the flat
+  * `StAnnTx`) and, where it recorded them, the reference's contexts byte for byte.
   *
   * The cases are every Babbage transaction the repository holds with what it spends: the Babbage
   * rows of the recorded contexts (`fixtures/reference/recorded-contexts`) and of the context matrix
@@ -621,10 +620,16 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
         c.name
       )
       assert(provided.forall((h, sc) => s.hashScript(sc) == h), c.name)
-      // the supplemental datums
+      // the supplemental datums: the datum hashes of every output of the body, its collateral
+      // return among them, and of the outputs its reference inputs resolve to
+      // (`getBabbageSupplementalDataHashes`, `Babbage/UTxO.hs`, cardano-ledger f649f975), read apart
+      // from the era's function
       assertEquals(
         u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
-        TxChecks.supplementalDatumHashes[Babbage](c.flat.body, ann.referenced),
+        (c.flat.body.outputs ++ c.flat.body.collateralReturn ++ ann.referenced)
+          .map(_.datum)
+          .collect { case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) => h }
+          .toSet,
         c.name
       )
       // each spent input's datum
