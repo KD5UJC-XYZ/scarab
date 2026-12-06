@@ -1885,12 +1885,7 @@ object Main extends IOApp:
       // the results and collections of the scripts made ahead of the worker, which the rules'
       // evaluator and collections take from (#1499); the mempool and the forger keep their own
       scripts <- IO(ScriptsAhead.Results.create(ScriptsAhead.Bounds))
-      committees <- Ref.of[IO, Option[
-        (
-            (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
-            xyz.kd5ujc.scarab.consensus.leios.TipCommittee
-        )
-      ]](None)
+      committees <- Ref.of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
     yield Rules(
       praosConfig,
       raw => praosConfig.get.flatMap(cache.warm[IO](raw, _)),

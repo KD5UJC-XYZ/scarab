@@ -861,9 +861,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       def applied(state: MirrorState) =
         for
           asked <- cats.effect.Ref.of[IO, Vector[EbHash]](Vector.empty)
-          committees <- cats.effect.Ref.of[IO, Option[
-            ((LeiosCommittee, Rational), TipCommittee)
-          ]](None)
+          committees <- cats.effect.Ref
+            .of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
           utxo <- MemoryUtxoStore[IO]
           rules = new MirrorRules[IO](
             leiosSetup.praos,

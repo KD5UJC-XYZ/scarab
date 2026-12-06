@@ -9,7 +9,7 @@ import cats.syntax.all.*
 import fs2.io.file.{Files, Path as FsPath}
 import io.circe.Json
 import java.nio.file.{Files as JFiles, Path}
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Rational}
+import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.consensus.{BlockNoVerdict, BlockRef}
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, ExtLedgerState, MirrorState}
 import xyz.kd5ujc.scarab.ledger.{
@@ -23,8 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   StorageError,
   ValidationError
 }
-import xyz.kd5ujc.scarab.consensus.leios.TipCommittee
-import xyz.kd5ujc.scarab.ledger.state.{Diff, Difference, LeiosCommittee, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{Diff, Difference, SlotNo}
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
 import xyz.kd5ujc.scarab.node.{
   LeiosStorage,
@@ -577,7 +576,7 @@ object LeiosReplayMain extends IOApp:
       parallel <- Resource.eval(ParallelPlutus.create[IO](workers))
       // the Leios committee of the tip, as `follow` keeps it (`Main.ruled`)
       committees <- Resource.eval(
-        Ref.of[IO, Option[((LeiosCommittee, Rational), TipCommittee)]](None)
+        Ref.of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
       )
     yield (leios, utxo, cache, parallel, committees)
     stores.use { (leios, utxo, cache, parallel, committees) =>
