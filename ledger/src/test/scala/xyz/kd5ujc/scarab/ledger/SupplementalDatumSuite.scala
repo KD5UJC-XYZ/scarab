@@ -31,116 +31,138 @@ class SupplementalDatumSuite extends FunSuite:
   private def hashOf(d: Bytes): Bytes = Blake2b.hash256.hash(d)
 
   private val spent = base.tx.body.inputs.map(in => in -> base.spent(in)).toMap
-  private val scripts = base.tx.witnesses.scriptsByHash
-  private val needed =
-    TxChecks.scriptsNeeded(base.tx.body, spent)(using
-      TestLedger.usualEra(base.params.protocolMajor.toInt)
-    )
   private val template = base.tx.body.outputs.headOption.getOrElse(fail("no output"))
 
-  private def withWitnessDatums(extra: Bytes*): Tx =
-    base.tx.copy(witnesses =
-      base.tx.witnesses.copy(
-        datums = base.tx.witnesses.datums ++ extra,
-        datumsRaw = None
+  private def node(v: CborValue): Node = Node(v, Bytes.empty)
+  private def decoded(bytes: Bytes): Node = Cbor.decode(bytes).fold(e => fail(e.toString), identity)
+
+  /** The base transaction's parts, as Conway's decoder reads them. */
+  private val baseParts = Block.Transaction(
+    base.tx.body.raw,
+    base.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
+    base.tx.auxiliary,
+    base.tx.isValid
+  )
+
+  /** `parts` with the base's witness datums and `extra` after them. */
+  private def withWitnessDatums(parts: Block.Transaction, extra: Bytes*): Block.Transaction =
+    era.EraTxChecks.withWitnesses(
+      parts,
+      4 -> Some(CborValue.Arr((base.tx.witnesses.datums ++ extra).map(decoded)))
+    )
+
+  /** An output at the base's first output's address, of two ada, with the datum option `datum`
+    * (`[0, hash]` or `[1, #6.24(data)]`).
+    */
+  private def output(datum: CborValue): CborValue =
+    CborValue.Map(
+      Vector(
+        node(CborValue.UInt(0)) -> node(CborValue.ByteString(template.address.raw)),
+        node(CborValue.UInt(1)) -> node(CborValue.UInt(2000000)),
+        node(CborValue.UInt(2)) -> node(datum)
       )
     )
 
-  private def check(pp: ProtocolParams, tx: Tx, referenced: Vector[TxOut] = Vector.empty) =
-    TestLedger.verdict(
-      tx.body.id,
-      TxChecks.datumChecks(tx, spent, referenced, scripts)(using
-        TestLedger.usualEra((pp).protocolMajor.toInt)
-      )
+  private def hashOption(h: Bytes): CborValue =
+    CborValue.Arr(Vector(node(CborValue.UInt(0)), node(CborValue.ByteString(h))))
+
+  private def inlineOption(d: Bytes): CborValue =
+    CborValue.Arr(
+      Vector(node(CborValue.UInt(1)), node(CborValue.Tag(24, node(CborValue.ByteString(d)))))
     )
 
-  private def notAllowed(unallowed: Set[Bytes], acceptable: Set[Bytes]) =
-    Left(
-      LedgerFailure.Rejected(
-        base.tx.body.id,
-        PredicateFailure.utxow(UtxowFailure.NotAllowedSupplementalDatums(unallowed, acceptable))
-      )
-    )
+  /** `parts` with `extra` after the body's outputs. */
+  private def withOutput(parts: Block.Transaction, extra: CborValue): Block.Transaction =
+    val outputs = era.EraTxChecks.bodyField(parts, 1) match
+      case Some(CborValue.Arr(xs)) => xs
+      case other                   => fail(s"not outputs: $other")
+    era.EraTxChecks.withBody(parts, 1 -> Some(CborValue.Arr(outputs :+ node(extra))))
+
+  /** `missingRequiredDatums` of Conway's UTXOW on `parts` over the base's spent outputs and
+    * `referenced`.
+    */
+  private def check(parts: Block.Transaction, referenced: Map[TxIn, TxOut] = Map.empty) =
+    era.EraTxChecks.datums(Era.Conway, era.EraTxChecks.Read.Parts(parts), spent ++ referenced)
+
+  /** The one failure `NotAllowedSupplementalDatums` of `result`, its unallowed and acceptable
+    * hashes.
+    */
+  private def notAllowed(
+      result: Vector[era.rules.AlonzoUtxowPredFailure[?]]
+  ): (Set[Bytes], Set[Bytes]) = result match
+    case Vector(
+          era.rules.AlonzoUtxowPredFailure.NotAllowedSupplementalDatums(unallowed, acceptable)
+        ) =>
+      (unallowed.toSortedSet.toSet, acceptable)
+    case other => fail(s"not one NotAllowedSupplementalDatums: $other")
 
   test("the reference transaction, whose witness datum is the one an input requires, passes") {
-    assertEquals(check(base.params, base.tx), Right(()))
+    assertEquals(check(baseParts), Vector.empty)
     assertEquals(
-      TestLedger.verdict(
-        base.tx.body.id,
-        rules.Test.all(
-          TxChecks.datumChecks(base.tx, spent, Vector.empty, scripts)(using
-            TestLedger.usualEra((base.params).protocolMajor.toInt)
-          ),
-          TxChecks.redeemerChecks(base.tx, scripts, needed)
-        )
-      ),
-      Right(())
+      era.EraTxChecks.redeemers(Era.Conway, era.EraTxChecks.Read.Parts(baseParts), spent),
+      Vector.empty
     )
   }
 
   test("a witness datum that no input requires and no output carries is refused") {
     val extra = datum(1)
     assertEquals(
-      check(base.params, withWitnessDatums(extra)),
-      notAllowed(Set(hashOf(extra)), Set.empty)
+      notAllowed(check(withWitnessDatums(baseParts, extra))),
+      (Set(hashOf(extra)), Set.empty[Bytes])
     )
   }
 
   test("a supplemental datum whose hash an output carries is allowed") {
     val extra = datum(2)
-    val body = base.tx.body.copy(outputs =
-      base.tx.body.outputs :+ template.copy(raw = Bytes.empty, datum = Datum.Hash(hashOf(extra)))
-    )
-    val tx = withWitnessDatums(extra).copy(body = body)
-    assertEquals(check(base.params, tx), Right(()))
+    val parts = withOutput(withWitnessDatums(baseParts, extra), output(hashOption(hashOf(extra))))
+    assertEquals(check(parts), Vector.empty)
   }
 
   test("the payload partitions the supplemental datums into unallowed and acceptable") {
     val (ok, bad) = (datum(3), datum(4))
-    val body = base.tx.body.copy(outputs =
-      base.tx.body.outputs :+ template.copy(raw = Bytes.empty, datum = Datum.Hash(hashOf(ok)))
-    )
-    assertEquals(
-      check(base.params, withWitnessDatums(ok, bad).copy(body = body)),
-      notAllowed(Set(hashOf(bad)), Set(hashOf(ok)))
-    )
+    val parts = withOutput(withWitnessDatums(baseParts, ok, bad), output(hashOption(hashOf(ok))))
+    assertEquals(notAllowed(check(parts)), (Set(hashOf(bad)), Set(hashOf(ok))))
   }
 
   test("an inline datum does not make its hash allowed") {
     val extra = datum(5)
-    val body = base.tx.body.copy(outputs =
-      base.tx.body.outputs :+ template.copy(raw = Bytes.empty, datum = Datum.Inline(extra))
-    )
-    assertEquals(
-      check(base.params, withWitnessDatums(extra).copy(body = body)),
-      notAllowed(Set(hashOf(extra)), Set.empty)
-    )
+    val parts = withOutput(withWitnessDatums(baseParts, extra), output(inlineOption(extra)))
+    assertEquals(notAllowed(check(parts)), (Set(hashOf(extra)), Set.empty[Bytes]))
   }
 
   test("reference inputs and the collateral return allow datums from Babbage, not in Alonzo") {
+    // Alonzo's body has neither field: its decoder refuses keys 16 and 18 (AlonzoUtxoSuite, "P1:
+    // Babbage's own checks do not compile at Alonzo, and its fields do not decode")
     val h = hashOf(datum(6))
+    val withDatum = withWitnessDatums(baseParts, datum(6))
+    val refIn = TxIn(Bytes(Vector.fill(32)(6.toByte)), 0)
     val ref = template.copy(raw = Bytes.empty, datum = Datum.Hash(h))
-    val body = base.tx.body.copy(collateralReturn = Some(ref))
-    val outputsOnly = base.tx.body.copy(collateralReturn = None)
-    def supplemental(pv: Int, b: TxBody, refs: Vector[TxOut]) =
-      TxChecks.supplementalDatumHashes(b, refs)(using
-        TestLedger.usualEra((TestLedger.params(pv)).protocolMajor.toInt)
+    val referencing = era.EraTxChecks.withBody(
+      withDatum,
+      18 -> Some(
+        CborValue.Arr(
+          Vector(
+            node(
+              CborValue.Arr(
+                Vector(node(CborValue.ByteString(refIn.id)), node(CborValue.UInt(refIn.index)))
+              )
+            )
+          )
+        )
       )
-    assertEquals(supplemental(5, outputsOnly, Vector(ref)), Set.empty[Bytes])
-    assertEquals(supplemental(6, outputsOnly, Vector(ref)), Set.empty[Bytes])
-    assertEquals(supplemental(7, outputsOnly, Vector(ref)), Set(h))
-    assertEquals(supplemental(10, outputsOnly, Vector(ref)), Set(h))
-    assertEquals(supplemental(5, body, Vector.empty), Set.empty[Bytes])
-    assertEquals(supplemental(9, body, Vector.empty), Set(h))
-    // through the rule: the reference input allows the datum in Conway only
-    val tx = withWitnessDatums(datum(6))
-    assertEquals(check(base.params, tx, Vector(ref)), Right(()))
-    assertEquals(check(base.params, tx), notAllowed(Set(h), Set.empty))
+    )
+    val returning = era.EraTxChecks.withBody(withDatum, 16 -> Some(output(hashOption(h))))
+    // through Conway's rule: the reference input or the collateral return allows the datum
+    // (Babbage's supplemental hashes, the outputs', the collateral return's and the reference
+    // inputs': BabbagePlutusContextSuite, "scripts needed and provided, supplemental datums, ...")
+    assertEquals(check(referencing, Map(refIn -> ref)), Vector.empty)
+    assertEquals(check(returning), Vector.empty)
+    assertEquals(notAllowed(check(withDatum)), (Set(h), Set.empty[Bytes]))
   }
 
   // ---- the reference's own refusals
 
-  private final case class Refused(label: String, era: Era, tx: Tx, reason: Node)
+  private final case class Refused(label: String, era: Era, bytes: Bytes, tx: Tx, reason: Node)
 
   private def hex(text: String): Bytes = Bytes.fromHex(text).fold(e => fail(e.message), identity)
 
@@ -165,6 +187,7 @@ class SupplementalDatumSuite extends FunSuite:
         Refused(
           text("label"),
           era,
+          hex(text("tx")),
           Tx.fromEnvelope(hex(text("tx")), era).fold(e => fail(e.message), identity),
           Cbor.decode(hex(text("reason"))).fold(e => fail(s"$e"), identity)
         )
@@ -231,24 +254,16 @@ class SupplementalDatumSuite extends FunSuite:
       }
       val expected = recordedPayload(r)
       assertEquals(expected, (datums, Set.empty[Bytes]))
+      // the era's UTXOW on the submission its decoder reads
       assertEquals(
-        TestLedger.verdict(
-          r.tx.body.id,
-          TxChecks.datumChecks(
-            r.tx,
-            r.tx.body.inputs.zip(spent).toMap,
-            Vector.empty,
-            Map.empty
-          )(using TestLedger.usualEra((TestLedger.params(pv)).protocolMajor.toInt))
-        ),
-        Left(
-          LedgerFailure.Rejected(
-            r.tx.body.id,
-            PredicateFailure.utxow(
-              UtxowFailure.NotAllowedSupplementalDatums(expected._1, expected._2)
-            )
+        notAllowed(
+          era.EraTxChecks.datums(
+            r.era,
+            era.EraTxChecks.Read.Envelope(r.bytes),
+            r.tx.body.inputs.zip(spent).toMap
           )
-        )
+        ),
+        expected
       )
     }
   }
@@ -258,27 +273,30 @@ class SupplementalDatumSuite extends FunSuite:
     val keyOut = TestLedger
       .out(TestLedger.key().address(), 5000000)
       .copy(datum = Datum.Hash(hashOf(extra)))
-    val only = base.tx.copy(
-      body = base.tx.body.copy(inputs = base.tx.body.inputs.take(1)),
-      witnesses = base.tx.witnesses.copy(datums = Vector(extra), datumsRaw = None)
-    )
-    assertEquals(
-      TestLedger.verdict(
-        only.body.id,
-        TxChecks.datumChecks(
-          only,
-          Map(only.body.inputs.head -> keyOut),
-          Vector.empty,
-          Map.empty
-        )(using TestLedger.usualEra((base.params).protocolMajor.toInt))
-      ),
-      Left(
-        LedgerFailure.Rejected(
-          only.body.id,
-          PredicateFailure.utxow(
-            UtxowFailure.NotAllowedSupplementalDatums(Set(hashOf(extra)), Set.empty)
+    // the base's first input alone, spending a key-locked output with the datum's hash, and the
+    // datum as the only witness datum
+    val first = base.tx.body.inputs.headOption.getOrElse(fail("no input"))
+    val parts = era.EraTxChecks.withWitnesses(
+      era.EraTxChecks.withBody(
+        baseParts,
+        0 -> Some(
+          CborValue.Arr(
+            Vector(
+              node(
+                CborValue.Arr(
+                  Vector(node(CborValue.ByteString(first.id)), node(CborValue.UInt(first.index)))
+                )
+              )
+            )
           )
         )
-      )
+      ),
+      4 -> Some(CborValue.Arr(Vector(decoded(extra))))
+    )
+    assertEquals(
+      notAllowed(
+        era.EraTxChecks.datums(Era.Conway, era.EraTxChecks.Read.Parts(parts), Map(first -> keyOut))
+      ),
+      (Set(hashOf(extra)), Set.empty[Bytes])
     )
   }

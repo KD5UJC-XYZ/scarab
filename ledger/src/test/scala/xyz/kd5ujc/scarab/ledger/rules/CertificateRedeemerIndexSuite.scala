@@ -6,7 +6,8 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
 import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgerPredFailure
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** The scripts a transaction needs and the redeemers its UTXOW asks for (cardano-ledger f649f975).
   * Before Conway a certificate that occurs again takes the redeemer index of its first occurrence
@@ -103,6 +104,8 @@ class CertificateRedeemerIndexSuite extends FunSuite:
         account,
         GovAction.TreasuryWithdrawals(Vector(account -> BigInt(1)), Some(script.hash))
       )
+    val votes =
+      Vector(voter -> Vector(GovActionId(Bytes(Vector.fill(32)(0x07.toByte)), 0) -> Vote.Yes))
     val body = TestLedger.body(
       "missing-governance-redeemers",
       Vector(funding, locked),
@@ -111,23 +114,40 @@ class CertificateRedeemerIndexSuite extends FunSuite:
       certificates = Vector(delegation),
       withdrawals = Map(account -> BigInt(0)),
       mint = Map(script.hash -> Map(Bytes(Vector(0x41.toByte)) -> BigInt(1))),
-      votes =
-        Vector(voter -> Vector(GovActionId(Bytes(Vector.fill(32)(0x07.toByte)), 0) -> Vote.Yes)),
+      votes = votes,
       proposals = Vector(proposal)
     )
-    val tx = TestLedger.tx(body, Vector(alice), Witnesses(Vector.empty, scripts = Vector(script)))
-    val spent = Map(locked -> lockedOut)
-    val needed = TxChecks.scriptsNeeded[Conway](body, spent)
-    val governance = Vector(Purpose.Voting(0, voter), Purpose.Proposing(0, proposal))
-    assertEquals(
-      TestLedger.verdict(body.id, TxChecks.redeemerChecks(tx, Map(script.hash -> script), needed)),
-      Left(
-        LedgerFailure.Rejected(
-          body.id,
-          PredicateFailure.utxow(
-            UtxowFailure.MissingRedeemers((purposes ++ governance).map(_ -> script.hash))
-          )
-        )
+    // Conway's UTXOW's `hasExactSetOfRedeemers` on the body as Conway's decoder reads it, the script
+    // its only witness script and no redeemer
+    import xyz.kd5ujc.scarab.ledger.era.EraTxChecks
+    val built = xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.tx(
+      xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Body(
+        body.inputs,
+        body.outputs,
+        body.fee,
+        certificates = body.certificates,
+        withdrawals = Map(account -> BigInt(0)),
+        votes = votes,
+        proposals = body.proposals,
+        mint = body.mint
+      ),
+      Vector(alice)
+    )
+    val parts = EraTxChecks.withWitnesses(
+      built.parts,
+      EraTxChecks.witnessKey(script.kind) -> Some(
+        EraTxChecks.scriptList(script.plutus.getOrElse(fail("no script bytes")))
       )
     )
+    val governance = Vector(Purpose.Voting(0, voter), Purpose.Proposing(0, proposal))
+    EraTxChecks.redeemers(Era.Conway, EraTxChecks.Read.Parts(parts), Map(locked -> lockedOut)) match
+      case Vector(xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxowPredFailure.MissingRedeemers(ps)) =>
+        assertEquals(
+          ps.toList.toVector.map {
+            case (p: xyz.kd5ujc.scarab.ledger.era.conway.ConwayPlutusPurpose[?], h) => (p.tag, h)
+            case other => fail(s"not Conway's purpose: $other")
+          },
+          (purposes ++ governance).map(p => (p.tag, script.hash))
+        )
+      case other => fail(s"not the missing redeemers: $other")
   }
