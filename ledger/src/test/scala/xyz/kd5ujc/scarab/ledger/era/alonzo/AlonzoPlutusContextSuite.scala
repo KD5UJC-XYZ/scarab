@@ -65,7 +65,10 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * `AlonzoPlutusContextRefusalsSuite` (node) reads the refusal corpora against the UTxO set each
   * was refused on, and the matrix's requests against the reference's bytes.
   */
-class AlonzoPlutusContextSuite extends munit.FunSuite:
+class AlonzoPlutusContextSuite
+    extends munit.FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-plutus-context.jsonl"
   private val t = EraTx.alonzo
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
   private val u = EraUTxO.alonzo
@@ -580,17 +583,16 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("the value consumed and produced and the minimum fee are the flat UTXO's, on every case") {
+  recordedTest(
+    "balances",
+    "the value consumed and produced and the minimum fee are the flat UTXO's, on every case"
+  ) {
     val balances = cases.map(c =>
-      AlonzoTestKit.sameBalance(
-        c.era,
-        c.flat,
-        c.known,
-        flatParams(c),
-        Empty.certState[Alonzo],
-        c.name
-      )
+      AlonzoTestKit.sameBalance(c.era, c.known, flatParams(c), Empty.certState[Alonzo], c.name)
     )
+    cases
+      .zip(balances)
+      .foreach((c, b) => recordedAs(c.name, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(b))))
     // what the cases reach: 77 compared, 10 of them balanced (a stand-in case is not, as its inputs
     // spend stand-ins), 26 that mint or burn assets and 4 whose certificates take deposits
     assertEquals(
@@ -630,7 +632,10 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("the first transaction of the golden block of issue 4228 has the minimum fee 1,006,053") {
+  recordedTest(
+    "issue-4228",
+    "the first transaction of the golden block of issue 4228 has the minimum fee 1,006,053"
+  ) {
     // the golden's parameters: a fee per byte of 44, a fixed fee of 155,381 and the prices of
     // 0.0577 (memory) and 0.0000721 (steps) (`fixtures/reference/alonzo-min-fee/README.md`)
     val c = cases
@@ -645,10 +650,10 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     val eraPp = PParams[Alonzo](AlonzoPParams.fromStored(pp).fold(e => fail(e.toString), identity))
     assertEquals(u.getMinFeeTxUtxo[TxLevel.Top](eraPp, c.era, utxoOf(c)).value, BigInt(1006053))
     assertEquals(t.bodyOf.fee(t.body[TxLevel.Top](c.era)).value, BigInt(1001829))
-    assertEquals(
-      AlonzoTestKit.sameBalance(c.era, c.flat, c.known, pp, Empty.certState[Alonzo], c.name)._3,
-      BigInt(1006053)
-    )
+    val balance =
+      AlonzoTestKit.sameBalance(c.era, c.known, pp, Empty.certState[Alonzo], c.name)
+    recordedAs(c.name, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
+    assertEquals(balance._3, BigInt(1006053))
   }
 
   test("the annotated transaction holds what its members compute, on every case") {
@@ -819,7 +824,8 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "deposits",
     "a refund of a registered credential and a pool registered again count as the flat UTXO counts them"
   ) {
     val staker = Bytes(Vector.fill(28)(11.toByte))
@@ -875,7 +881,13 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     val (deposits, refunds) = ShelleyDeposits.of(pp, withPool, c.flat.body)
     // the state's deposit refunded, and one pool deposit, the other pool being registered already
     assertEquals((deposits, refunds), (pp.poolDeposit, BigInt(2000000)))
-    AlonzoTestKit.sameBalance(c.era, c.flat, c.known, pp, withPool, c.name)
+    recordedAs(
+      c.name,
+      Vector(
+        xyz.kd5ujc.scarab.ledger.FlatRecording
+          .cell(AlonzoTestKit.sameBalance(c.era, c.known, pp, withPool, c.name))
+      )
+    )
   }
 
   test("an end alone is closed at its end, as Alonzo's is") {

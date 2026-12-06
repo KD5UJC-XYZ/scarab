@@ -608,6 +608,74 @@ class EraUtxosSuite extends munit.FunSuite:
   private def collected(c: Case): List[PlutusWithContext] =
     stAnnTx(c).asatPlutusScriptsWithContext.fold(es => fail(s"${c.name}: $es"), identity)
 
+  // a cell of `fixtures/pre-conway-flat-rules` tells apart two failures of a script that differ only
+  // in the context it ran with, as the whole-failure comparisons it replaced did
+  test("a script's failure differing only in its context has another recording cell") {
+    val pwc = results.iterator
+      .flatMap(r => collected(r.c))
+      .nextOption()
+      .getOrElse(fail("no script collected"))
+    val other = PlutusWithContext[pwc.L](
+      pwc.pwcProtocolVersion,
+      pwc.pwcScript,
+      pwc.pwcArgs,
+      ExUnits(pwc.pwcExUnits.mem + 1, pwc.pwcExUnits.steps),
+      pwc.pwcCostModel
+    )(using pwc.plutusLanguage)
+    assertNotEquals(pwc, other)
+    // a context is the request the evaluator is given, its arguments as data whole, and its hash
+    val request = PlutusWithContext.evalRequest(pwc)
+    assertEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(pwc),
+      "W" + xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(request) +
+        xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(pwc.pwcScript.plutusRunnableScriptHash)
+    )
+    val changed =
+      request.copy(args = request.args.updated(0, xyz.kd5ujc.scarab.uplc.PlutusData.I(BigInt(1))))
+    assertNotEquals(request, changed)
+    // and the script hash it carries (the reference's `Eq PlutusWithContext` compares it), which the
+    // request does not hold: the same binary under another hash
+    val rehashed = PlutusWithContext[pwc.L](
+      pwc.pwcProtocolVersion,
+      pwc.pwcScript.withScriptHash(Bytes(Vector.fill(28)(0.toByte))),
+      pwc.pwcArgs,
+      pwc.pwcExUnits,
+      pwc.pwcCostModel
+    )(using pwc.plutusLanguage)
+    assertEquals(PlutusWithContext.evalRequest(rehashed), request)
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, pwc)),
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, rehashed))
+    )
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(
+          List(
+            ConwayUtxosEvent.SuccessfulPlutusScriptsEvent[Conway](cats.data.NonEmptyList.one(pwc))
+          )
+        ),
+      xyz.kd5ujc.scarab.ledger.FlatRecording.cell(
+        List(
+          ConwayUtxosEvent.SuccessfulPlutusScriptsEvent[Conway](
+            cats.data.NonEmptyList.one(rehashed)
+          )
+        )
+      )
+    )
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording.cell(request),
+      xyz.kd5ujc.scarab.ledger.FlatRecording.cell(changed)
+    )
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, pwc)),
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, other))
+    )
+  }
+
   /** The request of each script the reference ran, in the order it ran them. */
   private def inOrder(r: Result): List[(EvalRequest, Boolean)] =
     val byHash = collected(r.c).map(pwc => pwc.pwcScript.plutusRunnableScriptHash -> pwc).toMap

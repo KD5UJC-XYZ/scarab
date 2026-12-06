@@ -4541,7 +4541,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     Babbage cases go through the pool with the clock of the cluster's era history, the reference's bytes
     (`PastHorizonReferenceSuite`). Each era's measure refuses a transaction over the maximum size with the
     flat pool's bytes (`EraMempoolSuite`), and Babbage's over the maximum execution units with the
-    reference's nesting (`MempoolInterventionSuite`).
+    reference's nesting (`MempoolInterventionSuite`). Since slice 13b these suites, and the LEDGER, UTXOW,
+    UTXO, UTXOS, PPUP and DELEGS suites of these eras, no longer run the flat side: they hold the era rules
+    to its judgments, recorded once the two agreed (`fixtures/pre-conway-flat-rules`).
   - What differs from the flat pool, each the reference's, the bytes hand-derived from the instances
     (`LedgerFailureCborSuite`) where no recording holds them:
     - a wrong network's addresses, a `Set Addr`: in the derived `Ord Addr`'s order, a bootstrap address equal

@@ -12,11 +12,8 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   LedgerFailure,
-  PlutusStats,
-  PredicateFailure,
   TxEnv,
   TxOut as FlatTxOut,
-  Utxo,
   UtxowFailure
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -32,18 +29,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoPredFailure,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  Judge,
-  Judgment,
-  RuleT,
-  ShelleyUtxow as FlatUtxow,
-  StAnnTx as FlatStAnnTx,
-  UtxoEnv as FlatUtxoEnv,
-  contramap,
-  focus
-}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, UTxOState, UtxoTables, Word64}
+import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, UTxOState, Word64}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
@@ -52,10 +39,10 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
 /** Alonzo's UTXOW on the era types whole (`AlonzoUtxow.alonzoStyleWitness`, cardano-ledger f649f975
   * `Alonzo/Rules/Utxow.hs:294-414`): Alonzo's predicates, the MIR quorum among them, and Alonzo's
   * UTXO as its sub-rule, with Alonzo's failure family, its injections and the embedding of UTXO,
-  * held to the flat UTXOW (`ShelleyUtxow` at Alonzo, with UTXO, UTXOS and PPUP under it) and to the
-  * reference's recorded verdicts. Both rules run one level below the root, where a submitted
-  * transaction's UTXOW runs (LEDGER, UTXOW), under each reference build and both validation
-  * policies:
+  * held to the recorded judgments (`fixtures/pre-conway-flat-rules`) of the flat UTXOW
+  * (`ShelleyUtxow` at Alonzo, with UTXO, UTXOS and PPUP under it) and to the reference's recorded
+  * verdicts. Both rules run one level below the root, where a submitted transaction's UTXOW runs
+  * (LEDGER, UTXOW), under each reference build and both validation policies:
   *
   *   - the 10 Alonzo V1-context submissions, the 13 Alonzo cases of the refusal corpora with their
   *     states, the two of the forecast-horizon corpus and the 15 Alonzo bodies of
@@ -71,7 +58,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
   * The failures of UTXO are compared as `AlonzoUtxoSuite` compares them ([[AlonzoRecorded.Seen]]),
   * the others as the flat failure they project to.
   */
-class AlonzoUtxowSuite extends FunSuite:
+class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-utxow.jsonl"
   import AlonzoRecorded.*
 
   private val t = EraTx.alonzo
@@ -136,39 +124,11 @@ class AlonzoUtxowSuite extends FunSuite:
 
   // ---- the flat rule, one level down
 
-  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[Alonzo]]]
-
-  private def flatRun(
-      j: Judged,
-      validation: TxEnv.Validation,
-      build: ReferenceBuild,
-      evaluator: ScriptEvaluator[Id]
-  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[Alonzo]], Unit] =
-    import RuleT.given
-    val ctx = j.ctx.copy(validation = validation, referenceBuild = build, evaluator = evaluator)
-    summon[Judge[G, PredicateFailure]]
-      .nest(
-        FlatUtxow
-          .sts[Alonzo]
-          .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
-      )
-      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
-
-  // ---- one judgment of UTXOW both ways
+  // ---- one judgment of UTXOW
 
   private enum Outcome:
     case Refused(failures: List[WSeen])
     case Accepted(state: UTxOState[Alonzo], counters: (Long, Long, Long))
-
-  private def flatOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    flatRun(j, validation, build, j.ctx.evaluator) match
-      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatWSeenOf))
-      case RuleT.Outcome.Passed(after, _) =>
-        Outcome.Accepted(
-          after.state,
-          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
-        )
-      case other => fail(s"${j.name}: flat defect $other")
 
   /** UTXO's events, out of UTXOW's, matched in two steps. */
   private def utxoEvents(events: Events): List[AlonzoUtxoEvent[Alonzo]] =
@@ -219,19 +179,32 @@ class AlonzoUtxowSuite extends FunSuite:
 
   /** The two outcomes under `build` and `validation`, compared whole, the state field by field. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    val (flat, era) = (flatOutcome(j, validation, build), eraOutcome(j, validation, build))
-    (flat, era) match
-      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
-        assertEquals(e.utxo.utxo.toMap, f.utxo.utxo.toMap, s"${j.name}: UTxO")
-        assertEquals(e.utxo.utxo, f.utxo.utxo, s"${j.name}: UTxO record")
-        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
-        assertEquals(e.fees, f.fees, s"${j.name}: fees")
-        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
-        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
-        assertEquals(e.donation, f.donation, s"${j.name}: donation")
-        assertEquals(ec, fc, s"${j.name}: counters")
-      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    val era = eraOutcome(j, validation, build)
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build) match
+        case Left(failures) =>
+          // and each missing redeemer's purpose as the reference's encoder writes it: its index,
+          // and a spending purpose's input with the output it resolves to
+          FlatRuleCells.refused(failures.toList) + ":" +
+            xyz.kd5ujc.scarab.ledger.FlatRecording
+              .cell(failures.toList.flatMap(missingRedeemers(j)))
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused"))
+    )
     era
+
+  /** The purposes of a `MissingRedeemers` failure in their stored form
+    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    */
+  private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
+    f match
+      case AlonzoUtxowPredFailure.MissingRedeemers(ps) =>
+        ps.toList.map((p, h) => (AlonzoRecorded.storedPurpose(j)(p), h))
+      case _ => Nil
 
   /** [[same]] under every build and both policies, each outcome by its build and policy. */
   private def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
@@ -271,7 +244,8 @@ class AlonzoUtxowSuite extends FunSuite:
   /** UTXOW's own failures the corpora reach, under 11.1 and `All`. */
   private val corporaReach = Vector("MissingVKeyWitnesses")
 
-  test(
+  recordedTest(
+    "v1-context-submissions",
     "the V1-context submissions: the flat UTXOW's judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c))))
@@ -287,7 +261,8 @@ class AlonzoUtxowSuite extends FunSuite:
     assertEquals(outcomes.count(_._3.isInstanceOf[Outcome.Accepted]), 6)
   }
 
-  test(
+  recordedTest(
+    "refusal-corpora-alonzo",
     "the refusal corpora's Alonzo cases: the flat UTXOW's judgment and state, and the reference's bytes"
   ) {
     val outcomes = refusals.map(r => r -> everyWay(r.judged))
@@ -309,7 +284,10 @@ class AlonzoUtxowSuite extends FunSuite:
     assertEquals(alone.size, 9)
   }
 
-  test("the forecast-horizon corpus's Alonzo cases: accepted as the reference accepted them") {
+  recordedTest(
+    "forecast-horizon-corpus",
+    "the forecast-horizon corpus's Alonzo cases: accepted as the reference accepted them"
+  ) {
     val outcomes = horizon.map((j, accepted) => (j, accepted, everyWay(j)))
     assertEquals(
       outcomes.map((j, accepted, o) => (j.name.split('/').last, accepted, names(o))),
@@ -320,7 +298,8 @@ class AlonzoUtxowSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "pre-conway-utxo",
     "the pre-Conway UTXO corpus's Alonzo bodies: the flat UTXOW's failures, each build and policy"
   ) {
     assertEquals(measured.size, 15)
@@ -347,7 +326,10 @@ class AlonzoUtxowSuite extends FunSuite:
   /** A native script that never holds (`RequireAnyOf []`). */
   private val never = arr(uint(2), arr())
 
-  test("the signatures: a body its witnesses do not sign, checked on the signal alone") {
+  recordedTest(
+    "signatures-body-witnesses",
+    "the signatures: a body its witnesses do not sign, checked on the signal alone"
+  ) {
     assertEquals(
       ownByPolicy(withTx(plain)(put(15, uint(0)))),
       Map(
@@ -363,7 +345,10 @@ class AlonzoUtxowSuite extends FunSuite:
     * needed ones exactly, the missing reported before the extraneous. Babbage runs the needed
     * native scripts alone, under every policy, and reports the extraneous first (P1).
     */
-  test("P1: every native script provided, on the signal alone, and the missing before the extra") {
+  recordedTest(
+    "p1-native-script",
+    "P1: every native script provided, on the signal alone, and the missing before the extra"
+  ) {
     val extra = withTx(plain)(identity, Some(put(1, arr(never))))
     assertEquals(
       ownByPolicy(extra),
@@ -395,7 +380,8 @@ class AlonzoUtxowSuite extends FunSuite:
     * `Alonzo/TxAuxData.hs:363-373`), so a Plutus script that does not deserialise is
     * `InvalidMetadata`.
     */
-  test(
+  recordedTest(
+    "auxiliary-data-hash",
     "the auxiliary data: its hash missing, the data missing, a hash that differs, a bad script"
   ) {
     val empty = Bytes(Vector(0xa0.toByte))
@@ -425,7 +411,7 @@ class AlonzoUtxowSuite extends FunSuite:
     * f649f975), which Alonzo runs after the witnesses needed (`Alonzo/Rules/Utxow.hs:354-360`) and
     * Babbage before every other predicate (`babbageUtxowMirTransition`, P1).
     */
-  test("P1: the MIR quorum after the witnesses, met and short") {
+  recordedTest("p1-mir-quorum", "P1: the MIR quorum after the witnesses, met and short") {
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
     val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
     val j = withTx(plain)(put(4, arr(mir)))
@@ -481,7 +467,8 @@ class AlonzoUtxowSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "datums-spent-plutus",
     "the datums: a spent Plutus output with none, one the witnesses lack, one extra; the integrity"
   ) {
     // the case's spent key output locked instead by its Plutus policy's script, with no datum
@@ -569,7 +556,10 @@ class AlonzoUtxowSuite extends FunSuite:
     * Plutus script with no redeemer, its purpose as the flat failure names it
     * ([[AlonzoPlutusPurpose.toStored]]), the minting policy at its index.
     */
-  test("a needed Plutus script with no redeemer: MissingRedeemers, its purpose in its flat form") {
+  recordedTest(
+    "needed-plutus-script",
+    "a needed Plutus script with no redeemer: MissingRedeemers, its purpose in its flat form"
+  ) {
     val j = withTx(plain)(identity, Some(_.filterNot(f => isKey(5)(f._1))))
     val o = everyWay(j)
     assert(own(o).contains("MissingRedeemers"), own(o).toString)

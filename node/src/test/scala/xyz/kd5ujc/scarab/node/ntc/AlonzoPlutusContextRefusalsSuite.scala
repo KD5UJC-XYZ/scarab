@@ -56,7 +56,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     encodes to the reference's `PlutusWithContext` bytes whole.
   * The refusal corpora carry no era history, so slot `s` is the time `s` seconds for both paths.
   */
-class AlonzoPlutusContextRefusalsSuite extends FunSuite:
+class AlonzoPlutusContextRefusalsSuite
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-plutus-context-refusals.jsonl"
   private given ShelleyBasedEra[Alonzo] = ShelleyBasedEra.SAlonzo
   private val t = EraTx.alonzo
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -202,7 +205,8 @@ class AlonzoPlutusContextRefusalsSuite extends FunSuite:
     assertEquals(v1, ScriptContexts.txInfo(PlutusLanguage.V1, s.flat, s.env), s.label)
     v1
 
-  test(
+  recordedTest(
+    "corpora",
     "every Alonzo case of the refusal corpora: TxInfos, contexts, scripts and keys are the flat path's"
   ) {
     // the Alonzo cases of the corpora: a loader that loses one fails here
@@ -230,7 +234,8 @@ class AlonzoPlutusContextRefusalsSuite extends FunSuite:
         s.label
       )
       val balance =
-        AlonzoTestKit.sameBalance(s.era, s.flat, s.known, s.params, s.cert, s.label)
+        AlonzoTestKit.sameBalance(s.era, s.known, s.params, s.cert, s.label)
+      recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
       (info, collected, needed(s).size, balance)
     }
     // what the cases reach: 13 TxInfos, every one built; three requests, no failure to collect, and

@@ -78,7 +78,10 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     protocolEra: ProtocolEra,
     refusalEra: RefusalEra
 )(using d: DelegsEra[E], sbe: ShelleyBasedEra[E])
-    extends FunSuite:
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = s"delegs-corpus-${name.toLowerCase}.jsonl"
+
   /** The certificates of a transaction of the era, read by the era's decoder at the 11.1 layout. */
   protected def certificatesOf(envelope: Bytes): Vector[TxCert[E]]
 
@@ -279,7 +282,7 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
       cert,
       certs
     )
-    assertEquals(b.era, b.flat)
+    recordedAs(s"${slot.toBigInt}", Vector(b.cell))
     b.told.foreach(told =>
       assertEquals(
         told,
@@ -312,7 +315,8 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     assertEquals(captures.view.mapValues(_.certificates).toMap, certificates)
   }
 
-  test(
+  recordedTest(
+    "name-captures-certificates",
     s"$name: the captures' certificates, each transaction's on the state before it: accepted both ways, the state after the block the node's"
   ) {
     val judged = captures.toVector
@@ -345,7 +349,7 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
                 d.certState(drained),
                 certificatesOf(envelope)
               )
-              assertEquals(b.era, b.flat, what)
+              recordedAs(s"$what $i", Vector(b.cell))
               b.era match
                 case Outcome.Accepted(state) => d.certState.flip(state)
                 case refused                 => fail(s"$what transaction $i: $refused")
@@ -364,9 +368,44 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     // no captured transaction with certificates fails its scripts
     assertEquals(applied + skipped, certificates.values.sum)
     assertEquals(skipped, 0)
+    // the counts too, so that an era whose captures hold no certificate has a row of its own
+    recordedAs("certificates", Vector(s"$applied/$skipped"))
   }
 
-  test(
+  /** The certificates `nes` makes judged on it, together and each alone, then those accepted alone
+    * with a fresh account registered and delegated: the outcomes, those alone, and the joint one.
+    */
+  private def sweep(
+      c: Capture,
+      dir: String,
+      fresh: Credential[Staking],
+      slot: SlotNo,
+      nes: NewEpochState[E]
+  ): (Vector[Outcome], Vector[Outcome], Outcome) =
+    val epoch = right("epoch")(EpochNo.fromBigInt(c.globals.epochOf(slot.toBigInt)))
+    val certs = made(c.globals, nes, epoch)
+    assert(certs.nonEmpty, s"$dir $slot")
+    val whole = judge(c.globals, nes, slot, certs)
+    val each = certs.map(cert => cert -> judge(c.globals, nes, slot, Vector(cert)))
+    // the certificates accepted alone, together, with a fresh account registered and delegated
+    val pool = d.certState(nes.es.ls.cert).pState.stakePools.headOption.map(_._1)
+    val kept = each.collect { case (cert, Outcome.Accepted(_)) => cert }
+    val together =
+      kept ++ (t.mkRegTxCert(fresh) +: pool.map(t.mkDelegStakeTxCert(fresh, _)).toVector)
+    val joint = judge(c.globals, nes, slot, together)
+    joint match
+      case Outcome.Accepted(after) =>
+        assertEquals(
+          after.dState.accounts.states.get(fresh).map(_.ptr),
+          Some(node.Ptr.ofCertificate(slot.toBigInt, 0, kept.size)),
+          s"$dir $slot"
+        )
+        assertEquals(after.dState.accounts.states.get(fresh).flatMap(_.pool), pool)
+      case Outcome.Refused(_) => ()
+    (whole +: each.map(_._2), each.map(_._2), joint)
+
+  recordedTest(
+    "name-state-captures-2",
     s"$name: on every state of the captures, the certificates its state makes, together and each alone"
   ) {
     val fresh = Credential.KeyHashObj[Staking](
@@ -378,27 +417,7 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     captures.toVector.sortBy(_._1).foreach { (dir, c) =>
       assertEquals(c.states.size, states(dir), dir)
       val judged = c.states.map { (slot, nes) =>
-        val epoch = right("epoch")(EpochNo.fromBigInt(c.globals.epochOf(slot.toBigInt)))
-        val certs = made(c.globals, nes, epoch)
-        assert(certs.nonEmpty, s"$dir $slot")
-        val whole = judge(c.globals, nes, slot, certs)
-        val each = certs.map(cert => cert -> judge(c.globals, nes, slot, Vector(cert)))
-        // the certificates accepted alone, together, with a fresh account registered and delegated
-        val pool = d.certState(nes.es.ls.cert).pState.stakePools.headOption.map(_._1)
-        val kept = each.collect { case (cert, Outcome.Accepted(_)) => cert }
-        val together =
-          kept ++ (t.mkRegTxCert(fresh) +: pool.map(t.mkDelegStakeTxCert(fresh, _)).toVector)
-        val joint = judge(c.globals, nes, slot, together)
-        joint match
-          case Outcome.Accepted(after) =>
-            assertEquals(
-              after.dState.accounts.states.get(fresh).map(_.ptr),
-              Some(node.Ptr.ofCertificate(slot.toBigInt, 0, kept.size)),
-              s"$dir $slot"
-            )
-            assertEquals(after.dState.accounts.states.get(fresh).flatMap(_.pool), pool)
-          case Outcome.Refused(_) => ()
-        (whole +: each.map(_._2), each.map(_._2), joint)
+        recordedGroup(s"$dir ${slot.toBigInt}")(sweep(c, dir, fresh, slot, nes))
       }
       val each = judged.flatMap(_._2)
       assertEquals(
@@ -481,7 +500,8 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
 
   private val certificateFamilies: Set[Family] = Set(Family.DELEGS, Family.DELEG, Family.POOL)
 
-  test(
+  recordedTest(
+    "name-refusal-corpora",
     s"$name: the refusal corpora's cases with certificates: the same judgment both ways, the reference's verdict"
   ) {
     assertEquals(recorded.size, refusalCases)
@@ -494,7 +514,8 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     }
   }
 
-  test(
+  recordedTest(
+    "name-cases-other",
     s"$name: the cases other rules refuse too: DELEGS's failures, each the reference's constructor and value"
   ) {
     val together = recorded.filter(r =>

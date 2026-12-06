@@ -8,15 +8,14 @@ import cats.syntax.all.*
 import monocle.Lens
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
-  Certificate,
   DelegFailure,
+  FlatRecording,
   LedgerDefect,
   PoolFailure,
   Pot,
   PredicateFailure,
   ProtocolParams,
-  TestLedger,
-  TxEnv
+  TestLedger
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTestKit}
@@ -47,16 +46,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyDelplPredFailure,
   ShelleyPoolPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Convert,
-  DelegsEnv as FlatDelegsEnv,
-  Globals,
-  Judge,
-  Judgment,
-  RuleT,
-  ShelleyDelegs as FlatDelegs,
-  focus
-}
+import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals, Judge, Judgment, RuleT, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -294,43 +284,15 @@ object EraDelegsRun:
     case ReregisterPool(pool: Bytes)
     case NewEpoch(epoch: EpochNo)
 
-  /** One judgment both ways: what the era rules and the flat rules came to, and what the era rules
-    * told where they accepted.
+  /** One judgment of the era rules: what they came to, what they told where they accepted, and the
+    * judgment as `fixtures/pre-conway-flat-rules` holds it, recorded once the flat DELEGS gave the
+    * same before it was deleted: `R:` and the cell of the failures whole, or `A:`, the cell of the
+    * state after and that of the events.
     */
-  final case class Both(era: Outcome, flat: Outcome, told: Option[Vector[Told]])
+  final case class Both(era: Outcome, told: Option[Vector[Told]], cell: String)
 
-  /** The flat rules' context of `slot` in `epoch`, of the geometry the era rules ask (`Globals`).
-    */
-  def ctx(globals: Globals, slot: SlotNo, epoch: EpochNo, txIx: TxIx): TxEnv =
-    TestLedger.env.copy(
-      slot = slot.toBigInt,
-      epoch = epoch.toBigInt,
-      txIndex = txIx.index,
-      network = globals.networkId.wire,
-      firstSlotNextEpoch = globals.firstSlot(epoch.toBigInt + 1),
-      stabilityWindow = globals.stabilityWindow,
-      updateQuorum = globals.quorum
-    )
-
-  /** The flat DELEGS on `certificates`. */
-  def flat(
-      globals: Globals,
-      ctx: TxEnv,
-      pp: ProtocolParams,
-      account: ChainAccountState,
-      state: ShelleyCertState,
-      certificates: Vector[Certificate],
-      policy: RuleT.Policy
-  ) =
-    Judgment.run(FlatDelegs, policy)(
-      globals,
-      FlatDelegsEnv(ctx, pp, Bytes.empty, account),
-      state,
-      certificates
-    )
-
-  /** DELEGS both ways on `certificates` of the transaction at `txIx` in `slot`, from `state`, the
-    * parameters `pp` and the chain's accounts `account`. A defect of either side fails the suite.
+  /** The era's DELEGS on `certificates` of the transaction at `txIx` in `slot`, from `state`, the
+    * parameters `pp` and the chain's accounts `account`. A defect fails the suite.
     */
   def both[E <: EraTag](
       globals: Globals,
@@ -344,24 +306,18 @@ object EraDelegsRun:
       policy: RuleT.Policy = RuleT.Policy.Accumulate
   )(using d: DelegsEra[E]): Both =
     val env = DelegsEnv[E](slot, epoch, txIx, d.pparams(pp), d.tx(), account)
-    val eraOutcome = era[E](globals, env, d.certState.flip(state), certificates, policy) match
+    val judged = era[E](globals, env, d.certState.flip(state), certificates, policy)
+    val eraOutcome = judged match
       case Left(defect)          => munit.Assertions.fail(s"era defect $defect")
       case Right(Left(failures)) => (Outcome.Refused(failures.toList.map(flatOf[E])), None)
       case Right(Right((after, events))) =>
         (Outcome.Accepted(d.certState(after)), Some(events.toVector.map(toldOf[E])))
-    val flatOutcome = flat(
-      globals,
-      ctx(globals, slot, epoch, txIx),
-      pp,
-      account,
-      state,
-      certificates.map(c => BabbageTestKit.flatCertRep(d.rep.shelleyTxCert(c))),
-      policy
-    ) match
-      case Left(defect)          => munit.Assertions.fail(s"flat defect $defect")
-      case Right(Left(failures)) => Outcome.Refused(failures.toList)
-      case Right(Right(after))   => Outcome.Accepted(after)
-    Both(eraOutcome._1, flatOutcome, eraOutcome._2)
+    val cell = judged match
+      case Right(Left(failures)) => "R:" + FlatRecording.cell(failures.toList)
+      case Right(Right((after, events))) =>
+        s"A:${FlatRecording.cell(d.certState(after))}:${FlatRecording.cell(events.toList)}"
+      case Left(defect) => munit.Assertions.fail(s"era defect $defect")
+    Both(eraOutcome._1, eraOutcome._2, cell)
 
   /** What DELEGS tells of `certificates` from a state whose pools are `pools`, in the epoch
     * `epoch`: a pool registered, or registered again (by the state or an earlier certificate), and
