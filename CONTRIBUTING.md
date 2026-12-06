@@ -183,17 +183,16 @@ from a capture says so.
 
 Every pull request gets an independent review of its final diff before it is marked ready, whatever its level: by
 someone other than its author, and for agent work by a read-only Codex review. The reviewer makes no edits; the
-review is recorded with the disposition of each finding (fixed in which commit, or rejected and why), in one of two
-ways: posted on the pull request, as a comment or a pull request review, that the body's "Independent review" section
-links and summarises (the verdict and each finding's disposition), or, for a pull request created before the cutoff
-below, written in that section itself. A review by the agent that wrote
+review is posted on the pull request, as a comment or a pull request review, with the disposition of each finding
+(fixed in which commit, or rejected and why) in it or in a comment beside it. The description holds no review: no
+"Independent review" section, no summary and no link (a pull request created before the cutoff below recorded it in
+that section, linked or written there). A review by the agent that wrote
 the change does not replace it, and a failed, cancelled or empty run is no review. Fixes that change more than wording get a second review, scoped to the fix
 commits. The recipe is [Get an independent review](docs/playbooks/review-a-change.md). `scripts/pr_policy.py`
-refuses a pull request that is not a draft unless the section links a comment or a review of that pull request
-(`https://github.com/<repository>/pull/<number>#issuecomment-<id>`, or `#pullrequestreview-<id>`), or, before the
-cutoff, holds the review itself, written in the section (at least 25 words of visible prose, not counting code, link destinations, hidden reference definitions or the attribution line); another link, such as the
-attribution line a body ends with, does not count. A draft passes, so a pull request stays a draft until its review
-is posted.
+refuses a pull request that is not a draft unless a review posted on it covers its final head, and refuses one whose
+description has an "Independent review" section; a draft passes, so a pull request stays a draft until its review is
+posted. (Before the cutoff, the check read the section instead: a link to a comment or a review of that pull request,
+or the review written there, at least 25 words of visible prose.)
 
 An agent's review runs through `scripts/codex_review.py`, which pins the reviewer's model and runs it with a read-only
 file system and the network, with live web search requested. The review's reasoning effort follows the risk of the
@@ -209,21 +208,27 @@ change; the script holds the model and these floors, and refuses an effort below
 A higher effort is always allowed; use it where a change could split the chain from the reference. The script writes
 the review with a stamp on its first line: the model and the effort its session file records. Post it as it is
 written, stamp first, as a comment or as the body of a pull request review (a workspace fork of a security advisory
-takes no comments, so there the author's own pull request review carries it), and link it in the section, beside the
-verdict and the dispositions.
+takes no comments, so there the author's own pull request review carries it). Nothing about it goes in the
+description.
 
-For a pull request created at or after the cutoff that `scripts/pr_policy.py` sets (`STAMP_CUTOFF`), a review written
-in the section no longer counts: the section links the review, posted as a comment or a pull request review, and
-prose there, such as the summary and the dispositions, goes beside the link. The check also refuses a section that
-does not show who reviewed: it must link a comment or a submitted pull request review that starts with the stamp, or
-a GitHub review submitted by a person other than the author. Every stamp the section links names a model the script accepts (`MODELS`, the pinned
-one first, so that a change of the pin does not refuse the stamps already posted) at an effort no lower than the floor
-for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
+For a pull request created at or after the cutoff that `scripts/pr_policy.py` sets (`STAMP_CUTOFF`), the check reads
+the review from the pull request's comments and reviews, never from its description, and requires that it covers the
+final head: a GitHub review submitted by a person other than the author, or the stamps of `scripts/codex_review.py`
+forming a chain, among the stamps the author posted. One stamp names the pull request's head (`head=`, the full
+commit); each review of fix commits (`scope=fixes`) starts at a head another stamp names (`from=`), down to a review of
+the whole diff (`scope=full`) whose `from=` is the pull request's merge base; any chain that gets there passes, and a
+GitHub review counts only for the commit it names. A commit after the last reviewed head leaves the head uncovered
+until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted, which holds
+while that head is still an ancestor of the new one and the merge base is unchanged; otherwise (an amended or
+force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
+stamp of the chain names a model the script accepts
+(`MODELS`, the pinned one first, so that a change of the pin does not refuse the stamps already posted) at an effort no
+lower than the floor for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
 default model; it is not a signature. An older pull request keeps the rule of the paragraph before the table. The
 check runs on a push or a body edit, so after posting or correcting a review, edit the body or run the check again.
-The model, the floors and the stamp are the owner's decision of 2026-11-18; the check as it stands (the stamp on a
-linked comment or pull request review, no review written in the section from the cutoff, the list of accepted models,
-the cutoff, and no requirement that a linked review reach the head) is the owner's decision of 2026-12-02
+The model, the floors and the stamp are the owner's decision of 2026-11-18; the stamp, the list of accepted models
+and the cutoff are the owner's decision of 2026-12-02; reading the review from the pull request, never its
+description, and requiring that it covers the final head is the owner's decision of 2026-12-06
 ([decisions register](docs/decisions.md#process)).
 
 ### The one scenario per area
@@ -399,7 +404,8 @@ A claim of compatibility needs evidence a reader can check:
   ([FMT-1](docs/design-rules.md#fmt-1)), a bot's pull request included; and, except for a bot's pull request and a
   promotion of `dev`, the level, its floor from the changed files (a file other than documentation makes it at
   least 1, the persisted-format register, the storage format manifest or its guard at least 3), both sections, and
-  the "Independent review" section of a pull request that is not a draft
+  the independent review of a pull request that is not a draft (from the cutoff, read from the pull request's
+  comments and reviews)
   (decided 2026-10-29, [#400](https://github.com/KD5UJC-XYZ/scarab/issues/400#issuecomment-6506671003); both
   sections required from level 1, owner decision 2026-11-04 — [decisions register](docs/decisions.md#process),
   [#778](https://github.com/KD5UJC-XYZ/scarab/pull/778)).
