@@ -6,8 +6,16 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
+import xyz.kd5ujc.scarab.ledger.era.{IsPhase2Valid, PreConwayPool}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxoPredFailure,
+  AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
+  ShelleyLedgerPredFailure,
+  ShelleyUtxowPredFailure
+}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.plutus.{ExUnits, UplcScripts}
 
 /** UTXOS runs in every era from Alonzo whatever the protocol version (cardano-ledger f649f975):
   * Alonzo's `utxosTransition` (`Alonzo/Rules/Utxos.hs:159-216`) and Babbage's
@@ -15,46 +23,59 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
   * transaction that fails phase 2 pays its collateral (`Alonzo/Rules/Utxo.hs:775-784`,
   * `Babbage/Rules/Utxo.hs:474-485`, `collAdaBalance`, `Babbage/Collateral.hs:30-41`). A chain that
   * starts Alonzo by epoch (`TestAlonzoHardForkAtEpoch`) keeps the version of the era before it, so
-  * Alonzo is checked here at version 4, through the UTXO rule's entry point (`ShelleyUtxo.sts`,
-  * which embeds UTXOS), so that no check of UTXOW takes part.
+  * Alonzo is checked here at version 4, through its LEDGER as the pool judges a submitted
+  * transaction ([[xyz.kd5ujc.scarab.ledger.era.PreConwayPool]]), the transaction read by Alonzo's
+  * decoder.
   */
 class EraNotVersionUtxosSuite extends FunSuite:
   private val ada = BigInt(1000000)
   private val alice = key()
   private val bob = key()
 
-  /** The UTXO rule of Alonzo on `t` in a state holding `funds`, with the parameters of protocol
-    * version `pv` in force.
+  /** Alonzo's LEDGER on `t`, signed by alice, in a state holding `funds`, with the parameters of
+    * protocol version `pv` in force: the failures, or the state after it with the number of scripts
+    * the admission collected.
     */
   private def run(
       pv: Int,
       funds: Vector[(TxIn, TxOut)],
       t: Tx,
       ctx: TxEnv
-  ): Either[LedgerFailure, Counted[UTxOState[Alonzo]]] =
-    val nes = NativeRules.stateIn[Alonzo](pv, funds)
-    val ls = nes.es.ls
-    val pre = summon[PreConway[Alonzo]]
-    JudgedSts(ShelleyUtxo.sts[Alonzo])(LedgerFailure.Rejected(t.body.id, _))(
-      NativeRules.globalsOf(ctx),
-      UtxoEnv(ctx, params(pv), pre.cert.get(ls)),
-      Counted(ls.utxo, PlutusStats.zero),
-      StAnnTx(t, ls.utxo.utxo.utxo)
-    )
+  ): Either[Vector[ShelleyLedgerPredFailure[Alonzo]], (LedgerState[Alonzo], Long)] =
+    val pp = params(pv)
+    PreConwayPool
+      .judge[Alonzo](
+        Build.funded(Build.nes[Alonzo](5, pp), funds.toMap),
+        pp,
+        PreConwayPool.parts(t, Vector(alice)),
+        ctx
+      )
+      .map((after, validated) => (after, PreConwayPool.alonzo.collected(validated)))
 
-  private def rule(r: Either[LedgerFailure, ?]): String = r match
-    case Left(LedgerFailure.Rejected.Single(_, f)) => f.ruleName
-    case Left(other)                               => other.message
-    case Right(_)                                  => "accepted"
+  /** The refusal's one failure, if it is UTXOS's tag mismatch: the flag it names. */
+  private def mismatch(r: Either[Vector[ShelleyLedgerPredFailure[Alonzo]], ?]): IsPhase2Valid =
+    def utxow(w: AlonzoUtxowPredFailure[Alonzo]) = w match
+      case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(f) => shelley(f)
+      case other                                                     => fail(s"not UTXO's: $other")
+    def shelley(w: ShelleyUtxowPredFailure[Alonzo]) = w match
+      case ShelleyUtxowPredFailure.UtxoFailure(u) => utxo(u)
+      case other                                  => fail(s"not UTXO's: $other")
+    def utxo(u: AlonzoUtxoPredFailure[Alonzo]) = u match
+      case AlonzoUtxoPredFailure.UtxosFailure(AlonzoUtxosPredFailure.ValidationTagMismatch(f, _)) =>
+        f
+      case other => fail(s"not a validation tag mismatch: $other")
+    r match
+      case Left(Vector(ShelleyLedgerPredFailure.UtxowFailure(w))) => utxow(w)
+      case other => fail(s"not one failure of UTXOW: $other")
 
   test("Alonzo at version 4 refuses a transaction flagged invalid with no script to fail") {
     // no script: the evaluation of none passes (`Passes []`), against the flag
     val in = txIn(1)
     val b = body("plain", Vector(in), Vector(out(bob.address(), 40 * ada)), 60 * ada)
-    val flagged = tx(b, Vector(alice), isValid = false)
+    val flagged = tx(b, Vector.empty, isValid = false)
     assertEquals(
-      rule(run(4, Vector(in -> out(alice.address(), 100 * ada)), flagged, env)),
-      "ValidationTagMismatch"
+      mismatch(run(4, Vector(in -> out(alice.address(), 100 * ada)), flagged, env)),
+      IsPhase2Valid.Phase2Invalid
     )
   }
 
@@ -62,7 +83,8 @@ class EraNotVersionUtxosSuite extends FunSuite:
     * ada, and the state holding both.
     */
   private object Locked:
-    val plutus = Script.plutus(ScriptKind.PlutusV1, Bytes(Vector.fill(10)(7)))
+    val plutus =
+      Script.plutus(ScriptKind.PlutusV1, UplcScripts.compile("(program 1.0.0 (con integer 1))"))
     private val scriptAddress =
       Address.decode(Bytes(0x70.toByte +: plutus.hash.value)).fold(e => fail(e.toString), identity)
     private val datum = Bytes(Vector(0x01))
@@ -75,42 +97,57 @@ class EraNotVersionUtxosSuite extends FunSuite:
     )
     private val pp = params(4)
     private val units = ExUnits(1000, 1000000)
+    // above the minimum of the encoded transaction (1 per byte and 100) and its scripts' price
     private val fee =
-      BigInt(100 + 100) + (pp.priceMem * Rational(1000) + pp.priceSteps * Rational(1000000)).ceil
+      BigInt(2000) + (pp.priceMem * Rational(1000) + pp.priceSteps * Rational(1000000)).ceil
+    private val redeemers = Vector(Redeemer(0, 0, Bytes(Vector(0x01)), units))
     private val wits = Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
       datums = Vector(datum),
-      redeemers = Vector(Redeemer(0, 0, Bytes(Vector(0x01)), units))
+      redeemers = redeemers,
+      redeemersRaw = Some(RedeemerIndexCases.listed(redeemers)),
+      datumsRaw = Some(Bytes(Vector(0x81, 0x01).map(_.toByte)))
     )
-    private val b = body(
+    private def b(hash: Option[Bytes]) = body(
       "plutus",
       Vector(lockedIn),
       Vector(out(bob.address(), 50 * ada - fee)),
       fee,
-      collateral = Vector(collateralIn)
+      collateral = Vector(collateralIn),
+      scriptDataHash = hash
     )
-    def spending(isValid: Boolean): Tx = tx(b, Vector(alice), wits, isValid = isValid)
+    def spending(isValid: Boolean): Tx =
+      val hash = ScriptIntegrity.hash[Alonzo](tx(b(None), Vector.empty, wits), pp, Set(plutus.kind))
+      tx(b(hash), Vector.empty, wits, isValid = isValid)
 
   test("Alonzo at version 4 evaluates the scripts against the is_valid flag") {
     val failing = env.copy(evaluator = scripted(false))
     assertEquals(
-      rule(run(4, Locked.funds, Locked.spending(isValid = true), failing)),
-      "ValidationTagMismatch"
+      mismatch(run(4, Locked.funds, Locked.spending(isValid = true), failing)),
+      IsPhase2Valid.Phase2Valid
     )
     val passing = env.copy(evaluator = scripted(true))
-    val valid = run(4, Locked.funds, Locked.spending(isValid = true), passing)
-      .fold(f => fail(f.message), identity)
-    assertEquals((valid.plutus.succeeded, valid.plutus.failed), (1L, 0L))
+    val (_, scripts) = run(4, Locked.funds, Locked.spending(isValid = true), passing)
+      .fold(f => fail(f.toString), identity)
+    assertEquals(scripts, 1L)
   }
 
   test("Alonzo at version 4 takes the collateral of a transaction that fails phase 2") {
+    // admitted although flagged invalid: its one script failed (a script that passes is a tag
+    // mismatch, as above)
     val failing = env.copy(evaluator = scripted(false))
-    val after = run(4, Locked.funds, Locked.spending(isValid = false), failing)
-      .fold(f => fail(f.message), identity)
-    assertEquals((after.plutus.succeeded, after.plutus.failed), (0L, 1L))
-    val utxo = after.state.utxo.utxo
+    val (after, scripts) = run(4, Locked.funds, Locked.spending(isValid = false), failing)
+      .fold(f => fail(f.toString), identity)
+    assertEquals(scripts, 1L)
+    assertEquals(
+      mismatch(
+        run(4, Locked.funds, Locked.spending(isValid = false), env.copy(evaluator = scripted(true)))
+      ),
+      IsPhase2Valid.Phase2Invalid
+    )
+    val utxo = after.utxo.utxo.utxo
     assert(!utxo.contains(Locked.collateralIn) && utxo.contains(Locked.lockedIn))
     // the collateral's 100 ada are the fees (`collAdaBalance`, no collateral return)
-    assertEquals(after.state.fees.value, 100 * ada)
+    assertEquals(after.utxo.fees.value, 100 * ada)
   }
