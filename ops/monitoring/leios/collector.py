@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reconcile the dedicated Alloy collector after a named node container is replaced."""
 import argparse
+import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -10,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 from build_dashboard import MUSASHI, RAW
@@ -29,6 +32,62 @@ def write(path, data):
     os.replace(tmp.name, path)
 
 
+LOG_PUSH = "http://127.0.0.1:19484/loki/api/v1/push"
+
+
+def unix_second(iso):
+    return int(datetime.datetime.fromisoformat(iso[:19]).replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def push_batch(labels, batch):
+    body = json.dumps({"streams": [{"stream": labels, "values": batch}]}).encode()
+    request = urllib.request.Request(LOG_PUSH, data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        response.read()
+
+
+def forward_logs(container, labels, start, end):
+    # Docker follows rotation across its retained logs. Half-open windows also handle coincident timestamps.
+    args = ["docker", "logs", "--timestamps", "--since", str(start), "--until", str(end), container]
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as reader:
+        batch = []
+        size = 0
+        for record in reader.stdout:
+            if not any(marker in record for marker in (b"Leios", b"leios", b"forgedBlock", b"Forge.Loop.ForgedBlock", b"TraceForgedBlock", b'"Call"')):
+                continue
+            stamp, _, payload = record.rstrip(b"\r\n").partition(b" ")
+            if not re.fullmatch(rb"[0-9T:-]{19}\.[0-9]{9}Z", stamp):
+                continue
+            second = unix_second(stamp.decode())
+            if start <= second < end:
+                batch.append([str(second * 10**9 + int(stamp[20:29])), payload.decode("utf-8", errors="replace")])
+                size += len(payload)
+                if size >= 256_000 or len(batch) >= 256:
+                    push_batch(labels, batch)
+                    batch, size = [], 0
+        if reader.wait() != 0:
+            raise RuntimeError("Docker could not read this container's logs")
+        if batch:
+            push_batch(labels, batch)
+
+
+def capture(state, labels, container, created, installed, end):
+    cursor = state / (labels["instance"] + ".json")
+    previous = json.loads(cursor.read_text()) if cursor.exists() else None
+    if previous is None:
+        # Start existing nodes at installation time. A later container starts at its creation time.
+        start = max(installed, unix_second(created))
+    elif previous["id"] == container:
+        start = previous["until"]
+    else:
+        start = unix_second(created)
+    if start > end:
+        return  # A backward clock adjustment cannot move a committed cursor back.
+    if start < end:
+        forward_logs(container, labels, start, end)
+    write(cursor, json.dumps({"id": container, "until": end}).encode())
+
+
 def reconcile(inventory):
     settings = json.loads(inventory.read_text())
     state = inventory.parent / "collector"
@@ -43,36 +102,34 @@ def reconcile(inventory):
             if hashlib.sha256(data).hexdigest() != DIGESTS[name]:
                 raise ValueError(f"unexpected upstream Alloy module: {name}")
             write(path, data)
-    mounts = [f"{state}:/etc/leios:ro", "positions:/var/lib/alloy"]
     metrics, logs = [], []
-    available = set(subprocess.check_output(["docker", "ps", "--format", "{{.Names}}"], text=True).splitlines())
+    errors = []
+    cutoff = int(time.time())
     for name, spec in settings["nodes"].items():
-        if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or spec["implementation"] not in {"scarab", "reference"}:
-            raise ValueError(f"invalid node: {name}")
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", spec["container"]):
-            raise ValueError(f"invalid container for {name}")
-        port = spec["port"]
-        if type(port) != int or not 1 <= port <= 65535:
-            raise ValueError(f"invalid port for {name}")
-        labels = {"environment": "leios", "instance": name, "implementation": spec["implementation"]}
-        metrics.append({**labels, "__address__": f"127.0.0.1:{port}"})
-        if spec["container"] not in available:
-            print(f"{name}: waiting for container {spec['container']}", file=sys.stderr)
-            continue
-        result = subprocess.run(["docker", "inspect", "--type", "container", "--format",
-                                 "{{.HostConfig.LogConfig.Type}} {{.LogPath}}", spec["container"]],
-                                text=True, check=True, capture_output=True)
-        driver, path = result.stdout.strip().split(" ", 1)
-        log = Path(path)
-        if driver != "json-file" or not re.fullmatch(r"[0-9a-f]{64}", log.parent.name) or log.name != log.parent.name + "-json.log":
-            raise ValueError(f"{name} needs a Docker json-file log")
-        # Only this node's log directory is visible, with no Docker API or volume mounts.
-        mounts.append(f"{log.parent}:/logs/{name}:ro")
-        logs.append({**labels, "__path__": f"/logs/{name}/{log.name}"})
+        try:
+            if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or spec["implementation"] not in {"scarab", "reference"}:
+                raise ValueError("invalid node name or implementation")
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", spec["container"]):
+                raise ValueError("invalid container name")
+            port = spec["port"]
+            if type(port) != int or not 1 <= port <= 65535:
+                raise ValueError("invalid port")
+            info = subprocess.run(["docker", "inspect", "--type", "container", "--format",
+                                   "{{.Id}} {{.State.Running}} {{.Created}} {{.HostConfig.LogConfig.Type}}",
+                                   spec["container"]], check=True, capture_output=True, text=True)
+            container, running, created, driver = info.stdout.strip().split()
+            if running != "true" or not re.fullmatch(r"[a-f0-9]{64}", container):
+                raise ValueError("container is not running")
+            labels = {"environment": "leios", "instance": name, "implementation": spec["implementation"]}
+            metrics.append({**labels, "__address__": f"127.0.0.1:{port}"})
+            if driver not in {"json-file", "local", "journald"}:
+                raise ValueError(f"unsupported log driver {driver}")
+            logs.append((labels, container, created))
+        except (ValueError, KeyError, subprocess.CalledProcessError) as error:
+            errors.append(f"{name}: {error}")
     for name in MODULES:
         (modules / (name + ".alloy")).chmod(0o644)
     write(state / "metrics.json", json.dumps(metrics).encode())
-    write(state / "logs.json", json.dumps(logs).encode())
     config = (HERE / "collector.alloy").read_bytes()
     write(state / "config.alloy", config)
     service = {"image": IMAGE, "network_mode": "host", "restart": "unless-stopped",
@@ -82,11 +139,24 @@ def reconcile(inventory):
                "environment": {"PROMETHEUS_PUSH_URL": settings["prometheus"], "LOKI_PUSH_URL": settings["loki"],
                                "COLLECTOR_INSTANCE": settings["worker"]},
                "command": ["run", "--server.http.listen-addr=127.0.0.1:19483", "--storage.path=/var/lib/alloy",
-                           "/etc/leios/config.alloy"], "volumes": mounts}
+                           "/etc/leios/config.alloy"], "volumes": [f"{state}:/etc/leios:ro", "positions:/var/lib/alloy"]}
     compose = state / "compose.json"
     write(compose, json.dumps({"name": "leios-fleet", "services": {"alloy": service},
                                "volumes": {"positions": {}}}).encode())
     subprocess.run(["docker", "compose", "-f", str(compose), "up", "-d"], check=True)
+    cursors = inventory.parent / "log-cursors"
+    cursors.mkdir(exist_ok=True, mode=0o700)
+    installed_at = cursors / "installed-at"
+    if not installed_at.exists():
+        write(installed_at, str(cutoff).encode())
+    installed = int(installed_at.read_text())
+    for labels, container, created in logs:
+        try:
+            capture(cursors, labels, container, created, installed, cutoff)
+        except (OSError, ValueError, RuntimeError) as error:
+            errors.append(f"{labels['instance']}: {error}")
+    if errors:
+        raise SystemExit("\n".join(errors))
 
 
 DIGESTS = {'call_trace_process': '2b7cbd56051e5a9ee5db870625457a37f294a941f554c267dcb0bbc7ca843a24',
@@ -96,4 +166,7 @@ DIGESTS = {'call_trace_process': '2b7cbd56051e5a9ee5db870625457a37f294a941f554c2
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inventory", type=Path)
-    reconcile(parser.parse_args().inventory.resolve())
+    inventory = parser.parse_args().inventory.resolve()
+    with (inventory.parent / ".reconcile.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        reconcile(inventory)

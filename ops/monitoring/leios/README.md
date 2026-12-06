@@ -1,8 +1,8 @@
 # Leios fleet monitoring
 
-Open **Leios** (UID `scarab-leios`) and select one or more **Nodes**. The first row shows each selected node's scrape health, tip and mempool, plus vote outcomes and endorser-block timings when a comparison exporter supplies them. The node name in that exporter must match the collector's instance label. The dashboard also works with node metrics alone.
+Open **Leios** (UID `scarab-leios`) and select one or more **Nodes**. The first row shows each selected node's scrape health, tip and mempool, plus vote outcomes and endorser-block timings when a comparison exporter supplies them. Configure a single comparison exporter per node under the Prometheus job `leios-cmp`. Its `node` label must match the collector instance. The dashboard also works with node metrics alone.
 
-Each collapsed section carries the panels, units, queries and Grafana transformations from a [Musashi W49 operator dashboard](https://github.com/input-output-hk/ouroboros-leios/tree/f29ddfb0e04ee76d80a2b95898e36c2fc410f35f/demo/proto-devnet/config/dashboards). Node queries use the selection. Sums in the forging and bandwidth panels cover the selected nodes. The voting tables that must count each seat once, and the peer announcement fan-in table, take a single observer from that selection. Load-generator rates measure the network input. Ranking-block execution time uses the ranking-block counter for both the total and the per-node lines.
+Each collapsed section carries the panels, units, queries and Grafana transformations from a [Musashi W49 operator dashboard](https://github.com/input-output-hk/ouroboros-leios/tree/f29ddfb0e04ee76d80a2b95898e36c2fc410f35f/demo/proto-devnet/config/dashboards). Node queries use the selection. Sums in the forging and bandwidth panels cover the selected nodes. The voting tables that must count each seat once, the accepted-vote rate per seat, and the peer announcement fan-in table, take a single observer from that selection. Load-generator rates measure the network input. Ranking-block execution time uses the ranking-block counter for both the total and the per-node lines.
 
 **Intersect cardano-node metrics** carries all 22 time series in the [reference dashboard](https://github.com/IntersectMBO/cardano-node/blob/78843ec2cf0b43fd323387224c60df66acc636c5/bench/grafana-datasource/dashboards/node-metrics.json), queried from Prometheus. The original also has tracer-specific node inventory, startup, sync and uptime API views. Those use Intersect's Grafana plugin and a connected cardano-tracer. The fleet overview uses scrape endpoints for inventory.
 
@@ -18,11 +18,26 @@ A relay can observe votes and certificates while never casting a vote or forging
 | Peer announcement and fetch-decision events, including per-peer offers and request sizes | Fan-in, equivocations, scheduler latency, requested bandwidth and announcement age |
 | Tally, threshold, vote and validation traces | Certification margins, observer tables, seat participation and cache effectiveness |
 
-W49's public dashboard definitions include measurements absent from some W49 node builds. The collector forwards available quantities and preserves missing fields. For example, a Haskell RTS counter describes the Haskell runtime. A JVM measurement has a different meaning. The threshold variable reads the observed protocol parameter for the Leios environment.
+W49's public dashboard definitions include measurements absent from some W49 node builds. The collector forwards available quantities and preserves missing fields. For example, a Haskell RTS counter describes the Haskell runtime. A JVM measurement has a different meaning. The threshold variable reads the observed protocol parameter for the Leios environment. The two tally graphs identify their dashed line as a fixed 75% guide. The voting drill-down includes a Clear EB filter link.
+
+## Supplemental exporter inputs
+
+The following series use the `leioscmp_` prefix and the `node` label. Supply one observation stream for each node to avoid counting it twice.
+
+| Metric suffix | Prometheus type | Observation and additional labels |
+|---|---|---|
+| `votes_total` | Counter | Vote events per `outcome` and `reason` |
+| `stage_events_total` | Counter | Block lifecycle events per `kind` and `stage` |
+| `eb_validation_seconds` | Histogram | Endorser-block validation duration in seconds, with standard `le` buckets |
+| `forged_total` | Counter | Blocks forged per `kind` |
+| `forged_rb_txs_total`, `forged_eb_txs_total` | Counters | Transactions included in forged ranking and endorser blocks, respectively |
+| `forged_eb_bytes_total` | Counter | Bytes in the transaction closure of forged endorser blocks |
+| `mempool_added_total` | Counter | Transactions added to the mempool |
+| `eb_capacity_scale` | Gauge | Adaptive endorser-block capacity scale as a fraction |
 
 ## Collect from Docker nodes on a Linux worker
 
-Use one unique instance name per node across the monitored network. The worker needs Docker Compose, Python 3, access to the nodes' loopback metrics ports, the Docker json-file logging driver, and access to the monitoring server's Loki push and Prometheus remote-write endpoints. The collector follows the current log from its end on first use and persists positions and its remote-write WAL in the `leios-fleet_positions` volume.
+Use one unique instance name per node across the monitored network. The worker needs Docker Compose, Python 3, access to the nodes' loopback metrics ports, a Docker-readable json-file, local or journald log driver, and access to the monitoring server's Loki push and Prometheus remote-write endpoints. The first collection starts at installation time. The host reads timestamped records through Docker, including retained rotations and early events from a replacement container. Per-node time cursors live beside the inventory in `log-cursors/`. A cursor advances after the local Alloy receiver accepts the interval. A partially delivered interval can be retried. Docker log retention limits catch-up after extended outages. Alloy keeps its remote-write WAL in the `leios-fleet_positions` volume.
 
 1. Copy `collector.py`, `collector.alloy` and `build_dashboard.py` into `~/.local/share/leios-fleet/` on the worker.
 2. Create `inventory.json` beside them. Set the URLs to your monitoring server. The map keys are the values of the dashboard's **Nodes** selector.
@@ -39,8 +54,8 @@ Use one unique instance name per node across the monitored network. The worker n
    }
    ```
 
-3. Run `python3 collector.py inventory.json` from that directory. It fetches and verifies the four pinned upstream Alloy modules and provisions the collector. Its HTTP listener binds to loopback port 19483. The collector has read-only mounts of the selected Docker container log directories, a writable private state volume, and no capabilities or Docker socket. The host-side reconciliation command needs Docker access.
-4. Install `leios-fleet.service` and `leios-fleet.timer` under `~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now leios-fleet.timer`. The timer reconciles the log mounts when a container gets a new ID. A worker using a user service across logouts needs lingering enabled.
+3. Run `python3 collector.py inventory.json` from that directory. It fetches and verifies the four pinned upstream Alloy modules and provisions the collector. Its HTTP listener binds to loopback port 19483. Alloy receives logs through its loopback push listener on port 19484. Its only mounts are a read-only configuration directory and its private state volume. The host reconciliation command needs Docker access. It checks container identity before scraping and reports individual unavailable nodes while collecting the others.
+4. Install `leios-fleet.service` and `leios-fleet.timer` under `~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now leios-fleet.timer`. The timer checks for replacement containers and forwards new observations every ten seconds. A worker using a user service across logouts needs lingering enabled.
 5. Check `up{job="integrations/cardano-node",environment="leios"}` in Prometheus and `{environment="leios",kind="LeiosVoteAcquired"}` in Loki. To retire the collector, disable its timer and run `docker compose -f collector/compose.json down`.
 
 ## Regenerate and verify

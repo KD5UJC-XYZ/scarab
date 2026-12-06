@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 [Unit]
-Description=Refresh monitored Leios log paths after a node is recreated
+Description=Collect Leios node logs and reconcile the monitored containers
 
 [Timer]
 OnStartupSec=15s
-OnUnitInactiveSec=1min
+OnUnitInactiveSec=10s
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

@@ -82,6 +82,7 @@ def build(directory=None):
                               "refresh": 2, "multi": True, "includeAll": True,
                               "current": {"text": ["All"], "value": ["$__all"]}}}
     panels = []
+    links = []
     y = 0
 
     def section(title, children, collapsed=True):
@@ -101,14 +102,14 @@ def build(directory=None):
             y += 9 * ((len(children) + 1) // 2)
 
     node = "{" + NODE + "}"
-    cmp = '{node=~"$instance"}'
+    cmp = '{job="leios-cmp",node=~"$instance"}'
     section("Selected nodes", [
         panel("Metrics endpoint up", 'up{job="integrations/cardano-node",' + NODE + '}'),
         panel("Chain tip", "cardano_node_metrics_blockNum_int" + node),
         panel("Mempool size", "cardano_node_metrics_mempoolBytes_int" + node, "bytes"),
         panel("Votes by outcome (1 h)", "sum by (node, outcome, reason) (increase(leioscmp_votes_total" + cmp + "[1h]))",
               legend="{{node}} {{outcome}} {{reason}}"),
-        panel("Endorser block stages (1 h)", 'sum by (node, stage) (increase(leioscmp_stage_events_total{kind="eb",node=~"$instance"}[1h]))',
+        panel("Endorser block stages (1 h)", 'sum by (node, stage) (increase(leioscmp_stage_events_total{job="leios-cmp",kind="eb",node=~"$instance"}[1h]))',
               legend="{{node}} {{stage}}"),
         panel("Median endorser block validation time", "histogram_quantile(0.5, sum by (le,node) (rate(leioscmp_eb_validation_seconds_bucket" + cmp + "[15m])))",
               "s", "{{node}}")], False)
@@ -132,6 +133,10 @@ def build(directory=None):
         for obj in objects(source):
             if obj.get("uid") == "mimir":
                 obj["uid"] = "prometheus"
+        if topic == "voting":
+            for link in source.get("links", []):
+                link["url"] = link["url"].replace("/d/cardano-leios-voting/", "/d/" + UID + "/")
+                links.append(link)
         for var in source["templating"]["list"]:
             if var["name"] not in variables:
                 query = var.get("query")
@@ -160,12 +165,19 @@ def build(directory=None):
         for group, p in children:
             if topic == "forging" and group:
                 p["title"] = group + " · " + p["title"]
+            if topic == "voting" and p["title"] in {"Best EB tally in flight (rolling)", "Per-EB peak tally over time"}:
+                # Grafana field thresholds are fixed numbers. Display the measured quorum in the description.
+                p["description"] = p["description"].split("The dashed line")[0] + (
+                    "The dashed line is a fixed 75% guide. The observed certification threshold is ${threshold}."
+                )
             for obj in objects(p):
                 if isinstance(obj.get("expr"), str):
                     expr = obj["expr"]
                     # The upstream per-instance target for ranking-block CPU points at endorser blocks.
                     if topic == "forging" and group == "Ranking Block" and p["title"].endswith("Total Tx Time"):
                         expr = expr.replace("Forge_endorser_block_", "Forge_ranking_block_")
+                    if topic == "voting" and p["title"] == "Accepted votes per seat":
+                        expr = expr.replace('$__rate_interval', '$__auto').replace('instance=~"$instance"', 'instance="$tallyInstance"')
                     obj["expr"] = scope(expr)
                 if "panelId" in obj:
                     obj["panelId"] = ids[obj["panelId"]]
@@ -186,7 +198,7 @@ def build(directory=None):
     section("Intersect cardano-node metrics", metrics)
     return {"uid": UID, "title": "Leios", "schemaVersion": 40, "version": 1, "timezone": "browser",
             "description": "Musashi W49 Leios measurements for the selected nodes. Load-generator rates describe the network input. Single-observer tally and fan-in tables use their own source selector. Missing samples mean the source did not report the measurement.",
-            "tags": ["scarab", "leios"], "editable": False, "refresh": "30s",
+            "links": links, "tags": ["scarab", "leios"], "editable": False, "refresh": "30s",
             "time": {"from": "now-1h", "to": "now"}, "templating": {"list": list(variables.values())},
             "panels": panels}
 

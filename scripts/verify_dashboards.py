@@ -34,7 +34,7 @@ def base_url(value):
     return value.rstrip('/')
 
 
-def substitute(expression, host, container, window='1h', rate_window='5m', extra=None):
+def substitute(expression, host, container, window='1h', rate_window='5m', extra=None, datasource=None):
     """Mirror selector interpolation, including both regex and query-string escaping."""
     values = {
         'host': json.dumps(re.escape(host))[1:-1],
@@ -43,6 +43,10 @@ def substitute(expression, host, container, window='1h', rate_window='5m', extra
         'peer:raw': '.*', 'expected': '14', 'epoch': '5d',
     }
 
+    if datasource == 'loki':
+        del values['__rate_interval']
+    if datasource == 'prometheus':
+        del values['__auto']
     values.update(extra or {})
 
     def replace(match):
@@ -186,12 +190,14 @@ def main(argv=None):
         '__interval': args.rate_window, 'threshold': str(args.leios_threshold), '1': '${1}',
     }
     inspected = 0
+    inspected_leios = False
     for path in files:
         try:
             dashboard = json.loads(path.read_text())
             leios = dashboard.get('uid') == 'scarab-leios'
             if leios and not args.leios_node:
                 continue
+            inspected_leios |= leios
             inspected += 1
             for panel in panels(dashboard.get('panels', [])):
                 for target in panel.get('targets', []):
@@ -206,8 +212,9 @@ def main(argv=None):
                     try:
                         if not target.get('expr'):
                             raise ValueError('target has no expression')
+                        source = target.get('datasource', panel.get('datasource', {}))
                         expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window,
-                                          leios_vars if leios else None)
+                                          leios_vars if leios else None, source.get('type') if isinstance(source, dict) else None)
                         for request in requests_for_target(panel, target, expr, prom, loki, now, span):
                             key = (request['datasource'], request['mode'], request['expression'])
                             if key not in queries:
@@ -218,6 +225,8 @@ def main(argv=None):
                         failures.append(dict(identity, status='error', error=str(error)))
         except (OSError, ValueError) as error:
             failures.append({'dashboard_file': str(path), 'status': 'error', 'error': str(error)})
+    if args.leios_node and not inspected_leios:
+        parser.error('--leios-node requires the generated scarab-leios dashboard')
     if not inspected and not failures:
         parser.error('no dashboards selected: pass --leios-node to verify the Leios fleet dashboard')
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:

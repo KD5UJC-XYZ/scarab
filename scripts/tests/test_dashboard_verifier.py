@@ -2,6 +2,9 @@
 """Verify selector escaping and the instant/range API distinction without network access."""
 import importlib.util
 import pathlib
+import tempfile
+import contextlib
+import io
 import unittest
 import urllib.parse
 
@@ -40,3 +43,17 @@ class DashboardVerifierTest(unittest.TestCase):
         for url in ['file:///etc/passwd', 'http://host/path?query=x', 'https://user:secret@host']:
             with self.assertRaises(ValueError):
                 VERIFIER.base_url(url)
+
+    def test_loki_cannot_use_the_prometheus_rate_interval(self):
+        with self.assertRaisesRegex(ValueError, 'unresolved'):
+            VERIFIER.substitute('$__rate_interval', 'host', 'container', datasource='loki')
+        self.assertEqual(VERIFIER.substitute('$__auto', 'host', 'container', datasource='loki'), '5m')
+
+    def test_requesting_leios_requires_its_provisioned_model(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as err:
+            (pathlib.Path(folder) / 'other.json').write_text('{"uid":"other","panels":[]}')
+            with self.assertRaises(SystemExit):
+                VERIFIER.main(['--host', 'worker', '--container', 'node', '--output', folder + '/receipt.json',
+                               '--dashboard-dir', folder, '--leios-node', 'a', '--leios-threshold', '0.8',
+                               '--prometheus-url', 'http://localhost', '--loki-url', 'http://localhost'])
+            self.assertIn('requires the generated scarab-leios dashboard', err.getvalue())

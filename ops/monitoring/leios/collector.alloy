@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The worker supplies two target lists and mounts just the selected Docker log directories.
+// The host reconciler supplies metrics targets and sends selected Docker log records over loopback.
 local.file "nodes" { filename = "/etc/leios/metrics.json" }
-local.file "logs" { filename = "/etc/leios/logs.json" }
 import.file "upstream" { filename = "/etc/leios/modules" }
 
 prometheus.remote_write "fleet" {
@@ -42,14 +41,19 @@ prometheus.relabel "pipeline" {
   }
   forward_to = [prometheus.remote_write.fleet.receiver]
 }
-loki.source.file "nodes" {
-  targets = encoding.from_json(local.file.logs.content)
-  tail_from_end = true
+loki.source.api "nodes" {
+  http {
+    listen_address = "127.0.0.1"
+    listen_port = 19484
+  }
+  grpc {
+    listen_address = "127.0.0.1"
+    listen_port = 0
+  }
+  use_incoming_timestamp = true
   forward_to = [loki.process.nodes.receiver]
 }
 loki.process "nodes" {
-  stage.docker {}
-  stage.label_drop { values = ["filename", "stream"] }
 
   stage.match {
     selector = `{implementation="scarab"}`
@@ -75,6 +79,11 @@ loki.process "nodes" {
             {{- $parts := splitList "/" (toString (get $e $key)) -}}
             {{- if eq (len $parts) 2 }}{{ $_ := set $e $key (divf (index $parts 0) (index $parts 1)) }}{{ end -}}
           {{- end -}}
+        {{- end -}}
+        {{- if eq $e.event "leiosNotVoted" -}}
+          {{- $_ := set $e "reasonDetail" $e.reason -}}
+          {{- $category := regexFind "^(AnnouncedLate|BodyUnavailable|EbInvalid|Equivocated|NoLeiosLedgerView|NotAccepted|NotOnCommittee|Superseded|TipDoesNotAnnounce|TooLate|TxsUnavailable|VoteNotAdded)( |$)" (toString $e.reason) | trim -}}
+          {{- $_ := set $e "reason" (default "Other" $category) -}}
         {{- end -}}
         {{- $_ := set $e "kind" $kind -}}
         {{- dict "at" $e.at "ns" $ns "data" $e | toJson -}}`

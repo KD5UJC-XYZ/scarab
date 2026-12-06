@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the assembly of independently numbered Grafana dashboards without network access."""
 import importlib.util
+import json
+import subprocess
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("leios_dashboard", ROOT / "ops/monitoring/leios/build_dashboard.py")
 dashboard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dashboard)
+
+with patch.dict(sys.modules, {"build_dashboard": dashboard}):
+    spec = importlib.util.spec_from_file_location("collector", ROOT / "ops/monitoring/leios/collector.py")
+    collector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(collector)
 
 
 def source(_directory, name, _url):
@@ -50,9 +58,74 @@ class LeiosDashboardTest(unittest.TestCase):
         self.assertEqual(shared["targets"][0]["panelId"], observed["id"])
         self.assertIn('environment="leios"', observed["targets"][0]["expr"])
 
+    def test_voting_deduplicates_observers_and_preserves_filter_reset(self):
+        def voting_inputs(directory, name, url):
+            data = source(directory, name, url)
+            if name == "w49-voting":
+                data["links"] = [{"url": "/d/cardano-leios-voting/?${__url_time_range}&${instance:queryparam}&var-rbHash=.%2B"}]
+                data["panels"].append({"id": 22, "type": "timeseries", "title": "Accepted votes per seat",
+                    "targets": [{"expr": 'rate({kind="LeiosVoteAcquired",instance=~"$instance"}[$__rate_interval])'}]})
+                data["panels"].append({"id": 23, "type": "timeseries", "title": "Per-EB peak tally over time",
+                    "description": "A peak. The dashed line is the certification threshold.", "targets": []})
+            return data
+
+        with patch.object(dashboard, "inputs", side_effect=voting_inputs):
+            model = dashboard.build()
+        row = next(row for row in model["panels"] if row["title"] == "w49-voting")
+        rate = row["panels"][-2]["targets"][0]["expr"]
+        self.assertIn('instance="$tallyInstance"', rate)
+        self.assertNotIn('$instance', rate)
+        self.assertIn('[$__auto]', rate)
+        description = row["panels"][-1]["description"].replace('${threshold}', '0.80')
+        self.assertIn('fixed 75%', description)
+        self.assertIn('0.80', description)
+        self.assertEqual(model["links"][0]["url"], "/d/scarab-leios/?${__url_time_range}&${instance:queryparam}&var-rbHash=.%2B")
+
     def test_a_substituted_offline_dashboard_is_refused(self):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             (directory / "w49-throughput.json").write_text("{}")
             with self.assertRaisesRegex(ValueError, "does not match the pinned"):
                 dashboard.inputs(directory, "w49-throughput", "")
+
+
+class CollectorCursorTest(unittest.TestCase):
+    def test_install_replacement_and_failed_push(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(collector, "forward_logs") as forward:
+            state = Path(folder)
+            labels = {"instance": "a"}
+            created = "1970-01-01T00:00:08.000000000Z"
+            collector.capture(state, labels, "first", created, 10, 10)
+            forward.assert_not_called()
+            collector.capture(state, labels, "first", created, 10, 20)
+            forward.assert_called_with("first", labels, 10, 20)
+            forward.side_effect = OSError("local receiver unavailable")
+            with self.assertRaises(OSError):
+                collector.capture(state, labels, "second", created, 10, 30)
+            forward.side_effect = None
+            collector.capture(state, labels, "second", created, 10, 40)
+            forward.assert_called_with("second", labels, 8, 40)
+
+    def test_missing_member_does_not_block_a_healthy_member(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            inventory = root / "inventory.json"
+            nodes = {name: {"container": name, "port": i, "implementation": "reference"}
+                     for i, name in enumerate(("missing", "bad-driver", "healthy"), 100)}
+            inventory.write_text(json.dumps({"worker": "worker", "prometheus": "p", "loki": "l", "nodes": nodes}))
+
+            def run(args, **kwargs):
+                if args[1] == "compose":
+                    return subprocess.CompletedProcess(args, 0)
+                if args[-1] == "missing":
+                    raise subprocess.CalledProcessError(1, args)
+                driver = "none" if args[-1] == "bad-driver" else "json-file"
+                return subprocess.CompletedProcess(args, 0, "a"*64 + " true 1970-01-01T00:00:08Z " + driver)
+            with patch.object(collector, "MODULES", ()), patch.object(collector.subprocess, "run", side_effect=run), \
+                 patch.object(collector, "capture") as capture, self.assertRaises(SystemExit):
+                collector.reconcile(inventory)
+            metrics = json.loads((root / "collector/metrics.json").read_text())
+            self.assertEqual([target["instance"] for target in metrics], ["bad-driver", "healthy"])
+            self.assertEqual([call.args[1]["instance"] for call in capture.call_args_list], ["healthy"])
+            volumes = json.loads((root / "collector/compose.json").read_text())["services"]["alloy"]["volumes"]
+            self.assertEqual(volumes, [f"{root}/collector:/etc/leios:ro", "positions:/var/lib/alloy"])
