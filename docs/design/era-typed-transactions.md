@@ -687,8 +687,8 @@ Conway's rules on the classes follow as the rest of stage 2.
       creates the return at `mkCollateralTxIn` with its value, pays the rest as fees and moves the instant
       stake by the return less the collateral.
   - Where the flat rule differs, no reachable case shows it:
-    - a transaction flagged invalid with no redeemer pays no collateral in the flat change
-      (`TxChecks.collateral`), where the reference's pays it, but UTXOS refuses every such transaction;
+    - a transaction flagged invalid with no redeemer paid no collateral in the flat change (its collateral
+      function, since removed), where the reference's pays it, but UTXOS refuses every such transaction;
     - the flat union of the outputs created with the UTxO set keeps the created output where both have
       one, the reference's keeps the set's, and both have one only for a transaction id already in the set.
   - Incomplete (CNF-2), the projections the comparison makes:
@@ -1074,8 +1074,8 @@ Conway's rules on the classes follow as the rest of stage 2.
   - `EraPlutusContextSuite`: on the same 432 rows and 62 recorded block transactions, the annotated transaction
     holds what its members compute (the scripts provided and needed, the cache, the languages used and the
     scripts with their contexts), and a cached runnable is kept; `validateMetadata` and
-    `validateScriptsWellFormed` give the flat checks' verdicts (`TxChecks.auxiliaryChecks`,
-    `TxChecks.scriptsWellFormed`), and so they do on auxiliary data without its hash, a hash without its data,
+    `validateScriptsWellFormed` give the flat checks' verdicts (the flat `auxiliaryChecks` and
+    `scriptsWellFormed`, since removed; held to their recording, `fixtures/flat-tx-checks`), and so they do on auxiliary data without its hash, a hash without its data,
     another hash, a malformed auxiliary Plutus script, the last two together, a malformed witness script, a
     malformed reference script on an output and on the collateral return, a malformed witness and reference
     script together, and a Plutus V3 script at protocol 8 and 9. The reference's recorded refusal of a
@@ -1973,8 +1973,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     datum hashes of its outputs and its reference inputs' outputs, each output read again by the output decoder, also
     where a sub-transaction's reference input names one (crafted) and with the sub-transactions taken out of the
     body, as UTXOW reads it in the legacy mode.
-  - The flat path had a minimum fee (the flat Dijkstra UTXO's, deleted with the flat rules), the keys needed (`TxChecks.neededWitnesses`) and the
-    supplemental datums (`TxChecks.supplementalDatumHashes`) for a transaction without Dijkstra's own fields, and the
+  - The flat path had a minimum fee (the flat Dijkstra UTXO's, deleted with the flat rules), the keys needed (the flat `neededWitnesses`) and the
+    supplemental datums (the flat `supplementalDatumHashes`, both since removed) for a transaction without Dijkstra's own fields, and the
     value consumed and produced only inline: no complete Dijkstra batch comparison. What the reference records stands in
     for it, as component checks under CNF-2, not the I1 verdict or the resulting state. On the 200 transactions recorded
     on the testnet's chain, which its ledger accepted (28 with sub-transactions, 15 with units in one, ten with

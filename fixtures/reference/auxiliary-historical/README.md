@@ -45,8 +45,8 @@ binary `Decoder.hs`/`Encoder.hs` (IPv4 byte order only). Native-script rows ther
 Before #290 Scarab decoded auxiliary data only from Alonzo, so these rows diverged wherever the
 reference refused structure with a matching hash (for example `tx-match-bytes-65`, `-tag259`,
 `-list-form`) or where a wrong hash met a structural refusal. Now `AuxiliaryScripts.read` is
-era-aware (decoder versions 2/3/4), shared by `Tx.fromBlock` and `TxChecks.auxiliaryChecks`, and
-`HistoricalAuxiliarySuite` replays all 504 rows against it without exclusions. The four-element
+era-aware (decoder versions 2/3/4), and `HistoricalAuxiliarySuite` replays all 504 rows against it and against
+each era's decoder and `validateMetadata` (Shelley's, Allegra's and Mary's) without exclusions. The four-element
 and two-element envelopes are refused by `Tx.fromEnvelope`; blocks carry segregated parts, so those
 two rows never occur in a block.
 
