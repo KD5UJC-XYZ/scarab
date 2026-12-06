@@ -346,9 +346,11 @@ together do not both land. One whose group fails leaves the queue: fix or rebase
 workflow that reports a required check (`CHECKS` in `scripts/promotion_rules.py`) runs on `merge_group`, compares
 a group with its `base_sha` where it reads a diff, and always reports; `scripts/tests/test_required_checks.py`
 refuses a required name that no job reports, or that a merge group leaves out. On a merge group, the PR policy check
-(`scripts/merge_group_policy.py`) finds the pull requests the group's commit holds from the queue's entries, checks
-that each entry's commit is its pull request's head as it stands, squashed, and runs the policy again on each of them
-as it stands: a review deleted or a head pushed after queuing fails the group, and so does anything it cannot read.
+(`scripts/merge_group_policy.py`) finds the pull requests the group's commit holds from the queue's entries (their
+order must be the chain of the queue's commits), checks that each entry's commit holds its pull request's head as it
+stands, squashed, and runs the policy again on each of them as it stands. The check binds the merged content, not
+the head's name: a head reworded with the same content passes, one whose content changed after queuing fails. A
+review deleted before the check reads it fails the group too, and so does anything it cannot read.
 The queue needs two settings for that: the squash merge method, one commit for each pull request (the policy binds
 each entry to its head through it, and the scripts job, which may not read the event, compares the commit with its
 first parent); and "Only merge non-failing pull requests", so that every entry of a group passes its own checks: with

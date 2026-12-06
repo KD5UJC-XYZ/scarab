@@ -4,8 +4,9 @@
   request on top of the target and the pull requests ahead of it before it lands; the queue itself is a repository
   setting. The fuzz gate and the change classification compare a merge group with its `base_sha`, dependency review
   runs on it. On a merge group the PR policy (`scripts/merge_group_policy.py`) finds the group's pull requests from
-  the queue's entries, checks that each entry's commit is its pull request's head squashed, and runs the policy again
-  on each as it stands, so a review deleted or a head pushed after queuing fails the group; what it cannot read fails
+  the queue's entries, checks that each entry's commit holds its pull request's head squashed (the merged content, not
+  the head's name), and runs the policy again on each as it stands, so a review deleted before that check, or a head
+  whose content changed after queuing, fails the group; what it cannot read fails
   it too. A test refuses a required check that no job reports, or that a merge group leaves out.
 - The required checks no longer name "portable Linux amd64 native byte comparison", which no job has reported since
   #651.

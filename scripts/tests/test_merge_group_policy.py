@@ -26,7 +26,8 @@ BODY = "- Level: 1\n\n## Deviations from the reference\n\nNone\n\n## Gaps\n\nNon
 
 class Queue:
     """main: B; #8 changes a.txt and #9 adds b.txt, both from B; the queue squashed #8 onto B (Q8) and #9 onto Q8
-    (Q9), as GitHub does. #9 also has a later head, H9b, pushed after it was queued."""
+    (Q9), as GitHub does, each built here by writing the expected files onto the parent, independently of the
+    policy's `git merge-tree`. #9 also has a later head with other content, H9b, and a reworded one, H9r."""
 
     def __init__(self, tmp):
         self.work, self.remote = Path(tmp) / "work", Path(tmp) / "remote.git"
@@ -38,9 +39,12 @@ class Queue:
         self.git("checkout", "-q", "-b", "pr9", self.base)
         self.h9 = self.commit({"b.txt": "new\n"})
         self.h9b = self.commit({"b.txt": "new, pushed after queuing\n"})
+        self.git("checkout", "-q", self.h9)
+        self.git("commit", "-q", "--amend", "-m", "reworded")
+        self.h9r = self.git("rev-parse", "HEAD")
+        self.q8 = self.squash(self.base, {"a.txt": "one, changed\n"})
+        self.q9 = self.squash(self.q8, {"b.txt": "new\n"})
         self.git("checkout", "-q", "main")
-        self.q8 = self.squash(self.base, self.h8)
-        self.q9 = self.squash(self.q8, self.h9)
         self.git("update-ref", f"refs/heads/gh-readonly-queue/main/pr-9-{self.base}", self.q9)
         subprocess.run(["git", "clone", "-q", "--bare", str(self.work), str(self.remote)], check=True, env=ENV,
                        capture_output=True)
@@ -58,10 +62,9 @@ class Queue:
         self.git("commit", "-q", "-m", "change")
         return self.git("rev-parse", "HEAD")
 
-    def squash(self, parent, head):
-        base = self.git("merge-base", parent, head)
-        tree = self.git("merge-tree", "--write-tree", f"--merge-base={base}", parent, head).split("\n")[0]
-        return self.git("commit-tree", tree, "-p", parent, "-m", "squashed")
+    def squash(self, parent, files):
+        self.git("checkout", "-q", "--detach", parent)
+        return self.commit(files)
 
 
 def pull_request(number, head, base):
@@ -82,12 +85,12 @@ def stamp(head, start):
 class Api:
     """A stand-in for `gh api`: the queue's entries, the pull requests, their comments and reviews."""
 
-    def __init__(self, q, heads=None, comments=None, entries=None, queue=True):
+    def __init__(self, q, heads=None, comments=None, entries=None, queue=True, page=None, total=None):
         self.q = q
         self.heads = heads or {8: q.h8, 9: q.h9}
         self.comments = comments if comments is not None else {8: [stamp(q.h8, q.base)], 9: [stamp(q.h9, q.base)]}
         self.entries = entries if entries is not None else [(1, q.q8, 8), (2, q.q9, 9)]
-        self.queue, self.calls = queue, []
+        self.queue, self.calls, self.page, self.total = queue, [], page, total
 
     def __call__(self, *args):
         self.calls.append(args)
@@ -97,8 +100,15 @@ class Api:
                 raise policy.PolicyError("the API did not answer gh api graphql")
             nodes = [{"position": p, "headCommit": {"oid": h} if h else None, "pullRequest": {"number": n}}
                      for p, h, n in self.entries]
-            queue = {"entries": {"totalCount": len(nodes), "nodes": nodes}} if self.queue else None
-            return json.dumps({"data": {"repository": {"mergeQueue": queue}}})
+            first = int(next(a for a in args if a.startswith("first=")).split("=", 1)[1])
+            after = next((int(a.split("=", 1)[1]) for a in args if a.startswith("after=")), 0)
+            size = self.page or first
+            page = nodes[after:after + size]
+            more = after + size < len(nodes)
+            total = self.total(after) if callable(self.total) else len(nodes)
+            queue = {"entries": {"totalCount": total, "nodes": page,
+                                 "pageInfo": {"hasNextPage": more, "endCursor": str(after + size) if more else None}}}
+            return json.dumps({"data": {"repository": {"mergeQueue": queue if self.queue else None}}})
         for number in (8, 9):
             if path == f"repos/example/scarab/pulls/{number}":
                 return json.dumps(pull_request(number, self.heads[number], self.q.base))
@@ -141,12 +151,48 @@ class MergeGroupPolicyTests(unittest.TestCase):
                         policy.PolicyError, f"#{number}: no review covers the final head"):
                     self.check(q, Api(q, comments=comments), tmp=tmp)
 
-    def test_a_head_that_is_not_the_queued_change_fails_the_group(self):
+    def test_a_head_whose_content_is_not_the_queued_change_fails_the_group(self):
         with tempfile.TemporaryDirectory() as tmp:
             q = Queue(tmp)
             comments = {8: [stamp(q.h8, q.base)], 9: [stamp(q.h9b, q.base)]}
-            with self.assertRaisesRegex(policy.PolicyError, f"#9: the queue's commit {q.q9[:9]} is not its head"):
+            with self.assertRaisesRegex(policy.PolicyError,
+                                        f"#9: the queue's commit {q.q9[:9]} does not hold its head"):
                 self.check(q, Api(q, heads={8: q.h8, 9: q.h9b}, comments=comments), tmp=tmp)
+            # the content is bound, not the head's name: a reworded head with the same content passes
+            comments = {8: [stamp(q.h8, q.base)], 9: [stamp(q.h9r, q.base)]}
+            self.assertEqual(len(self.check(q, Api(q, heads={8: q.h8, 9: q.h9r}, comments=comments),
+                                            tmp=tmp)["pullRequests"]), 2)
+
+    def test_the_queue_is_read_page_by_page_and_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            q = Queue(tmp)
+            entries = [(1, q.q8, 8), (2, q.q9, 9)] + [(3 + i, None, 100 + i) for i in range(150)]
+            api = Api(q, entries=entries, page=1)
+            self.assertEqual([p["number"] for p in self.check(q, api, tmp=tmp)["pullRequests"]], [9, 8])
+            self.assertEqual(sum(1 for call in api.calls if call[0] == "graphql"), len(entries))
+            self.assertEqual([p["number"] for p in self.check(q, Api(q, entries=entries), tmp=tmp)["pullRequests"]],
+                             [9, 8])
+            for name, total in [("count changes", lambda after: 152 + after), ("count short", lambda after: 1),
+                                ("count long", lambda after: 153)]:
+                with self.subTest(name=name), self.assertRaisesRegex(
+                        policy.PolicyError, "changed while it was read|were not all read"):
+                    self.check(q, Api(q, entries=entries, page=50, total=total), tmp=tmp)
+
+    def test_the_queue_order_must_be_the_commit_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            q = Queue(tmp)
+            for name, entries, message in [
+                ("an entry ahead without a commit", [(1, None, 7), (2, q.q8, 8), (3, q.q9, 9)], "have no commit: #7"),
+                ("an entry ahead off the chain", [(1, q.h9b, 7), (2, q.q8, 8), (3, q.q9, 9)], "the queue's order puts"),
+                ("out of order", [(1, q.q9, 9), (2, q.q8, 8)], "is the commit of another entry"),
+                ("out of order, the later group", [(1, q.q8, 8), (2, q.h9b, 10), (3, q.q9, 9)],
+                 "the queue's order puts"),
+                ("a commit named twice", [(1, q.q8, 8), (2, q.q9, 9), (3, q.q9, 10)], "a commit for two entries"),
+                ("a position named twice", [(1, q.q8, 8), (1, q.q9, 9)], "a position twice"),
+                ("an entry ahead missing", [(2, q.q9, 9)], "is the commit of another entry|not a commit of the target"),
+            ]:
+                with self.subTest(name=name), self.assertRaisesRegex(policy.PolicyError, message):
+                    self.check(q, Api(q, entries=entries), tmp=tmp)
 
     def test_what_cannot_be_read_or_bound_fails_the_group(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,7 +201,6 @@ class MergeGroupPolicyTests(unittest.TestCase):
                 ("no answer", Api(q, queue=None), "did not answer"),
                 ("no queue", Api(q, queue=False), "no merge queue"),
                 ("not an entry", Api(q, entries=[(1, q.q8, 8)]), "no entry of the merge queue has"),
-                ("an entry ahead missing", Api(q, entries=[(2, q.q9, 9)]), "is not a commit of the target branch"),
                 ("a pull request unreadable", Api(q, entries=[(1, q.q8, 7), (2, q.q9, 9)]), "unexpected call"),
             ]:
                 with self.subTest(name=name), self.assertRaisesRegex(policy.PolicyError, message):
