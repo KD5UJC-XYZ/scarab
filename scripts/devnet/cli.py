@@ -319,12 +319,13 @@ def main():
     le.add_argument("--active-slots-coeff", type=float, default=0.2,
                     help="Praos active slot coefficient f: four times the testnet's, so that two of five pools lead "
                          "about one slot in sixty")
-    le.add_argument("--security-param", type=int, default=5, help="security parameter k")
+    le.add_argument("--security-param", type=int, default=10,
+                    help="security parameter k: 10, so that the forecast range 3k/f stays 150 slots at f 0.2")
     le.add_argument("--dijkstra-epoch", type=int, default=1, help="TestDijkstraHardForkAtEpoch (at least 1)")
     le.add_argument("--genesis-protocol-major", type=int, default=12, help="protocol major of the Shelley genesis")
     le.add_argument("--min-offer-lead", type=int, default=2,
                     help="LeiosMinOfferLead in slots: below the immutable tip's lag of about k/f slots")
-    le.add_argument("--load-txs", type=int, default=1000, help="padded load transactions built before the load")
+    le.add_argument("--load-txs", type=int, default=2000, help="padded load transactions built before the load")
     le.add_argument("--load-tx-bytes", type=int, default=14000, help="the size of a load transaction, about")
     le.add_argument("--overflow", type=float, default=1.5,
                     help="the mempool the load keeps, as a multiple of the ranking block's transaction bytes")

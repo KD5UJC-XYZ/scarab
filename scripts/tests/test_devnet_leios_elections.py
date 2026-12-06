@@ -220,7 +220,8 @@ class RunTest(unittest.TestCase):
                 unittest.mock.patch.object(cli, "run") as run:
             cli.main()
         args = run.call_args.args[0]
-        self.assertEqual((args.rejudge, args.active_slots_coeff, args.forger), ("/nowhere", 0.2, 2))
+        self.assertEqual((args.rejudge, args.active_slots_coeff, args.forger, args.security_param, args.load_txs),
+                         ("/nowhere", 0.2, 2, 10, 2000))
 
 
 if __name__ == "__main__":
