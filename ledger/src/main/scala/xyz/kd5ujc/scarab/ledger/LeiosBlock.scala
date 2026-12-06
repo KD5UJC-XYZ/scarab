@@ -519,8 +519,9 @@ object LeiosBlock:
         yield read
 
   /** The bytes of the header of a stored block, `[tag, [header, body]]` (the inner record definite
-    * or indefinite), found by the heads before it, the header item read alone: another era's tag on
-    * the left; none where a head is not as a block's or the header item does not read.
+    * of any length or indefinite), found by the heads before it, the header item read alone:
+    * another era's tag on the left; none where a head is not as a block's or the header item does
+    * not read.
     */
   private def headerBytes(raw: Bytes): Option[Either[Unit, Bytes]] =
     // a head's major type, its argument and its length, a definite one only
@@ -543,11 +544,14 @@ object LeiosBlock:
       read <-
         if tag != BigInt(HfcHeader.DijkstraBlockTag) then Some(Left(()))
         else
-          // the block's record, `[header, body]`, of a definite length or an indefinite one
+          // the block's record, `[header, body]`, of a definite length or an indefinite one; the
+          // header is read at its place whatever length the record declares, as the follower reads
+          // it by its offset in the block (`BinaryBlockInfo`), and a record of another length
+          // fails only the block's decoding
           val at = outerLength + tagLength
           val innerLength =
             if raw.lift(at).exists(b => (b & 0xff) == 0x9f) then Some(1)
-            else head(at).collect { case (4, parts, length) if parts == 2 => length }
+            else head(at).collect { case (4, parts, length) if parts >= 1 => length }
           for
             length <- innerLength
             node <- Cbor.decodePrefix(raw.drop(at + length), limits).toOption
