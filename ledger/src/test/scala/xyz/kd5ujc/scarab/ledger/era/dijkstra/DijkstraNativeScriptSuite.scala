@@ -240,9 +240,9 @@ class DijkstraNativeScriptSuite extends ScalaCheckSuite:
   }
 
   // A Conway script read at Conway's version, as a stored output's reference script is.
-  private def conwayScript(raw: Bytes): Either[String, ConwayTimelock] =
+  private def conwayScript(raw: Bytes): Either[EraTxError, ConwayTimelock] =
     given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Conway))
-    CborRead.decode(raw).left.map(_.toString).flatMap(ConwayTimelock.decode(_).left.map(_.toString))
+    CborRead.decode(raw).left.map(EraTxError.Decode(_)).flatMap(ConwayTimelock.decode)
 
   test("a translated script keeps its bytes, and its sub-scripts the empty bytes Conway's hold") {
     // `upgradeNativeScript` (cardano-ledger fa5547e6 `Dijkstra/Scripts.hs:437-446`) rewraps each
@@ -250,7 +250,7 @@ class DijkstraNativeScriptSuite extends ScalaCheckSuite:
     // sub-script the empty bytes Conway's decoder gives it (`decodeNoBytesTimelock`,
     // `Allegra/Scripts.hs:289-291`), memoized afresh (`pattern Memo`, `MemoBytes/Internal.hs:123-127`)
     val raw = hex("82019f820400820500ff")
-    val conway = conwayScript(raw).fold(e => fail(e), identity)
+    val conway = conwayScript(raw).fold(e => fail(e.toString), identity)
     val translated = DijkstraNativeScript.translate(conway).fold(e => fail(e.toString), identity)
     assertEquals(translated.raw, raw)
     assertEquals(translated.hash, conway.rep.hash)
@@ -420,9 +420,9 @@ class DijkstraNativeScriptSuite extends ScalaCheckSuite:
       val raw = hex(encoded)
       val outcome = for
         conway <- conwayScript(raw)
-        dijkstra <- ours(raw).left.map(_.toString)
-        translated <- DijkstraNativeScript.translate(conway).left.map(_.toString)
-        flat <- theirs(raw).left.map(_.toString)
+        dijkstra <- ours(raw).left.map(EraTxError.Decode(_))
+        translated <- DijkstraNativeScript.translate(conway)
+        flat <- theirs(raw).left.map(EraTxError.Decode(_))
       yield Prop(translated == dijkstra) && Prop(translated.raw == raw) &&
         Prop(translated.hash == conway.rep.hash) && Prop(flat == FlatDijkstraScript.Native(raw))
       outcome.fold(e => Prop(false) :| s"${raw.hex}: $e", identity)
@@ -433,7 +433,7 @@ class DijkstraNativeScriptSuite extends ScalaCheckSuite:
     val depth = 1000
     // each level an indefinite list of one, a form w47's translation wrote anew
     val raw = hex(("82019f").repeat(depth) + "8200581c" + "11" * 28 + "ff".repeat(depth))
-    val conway = conwayScript(raw).fold(e => fail(e), identity)
+    val conway = conwayScript(raw).fold(e => fail(e.toString), identity)
     val translated: Either[EraTxError, DijkstraNativeScript] =
       PreprodDeepTx.onSmallStack(DijkstraNativeScript.translate(conway))
     assertEquals(translated.map(_.raw), Right(raw))
