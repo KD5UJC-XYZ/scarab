@@ -25,7 +25,8 @@ change under review cannot supply any.
 The floor comes from the pull request's whole diff (`--pr-base`); `--base` sets the review's scope, which a second
 review narrows to the fix commits. The scope is resolved before the run, added to the brief as a `git diff` range,
 and recorded in the stamp for the reader as `from=<the commit it starts at>`, with `scope=full` when that is where
-the pull request's diff starts (its merge base) or `scope=fixes`; the policy judges only the stamp's model and effort.
+the pull request's diff starts (its merge base) or `scope=fixes`; `pr_policy.py` judges the stamp's model and effort
+and follows `head=`, `from=` and `scope=` from the pull request's head down to a review of the whole diff.
 The run is accepted only when the worktree is clean before it, Codex exits successfully with a completed turn and a
 final message and reports no reroute to another model, the session file Codex wrote records the model and effort in
 every turn, the read-only sandbox and the network, and the worktree's HEAD and status are unchanged after it. The

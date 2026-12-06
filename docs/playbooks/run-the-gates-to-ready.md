@@ -33,8 +33,9 @@
    tracked by an issue or a roadmap item ([definition of done](../process.md#definition-of-done)); file it
    with `python3 scripts/file_issue.py` (`--help` lists its options; [where a P2 gap goes](../process.md#lifecycle-of-an-item))
    or an issue form.
-5. Get the independent review of the final diff, post it on the pull request and link it from the body's
-   "Independent review" section ([review-a-change.md](review-a-change.md)).
+5. Get the independent review of the final diff and post it on the pull request, never in its description
+   ([review-a-change.md](review-a-change.md)).
 6. Verify the checks for the PR's target, then `gh pr ready <number>`.
 7. If the target advances, apply [rebase validation](../../CONTRIBUTING.md#rebase-validation)
-   and update the evidence in the PR. The independent review covers the final diff.
+   and update the evidence in the PR. The independent review covers the final head: a moved merge base (a rebase,
+   or the target merged in) needs a review of the whole diff again.

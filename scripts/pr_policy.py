@@ -396,7 +396,8 @@ def check_posted_review(pr, level, files, evidence, merge_base):
         raise PolicyError(
             f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
             f"{merge_base[:9]}: post a Codex review of the head (scripts/codex_review.py; after commits since a "
-            "reviewed head that is still an ancestor, --base that head; after a rebase, a review of the whole diff) "
+            "reviewed head, with the merge base unchanged, --base that head; once the merge base moved, a review of "
+            "the whole diff) "
             f"(CONTRIBUTING.md, \"Independent review\"). Reviewed heads: {reviewed}"
             + ("; " + "; ".join(notes) if notes else ""))
 

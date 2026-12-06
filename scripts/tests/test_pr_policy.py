@@ -640,6 +640,9 @@ class StampTests(unittest.TestCase):
         validate = next(s for s in steps if s.get("name") == "Validate event metadata")
         self.assertIn('--comments "$RUNNER_TEMP/comments.jsonl"', validate["run"])
         self.assertIn('--reviews "$RUNNER_TEMP/reviews.jsonl"', validate["run"])
+        self.assertIn('--merge-base "$RUNNER_TEMP/merge-base.txt"', validate["run"])
+        paths = next(s for s in steps if s.get("name") == "Read the changed paths")
+        self.assertIn('printf \'%s\\n\' "$base" > "$RUNNER_TEMP/merge-base.txt"', paths["run"])
 
 
 NOW = datetime(2026, 11, 14, 12, 0, tzinfo=timezone.utc)
