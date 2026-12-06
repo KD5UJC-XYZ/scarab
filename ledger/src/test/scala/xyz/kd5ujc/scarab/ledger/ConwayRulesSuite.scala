@@ -772,6 +772,7 @@ class ConwayRulesSuite extends FunSuite:
       Rational(1, 20),
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
     val idle = inConway(

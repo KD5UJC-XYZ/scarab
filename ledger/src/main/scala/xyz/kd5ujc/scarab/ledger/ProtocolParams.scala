@@ -307,13 +307,7 @@ object ProtocolParams:
         Vector("protocolParams", name)
       )
     def price(first: String, second: String) =
-      val prices = a.downField("executionPrices")
-      def one(name: String) =
-        GenesisSchema.ratio(GenesisFile.Alonzo, BoundedRatio.NonNegative)(
-          prices.downField(name),
-          Vector("executionPrices", name)
-        )
-      one(first).orElse(one(second))
+      era.alonzo.AlonzoGenesis.price(a, first, second).map(_.rational)
     def unit(units: String, first: String, second: String) =
       GenesisSchema.unit(GenesisFile.Alonzo)(a.downField(units), Vector(units), first, second)
     // The Conway fields come from the Conway genesis when the chain starts in Conway; before, the

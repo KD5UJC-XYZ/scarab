@@ -148,14 +148,36 @@ object GenesisCostModels:
     */
   def alonzo(genesis: Json): Either[CostModelProblem, Alonzo] =
     for
+      base <- alonzoBase(genesis)
+      extra <- alonzoExtra(genesis)
+      v1 <- alonzoPlutusV1(base)
+    yield Alonzo(v1, extra)
+
+  /** The first of [[alonzo]]'s three steps, as `FromJSON AlonzoGenesis` takes them apart with the
+    * genesis's other fields between them (`Alonzo/Genesis.hs` lines 222-242, cardano-ledger
+    * f649f975): `parseCostModels False [PlutusV1] =<< o .: "costModels"`, which an empty map
+    * passes.
+    */
+  def alonzoBase(genesis: Json): Either[CostModelProblem, Models] =
+    for
       o <- genesis.asObject.toRight(CostModelProblem.NotObject(genesis))
       raw <- o("costModels").toRight(CostModelProblem.MissingField("costModels"))
       base <- parse(lenient = false, Vector(CostModelLanguage.PlutusV1), raw)
-      extra <- extraConfig(o)
-      v1 <- base.valid
-        .get(CostModelLanguage.PlutusV1)
-        .toRight(CostModelProblem.MissingLanguage(CostModelLanguage.PlutusV1))
-    yield Alonzo(v1, extra)
+    yield base
+
+  /** The second of [[alonzo]]'s steps: `o .:? "extraConfig"`, after the genesis's other fields
+    * (`Alonzo/Genesis.hs` line 232, cardano-ledger f649f975).
+    */
+  def alonzoExtra(genesis: Json): Either[CostModelProblem, Option[Models]] =
+    genesis.asObject.toRight(CostModelProblem.NotObject(genesis)).flatMap(extraConfig)
+
+  /** The last of [[alonzo]]'s steps: the PlutusV1 model `costModels` must hold, checked after
+    * `extraConfig` (`Alonzo/Genesis.hs` lines 233-241, cardano-ledger f649f975).
+    */
+  def alonzoPlutusV1(base: Models): Either[CostModelProblem, Vector[Long]] =
+    base.valid
+      .get(CostModelLanguage.PlutusV1)
+      .toRight(CostModelProblem.MissingLanguage(CostModelLanguage.PlutusV1))
 
   /** `FromJSON AlonzoExtraConfig` (`Alonzo/Genesis.hs` lines 110-114, cardano-ledger f649f975): an
     * absent or null `extraConfig` has no models, and `costModels` is optional in it.

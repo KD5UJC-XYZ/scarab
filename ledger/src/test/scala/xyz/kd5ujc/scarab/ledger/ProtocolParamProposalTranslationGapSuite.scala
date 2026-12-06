@@ -34,6 +34,7 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
       Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
   )
@@ -262,7 +263,8 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
     def votes(ps: Map[KeyHash[Genesis], ParamUpdate]) = ps.map((k, u) => k.bytes -> u)
     // in Mary the two are different updates, and neither has the quorum
     assertEquals(UpdateChecks.voted[Mary](params(4), votes(current), quorum), None)
-    val alonzo = Translate.maryToAlonzo(NativeRules.globals(g), mary)
+    val alonzo =
+      Translate.maryToAlonzo(NativeRules.globals(g), mary).fold(e => fail(s"$e"), identity)
     val gov = alonzo.es.ls.utxo.gov
     // each map translated in its place, each delegate's update without its minimum UTxO value, and
     // an update of it alone kept as the empty update (`fmap (upgradePParamsUpdate def)`,

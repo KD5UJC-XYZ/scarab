@@ -72,6 +72,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       updateQuorum = Word64.fromUnsigned(2L),
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
     EpochGeometry(

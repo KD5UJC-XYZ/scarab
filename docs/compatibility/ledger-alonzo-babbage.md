@@ -88,6 +88,17 @@ generated Mary update. No public network held such a proposal at the boundary, s
 scenario, not an observed one; the record's glue still reads key 15 from an Alonzo record an earlier build
 stored.
 
+The parameters themselves, current, previous and future, are upgraded with the Alonzo genesis
+(`upgradePParams` with `UpgradeAlonzoPParams`, `Alonzo/Translation.hs:64-71`, `Alonzo/PParams.hs:599-633`,
+cardano-ledger f649f975; #85): Alonzo's fields are the genesis's and its PlutusV1 model is the only cost model.
+A normal replay from Byron or Shelley is unchanged: the step it replaces also took the cost per UTxO word from
+the Alonzo genesis, and the node's flat record already held the genesis's other Alonzo fields
+(`MaryAlonzoTranslationSuite`, for the mainnet, preprod and preview genesis files). A bare reference Mary record,
+which holds no Alonzo field, now enters Alonzo with the genesis's, where the replaced step left them empty;
+`MaryAlonzoRecordedSuite` upgrades the recorded Haskell Mary state's previous, current and predicted parameters
+and compares them with the reference's recorded Alonzo state of the same chain. On a devnet that starts in Conway,
+the passing Alonzo and Babbage states hold PlutusV1 alone, as the reference's do.
+
 ### The output index bound (#85)
 
 The reference numbers a body's outputs with the 16-bit `TxIx`, so its `txouts` creates at most 65,536 entries and a

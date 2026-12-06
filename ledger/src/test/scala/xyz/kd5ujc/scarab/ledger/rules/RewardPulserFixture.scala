@@ -23,7 +23,7 @@ object RewardPulserFixture extends Assertions:
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
       startRewards = 400,
       conway = None,
-      alonzoCoinsPerUTxOWord = 34482,
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     ),
     EpochGeometry(

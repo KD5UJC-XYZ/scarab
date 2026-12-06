@@ -521,7 +521,7 @@ final class Follower[F[_]: Async, S] private (
         // a state with no Leios committee is held no better: the same state, the same failure
         case Right(Left(noCommittee: xyz.kd5ujc.scarab.ledger.ChainError.LeiosCommittee)) =>
           F.pure(Left(Judged.NoVerdict(BlockNoVerdict.StateOutOfRange(noCommittee))))
-        // so is a governance record that does not hold Dijkstra's state
+        // so is a governance record that does not read into the era's
         case Right(Left(record: xyz.kd5ujc.scarab.ledger.ChainError.GovRecord)) =>
           F.pure(Left(Judged.NoVerdict(BlockNoVerdict.StateOutOfRange(record))))
         // a Dijkstra block that meets a limit of this build valid peer input can meet (a script

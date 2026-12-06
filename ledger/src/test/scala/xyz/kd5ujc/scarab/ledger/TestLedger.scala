@@ -117,6 +117,30 @@ object TestLedger:
       costModels = Map(0 -> Vector(1, 2, 3), 1 -> Vector(4, 5, 6, 7))
     )
 
+  /** The Alonzo genesis's upgrade of the rule tests ([[LedgerGlobals.alonzo]]): the one whose
+    * upgrade of Mary's parameters gives the Alonzo fields of [[params]] (the cost per word, the
+    * prices, the units, the largest value and the collateral), its PlutusV1 cost model language 0's
+    * of [[params]]. A Mary state of [[params]] enters Alonzo with those fields, and with language
+    * 0's cost model only.
+    */
+  val alonzoUpgrade: era.alonzo.UpgradeAlonzoPParams[era.Identity] =
+    val stored = params(5)
+    (for
+      pp <- era.alonzo.AlonzoPParams.fromStored(stored).left.map(e => s"$e")
+      v1 <- era.CostModel
+        .lookupCostModel[era.Language.PlutusV1](pp.costModels)
+        .toRight("no PlutusV1 cost model")
+    yield era.alonzo.UpgradeAlonzoPParams[era.Identity](
+      pp.coinsPerUTxOWord,
+      v1,
+      pp.prices,
+      pp.maxTxExUnits.unOrdExUnits,
+      pp.maxBlockExUnits.unOrdExUnits,
+      pp.maxValSize,
+      pp.collateralPercentage,
+      pp.maxCollateralInputs
+    )).fold(why => sys.error(s"the test parameters' Alonzo fields: $why"), identity)
+
   val Supply: BigInt = 45000000000000000L
 
   /** The era history the rule tests run in: epochs of 100 slots, one second each, k = 2, f = 1/2.
@@ -142,6 +166,7 @@ object TestLedger:
         network = Network.Testnet,
         systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
         updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
+        alonzo = alonzoUpgrade,
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       ),
       geometry

@@ -179,7 +179,7 @@ class GenesisReadersSuite extends FunSuite:
       Reader.Integer,
       Presence.Required,
       Refusal.AtPath,
-      Vector(_.params.coinsPerUTxOWord, _.globals.alonzoCoinsPerUTxOWord)
+      Vector(_.params.coinsPerUTxOWord, _.globals.alonzo.coinsPerUTxOWord.unCoinPerWord.value)
     ),
     Row(
       Kind.Alonzo,
@@ -187,7 +187,7 @@ class GenesisReadersSuite extends FunSuite:
       Reader.Word(32),
       Presence.Required,
       Refusal.AtPath,
-      Vector(_.params.maxValueSize)
+      Vector(_.params.maxValueSize, _.globals.alonzo.maxValSize.value)
     ),
     Row(
       Kind.Alonzo,
@@ -195,7 +195,7 @@ class GenesisReadersSuite extends FunSuite:
       Reader.Word(16),
       Presence.Required,
       Refusal.AtPath,
-      Vector(_.params.collateralPercentage)
+      Vector(_.params.collateralPercentage, _.globals.alonzo.collateralPercentage.value)
     ),
     Row(
       Kind.Alonzo,
@@ -203,7 +203,7 @@ class GenesisReadersSuite extends FunSuite:
       Reader.Word(16),
       Presence.Required,
       Refusal.AtPath,
-      Vector(_.params.maxCollateralInputs)
+      Vector(_.params.maxCollateralInputs, _.globals.alonzo.maxCollateralInputs.value)
     ),
     Row(
       Kind.Conway,

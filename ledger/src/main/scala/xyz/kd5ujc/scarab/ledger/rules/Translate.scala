@@ -13,7 +13,14 @@ import xyz.kd5ujc.scarab.ledger.{
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript
-import xyz.kd5ujc.scarab.ledger.era.{GovStateRecord, StoredGovError}
+import xyz.kd5ujc.scarab.ledger.era.{
+  GovStateParams,
+  GovStateRecord,
+  ShelleyGovStateReadError,
+  ShelleyGovStateRecord,
+  StoredGovError
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -84,7 +91,7 @@ object Translate:
         case ShelleyBasedEra.SAllegra =>
           Right(Some(EraNes.InEra(ShelleyBasedEra.SMary, allegraToMary(i.nes))))
         case ShelleyBasedEra.SMary =>
-          Right(Some(EraNes.InEra(ShelleyBasedEra.SAlonzo, maryToAlonzo(globals, i.nes))))
+          maryToAlonzo(globals, i.nes).map(n => Some(EraNes.InEra(ShelleyBasedEra.SAlonzo, n)))
         case ShelleyBasedEra.SAlonzo =>
           Right(Some(EraNes.InEra(ShelleyBasedEra.SBabbage, alonzoToBabbage(i.nes))))
         case ShelleyBasedEra.SBabbage =>
@@ -182,32 +189,81 @@ object Translate:
   def allegraToMary(nes: NewEpochState[Allegra]): NewEpochState[Mary] =
     reindex[Allegra, Mary](nes, ())(identity)
 
-  // ---- Mary to Alonzo: the parameters Alonzo introduces take their genesis values
+  // ---- Mary to Alonzo: the parameters upgraded with the Alonzo genesis
 
-  /** `TranslateEra AlonzoEra PParams` (`Alonzo/Translation.hs:64` (cardano-ledger f649f975),
-    * `upgradePParams`): the Alonzo genesis supplies the cost per UTxO word; the minimum lovelace
-    * per output is gone. Both proposal maps are upgraded too (`TranslateEra AlonzoEra
-    * ProposedPPUpdates`, `upgradePParamsUpdate def`, `Alonzo/Translation.hs:156-169`), each
-    * delegate's update losing its minimum UTxO value
-    * ([[xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo]]), so that two proposals that differed only
-    * there are one update in Alonzo's vote, as the reference counts them (#85,
-    * https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7291627317).
+  /** `TranslateEra AlonzoEra NewEpochState` (`Alonzo/Translation.hs:51-62`, cardano-ledger
+    * f649f975): the parameters in force, the previous ones and the future ones each upgraded with
+    * the Alonzo genesis (`TranslateEra AlonzoEra PParams`, `translateEra (AlonzoGenesisWrapper
+    * upgradeArgs _) = pure . upgradePParams upgradeArgs`, `:64-65`, and `TranslateEra AlonzoEra
+    * FuturePParams`, `:67-71`): Mary's fields but the minimum UTxO value, and Alonzo's the
+    * genesis's, its PlutusV1 cost model the only cost model
+    * ([[era.alonzo.AlonzoPParams.upgradePParams]], `Alonzo/PParams.hs:599-633`). The genesis's
+    * upgrade is the context of the translation ([[xyz.kd5ujc.scarab.ledger.LedgerGlobals.alonzo]]).
+    *
+    * Each record is read into Mary's parameters ([[ShelleyGovStateRecord.mary]]) and the upgrade
+    * written back over it ([[era.alonzo.AlonzoPParams.toStored]]), so the node's record keeps the
+    * fields of no era up to Alonzo. A record that does not read, which only a damaged one gives, is
+    * [[TickFailure.GovRecord]]; the reference translates its own typed record, so it does not meet
+    * one.
+    *
+    * Both proposal maps are upgraded too (`TranslateEra AlonzoEra ProposedPPUpdates`,
+    * `upgradePParamsUpdate def`, `Alonzo/Translation.hs:156-169`), each delegate's update losing
+    * its minimum UTxO value ([[xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo]]), so that two
+    * proposals that differed only there are one update in Alonzo's vote, as the reference counts
+    * them (#85, https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7291627317).
     */
-  def maryToAlonzo(globals: Globals, nes: NewEpochState[Mary]): NewEpochState[Alonzo] =
-    val translated = reindex[Mary, Alonzo](nes, ())(
-      _.copy(coinsPerUTxOWord = globals.ledger.alonzoCoinsPerUTxOWord, minUTxOValue = 0)
-    )
-    val ls = translated.es.ls
-    val gov = ls.utxo.gov
-    val proposals = gov.copy(
-      curProposals =
-        gov.curProposals.transform((_, u) => xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo(u)),
-      futureProposals =
-        gov.futureProposals.transform((_, u) => xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo(u))
-    )
-    translated.copy(es =
-      translated.es.copy(ls = ls.copy[Alonzo](utxo = ls.utxo.copy(gov = proposals)))
-    )
+  def maryToAlonzo(
+      globals: Globals,
+      nes: NewEpochState[Mary]
+  ): Either[TickFailure, NewEpochState[Alonzo]] =
+    def upgraded(which: GovStateParams)(p: ProtocolParams): Either[TickFailure, ProtocolParams] =
+      ShelleyGovStateRecord.mary
+        .pparams(p)
+        .bimap(
+          e =>
+            TickFailure.GovRecord(
+              StoredGovError.ReadShelley(ShelleyGovStateReadError.Parameters(which, e))
+            ),
+          pp =>
+            AlonzoPParams.toStored(
+              AlonzoPParams.upgradePParams(globals.ledger.alonzo, pp).hkd,
+              p.copy(minUTxOValue = 0)
+            )
+        )
+    val mary = nes.es.ls.utxo.gov
+    (
+      upgraded(GovStateParams.Current)(mary.curPParams),
+      upgraded(GovStateParams.Previous)(mary.prevPParams),
+      traverseFuture(mary.futurePParams)(upgraded(GovStateParams.Future))
+    ).mapN { (cur, prev, future) =>
+      val translated = reindex[Mary, Alonzo](nes, ())(identity)
+      val ls = translated.es.ls
+      val gov = ls.utxo.gov
+      val alonzo = gov.copy(
+        curPParams = cur,
+        prevPParams = prev,
+        futurePParams = future,
+        curProposals =
+          gov.curProposals.transform((_, u) => xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo(u)),
+        futureProposals =
+          gov.futureProposals.transform((_, u) => xyz.kd5ujc.scarab.ledger.ParamUpdate.toAlonzo(u))
+      )
+      translated.copy(es =
+        translated.es.copy(ls = ls.copy[Alonzo](utxo = ls.utxo.copy(gov = alonzo)))
+      )
+    }
+
+  /** The prediction with its parameters changed by `g`, which may fail (`mapM (translateEra ctxt)`
+    * of `TranslateEra AlonzoEra FuturePParams`, `Alonzo/Translation.hs:67-71`, cardano-ledger
+    * f649f975).
+    */
+  private def traverseFuture(f: FuturePParams)(
+      g: ProtocolParams => Either[TickFailure, ProtocolParams]
+  ): Either[TickFailure, FuturePParams] = f match
+    case FuturePParams.NoPParamsUpdate          => Right(FuturePParams.NoPParamsUpdate)
+    case FuturePParams.DefinitePParamsUpdate(p) => g(p).map(FuturePParams.DefinitePParamsUpdate(_))
+    case FuturePParams.PotentialPParamsUpdate(next) =>
+      next.traverse(g).map(FuturePParams.PotentialPParamsUpdate(_))
 
   // ---- Alonzo to Babbage: the cost per byte
 

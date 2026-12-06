@@ -600,7 +600,7 @@ class ShelleyPParamsSuite extends ScalaCheckSuite:
   // ---- Alonzo's upgrade from Mary and downgrade to it
 
   test(
-    "Alonzo's upgrade of Mary's parameters is the flat translation's, and its downgrade gives them back"
+    "Alonzo's upgrade of Mary's parameters is the translation's, and its downgrade gives them back"
   ):
     // Mary's parameters as the node keeps them, with no cost per word (Alonzo's field), and an
     // Alonzo genesis whose cost per word is 34482
@@ -655,14 +655,16 @@ class ShelleyPParamsSuite extends ScalaCheckSuite:
       Unsigned.lit[Unsigned.Width.W16](3)
     )
     assertEquals(AlonzoPParams.upgradePParams(upgrade, pp).hkd, expected)
-    // the flat translation of a Mary state into Alonzo (`Translate.maryToAlonzo`), its parameters
-    // read into Alonzo's record
+    // the translation of a Mary state into Alonzo (`Translate.maryToAlonzo`) with this upgrade as
+    // its context, its parameters read into Alonzo's record
     val globals = xyz.kd5ujc.scarab.ledger.rules.NativeRules.globals(
-      xyz.kd5ujc.scarab.ledger.rules.NativeRules.ledgerGlobals.copy(alonzoCoinsPerUTxOWord = 34482)
+      xyz.kd5ujc.scarab.ledger.rules.NativeRules.ledgerGlobals.copy(alonzo = upgrade)
     )
-    val translated = xyz.kd5ujc.scarab.ledger.rules.Translate.maryToAlonzo(
-      globals,
-      xyz.kd5ujc.scarab.ledger.rules.NativeRules.stateUnder[Mary](p, Vector.empty)
+    val translated = right("translation")(
+      xyz.kd5ujc.scarab.ledger.rules.Translate.maryToAlonzo(
+        globals,
+        xyz.kd5ujc.scarab.ledger.rules.NativeRules.stateUnder[Mary](p, Vector.empty)
+      )
     )
     val gov = translated.es.ls.utxo.gov
     Vector(gov.curPParams, gov.prevPParams).foreach { q =>
