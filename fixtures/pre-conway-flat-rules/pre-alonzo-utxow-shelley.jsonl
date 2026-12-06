@@ -1,278 +1,278 @@
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:191c71cb29a27eda"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:c97b6ae9507378aa"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:ebcd01448ea3b371"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#3","r":"R:0d461274d66d862e"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:25e71a678ce4c450:926e811e9f308c48"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:25e71a678ce4c450:926e811e9f308c48"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:04ef3d6aaa451d8c:f9823127e1f61857"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:191c71cb29a27eda"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:c97b6ae9507378aa"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:ebcd01448ea3b371"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#3","r":"R:0d461274d66d862e"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:25e71a678ce4c450:926e811e9f308c48"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:25e71a678ce4c450:926e811e9f308c48"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:04ef3d6aaa451d8c:f9823127e1f61857"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:191c71cb29a27eda"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:c97b6ae9507378aa"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:ebcd01448ea3b371"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:0d461274d66d862e"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:25e71a678ce4c450:926e811e9f308c48"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:25e71a678ce4c450:926e811e9f308c48"}
-{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:04ef3d6aaa451d8c:f9823127e1f61857"}
-{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.1 All#0","r":"A:64806cbf7978ae47:35ea307ee4d5d3c5"}
-{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.1 NonStatic#0","r":"A:64806cbf7978ae47:35ea307ee4d5d3c5"}
-{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.2 All#0","r":"A:64806cbf7978ae47:35ea307ee4d5d3c5"}
-{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.2 NonStatic#0","r":"A:64806cbf7978ae47:35ea307ee4d5d3c5"}
-{"case":"era-walking-captures|fixtures/chain-dep 75 0 leios-rc-2026w47 All#0","r":"A:64806cbf7978ae47:35ea307ee4d5d3c5"}
-{"case":"era-walking-captures|fixtures/chain-dep 75 0 leios-rc-2026w47 NonStatic#0","r":"A:64806cbf7978ae47:35ea307ee4d5d3c5"}
-{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.1 All#0","r":"A:19d05315cf1c9f99:16558f9d09c13d70"}
-{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.1 NonStatic#0","r":"A:19d05315cf1c9f99:16558f9d09c13d70"}
-{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.2 All#0","r":"A:19d05315cf1c9f99:16558f9d09c13d70"}
-{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.2 NonStatic#0","r":"A:19d05315cf1c9f99:16558f9d09c13d70"}
-{"case":"era-walking-captures|fixtures/chain-dep 90 0 leios-rc-2026w47 All#0","r":"A:19d05315cf1c9f99:16558f9d09c13d70"}
-{"case":"era-walking-captures|fixtures/chain-dep 90 0 leios-rc-2026w47 NonStatic#0","r":"A:19d05315cf1c9f99:16558f9d09c13d70"}
-{"case":"era-walking-captures|fixtures/eras 75 0 11.1 All#0","r":"A:5c0c7abf17265b5c:0a5fa43255134c71"}
-{"case":"era-walking-captures|fixtures/eras 75 0 11.1 NonStatic#0","r":"A:5c0c7abf17265b5c:0a5fa43255134c71"}
-{"case":"era-walking-captures|fixtures/eras 75 0 11.2 All#0","r":"A:5c0c7abf17265b5c:0a5fa43255134c71"}
-{"case":"era-walking-captures|fixtures/eras 75 0 11.2 NonStatic#0","r":"A:5c0c7abf17265b5c:0a5fa43255134c71"}
-{"case":"era-walking-captures|fixtures/eras 75 0 leios-rc-2026w47 All#0","r":"A:5c0c7abf17265b5c:0a5fa43255134c71"}
-{"case":"era-walking-captures|fixtures/eras 75 0 leios-rc-2026w47 NonStatic#0","r":"A:5c0c7abf17265b5c:0a5fa43255134c71"}
-{"case":"era-walking-captures|fixtures/eras 90 0 11.1 All#0","r":"A:037d8be76bee2963:8b13d2c82c6113ae"}
-{"case":"era-walking-captures|fixtures/eras 90 0 11.1 NonStatic#0","r":"A:037d8be76bee2963:8b13d2c82c6113ae"}
-{"case":"era-walking-captures|fixtures/eras 90 0 11.2 All#0","r":"A:037d8be76bee2963:8b13d2c82c6113ae"}
-{"case":"era-walking-captures|fixtures/eras 90 0 11.2 NonStatic#0","r":"A:037d8be76bee2963:8b13d2c82c6113ae"}
-{"case":"era-walking-captures|fixtures/eras 90 0 leios-rc-2026w47 All#0","r":"A:037d8be76bee2963:8b13d2c82c6113ae"}
-{"case":"era-walking-captures|fixtures/eras 90 0 leios-rc-2026w47 NonStatic#0","r":"A:037d8be76bee2963:8b13d2c82c6113ae"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#10","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#11","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#12","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#13","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#14","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#15","r":"R:5f6c848208081d12"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#3","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#4","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#5","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#6","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#7","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#8","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#9","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#10","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#11","r":"A:1a1ccc8660792437:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#12","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#13","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#14","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#15","r":"R:5f6c848208081d12"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#5","r":"A:598843d185bb44dd:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#6","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#7","r":"A:598843d185bb44dd:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#8","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#9","r":"A:1a1ccc8660792437:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#10","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#11","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#12","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#13","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#14","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#15","r":"R:5f6c848208081d12"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#3","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#4","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#5","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#6","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#7","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#8","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#9","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#10","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#11","r":"A:1a1ccc8660792437:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#12","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#13","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#14","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#15","r":"R:5f6c848208081d12"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#5","r":"A:598843d185bb44dd:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#6","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#7","r":"A:598843d185bb44dd:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#8","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#9","r":"A:1a1ccc8660792437:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#10","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#11","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#12","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#13","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#14","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#15","r":"R:5f6c848208081d12"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#5","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#6","r":"R:88651877bc0e002c"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#7","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#8","r":"R:6d8647d67ffb7aca"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#9","r":"R:0d461274d66d862e"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#10","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#11","r":"A:1a1ccc8660792437:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#12","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#13","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#14","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#15","r":"R:5f6c848208081d12"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#5","r":"A:598843d185bb44dd:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#6","r":"R:726d358c749e21a2"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#7","r":"A:598843d185bb44dd:2ac22add604679a4"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#8","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#9","r":"A:1a1ccc8660792437:2ac22add604679a4"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:87897b788fd01ca4"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:641bb706d507afdd"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:1f797139299f3178"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#3","r":"R:0d461274d66d862e"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#4","r":"R:1b23f9dba08f62bf"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:84c6e120f29dbb72"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:b01f6859803cc593"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:4c7cea1a0865504e:2d862d703bb91ed9"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:1a3265ec245efcaf:944c5976fe0f5335"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:b5d60d89ba802bdf"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:87897b788fd01ca4"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:641bb706d507afdd"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:1f797139299f3178"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#3","r":"R:0d461274d66d862e"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#4","r":"R:1b23f9dba08f62bf"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:84c6e120f29dbb72"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:b01f6859803cc593"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:4c7cea1a0865504e:2d862d703bb91ed9"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:1a3265ec245efcaf:944c5976fe0f5335"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:b5d60d89ba802bdf"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:87897b788fd01ca4"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:641bb706d507afdd"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:1f797139299f3178"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:0d461274d66d862e"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:1b23f9dba08f62bf"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:84c6e120f29dbb72"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:b01f6859803cc593"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:4c7cea1a0865504e:2d862d703bb91ed9"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:1a3265ec245efcaf:944c5976fe0f5335"}
-{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:b5d60d89ba802bdf"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 All#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 All#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 NonStatic#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 NonStatic#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 All#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 All#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 NonStatic#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 NonStatic#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 All#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 All#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 NonStatic#0","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 NonStatic#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"recorded-case-under|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big#0","r":"G96:27e41dd3fce0a974"}
-{"case":"recorded-case-under|shelley-families/certs-three-failing#0","r":"G96:d5f76d7b289bfd24"}
-{"case":"recorded-case-under|shelley-families/deleg-stake-key-registered#0","r":"G96:8d83e7acf61ebdbe"}
-{"case":"recorded-case-under|shelley-families/fee-too-small#0","r":"G96:b09ab04cc52de70b"}
-{"case":"recorded-case-under|shelley-families/missing-witness#0","r":"G96:5ae1a52eedc839f4"}
-{"case":"recorded-case-under|shelley-families/pool-retire-unregistered#0","r":"G96:0fbefed16a4e5708"}
-{"case":"recorded-case-under|shelley-families/ppup-non-genesis-proposer#0","r":"G96:856591716cebad25"}
-{"case":"recorded-case-under|shelley-families/withdrawal-unregistered-account#0","r":"G96:fb7f48d8da2dbd2c"}
-{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:72cd32a065d50b0d"}
-{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"R:72cd32a065d50b0d"}
-{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:72cd32a065d50b0d"}
-{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"R:72cd32a065d50b0d"}
-{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:72cd32a065d50b0d"}
-{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"R:72cd32a065d50b0d"}
-{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.1 All#0","r":"A:cbe60c52d6b55659:06518ff0259e8e78"}
-{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.1 NonStatic#0","r":"A:cbe60c52d6b55659:06518ff0259e8e78"}
-{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.2 All#0","r":"A:cbe60c52d6b55659:06518ff0259e8e78"}
-{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.2 NonStatic#0","r":"A:cbe60c52d6b55659:06518ff0259e8e78"}
-{"case":"refusal-corpora-cases|shelley-families/certs-three-failing leios-rc-2026w47 All#0","r":"A:cbe60c52d6b55659:06518ff0259e8e78"}
-{"case":"refusal-corpora-cases|shelley-families/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"A:cbe60c52d6b55659:06518ff0259e8e78"}
-{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.1 All#0","r":"R:f62e38d7f66e52ee"}
-{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:f62e38d7f66e52ee"}
-{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.2 All#0","r":"R:f62e38d7f66e52ee"}
-{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:f62e38d7f66e52ee"}
-{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:f62e38d7f66e52ee"}
-{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:f62e38d7f66e52ee"}
-{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.1 All#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.1 NonStatic#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.2 All#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.2 NonStatic#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|shelley-families/fee-too-small leios-rc-2026w47 All#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|shelley-families/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.1 All#0","r":"R:6a2c63ed0c664136"}
-{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.1 NonStatic#0","r":"R:6a2c63ed0c664136"}
-{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.2 All#0","r":"R:6a2c63ed0c664136"}
-{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.2 NonStatic#0","r":"R:6a2c63ed0c664136"}
-{"case":"refusal-corpora-cases|shelley-families/missing-witness leios-rc-2026w47 All#0","r":"R:6a2c63ed0c664136"}
-{"case":"refusal-corpora-cases|shelley-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"R:6a2c63ed0c664136"}
-{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.1 All#0","r":"A:d5422818d609b10e:6e813c74aed9cff6"}
-{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.1 NonStatic#0","r":"A:d5422818d609b10e:6e813c74aed9cff6"}
-{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.2 All#0","r":"A:d5422818d609b10e:6e813c74aed9cff6"}
-{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.2 NonStatic#0","r":"A:d5422818d609b10e:6e813c74aed9cff6"}
-{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered leios-rc-2026w47 All#0","r":"A:d5422818d609b10e:6e813c74aed9cff6"}
-{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"A:d5422818d609b10e:6e813c74aed9cff6"}
-{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:a5fbb2c9e66dbf6c"}
-{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:a5fbb2c9e66dbf6c"}
-{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:a5fbb2c9e66dbf6c"}
-{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:a5fbb2c9e66dbf6c"}
-{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:a5fbb2c9e66dbf6c"}
-{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:a5fbb2c9e66dbf6c"}
-{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.1 All#0","r":"A:8e6f2f34ee950b72:043d0b9930af9caa"}
-{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.1 NonStatic#0","r":"A:8e6f2f34ee950b72:043d0b9930af9caa"}
-{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.2 All#0","r":"A:8e6f2f34ee950b72:043d0b9930af9caa"}
-{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.2 NonStatic#0","r":"A:8e6f2f34ee950b72:043d0b9930af9caa"}
-{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"A:8e6f2f34ee950b72:043d0b9930af9caa"}
-{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"A:8e6f2f34ee950b72:043d0b9930af9caa"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:7b898ecf72505b69"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:116f5aaaf259ca2c"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:9408db5533ab6060"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:7b898ecf72505b69"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:04e4e25391b4d50f"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:9408db5533ab6060"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:7b898ecf72505b69"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:116f5aaaf259ca2c"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:9408db5533ab6060"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:7b898ecf72505b69"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:04e4e25391b4d50f"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:9408db5533ab6060"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:7b898ecf72505b69"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:116f5aaaf259ca2c"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:9408db5533ab6060"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:7b898ecf72505b69"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:04e4e25391b4d50f"}
-{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:9408db5533ab6060"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:0d461274d66d862e"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:07e67ba0cca51f9f"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:90783436574ba14d:cfd00cc261deee46"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:0d461274d66d862e"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:07e67ba0cca51f9f"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:90783436574ba14d:cfd00cc261deee46"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.1 All#0","r":"R:4727a86d452ca8eb"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.1 NonStatic#0","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.2 All#0","r":"R:4727a86d452ca8eb"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.2 NonStatic#0","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited leios-rc-2026w47 All#0","r":"R:4727a86d452ca8eb"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited leios-rc-2026w47 NonStatic#0","r":"A:e308635d884cd23e:2ac22add604679a4"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:0d461274d66d862e"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:07e67ba0cca51f9f"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:90783436574ba14d:cfd00cc261deee46"}
-{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:baab1c4f48bd9ffb:7f9f1a0819b989b3"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:ed27bfcf68d88372"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:723c96fda8acdf77"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:541034b2e3c07d05"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:9d635f13d88ec7ea:6343b5802364bb26"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:9d635f13d88ec7ea:6343b5802364bb26"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:df465140554f8def:6728ff1304828180"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:ed27bfcf68d88372"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:723c96fda8acdf77"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:541034b2e3c07d05"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:9d635f13d88ec7ea:6343b5802364bb26"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:9d635f13d88ec7ea:6343b5802364bb26"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:df465140554f8def:6728ff1304828180"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:ed27bfcf68d88372"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:723c96fda8acdf77"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:541034b2e3c07d05"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:9d635f13d88ec7ea:6343b5802364bb26"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:9d635f13d88ec7ea:6343b5802364bb26"}
+{"case":"auxiliary-data-hash|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:df465140554f8def:6728ff1304828180"}
+{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.1 All#0","r":"A:0b71d1530797e3d7:cb1a3bca48b0b1a9"}
+{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.1 NonStatic#0","r":"A:0b71d1530797e3d7:cb1a3bca48b0b1a9"}
+{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.2 All#0","r":"A:0b71d1530797e3d7:cb1a3bca48b0b1a9"}
+{"case":"era-walking-captures|fixtures/chain-dep 75 0 11.2 NonStatic#0","r":"A:0b71d1530797e3d7:cb1a3bca48b0b1a9"}
+{"case":"era-walking-captures|fixtures/chain-dep 75 0 leios-rc-2026w47 All#0","r":"A:0b71d1530797e3d7:cb1a3bca48b0b1a9"}
+{"case":"era-walking-captures|fixtures/chain-dep 75 0 leios-rc-2026w47 NonStatic#0","r":"A:0b71d1530797e3d7:cb1a3bca48b0b1a9"}
+{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.1 All#0","r":"A:7fc2927c6f2b7d11:cc6f1f249a5a6024"}
+{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.1 NonStatic#0","r":"A:7fc2927c6f2b7d11:cc6f1f249a5a6024"}
+{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.2 All#0","r":"A:7fc2927c6f2b7d11:cc6f1f249a5a6024"}
+{"case":"era-walking-captures|fixtures/chain-dep 90 0 11.2 NonStatic#0","r":"A:7fc2927c6f2b7d11:cc6f1f249a5a6024"}
+{"case":"era-walking-captures|fixtures/chain-dep 90 0 leios-rc-2026w47 All#0","r":"A:7fc2927c6f2b7d11:cc6f1f249a5a6024"}
+{"case":"era-walking-captures|fixtures/chain-dep 90 0 leios-rc-2026w47 NonStatic#0","r":"A:7fc2927c6f2b7d11:cc6f1f249a5a6024"}
+{"case":"era-walking-captures|fixtures/eras 75 0 11.1 All#0","r":"A:47eb4758f196452a:5c8dd26ccc1a2dd0"}
+{"case":"era-walking-captures|fixtures/eras 75 0 11.1 NonStatic#0","r":"A:47eb4758f196452a:5c8dd26ccc1a2dd0"}
+{"case":"era-walking-captures|fixtures/eras 75 0 11.2 All#0","r":"A:47eb4758f196452a:5c8dd26ccc1a2dd0"}
+{"case":"era-walking-captures|fixtures/eras 75 0 11.2 NonStatic#0","r":"A:47eb4758f196452a:5c8dd26ccc1a2dd0"}
+{"case":"era-walking-captures|fixtures/eras 75 0 leios-rc-2026w47 All#0","r":"A:47eb4758f196452a:5c8dd26ccc1a2dd0"}
+{"case":"era-walking-captures|fixtures/eras 75 0 leios-rc-2026w47 NonStatic#0","r":"A:47eb4758f196452a:5c8dd26ccc1a2dd0"}
+{"case":"era-walking-captures|fixtures/eras 90 0 11.1 All#0","r":"A:ec444b866c0cbf8f:b5f80c9c583af3ae"}
+{"case":"era-walking-captures|fixtures/eras 90 0 11.1 NonStatic#0","r":"A:ec444b866c0cbf8f:b5f80c9c583af3ae"}
+{"case":"era-walking-captures|fixtures/eras 90 0 11.2 All#0","r":"A:ec444b866c0cbf8f:b5f80c9c583af3ae"}
+{"case":"era-walking-captures|fixtures/eras 90 0 11.2 NonStatic#0","r":"A:ec444b866c0cbf8f:b5f80c9c583af3ae"}
+{"case":"era-walking-captures|fixtures/eras 90 0 leios-rc-2026w47 All#0","r":"A:ec444b866c0cbf8f:b5f80c9c583af3ae"}
+{"case":"era-walking-captures|fixtures/eras 90 0 leios-rc-2026w47 NonStatic#0","r":"A:ec444b866c0cbf8f:b5f80c9c583af3ae"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#10","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#11","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#12","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#13","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#14","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#15","r":"R:be11e4aef731c01b"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#4","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#5","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#6","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#7","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#8","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 All#9","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#10","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#11","r":"A:c42bddd1b344e5f4:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#12","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#13","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#14","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#15","r":"R:be11e4aef731c01b"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#5","r":"A:b0bad39adfaf867d:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#6","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#7","r":"A:b0bad39adfaf867d:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#8","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.1 NonStatic#9","r":"A:c42bddd1b344e5f4:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#10","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#11","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#12","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#13","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#14","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#15","r":"R:be11e4aef731c01b"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#4","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#5","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#6","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#7","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#8","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 All#9","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#10","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#11","r":"A:c42bddd1b344e5f4:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#12","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#13","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#14","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#15","r":"R:be11e4aef731c01b"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#5","r":"A:b0bad39adfaf867d:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#6","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#7","r":"A:b0bad39adfaf867d:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#8","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited 11.2 NonStatic#9","r":"A:c42bddd1b344e5f4:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#10","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#11","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#12","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#13","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#14","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#15","r":"R:be11e4aef731c01b"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#5","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#6","r":"R:f83cc2e0f17b4d28"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#7","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#8","r":"R:6c30fce67e9c86ce"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 All#9","r":"R:9606e4b7e46500ec"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#10","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#11","r":"A:c42bddd1b344e5f4:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#12","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#13","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#14","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#15","r":"R:be11e4aef731c01b"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#5","r":"A:b0bad39adfaf867d:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#6","r":"R:0b4a7777318d1fa5"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#7","r":"A:b0bad39adfaf867d:3ee13651a1c89935"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#8","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#9","r":"A:c42bddd1b344e5f4:3ee13651a1c89935"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:ee760e9de68ab15e"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:7673888144aa1d3f"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:15472fc6157d45d9"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 All#4","r":"R:9ebff382ebe4e792"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:d8100ee56f8c3a47"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:7fdce612514e3a55"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:7ae033b83637fd72:11594b4c6902338e"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:7c47a3d80075c11a:f7e69cc261e4a9ac"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:67e7320c774ea6e7"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:ee760e9de68ab15e"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:7673888144aa1d3f"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:15472fc6157d45d9"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 All#4","r":"R:9ebff382ebe4e792"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:d8100ee56f8c3a47"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:7fdce612514e3a55"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:7ae033b83637fd72:11594b4c6902338e"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:7c47a3d80075c11a:f7e69cc261e4a9ac"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:67e7320c774ea6e7"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:ee760e9de68ab15e"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:7673888144aa1d3f"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:15472fc6157d45d9"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:9606e4b7e46500ec"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:9ebff382ebe4e792"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:d8100ee56f8c3a47"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:7fdce612514e3a55"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:7ae033b83637fd72:11594b4c6902338e"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:7c47a3d80075c11a:f7e69cc261e4a9ac"}
+{"case":"native-scripts-that|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:67e7320c774ea6e7"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 All#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 All#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 NonStatic#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.1 NonStatic#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 All#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 All#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 NonStatic#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed 11.2 NonStatic#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 All#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 All#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 NonStatic#0","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"payment-needed-keys|shelley-families/missing-witness signed leios-rc-2026w47 NonStatic#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"recorded-case-under|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big#0","r":"G96:e06800f2d0700cf4"}
+{"case":"recorded-case-under|shelley-families/certs-three-failing#0","r":"G96:6993ff0ed2692c3a"}
+{"case":"recorded-case-under|shelley-families/deleg-stake-key-registered#0","r":"G96:873afe34349df543"}
+{"case":"recorded-case-under|shelley-families/fee-too-small#0","r":"G96:0e85494124152811"}
+{"case":"recorded-case-under|shelley-families/missing-witness#0","r":"G96:667ce335ca3ddcd5"}
+{"case":"recorded-case-under|shelley-families/pool-retire-unregistered#0","r":"G96:c2687103d6af0bdb"}
+{"case":"recorded-case-under|shelley-families/ppup-non-genesis-proposer#0","r":"G96:34677af29fc84d9e"}
+{"case":"recorded-case-under|shelley-families/withdrawal-unregistered-account#0","r":"G96:657e2eed231cf9b5"}
+{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:2d50c28fe040aba6"}
+{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"R:2d50c28fe040aba6"}
+{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:2d50c28fe040aba6"}
+{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"R:2d50c28fe040aba6"}
+{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:2d50c28fe040aba6"}
+{"case":"refusal-corpora-cases|shelley-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"R:2d50c28fe040aba6"}
+{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.1 All#0","r":"A:07e0706a28105c55:b0a1e184ebcbc815"}
+{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.1 NonStatic#0","r":"A:07e0706a28105c55:b0a1e184ebcbc815"}
+{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.2 All#0","r":"A:07e0706a28105c55:b0a1e184ebcbc815"}
+{"case":"refusal-corpora-cases|shelley-families/certs-three-failing 11.2 NonStatic#0","r":"A:07e0706a28105c55:b0a1e184ebcbc815"}
+{"case":"refusal-corpora-cases|shelley-families/certs-three-failing leios-rc-2026w47 All#0","r":"A:07e0706a28105c55:b0a1e184ebcbc815"}
+{"case":"refusal-corpora-cases|shelley-families/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"A:07e0706a28105c55:b0a1e184ebcbc815"}
+{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.1 All#0","r":"R:aa7c4879bcb81185"}
+{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:aa7c4879bcb81185"}
+{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.2 All#0","r":"R:aa7c4879bcb81185"}
+{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:aa7c4879bcb81185"}
+{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:aa7c4879bcb81185"}
+{"case":"refusal-corpora-cases|shelley-families/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:aa7c4879bcb81185"}
+{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.1 All#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.1 NonStatic#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.2 All#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|shelley-families/fee-too-small 11.2 NonStatic#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|shelley-families/fee-too-small leios-rc-2026w47 All#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|shelley-families/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.1 All#0","r":"R:639454288afc39c6"}
+{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.1 NonStatic#0","r":"R:639454288afc39c6"}
+{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.2 All#0","r":"R:639454288afc39c6"}
+{"case":"refusal-corpora-cases|shelley-families/missing-witness 11.2 NonStatic#0","r":"R:639454288afc39c6"}
+{"case":"refusal-corpora-cases|shelley-families/missing-witness leios-rc-2026w47 All#0","r":"R:639454288afc39c6"}
+{"case":"refusal-corpora-cases|shelley-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"R:639454288afc39c6"}
+{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.1 All#0","r":"A:615734f91aee8140:e4103eea5cb49721"}
+{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.1 NonStatic#0","r":"A:615734f91aee8140:e4103eea5cb49721"}
+{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.2 All#0","r":"A:615734f91aee8140:e4103eea5cb49721"}
+{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered 11.2 NonStatic#0","r":"A:615734f91aee8140:e4103eea5cb49721"}
+{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered leios-rc-2026w47 All#0","r":"A:615734f91aee8140:e4103eea5cb49721"}
+{"case":"refusal-corpora-cases|shelley-families/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"A:615734f91aee8140:e4103eea5cb49721"}
+{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:0b51fd2ff187b4dd"}
+{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:0b51fd2ff187b4dd"}
+{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:0b51fd2ff187b4dd"}
+{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:0b51fd2ff187b4dd"}
+{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:0b51fd2ff187b4dd"}
+{"case":"refusal-corpora-cases|shelley-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:0b51fd2ff187b4dd"}
+{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.1 All#0","r":"A:a7135f27e3f7b018:681694f66a2d0559"}
+{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.1 NonStatic#0","r":"A:a7135f27e3f7b018:681694f66a2d0559"}
+{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.2 All#0","r":"A:a7135f27e3f7b018:681694f66a2d0559"}
+{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account 11.2 NonStatic#0","r":"A:a7135f27e3f7b018:681694f66a2d0559"}
+{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"A:a7135f27e3f7b018:681694f66a2d0559"}
+{"case":"refusal-corpora-cases|shelley-families/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"A:a7135f27e3f7b018:681694f66a2d0559"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:f5208ced2084182a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:6d89ba4e7c46f24a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 All#2","r":"R:5e02d415d6072b51"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:f5208ced2084182a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:6df6726fe0d8ecd6"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:5e02d415d6072b51"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:f5208ced2084182a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:6d89ba4e7c46f24a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 All#2","r":"R:5e02d415d6072b51"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:f5208ced2084182a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:6df6726fe0d8ecd6"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:5e02d415d6072b51"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:f5208ced2084182a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:6d89ba4e7c46f24a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:5e02d415d6072b51"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:f5208ced2084182a"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:6df6726fe0d8ecd6"}
+{"case":"shelley-multisig-key|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:5e02d415d6072b51"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 All#0","r":"R:9606e4b7e46500ec"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 All#1","r":"R:9bf60fd0d22cdeb6"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:39aa65d9e821d13b:c9d01ed99fda9180"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 All#0","r":"R:9606e4b7e46500ec"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 All#1","r":"R:9bf60fd0d22cdeb6"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:39aa65d9e821d13b:c9d01ed99fda9180"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.1 All#0","r":"R:366c8ab616fc8569"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.1 NonStatic#0","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.2 All#0","r":"R:366c8ab616fc8569"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited 11.2 NonStatic#0","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited leios-rc-2026w47 All#0","r":"R:366c8ab616fc8569"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited edited leios-rc-2026w47 NonStatic#0","r":"A:4764cf881e6ba78f:3ee13651a1c89935"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:9606e4b7e46500ec"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:9bf60fd0d22cdeb6"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:39aa65d9e821d13b:c9d01ed99fda9180"}
+{"case":"signatures-key-witness|shelley-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:c662afddd3fb5a55:e4b76862665097fc"}

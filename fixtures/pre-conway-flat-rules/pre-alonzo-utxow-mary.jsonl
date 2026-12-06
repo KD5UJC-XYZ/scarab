@@ -1,290 +1,290 @@
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 All#0","r":"R:191c71cb29a27eda"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 All#1","r":"R:e3bd70cebd4a7ce4"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 All#2","r":"R:b38ce0de8d012fca"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:7847e16cf21a9c2f:64e744452287c06c"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:7847e16cf21a9c2f:64e744452287c06c"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 All#0","r":"R:191c71cb29a27eda"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 All#1","r":"R:e3bd70cebd4a7ce4"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 All#2","r":"R:b38ce0de8d012fca"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:7847e16cf21a9c2f:64e744452287c06c"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:7847e16cf21a9c2f:64e744452287c06c"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:191c71cb29a27eda"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:e3bd70cebd4a7ce4"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:b38ce0de8d012fca"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:7847e16cf21a9c2f:64e744452287c06c"}
-{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:7847e16cf21a9c2f:64e744452287c06c"}
-{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.1 All#0","r":"A:bf784a6e61c1e057:076eae196ad43916"}
-{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.1 NonStatic#0","r":"A:bf784a6e61c1e057:076eae196ad43916"}
-{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.2 All#0","r":"A:bf784a6e61c1e057:076eae196ad43916"}
-{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.2 NonStatic#0","r":"A:bf784a6e61c1e057:076eae196ad43916"}
-{"case":"era-walking-captures|fixtures/chain-dep 1061 0 leios-rc-2026w47 All#0","r":"A:bf784a6e61c1e057:076eae196ad43916"}
-{"case":"era-walking-captures|fixtures/chain-dep 1061 0 leios-rc-2026w47 NonStatic#0","r":"A:bf784a6e61c1e057:076eae196ad43916"}
-{"case":"era-walking-captures|fixtures/eras 1063 0 11.1 All#0","r":"A:7192e1b3cead76c3:a85b7692163d1b1a"}
-{"case":"era-walking-captures|fixtures/eras 1063 0 11.1 NonStatic#0","r":"A:7192e1b3cead76c3:a85b7692163d1b1a"}
-{"case":"era-walking-captures|fixtures/eras 1063 0 11.2 All#0","r":"A:7192e1b3cead76c3:a85b7692163d1b1a"}
-{"case":"era-walking-captures|fixtures/eras 1063 0 11.2 NonStatic#0","r":"A:7192e1b3cead76c3:a85b7692163d1b1a"}
-{"case":"era-walking-captures|fixtures/eras 1063 0 leios-rc-2026w47 All#0","r":"A:7192e1b3cead76c3:a85b7692163d1b1a"}
-{"case":"era-walking-captures|fixtures/eras 1063 0 leios-rc-2026w47 NonStatic#0","r":"A:7192e1b3cead76c3:a85b7692163d1b1a"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 All#0","r":"R:3378be1223efe083"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 All#1","r":"R:f661ec9272388c47"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:b11a1f314962f04a"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:7d489f53a76f5b25"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 All#0","r":"R:3378be1223efe083"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 All#1","r":"R:f661ec9272388c47"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:b11a1f314962f04a"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:7d489f53a76f5b25"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:3378be1223efe083"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:f661ec9272388c47"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:b11a1f314962f04a"}
-{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:7d489f53a76f5b25"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#0","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#1","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#10","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#11","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#12","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#13","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#14","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#15","r":"R:6d2d605f25f8ebc4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#2","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#3","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#4","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#5","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#6","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#7","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#8","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#9","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:074c4681ffa2c4e4:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#10","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#11","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#12","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#13","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#14","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#15","r":"R:6d2d605f25f8ebc4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:074c4681ffa2c4e4:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#5","r":"A:024f8bcc0a283aa7:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#6","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#7","r":"A:024f8bcc0a283aa7:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#8","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#9","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#0","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#1","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#10","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#11","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#12","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#13","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#14","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#15","r":"R:6d2d605f25f8ebc4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#2","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#3","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#4","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#5","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#6","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#7","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#8","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#9","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:074c4681ffa2c4e4:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#10","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#11","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#12","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#13","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#14","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#15","r":"R:6d2d605f25f8ebc4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:074c4681ffa2c4e4:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#5","r":"A:024f8bcc0a283aa7:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#6","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#7","r":"A:024f8bcc0a283aa7:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#8","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#9","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#10","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#11","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#12","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#13","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#14","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#15","r":"R:6d2d605f25f8ebc4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#5","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#6","r":"R:2504831a4f8ff6c4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#7","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#8","r":"R:6235c4bb3650b251"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#9","r":"R:ceb3ec4486236906"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:074c4681ffa2c4e4:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#10","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#11","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#12","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#13","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#14","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#15","r":"R:6d2d605f25f8ebc4"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:074c4681ffa2c4e4:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#5","r":"A:024f8bcc0a283aa7:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#6","r":"R:63d2a7df926fa1bd"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#7","r":"A:024f8bcc0a283aa7:a42ef58529af2a98"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#8","r":"R:9d2bb06186603222"}
-{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#9","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#0","r":"R:87897b788fd01ca4"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#1","r":"R:542cd9d12cf6386c"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#2","r":"R:14fda40a8ea6b037"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#3","r":"R:ceb3ec4486236906"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#4","r":"R:9bb36b23ecf0ec0e"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:84c6e120f29dbb72"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:b01f6859803cc593"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:b67daa78e5847734:b1d04d54451e75e3"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:5de7dbba22860b23:c6543ebd4271e297"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:b5d60d89ba802bdf"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#0","r":"R:87897b788fd01ca4"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#1","r":"R:542cd9d12cf6386c"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#2","r":"R:14fda40a8ea6b037"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#3","r":"R:ceb3ec4486236906"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#4","r":"R:9bb36b23ecf0ec0e"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:84c6e120f29dbb72"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:b01f6859803cc593"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:b67daa78e5847734:b1d04d54451e75e3"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:5de7dbba22860b23:c6543ebd4271e297"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:b5d60d89ba802bdf"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:87897b788fd01ca4"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:542cd9d12cf6386c"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:14fda40a8ea6b037"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:ceb3ec4486236906"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:9bb36b23ecf0ec0e"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:84c6e120f29dbb72"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:b01f6859803cc593"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:b67daa78e5847734:b1d04d54451e75e3"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:5de7dbba22860b23:c6543ebd4271e297"}
-{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:b5d60d89ba802bdf"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 All#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 All#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 NonStatic#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 NonStatic#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 All#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 All#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 NonStatic#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 NonStatic#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 All#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 All#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 NonStatic#0","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 NonStatic#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"recorded-case-under|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big#0","r":"G96:9e3ae54acd89cacd"}
-{"case":"recorded-case-under|mary-families/certs-three-failing#0","r":"G96:f4e0d9d75e1481c6"}
-{"case":"recorded-case-under|mary-families/deleg-stake-key-registered#0","r":"G96:1494d125726f9a29"}
-{"case":"recorded-case-under|mary-families/fee-too-small#0","r":"G96:bf2a5aab2340ac8a"}
-{"case":"recorded-case-under|mary-families/missing-witness#0","r":"G96:28ca4a982c3263a5"}
-{"case":"recorded-case-under|mary-families/pool-retire-unregistered#0","r":"G96:ac5174edafe72e63"}
-{"case":"recorded-case-under|mary-families/ppup-non-genesis-proposer#0","r":"G96:2785442727018ca2"}
-{"case":"recorded-case-under|mary-families/withdrawal-unregistered-account#0","r":"G96:8f41e5fcceee58b4"}
-{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:f4f4fcfd63393077"}
-{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"R:f4f4fcfd63393077"}
-{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:17ddee9b3bf50e6b"}
-{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"R:17ddee9b3bf50e6b"}
-{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:17ddee9b3bf50e6b"}
-{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"R:17ddee9b3bf50e6b"}
-{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.1 All#0","r":"A:38a150d393506cfb:6e623f1215a1294f"}
-{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.1 NonStatic#0","r":"A:38a150d393506cfb:6e623f1215a1294f"}
-{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.2 All#0","r":"A:38a150d393506cfb:6e623f1215a1294f"}
-{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.2 NonStatic#0","r":"A:38a150d393506cfb:6e623f1215a1294f"}
-{"case":"refusal-corpora-cases|mary-families/certs-three-failing leios-rc-2026w47 All#0","r":"A:38a150d393506cfb:6e623f1215a1294f"}
-{"case":"refusal-corpora-cases|mary-families/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"A:38a150d393506cfb:6e623f1215a1294f"}
-{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.1 All#0","r":"R:5bfa2593e59f823f"}
-{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:5bfa2593e59f823f"}
-{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.2 All#0","r":"R:5bfa2593e59f823f"}
-{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:5bfa2593e59f823f"}
-{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:5bfa2593e59f823f"}
-{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:5bfa2593e59f823f"}
-{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.1 All#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.1 NonStatic#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.2 All#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.2 NonStatic#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|mary-families/fee-too-small leios-rc-2026w47 All#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|mary-families/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:0cc0a444185ed26f"}
-{"case":"refusal-corpora-cases|mary-families/missing-witness 11.1 All#0","r":"R:ba151ca220c6e93c"}
-{"case":"refusal-corpora-cases|mary-families/missing-witness 11.1 NonStatic#0","r":"R:ba151ca220c6e93c"}
-{"case":"refusal-corpora-cases|mary-families/missing-witness 11.2 All#0","r":"R:ba151ca220c6e93c"}
-{"case":"refusal-corpora-cases|mary-families/missing-witness 11.2 NonStatic#0","r":"R:ba151ca220c6e93c"}
-{"case":"refusal-corpora-cases|mary-families/missing-witness leios-rc-2026w47 All#0","r":"R:ba151ca220c6e93c"}
-{"case":"refusal-corpora-cases|mary-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"R:ba151ca220c6e93c"}
-{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.1 All#0","r":"A:163cce37df551f4e:0b5ce9ef9a944ff2"}
-{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.1 NonStatic#0","r":"A:163cce37df551f4e:0b5ce9ef9a944ff2"}
-{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.2 All#0","r":"A:163cce37df551f4e:0b5ce9ef9a944ff2"}
-{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.2 NonStatic#0","r":"A:163cce37df551f4e:0b5ce9ef9a944ff2"}
-{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered leios-rc-2026w47 All#0","r":"A:163cce37df551f4e:0b5ce9ef9a944ff2"}
-{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"A:163cce37df551f4e:0b5ce9ef9a944ff2"}
-{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:deca012e3072ec75"}
-{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:deca012e3072ec75"}
-{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:deca012e3072ec75"}
-{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:deca012e3072ec75"}
-{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:deca012e3072ec75"}
-{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:deca012e3072ec75"}
-{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.1 All#0","r":"A:170eb190a9a48da7:e32c28cd3114df33"}
-{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.1 NonStatic#0","r":"A:170eb190a9a48da7:e32c28cd3114df33"}
-{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.2 All#0","r":"A:170eb190a9a48da7:e32c28cd3114df33"}
-{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.2 NonStatic#0","r":"A:170eb190a9a48da7:e32c28cd3114df33"}
-{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"A:170eb190a9a48da7:e32c28cd3114df33"}
-{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"A:170eb190a9a48da7:e32c28cd3114df33"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 All#0","r":"R:ceb3ec4486236906"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 All#1","r":"R:07e67ba0cca51f9f"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:4e9625e234ba7b64:2e53377dbf5a656f"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 All#0","r":"R:ceb3ec4486236906"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 All#1","r":"R:07e67ba0cca51f9f"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:4e9625e234ba7b64:2e53377dbf5a656f"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.1 All#0","r":"R:20e5fecb3b8b6a0b"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.1 NonStatic#0","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.2 All#0","r":"R:20e5fecb3b8b6a0b"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.2 NonStatic#0","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited leios-rc-2026w47 All#0","r":"R:20e5fecb3b8b6a0b"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited leios-rc-2026w47 NonStatic#0","r":"A:5215617a11954190:a42ef58529af2a98"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:ceb3ec4486236906"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:07e67ba0cca51f9f"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:4e9625e234ba7b64:2e53377dbf5a656f"}
-{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:ec0548c683166dbf:a7056519157a8c83"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#0","r":"R:c8f6977c7fc5322f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#1","r":"R:2904287d8be02255"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#2","r":"R:7bfb78405690fb28"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#3","r":"R:ec4de0d6ddb46ac3"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#4","r":"R:7ceb515ee1c4c0c1"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#5","r":"R:ceb3ec4486236906"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#3","r":"R:2d37345960937beb"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:2d37345960937beb"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#5","r":"A:0e5c240c0832b59b:60d1401175f7347c"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#0","r":"R:c8f6977c7fc5322f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#1","r":"R:2904287d8be02255"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#2","r":"R:7bfb78405690fb28"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#3","r":"R:ec4de0d6ddb46ac3"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#4","r":"R:7ceb515ee1c4c0c1"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#5","r":"R:ceb3ec4486236906"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#3","r":"R:2d37345960937beb"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:2d37345960937beb"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#5","r":"A:0e5c240c0832b59b:60d1401175f7347c"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:c8f6977c7fc5322f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:2904287d8be02255"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:7bfb78405690fb28"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:ec4de0d6ddb46ac3"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:7ceb515ee1c4c0c1"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#5","r":"R:ceb3ec4486236906"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:8744b226b4b3377f"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"R:2d37345960937beb"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:2d37345960937beb"}
-{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#5","r":"A:0e5c240c0832b59b:60d1401175f7347c"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 All#0","r":"R:ed27bfcf68d88372"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 All#1","r":"R:366428ec4f0920f6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 All#2","r":"R:b3338341d90bdf5e"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:739e3c1c8fb5e99e:fc206f890fa18dd6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:739e3c1c8fb5e99e:fc206f890fa18dd6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 All#0","r":"R:ed27bfcf68d88372"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 All#1","r":"R:366428ec4f0920f6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 All#2","r":"R:b3338341d90bdf5e"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:739e3c1c8fb5e99e:fc206f890fa18dd6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:739e3c1c8fb5e99e:fc206f890fa18dd6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:ed27bfcf68d88372"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:366428ec4f0920f6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:b3338341d90bdf5e"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:739e3c1c8fb5e99e:fc206f890fa18dd6"}
+{"case":"auxiliary-data-hash|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:739e3c1c8fb5e99e:fc206f890fa18dd6"}
+{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.1 All#0","r":"A:813c7d66cb031877:6db08623b383c86f"}
+{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.1 NonStatic#0","r":"A:813c7d66cb031877:6db08623b383c86f"}
+{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.2 All#0","r":"A:813c7d66cb031877:6db08623b383c86f"}
+{"case":"era-walking-captures|fixtures/chain-dep 1061 0 11.2 NonStatic#0","r":"A:813c7d66cb031877:6db08623b383c86f"}
+{"case":"era-walking-captures|fixtures/chain-dep 1061 0 leios-rc-2026w47 All#0","r":"A:813c7d66cb031877:6db08623b383c86f"}
+{"case":"era-walking-captures|fixtures/chain-dep 1061 0 leios-rc-2026w47 NonStatic#0","r":"A:813c7d66cb031877:6db08623b383c86f"}
+{"case":"era-walking-captures|fixtures/eras 1063 0 11.1 All#0","r":"A:4562815c56fce757:9eaf222c69ff2947"}
+{"case":"era-walking-captures|fixtures/eras 1063 0 11.1 NonStatic#0","r":"A:4562815c56fce757:9eaf222c69ff2947"}
+{"case":"era-walking-captures|fixtures/eras 1063 0 11.2 All#0","r":"A:4562815c56fce757:9eaf222c69ff2947"}
+{"case":"era-walking-captures|fixtures/eras 1063 0 11.2 NonStatic#0","r":"A:4562815c56fce757:9eaf222c69ff2947"}
+{"case":"era-walking-captures|fixtures/eras 1063 0 leios-rc-2026w47 All#0","r":"A:4562815c56fce757:9eaf222c69ff2947"}
+{"case":"era-walking-captures|fixtures/eras 1063 0 leios-rc-2026w47 NonStatic#0","r":"A:4562815c56fce757:9eaf222c69ff2947"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 All#0","r":"R:ac9372dffdd60fac"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 All#1","r":"R:d38140371a14b9e5"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:7cc923cf1335fb99"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:4632a01bbf06e36e"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 All#0","r":"R:ac9372dffdd60fac"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 All#1","r":"R:d38140371a14b9e5"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:7cc923cf1335fb99"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:4632a01bbf06e36e"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:ac9372dffdd60fac"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:d38140371a14b9e5"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:7cc923cf1335fb99"}
+{"case":"mary-minting-policy|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:4632a01bbf06e36e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#0","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#1","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#10","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#11","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#12","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#13","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#14","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#15","r":"R:18ecedc0eeca01db"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#2","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#3","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#4","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#5","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#6","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#7","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#8","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 All#9","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:2b89e280228f0500:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#10","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#11","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#12","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#13","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#14","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#15","r":"R:18ecedc0eeca01db"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:2b89e280228f0500:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#5","r":"A:c1f9d496c7e973c1:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#6","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#7","r":"A:c1f9d496c7e973c1:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#8","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.1 NonStatic#9","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#0","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#1","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#10","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#11","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#12","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#13","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#14","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#15","r":"R:18ecedc0eeca01db"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#2","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#3","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#4","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#5","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#6","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#7","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#8","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 All#9","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:2b89e280228f0500:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#10","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#11","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#12","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#13","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#14","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#15","r":"R:18ecedc0eeca01db"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:2b89e280228f0500:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#5","r":"A:c1f9d496c7e973c1:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#6","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#7","r":"A:c1f9d496c7e973c1:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#8","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited 11.2 NonStatic#9","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#10","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#11","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#12","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#13","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#14","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#15","r":"R:18ecedc0eeca01db"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#5","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#6","r":"R:b5e38b0d22ad0b0e"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#7","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#8","r":"R:a10fd77b3bed488f"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 All#9","r":"R:2cac50df31ccdd80"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:2b89e280228f0500:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#10","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#11","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#12","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#13","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#14","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#15","r":"R:18ecedc0eeca01db"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:2b89e280228f0500:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#5","r":"A:c1f9d496c7e973c1:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#6","r":"R:e316fc42160fc89a"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#7","r":"A:c1f9d496c7e973c1:fb6ea025f74852d9"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#8","r":"R:62414085e33c59bf"}
+{"case":"mir-quorum-short|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#9","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#0","r":"R:ee760e9de68ab15e"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#1","r":"R:782e347535f579d1"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#2","r":"R:429e1753905cd9fa"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#3","r":"R:2cac50df31ccdd80"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 All#4","r":"R:71e01ba0a9a6bf4f"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:d8100ee56f8c3a47"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:7fdce612514e3a55"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"A:d898a2cd08c7d8fb:cde75ebe7102d971"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#3","r":"A:5441d14f1e8e60a7:bff1f297f77cd6cc"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:67e7320c774ea6e7"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#0","r":"R:ee760e9de68ab15e"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#1","r":"R:782e347535f579d1"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#2","r":"R:429e1753905cd9fa"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#3","r":"R:2cac50df31ccdd80"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 All#4","r":"R:71e01ba0a9a6bf4f"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:d8100ee56f8c3a47"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:7fdce612514e3a55"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"A:d898a2cd08c7d8fb:cde75ebe7102d971"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#3","r":"A:5441d14f1e8e60a7:bff1f297f77cd6cc"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:67e7320c774ea6e7"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:ee760e9de68ab15e"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:782e347535f579d1"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:429e1753905cd9fa"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:2cac50df31ccdd80"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:71e01ba0a9a6bf4f"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:d8100ee56f8c3a47"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:7fdce612514e3a55"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"A:d898a2cd08c7d8fb:cde75ebe7102d971"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"A:5441d14f1e8e60a7:bff1f297f77cd6cc"}
+{"case":"native-scripts-that|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:67e7320c774ea6e7"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 All#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 All#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 NonStatic#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.1 NonStatic#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 All#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 All#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 NonStatic#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed 11.2 NonStatic#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 All#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 All#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 NonStatic#0","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"payment-needed-keys|mary-families/missing-witness signed leios-rc-2026w47 NonStatic#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"recorded-case-under|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big#0","r":"G96:340256a51ecf3eaa"}
+{"case":"recorded-case-under|mary-families/certs-three-failing#0","r":"G96:09b6ada30ce8e4c5"}
+{"case":"recorded-case-under|mary-families/deleg-stake-key-registered#0","r":"G96:e9a7cecc3104819c"}
+{"case":"recorded-case-under|mary-families/fee-too-small#0","r":"G96:f44d4d2480b200ca"}
+{"case":"recorded-case-under|mary-families/missing-witness#0","r":"G96:84bcc5bb5e39111d"}
+{"case":"recorded-case-under|mary-families/pool-retire-unregistered#0","r":"G96:22c1f257434b3ebe"}
+{"case":"recorded-case-under|mary-families/ppup-non-genesis-proposer#0","r":"G96:1c6ae867d7bf573c"}
+{"case":"recorded-case-under|mary-families/withdrawal-unregistered-account#0","r":"G96:1d788d6a89e87980"}
+{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:db33d55dbb2e5c9f"}
+{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"R:db33d55dbb2e5c9f"}
+{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:4b3f40bfbb81d0bb"}
+{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"R:4b3f40bfbb81d0bb"}
+{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:4b3f40bfbb81d0bb"}
+{"case":"refusal-corpora-cases|mary-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"R:4b3f40bfbb81d0bb"}
+{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.1 All#0","r":"A:5472ed51b6932491:789f6ae36aa45789"}
+{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.1 NonStatic#0","r":"A:5472ed51b6932491:789f6ae36aa45789"}
+{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.2 All#0","r":"A:5472ed51b6932491:789f6ae36aa45789"}
+{"case":"refusal-corpora-cases|mary-families/certs-three-failing 11.2 NonStatic#0","r":"A:5472ed51b6932491:789f6ae36aa45789"}
+{"case":"refusal-corpora-cases|mary-families/certs-three-failing leios-rc-2026w47 All#0","r":"A:5472ed51b6932491:789f6ae36aa45789"}
+{"case":"refusal-corpora-cases|mary-families/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"A:5472ed51b6932491:789f6ae36aa45789"}
+{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.1 All#0","r":"R:e3a2eb853947b023"}
+{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:e3a2eb853947b023"}
+{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.2 All#0","r":"R:e3a2eb853947b023"}
+{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:e3a2eb853947b023"}
+{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:e3a2eb853947b023"}
+{"case":"refusal-corpora-cases|mary-families/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:e3a2eb853947b023"}
+{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.1 All#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.1 NonStatic#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.2 All#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|mary-families/fee-too-small 11.2 NonStatic#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|mary-families/fee-too-small leios-rc-2026w47 All#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|mary-families/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:588b89fbb0e87522"}
+{"case":"refusal-corpora-cases|mary-families/missing-witness 11.1 All#0","r":"R:d42c2900c35e1685"}
+{"case":"refusal-corpora-cases|mary-families/missing-witness 11.1 NonStatic#0","r":"R:d42c2900c35e1685"}
+{"case":"refusal-corpora-cases|mary-families/missing-witness 11.2 All#0","r":"R:d42c2900c35e1685"}
+{"case":"refusal-corpora-cases|mary-families/missing-witness 11.2 NonStatic#0","r":"R:d42c2900c35e1685"}
+{"case":"refusal-corpora-cases|mary-families/missing-witness leios-rc-2026w47 All#0","r":"R:d42c2900c35e1685"}
+{"case":"refusal-corpora-cases|mary-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"R:d42c2900c35e1685"}
+{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.1 All#0","r":"A:803700aa46d0f3d8:4c4fd5bf698bfc0a"}
+{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.1 NonStatic#0","r":"A:803700aa46d0f3d8:4c4fd5bf698bfc0a"}
+{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.2 All#0","r":"A:803700aa46d0f3d8:4c4fd5bf698bfc0a"}
+{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered 11.2 NonStatic#0","r":"A:803700aa46d0f3d8:4c4fd5bf698bfc0a"}
+{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered leios-rc-2026w47 All#0","r":"A:803700aa46d0f3d8:4c4fd5bf698bfc0a"}
+{"case":"refusal-corpora-cases|mary-families/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"A:803700aa46d0f3d8:4c4fd5bf698bfc0a"}
+{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:e4f3edf9af6c654d"}
+{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:e4f3edf9af6c654d"}
+{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:e4f3edf9af6c654d"}
+{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:e4f3edf9af6c654d"}
+{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:e4f3edf9af6c654d"}
+{"case":"refusal-corpora-cases|mary-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:e4f3edf9af6c654d"}
+{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.1 All#0","r":"A:3bbdfc4349aa6838:51d9862cadfa80bf"}
+{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.1 NonStatic#0","r":"A:3bbdfc4349aa6838:51d9862cadfa80bf"}
+{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.2 All#0","r":"A:3bbdfc4349aa6838:51d9862cadfa80bf"}
+{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account 11.2 NonStatic#0","r":"A:3bbdfc4349aa6838:51d9862cadfa80bf"}
+{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"A:3bbdfc4349aa6838:51d9862cadfa80bf"}
+{"case":"refusal-corpora-cases|mary-families/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"A:3bbdfc4349aa6838:51d9862cadfa80bf"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 All#0","r":"R:2cac50df31ccdd80"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 All#1","r":"R:9bf60fd0d22cdeb6"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"A:28827209c6c613f0:34447fe431600535"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 All#0","r":"R:2cac50df31ccdd80"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 All#1","r":"R:9bf60fd0d22cdeb6"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"A:28827209c6c613f0:34447fe431600535"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.1 All#0","r":"R:6c83d4635648f83f"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.1 NonStatic#0","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.2 All#0","r":"R:6c83d4635648f83f"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited 11.2 NonStatic#0","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited leios-rc-2026w47 All#0","r":"R:6c83d4635648f83f"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited edited leios-rc-2026w47 NonStatic#0","r":"A:192046587da790f6:fb6ea025f74852d9"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:2cac50df31ccdd80"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:9bf60fd0d22cdeb6"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"A:28827209c6c613f0:34447fe431600535"}
+{"case":"signatures-key-witness|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"A:196f517555476e22:51ff965d7dbc079e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#0","r":"R:f495fec301583811"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#1","r":"R:aacddd9a4dac0c9c"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#2","r":"R:4b5dde63901f8d21"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#3","r":"R:7489f4183b6bf8a3"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#4","r":"R:6a1de140a44251ee"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 All#5","r":"R:2cac50df31ccdd80"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#0","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#1","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#2","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#3","r":"R:fc8be467be65554e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#4","r":"R:fc8be467be65554e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.1 NonStatic#5","r":"A:ebff46b4f9d5a27f:3ecdecb8542b6b15"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#0","r":"R:f495fec301583811"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#1","r":"R:aacddd9a4dac0c9c"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#2","r":"R:4b5dde63901f8d21"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#3","r":"R:7489f4183b6bf8a3"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#4","r":"R:6a1de140a44251ee"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 All#5","r":"R:2cac50df31ccdd80"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#0","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#1","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#2","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#3","r":"R:fc8be467be65554e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#4","r":"R:fc8be467be65554e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited 11.2 NonStatic#5","r":"A:ebff46b4f9d5a27f:3ecdecb8542b6b15"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#0","r":"R:f495fec301583811"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#1","r":"R:aacddd9a4dac0c9c"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#2","r":"R:4b5dde63901f8d21"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#3","r":"R:7489f4183b6bf8a3"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#4","r":"R:6a1de140a44251ee"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 All#5","r":"R:2cac50df31ccdd80"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#0","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#1","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#2","r":"R:da733a681363a5b7"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#3","r":"R:fc8be467be65554e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#4","r":"R:fc8be467be65554e"}
+{"case":"timelock-time-start|mary-families/missing-witness signed edited leios-rc-2026w47 NonStatic#5","r":"A:ebff46b4f9d5a27f:3ecdecb8542b6b15"}
