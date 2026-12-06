@@ -227,8 +227,8 @@ private[network] object TxSubmission2Runtime:
         .fold(read)(duration => Timed.within(duration, protocol, state.toString)(read))
     // the bodies of a reply in the order their ids were requested, which is the order the peer advertised
     // them, the last body of an id standing for it: the reference's V1 inbound keys a reply by id
-    // (`Map.fromList`, `TxSubmission/Inbound/V1.hs:333`) and submits the acknowledged ids' bodies in the order
-    // of the unacknowledged ids (`txsReady`, `:361-366`, ouroboros-network 7732e7ec), so a body sent twice is
+    // (`Map.fromList`, `TxSubmission/Inbound/V1.hs:263`) and submits the acknowledged ids' bodies in the order
+    // of the unacknowledged ids (`txsReady`, `:291-296`, ouroboros-network 2f1c154f), so a body sent twice is
     // taken once, its peer kept, and no transaction goes to the mempool ahead of one advertised before it
     def ordered(group: Vector[I], received: Vector[(I, B)]): Vector[B] =
       group.flatMap(wanted =>

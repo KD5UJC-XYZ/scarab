@@ -793,7 +793,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
     // a parent advertised before its child is submitted first whatever the order of the reply: the reference
     // submits the acknowledged ids' bodies in the order of the unacknowledged ids (`txsReady`,
-    // `Inbound/V1.hs:361-366`, ouroboros-network 7732e7ec), the last body of an id from the reply's map
+    // `Inbound/V1.hs:291-296`, ouroboros-network 2f1c154f), the last body of an id from the reply's map
     val anyEra = new TxSubmission2.TransactionReader:
       def body(original: Bytes) = TxSubmission2Fixtures.structural.body(original)
       def read(original: Bytes) = TxSubmission2Fixtures.structural.read(original)

@@ -286,7 +286,7 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     "a refusal of the reference's is never the approved rule's: an id asked twice, once already served"
   ):
     // after `a` was served once and stays unacknowledged, `[a, a]` is the reference's duplicate (`lookupTxIds`,
-    // `TxSubmission/Outbound.hs:242-261`, ouroboros-network 7732e7ec), never `AlreadyRequested`
+    // `TxSubmission/Outbound.hs:189-208`, ouroboros-network 2f1c154f), never `AlreadyRequested`
     val a = Bytes(Vector.fill(32)(1.toByte))
     val b = Bytes(Vector.fill(32)(2.toByte))
     val served = Vector(Advertised(a, requested = true), Advertised(b))

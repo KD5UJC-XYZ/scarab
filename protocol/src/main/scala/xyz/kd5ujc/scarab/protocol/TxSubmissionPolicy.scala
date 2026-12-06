@@ -149,7 +149,7 @@ object TxSubmissionPolicy:
       ids: Vector[Bytes]
   ): Either[Violation, Vector[Advertised[Bytes]]] =
     // the reference's checks of the whole request first (`lookupTxIds`, a right fold that stops at the
-    // first refusal, `TxSubmission/Outbound.hs:242-261`, ouroboros-network 7732e7ec), so that the approved
+    // first refusal, `TxSubmission/Outbound.hs:189-208`, ouroboros-network 2f1c154f), so that the approved
     // rule below never stands in for a refusal of the reference's
     ids.reverseIterator
       .foldLeft[Either[Violation, Set[Bytes]]](Right(Set.empty)) { (checked, id) =>
