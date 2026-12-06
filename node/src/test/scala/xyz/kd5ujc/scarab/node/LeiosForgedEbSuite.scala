@@ -92,9 +92,12 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   ): IO[Either[NetworkError, A]] =
     Handle.allow[NetworkError](run.map(_.asRight[NetworkError])).rescue(e => IO.pure(e.asLeft[A]))
 
-  /** The node's fetch over a fresh store, its completions offered to chain selection's set. */
+  /** The node's fetch over a fresh store, its completions offered to chain selection's set, each
+    * slot beginning where `slotOnset` places it (by default as the clock reads).
+    */
   private def rig(
-      dir: Path
+      dir: Path,
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
   ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO], LeiosAcquired[IO])] =
     (
       LeiosStoreLocks
@@ -115,6 +118,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               e => IO.raiseError(new AssertionError(e.toString)),
               IO.raiseError,
               _ => IO.pure(None),
+              slotOnset,
               acquired.notifications.subscribe,
               IO.pure(None),
               LeiosMempoolPull.none[IO],
@@ -231,6 +235,26 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               LeiosNotifyServer.Reply.BlockTxsOffer(forged.point)
             )
           )
+      }
+    }
+  }
+
+  dirs.test(
+    "a forged announcement older than maxAnnouncementAgeSend by the clock is not relayed, nor its endorser block offered"
+  ) { dir =>
+    // rc-2026w49 accepts a forged header's announcement as a peer's and relays it only while it is
+    // at most `maxAnnouncementAgeSend` old (`onForgedEb`, ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:670-677`,
+    // `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`): here every slot began at the Unix
+    // epoch. An announcement relayed is queued before the forge's call returns, and an offer only
+    // follows an announcement queued to the peer, so an empty queue then is the whole answer.
+    rig(dir / "leios", _ => IO.pure(BigInt(0))).use { (node, _, _) =>
+      node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+        for
+          _ <- downstream.requested.replicateA(3)
+          _ <- ok(node.onForged.forged(announcing, forged))
+          queued <- downstream.poll
+        yield assertEquals(queued, None)
       }
     }
   }

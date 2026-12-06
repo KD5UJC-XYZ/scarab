@@ -153,7 +153,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     val offer = Reply.BlockOffer(p, word32(5))
     val announced =
       LeiosNotifyOutgoing(2, Fifo.empty, SortedMap(p -> Set.empty[OfferedPart]), Map.empty)
-    val once = announced.offering(p, OfferedPart.Body, offer)
+    val once = announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay)
     assertEquals(
       once,
       LeiosNotifyOutgoing(
@@ -163,19 +163,22 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         Map.empty
       )
     )
-    // the same part again, or the point not announced, or no credit
-    assertEquals(once.offering(p, OfferedPart.Body, offer), once)
+    // the announcement at the point relayed no more (`leiosOfferRelay`, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`), the same part again, the point not
+    // announced, or no credit
+    assertEquals(announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoNotRelay), announced)
+    assertEquals(once.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), once)
     assertEquals(
       LeiosNotifyOutgoing.empty
         .copy(credits = 1)
-        .offering(p, OfferedPart.Body, offer),
+        .offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay),
       LeiosNotifyOutgoing.empty.copy(credits = 1)
     )
     val spent = announced.copy(credits = 0)
-    assertEquals(spent.offering(p, OfferedPart.Body, offer), spent)
+    assertEquals(spent.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), spent)
     // the closure is independent of the body
     assertEquals(
-      once.offering(p, OfferedPart.Closure, Reply.BlockTxsOffer(p)).announced,
+      once.offering(p, OfferedPart.Closure, Reply.BlockTxsOffer(p), ShouldRelay.DoRelay).announced,
       SortedMap(p -> Set[OfferedPart](OfferedPart.Body, OfferedPart.Closure))
     )
   }
@@ -336,7 +339,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         central,
         acquired.notifications.subscribe,
         LeiosVotesSuite.noVotes,
-        IO.pure(tip)
+        IO.pure(tip),
+        LeiosNotifyRelaySuite.justBegun
       )
       .flatTap(replies => replies.pump.background)
 
@@ -364,10 +368,13 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       LeiosViews.bounded(Word32.wrap(260000))
     )
 
-  /** Peer A's ChainSync handling over `central` and `store`, as the node runs it. */
+  /** Peer A's ChainSync handling over `central` and `store`, as the node runs it, each slot
+    * beginning where `slotOnset` places it (by default as the clock reads).
+    */
   private def chainSyncOfA(
       central: LeiosChainSync.Central[IO],
-      store: LeiosStore[IO]
+      store: LeiosStore[IO],
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
   ): IO[LeiosChainSync[IO]] =
     (
       LeiosFetchShared.create[IO, Int](
@@ -381,6 +388,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         central,
         store,
         _ => IO.pure(None),
+        slotOnset,
         e => IO.raiseError(new AssertionError(e.toString))
       )
     )
@@ -427,6 +435,56 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           Reply.BlockTxsOffer(p)
         )
       )
+    }
+  }
+
+  dirs.test(
+    "an announcement over ChainSync older than maxAnnouncementAgeSend is counted but not relayed, nor offered"
+  ) { dir =>
+    // rc-2026w49 accepts the announcement of a header ChainSync validated as one from a LeiosNotify
+    // peer, relayed only while at most `maxAnnouncementAgeSend` old (ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-490`,
+    // `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`), as a catching-up node's roll-forwards
+    // are not: a downstream rc-2026w49 client disconnects a peer that relays one older than its
+    // `maxAnnouncementAgeRecv` or before its immutable tip. The announcing header's slot began at
+    // the Unix epoch, the certifying header's now. An announcement relayed is queued before the
+    // roll-forward returns, and an offer only follows an announcement queued to the peer, so the
+    // replies after both roll-forwards and acquisitions are the whole answer.
+    val old = first.fields.point
+    val fresh = next.fields.point
+    (store(dir), Resource.eval(LeiosAcquired.create[IO])).tupled.use { (rocks, acquired) =>
+      val notifying = acquired.notifying(rocks)
+      val onsets = (slot: BigInt) =>
+        if slot == announcing.slot then IO.pure(BigInt(0))
+        else LeiosNotifyRelaySuite.justBegun(slot)
+      for
+        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        a <- chainSyncOfA(central, notifying, onsets)
+        replies <- served(central, acquired, None).use { b =>
+          for
+            _ <- credited(b, 4)
+            _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
+            _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
+            _ <- ok(notifying.writeEbBody(old, body(1), Vector.empty))
+            _ <- ok(notifying.writeEbBody(fresh, body(2), Vector.empty))
+            replies <- b.next.replicateA(2)
+            rest <- b.poll
+          yield (replies, rest)
+        }
+        counted <- central.get
+      yield
+        assertEquals(
+          replies,
+          (
+            List(
+              announcementOf(next),
+              Reply.BlockOffer(fresh, word32(body(2).encoded.size.toLong))
+            ),
+            None
+          )
+        )
+        // counted as the node's own, so a repeat is no news, and published locally
+        assert(counted.selfPeer.extendLive(first.fields.election, first).isLeft)
     }
   }
 
@@ -514,7 +572,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             acquired.notifications.subscribe,
             Resource.pure(voted),
-            IO.pure(None)
+            IO.pure(None),
+            LeiosNotifyRelaySuite.justBegun
           )
           .use { b =>
             for
@@ -564,7 +623,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             Resource.pure(notified),
             Resource.pure(voted),
-            IO.pure(None)
+            IO.pure(None),
+            LeiosNotifyRelaySuite.justBegun
           )
           .use { b =>
             for
@@ -612,7 +672,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             Resource.pure(notified),
             Resource.pure(voted),
-            IO.pure(None)
+            IO.pure(None),
+            LeiosNotifyRelaySuite.justBegun
           )
           .use { b =>
             credited(b, credits + 1) *>
@@ -698,7 +759,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             central,
             acquired.notifications.subscribe,
             LeiosVotesSuite.noVotes,
-            IO.pure(None)
+            IO.pure(None),
+            LeiosNotifyRelaySuite.justBegun
           )
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:
@@ -780,3 +842,9 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         )
     }
   }
+
+object LeiosNotifyRelaySuite:
+  /** The onset of every slot, in picoseconds since the Unix epoch, as the clock reads now: every
+    * announcement and offer is as young as it can be, and relayed ([[ShouldRelay.ofAge]]).
+    */
+  val justBegun: BigInt => IO[BigInt] = _ => IO.realTimeInstant.map(LeiosNotifyHandling.picos)

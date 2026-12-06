@@ -1,0 +1,11 @@
+### Fixed (Leios, #1678)
+
+- Under the Leios build the node offers the endorser blocks it forges or acquires to its LeiosNotify peers as
+  rc-2026w49 does: with no lead from the immutable tip (`LeiosMinOfferLead` is no key of the node's, any value
+  ignored), and only while the announcement at the offer's point is still relayed, at most
+  `maxAnnouncementAgeSend` (5 minutes) after its slot began. Before, every fresh offer was suppressed on a network
+  whose immutable tip trails by less than the default lead of 3,600 slots, as the public Leios testnet's does, so
+  no endorser block the node forged was ever offered, fetched or voted on by another node.
+- The announcement of a header the node's ChainSync accepts, or its forge builds, is relayed only while at most
+  `maxAnnouncementAgeSend` old, as one received over LeiosNotify already was and as rc-2026w49 relays on every
+  path. Before, a node catching up relayed old announcements, which an rc-2026w49 peer answers by disconnecting.

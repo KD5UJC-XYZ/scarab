@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.Async
+import cats.effect.{Async, Clock}
 import cats.effect.std.AtomicCell
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
@@ -58,7 +58,9 @@ object LeiosChainSync:
 
   /** The handling of `vars` ' connection, over the fetch logic's `shared` state, the node's
     * `central` announcements and its store, whose failure goes to `fatal`; `onset` places a slot on
-    * the wall clock since the system start, for the age of the endorser blocks it announces.
+    * the wall clock since the system start, for the age of the endorser blocks it announces, and
+    * `slotOnset` in picoseconds since the Unix epoch, for the age of an announcement, which decides
+    * whether it is relayed.
     */
   def apply[F[_], P](
       shared: LeiosFetchShared[F, P],
@@ -66,6 +68,7 @@ object LeiosChainSync:
       central: Central[F],
       store: LeiosStore[F],
       onset: BigInt => F[Option[FiniteDuration]],
+      slotOnset: BigInt => F[BigInt],
       fatal: LeiosStoreError => F[Unit]
   )(using F: Async[F]): LeiosChainSync[F] = new LeiosChainSync[F]:
     def rolledForwardLeios(header: LeiosHeader, predecessor: NodeHeaderState)(using
@@ -136,16 +139,28 @@ object LeiosChainSync:
       )
 
     /** `processAnnouncementCentrally` for an announcement received over ChainSync
-      * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b), always relayed (`Announcements.DoRelay`,
-      * `NodeToNode.hs` 488-510): counted once per election, at most twice, and relayed to the peers
-      * the node's LeiosNotify servers run for (`onAnnouncementCentral`, `Announcements.hs` 338-414;
-      * [[LeiosCentral.announced]]); a new one then records its endorser block as awaited
+      * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b): counted once per election, at most twice, and
+      * relayed to the peers the node's LeiosNotify servers run for (`onAnnouncementCentral`,
+      * `Announcements.hs` 338-414; [[LeiosCentral.announced]]) where it is at most
+      * `maxAnnouncementAgeSend` old by the clock once the header is validated, as rc-2026w49
+      * accepts the announcement of a header ChainSync validated as one from a LeiosNotify peer
+      * (`leiosMsgRollForwardCallback`'s `validHeaderAnnouncement` and `onValidAnnouncement`,
+      * ouroboros-consensus a65b396b
+      * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-490`;
+      * [[ShouldRelay.ofAge]]): a downstream peer disconnects one that relays an announcement older
+      * than its `maxAnnouncementAgeRecv`, or of a slot before its immutable tip, as a catching-up
+      * node's roll-forwards are; a new one then records its endorser block as awaited
       * (`recordAnnouncedEb`), in the transaction cache (`recordAnnouncementInTxCache`) and its
       * point in the store (`writeEbPoint`).
       */
     private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
-      onset(header.slot).flatMap(at =>
-        processCentrally(shared, central, store, fatal)(ShouldRelay.DoRelay, anc, at)
+      (onset(header.slot), slotOnset(header.slot), Clock[F].realTimeInstant).flatMapN(
+        (at, slotAt, now) =>
+          processCentrally(shared, central, store, fatal)(
+            ShouldRelay.ofAge(LeiosNotifyHandling.age(slotAt, now)),
+            anc,
+            at
+          )
       )
 
   /** `processAnnouncementCentrally` of an announcement a peer relayed, over ChainSync or

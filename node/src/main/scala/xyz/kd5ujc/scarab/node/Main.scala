@@ -2405,8 +2405,11 @@ object Main extends IOApp:
         headers.slotClock.geometry.map(g =>
           Option(java.time.Duration.between(g.systemStart, g.slotStart(slot)).toNanos.nanos)
         )
+      // the same onset in picoseconds since the Unix epoch, which an announcement's age is read from
+      slotOnset = (slot: BigInt) =>
+        headers.slotClock.geometry.map(g => LeiosNotifyHandling.picos(g.slotStart(slot)))
       // the immutable tip's slot (`getImmTipSlot`, `NodeKernel.hs:1206-1215` at
-      // ouroboros-consensus 2416493b), which the LeiosNotify servers hold offers to the lead from
+      // ouroboros-consensus 2416493b), which the LeiosNotify servers prune what they announced to
       immutableTipSlot = chain.ref.get.map(
         _.anchor.block.map(b => xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(b.slot))
       )
@@ -2435,6 +2438,7 @@ object Main extends IOApp:
             e => fatalSink(Fatal.Storage(StorageError.LeiosStore(e))),
             cause => fatalSink(Fatal.Defect(cause)),
             onset,
+            slotOnset,
             blockPool.leios.notifications.subscribe,
             immutableTipSlot,
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
