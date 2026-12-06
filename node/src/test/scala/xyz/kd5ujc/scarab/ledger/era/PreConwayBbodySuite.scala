@@ -45,19 +45,12 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoContext
 }
 import xyz.kd5ujc.scarab.ledger.rules.{
-  BbodySignal,
-  BodyCommitment,
-  Counted,
   EraBlock,
   EraNes,
   Globals,
   Judgment,
   PreConway,
   RuleT,
-  ShelleyBbody as FlatBbody,
-  ShelleyBbodyEnv,
-  ShelleyBbodyState as FlatBbodyState,
-  Sts,
   contramap,
   focus
 }
@@ -71,7 +64,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   LedgerState,
   NewEpochState,
   ShelleyBasedEra,
-  StakePool,
   UtxoTables,
   Word64
 }
@@ -83,16 +75,18 @@ import xyz.kd5ujc.scarab.uplc.PlutusData
 
 /** Alonzo's and Babbage's BBODY on the era types, run as the node would apply their blocks
   * (`AlonzoBlockRun`, `BabbageBlockRun`; `Alonzo/Rules/Bbody.hs:169-214`, cardano-ledger f649f975),
-  * held to the flat BBODY the node applies them with (`EraBlock.body`, `ShelleyBbody`) on the same
-  * state, the era run serial and prepared, its prepared plan's result the serial run's:
+  * held to what the flat BBODY the node applied them with before stage 5 (`EraBlock.body`, the flat
+  * `ShelleyBbody`, since deleted) gave on the same state, as it was recorded before its deletion
+  * (`fixtures/pre-conway-flat-blocks`, [[FlatBlockRecordings]]), the era run serial and prepared,
+  * its prepared plan's result the serial run's:
   *   - every block of the era of the era-walking captures (`fixtures/eras` and
   *     `fixtures/chain-dep`, each replayed from genesis by the node's rules), and, at Alonzo,
   *     Preview's first 20 blocks from Origin (`fixtures/preview/alonzo-first-20.hex`, replayed from
   *     Preview's genesis), each on the state the node ticks it to, under the 11.1 and the 11.2
   *     builds: the same verdict, the same ledger state after (the governance state written back to
-  *     the node's record), blocks made and phase-2 counters; and the era's BBODY itself against the
-  *     flat BBODY under both validation policies (the block run validates every check, as
-  *     `applyBlock` 's `ValidateAll` does);
+  *     the node's record), blocks made and phase-2 counters; and the era's BBODY itself as the flat
+  *     BBODY under both validation policies (the block run validates every check, as `applyBlock`
+  *     's `ValidateAll` does);
   *   - blocks built of the V1-context submissions the reference accepted
   *     (`fixtures/reference/v1-context`, Plutus scripts run), on their states: the same, the
   *     scripts counted, and observed through the run's own clock whatever its caller gives;
@@ -108,7 +102,7 @@ import xyz.kd5ujc.scarab.uplc.PlutusData
   *
   * A refusal is compared in the node's form: the body's size or hash `BodyCommitment`, the units
   * `BlockExUnitsTooBig`, a failure of LEDGERS as one of LEDGERS's. The era run records every
-  * failure; the flat BBODY stops at its first (#85).
+  * failure; the flat BBODY stopped at its first, the era run's last (#85).
   */
 abstract class PreConwayBbodySuite[E <: EraTag, H](
     name: String,
@@ -231,6 +225,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     (String, NewEpochState[E], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
   ]
 
+  /** The V1-context submissions the reference refused, each as [[accepted]]. */
+  protected def refused: Vector[
+    (String, NewEpochState[E], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
+  ]
+
   /** The forecast-horizon corpus's cases, each with the state it was judged on (its ledger state in
     * a new-epoch state of the era), its network, slot, transaction and clock.
     */
@@ -268,6 +267,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       case other                       => fail(s"$what: not a Shelley block: $other")
     def slot: BigInt = flat.header.slot
     def clock: PosixClock = clockOf(start, horizon, slot)
+
+    /** The block's transactions as the flat decoder reads them. */
+    def flatTxs
+        : Vector[Either[xyz.kd5ujc.scarab.ledger.LedgerDecodeError, xyz.kd5ujc.scarab.ledger.Tx]] =
+      flat.transactions.map(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(_, flat.era))
 
   /** The ledger state of `c` stamped with its block's number, as `MirrorRules` stamps it. */
   private def stamped(c: Case): LedgerState[E] =
@@ -317,10 +321,6 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       "S" + FlatRecordings.digest(Bytes.fromArray(cause.toString.getBytes("UTF-8")))
     case other => other.toString.replace(" ", "")
 
-  private def flatCompared(f: BlockFailure): Compared = f match
-    case BlockFailure.Tx(_) => Compared.Ledgers
-    case other              => Compared.Block(other)
-
   private def eraCompared(f: AlonzoBbodyPredFailure[E]): Compared = f match
     case AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(s) =>
       s match
@@ -331,70 +331,24 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     case AlonzoBbodyPredFailure.TooManyExUnits(m) =>
       Compared.Block(BlockFailure.BlockExUnitsTooBig(m.supplied, m.expected))
 
-  /** The flat BBODY as the node applies the block (`EraBlock.body`, every check validated). */
-  private def flatNode(c: Case): Either[BlockFailure, (LedgerState[E], BlocksMade, PlutusStats)] =
-    val ctx = EraBlock.Context(
-      c.globals,
-      c.transition,
-      0L,
-      evaluator = ScarabEvaluator.default,
-      decoder = ScarabEvaluator.defaultDecoder,
-      clock = Some(c.clock)
-    )
-    EraBlock.body(ctx)(
-      c.ticked,
-      c.flat.header,
-      c.flat,
-      EraBlock.decode(c.flat),
-      PlutusStats.zero
-    ) match
-      case EraBlock.Outcome.Refused(failure) => Left(failure)
-      case EraBlock.Outcome.Applied(nes: EraNes.InEra[e], plutus) =>
-        NewEpochState
-          .retype(nes.era, sbe)(nes.nes)
-          .fold(fail(s"${c.what}: the flat rules left another era"))(n =>
-            Right((n.es.ls, n.bcur, plutus))
-          )
-      case other => fail(s"${c.what}: the flat rules' $other")
-
-  /** The flat BBODY itself (`ShelleyBbody.sts`) under `validation`. */
-  private def flatBbody(
-      c: Case,
-      validation: TxEnv.Validation
-  ): Either[BlockFailure, (LedgerState[E], BlocksMade)] =
-    val header = c.flat.header
-    val txs = EraBlock.decode(c.flat).map(t => ok(s"${c.what} flat transaction")(t))
-    val pool = ok("issuer")(KeyHash.fromBytes[StakePool](Blake2b.hash224.hash(header.issuerVkey)))
-    Sts(FlatBbody.sts[E])(
-      c.globals,
-      ShelleyBbodyEnv(
-        txEnvOf(c, validation),
-        pre.curPParams.get(c.ticked.es.ls.utxo),
-        c.ticked.es.chainAccount
-      ),
-      FlatBbodyState(Counted(stamped(c), PlutusStats.zero), c.ticked.bcur),
-      BbodySignal(
-        txs,
-        pool,
-        BodyCommitment(header.bodySize, header.bodyHash),
-        BodyCommitment(BigInt(c.flat.bodySize), c.flat.bodyHash)
-      )
-    ).map(after => (after.ledger.state, after.blocksMade))
-
   private def layoutOf(c: Case): StateLayout = c.layout
 
-  /** The era run and the flat rules on `c`, every way: the same verdict, state, blocks made and
-    * counters; the result of the era run, its failures in the node's form.
+  /** The era run on `c`, every way, held to what the flat block path gave on it before it was
+    * deleted (`fixtures/pre-conway-flat-blocks`, [[FlatBlockRecordings]]): serially and prepared,
+    * to the same result; its verdict, state, blocks made and counters, and the era's BBODY itself
+    * under each validation policy where the run reached a verdict, the recorded ones; the result of
+    * the era run, its failures in the node's form.
     */
   private def judged(c: Case): Either[Vector[Compared], (LedgerState[E], BlocksMade, PlutusStats)] =
     val block = decodeBlock(c.raw, layoutOf(c))
     val Ran(serial, planned, _, _) =
       eraRun(c.globals, envOf(c), block, c.start, c.horizon, bbodyStateOf(c), c.clock.posix, None)
     assertEquals(planned, serial, s"${c.what}: the prepared plan")
-    // the graph a prepared block's batches are scheduled by is the flat transactions'
+    // the graph a prepared block's batches are scheduled by is the one the flat decoder's reading
+    // of the transactions gives
     bodies
       .txSeqBlockBody(block.blockBody)
-      .zip(EraBlock.decode(c.flat))
+      .zip(c.flat.transactions.map(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(_, c.flat.era)))
       .foreach((tx, flatTx) =>
         assertEquals(
           phase2.footprint(tx),
@@ -402,31 +356,16 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           s"${c.what}: footprint"
         )
       )
-    val flat = flatNode(c)
     val era: Either[Vector[Compared], (LedgerState[E], BlocksMade, PlutusStats)] = serial match
       case Norm.Stopped(AlonzoRuleDefect.Ledger(cause: xyz.kd5ujc.scarab.ledger.LedgerFailure)) =>
         Left(Vector(Compared.Stopped(cause)))
-      case Norm.Stopped(defect) =>
-        fail(s"${c.what}: the era run's defect $defect, the flat rules' $flat")
-      case Norm.Halted(fs, defect) =>
-        fail(s"${c.what}: the era run's defect $defect after $fs, the flat rules' $flat")
-      case Norm.Refused(fs) => Left(fs.map(eraCompared))
+      case Norm.Stopped(defect)    => fail(s"${c.what}: the era run's defect $defect")
+      case Norm.Halted(fs, defect) => fail(s"${c.what}: the era run's defect $defect after $fs")
+      case Norm.Refused(fs)        => Left(fs.map(eraCompared))
       case Norm.Applied(ls, made, plutus) =>
         Right((ls, made, plutus.getOrElse(fail(s"${c.what}: no counters"))))
-    (era, flat) match
-      case (Right(e), Right(f)) =>
-        assertEquals(e._1, f._1, s"${c.what}: the ledger state")
-        assertEquals(e._2, f._2, s"${c.what}: the blocks made")
-        assertEquals(e._3, f._3, s"${c.what}: the counters")
-      case (Left(Vector(Compared.Stopped(cause))), Left(f)) =>
-        assertEquals(f, BlockFailure.Tx(cause), s"${c.what}: the stop")
-      case (Left(e), Left(f)) =>
-        // the reference reports the last recorded failure first: the flat rules' one failure is
-        // the first the era run recorded, its last
-        assertEquals(e.lastOption, Some(flatCompared(f)), s"${c.what}: the first failure")
-      case _ => fail(s"${c.what}: the era run's $era, the flat rules' $flat")
     val stopped = era.left.exists(_.exists(_.isInstanceOf[Compared.Stopped]))
-    // the era's BBODY against the flat BBODY under each policy, where the run reached a verdict
+    // the era's BBODY under each policy, where the run reached a verdict
     val bbodyCells = policies.map { validation =>
       if stopped then "-"
       else
@@ -442,35 +381,19 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         e match
           case Norm.Applied(ls, made, _) =>
             s"A:${FlatBlockRecordings.state(ls)}:${FlatBlockRecordings.made(made)}"
-          case Norm.Refused(fs) => s"R:${comparedCell(fs.map(eraCompared).last)}"
-          case other            => fail(s"$what: the era BBODY's $other")
+          case Norm.Refused(fs) =>
+            assertEquals(Norm.Refused(fs), serial, s"$what: BBODY and the block run")
+            s"R:${comparedCell(fs.map(eraCompared).last)}"
+          case other => fail(s"$what: the era BBODY's $other")
     }
+    // the reference reports the last recorded failure first: the flat rules' one failure was the
+    // first the era run recorded, its last
     val nodeCell = era match
       case Right((ls, made, plutus)) =>
         s"A:${FlatBlockRecordings.state(ls)}:${FlatBlockRecordings.made(made)}:" +
           FlatBlockRecordings.plutus(plutus)
       case Left(fs) => s"R:${comparedCell(fs.last)}"
     recordedAs(s"${c.what} (${c.globals.ledger.referenceBuild})", nodeCell +: bbodyCells)
-    policies.filter(_ => !stopped).foreach { validation =>
-      val what = s"${c.what} ($validation)"
-      val e = eraBbody(
-        c.globals,
-        envOf(c),
-        block,
-        contextOf(c.globals, c.start, c.horizon, validation, c.globals.ledger.referenceBuild),
-        bbodyStateOf(c),
-        txEnvOf(c, validation)
-      )
-      (e, flatBbody(c, validation)) match
-        case (Norm.Applied(ls, made, _), Right((fls, fmade))) =>
-          assertEquals(ls, fls, s"$what: the BBODY state")
-          assertEquals(made, fmade, s"$what: the blocks made")
-        case (Norm.Refused(fs), Left(f)) =>
-          assertEquals(fs.map(eraCompared).lastOption, Some(flatCompared(f)), what)
-          assertEquals(Norm.Refused(fs), serial, s"$what: BBODY and the block run")
-        case (other, flatOther) =>
-          fail(s"$what: the era BBODY's $other, the flat BBODY's $flatOther")
-    }
     era
 
   // ---- the recorded chains -----------------------------------------------------------------
@@ -517,10 +440,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val ctx = EraBlock.Context(
       globals,
       transition,
-      MirrorStep.afterVotingOf(before),
-      evaluator = ScarabEvaluator.default,
-      decoder = ScarabEvaluator.defaultDecoder,
-      clock = Some(clockOf(globals.systemStart, horizon, block.header.slot))
+      MirrorStep.afterVotingOf(before)
     )
     val nes = MirrorStep.nesOf(before).getOrElse(fail(s"$what: no Shelley state"))
     val stampedNes = EraNes.mapUtxo(nes)(_.at(block.header.blockNo.toLong))
@@ -593,7 +513,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val wide = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(4 -> hex("1a00011170")))
     val proposing = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
       recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
-        .filter(c => EraBlock.decode(c.flat).exists(_.exists(_.body.update.isDefined)))
+        .filter(c => c.flatTxs.exists(_.exists(_.body.update.isDefined)))
     }
     assert(proposing.nonEmpty, "no recorded block proposes an update")
     proposing.foreach { c =>
@@ -668,8 +588,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val timely = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
       recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
         .flatMap { c =>
-          val updates = EraBlock
-            .decode(c.flat)
+          val updates = c.flatTxs
             .flatMap(_.toOption.flatMap(_.body.update))
             .filter(_.epoch == c.globals.epochOf(c.slot))
           Option.when(updates.nonEmpty)(c -> updates)
@@ -928,6 +847,33 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     )
     Case(what, block, nes, globals, _ => None, start, horizon, StateLayout.Node11_1)
 
+  // a block of each V1-context submission the reference refused is refused, as the flat BBODY
+  // refused it (`V1ContextSuite` holds Conway's blocks of them, and every case's transaction)
+  test(
+    s"$name: blocks of the refused V1-context submissions, refused as the reference refused them"
+  ) {
+    val built = refused.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
+    assert(built.nonEmpty)
+    built.foreach { c =>
+      val Ran(serial, planned, _, _) = eraRun(
+        c.globals,
+        envOf(c),
+        decodeBlock(c.raw, layoutOf(c)),
+        c.start,
+        c.horizon,
+        bbodyStateOf(c),
+        c.clock.posix,
+        None
+      )
+      // a failing script's machine cause compares by identity: compared by its text
+      assertEquals(planned.toString, serial.toString, s"${c.what}: the prepared plan")
+      assert(
+        !serial.isInstanceOf[Norm.Applied],
+        s"${c.what}: admitted a block the reference refused"
+      )
+    }
+  }
+
   recordedTest(
     "v1-accepted",
     s"$name: blocks of the accepted V1-context submissions, their scripts run and counted"
@@ -1083,26 +1029,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           Some(recordCase(cases))
         )
       )
-      val flat = written { cases =>
-        val ctx = EraBlock.Context(
-          c.globals,
-          c.transition,
-          0L,
-          evaluator = ScarabEvaluator.default,
-          decoder = ScarabEvaluator.defaultDecoder,
-          observer = Some(cases.observe),
-          clock = Some(c.clock)
-        )
-        val _ = EraBlock.body(ctx)(
-          c.ticked,
-          c.flat.header,
-          c.flat,
-          EraBlock.decode(c.flat),
-          PlutusStats.zero
-        )
-      }
       assertEquals(era.size, 1, s"${c.what}: era cases")
-      assertEquals(era, flat, s"${c.what}: the case files")
+      // the case files the flat rules' observation wrote, recorded
       recordedAs(
         s"${c.what} case files",
         era.toVector
@@ -1875,7 +1803,6 @@ class AlonzoBbodySuite
     collection match
       case ScriptsAhead.Collection.Contexts(e, kept) =>
         ScriptsAhead.sameEra(e, ShelleyBasedEra.SAlonzo)(kept)
-      case ScriptsAhead.Collection.Flat(_) => None
 
   protected def pparamsOf(ls: LedgerState[Alonzo]): PParams[Alonzo] =
     PParams[Alonzo](ok("parameters")(alonzo.AlonzoPParams.fromStored(ls.utxo.gov.curPParams)))
@@ -1981,6 +1908,23 @@ class AlonzoBbodySuite
   ] =
     AlonzoRecorded.v1.collect {
       case (c, v) if v.accepted =>
+        val j = AlonzoRecorded.v1Judged(c)
+        (
+          c.name,
+          Build.funded(Build.nes[Alonzo](5, c.params), j.known),
+          j.globals,
+          j.slot,
+          transactionOf(c),
+          j.clock,
+          j.epochInfo
+        )
+    }
+
+  protected def refused: Vector[
+    (String, NewEpochState[Alonzo], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
+  ] =
+    AlonzoRecorded.v1.collect {
+      case (c, v) if !v.accepted =>
         val j = AlonzoRecorded.v1Judged(c)
         (
           c.name,
@@ -2114,7 +2058,6 @@ class BabbageBbodySuite
     collection match
       case ScriptsAhead.Collection.Contexts(e, kept) =>
         ScriptsAhead.sameEra(e, ShelleyBasedEra.SBabbage)(kept)
-      case ScriptsAhead.Collection.Flat(_) => None
 
   protected def pparamsOf(ls: LedgerState[Babbage]): PParams[Babbage] =
     PParams[Babbage](ok("parameters")(babbage.BabbagePParams.fromStored(ls.utxo.gov.curPParams)))
@@ -2220,6 +2163,23 @@ class BabbageBbodySuite
   ] =
     BabbageRecorded.v1.collect {
       case (c, v) if v.accepted =>
+        val j = BabbageRecorded.v1Judged(c)
+        (
+          c.name,
+          Build.funded(Build.nes[Babbage](5, c.params), j.known),
+          j.globals,
+          j.slot,
+          transactionOf(c),
+          j.clock,
+          j.epochInfo
+        )
+    }
+
+  protected def refused: Vector[
+    (String, NewEpochState[Babbage], Globals, BigInt, FlatBlock.Transaction, PosixClock, Horizon)
+  ] =
+    BabbageRecorded.v1.collect {
+      case (c, v) if !v.accepted =>
         val j = BabbageRecorded.v1Judged(c)
         (
           c.name,

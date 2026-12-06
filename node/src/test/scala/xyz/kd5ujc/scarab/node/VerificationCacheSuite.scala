@@ -39,16 +39,10 @@ class VerificationCacheSuite extends ScalaCheckSuite:
     raws.flatMap(NodeRules.decodeShelley(_, setup.layout))
 
   /** Every witness check of a block the rules ask for, key and bootstrap witnesses alike: a block
-    * read into its era's types as its era's UTXOW asks (`verifiedWitsAsked`), one the flat decoder
-    * read (none since stage 5's switch) every witness of its transactions, as the cache warms them.
+    * read into its era's types as its era's UTXOW asks (`verifiedWitsAsked`), as the cache warms
+    * them.
     */
   private def checksOf(p: Prepared): Vector[(Bytes, Bytes, Bytes)] = p match
-    case Prepared.Flat(_, txs) =>
-      txs.flatMap(_.toOption).flatMap { tx =>
-        (tx.witnesses.vkeys ++ tx.witnesses.bootstrap.map(w => w.vkey -> w.signature)).map {
-          (k, s) => (k, s, tx.body.id)
-        }
-      }
     case Prepared.Shelley(read) => asked(read.block.blockBody)
     case Prepared.Allegra(read) => asked(read.block.blockBody)
     case Prepared.Mary(read)    => asked(read.block.blockBody)

@@ -16,14 +16,13 @@ import xyz.kd5ujc.scarab.plutus.*
   * evaluator passes, and leave the probe unasked.
   *
   * The paths: the mempool's admission ([[MempoolEnv]], built by `Main` from the run's one
-  * [[PlutusBackend]]) and the rules of a block
-  * ([[xyz.kd5ujc.scarab.ledger.rules.EraBlock.Context]], which `MirrorRules` builds from the same
-  * backend), serial and prepared for parallel evaluation; `MirrorRules` itself is probed by
-  * [[xyz.kd5ujc.scarab.node.forge.PlutusBackendBlockProbeSuite]]. The forger's snapshot applies
-  * held transactions again without their static checks, so no script reaches its backend there
-  * (`MempoolInterventionSuite`), except where 11.2's and the Leios build's `reapplyValidatedTx`
-  * validates a transaction again in full after a change of the protocol's major version; its
-  * backend is the pool environment's, like the others'.
+  * [[PlutusBackend]]) and an era's run on a block (Conway's, given the evaluator and decoder
+  * `MirrorRules` gives it from the same backend), serial and prepared for parallel evaluation;
+  * `MirrorRules` itself is probed by [[xyz.kd5ujc.scarab.node.forge.PlutusBackendBlockProbeSuite]].
+  * The forger's snapshot applies held transactions again without their static checks, so no script
+  * reaches its backend there (`MempoolInterventionSuite`), except where 11.2's and the Leios
+  * build's `reapplyValidatedTx` validates a transaction again in full after a change of the
+  * protocol's major version; its backend is the pool environment's, like the others'.
   */
 class PlutusBackendProbeSuite extends FunSuite:
   /** @param admits
@@ -97,11 +96,13 @@ class PlutusBackendProbeSuite extends FunSuite:
 
   test("the rules of a block ask the backend of their context, serial and prepared") {
     val probe = Probe(admits = true)
-    val ctx = (backend: PlutusBackend) =>
-      PreparedBlockFixture.body(backend.evaluator, decoder = backend.decoder)
-    def noVerdict(outcome: rules.EraBlock.Outcome): Boolean = outcome match
-      case rules.EraBlock.Outcome.Refused(BlockFailure.Tx(_: LedgerFailure.Unavailable)) => true
-      case _                                                                             => false
+    // a Conway block of three script transactions on Conway's era run, as the node applies it
+    val scripted = xyz.kd5ujc.scarab.ledger.era.conway.ConwayScriptedBlocks.honest(3, 2)
+    val ctx = (backend: PlutusBackend) => scripted.programWith(backend.evaluator, backend.decoder)
+    def noVerdict(outcome: xyz.kd5ujc.scarab.ledger.era.rules.ConwayBlockRun.Result): Boolean =
+      outcome match
+        case Left(xyz.kd5ujc.scarab.ledger.era.rules.ConwayRuleDefect.ScriptUnavailable(_)) => true
+        case _                                                                              => false
     val reference = ctx(PlutusBackend.default).serial
     assert(!noVerdict(reference), s"the fixture block has a verdict: $reference")
     val serial = ctx(probe.backend).serial

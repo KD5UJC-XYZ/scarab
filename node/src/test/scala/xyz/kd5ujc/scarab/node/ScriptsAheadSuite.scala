@@ -13,17 +13,17 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   Header,
   Phase2,
-  PlutusStats,
-  PosixClock,
   PreparedBlockFixture,
-  ProtocolParams,
   TestLedger,
   Tx,
   TxIn,
   TxOut
 }
-import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes}
-import xyz.kd5ujc.scarab.ledger.state.{Babbage, NewEpochState, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.era.{ContextsAhead, EraBlockBody, PParams, PlutusLoop}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayImp, ConwayPParams, ConwayScriptedBlocks}
+import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayBlockRun, ConwayPhase2}
+import xyz.kd5ujc.scarab.ledger.rules.EraNes
+import xyz.kd5ujc.scarab.ledger.state.{Conway, LedgerState, UtxoTables}
 import xyz.kd5ujc.scarab.plutus.{
   BackendFailure,
   EvalFailure,
@@ -42,11 +42,13 @@ import xyz.kd5ujc.scarab.uplc.ledger.EvaluationError
 /** The Plutus scripts of queued blocks evaluated ahead of the worker ([[ScriptsAhead]], #1499 item
   * 4): a kept result is given only for a request equal to its own, field by field; the speculator
   * keeps, skips, abandons and drops the results of the blocks it is given as the worker reaches or
-  * passes them; and the flat body of real Babbage transactions applied with results evaluated ahead
-  * comes to the same state, verdicts, budgets and traces as without them, under every schedule: all
-  * found, an input made by an earlier queued block, an input that changed between the speculation
-  * and the application (a rollback), parameters changed at an epoch boundary, failing scripts with
-  * either validity flag, and the bodies prepared through the node's workers.
+  * passes them; and Conway's era run of blocks of script transactions applied with the contexts and
+  * results made ahead comes to the same state, verdicts, budgets and traces as without them, under
+  * every schedule: all found, an input made by an earlier queued block, an input that changed
+  * between the speculation and the application (a rollback), parameters changed at an epoch
+  * boundary, failing scripts with either validity flag, another era history, and the bodies
+  * prepared through the node's workers. (The flat body of Babbage transactions with the flat rules'
+  * collections had these checks until it was deleted, #85.)
   */
 class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   import ScriptsAheadSuite.*
@@ -394,75 +396,94 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assertEquals(seen, (380, 3, 4, 298))
   }
 
-  // ---- equivalence on real Babbage transactions --------------------------------------------
+  // ---- equivalence on Conway's era run -----------------------------------------------------
 
-  private val fixture = PreparedBlockFixture
+  /** Three script transactions of the loop, each spending an input and a collateral of its own
+    * ([[ConwayScriptedBlocks]]), and the same with validity intervals ending at slot 5,000.
+    */
+  private lazy val script = PlutusLoop.script(20)
+  private lazy val units = ConwayScriptedBlocks.spent(script)
+  private lazy val three = ConwayScriptedBlocks.declaring(3, script, units)
+  private lazy val bounded = ConwayScriptedBlocks.declaring(3, script, units, ttl = Some(5000))
 
   test("all found: the same outcome, verdicts, budgets and traces, serially and prepared") {
-    equivalent(fixture.txs, failing = _ => false, hits = 3)
+    equivalent(three, failing = _ => false, hits = 3)
   }
 
   test(
     "collections taken with no result kept: the scripts evaluated by the rules, counted handed"
   ) {
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
-    val own = created(fixture.txs)
-    val collected = ScriptsAhead.flat[Babbage](
-      fixture.txs,
-      fixture.params,
-      slot => posixOf(slot),
-      in => own.get(in).orElse(tipOutputs(in))
-    )(using ShelleyBasedEra.SBabbage)
+    val collected = collectionsOf(three, ConwayScriptedBlocks.params, outputsOf(three))
     assertEquals(results.collected(block(1), collected.collections), 3)
     val calls = new AtomicInteger()
     val underlying = deterministic(_ => false)
     val (outcome, observed) =
-      applied(
-        fixture.state,
-        fixture.txs,
-        results.evaluator(counting(underlying, calls)),
-        results.flat
-      )
-    val (base, baseObserved) = applied(fixture.state, fixture.txs, underlying)
+      applied(three, results.evaluator(counting(underlying, calls)), results.ahead.conway)
+    val (base, baseObserved) = applied(three, underlying)
     assertEquals(outcome, base)
     assertEquals(observed, baseObserved)
     assertEquals(calls.get, 3)
     assertEquals(results.collectionCounts, ScriptsAhead.Collections(3, 0, 3, 0))
     // dropped with their block: no request handed any more
     results.drop(block(1))
-    val _ = applied(fixture.state, fixture.txs, results.evaluator(underlying), results.flat)
+    val _ = applied(three, results.evaluator(underlying), results.ahead.conway)
     assertEquals(results.collectionCounts, ScriptsAhead.Collections(3, 3, 3, 0))
   }
 
   test("an input made by an earlier queued block: the second block's scripts found") {
-    val a = Vector(fixture.dependent(0))
-    val b = Vector(fixture.dependent(1), fixture.dependent(2))
+    // the first block of one transaction; the second's first transaction spends its output (17
+    // ada and its token), minting another
+    val a = ConwayScriptedBlocks.declaring(1, script, units)
+    val made = TxIn(a.ids(0), 0)
+    val b0 = ConwayScriptedBlocks.shaped(
+      2,
+      script,
+      units,
+      unfunded = Set(ConwayScriptedBlocks.funding(0))
+    ) { (i, _, spec) =>
+      if i != 0 then spec
+      else
+        spec.copy(
+          inputs = SortedSet(made),
+          outputs = Vector(
+            ConwayImp.Out(
+              ConwayScriptedBlocks.payerAddress,
+              14000000,
+              assets = Some(ConwayScriptedBlocks.held(script, 2))
+            )
+          )
+        )
+    }
+    // the second block applied on what the first leaves of the input it spends
+    val createdByA = createdOf(a).getOrElse(made, fail("the first block makes no output"))
+    val b = b0.copy(state = withOutput(b0.state, made, createdByA))
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
     val calls = new AtomicInteger()
     val underlying = deterministic(_ => false)
     // the speculation of both blocks on the tip, the second through the first's outputs
-    val first = speculate(results, block(1), a, fixture.params, tipOutputs, underlying)
-    val second =
-      speculate(
-        results,
-        block(2),
-        b,
-        fixture.params,
-        in => created(a).get(in).orElse(tipOutputs(in)),
-        underlying
-      )
+    val first =
+      speculate(results, block(1), a, ConwayScriptedBlocks.params, outputsOf(a), underlying)
+    val second = speculate(
+      results,
+      block(2),
+      b,
+      ConwayScriptedBlocks.params,
+      in => if in == made then Some(createdByA) else outputsOf(b)(in),
+      underlying
+    )
     assertEquals((first.skipped, second.skipped), (0, 0))
     assertEquals(second.requests.size, 2)
     val rules = results.evaluator(counting(underlying, calls))
-    val (afterA, observedA) = applied(fixture.state, a, rules, results.flat)
-    val (baseA, baseObservedA) = applied(fixture.state, a, underlying)
+    val (afterA, observedA) = applied(a, rules, results.ahead.conway)
+    val (baseA, baseObservedA) = applied(a, underlying)
     assertEquals(afterA, baseA)
     assertEquals(observedA, baseObservedA)
-    val nes = babbage(afterA)
-    val (afterB, observedB) = applied(nes, b, rules, results.flat)
-    val (baseB, baseObservedB) = applied(babbage(baseA), b, underlying)
+    val (afterB, observedB) = applied(b, rules, results.ahead.conway)
+    val (baseB, baseObservedB) = applied(b, underlying)
     assertEquals(afterB, baseB)
     assertEquals(observedB, baseObservedB)
+    assert(afterB.exists(_.isRight), s"$afterB")
     assertEquals(calls.get, 0)
     assertEquals(results.counts.hit, 3L)
     assertEquals(results.collectionCounts, ScriptsAhead.Collections(3, 0, 3, 3))
@@ -471,16 +492,16 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("an input that changed between the speculation and the application is not found") {
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
     val underlying = deterministic(_ => false)
-    val spent = fixture.txs(0).body.inputs.head
+    val spent = ConwayScriptedBlocks.funding(0)
     // as after a rollback onto a chain where the input holds another output
     val other: TxIn => Option[TxOut] = in =>
-      tipOutputs(in).map(out =>
+      outputsOf(three)(in).map(out =>
         if in == spent then out.copy(value = out.value.copy(coin = out.value.coin + 1)) else out
       )
-    speculate(results, block(1), fixture.txs, fixture.params, other, underlying)
+    speculate(results, block(1), three, ConwayScriptedBlocks.params, other, underlying)
     check(
       results,
-      fixture.txs,
+      three,
       underlying,
       hits = 2,
       stale = 1,
@@ -495,20 +516,22 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   ) {
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
     val underlying = deterministic(_ => false)
-    val models = fixture.params.costModels.map((k, v) =>
-      k -> v.updated(0, v.headOption.getOrElse(BigInt(0)) + 1)
-    )
+    val stored = ConwayImp.stored(11)
+    val models =
+      stored.costModels.map((k, v) => k -> v.updated(0, v.headOption.getOrElse(BigInt(0)) + 1))
     speculate(
       results,
       block(1),
-      fixture.txs,
-      fixture.params.copy(costModels = models),
-      tipOutputs,
+      three,
+      PParams[Conway](
+        ConwayPParams.fromStored(stored.copy(costModels = models)).fold(e => fail(s"$e"), identity)
+      ),
+      outputsOf(three),
       underlying
     )
     check(
       results,
-      fixture.txs,
+      three,
       underlying,
       hits = 0,
       stale = 3,
@@ -517,17 +540,10 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       collectedStale = 3
     )
     val versioned = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
-    speculate(
-      versioned,
-      block(1),
-      fixture.txs,
-      fixture.params.copy(protocolMajor = 9),
-      tipOutputs,
-      underlying
-    )
+    speculate(versioned, block(1), three, ConwayImp.pp(10), outputsOf(three), underlying)
     check(
       versioned,
-      fixture.txs,
+      three,
       underlying,
       hits = 0,
       stale = 0,
@@ -538,25 +554,43 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("failing scripts: a valid-flagged block refused, an invalid-flagged one taking collateral") {
-    // the first transaction's script fails: the block is refused there
-    equivalent(fixture.txs, failing = _ => true, hits = 1)
-    val invalid = fixture.txs.map(tx => tx.copy(isValid = false))
+    // the first transaction's script fails: the block is refused there, and LEDGERS goes on to
+    // the later transactions, collecting their contexts (each kept one taken) but evaluating no
+    // script once a failure is recorded (`whenFailureFree`), as the reference's rules do
+    equivalent(three, failing = _ => true, hits = 1, offered = Some(3L))
+    val invalid = ConwayScriptedBlocks.shaped(3, script, units)((_, _, s) => s.copy(valid = false))
     equivalent(invalid, failing = _ => true, hits = 3)
     // flagged invalid with scripts that pass: refused at the first alike
-    equivalent(invalid, failing = _ => false, hits = 1)
+    equivalent(invalid, failing = _ => false, hits = 1, offered = Some(3L))
   }
 
   test("another era history: the collections made with its clock not taken where it differs") {
-    val txs = fixture.bounded
     val underlying = deterministic(_ => false)
     // the transactions' validity intervals end at slot 5,000: their contexts read the clock there
     val same = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
-    speculate(same, block(1), txs, fixture.params, tipOutputs, underlying)
-    check(same, txs, underlying, hits = 3, stale = 0, calls = 0, collected = 3)
+    speculate(same, block(1), bounded, ConwayScriptedBlocks.params, outputsOf(bounded), underlying)
+    check(same, bounded, underlying, hits = 3, stale = 0, calls = 0, collected = 3)
     // a history whose slots start a second later: no collection taken, every context another
     val later = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
-    speculate(later, block(1), txs, fixture.params, tipOutputs, underlying, posixLater)
-    check(later, txs, underlying, hits = 0, stale = 3, calls = 3, collected = 0, collectedStale = 3)
+    speculate(
+      later,
+      block(1),
+      bounded,
+      ConwayScriptedBlocks.params,
+      outputsOf(bounded),
+      underlying,
+      slot => ConwayImp.slotToPosix(slot).map(_ + 1000)
+    )
+    check(
+      later,
+      bounded,
+      underlying,
+      hits = 0,
+      stale = 3,
+      calls = 3,
+      collected = 0,
+      collectedStale = 3
+    )
   }
 
   test("the speculator reads and collects the next block while the scripts of one run") {
@@ -590,13 +624,10 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("a collection is charged its requests' arguments whole, and kept only within the bytes") {
-    val collection = ScriptsAhead
-      .flat[Babbage](fixture.txs.take(1), fixture.params, slot => posixOf(slot), tipOutputs)(using
-        ShelleyBasedEra.SBabbage
-      )
-      .collections
-      .headOption
-      .getOrElse(fail("not collected"))
+    val one = ConwayScriptedBlocks.declaring(1, script, units)
+    val collection =
+      collectionsOf(one, ConwayScriptedBlocks.params, outputsOf(one)).collections.headOption
+        .getOrElse(fail("not collected"))
     val weighed = ScriptsAhead.Results.Weighed.of(collection)
     val total = weighed.own + weighed.shared.iterator.map(_._2).sum
     // each request's arguments, as a result kept for it is charged them
@@ -604,7 +635,9 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       ScriptsAhead.Results.weight(r, EvalResult.Success(ExUnits.zero, Vector.empty)) - 256L -
         r.script.size - 24L * r.costModel.size
     }.sum
-    assert(total >= args + 4L * fixture.txs(0).size, s"$total < $args")
+    val txSize = collection match
+      case ScriptsAhead.Collection.Contexts(_, kept) => kept.inputs.txSize
+    assert(total >= args + 4L * txSize, s"$total < $args")
     val tight = ScriptsAhead.Results.create(ScriptsAhead.Limits(4, 4, total - 1))
     assertEquals(tight.collected(block(1), Vector(collection)), 0)
     val room = ScriptsAhead.Results.create(ScriptsAhead.Limits(4, 4, total))
@@ -614,57 +647,84 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assertEquals(room.held, (0, 0L))
   }
 
-  test("the own evaluator on the recorded script: the same outcome with its results found") {
+  test("the own evaluator on the block's script: the same outcome with its results found") {
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
     val real = ScarabEvaluator.pure
-    speculate(results, block(1), fixture.txs, fixture.params, tipOutputs, real)
+    speculate(results, block(1), three, ConwayScriptedBlocks.params, outputsOf(three), real)
     val (outcome, observed) =
-      applied(fixture.state, fixture.txs, results.evaluator(ScarabEvaluator.pure), results.flat)
-    val (base, baseObserved) = applied(fixture.state, fixture.txs, ScarabEvaluator.pure)
-    // the script fails, and a failure's machine cause compares by identity: compared by its text,
-    // which names its error, trace, request and budget
+      applied(three, results.evaluator(ScarabEvaluator.pure), results.ahead.conway)
+    val (base, baseObserved) = applied(three, ScarabEvaluator.pure)
+    // a failure's machine cause compares by identity: compared by its text, which names its
+    // error, trace, request and budget
     assertEquals(outcome.toString, base.toString)
     assertEquals(observed.map(_.toString), baseObserved.map(_.toString))
     assert(results.counts.hit >= 1L)
     assertEquals((results.counts.miss, results.counts.stale), (0L, 0L))
   }
 
-  /** `txs` applied with their scripts speculated on the tip and found, serially and prepared
-    * through four workers, against the same block without: equal outcomes and observations.
+  /** The block `scripted` applied with its scripts speculated on the tip and found, serially and
+    * prepared through four workers, against the same block without: equal outcomes and
+    * observations.
     */
-  private def equivalent(txs: Vector[Tx], failing: EvalRequest => Boolean, hits: Long): Unit =
+  private def equivalent(
+      scripted: ConwayScriptedBlocks.Scripted,
+      failing: EvalRequest => Boolean,
+      hits: Long,
+      offered: Option[Long] = None
+  ): Unit =
     val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
     val underlying = deterministic(failing)
-    speculate(results, block(1), txs, fixture.params, tipOutputs, underlying)
-    check(results, txs, underlying, hits = hits, stale = 0, calls = 0, collected = hits)
+    speculate(
+      results,
+      block(1),
+      scripted,
+      ConwayScriptedBlocks.params,
+      outputsOf(scripted),
+      underlying
+    )
+    check(
+      results,
+      scripted,
+      underlying,
+      hits = hits,
+      stale = 0,
+      calls = 0,
+      collected = hits,
+      offered = offered.orElse(Some(hits))
+    )
 
-  /** `txs` applied with the rules taking what `results` holds against the same block without: the
-    * same outcome and observations, serially and prepared through four workers; the rules found
-    * `hits` results and `stale` results kept under other requests, evaluated `calls` scripts
-    * themselves, and took `collected` collections kept ahead (`collectedStale` of those kept for
-    * their transactions not theirs).
+  /** The block `scripted` applied with the rules taking what `results` holds against the same block
+    * without: the same outcome and observations, serially and prepared through four workers; the
+    * rules found `hits` results and `stale` results kept under other requests, evaluated `calls`
+    * scripts themselves, and took `collected` collections kept ahead and handed their requests
+    * (`collectedStale` of those kept for their transactions not theirs; `offered` all the
+    * collections they found kept, by default these two).
     */
   private def check(
       results: ScriptsAhead.Results,
-      txs: Vector[Tx],
+      scripted: ConwayScriptedBlocks.Scripted,
       underlying: ScriptEvaluator[Id],
       hits: Long,
       stale: Long,
       calls: Int,
       collected: Long,
-      collectedStale: Long = 0
+      collectedStale: Long = 0,
+      offered: Option[Long] = None
   ): Unit =
     val counted = new AtomicInteger()
     val rules = results.evaluator(counting(underlying, counted))
-    val (outcome, observed) = applied(fixture.state, txs, rules, results.flat)
-    val (base, baseObserved) = applied(fixture.state, txs, underlying)
+    val (outcome, observed) = applied(scripted, rules, results.ahead.conway)
+    val (base, baseObserved) = applied(scripted, underlying)
     assertEquals(outcome, base)
     assertEquals(observed, baseObserved)
     assertEquals(results.counts.hit, hits)
     assertEquals(results.counts.stale, stale)
     assertEquals(counted.get, calls)
     // a collection kept for each transaction looked for; a taken one's script found by its request
-    assertEquals(results.collectionCounts.offered, collected + collectedStale)
+    assertEquals(
+      results.collectionCounts.offered,
+      offered.getOrElse(collected + collectedStale)
+    )
     assertEquals(results.collectionCounts.missed, 0L)
     assertEquals(results.collectionCounts.handed, collected)
     assertEquals(results.collectionCounts.byRequest, collected)
@@ -673,8 +733,8 @@ class ScriptsAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .create[IO](ParallelPlutus.Workers.from(4).fold(e => fail(e.toString), identity))
       .flatMap(workers =>
         (
-          workers(AlwaysPrepared(program(fixture.state, txs, rules, _ => (), results.flat))),
-          workers(AlwaysPrepared(program(fixture.state, txs, underlying, _ => ())))
+          workers(AlwaysPrepared(scripted.programWith(rules, ahead = results.ahead.conway))),
+          workers(AlwaysPrepared(scripted.programWith(underlying)))
         ).tupled
       )
     import cats.effect.unsafe.implicits.global
@@ -706,103 +766,87 @@ object ScriptsAheadSuite:
       val _ = calls.incrementAndGet()
       underlying.evaluate(request)
 
-  /** The slot to time translation the fixture's body runs with (its context has no clock). */
-  private val posix: PosixClock =
-    PosixClock.total(TestLedger.globals.systemStart, TestLedger.globals.geometry)
-
-  /** The fixture's slot to time translation, as a collection asks it. */
-  def posixOf(slot: BigInt): Either[xyz.kd5ujc.scarab.ledger.TranslationError, BigInt] =
-    posix.posix(slot)
-
-  /** Another era history: each slot starting a second later. */
-  val posixLater: Phase2.Posix = slot => posix.posix(slot).map(_ + 1000)
-
+  /** The outputs of the flat fixture's tip (`PreparedBlockFixture`), for the suites of the flat
+    * rules' collection (`ScriptsAheadKeySuite`).
+    */
   def tipOutputs(in: TxIn): Option[TxOut] = PreparedBlockFixture.state.es.ls.utxo.utxo.utxo.get(in)
 
-  def created(txs: Vector[Tx]): Map[TxIn, TxOut] =
-    txs.foldLeft(Map.empty[TxIn, TxOut])(_ ++ ScriptsAhead.created(_))
+  /** The stored outputs of the state of `scripted`. */
+  def outputsOf(scripted: ConwayScriptedBlocks.Scripted): TxIn => Option[TxOut] =
+    scripted.state.utxo.utxo.utxo.get
 
-  /** The scripts of the block `hash` of `txs` speculated as the speculator does on a Babbage tip,
-    * with `pp` and the outputs `outputs` gives, and kept in `results`.
+  /** What the transactions of the block of `scripted` create, as the UTxO set holds them, read by
+    * the block decoder (`ScriptsAhead.created`).
+    */
+  def createdOf(scripted: ConwayScriptedBlocks.Scripted): Map[TxIn, TxOut] =
+    Block.decodeShelley(scripted.raw) match
+      case Right(b: Block.Shelley) =>
+        b.transactions
+          .flatMap(Tx.fromBlock(_, b.era).toOption)
+          .foldLeft(Map.empty[TxIn, TxOut])(_ ++ ScriptsAhead.created(_))
+      case other => throw new AssertionError(s"not a Shelley-based block: $other")
+
+  /** `ls` with `out` at `in`. */
+  def withOutput(ls: LedgerState[Conway], in: TxIn, out: TxOut): LedgerState[Conway] =
+    ls.copy[Conway](utxo =
+      ls.utxo.copy[Conway](utxo = UtxoTables(ls.utxo.utxo.utxo.updated(in, out)))
+    )
+
+  /** The contexts of the scripts of the block of `scripted` collected as the speculator collects
+    * them (`ScriptsAheadEras.eraCollection`), with `pp`, the clock `clock` and the outputs
+    * `outputs` gives beside those its own transactions make.
+    */
+  def collectionsOf(
+      scripted: ConwayScriptedBlocks.Scripted,
+      pp: PParams[Conway],
+      outputs: TxIn => Option[TxOut],
+      clock: Phase2.Posix = ConwayImp.slotToPosix
+  ): ScriptsAhead.Collected =
+    val own = createdOf(scripted)
+    EraBlockBody.conway
+      .txSeqBlockBody(ConwayImp.decoded(scripted.raw).blockBody)
+      .foldLeft(ScriptsAhead.Collected.empty) { (acc, e) =>
+        ScriptsAheadEras
+          .eraCollection[Conway](pp, clock, e, in => own.get(in).orElse(outputs(in)))
+          .fold(acc.copy(skipped = acc.skipped + 1))(c =>
+            acc.copy(requests = acc.requests ++ c.requests, collections = acc.collections :+ c)
+          )
+      }
+
+  /** The scripts of the block `hash`, `scripted`, speculated as the speculator does on a Conway tip
+    * ([[collectionsOf]]), and kept in `results`.
     */
   def speculate(
       results: ScriptsAhead.Results,
       hash: Bytes,
-      txs: Vector[Tx],
-      pp: ProtocolParams,
+      scripted: ConwayScriptedBlocks.Scripted,
+      pp: PParams[Conway],
       outputs: TxIn => Option[TxOut],
       underlying: ScriptEvaluator[Id],
-      clock: Phase2.Posix = slot => posix.posix(slot)
+      clock: Phase2.Posix = ConwayImp.slotToPosix
   ): ScriptsAhead.Collected =
-    val own = created(txs)
-    val collected = ScriptsAhead.flat[Babbage](
-      txs.filter(_.witnesses.redeemers.nonEmpty),
-      pp,
-      clock,
-      in => own.get(in).orElse(outputs(in))
-    )(using ShelleyBasedEra.SBabbage)
+    val collected = collectionsOf(scripted, pp, outputs, clock)
     assert(results.collected(hash, collected.collections) == collected.collections.size)
     collected.requests.foreach(r => assert(results.put(hash, r, underlying.evaluate(r))))
     collected
 
-  def program(
-      state: NewEpochState[Babbage],
-      txs: Vector[Tx],
-      evaluator: ScriptEvaluator[Id],
-      observe: Phase2.Observation => Unit,
-      ahead: Phase2.Ahead = Phase2.Ahead.none
-  ): EraBlock.Body[Babbage] =
-    val header = PreparedBlockFixture.babbageHeader
-    val body = Block.Shelley(
-      Era.Babbage,
-      header,
-      txs.map(tx => Block.Transaction(tx.body.raw, Bytes.empty, None, tx.isValid)),
-      100,
-      Bytes.empty
-    )
-    val ctx = EraBlock.Context(
-      TestLedger.globals,
-      _ => None,
-      0L,
-      evaluator = evaluator,
-      observer = Some(observe),
-      decoder = ScarabEvaluator.defaultDecoder,
-      ahead = ahead
-    )
-    EraBlock.program(ctx)(state, header, body, txs.map(Right(_)), PlutusStats.zero)
-
-  /** What a block's observations are compared by: all but the clock, a function. */
-  type Seen = (
-      Tx,
-      ProtocolParams,
-      BigInt,
-      Map[TxIn, TxOut],
-      Map[TxIn, TxOut],
-      Phase2.Collected[Phase2.Outcome]
-  )
-
+  /** Conway's era run on the block of `scripted`, serially, with the contexts made `ahead`: its
+    * result and the observations it told, in order.
+    */
   def applied(
-      state: NewEpochState[Babbage],
-      txs: Vector[Tx],
+      scripted: ConwayScriptedBlocks.Scripted,
       evaluator: ScriptEvaluator[Id],
-      ahead: Phase2.Ahead = Phase2.Ahead.none
-  ): (EraBlock.Outcome, Vector[Seen]) =
-    val seen = new ConcurrentLinkedQueue[Seen]()
-    val outcome = program(
-      state,
-      txs,
-      evaluator,
-      o => { val _ = seen.add((o.tx, o.params, o.slot, o.spent, o.references, o.outcome)) },
-      ahead
-    ).serial
+      ahead: ContextsAhead[Conway] = ContextsAhead.none[Conway]
+  ): (ConwayBlockRun.Result, Vector[ConwayPhase2.Observation]) =
+    val seen = new ConcurrentLinkedQueue[ConwayPhase2.Observation]()
+    val outcome = scripted
+      .programWith(
+        evaluator,
+        observing = Some(ConwayBlockRun.Observing(o => { val _ = seen.add(o) }, None)),
+        ahead = ahead
+      )
+      .serial
     (outcome, seen.asScala.toVector)
-
-  def babbage(outcome: EraBlock.Outcome): NewEpochState[Babbage] = outcome match
-    case EraBlock.Outcome.Applied(i: EraNes.InEra[e], _) =>
-      i.era match
-        case ShelleyBasedEra.SBabbage => i.nes
-        case other                    => throw new AssertionError(s"not Babbage: $other")
-    case other => throw new AssertionError(s"not applied: $other")
 
   /** A speculator over a fake tip at `block(0)`: each block `blocks` names has one transaction
     * whose requests are those given, collected only if the outputs give `needs` ' input; it creates

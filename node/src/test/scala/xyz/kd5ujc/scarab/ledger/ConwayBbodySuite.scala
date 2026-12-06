@@ -412,10 +412,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     val ctx = EraBlock.Context(
       globals,
       setup.praos.forks.transition(geometry.k),
-      MirrorStep.afterVotingOf(before.mirror),
-      evaluator = ScarabEvaluator.default,
-      decoder = decoder,
-      clock = Some(clock)
+      MirrorStep.afterVotingOf(before.mirror)
     )
     val nes = MirrorStep.nesOf(before.mirror).getOrElse(fail(s"${before.name}: no Shelley state"))
     val stamped = EraNes.mapUtxo(nes)(_.at(header.blockNo.toLong))
@@ -493,7 +490,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     // the graph of the era's transactions is the one the flat decoder's reading gives
     EraBlockBody.conway
       .txSeqBlockBody(eraBlock.blockBody)
-      .zip(EraBlock.decode(block))
+      .zip(block.transactions.map(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(_, block.era)))
       .foreach {
         case (tx, Right(flatTx)) =>
           assertEquals(

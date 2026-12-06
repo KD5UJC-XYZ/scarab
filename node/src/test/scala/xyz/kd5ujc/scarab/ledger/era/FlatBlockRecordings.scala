@@ -22,7 +22,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.UtxoCodecs
 /** The judgments the flat block path (`EraBlock.body`, the flat `ShelleyBbody`) gave on the blocks
   * of `PreAlonzoBbodySuite` and `PreConwayBbodySuite`, recorded before it was deleted, for the
   * suites that hold the era runs of Shelley to Babbage to them (`fixtures/pre-conway-flat-blocks`,
-  * #85).
+  * #85). The recording was made by these suites, each judgment recorded once the flat side gave the
+  * same as the era side; the flat side is gone, so it cannot be made again.
   */
 object FlatBlockRecordings:
   private val Dir = Path.of("fixtures/pre-conway-flat-blocks")
@@ -99,23 +100,6 @@ object FlatBlockRecordings:
     if twice.nonEmpty then Assertions.fail(s"$name: a case more than once: $twice")
     rows.toMap.map((k, v) => k -> v.split(' ').toVector)
 
-  /** Where a run records instead of comparing (`SCARAB_RECORD_FLAT_BLOCKS`, a directory): only for
-    * the recording itself, made once while the flat block path still existed.
-    */
-  def recordingTo: Option[Path] = sys.env.get("SCARAB_RECORD_FLAT_BLOCKS").map(Path.of(_))
-
-  /** `rows` written as the recording `name` in `dir`. */
-  def write(dir: Path, name: String, rows: Vector[(String, Vector[String])]): Unit =
-    val json = rows.map((k, r) =>
-      io.circe.Json
-        .obj(
-          "case" -> io.circe.Json.fromString(k),
-          "r" -> io.circe.Json.fromString(r.mkString(" "))
-        )
-        .noSpaces
-    )
-    val _ = Files.write(dir.resolve(name), json.asJava)
-
 /** A suite whose block judgments are held to a recording of the flat block path's
   * ([[FlatBlockRecordings]]): each test that judges blocks is a [[recordedTest]], which takes the
   * cells of every judgment it makes ([[recordedAs]]), in order, and holds them, and the cases it
@@ -143,12 +127,9 @@ trait FlatBlockRecorded extends munit.FunSuite:
         val _ = body
       }
       val mine = judgments.asScala.filter(_._1 == name).toVector
-      FlatBlockRecordings.recordingTo match
-        case Some(_) => ()
-        case None =>
-          val recorded = expected.filter(_._1.startsWith(s"$name|"))
-          assertEquals(mine.map(_._2).toSet, recorded.keySet, s"$name: the cases judged")
-          assert(recorded.nonEmpty, s"$name: no recorded case")
+      val recorded = expected.filter(_._1.startsWith(s"$name|"))
+      assertEquals(mine.map(_._2).toSet, recorded.keySet, s"$name: the cases judged")
+      assert(recorded.nonEmpty, s"$name: no recorded case")
     }
 
   /** The cells `cells` of the judgment of the case `key` in the running [[recordedTest]], the `n`
@@ -159,19 +140,8 @@ trait FlatBlockRecorded extends munit.FunSuite:
     val sameKey = judgments.asScala.count(j => j._1 == name && j._2.startsWith(s"$name|$key#"))
     val id = s"$name|$key#$sameKey"
     val _ = judgments.add((name, id, cells))
-    if FlatBlockRecordings.recordingTo.isEmpty then
-      assertEquals(
-        cells,
-        expected.getOrElse(id, fail(s"$id: not recorded")),
-        s"$id: the flat block path's recorded judgment"
-      )
-
-  override def afterAll(): Unit =
-    FlatBlockRecordings.recordingTo.foreach(dir =>
-      FlatBlockRecordings.write(
-        dir,
-        recordingName,
-        judgments.asScala.toVector.map((_, id, cells) => id -> cells)
-      )
+    assertEquals(
+      cells,
+      expected.getOrElse(id, fail(s"$id: not recorded")),
+      s"$id: the flat block path's recorded judgment"
     )
-    super.afterAll()

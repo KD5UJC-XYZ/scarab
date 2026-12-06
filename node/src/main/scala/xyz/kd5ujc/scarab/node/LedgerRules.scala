@@ -26,8 +26,7 @@ object NodeRules:
     * pool parameters' `layout` (the chain state's); `None` when it does not decode (the rules then
     * report the error). One the verification cache decoded is taken ([[Verdicts.takePrepared]])
     * where it is a reading of the announced era's rules in the layout asked; otherwise the block is
-    * decoded here. A block the flat decoder read ([[Prepared.Flat]]) is not taken: no era's rules
-    * apply one (#85).
+    * decoded here.
     */
   def prepare(
       header: Header.Shelley,
@@ -36,7 +35,6 @@ object NodeRules:
       layout: StateLayout
   ): Option[Prepared] =
     def fits(p: Prepared): Boolean = p match
-      case Prepared.Flat(_, _)    => false
       case Prepared.Shelley(read) => header.era == Era.Shelley && read.layout == layout
       case Prepared.Allegra(read) => header.era == Era.Allegra && read.layout == layout
       case Prepared.Mary(read)    => header.era == Era.Mary && read.layout == layout

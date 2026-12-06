@@ -21,7 +21,8 @@ import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
   *   - phase 2 (`Phase2.evaluate`): the context of each script is built, or the translation error
   *     the reference names comes out, then the scripts run;
   *   - the transaction rule of the era (LEDGER) over a ledger holding the outputs the case reads;
-  *   - the block rule (BBODY) over a block of the transaction.
+  *   - the block rule (BBODY) over a block of the transaction: Conway's here, Alonzo's and
+  *     Babbage's in the node's `AlonzoBbodySuite` and `BabbageBbodySuite`.
   *
   * Most refusals are matched by containment, not as a whole list: the recorded reference texts are
   * cut at 1,500 characters, so the suite reads from them the one cause they name (the
@@ -267,43 +268,22 @@ class V1ContextSuite extends FunSuite:
   }
 
   // ---- level 3: a block ---------------------------------------------------------------------------
-  private def ok[A](either: Either[VocabError, A]): A =
-    either.fold(e => fail(s"vocabulary: $e"), identity)
 
-  private val issuer: KeyHash[StakePool] =
-    ok(KeyHash.fromBytes[StakePool](Bytes.fromArray(Array.fill(28)(7.toByte))))
-
-  private val commitment = BodyCommitment(100, Bytes.fromArray(Array.fill(32)(1.toByte)))
-
-  private def eraBlock[E <: EraTag](c: PlutusCase)(using
-      era: ShelleyBasedEra[E],
-      pre: PreConway[E]
-  ): Either[BlockFailure, ?] =
-    val nes = Build.funded(Build.nes[E](5, c.params), utxoOf(c))
-    Sts(ShelleyBbody.sts[E])(
-      globals,
-      ShelleyBbodyEnv(TestLedger.env, c.params, ChainAccountState(Coin.zero, Coin.zero)),
-      ShelleyBbodyState(Build.counted(nes), BlocksMade.empty),
-      BbodySignal(Vector(c.tx), issuer, commitment, commitment)
-    )
-
-  recorded.foreach { r =>
+  // the blocks of the Alonzo and Babbage cases are the era runs' in the node's
+  // `AlonzoBbodySuite` and `BabbageBbodySuite` (`PreConwayBbodySuite`), each accepted or refused
+  // as the reference did
+  recorded.filter(_.plutus.protocolMajor >= 9).foreach { r =>
     val c = r.plutus
     test(
       s"${r.file}: ${c.name}: a block of the transaction is accepted or refused as the reference did"
     ) {
-      if c.protocolMajor >= 9 then
-        // a block of the transaction on Conway's era run, as the node applies Conway blocks, its
-        // refusal the reference's, as the era LEDGER gives it
-        val nes = Build.funded(Build.nes[Conway](5, c.params), utxoOf(c))
-        era.conway.ConwayTestKit.eraBbody(nes, c.tx, TestLedger.env) match
-          case Right(_) => assert(r.verdict.accepted, "accepted a block the reference refused")
-          case Left(failures) =>
-            assert(!r.verdict.accepted, s"refused a block the reference accepted: $failures")
-            eraRefusalOf(c, r.verdict, era.conway.ConwayTestKit.ledgersFailures(failures))
-      else
-        val result =
-          if c.protocolMajor >= 7 then eraBlock[Babbage](c) else eraBlock[Alonzo](c)
-        assertEquals(result.isRight, r.verdict.accepted, result.toString.take(400))
+      // a block of the transaction on Conway's era run, as the node applies Conway blocks, its
+      // refusal the reference's, as the era LEDGER gives it
+      val nes = Build.funded(Build.nes[Conway](5, c.params), utxoOf(c))
+      era.conway.ConwayTestKit.eraBbody(nes, c.tx, TestLedger.env) match
+        case Right(_) => assert(r.verdict.accepted, "accepted a block the reference refused")
+        case Left(failures) =>
+          assert(!r.verdict.accepted, s"refused a block the reference accepted: $failures")
+          eraRefusalOf(c, r.verdict, era.conway.ConwayTestKit.ledgersFailures(failures))
     }
   }
