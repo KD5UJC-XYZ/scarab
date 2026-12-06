@@ -133,8 +133,8 @@ object PreConwayPool:
   /** The pool's verdict on the transaction of `parts` in the chain `nes` under `pp` and `ctx`, at
     * the slot of `ctx`: its failures in the reference's order, or the ledger state after it with
     * what it was validated with. A defect, or parts the era's decoder refuses, fails the test. The
-    * transaction's index is the pool's, the least (`mkMempoolEnv`), unless `txIx` names the one
-    * a block would give it, which the pointers of its registrations hold.
+    * transaction's index is the pool's, the least (`mkMempoolEnv`), unless `txIx` names the one a
+    * block would give it, which the pointers of its registrations hold.
     */
   def judge[E <: EraTag](
       nes: NewEpochState[E],

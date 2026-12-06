@@ -364,7 +364,8 @@ class RemainingPredicateReferenceSuite extends FunSuite:
     val fixtures = rows("outputs.json")
     assertEquals(fixtures.size, 36)
     // the bodies whose captures fail both predicates, where the order decides
-    def refused(row: Json, predicate: String) = !field[Boolean](field[Json](row, predicate), "accepted")
+    def refused(row: Json, predicate: String) =
+      !field[Boolean](field[Json](row, predicate), "accepted")
     assertEquals(fixtures.count(row => refused(row, "addresses") && refused(row, "attributes")), 6)
     fixtures.foreach { row =>
       val major = field[Int](row, "protocolMajor")
