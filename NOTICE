@@ -82,6 +82,13 @@ era runs gave them too, recorded by this project's Apache-2.0 tests before the f
 removed. They are distributed under this project's Apache-2.0 license; no third-party material and
 no key is included.
 
+fixtures/pre-conway-flat-rules contains digests of the failures, ledger states, events, counters and
+refusal bytes that Scarab's own former flat transaction rules (its flat LEDGER and the rules under it,
+of Shelley to Babbage) gave on its test cases and on the recorded corpora's cases of those eras, as
+the era rules gave them too, recorded by this project's Apache-2.0 tests before the flat rules were
+removed. They are distributed under this project's Apache-2.0 license; no third-party material and
+no key is included.
+
 This source distribution includes test fixtures derived from Cardano Ledger,
 Cardano Base, Ouroboros Network, Ouroboros Consensus, Amaru and Scalus-node.
 Original upstream licenses and notices are retained under fixtures/licenses and

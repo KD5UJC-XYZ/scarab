@@ -1,0 +1,79 @@
+{"case":"balances|admission 0#0","r":"c05e6306ab38cfbe"}
+{"case":"balances|admission 1#0","r":"c05e6306ab38cfbe"}
+{"case":"balances|admission 10#0","r":"78d89c90c68dff45"}
+{"case":"balances|admission 11#0","r":"78d89c90c68dff45"}
+{"case":"balances|admission 12#0","r":"651afc8830f3e0a5"}
+{"case":"balances|admission 13#0","r":"79c1ec69839641e3"}
+{"case":"balances|admission 14#0","r":"8b00f6d9910ac2f4"}
+{"case":"balances|admission 15#0","r":"8b00f6d9910ac2f4"}
+{"case":"balances|admission 2#0","r":"78d89c90c68dff45"}
+{"case":"balances|admission 3#0","r":"78d89c90c68dff45"}
+{"case":"balances|admission 4#0","r":"651afc8830f3e0a5"}
+{"case":"balances|admission 5#0","r":"79c1ec69839641e3"}
+{"case":"balances|admission 6#0","r":"8b00f6d9910ac2f4"}
+{"case":"balances|admission 7#0","r":"8b00f6d9910ac2f4"}
+{"case":"balances|admission 8#0","r":"c05e6306ab38cfbe"}
+{"case":"balances|admission 9#0","r":"c05e6306ab38cfbe"}
+{"case":"balances|alonzo-bootstrap-attributes case 0#0","r":"4d4ae76e16e97177"}
+{"case":"balances|alonzo-collateral case 0#0","r":"af15b6fd102329b0"}
+{"case":"balances|alonzo-collateral case 1#0","r":"8e5848697a4e8c19"}
+{"case":"balances|alonzo-collateral case 2#0","r":"8e7667379934a906"}
+{"case":"balances|alonzo-collateral case 3#0","r":"e9be29702e97c98a"}
+{"case":"balances|alonzo-families case 0#0","r":"8e7667379934a906"}
+{"case":"balances|alonzo-families case 1#0","r":"343f1aae355e6dbc"}
+{"case":"balances|alonzo-families case 2#0","r":"0969ea78e00b1d65"}
+{"case":"balances|alonzo-families case 3#0","r":"e9e395fb175b36a3"}
+{"case":"balances|alonzo-families case 4#0","r":"590b9ea36b852697"}
+{"case":"balances|alonzo-families case 5#0","r":"5cdb3a9d8c2078e4"}
+{"case":"balances|alonzo-families case 6#0","r":"7cbcf1e93b93992b"}
+{"case":"balances|alonzo-families case 7#0","r":"343f1aae355e6dbc"}
+{"case":"balances|fixtures/chain-dep/blocks.hex transaction 0#0","r":"28fd732f36dc726b"}
+{"case":"balances|fixtures/chain-dep/blocks.hex transaction 1#0","r":"fd7225a08febe591"}
+{"case":"balances|fixtures/eras/blocks.hex transaction 0#0","r":"28fd732f36dc726b"}
+{"case":"balances|fixtures/eras/blocks.hex transaction 1#0","r":"fd7225a08febe591"}
+{"case":"balances|fixtures/haskell-immutable/preview transaction 0#0","r":"732886b842381bb8"}
+{"case":"balances|fixtures/haskell-immutable/preview transaction 1#0","r":"73fab85e64daefc8"}
+{"case":"balances|fixtures/preview/alonzo-first-20.hex transaction 0#0","r":"732886b842381bb8"}
+{"case":"balances|fixtures/preview/alonzo-first-20.hex transaction 1#0","r":"73fab85e64daefc8"}
+{"case":"balances|fixtures/preview/alonzo-txs.hex transaction 0#0","r":"56eaf21366c7873b"}
+{"case":"balances|fixtures/preview/alonzo-txs.hex transaction 1#0","r":"826e5c864b9a82a1"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 0#0","r":"b9b2ebd356cf70cb"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 1#0","r":"c6c91a4b35e4250c"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 10#0","r":"04ee98d8f396668a"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 11#0","r":"3980e8a0e10ea57c"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 12#0","r":"5bd6df84b105a9f2"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 13#0","r":"99d857b0443b7413"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 14#0","r":"7201327b93cd3cb0"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 15#0","r":"db5c2fbe3e3c78a5"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 16#0","r":"074b8b6f064d707d"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 17#0","r":"9973354fef5904c5"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 2#0","r":"f3f814d724e1e40a"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 3#0","r":"b979175a02492d07"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 4#0","r":"93a82739c733db70"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 5#0","r":"42125cf64d4ae0b9"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 6#0","r":"731b53841918d330"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 7#0","r":"bc4c20793070cdf1"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 8#0","r":"f8eb39ff67a7f421"}
+{"case":"balances|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 9#0","r":"c1aee45449817e6b"}
+{"case":"balances|matrix/api-alonzo-pv5-v1-all-purposes#0","r":"a42215bb2f90f739"}
+{"case":"balances|matrix/api-alonzo-pv5-v1-certifying#0","r":"a3518a2278037c44"}
+{"case":"balances|matrix/api-alonzo-pv5-v1-minting#0","r":"cb9e458638fd333d"}
+{"case":"balances|matrix/api-alonzo-pv5-v1-rewarding#0","r":"d3b7bd9405b00e83"}
+{"case":"balances|matrix/api-alonzo-pv5-v1-spending#0","r":"82e68731bd2b14d3"}
+{"case":"balances|matrix/api-alonzo-pv6-v1-all-purposes#0","r":"a42215bb2f90f739"}
+{"case":"balances|matrix/api-alonzo-pv6-v1-certifying#0","r":"a3518a2278037c44"}
+{"case":"balances|matrix/api-alonzo-pv6-v1-minting#0","r":"cb9e458638fd333d"}
+{"case":"balances|matrix/api-alonzo-pv6-v1-rewarding#0","r":"d3b7bd9405b00e83"}
+{"case":"balances|matrix/api-alonzo-pv6-v1-spending#0","r":"82e68731bd2b14d3"}
+{"case":"balances|matrix/original-alonzo-pv5-v1-output-byron#0","r":"e0b7de4770079cc0"}
+{"case":"balances|matrix/original-alonzo-pv5-v1-plain#0","r":"5d9d0ccda8ff1d23"}
+{"case":"balances|matrix/original-alonzo-pv5-v1-plain-fail-valid-tag#0","r":"72f6faf3e14b73cb"}
+{"case":"balances|matrix/original-alonzo-pv5-v1-plain-invalid-tag#0","r":"72f6faf3e14b73cb"}
+{"case":"balances|matrix/original-alonzo-pv5-v1-plain-pass-invalid-tag#0","r":"5d9d0ccda8ff1d23"}
+{"case":"balances|matrix/original-alonzo-pv6-v1-output-byron#0","r":"e0b7de4770079cc0"}
+{"case":"balances|matrix/original-alonzo-pv6-v1-plain#0","r":"5d9d0ccda8ff1d23"}
+{"case":"balances|matrix/original-alonzo-pv6-v1-plain-fail-valid-tag#0","r":"72f6faf3e14b73cb"}
+{"case":"balances|matrix/original-alonzo-pv6-v1-plain-invalid-tag#0","r":"72f6faf3e14b73cb"}
+{"case":"balances|matrix/original-alonzo-pv6-v1-plain-pass-invalid-tag#0","r":"5d9d0ccda8ff1d23"}
+{"case":"deposits|refund and pools#0","r":"85a0d178fe907d00"}
+{"case":"issue-4228|fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor transaction 0#0","r":"a5dbc3404eb5e6cf"}

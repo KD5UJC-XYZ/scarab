@@ -608,6 +608,29 @@ class EraUtxosSuite extends munit.FunSuite:
   private def collected(c: Case): List[PlutusWithContext] =
     stAnnTx(c).asatPlutusScriptsWithContext.fold(es => fail(s"${c.name}: $es"), identity)
 
+  // a cell of `fixtures/pre-conway-flat-rules` tells apart two failures of a script that differ only
+  // in the context it ran with, as the whole-failure comparisons it replaced did
+  test("a script's failure differing only in its context has another recording cell") {
+    val pwc = results.iterator
+      .flatMap(r => collected(r.c))
+      .nextOption()
+      .getOrElse(fail("no script collected"))
+    val other = PlutusWithContext[pwc.L](
+      pwc.pwcProtocolVersion,
+      pwc.pwcScript,
+      pwc.pwcArgs,
+      ExUnits(pwc.pwcExUnits.mem + 1, pwc.pwcExUnits.steps),
+      pwc.pwcCostModel
+    )(using pwc.plutusLanguage)
+    assertNotEquals(pwc, other)
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, pwc)),
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, other))
+    )
+  }
+
   /** The request of each script the reference ran, in the order it ran them. */
   private def inOrder(r: Result): List[(EvalRequest, Boolean)] =
     val byHash = collected(r.c).map(pwc => pwc.pwcScript.plutusRunnableScriptHash -> pwc).toMap

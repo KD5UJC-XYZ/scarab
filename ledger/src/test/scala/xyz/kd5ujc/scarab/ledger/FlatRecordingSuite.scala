@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger
+
+import cats.data.{Chain, NonEmptyChain}
+import scala.collection.immutable.{SortedMap, TreeMap}
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.Mismatch as EraMismatch
+import xyz.kd5ujc.scarab.ledger.era.rules.{ShelleyUtxoEvent, ShelleyUtxoPredFailure}
+import xyz.kd5ujc.scarab.ledger.state.{Coin, Shelley}
+
+/** A cell of the recordings of deleted code's judgments ([[FlatRecording.cell]]) tells apart the
+  * values the comparisons it replaces told apart: a failure's field, one failure among several and
+  * their order, an event, a counter, a field of the node's UTxO set, a value inside a `Chain`; it
+  * gives equal values one cell however their maps and sets were built; and it refuses a value whose
+  * text is no content (`Object.toString`).
+  */
+class FlatRecordingSuite extends munit.FunSuite:
+  private def differ(what: String)(a: Any, b: Any): Unit =
+    assertNotEquals(a, b, s"$what: the values are equal")
+    assertNotEquals(FlatRecording.cell(a), FlatRecording.cell(b), what)
+
+  private def fee(n: Long): ShelleyUtxoPredFailure[Shelley] =
+    ShelleyUtxoPredFailure.FeeTooSmallUTxO[Shelley](EraMismatch(Coin(n), Coin(100)))
+  private val empty: ShelleyUtxoPredFailure[Shelley] =
+    ShelleyUtxoPredFailure.InputSetEmptyUTxO[Shelley]()
+
+  test("a failure's field, one failure more, and the failures' order") {
+    differ("field")(List(fee(1)), List(fee(2)))
+    differ("one more")(List(fee(1)), List(fee(1), empty))
+    differ("order")(List(fee(1), empty), List(empty, fee(1)))
+  }
+
+  test("a failure inside a non-empty chain, as the rules give their failures") {
+    differ("chain")(NonEmptyChain(fee(1), empty).toChain, NonEmptyChain(fee(2), empty).toChain)
+    differ("chain itself")(Chain(fee(1)), Chain(fee(2)))
+  }
+
+  test("an event and a counter") {
+    val id = Bytes(Vector.fill(32)(7.toByte))
+    differ("event")(
+      List(ShelleyUtxoEvent.TotalDeposits[Shelley](id, Coin(1))),
+      List(ShelleyUtxoEvent.TotalDeposits[Shelley](id, Coin(2)))
+    )
+    differ("counters")((1L, 0L, 1L), (1L, 0L, 2L))
+  }
+
+  test("a field of the node's UTxO set: a change's stamp, the count, the flushed stamp") {
+    val in = TxIn(Bytes(Vector.fill(32)(1.toByte)), 0)
+    val out = TestLedger.out(TestLedger.key(0x11.toByte).address(), 5000000)
+    val u = Utxo.fromMap(Map(in -> out))
+    differ("stamp")(u.at(1).updated(in, out), u.at(2).updated(in, out))
+    differ("count")(u, u.copy(count = u.count + 1))
+    differ("flushed")(u, u.copy(flushed = u.flushed + 1))
+  }
+
+  test("equal maps and sets built in another order have one cell") {
+    val a = Map(1 -> "a", 2 -> "b", 3 -> "c", 4 -> "d", 5 -> "e")
+    val b = Map(5 -> "e", 4 -> "d", 3 -> "c", 2 -> "b", 1 -> "a")
+    assertEquals(FlatRecording.cell(a), FlatRecording.cell(b))
+    assertEquals(FlatRecording.cell(Set(3, 1, 2)), FlatRecording.cell(Set(2, 3, 1)))
+    assertEquals(
+      FlatRecording.cell(TreeMap(1 -> "a", 2 -> "b")),
+      FlatRecording.cell(SortedMap(2 -> "b", 1 -> "a"))
+    )
+  }
+
+  test("a value whose text is Object.toString's fails the recording") {
+    final class Opaque
+    intercept[munit.FailException](FlatRecording.cell(List(new Opaque)))
+  }

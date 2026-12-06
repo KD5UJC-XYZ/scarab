@@ -1,0 +1,337 @@
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.1 All#0","r":"R:7e434de293c6012f"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.1 All#1","r":"R:a76ddb6be64c0fa2"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.1 All#2","r":"R:c1677ada1d093c6e"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.1 NonStatic#0","r":"R:7e434de293c6012f"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.1 NonStatic#1","r":"R:a76ddb6be64c0fa2"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.1 NonStatic#2","r":"R:c1677ada1d093c6e"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.2 All#0","r":"R:7e434de293c6012f"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.2 All#1","r":"R:a76ddb6be64c0fa2"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.2 All#2","r":"R:c1677ada1d093c6e"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.2 NonStatic#0","r":"R:7e434de293c6012f"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.2 NonStatic#1","r":"R:a76ddb6be64c0fa2"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain 11.2 NonStatic#2","r":"R:c1677ada1d093c6e"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain edited 11.1 All#0","r":"R:cbb16c3659453224"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain edited 11.1 NonStatic#0","r":"R:cbb16c3659453224"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain edited 11.2 All#0","r":"R:cbb16c3659453224"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain edited 11.2 NonStatic#0","r":"R:cbb16c3659453224"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain edited leios-rc-2026w47 All#0","r":"R:cbb16c3659453224"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain edited leios-rc-2026w47 NonStatic#0","r":"R:cbb16c3659453224"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain leios-rc-2026w47 All#0","r":"R:7e434de293c6012f"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain leios-rc-2026w47 All#1","r":"R:a76ddb6be64c0fa2"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain leios-rc-2026w47 All#2","r":"R:c1677ada1d093c6e"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain leios-rc-2026w47 NonStatic#0","r":"R:7e434de293c6012f"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain leios-rc-2026w47 NonStatic#1","r":"R:a76ddb6be64c0fa2"}
+{"case":"collateral-locked-script|alonzo-pv6-v1-plain leios-rc-2026w47 NonStatic#2","r":"R:c1677ada1d093c6e"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-inside-horizon-alonzo 11.1 All#0","r":"A:54832759c40ec221:5a693740a92c5f92:ef0a7451f8f6cd5f"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-inside-horizon-alonzo 11.1 NonStatic#0","r":"A:54832759c40ec221:93a60bd823271fda:1fefe7f905c5ac6a"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-inside-horizon-alonzo 11.2 All#0","r":"A:54832759c40ec221:5a693740a92c5f92:ef0a7451f8f6cd5f"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-inside-horizon-alonzo 11.2 NonStatic#0","r":"A:54832759c40ec221:93a60bd823271fda:1fefe7f905c5ac6a"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-inside-horizon-alonzo leios-rc-2026w47 All#0","r":"A:54832759c40ec221:5a693740a92c5f92:ef0a7451f8f6cd5f"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-inside-horizon-alonzo leios-rc-2026w47 NonStatic#0","r":"A:54832759c40ec221:93a60bd823271fda:1fefe7f905c5ac6a"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-past-horizon-alonzo 11.1 All#0","r":"A:651930898fd8095d:5d4d25ead3d5c156:ef0a7451f8f6cd5f"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-past-horizon-alonzo 11.1 NonStatic#0","r":"A:651930898fd8095d:a392e580a78f469d:1fefe7f905c5ac6a"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-past-horizon-alonzo 11.2 All#0","r":"A:651930898fd8095d:5d4d25ead3d5c156:ef0a7451f8f6cd5f"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-past-horizon-alonzo 11.2 NonStatic#0","r":"A:651930898fd8095d:a392e580a78f469d:1fefe7f905c5ac6a"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-past-horizon-alonzo leios-rc-2026w47 All#0","r":"A:651930898fd8095d:5d4d25ead3d5c156:ef0a7451f8f6cd5f"}
+{"case":"forecast-horizon-corpus|alonzo-horizon/plutus-upper-bound-past-horizon-alonzo leios-rc-2026w47 NonStatic#0","r":"A:651930898fd8095d:a392e580a78f469d:1fefe7f905c5ac6a"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.1 All#0","r":"R:55319f2169c4acfc"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.1 All#1","r":"R:155cab37e6733a17"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.1 NonStatic#0","r":"A:4b9ba1c2af5c2fd7:1856d699b73418dd:1fefe7f905c5ac6a"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.1 NonStatic#1","r":"A:3d9151457cfaa0ab:43746b98dcfbf7ff:1fefe7f905c5ac6a"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.2 All#0","r":"R:55319f2169c4acfc"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.2 All#1","r":"R:155cab37e6733a17"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.2 NonStatic#0","r":"A:4b9ba1c2af5c2fd7:1856d699b73418dd:1fefe7f905c5ac6a"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited 11.2 NonStatic#1","r":"A:3d9151457cfaa0ab:43746b98dcfbf7ff:1fefe7f905c5ac6a"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited leios-rc-2026w47 All#0","r":"R:55319f2169c4acfc"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited leios-rc-2026w47 All#1","r":"R:155cab37e6733a17"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited leios-rc-2026w47 NonStatic#0","r":"A:4b9ba1c2af5c2fd7:1856d699b73418dd:1fefe7f905c5ac6a"}
+{"case":"network-outputs-body|alonzo-pv6-v1-plain edited leios-rc-2026w47 NonStatic#1","r":"A:3d9151457cfaa0ab:43746b98dcfbf7ff:1fefe7f905c5ac6a"}
+{"case":"p1-more-collateral|alonzo-pv6-v1-plain 11.1 All#0","r":"A:ce16250d293c19b4:7cbb4c0d47309ddc:ef0a7451f8f6cd5f"}
+{"case":"p1-more-collateral|alonzo-pv6-v1-plain 11.1 NonStatic#0","r":"A:ce16250d293c19b4:5b1587ee938b4fdc:1fefe7f905c5ac6a"}
+{"case":"p1-more-collateral|alonzo-pv6-v1-plain 11.2 All#0","r":"A:ce16250d293c19b4:7cbb4c0d47309ddc:ef0a7451f8f6cd5f"}
+{"case":"p1-more-collateral|alonzo-pv6-v1-plain 11.2 NonStatic#0","r":"A:ce16250d293c19b4:5b1587ee938b4fdc:1fefe7f905c5ac6a"}
+{"case":"p1-more-collateral|alonzo-pv6-v1-plain leios-rc-2026w47 All#0","r":"A:ce16250d293c19b4:7cbb4c0d47309ddc:ef0a7451f8f6cd5f"}
+{"case":"p1-more-collateral|alonzo-pv6-v1-plain leios-rc-2026w47 NonStatic#0","r":"A:ce16250d293c19b4:5b1587ee938b4fdc:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|5-unknown64 11.1 All#0","r":"A:f1aa8b4508227d63:91255bbcbd85677a:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|5-unknown64 11.1 NonStatic#0","r":"A:f1aa8b4508227d63:91255bbcbd85677a:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|5-unknown64 11.2 All#0","r":"A:f1aa8b4508227d63:91255bbcbd85677a:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|5-unknown64 11.2 NonStatic#0","r":"A:f1aa8b4508227d63:91255bbcbd85677a:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|5-unknown64 leios-rc-2026w47 All#0","r":"A:f1aa8b4508227d63:91255bbcbd85677a:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|5-unknown64 leios-rc-2026w47 NonStatic#0","r":"A:f1aa8b4508227d63:91255bbcbd85677a:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.1 All#0","r":"A:736817401b18098a:98f6384bd9356001:ef0a7451f8f6cd5f"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.1 All#1","r":"R:acdc5e037f1ea89a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.1 NonStatic#0","r":"A:736817401b18098a:6ddcae5b38b195a5:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.1 NonStatic#1","r":"R:acdc5e037f1ea89a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.2 All#0","r":"A:736817401b18098a:98f6384bd9356001:ef0a7451f8f6cd5f"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.2 All#1","r":"R:acdc5e037f1ea89a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.2 NonStatic#0","r":"A:736817401b18098a:6ddcae5b38b195a5:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron 11.2 NonStatic#1","r":"R:acdc5e037f1ea89a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron leios-rc-2026w47 All#0","r":"A:736817401b18098a:98f6384bd9356001:ef0a7451f8f6cd5f"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron leios-rc-2026w47 All#1","r":"R:acdc5e037f1ea89a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron leios-rc-2026w47 NonStatic#0","r":"A:736817401b18098a:6ddcae5b38b195a5:1fefe7f905c5ac6a"}
+{"case":"p1-output-least|alonzo-pv6-v1-output-byron leios-rc-2026w47 NonStatic#1","r":"R:acdc5e037f1ea89a"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-fail-valid-tag 11.1 All#0","r":"R:4d720ae3c56116ae"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-fail-valid-tag 11.1 NonStatic#0","r":"R:4d720ae3c56116ae"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-fail-valid-tag 11.2 All#0","r":"R:4d720ae3c56116ae"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-fail-valid-tag 11.2 NonStatic#0","r":"R:4d720ae3c56116ae"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-fail-valid-tag leios-rc-2026w47 All#0","r":"R:4d720ae3c56116ae"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-fail-valid-tag leios-rc-2026w47 NonStatic#0","r":"R:4d720ae3c56116ae"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-pass-invalid-tag 11.1 All#0","r":"R:2e05d17ac8fffe85"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-pass-invalid-tag 11.1 NonStatic#0","r":"R:2e05d17ac8fffe85"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-pass-invalid-tag 11.2 All#0","r":"R:2e05d17ac8fffe85"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-pass-invalid-tag 11.2 NonStatic#0","r":"R:2e05d17ac8fffe85"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-pass-invalid-tag leios-rc-2026w47 All#0","r":"R:2e05d17ac8fffe85"}
+{"case":"phase-1-failure|alonzo-pv6-v1-plain-pass-invalid-tag leios-rc-2026w47 NonStatic#0","r":"R:2e05d17ac8fffe85"}
+{"case":"pre-conway-utxo|5-attributes-before-networks-before-collateral 11.1 All#0","r":"R:058e54f389af522a"}
+{"case":"pre-conway-utxo|5-attributes-before-networks-before-collateral 11.1 NonStatic#0","r":"R:80d0a866c571c6c2"}
+{"case":"pre-conway-utxo|5-attributes-before-networks-before-collateral 11.2 All#0","r":"R:a8afdeb6b73b89e2"}
+{"case":"pre-conway-utxo|5-attributes-before-networks-before-collateral 11.2 NonStatic#0","r":"R:80d0a866c571c6c2"}
+{"case":"pre-conway-utxo|5-attributes-before-networks-before-collateral leios-rc-2026w47 All#0","r":"R:a8afdeb6b73b89e2"}
+{"case":"pre-conway-utxo|5-attributes-before-networks-before-collateral leios-rc-2026w47 NonStatic#0","r":"R:80d0a866c571c6c2"}
+{"case":"pre-conway-utxo|5-collateral3 11.1 All#0","r":"R:d015bd0757a577e4"}
+{"case":"pre-conway-utxo|5-collateral3 11.1 NonStatic#0","r":"R:d015bd0757a577e4"}
+{"case":"pre-conway-utxo|5-collateral3 11.2 All#0","r":"R:d015bd0757a577e4"}
+{"case":"pre-conway-utxo|5-collateral3 11.2 NonStatic#0","r":"R:d015bd0757a577e4"}
+{"case":"pre-conway-utxo|5-collateral3 leios-rc-2026w47 All#0","r":"R:d015bd0757a577e4"}
+{"case":"pre-conway-utxo|5-collateral3 leios-rc-2026w47 NonStatic#0","r":"R:d015bd0757a577e4"}
+{"case":"pre-conway-utxo|5-collateral4 11.1 All#0","r":"R:951e58b09b3f2e8f"}
+{"case":"pre-conway-utxo|5-collateral4 11.1 NonStatic#0","r":"R:951e58b09b3f2e8f"}
+{"case":"pre-conway-utxo|5-collateral4 11.2 All#0","r":"R:951e58b09b3f2e8f"}
+{"case":"pre-conway-utxo|5-collateral4 11.2 NonStatic#0","r":"R:951e58b09b3f2e8f"}
+{"case":"pre-conway-utxo|5-collateral4 leios-rc-2026w47 All#0","r":"R:951e58b09b3f2e8f"}
+{"case":"pre-conway-utxo|5-collateral4 leios-rc-2026w47 NonStatic#0","r":"R:951e58b09b3f2e8f"}
+{"case":"pre-conway-utxo|5-combined64 11.1 All#0","r":"R:4bfec8a18dc54a27"}
+{"case":"pre-conway-utxo|5-combined64 11.1 NonStatic#0","r":"R:4bfec8a18dc54a27"}
+{"case":"pre-conway-utxo|5-combined64 11.2 All#0","r":"R:4bfec8a18dc54a27"}
+{"case":"pre-conway-utxo|5-combined64 11.2 NonStatic#0","r":"R:4bfec8a18dc54a27"}
+{"case":"pre-conway-utxo|5-combined64 leios-rc-2026w47 All#0","r":"R:4bfec8a18dc54a27"}
+{"case":"pre-conway-utxo|5-combined64 leios-rc-2026w47 NonStatic#0","r":"R:4bfec8a18dc54a27"}
+{"case":"pre-conway-utxo|5-combined65 11.1 All#0","r":"R:0545e63a192f29ea"}
+{"case":"pre-conway-utxo|5-combined65 11.1 NonStatic#0","r":"R:7d07a1bef2544800"}
+{"case":"pre-conway-utxo|5-combined65 11.2 All#0","r":"R:dd8e718e2153aa9d"}
+{"case":"pre-conway-utxo|5-combined65 11.2 NonStatic#0","r":"R:7d07a1bef2544800"}
+{"case":"pre-conway-utxo|5-combined65 leios-rc-2026w47 All#0","r":"R:dd8e718e2153aa9d"}
+{"case":"pre-conway-utxo|5-combined65 leios-rc-2026w47 NonStatic#0","r":"R:7d07a1bef2544800"}
+{"case":"pre-conway-utxo|5-derivation64 11.1 All#0","r":"R:cebc793525beed51"}
+{"case":"pre-conway-utxo|5-derivation64 11.1 NonStatic#0","r":"R:cebc793525beed51"}
+{"case":"pre-conway-utxo|5-derivation64 11.2 All#0","r":"R:cebc793525beed51"}
+{"case":"pre-conway-utxo|5-derivation64 11.2 NonStatic#0","r":"R:cebc793525beed51"}
+{"case":"pre-conway-utxo|5-derivation64 leios-rc-2026w47 All#0","r":"R:cebc793525beed51"}
+{"case":"pre-conway-utxo|5-derivation64 leios-rc-2026w47 NonStatic#0","r":"R:cebc793525beed51"}
+{"case":"pre-conway-utxo|5-derivation65 11.1 All#0","r":"R:d56eb2da6f415781"}
+{"case":"pre-conway-utxo|5-derivation65 11.1 NonStatic#0","r":"R:fb264afba7a6f60f"}
+{"case":"pre-conway-utxo|5-derivation65 11.2 All#0","r":"R:232dfec9107f41db"}
+{"case":"pre-conway-utxo|5-derivation65 11.2 NonStatic#0","r":"R:fb264afba7a6f60f"}
+{"case":"pre-conway-utxo|5-derivation65 leios-rc-2026w47 All#0","r":"R:232dfec9107f41db"}
+{"case":"pre-conway-utxo|5-derivation65 leios-rc-2026w47 NonStatic#0","r":"R:fb264afba7a6f60f"}
+{"case":"pre-conway-utxo|5-mainnet 11.1 All#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-mainnet 11.1 NonStatic#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-mainnet 11.2 All#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-mainnet 11.2 NonStatic#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-mainnet leios-rc-2026w47 All#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-mainnet leios-rc-2026w47 NonStatic#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-semantic-duplicate-collateral 11.1 All#0","r":"R:e5bb9870a57de0a9"}
+{"case":"pre-conway-utxo|5-semantic-duplicate-collateral 11.1 NonStatic#0","r":"R:e5bb9870a57de0a9"}
+{"case":"pre-conway-utxo|5-semantic-duplicate-collateral 11.2 All#0","r":"R:e5bb9870a57de0a9"}
+{"case":"pre-conway-utxo|5-semantic-duplicate-collateral 11.2 NonStatic#0","r":"R:e5bb9870a57de0a9"}
+{"case":"pre-conway-utxo|5-semantic-duplicate-collateral leios-rc-2026w47 All#0","r":"R:e5bb9870a57de0a9"}
+{"case":"pre-conway-utxo|5-semantic-duplicate-collateral leios-rc-2026w47 NonStatic#0","r":"R:e5bb9870a57de0a9"}
+{"case":"pre-conway-utxo|5-testnet-magic1 11.1 All#0","r":"R:520c287a47061012"}
+{"case":"pre-conway-utxo|5-testnet-magic1 11.1 NonStatic#0","r":"R:520c287a47061012"}
+{"case":"pre-conway-utxo|5-testnet-magic1 11.2 All#0","r":"R:520c287a47061012"}
+{"case":"pre-conway-utxo|5-testnet-magic1 11.2 NonStatic#0","r":"R:520c287a47061012"}
+{"case":"pre-conway-utxo|5-testnet-magic1 leios-rc-2026w47 All#0","r":"R:520c287a47061012"}
+{"case":"pre-conway-utxo|5-testnet-magic1 leios-rc-2026w47 NonStatic#0","r":"R:520c287a47061012"}
+{"case":"pre-conway-utxo|5-testnet-magic42 11.1 All#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-testnet-magic42 11.1 NonStatic#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-testnet-magic42 11.2 All#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-testnet-magic42 11.2 NonStatic#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-testnet-magic42 leios-rc-2026w47 All#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-testnet-magic42 leios-rc-2026w47 NonStatic#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-unknown64 11.1 All#0","r":"R:99652055e3a0b5b4"}
+{"case":"pre-conway-utxo|5-unknown64 11.1 NonStatic#0","r":"R:99652055e3a0b5b4"}
+{"case":"pre-conway-utxo|5-unknown64 11.2 All#0","r":"R:99652055e3a0b5b4"}
+{"case":"pre-conway-utxo|5-unknown64 11.2 NonStatic#0","r":"R:99652055e3a0b5b4"}
+{"case":"pre-conway-utxo|5-unknown64 leios-rc-2026w47 All#0","r":"R:99652055e3a0b5b4"}
+{"case":"pre-conway-utxo|5-unknown64 leios-rc-2026w47 NonStatic#0","r":"R:99652055e3a0b5b4"}
+{"case":"pre-conway-utxo|5-unknown65 11.1 All#0","r":"R:4b7f174a2d32e374"}
+{"case":"pre-conway-utxo|5-unknown65 11.1 NonStatic#0","r":"R:daf5c3cf35d8b4ef"}
+{"case":"pre-conway-utxo|5-unknown65 11.2 All#0","r":"R:a3cf1fc16a24f202"}
+{"case":"pre-conway-utxo|5-unknown65 11.2 NonStatic#0","r":"R:daf5c3cf35d8b4ef"}
+{"case":"pre-conway-utxo|5-unknown65 leios-rc-2026w47 All#0","r":"R:a3cf1fc16a24f202"}
+{"case":"pre-conway-utxo|5-unknown65 leios-rc-2026w47 NonStatic#0","r":"R:daf5c3cf35d8b4ef"}
+{"case":"pre-conway-utxo|5-wrong-mainnet 11.1 All#0","r":"R:7927f607fc810ce2"}
+{"case":"pre-conway-utxo|5-wrong-mainnet 11.1 NonStatic#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-wrong-mainnet 11.2 All#0","r":"R:7927f607fc810ce2"}
+{"case":"pre-conway-utxo|5-wrong-mainnet 11.2 NonStatic#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-wrong-mainnet leios-rc-2026w47 All#0","r":"R:7927f607fc810ce2"}
+{"case":"pre-conway-utxo|5-wrong-mainnet leios-rc-2026w47 NonStatic#0","r":"A:cebb36140673bdaa:5899082ed61da815:1fefe7f905c5ac6a"}
+{"case":"pre-conway-utxo|5-wrong-testnet 11.1 All#0","r":"R:0cf45e7b2217d393"}
+{"case":"pre-conway-utxo|5-wrong-testnet 11.1 NonStatic#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-wrong-testnet 11.2 All#0","r":"R:0cf45e7b2217d393"}
+{"case":"pre-conway-utxo|5-wrong-testnet 11.2 NonStatic#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"pre-conway-utxo|5-wrong-testnet leios-rc-2026w47 All#0","r":"R:0cf45e7b2217d393"}
+{"case":"pre-conway-utxo|5-wrong-testnet leios-rc-2026w47 NonStatic#0","r":"R:a88e081bcf2e6a8f"}
+{"case":"predicate-parameters-utxo|alonzo-pv6-v1-plain 11.1 All#0","r":"R:3bf5bf86408b9d4b"}
+{"case":"predicate-parameters-utxo|alonzo-pv6-v1-plain 11.1 NonStatic#0","r":"R:e96b495c03e28162"}
+{"case":"predicate-parameters-utxo|alonzo-pv6-v1-plain 11.2 All#0","r":"R:3bf5bf86408b9d4b"}
+{"case":"predicate-parameters-utxo|alonzo-pv6-v1-plain 11.2 NonStatic#0","r":"R:e96b495c03e28162"}
+{"case":"predicate-parameters-utxo|alonzo-pv6-v1-plain leios-rc-2026w47 All#0","r":"R:3bf5bf86408b9d4b"}
+{"case":"predicate-parameters-utxo|alonzo-pv6-v1-plain leios-rc-2026w47 NonStatic#0","r":"R:e96b495c03e28162"}
+{"case":"refusal-corpora-alonzo|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:aaf5f8bc9bb42933"}
+{"case":"refusal-corpora-alonzo|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"A:ff22636bc8ffacf8:62543a13a870cca4:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:7ec17bd10cf9991d"}
+{"case":"refusal-corpora-alonzo|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"A:ff22636bc8ffacf8:62543a13a870cca4:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:7ec17bd10cf9991d"}
+{"case":"refusal-corpora-alonzo|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"A:ff22636bc8ffacf8:62543a13a870cca4:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-body-network-id-wrong 11.1 All#0","r":"R:0e951a0ba9afafb9"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-body-network-id-wrong 11.1 NonStatic#0","r":"A:c4a17402bc904093:040dca3ef92653fc:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-body-network-id-wrong 11.2 All#0","r":"R:0e951a0ba9afafb9"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-body-network-id-wrong 11.2 NonStatic#0","r":"A:c4a17402bc904093:040dca3ef92653fc:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-body-network-id-wrong leios-rc-2026w47 All#0","r":"R:0e951a0ba9afafb9"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-body-network-id-wrong leios-rc-2026w47 NonStatic#0","r":"A:c4a17402bc904093:040dca3ef92653fc:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-non-ada 11.1 All#0","r":"R:ae671563f7fef44b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-non-ada 11.1 NonStatic#0","r":"R:ae671563f7fef44b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-non-ada 11.2 All#0","r":"R:ae671563f7fef44b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-non-ada 11.2 NonStatic#0","r":"R:ae671563f7fef44b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-non-ada leios-rc-2026w47 All#0","r":"R:ae671563f7fef44b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-non-ada leios-rc-2026w47 NonStatic#0","r":"R:ae671563f7fef44b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-script-locked 11.1 All#0","r":"R:8f854186b8a47460"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-script-locked 11.1 NonStatic#0","r":"R:8f854186b8a47460"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-script-locked 11.2 All#0","r":"R:8f854186b8a47460"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-script-locked 11.2 NonStatic#0","r":"R:8f854186b8a47460"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-script-locked leios-rc-2026w47 All#0","r":"R:8f854186b8a47460"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-collateral-script-locked leios-rc-2026w47 NonStatic#0","r":"R:8f854186b8a47460"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-mint-units-too-big 11.1 All#0","r":"R:ac4d076b3719546b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-mint-units-too-big 11.1 NonStatic#0","r":"R:ac4d076b3719546b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-mint-units-too-big 11.2 All#0","r":"R:ac4d076b3719546b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-mint-units-too-big 11.2 NonStatic#0","r":"R:ac4d076b3719546b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-mint-units-too-big leios-rc-2026w47 All#0","r":"R:ac4d076b3719546b"}
+{"case":"refusal-corpora-alonzo|alonzo-collateral/utxo-mint-units-too-big leios-rc-2026w47 NonStatic#0","r":"R:ac4d076b3719546b"}
+{"case":"refusal-corpora-alonzo|alonzo-families/certs-three-failing 11.1 All#0","r":"A:9ee87cbc64140c7c:43fa721767e492c7:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/certs-three-failing 11.1 NonStatic#0","r":"A:9ee87cbc64140c7c:43fa721767e492c7:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/certs-three-failing 11.2 All#0","r":"A:9ee87cbc64140c7c:43fa721767e492c7:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/certs-three-failing 11.2 NonStatic#0","r":"A:9ee87cbc64140c7c:43fa721767e492c7:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/certs-three-failing leios-rc-2026w47 All#0","r":"A:9ee87cbc64140c7c:43fa721767e492c7:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"A:9ee87cbc64140c7c:43fa721767e492c7:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/deleg-stake-key-registered 11.1 All#0","r":"R:12a10f48d67355c1"}
+{"case":"refusal-corpora-alonzo|alonzo-families/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:12a10f48d67355c1"}
+{"case":"refusal-corpora-alonzo|alonzo-families/deleg-stake-key-registered 11.2 All#0","r":"R:12a10f48d67355c1"}
+{"case":"refusal-corpora-alonzo|alonzo-families/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:12a10f48d67355c1"}
+{"case":"refusal-corpora-alonzo|alonzo-families/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:12a10f48d67355c1"}
+{"case":"refusal-corpora-alonzo|alonzo-families/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:12a10f48d67355c1"}
+{"case":"refusal-corpora-alonzo|alonzo-families/fee-too-small 11.1 All#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-alonzo|alonzo-families/fee-too-small 11.1 NonStatic#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-alonzo|alonzo-families/fee-too-small 11.2 All#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-alonzo|alonzo-families/fee-too-small 11.2 NonStatic#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-alonzo|alonzo-families/fee-too-small leios-rc-2026w47 All#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-alonzo|alonzo-families/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-alonzo|alonzo-families/missing-witness 11.1 All#0","r":"A:3d4ccbff7149dba8:921f01d02ca73e75:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/missing-witness 11.1 NonStatic#0","r":"A:3d4ccbff7149dba8:921f01d02ca73e75:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/missing-witness 11.2 All#0","r":"A:3d4ccbff7149dba8:921f01d02ca73e75:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/missing-witness 11.2 NonStatic#0","r":"A:3d4ccbff7149dba8:921f01d02ca73e75:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/missing-witness leios-rc-2026w47 All#0","r":"A:3d4ccbff7149dba8:921f01d02ca73e75:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"A:3d4ccbff7149dba8:921f01d02ca73e75:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/pool-retire-unregistered 11.1 All#0","r":"A:9ad3781b8664159a:25d5e844fe18e7df:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/pool-retire-unregistered 11.1 NonStatic#0","r":"A:9ad3781b8664159a:25d5e844fe18e7df:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/pool-retire-unregistered 11.2 All#0","r":"A:9ad3781b8664159a:25d5e844fe18e7df:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/pool-retire-unregistered 11.2 NonStatic#0","r":"A:9ad3781b8664159a:25d5e844fe18e7df:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/pool-retire-unregistered leios-rc-2026w47 All#0","r":"A:9ad3781b8664159a:25d5e844fe18e7df:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"A:9ad3781b8664159a:25d5e844fe18e7df:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:d6ad016b2f10f487"}
+{"case":"refusal-corpora-alonzo|alonzo-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:d6ad016b2f10f487"}
+{"case":"refusal-corpora-alonzo|alonzo-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:d6ad016b2f10f487"}
+{"case":"refusal-corpora-alonzo|alonzo-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:d6ad016b2f10f487"}
+{"case":"refusal-corpora-alonzo|alonzo-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:d6ad016b2f10f487"}
+{"case":"refusal-corpora-alonzo|alonzo-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:d6ad016b2f10f487"}
+{"case":"refusal-corpora-alonzo|alonzo-families/utxos-empty-script-set-invalid 11.1 All#0","r":"R:18173eb9664c0585"}
+{"case":"refusal-corpora-alonzo|alonzo-families/utxos-empty-script-set-invalid 11.1 NonStatic#0","r":"A:dd6c22bc24b55daa:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/utxos-empty-script-set-invalid 11.2 All#0","r":"R:18173eb9664c0585"}
+{"case":"refusal-corpora-alonzo|alonzo-families/utxos-empty-script-set-invalid 11.2 NonStatic#0","r":"A:dd6c22bc24b55daa:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/utxos-empty-script-set-invalid leios-rc-2026w47 All#0","r":"R:18173eb9664c0585"}
+{"case":"refusal-corpora-alonzo|alonzo-families/utxos-empty-script-set-invalid leios-rc-2026w47 NonStatic#0","r":"A:dd6c22bc24b55daa:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/withdrawal-unregistered-account 11.1 All#0","r":"A:ef2be8fd4bc96f9e:5df453a491c62b86:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/withdrawal-unregistered-account 11.1 NonStatic#0","r":"A:ef2be8fd4bc96f9e:5df453a491c62b86:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/withdrawal-unregistered-account 11.2 All#0","r":"A:ef2be8fd4bc96f9e:5df453a491c62b86:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/withdrawal-unregistered-account 11.2 NonStatic#0","r":"A:ef2be8fd4bc96f9e:5df453a491c62b86:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"A:ef2be8fd4bc96f9e:5df453a491c62b86:1fefe7f905c5ac6a"}
+{"case":"refusal-corpora-alonzo|alonzo-families/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"A:ef2be8fd4bc96f9e:5df453a491c62b86:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-output-byron 11.1 All#0","r":"A:9ec464fd41aaf17f:cbdee6e187c9f54c:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-output-byron 11.1 NonStatic#0","r":"A:9ec464fd41aaf17f:806ef87b869a7115:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-output-byron 11.2 All#0","r":"A:9ec464fd41aaf17f:cbdee6e187c9f54c:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-output-byron 11.2 NonStatic#0","r":"A:9ec464fd41aaf17f:806ef87b869a7115:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-output-byron leios-rc-2026w47 All#0","r":"A:9ec464fd41aaf17f:cbdee6e187c9f54c:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-output-byron leios-rc-2026w47 NonStatic#0","r":"A:9ec464fd41aaf17f:806ef87b869a7115:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain 11.1 All#0","r":"A:97da99f3042a9e5c:6ed3a2b2f36056ef:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain 11.1 NonStatic#0","r":"A:97da99f3042a9e5c:78af14eb7b493c25:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain 11.2 All#0","r":"A:97da99f3042a9e5c:6ed3a2b2f36056ef:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain 11.2 NonStatic#0","r":"A:97da99f3042a9e5c:78af14eb7b493c25:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain leios-rc-2026w47 All#0","r":"A:97da99f3042a9e5c:6ed3a2b2f36056ef:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain leios-rc-2026w47 NonStatic#0","r":"A:97da99f3042a9e5c:78af14eb7b493c25:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-fail-valid-tag 11.1 All#0","r":"R:270f4578da8895c5"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-fail-valid-tag 11.1 NonStatic#0","r":"A:5d132321fc3c4e90:f9660eae881acd1b:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-fail-valid-tag 11.2 All#0","r":"R:270f4578da8895c5"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-fail-valid-tag 11.2 NonStatic#0","r":"A:5d132321fc3c4e90:f9660eae881acd1b:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-fail-valid-tag leios-rc-2026w47 All#0","r":"R:270f4578da8895c5"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-fail-valid-tag leios-rc-2026w47 NonStatic#0","r":"A:5d132321fc3c4e90:f9660eae881acd1b:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-invalid-tag 11.1 All#0","r":"A:9a19eb6457a13053:f055820915b2fb7d:c1aa43a7925b6b6f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-invalid-tag 11.1 NonStatic#0","r":"A:9a19eb6457a13053:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-invalid-tag 11.2 All#0","r":"A:9a19eb6457a13053:f055820915b2fb7d:c1aa43a7925b6b6f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-invalid-tag 11.2 NonStatic#0","r":"A:9a19eb6457a13053:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-invalid-tag leios-rc-2026w47 All#0","r":"A:9a19eb6457a13053:f055820915b2fb7d:c1aa43a7925b6b6f"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:9a19eb6457a13053:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-pass-invalid-tag 11.1 All#0","r":"R:18173eb9664c0585"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-pass-invalid-tag 11.1 NonStatic#0","r":"A:a238fb011e0f246c:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-pass-invalid-tag 11.2 All#0","r":"R:18173eb9664c0585"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-pass-invalid-tag 11.2 NonStatic#0","r":"A:a238fb011e0f246c:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-pass-invalid-tag leios-rc-2026w47 All#0","r":"R:18173eb9664c0585"}
+{"case":"v1-context-submissions|alonzo-pv5-v1-plain-pass-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:a238fb011e0f246c:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-output-byron 11.1 All#0","r":"A:736817401b18098a:98f6384bd9356001:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-output-byron 11.1 NonStatic#0","r":"A:736817401b18098a:6ddcae5b38b195a5:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-output-byron 11.2 All#0","r":"A:736817401b18098a:98f6384bd9356001:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-output-byron 11.2 NonStatic#0","r":"A:736817401b18098a:6ddcae5b38b195a5:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-output-byron leios-rc-2026w47 All#0","r":"A:736817401b18098a:98f6384bd9356001:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-output-byron leios-rc-2026w47 NonStatic#0","r":"A:736817401b18098a:6ddcae5b38b195a5:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain 11.1 All#0","r":"A:ce16250d293c19b4:7cbb4c0d47309ddc:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain 11.1 NonStatic#0","r":"A:ce16250d293c19b4:5b1587ee938b4fdc:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain 11.2 All#0","r":"A:ce16250d293c19b4:7cbb4c0d47309ddc:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain 11.2 NonStatic#0","r":"A:ce16250d293c19b4:5b1587ee938b4fdc:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain leios-rc-2026w47 All#0","r":"A:ce16250d293c19b4:7cbb4c0d47309ddc:ef0a7451f8f6cd5f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain leios-rc-2026w47 NonStatic#0","r":"A:ce16250d293c19b4:5b1587ee938b4fdc:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-fail-valid-tag 11.1 All#0","r":"R:bf14df74bb41a019"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-fail-valid-tag 11.1 NonStatic#0","r":"A:f26caf8718154eb5:bb3013a85a13ae57:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-fail-valid-tag 11.2 All#0","r":"R:bf14df74bb41a019"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-fail-valid-tag 11.2 NonStatic#0","r":"A:f26caf8718154eb5:bb3013a85a13ae57:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-fail-valid-tag leios-rc-2026w47 All#0","r":"R:bf14df74bb41a019"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-fail-valid-tag leios-rc-2026w47 NonStatic#0","r":"A:f26caf8718154eb5:bb3013a85a13ae57:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-invalid-tag 11.1 All#0","r":"A:00caaf18e7523011:183e868844e67df2:c1aa43a7925b6b6f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-invalid-tag 11.1 NonStatic#0","r":"A:00caaf18e7523011:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-invalid-tag 11.2 All#0","r":"A:00caaf18e7523011:183e868844e67df2:c1aa43a7925b6b6f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-invalid-tag 11.2 NonStatic#0","r":"A:00caaf18e7523011:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-invalid-tag leios-rc-2026w47 All#0","r":"A:00caaf18e7523011:183e868844e67df2:c1aa43a7925b6b6f"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:00caaf18e7523011:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-pass-invalid-tag 11.1 All#0","r":"R:18173eb9664c0585"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-pass-invalid-tag 11.1 NonStatic#0","r":"A:4f08cd7411c1811a:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-pass-invalid-tag 11.2 All#0","r":"R:18173eb9664c0585"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-pass-invalid-tag 11.2 NonStatic#0","r":"A:4f08cd7411c1811a:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-pass-invalid-tag leios-rc-2026w47 All#0","r":"R:18173eb9664c0585"}
+{"case":"v1-context-submissions|alonzo-pv6-v1-plain-pass-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:4f08cd7411c1811a:4f53cda18c2baa0c:1fefe7f905c5ac6a"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.1 All#0","r":"R:52ab7f629163020e"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.1 All#1","r":"R:0601fba2bf412d5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.1 All#2","r":"R:e1d2820e5630cb5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.1 NonStatic#0","r":"R:52ab7f629163020e"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.1 NonStatic#1","r":"R:0601fba2bf412d5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.1 NonStatic#2","r":"R:8400ae13dae3855c"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.2 All#0","r":"R:52ab7f629163020e"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.2 All#1","r":"R:0601fba2bf412d5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.2 All#2","r":"R:e1d2820e5630cb5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.2 NonStatic#0","r":"R:52ab7f629163020e"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.2 NonStatic#1","r":"R:0601fba2bf412d5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited 11.2 NonStatic#2","r":"R:8400ae13dae3855c"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited leios-rc-2026w47 All#0","r":"R:52ab7f629163020e"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited leios-rc-2026w47 All#1","r":"R:0601fba2bf412d5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited leios-rc-2026w47 All#2","r":"R:e1d2820e5630cb5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited leios-rc-2026w47 NonStatic#0","r":"R:52ab7f629163020e"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited leios-rc-2026w47 NonStatic#1","r":"R:0601fba2bf412d5d"}
+{"case":"validity-interval-empty|alonzo-pv6-v1-plain edited leios-rc-2026w47 NonStatic#2","r":"R:8400ae13dae3855c"}
+{"case":"validity-interval-empty|missing input#0","r":"R:fe608e280060ca6e"}

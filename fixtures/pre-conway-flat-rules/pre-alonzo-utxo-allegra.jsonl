@@ -1,0 +1,158 @@
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 All#0","r":"A:2f9d5d96918b07bf:4878fa3253af6c9b"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 All#1","r":"R:1e060c658c51709a"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 All#2","r":"R:5073cc9666ffa040"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 All#3","r":"A:3d459876dbb52f34:30e233a472d479de"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 NonStatic#0","r":"A:2f9d5d96918b07bf:4878fa3253af6c9b"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 NonStatic#1","r":"R:1e060c658c51709a"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 NonStatic#2","r":"R:5073cc9666ffa040"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.1 NonStatic#3","r":"A:3d459876dbb52f34:30e233a472d479de"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 All#0","r":"A:2f9d5d96918b07bf:4878fa3253af6c9b"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 All#1","r":"R:1e060c658c51709a"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 All#2","r":"R:5073cc9666ffa040"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 All#3","r":"A:3d459876dbb52f34:30e233a472d479de"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 NonStatic#0","r":"A:2f9d5d96918b07bf:4878fa3253af6c9b"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 NonStatic#1","r":"R:1e060c658c51709a"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 NonStatic#2","r":"R:5073cc9666ffa040"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited 11.2 NonStatic#3","r":"A:3d459876dbb52f34:30e233a472d479de"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 All#0","r":"A:2f9d5d96918b07bf:4878fa3253af6c9b"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 All#1","r":"R:1e060c658c51709a"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 All#2","r":"R:5073cc9666ffa040"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 All#3","r":"A:3d459876dbb52f34:30e233a472d479de"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#0","r":"A:2f9d5d96918b07bf:4878fa3253af6c9b"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#1","r":"R:1e060c658c51709a"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#2","r":"R:5073cc9666ffa040"}
+{"case":"allegra-validity-interval|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#3","r":"A:3d459876dbb52f34:30e233a472d479de"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.1 All#0","r":"A:be702b14237589ee:0940f3b59aaac616"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.1 All#1","r":"A:8e813591820d842f:7bb882d9ecba0df8"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.1 NonStatic#0","r":"A:be702b14237589ee:0940f3b59aaac616"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.1 NonStatic#1","r":"A:8e813591820d842f:7bb882d9ecba0df8"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.2 All#0","r":"A:be702b14237589ee:0940f3b59aaac616"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.2 All#1","r":"A:8e813591820d842f:7bb882d9ecba0df8"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.2 NonStatic#0","r":"A:be702b14237589ee:0940f3b59aaac616"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited 11.2 NonStatic#1","r":"A:8e813591820d842f:7bb882d9ecba0df8"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited leios-rc-2026w47 All#0","r":"A:be702b14237589ee:0940f3b59aaac616"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited leios-rc-2026w47 All#1","r":"A:8e813591820d842f:7bb882d9ecba0df8"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#0","r":"A:be702b14237589ee:0940f3b59aaac616"}
+{"case":"authorized-proposals-side|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#1","r":"A:8e813591820d842f:7bb882d9ecba0df8"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.1 All#0","r":"R:9d4a3e638de2a47a"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.1 All#1","r":"A:3e5dcd71cac1cb02:bd6bd4b95c26b435"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.1 All#2","r":"R:87e7f9fa6f311782"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.1 NonStatic#0","r":"R:9d4a3e638de2a47a"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.1 NonStatic#1","r":"A:3e5dcd71cac1cb02:bd6bd4b95c26b435"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.1 NonStatic#2","r":"R:87e7f9fa6f311782"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.2 All#0","r":"R:9d4a3e638de2a47a"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.2 All#1","r":"A:3e5dcd71cac1cb02:bd6bd4b95c26b435"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.2 All#2","r":"R:87e7f9fa6f311782"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.2 NonStatic#0","r":"R:9d4a3e638de2a47a"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.2 NonStatic#1","r":"A:3e5dcd71cac1cb02:bd6bd4b95c26b435"}
+{"case":"empty-input-set|allegra-families/missing-witness edited 11.2 NonStatic#2","r":"R:87e7f9fa6f311782"}
+{"case":"empty-input-set|allegra-families/missing-witness edited leios-rc-2026w47 All#0","r":"R:9d4a3e638de2a47a"}
+{"case":"empty-input-set|allegra-families/missing-witness edited leios-rc-2026w47 All#1","r":"A:3e5dcd71cac1cb02:bd6bd4b95c26b435"}
+{"case":"empty-input-set|allegra-families/missing-witness edited leios-rc-2026w47 All#2","r":"R:87e7f9fa6f311782"}
+{"case":"empty-input-set|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#0","r":"R:9d4a3e638de2a47a"}
+{"case":"empty-input-set|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#1","r":"A:3e5dcd71cac1cb02:bd6bd4b95c26b435"}
+{"case":"empty-input-set|allegra-families/missing-witness edited leios-rc-2026w47 NonStatic#2","r":"R:87e7f9fa6f311782"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:293dd126193a8308"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.1 All#1","r":"R:f03b6b5a05b9e80e"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:293dd126193a8308"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.1 NonStatic#1","r":"R:f03b6b5a05b9e80e"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:293dd126193a8308"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.2 All#1","r":"R:f03b6b5a05b9e80e"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:293dd126193a8308"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer 11.2 NonStatic#1","r":"R:f03b6b5a05b9e80e"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:293dd126193a8308"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer leios-rc-2026w47 All#1","r":"R:f03b6b5a05b9e80e"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:293dd126193a8308"}
+{"case":"predicate-once-ppup|allegra-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#1","r":"R:f03b6b5a05b9e80e"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 All#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 All#1","r":"R:19228da0d1d6c2e9"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 All#2","r":"R:154d4a80e70758e8"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 All#3","r":"R:bf766fda28ed1aa3"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 All#4","r":"R:80c72b8d21010e3a"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 All#5","r":"R:0451da531d447fdb"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 NonStatic#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 NonStatic#1","r":"R:19228da0d1d6c2e9"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 NonStatic#2","r":"R:154d4a80e70758e8"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 NonStatic#3","r":"R:bf766fda28ed1aa3"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 NonStatic#4","r":"R:80c72b8d21010e3a"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.1 NonStatic#5","r":"R:0451da531d447fdb"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 All#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 All#1","r":"R:19228da0d1d6c2e9"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 All#2","r":"R:154d4a80e70758e8"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 All#3","r":"R:bf766fda28ed1aa3"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 All#4","r":"R:80c72b8d21010e3a"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 All#5","r":"R:0451da531d447fdb"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 NonStatic#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 NonStatic#1","r":"R:19228da0d1d6c2e9"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 NonStatic#2","r":"R:154d4a80e70758e8"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 NonStatic#3","r":"R:bf766fda28ed1aa3"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 NonStatic#4","r":"R:80c72b8d21010e3a"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness 11.2 NonStatic#5","r":"R:0451da531d447fdb"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 All#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 All#1","r":"R:19228da0d1d6c2e9"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 All#2","r":"R:154d4a80e70758e8"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 All#3","r":"R:bf766fda28ed1aa3"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 All#4","r":"R:80c72b8d21010e3a"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 All#5","r":"R:0451da531d447fdb"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 NonStatic#1","r":"R:19228da0d1d6c2e9"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 NonStatic#2","r":"R:154d4a80e70758e8"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 NonStatic#3","r":"R:bf766fda28ed1aa3"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 NonStatic#4","r":"R:80c72b8d21010e3a"}
+{"case":"predicate-parameters-utxo|allegra-families/missing-witness leios-rc-2026w47 NonStatic#5","r":"R:0451da531d447fdb"}
+{"case":"recorded-case-under|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big#0","r":"G192:a9e00b61f400b690"}
+{"case":"recorded-case-under|allegra-families/certs-three-failing#0","r":"G192:6c1874dfe3e26a51"}
+{"case":"recorded-case-under|allegra-families/deleg-stake-key-registered#0","r":"G192:3c1dabe23733a19b"}
+{"case":"recorded-case-under|allegra-families/fee-too-small#0","r":"G192:984e2a8725f5ec1d"}
+{"case":"recorded-case-under|allegra-families/missing-witness#0","r":"G192:b3e418d3f649b7e0"}
+{"case":"recorded-case-under|allegra-families/pool-retire-unregistered#0","r":"G192:15b3f15fb51cc5b6"}
+{"case":"recorded-case-under|allegra-families/ppup-non-genesis-proposer#0","r":"G192:05d40baef6a75efb"}
+{"case":"recorded-case-under|allegra-families/withdrawal-unregistered-account#0","r":"G192:82a5c41cf3fa34b2"}
+{"case":"refusal-corpora-cases|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:afdb5e6fd5cec0aa"}
+{"case":"refusal-corpora-cases|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"R:afdb5e6fd5cec0aa"}
+{"case":"refusal-corpora-cases|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:ab4a29cdffd8e5c6"}
+{"case":"refusal-corpora-cases|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"R:ab4a29cdffd8e5c6"}
+{"case":"refusal-corpora-cases|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:ab4a29cdffd8e5c6"}
+{"case":"refusal-corpora-cases|allegra-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"R:ab4a29cdffd8e5c6"}
+{"case":"refusal-corpora-cases|allegra-families/certs-three-failing 11.1 All#0","r":"A:fcc6f9a20a1ac988:a1eb9d88057d86c0"}
+{"case":"refusal-corpora-cases|allegra-families/certs-three-failing 11.1 NonStatic#0","r":"A:fcc6f9a20a1ac988:a1eb9d88057d86c0"}
+{"case":"refusal-corpora-cases|allegra-families/certs-three-failing 11.2 All#0","r":"A:fcc6f9a20a1ac988:a1eb9d88057d86c0"}
+{"case":"refusal-corpora-cases|allegra-families/certs-three-failing 11.2 NonStatic#0","r":"A:fcc6f9a20a1ac988:a1eb9d88057d86c0"}
+{"case":"refusal-corpora-cases|allegra-families/certs-three-failing leios-rc-2026w47 All#0","r":"A:fcc6f9a20a1ac988:a1eb9d88057d86c0"}
+{"case":"refusal-corpora-cases|allegra-families/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"A:fcc6f9a20a1ac988:a1eb9d88057d86c0"}
+{"case":"refusal-corpora-cases|allegra-families/deleg-stake-key-registered 11.1 All#0","r":"R:f2127ae7c8362576"}
+{"case":"refusal-corpora-cases|allegra-families/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:f2127ae7c8362576"}
+{"case":"refusal-corpora-cases|allegra-families/deleg-stake-key-registered 11.2 All#0","r":"R:f2127ae7c8362576"}
+{"case":"refusal-corpora-cases|allegra-families/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:f2127ae7c8362576"}
+{"case":"refusal-corpora-cases|allegra-families/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:f2127ae7c8362576"}
+{"case":"refusal-corpora-cases|allegra-families/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:f2127ae7c8362576"}
+{"case":"refusal-corpora-cases|allegra-families/fee-too-small 11.1 All#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-cases|allegra-families/fee-too-small 11.1 NonStatic#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-cases|allegra-families/fee-too-small 11.2 All#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-cases|allegra-families/fee-too-small 11.2 NonStatic#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-cases|allegra-families/fee-too-small leios-rc-2026w47 All#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-cases|allegra-families/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:fa14205ca5adcce7"}
+{"case":"refusal-corpora-cases|allegra-families/missing-witness 11.1 All#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"refusal-corpora-cases|allegra-families/missing-witness 11.1 NonStatic#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"refusal-corpora-cases|allegra-families/missing-witness 11.2 All#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"refusal-corpora-cases|allegra-families/missing-witness 11.2 NonStatic#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"refusal-corpora-cases|allegra-families/missing-witness leios-rc-2026w47 All#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"refusal-corpora-cases|allegra-families/missing-witness leios-rc-2026w47 NonStatic#0","r":"A:89f0c7eda71d7370:c842f6777a7bf0d0"}
+{"case":"refusal-corpora-cases|allegra-families/pool-retire-unregistered 11.1 All#0","r":"A:e3d71accdbdcf20b:1b5a0ba0fda188ae"}
+{"case":"refusal-corpora-cases|allegra-families/pool-retire-unregistered 11.1 NonStatic#0","r":"A:e3d71accdbdcf20b:1b5a0ba0fda188ae"}
+{"case":"refusal-corpora-cases|allegra-families/pool-retire-unregistered 11.2 All#0","r":"A:e3d71accdbdcf20b:1b5a0ba0fda188ae"}
+{"case":"refusal-corpora-cases|allegra-families/pool-retire-unregistered 11.2 NonStatic#0","r":"A:e3d71accdbdcf20b:1b5a0ba0fda188ae"}
+{"case":"refusal-corpora-cases|allegra-families/pool-retire-unregistered leios-rc-2026w47 All#0","r":"A:e3d71accdbdcf20b:1b5a0ba0fda188ae"}
+{"case":"refusal-corpora-cases|allegra-families/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"A:e3d71accdbdcf20b:1b5a0ba0fda188ae"}
+{"case":"refusal-corpora-cases|allegra-families/ppup-non-genesis-proposer 11.1 All#0","r":"R:f03b6b5a05b9e80e"}
+{"case":"refusal-corpora-cases|allegra-families/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:f03b6b5a05b9e80e"}
+{"case":"refusal-corpora-cases|allegra-families/ppup-non-genesis-proposer 11.2 All#0","r":"R:f03b6b5a05b9e80e"}
+{"case":"refusal-corpora-cases|allegra-families/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:f03b6b5a05b9e80e"}
+{"case":"refusal-corpora-cases|allegra-families/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:f03b6b5a05b9e80e"}
+{"case":"refusal-corpora-cases|allegra-families/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:f03b6b5a05b9e80e"}
+{"case":"refusal-corpora-cases|allegra-families/withdrawal-unregistered-account 11.1 All#0","r":"A:3cbea75f07ee841b:f4d8215d9560a3a4"}
+{"case":"refusal-corpora-cases|allegra-families/withdrawal-unregistered-account 11.1 NonStatic#0","r":"A:3cbea75f07ee841b:f4d8215d9560a3a4"}
+{"case":"refusal-corpora-cases|allegra-families/withdrawal-unregistered-account 11.2 All#0","r":"A:3cbea75f07ee841b:f4d8215d9560a3a4"}
+{"case":"refusal-corpora-cases|allegra-families/withdrawal-unregistered-account 11.2 NonStatic#0","r":"A:3cbea75f07ee841b:f4d8215d9560a3a4"}
+{"case":"refusal-corpora-cases|allegra-families/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"A:3cbea75f07ee841b:f4d8215d9560a3a4"}
+{"case":"refusal-corpora-cases|allegra-families/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"A:3cbea75f07ee841b:f4d8215d9560a3a4"}
