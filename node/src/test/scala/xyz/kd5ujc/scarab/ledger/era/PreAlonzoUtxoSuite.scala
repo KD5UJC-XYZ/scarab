@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   LedgerDefect,
   LedgerFailure,
-  PlutusStats,
   PpupFailure,
   PredicateFailure,
   ProtocolParams,
@@ -24,8 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TxIn,
   TxOut as FlatTxOut,
   Utxo,
-  UtxoFailure,
-  UtxowFailure
+  UtxoFailure
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
@@ -48,18 +46,13 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
 import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
   Globals,
   Judge,
   Judgment,
-  PreConway,
   RuleT,
   ShelleyCertLens,
-  ShelleyUtxo as FlatUtxo,
-  StAnnTx as FlatStAnnTx,
   Sts,
   Tick,
-  UtxoEnv as FlatUtxoEnv,
   contramap,
   focus
 }
@@ -94,10 +87,11 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   * `Shelley/Rules/Utxo.hs:336-408`) and Allegra's, which Mary runs (`AllegraUtxo.utxoTransition`,
   * `Allegra/Rules/Utxo.hs:148-225`), on the era types whole: their predicates in the reference's
   * order with PPUP between them, the change of the UTxO state, and their failure families with the
-  * injections of each build, held to the flat UTXO (`ShelleyUtxo.sts` at the era, with PPUP under
-  * it) and to the reference's recorded refusals. Both rules run two levels below the root, where a
-  * submitted transaction's UTXO runs (LEDGER, UTXOW, UTXO), so the failures are in the order the
-  * reference reports them ([[underLedger]]):
+  * injections of each build, held to the recorded judgments (`fixtures/pre-conway-flat-rules`) of
+  * the flat UTXO (`ShelleyUtxo.sts` at the era, with PPUP under it) and to the reference's recorded
+  * refusals. Both rules run two levels below the root, where a submitted transaction's UTXO runs
+  * (LEDGER, UTXOW, UTXO), so the failures are in the order the reference reports them
+  * ([[underLedger]]):
   *
   *   - the era's cases of the refusal corpora (`<era>-families`, `<era>-bootstrap-attributes`) with
   *     their states, under each reference build and both validation policies: the same verdict, the
@@ -119,7 +113,6 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     eraName: String
 )(using
     sbe: ShelleyBasedEra[E],
-    pre: PreConway[E],
     record: ShelleyGovStateRecord[E],
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     certOf: CertState[E] =:= ShelleyCertState,
@@ -279,23 +272,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
 
   // ---- the flat rule, two levels down
 
-  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[E]]]
-
-  private def flatRun(
-      j: Judged,
-      validation: TxEnv.Validation,
-      build: ReferenceBuild
-  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[E]], Unit] =
-    import RuleT.given
-    val ctx = j.ctx.copy(validation = validation, referenceBuild = build)
-    underLedger[G, PredicateFailure](
-      FlatUtxo
-        .sts[E]
-        .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
-    )
-      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
-
-  // ---- one judgment of UTXO both ways
+  // ---- one judgment of UTXO
 
   /** What a judgment came to: its failures in order, or the state after. */
   protected enum Outcome:
@@ -309,20 +286,6 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     case UtxoFailure.OutputTooBig(outs) =>
       UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o)))
     case other => other
-
-  private def flatOutcome(
-      j: Judged,
-      validation: TxEnv.Validation,
-      build: ReferenceBuild
-  ): Outcome =
-    flatRun(j, validation, build) match
-      case RuleT.Outcome.Refused(failures) =>
-        Outcome.Refused(failures.toList.map {
-          case PredicateFailure.Utxow(UtxowFailure.Utxo(u)) => seen(u)
-          case other => fail(s"${j.name}: not a failure of UTXO: $other")
-        })
-      case RuleT.Outcome.Passed(after, _) => Outcome.Accepted(after.state)
-      case other                          => fail(s"${j.name}: flat defect $other")
 
   protected def eraJudgment(
       j: Judged,
@@ -376,24 +339,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       validation: TxEnv.Validation,
       build: ReferenceBuild
   ): Outcome =
-    val flat = flatOutcome(j, validation, build)
     val era = eraOutcome(j, validation, build)
-    (flat, era) match
-      case (Outcome.Accepted(f), Outcome.Accepted(e)) =>
-        val (eu, fu) = (e.utxo.utxo, f.utxo.utxo)
-        assertEquals(eu.toMap, fu.toMap, s"${j.name}: UTxO")
-        assertEquals(
-          (eu.coin, eu.count, eu.stake, eu.ptrStake),
-          (fu.coin, fu.count, fu.stake, fu.ptrStake),
-          s"${j.name}: UTxO totals"
-        )
-        assertEquals(eu, fu, s"${j.name}: UTxO record")
-        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
-        assertEquals(e.fees, f.fees, s"${j.name}: fees")
-        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
-        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
-        assertEquals(e.donation, f.donation, s"${j.name}: donation")
-      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
     recordedAs(
       s"${j.name} ${build.name} $validation",
       Vector(eraJudgment(j, validation, build) match

@@ -20,14 +20,7 @@ import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, DijkstraMempoolPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, EraTag}
 import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, EpochGeometry, PosixClock}
-import xyz.kd5ujc.scarab.ledger.{
-  Credential,
-  LedgerDecodeError,
-  LedgerFailure,
-  LedgerGlobals,
-  Tx,
-  TxEnv
-}
+import xyz.kd5ujc.scarab.ledger.{Credential, LedgerDecodeError, LedgerFailure, LedgerGlobals, Tx}
 import xyz.kd5ujc.scarab.ledger.rules.Globals
 
 /** Why a transaction is not (or no longer) in the mempool. */
@@ -261,30 +254,6 @@ final case class MempoolEnv(
     clock: Option[Era => PosixClock] = None,
     verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct
 ):
-  /** The environment in which a transaction is validated for inclusion in the next block: the slot
-    * after the tip, in the epoch and the era of the fully ticked ledger, and at transaction index 0
-    * whatever its place in the pool: the reference's mempool applies every transaction at
-    * `ledgerIx = minBound` (`mkMempoolEnv`, `Shelley/API/Mempool.hs:363-377`, cardano-ledger
-    * f649f975), which before Conway is the transaction index of a registration's pointer
-    * (`Delegs.hs:194-197`).
-    */
-  def txEnv(tipSlot: BigInt, ledger: PoolLedger): TxEnv =
-    val slot = tipSlot + 1
-    TxEnv(
-      slot = slot,
-      epoch = ledger.epoch,
-      network = globals.network.wire,
-      firstSlotNextEpoch = geometry.firstSlot(ledger.epoch + 1),
-      stabilityWindow = geometry.stabilityWindow.toBigInt,
-      txIndex = 0,
-      updateQuorum = globals.updateQuorum,
-      clock = Some(clock.fold(PosixClock.total(globals.systemStart, geometry))(_(ledger.era))),
-      evaluator = evaluator,
-      decoder = decoder,
-      verdicts = verdicts,
-      referenceBuild = globals.referenceBuild
-    )
-
   /** The constants the rules of the era-indexed state read. */
   def rules: Globals = Globals(globals, geometry)
 

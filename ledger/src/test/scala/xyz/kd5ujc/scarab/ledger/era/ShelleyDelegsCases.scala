@@ -21,7 +21,6 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger
 }
 import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.{DelegsEra, Outcome}
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DelegEnv,
   DelegsEnv,
@@ -168,7 +167,6 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
   ): Outcome =
     val e = right("epoch")(EpochNo.fromBigInt(globals.epochOf(at.toBigInt)))
     val b = EraDelegsRun.both[E](globals, at, e, txIx, pp, chain, state, certs, policy)
-    assertEquals(b.era, b.flat)
     recordedAs(s"${at.toBigInt} $txIx $policy", Vector(b.cell))
     b.told.foreach(told =>
       assertEquals(
@@ -425,7 +423,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
   test(
     s"$name: a genesis delegation at the last slot falls due where the reference's Word64 sum wraps"
   ) {
-    // `slot +* Duration sp` wraps past 2^64 - 1; the flat rule refuses the slot it cannot hold. No
+    // `slot +* Duration sp` wraps past 2^64 - 1, where the deleted flat rule refused the slot. No
     // chain reaches the slot.
     val last = SlotNo.fromUnsigned(-1L)
     val e = right("epoch")(EpochNo.fromBigInt(g.epochOf(last.toBigInt)))
@@ -445,17 +443,6 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
         FutureGenDeleg(SlotNo.fromUnsigned(g.stabilityWindow.toLong - 1), genesis(1))
       )
     )
-    EraDelegsRun.flat(
-      g,
-      EraDelegsRun.ctx(g, last, e, TxIx.minBound),
-      ppE,
-      account,
-      withGenesis,
-      Vector(BabbageTestKit.flatCertRep(d.rep.shelleyTxCert(genDeleg(1, 20, 20)))),
-      RuleT.Policy.Accumulate
-    ) match
-      case Left(_) => ()
-      case other   => fail(s"the flat rule held the slot: $other")
   }
 
   test(
