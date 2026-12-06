@@ -17,7 +17,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ReferenceCorpus,
   TestLedger,
   TxBody,
-  TxChecks,
   TxOut as FlatTxOut,
   Unsigned,
   Update as StoredUpdate
@@ -539,7 +538,7 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
         b.transactions.flatMap(t => right("body")(TxBody.decode(t.body, b.era)).outputs)
       )
 
-  test("the least coin of Shelley and Allegra is the minimum UTxO value, as the flat path's"):
+  test("the least coin of Shelley and Allegra is the minimum UTxO value"):
     val ada = recordedOutputs.find(_.value.assets.isEmpty).getOrElse(fail("no ada-only output"))
     Vector(BigInt(0), BigInt(10), BigInt(1000000)).foreach { min =>
       val p = stored(2).copy(minUTxOValue = min)
@@ -551,13 +550,11 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
       )
       assertEquals(s, Coin(min))
       assertEquals(a, Coin(min))
-      assertEquals(s.value, TxChecks.minUTxO[Shelley](p, ada)(using ShelleyBasedEra.SShelley))
-      assertEquals(a.value, TxChecks.minUTxO[Allegra](p, ada)(using ShelleyBasedEra.SAllegra))
     }
 
   recordedTest(
     "mary-least-coin",
-    "Mary's least coin is the minimum UTxO value scaled to the value, as the flat path's"
+    "Mary's least coin is the minimum UTxO value scaled to the value, as the flat path's, recorded"
   ):
     val base = recordedOutputs.headOption.getOrElse(fail("no output"))
     val p1 = Bytes(Vector.fill(28)(1.toByte))
@@ -587,11 +584,6 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
       recordedAs(
         s"minimum $min output $i",
         Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(least))
-      )
-      assertEquals(
-        least.value,
-        TxChecks.minUTxO[Mary](p, out)(using ShelleyBasedEra.SMary),
-        (min, out)
       )
       (min, out.value.assets.isEmpty, least.value)
     // an ada-only value takes the minimum itself; a multi-asset one at least that much

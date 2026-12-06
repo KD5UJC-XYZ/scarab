@@ -28,7 +28,6 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.ContextReferenceCases.{field, hex}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
@@ -211,7 +210,7 @@ class AlonzoPlutusContextRefusalsSuite
 
   recordedTestIn(witsRecording)(
     "corpora-wits",
-    "every Alonzo case of the refusal corpora: the keys that must sign are the flat path's"
+    "every Alonzo case of the refusal corpora: the keys that must sign are the flat path's, recorded"
   ) {
     assertEquals(refused.size, 1 + 4 + 8)
     refused.foreach { s =>
@@ -225,7 +224,6 @@ class AlonzoPlutusContextRefusalsSuite
       )
       val ours = u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era))
       recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours)))
-      assertEquals(ours, BabbageTestKit.flatWitsNeeded(s.flat, s.known, s.genDelegs), s.label)
     }
   }
 

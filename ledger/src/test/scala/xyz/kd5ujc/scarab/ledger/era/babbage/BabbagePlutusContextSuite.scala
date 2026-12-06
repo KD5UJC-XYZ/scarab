@@ -580,8 +580,8 @@ class BabbagePlutusContextSuite
 
   private def flatStAnnTx(c: Case): FlatStAnnTx = FlatStAnnTx(c.flat, Utxo(c.known))
 
-  /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, recorded,
-    * and the flat UTXOW's ([[BabbageTestKit.flatWitsNeeded]]).
+  /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, held to
+    * the recording of what the flat UTXOW asked too (`fixtures/flat-tx-checks`).
     */
   private def sameWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair], ours: Set[Bytes]): Unit =
     val delegated = if genDelegs.isEmpty then "" else " delegated"
@@ -589,7 +589,6 @@ class BabbagePlutusContextSuite
       s"wits ${c.name}$delegated",
       Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours))
     )
-    assertEquals(ours, BabbageTestKit.flatWitsNeeded(c.flat, c.known, genDelegs), c.name)
 
   private def certState(genDelegs: Map[KeyHash[Genesis], GenDelegPair]): ShelleyCertState =
     val empty: ShelleyCertState = Empty.certState[Babbage]
