@@ -185,7 +185,7 @@ object RedeemerIndexCases extends Assertions:
   ): Either[Vector[ShelleyLedgerPredFailure[E]], Long] =
     val nes = state[E](major)
     val pp = EraLedger.curPParams(nes.es.ls.utxo.gov)
-    judged[E](nes, pp, ctx)(PreConwayPool.parts(of(pp), Vector(alice)))
+    judged[E](nes, pp, ctx)(PreConwayPool.partsOf[E](of(pp), Vector(alice)))
 
   /** The verdict on the transaction of `parts` in the chain `nes` of an era before Conway under the
     * parameters `pp` and the rules' context `context`, as the node's pool judges a submitted

@@ -111,13 +111,19 @@ object BabbageTestKit extends munit.Assertions:
     )
 
   /** `transaction_body` of the flat body `b`, an empty optional field left out, its keys in the
-    * order `order` gives them (ascending by default).
+    * order `order` gives them (ascending by default), its outputs in the array form of the eras
+    * before Babbage when `legacy` ([[legacyOutput]]).
     */
-  def body(b: FlatTxBody, order: Vector[Int] => Vector[Int] = identity): Bytes =
+  def body(
+      b: FlatTxBody,
+      order: Vector[Int] => Vector[Int] = identity,
+      legacy: Boolean = false
+  ): Bytes =
     def ins(xs: Vector[TxIn]): Bytes = arr(xs.map(txIn)*)
+    val out: TxOut => Bytes = if legacy then legacyOutput else output
     val fields = Vector(
       Some(0 -> ins(b.inputs)),
-      Some(1 -> arr(b.outputs.map(output)*)),
+      Some(1 -> arr(b.outputs.map(out)*)),
       Some(2 -> uint(b.fee)),
       b.ttl.map(t => 3 -> uint(t)),
       Option.when(b.certificates.nonEmpty)(4 -> arr(b.certificates.map(certificate)*)),
@@ -136,11 +142,24 @@ object BabbageTestKit extends munit.Assertions:
       Option.when(b.collateral.nonEmpty)(13 -> ins(b.collateral)),
       Option.when(b.requiredSigners.nonEmpty)(14 -> arr(b.requiredSigners.map(bytes)*)),
       b.networkId.map(n => 15 -> uint(n)),
-      b.collateralReturn.map(o => 16 -> output(o)),
+      b.collateralReturn.map(o => 16 -> out(o)),
       b.totalCollateral.map(c => 17 -> uint(c)),
       Option.when(b.referenceInputs.nonEmpty)(18 -> ins(b.referenceInputs))
     ).flatten.toMap
     map(order(fields.keys.toVector.sorted).map(k => uint(k) -> fields(k))*)
+
+  /** An output in the array form of the eras before Babbage: `[address, value]`, or `[address,
+    * value, datum hash]` from Alonzo; one with an inline datum or a reference script has none.
+    */
+  def legacyOutput(o: TxOut): Bytes =
+    if o.scriptRef.nonEmpty then fail("a reference script has no form before Babbage")
+    o.datum match
+      case xyz.kd5ujc.scarab.ledger.Datum.NoDatum =>
+        arr(bytes(o.address.raw), ConwayTestKit.value(o.value))
+      case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) =>
+        arr(bytes(o.address.raw), ConwayTestKit.value(o.value), bytes(h))
+      case xyz.kd5ujc.scarab.ledger.Datum.Inline(_) =>
+        fail("an inline datum has no form before Babbage")
 
   /** `transaction_witness_set` with the key witnesses `vkeys`, the native scripts' bytes `native`,
     * the datums' bytes, the redeemers in the list form and the Plutus V1 and V2 scripts' bytes,

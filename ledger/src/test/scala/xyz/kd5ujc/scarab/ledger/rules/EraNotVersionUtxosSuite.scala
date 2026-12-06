@@ -47,7 +47,7 @@ class EraNotVersionUtxosSuite extends FunSuite:
       .judge[Alonzo](
         Build.funded(Build.nes[Alonzo](5, pp), funds.toMap),
         pp,
-        PreConwayPool.parts(t, Vector(alice)),
+        PreConwayPool.partsOf[Alonzo](t, Vector(alice)),
         ctx
       )
       .map((after, validated) => (after, PreConwayPool.alonzo.collected(validated)))

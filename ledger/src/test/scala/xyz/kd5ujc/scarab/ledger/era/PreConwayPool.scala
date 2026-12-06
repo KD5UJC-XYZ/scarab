@@ -40,48 +40,55 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 object PreConwayPool:
   /** What the pool's run takes of an era: its witness, its decoder of a transaction's parts at the
     * 11.1 build's layout, its parameters' form, and the number of Plutus scripts an admission's
-    * annotation collected with their contexts (each run once at admission; none before Alonzo).
+    * annotation collected with their contexts (each run once at admission; none before Alonzo), and
+    * whether its outputs take the array form of the eras before Babbage.
     */
   final class Of[E <: EraTag](
       val era: LedgerMempoolEra[E],
       val decode: Block.Transaction => Either[?, Tx[TxLevel.Top, E]],
       val params: ProtocolParams => Either[?, PParams[E]],
-      val collected: LedgerValidatedTx[E] => Long
+      val collected: LedgerValidatedTx[E] => Long,
+      val legacyOutputs: Boolean
   )
 
   given shelley: Of[Shelley] = Of[Shelley](
     LedgerMempoolEra.SShelley,
     ShelleyTx.decode(_, StateLayout.Node11_1),
     p => ShelleyPParams.fromStored(p).map(PParams[Shelley](_)),
-    _ => 0L
+    _ => 0L,
+    true
   )
 
   given allegra: Of[Allegra] = Of[Allegra](
     LedgerMempoolEra.SAllegra,
     AllegraTx.decode(_, StateLayout.Node11_1),
     p => ShelleyPParams.fromStored(p).map(PParams[Allegra](_)),
-    _ => 0L
+    _ => 0L,
+    true
   )
 
   given mary: Of[Mary] = Of[Mary](
     LedgerMempoolEra.SMary,
     MaryTx.decode(_, StateLayout.Node11_1),
     p => ShelleyPParams.fromStored(p).map(PParams[Mary](_)),
-    _ => 0L
+    _ => 0L,
+    true
   )
 
   given alonzo: Of[Alonzo] = Of[Alonzo](
     LedgerMempoolEra.SAlonzo,
     AlonzoTx.decode(_, StateLayout.Node11_1),
     p => AlonzoPParams.fromStored(p).map(PParams[Alonzo](_)),
-    _.stAnnTx.asatPlutusScriptsWithContext.fold(_ => 0L, _.size.toLong)
+    _.stAnnTx.asatPlutusScriptsWithContext.fold(_ => 0L, _.size.toLong),
+    true
   )
 
   given babbage: Of[Babbage] = Of[Babbage](
     LedgerMempoolEra.SBabbage,
     BabbageTx.decode(_, StateLayout.Node11_1),
     p => BabbagePParams.fromStored(p).map(PParams[Babbage](_)),
-    _.stAnnTx.asatPlutusScriptsWithContext.fold(_ => 0L, _.size.toLong)
+    _.stAnnTx.asatPlutusScriptsWithContext.fold(_ => 0L, _.size.toLong),
+    false
   )
 
   /** The rules' globals under `ctx`: the test ledger's, at the network and update quorum of `ctx`.
@@ -147,13 +154,22 @@ object PreConwayPool:
       case Right(Left(refused))   => Left(refused.failures.toChain.toVector)
       case Right(Right(admitted)) => Right(admitted)
 
+  /** [[parts]] in the output form of the era `E`. */
+  def partsOf[E <: EraTag](tx: FlatTx, signers: Vector[TestLedger.Key])(using
+      o: Of[E]
+  ): Block.Transaction = parts(tx, signers, o.legacyOutputs)
+
   /** The parts of the flat test transaction `tx`: its body encoded ([[BabbageTestKit.body]]), the
     * key witnesses of `signers` over that body's id in place of its own, and its scripts, datums
     * and redeemers. Its native scripts must keep their encoding, and it may hold no bootstrap
     * witness.
     */
-  def parts(tx: FlatTx, signers: Vector[TestLedger.Key]): Block.Transaction =
-    val body = BabbageTestKit.body(tx.body)
+  def parts(
+      tx: FlatTx,
+      signers: Vector[TestLedger.Key],
+      legacyOutputs: Boolean = false
+  ): Block.Transaction =
+    val body = BabbageTestKit.body(tx.body, legacy = legacyOutputs)
     val id = Blake2b.hash256.hash(body)
     val w = tx.witnesses
     if w.bootstrap.nonEmpty then fail("a bootstrap witness is not encoded here")

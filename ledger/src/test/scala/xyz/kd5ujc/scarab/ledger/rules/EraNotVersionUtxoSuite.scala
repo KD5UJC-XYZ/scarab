@@ -90,7 +90,7 @@ class EraNotVersionUtxoSuite extends FunSuite:
       collateralReturn = returned
     )
     val flat = TestLedger.tx(body, Vector.empty, Witnesses.empty.copy(redeemers = redeemers))
-    o.decode(PreConwayPool.parts(flat, Vector(alice))).fold(e => fail(s"$e"), identity)
+    o.decode(PreConwayPool.partsOf[E](flat, Vector(alice))).fold(e => fail(s"$e"), identity)
 
   private def params[E <: EraTag](pp: ProtocolParams)(using o: PreConwayPool.Of[E]) =
     o.params(pp).fold(e => fail(s"$e"), identity)
