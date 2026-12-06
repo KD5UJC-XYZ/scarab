@@ -75,7 +75,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
   * UTXOW's failures are compared as `AlonzoUtxowSuite` compares them ([[AlonzoRecorded.WSeen]]),
   * the others as the flat failure they project to.
   */
-class AlonzoLedgerSuite extends FunSuite:
+class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-ledger.jsonl"
   import AlonzoRecorded.*
 
   private val builds = ReferenceBuild.values.toVector
@@ -278,12 +279,29 @@ class AlonzoLedgerSuite extends FunSuite:
       assertEquals(ec, fc, s"$what: counters")
     case _ => assertEquals(e, f, what)
 
+  /** The era LEDGER's judgment of `j` under `build` and `validation` as the recording holds it: the
+    * failures whole and their encoding, or the state after, the events and the counters.
+    */
+  private def eraCell(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): String =
+    eraLedger(j, validation, build) match
+      case Right(Left(failures)) =>
+        FlatRuleCells.refused(failures.toList) + ":" +
+          xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
+            .applyTxError(xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo, failures)
+            .fold(FlatRuleCells.value, b => FlatRuleCells.bytes(Some(b)))
+      case Right(Right(after)) =>
+        accepted(j, after) match
+          case Outcome.Accepted(ls, counted) => FlatRuleCells.admitted(ls, after._3.toList, counted)
+          case other                         => fail(s"${j.name}: $other")
+      case Left(defect) => fail(s"${j.name}: era defect $defect")
+
   /** LEDGER both ways under `build` and `validation`, compared whole. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
     val era = eraOutcome(j, validation, build)
     sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
     sameBytes(j, validation, build)
     sameRun(j, validation, build)
+    recordedAs(s"${j.name} ${build.name} $validation", Vector(eraCell(j, validation, build)))
     era
 
   /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
@@ -493,6 +511,21 @@ class AlonzoLedgerSuite extends FunSuite:
         era,
         flatSeq(j, txs.map(_._1), validation, build)
       )
+      recordedAs(
+        s"${j.name} LEDGERS of ${txs.size} ${build.name} $validation",
+        Vector(
+          eraLedgers(j, txs.map(_._2), validation, build, RuleT.Policy.FirstFailure) match
+            case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
+            case Right(Right((ls, gov, events))) =>
+              val ledgerEvents =
+                events.flatMap { case ShelleyLedgersEvent.LedgerEvent(e) => Chain.one(e) }
+              accepted(j, (ls, gov, ledgerEvents)) match
+                case Outcome.Accepted(after, counted) =>
+                  FlatRuleCells.admitted(after, events.toList, counted)
+                case other => fail(s"${j.name}: $other")
+            case Left(defect) => fail(s"${j.name}: era defect $defect")
+        )
+      )
       era
     outcomes.head
 
@@ -500,7 +533,10 @@ class AlonzoLedgerSuite extends FunSuite:
 
   // ---- the recorded cases
 
-  test("the V1-context submissions: the flat LEDGER and LEDGERS, and the reference's verdict") {
+  recordedTest(
+    "v1-context-submissions",
+    "the V1-context submissions: the flat LEDGER and LEDGERS, and the reference's verdict"
+  ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c)), single(v1Judged(c))))
     assertEquals(outcomes.size, 10)
     outcomes.foreach { (c, v, o, seq) =>
@@ -510,7 +546,8 @@ class AlonzoLedgerSuite extends FunSuite:
     assertEquals(outcomes.count(_._3.isInstanceOf[Outcome.Accepted]), 6)
   }
 
-  test(
+  recordedTest(
+    "refusal-corpora-alonzo",
     "the refusal corpora's Alonzo cases: the flat LEDGER and LEDGERS, and every one the reference's bytes"
   ) {
     val outcomes = refusals.map(r => (r, everyWay(r.judged), single(r.judged)))
@@ -535,7 +572,8 @@ class AlonzoLedgerSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "forecast-horizon-corpus",
     "the forecast-horizon corpus's Alonzo cases: LEDGERS extends the epoch information from the slot (P1)"
   ) {
     val outcomes = horizon.map((j, accepted) => (j, accepted, everyWay(j), single(j)))
@@ -590,7 +628,10 @@ class AlonzoLedgerSuite extends FunSuite:
         )
       case _ => None
 
-  test("the pre-Conway UTXO corpus's Alonzo bodies: the flat LEDGER and LEDGERS") {
+  recordedTest(
+    "pre-conway-utxo",
+    "the pre-Conway UTXO corpus's Alonzo bodies: the flat LEDGER and LEDGERS"
+  ) {
     assertEquals(measured.size, 15)
     measured.foreach { m =>
       val j = measuredJudged(m)
@@ -679,7 +720,8 @@ class AlonzoLedgerSuite extends FunSuite:
       EraAccounts.lookupAccountState[Alonzo](script, accountsL.get(ls.cert))(using d.a)
     case other => fail(s"not accepted: $other")
 
-  test(
+  recordedTest(
+    "account-drained-unregistered",
     "an account drained and unregistered at once: DELEGS sees it drained, UTXOW its deposit before"
   ) {
     val (deposit, balance) = (pp.keyDeposit, BigInt(700000))
@@ -710,7 +752,8 @@ class AlonzoLedgerSuite extends FunSuite:
     assertEquals(names(single(j)), Nil)
   }
 
-  test(
+  recordedTest(
+    "sequence-second-transaction",
     "a sequence's second transaction registers an account at its pointer, spending the first's output"
   ) {
     val in = TestLedger.txIn(2)
@@ -771,7 +814,8 @@ class AlonzoLedgerSuite extends FunSuite:
     ).copy(name = s"${c.name} with a certificate ($valid)")
       .tap(j => assertEquals(j.flat.body.withdrawals.keySet, Set(account)))
 
-  test(
+  recordedTest(
+    "transaction-whose-scripts",
     "a transaction whose scripts fail runs no withdrawals and no DELEGS, and pays its collateral"
   ) {
     val j = invalidWithCertificate(None)
@@ -797,7 +841,10 @@ class AlonzoLedgerSuite extends FunSuite:
     * `Judgment.flatten`): UTXOW's failures, then DELEGS's, then LEDGER's own, as the flat LEDGER
     * reports them.
     */
-  test("a certificate's, a withdrawal's and UTXOW's failures together, in the reference's order") {
+  recordedTest(
+    "certificate-withdrawal-utxow",
+    "a certificate's, a withdrawal's and UTXOW's failures together, in the reference's order"
+  ) {
     val j = invalidWithCertificate(Some(true))
     // both rules agree every way first
     everyOutcome(j)

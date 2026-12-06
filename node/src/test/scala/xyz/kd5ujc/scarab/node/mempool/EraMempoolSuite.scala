@@ -37,7 +37,10 @@ import TxKit.{ada, alice, bob, bstr, head}
   * ledger's. The refusals of each era's rules, through this same path, are checked byte for byte
   * against the reference's in `ReferenceRefusalSuite`.
   */
-class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+class EraMempoolSuite
+    extends xyz.kd5ujc.scarab.network.FailsOnUncaught
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "era-mempool.jsonl"
   private given Assertions[IO] = Assertions.noop[IO]
   private given cats.mtl.Raise[IO, StorageError] with
     def functor = cats.Functor[IO]
@@ -512,7 +515,8 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       ._2
 
   shelleyBased.foreach { era =>
-    test(
+    recordedTest(
+      s"admits-$era",
       s"$era: the era pool admits and revalidates as the flat one did, the ledger state equal after each"
     ) {
       // a payment with an update proposal (PPUP reads and writes the governance state, which the
@@ -538,6 +542,10 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(eraStates.map(_.isDefined), flat.map(_.isDefined), s"$era: the verdicts")
       assertEquals(eraStates, flat, s"$era: the ledger states")
       assert(eraStates.forall(_.isDefined), s"$era: both admitted")
+      recordedAs(
+        s"$era",
+        eraStates.map(_.fold("-")(xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.value))
+      )
       // revalidated on the same base, under each build: the flat pool reapplied without the static
       // checks
       Vector(translating, redecoding).foreach { env =>
@@ -547,6 +555,12 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           FlatPool.stateOf(synced),
           flatOf(era, raws, TxEnv.Validation.NonStatic).last,
           s"$era: the state after revalidation"
+        )
+        recordedAs(
+          s"$era revalidated",
+          Vector(
+            FlatPool.stateOf(synced).fold("-")(xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.value)
+          )
         )
       }
     }
@@ -596,7 +610,8 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     EarlierPools.ledger(era, nes)
 
   shelleyBased.foreach { era =>
-    test(
+    recordedTest(
+      s"max-size-$era",
       s"$era: a transaction over the maximum size is refused by the era's measure, as the flat pool refused it"
     ) {
       val (raw, _) = payment(era)
@@ -617,6 +632,7 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case e: EarlierPoolLedger[x] => flatMeasure(e, era, raw)
         case other                   => fail(s"$other")
       assertEquals(Some(answered), flat, s"$era: the flat pool's bytes")
+      recordedAs(s"$era", Vector("B:" + xyz.kd5ujc.scarab.ledger.FlatRecording.digest(answered)))
     }
   }
 

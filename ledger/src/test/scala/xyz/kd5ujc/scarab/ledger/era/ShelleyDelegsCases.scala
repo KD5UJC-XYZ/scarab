@@ -72,7 +72,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * certificate state after; what the era rules tell is checked against the certificates.
   */
 abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d: DelegsEra[E])
-    extends FunSuite:
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = s"delegs-${name.toLowerCase}.jsonl"
   private val t = d.t
 
   private def right[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
@@ -167,6 +169,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     val e = right("epoch")(EpochNo.fromBigInt(globals.epochOf(at.toBigInt)))
     val b = EraDelegsRun.both[E](globals, at, e, txIx, pp, chain, state, certs, policy)
     assertEquals(b.era, b.flat)
+    recordedAs(s"${at.toBigInt} $txIx $policy", Vector(b.cell))
     b.told.foreach(told =>
       assertEquals(
         told,
@@ -205,7 +208,15 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       )
     )
 
-  test(s"$name: registrations and delegations, each account at its certificate's pointer") {
+  // the state the later tests start from, judged in its own test so that its rows are its own
+  recordedTest("populated", s"$name: two pools and three delegating accounts, built by DELEGS") {
+    val _ = populated
+  }
+
+  recordedTest(
+    "name-registrations-delegations",
+    s"$name: registrations and delegations, each account at its certificate's pointer"
+  ) {
     val s = populated
     assertEquals(
       s.dState.accounts.ptrs.toVector,
@@ -229,7 +240,10 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     )
   }
 
-  test(s"$name: each failure of DELEG and POOL, in the reference's order, the state going on") {
+  recordedTest(
+    "name-failure-deleg",
+    s"$name: each failure of DELEG and POOL, in the reference's order, the state going on"
+  ) {
     val s = populated
     val failures = refused(
       judged(
@@ -277,7 +291,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     assertEquals(refused(first).size, 1)
   }
 
-  test(
+  recordedTest(
+    "name-pool-checks",
     s"$name: POOL's checks of the network, the metadata hash and, from version 11, the VRF key"
   ) {
     val other = if g.networkId.wire == 0 then 1 else 0
@@ -313,7 +328,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     )
   }
 
-  test(
+  recordedTest(
+    "name-failed-registration",
     s"$name: a failed registration still registers the account again, which a later certificate sees"
   ) {
     val withBalance = populated.copy(dState =
@@ -367,7 +383,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       )
     )
 
-  test(
+  recordedTest(
+    "name-genesis-delegations",
     s"$name: genesis delegations: an unknown key, a delegate or VRF key another holds now or later"
   ) {
     assertEquals(
@@ -483,7 +500,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
   // the two below need version 5 (`hardforkAlonzoAllowMIRTransfer`), which the eras before Alonzo
   // never run; those eras' MIR below version 5 has its own tests further down
   if major > 4 then
-    test(
+    recordedTest(
+      "name-mir-accounts",
       s"$name: MIR to accounts from either pot, added to the epoch's earlier ones from Alonzo on"
     ) {
       val ir = noRewards.copy(
@@ -538,7 +556,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     }
 
   if major > 4 then
-    test(
+    recordedTest(
+      "name-mir-transfers",
       s"$name: MIR transfers between the pots, against what each has after the epoch's rewards"
     ) {
       val ir = noRewards.copy(
@@ -566,7 +585,10 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       )
     }
 
-  test(s"$name: MIR below version 5: no transfer, no negative entry, a later entry replacing one") {
+  recordedTest(
+    "name-mir-below",
+    s"$name: MIR below version 5: no transfer, no negative entry, a later entry replacing one"
+  ) {
     // the era's own version where it is below 5
     val pp4 = if major > 4 then ppE.copy(protocolMajor = 4) else ppE
     val s = withRewards(noRewards.copy(reserves = Sorted.map(Vector(cred(1) -> Coin(100)))))
@@ -620,7 +642,10 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       case other => fail(s"$other")
   }
 
-  test(s"$name: each version gate at its edge: the pool's network and MIR transfers from 5.0") {
+  recordedTest(
+    "name-version-gate",
+    s"$name: each version gate at its edge: the pool's network and MIR transfers from 5.0"
+  ) {
     val at41 = ppE.copy(protocolMajor = 4, protocolMinor = 1)
     val at50 = ppE.copy(protocolMajor = 5, protocolMinor = 0)
     // `hardforkAlonzoValidatePoolAccountAddressNetID` (`Shelley/Era.hs:248-251`, cardano-ledger
@@ -647,7 +672,10 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     assertEquals(moved.dState.iRewards.deltaTreasury, DeltaCoin(10))
   }
 
-  test(s"$name: a MIR certificate from the stability window before the next epoch is too late") {
+  recordedTest(
+    "name-mir-certificate",
+    s"$name: a MIR certificate from the stability window before the next epoch is too late"
+  ) {
     val late = right("slot")(SlotNo.fromBigInt(tooLate))
     assertEquals(
       refused(judged(populated, Vector(mir(MIRPot.ReservesMIR, 1 -> 1)), at = late)),
@@ -684,7 +712,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     )
   }
 
-  test(
+  recordedTest(
+    "name-mir-cutoff",
     s"$name: the MIR cutoff is the next epoch's first slot cut to 64 bits, less the window by monus"
   ) {
     // epochs of 16 slots and a window of 3: at slot 2^64 - 16 the next epoch's first slot is 2^64,
@@ -751,7 +780,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
 
   // ---- the pointer
 
-  test(
+  recordedTest(
+    "name-pointer-slot",
     s"$name: the pointer's slot is the low 32 bits of the slot, its index the low 16 of the position"
   ) {
     val cases = Vector(
@@ -768,7 +798,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     }
   }
 
-  test(
+  recordedTest(
+    "name-65-538",
     s"$name: 65,538 certificates on a small stack, the 65,537th's index wrapping to the first's"
   ) {
     val n = 65537
@@ -788,7 +819,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     assertEquals(after.dState.accounts.ptrs.get(Ptr(5, 7, 65535)), Some(wide(65535)))
   }
 
-  test(
+  recordedTest(
+    "name-30-000",
     s"$name: 30,000 failing certificates on a small stack, every failure in the flat rule's order"
   ) {
     val certs = Vector.tabulate(30000)(i => t.mkUnRegTxCert(wide(i)))

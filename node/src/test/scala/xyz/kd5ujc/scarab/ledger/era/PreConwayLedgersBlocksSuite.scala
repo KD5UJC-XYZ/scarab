@@ -57,7 +57,9 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
     protocolEra: ProtocolEra,
     counts: Map[String, (Int, Int, Int)]
 )(using sbe: ShelleyBasedEra[E], pre: PreConway[E])
-    extends FunSuite:
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = s"ledgers-blocks-${name.toLowerCase}.jsonl"
   private def right[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
   /** The era's LEDGERS on the transactions `txs` from `state`: the state after, the governance
@@ -140,7 +142,7 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
   private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
   Vector("fixtures/eras", "fixtures/chain-dep").foreach { dir =>
-    test(s"$name's blocks of $dir: the era LEDGERS gives the flat LEDGERS's state") {
+    recordedTest(dir, s"$name's blocks of $dir: the era LEDGERS gives the flat LEDGERS's state") {
       val (globals, ofEra, judged) = capture(dir)
       val start = globals.systemStart
       val epochInfo = BabbageRecorded.covering(globals)
@@ -191,6 +193,7 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
           contextOf(globals, start, epochInfo, validation)
         )
         assertEquals(era, flat, what)
+        recordedAs(what, Vector(FlatRuleCells.admitted(era)))
     }
   }
 

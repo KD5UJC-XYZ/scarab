@@ -124,8 +124,11 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     certOf: CertState[E] =:= ShelleyCertState,
     minCoinOf: MinCoinTxOut[E]
-) extends FunSuite:
+) extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import PreAlonzoUtxoSuite.*
+
+  protected def recordingName: String = s"pre-alonzo-utxo-${eraName.toLowerCase}.jsonl"
 
   protected type Rec = UtxoPredFailure[E]
   protected type Events = Chain[Ev]
@@ -391,6 +394,15 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
         assertEquals(e.gov, f.gov, s"${j.name}: governance state")
         assertEquals(e.donation, f.donation, s"${j.name}: donation")
       case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build) match
+        case Left(failures) => FlatRuleCells.refused(failures.toList)
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state) => FlatRuleCells.admittedValue(state, events.toList)
+            case refused                 => fail(s"${j.name}: $refused"))
+    )
     era
 
   protected val builds: Vector[ReferenceBuild] = ReferenceBuild.values.toVector
@@ -506,7 +518,8 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
 
   // ---- the tests
 
-  test(
+  recordedTest(
+    "refusal-corpora-cases",
     s"$eraName: the refusal corpora's cases, the flat UTXO's judgment and state, and the reference's bytes"
   ) {
     assertEquals(recorded.size, 8)
@@ -534,7 +547,10 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     alone.foreach(r => assertEquals(refusalItem(r.judged), Right(r.reason), r.judged.name))
   }
 
-  test(s"$eraName: each predicate of the parameters, the UTxO set and the network on its own") {
+  recordedTest(
+    "predicate-parameters-utxo",
+    s"$eraName: each predicate of the parameters, the UTxO set and the network on its own"
+  ) {
     val base = payment
     assertEquals(namesEveryBuild(base), Nil)
     assertEquals(
@@ -555,7 +571,10 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     )
   }
 
-  test(s"$eraName: every predicate at once, PPUP's place among them, in the reference's order") {
+  recordedTest(
+    "predicate-once-ppup",
+    s"$eraName: every predicate at once, PPUP's place among them, in the reference's order"
+  ) {
     val ppup = recordedNamed("ppup-non-genesis-proposer")
     val spent = ppup.flat.body.inputs.head
     val j = onMainnet(
@@ -592,7 +611,10 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       )
   }
 
-  test(s"$eraName: an empty input set, and a withdrawal from an account on another network") {
+  recordedTest(
+    "empty-input-set",
+    s"$eraName: an empty input set, and a withdrawal from an account on another network"
+  ) {
     val base = payment
     // no input: nothing is consumed, so the value is not conserved either
     assertEquals(
@@ -655,7 +677,10 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     * prediction stays. Either way PPUP tells the next epoch (`PpupNewEpoch`) before UTXO tells its
     * deposits and its outputs.
     */
-  test(s"$eraName: authorized proposals on each side of the point of no return, both ways") {
+  recordedTest(
+    "authorized-proposals-side",
+    s"$eraName: authorized proposals on each side of the point of no return, both ways"
+  ) {
     val base = payment
     val g = base.globals
     val epoch = g.epochOf(base.slot)
@@ -707,7 +732,8 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     assertEquals(proposedTold, tells(nextEpoch))
   }
 
-  test(
+  recordedTest(
+    "recorded-case-under",
     s"$eraName: every recorded case under every combination of five changes, the same both ways"
   ) {
     // the fee's coefficient, the least lovelace, the size limit, the network and the first input
@@ -725,7 +751,12 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     yield changes.zipWithIndex.foldLeft(r.judged) { case (j, (change, i)) =>
       if (mask & (1 << i)) != 0 then change(j) else j
     }
-    val outcomes = judged.flatMap(everyOutcome(_).map(_._2))
+    // each case's 32 combinations judged as one row of the recording
+    val outcomes = judged
+      .grouped(32)
+      .toVector
+      .zip(recorded)
+      .flatMap((js, r) => recordedGroup(r.judged.name)(js.flatMap(everyOutcome(_).map(_._2))))
     assertEquals(outcomes.size, recorded.size * 32 * builds.size * policies.size)
     assert(outcomes.exists { case Outcome.Accepted(_) => true; case _ => false })
   }
@@ -890,7 +921,10 @@ class ShelleyEraUtxoSuite
     case ShelleyUtxoEvent.TxUTxODiff(consumed, created) =>
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
-  test("Shelley: the time to live: the slot itself passes, the slot after refuses") {
+  recordedTest(
+    "shelley-time-live",
+    "Shelley: the time to live: the slot itself passes, the slot after refuses"
+  ) {
     val base = payment
     assertEquals(namesEveryBuild(withBody(base)(put(3, uint(base.slot)))), Nil)
     assertEquals(
@@ -927,7 +961,10 @@ class AllegraEraUtxoSuite
     case AllegraUtxoEvent.TxUTxODiff(consumed, created) =>
       Told.Diff(consumed.unUTxO.keySet, created.unUTxO.keySet)
 
-  test("Allegra: the validity interval, from its start and before its end") {
+  recordedTest(
+    "allegra-validity-interval",
+    "Allegra: the validity interval, from its start and before its end"
+  ) {
     val base = payment
     val slot = base.slot
     assertEquals(namesEveryBuild(withBody(base)(put(8, uint(slot)))), Nil)
@@ -1020,7 +1057,10 @@ class MaryEraUtxoSuite
       put(1, leaf(CborValue.Arr(outs :+ out)))(fields)
     }
 
-  test("Mary: an output holding an asset is never too small; an ada-only one is") {
+  recordedTest(
+    "mary-output-holding",
+    "Mary: an output holding an asset is never too small; an ada-only one is"
+  ) {
     // a least lovelace of 2, which every output of the case holds
     val base = withParams(payment)(_.copy(minUTxOValue = 2))
     assertEquals(namesEveryBuild(base), Nil)
@@ -1037,7 +1077,10 @@ class MaryEraUtxoSuite
     )
   }
 
-  test("Mary: an output whose value takes more than 4,000 bytes is too big") {
+  recordedTest(
+    "mary-output-whose",
+    "Mary: an output whose value takes more than 4,000 bytes is too big"
+  ) {
     val base = payment
     val names = (0 until 150).toVector.map(i => Bytes(Vector.fill(31)(7.toByte) :+ i.toByte))
     val big = withOutput(base, output(base, BigInt(10).pow(9), names))
@@ -1050,7 +1093,10 @@ class MaryEraUtxoSuite
     * below it (`Allegra/Rules/Utxo.hs:260-278`): one lovelace under a least of 2 is too small. The
     * era rule reads the value as the reference does, and so does the flat rule.
     */
-  test("Mary: an output whose only asset has quantity zero is lovelace alone, so too small") {
+  recordedTest(
+    "mary-output-whose-2",
+    "Mary: an output whose only asset has quantity zero is lovelace alone, so too small"
+  ) {
     val base = withParams(payment)(_.copy(minUTxOValue = 2))
     // the flat rule agrees, under every build and both policies
     assertEquals(

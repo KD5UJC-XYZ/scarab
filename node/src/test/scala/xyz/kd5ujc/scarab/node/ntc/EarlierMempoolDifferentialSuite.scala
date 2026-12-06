@@ -32,8 +32,12 @@ import xyz.kd5ujc.scarab.node.mempool.{FlatPool, LocalSubmission, MempoolState, 
   * flat encoder's ([[PreConwayFailureCbor]]) must give the same bytes but where it is named
   * ([[flatDiffers]]), the era's then matching the reference and the flat one not.
   */
-class EarlierMempoolDifferentialSuite extends FunSuite:
+class EarlierMempoolDifferentialSuite
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import ReferenceRefusalSuite.*
+
+  protected def recordingName: String = "earlier-mempool.jsonl"
 
   private val loaded = load(Path.of("fixtures/reference/refusals"))
 
@@ -65,7 +69,10 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
         )
       }
       earlier.foreach { (c, rc) =>
-        test(s"${c.path}/${rc.label}: the era mempool and the flat one agree") {
+        recordedTest(
+          s"${c.path}/${rc.label}",
+          s"${c.path}/${rc.label}: the era mempool and the flat one agree"
+        ) {
           val outcome = rc.era match
             case RefusalEra.Shelley => compared[Shelley](c, rc)
             case RefusalEra.Allegra => compared[Allegra](c, rc)
@@ -74,6 +81,13 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
             case RefusalEra.Babbage => compared[Babbage](c, rc)
             case RefusalEra.Conway  => fail("a Conway case")
           val key = s"${c.path}/${rc.label}"
+          recordedAs(
+            "case",
+            Vector(outcome._1 match
+              case Side.Accepted       => "A"
+              case Side.Refused(bytes) => xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.bytes(bytes)
+              case Side.Unjudged(what) => xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.value(what))
+          )
           outcome match
             case (Side.Refused(Some(era)), Side.Refused(flat)) =>
               assertEquals(era.hex, rc.reason.hex, s"$key: the era's bytes are the reference's")
@@ -111,6 +125,10 @@ class EarlierMempoolDifferentialSuite extends FunSuite:
               FlatPool.stateOf(next),
               Some(after),
               s"${rc.label}: the state after item $index"
+            )
+            recordedAs(
+              s"item $index",
+              Vector(xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.value(FlatPool.stateOf(next)))
             )
             (next, after)
           case other => fail(s"${rc.label}: item $index before the case: $other")

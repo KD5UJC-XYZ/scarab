@@ -83,7 +83,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
   * forecast-horizon cases with their cluster's, and the predicate is held to the reference's
   * semantics on a crafted era history that ends before the slot.
   */
-class BabbageUtxoSuite extends FunSuite:
+class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "babbage-utxo.jsonl"
   import BabbageRecorded.*
 
   private val t = EraTx.babbage
@@ -282,6 +283,16 @@ class BabbageUtxoSuite extends FunSuite:
         assertEquals(e.donation, f.donation, s"${j.name}: donation")
         assertEquals(ec, fc, s"${j.name}: counters")
       case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build, ev) match
+        case Left(failures) => FlatRuleCells.refused(failures.toList)
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused"))
+    )
     era
 
   /** [[same]] under every build and both policies; the outcome under 11.1 and `All`. */
@@ -306,7 +317,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the recorded V1-context submissions
 
-  test(
+  recordedTest(
+    "v1-context-submissions",
     "the V1-context submissions: the flat UTXO's judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c))))
@@ -334,7 +346,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the refusal corpora's Babbage cases, with their recorded states
 
-  test(
+  recordedTest(
+    "refusal-corpora-babbage",
     "the refusal corpora's Babbage cases: the flat UTXO's judgment and state, and the reference's bytes"
   ) {
     val outcomes = refusals.map(r => r -> everyWay(r.judged))
@@ -376,7 +389,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the forecast-horizon corpora's Babbage cases
 
-  test(
+  recordedTest(
+    "forecast-horizon-corpora",
     "the forecast-horizon corpora's Babbage cases: the flat UTXO's judgment, and the reference's bytes"
   ) {
     val outcomes = horizon.map((j, reason) => (j, reason, everyWay(j)))
@@ -405,7 +419,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the pre-Conway UTXO predicate corpus's Babbage bodies
 
-  test(
+  recordedTest(
+    "pre-conway-utxo",
     "the pre-Conway UTXO corpus's Babbage bodies: the flat UTXO's failures, and the reference's verdicts"
   ) {
     assertEquals(measured.size, MeasuredCases)
@@ -473,7 +488,10 @@ class BabbageUtxoSuite extends FunSuite:
       }
     case Outcome.Accepted(_, _) => Nil
 
-  test("every predicate of the parameters and the UTxO set at once, in the reference's order") {
+  recordedTest(
+    "predicate-parameters-utxo",
+    "every predicate of the parameters and the UTxO set at once, in the reference's order"
+  ) {
     val base = v1Judged(caseNamed(plain))
     val spent = base.flat.body.inputs.head
     val j = withParams(withKnown(base, base.known - spent))(
@@ -510,7 +528,10 @@ class BabbageUtxoSuite extends FunSuite:
     )
   }
 
-  test("a phase-1 failure beside a script that contradicts its flag: UTXOS evaluates no script") {
+  recordedTest(
+    "phase-1-failure",
+    "a phase-1 failure beside a script that contradicts its flag: UTXOS evaluates no script"
+  ) {
     val never: ScriptEvaluator[Id] = _ => throw new Asked
     Vector("babbage-pv8-v1-plain-fail-valid-tag", "babbage-pv8-v1-plain-pass-invalid-tag").foreach {
       name =>
@@ -528,7 +549,8 @@ class BabbageUtxoSuite extends FunSuite:
     }
   }
 
-  test(
+  recordedTest(
+    "collateral-locked-script",
     "the collateral: locked by a script, holding an asset, a declared total that differs, none"
   ) {
     val base = v1Judged(caseNamed(plain))
@@ -554,7 +576,10 @@ class BabbageUtxoSuite extends FunSuite:
     )
   }
 
-  test("the validity interval, an empty input set and the reference inputs that are inputs too") {
+  recordedTest(
+    "validity-interval-empty",
+    "the validity interval, an empty input set and the reference inputs that are inputs too"
+  ) {
     val slot = TestLedger.env.slot
     assertEquals(
       names(everyWay(withBody(plain)(put(8, uint(slot + 1))))),
@@ -578,7 +603,10 @@ class BabbageUtxoSuite extends FunSuite:
     }
   }
 
-  test("the network of the outputs, the body and the withdrawals, each predicate on its own") {
+  recordedTest(
+    "network-outputs-body",
+    "the network of the outputs, the body and the withdrawals, each predicate on its own"
+  ) {
     val base = withBody(plain)(put(15, uint(0)))
     val mainnet = base.copy(globals =
       base.globals.copy(ledger =

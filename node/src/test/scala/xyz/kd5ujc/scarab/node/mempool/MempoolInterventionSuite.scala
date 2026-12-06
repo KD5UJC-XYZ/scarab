@@ -17,7 +17,10 @@ import xyz.kd5ujc.scarab.node.forge.BlockBuilder
   * recorded `raw-dst` boundary cases (a script that passes or fails, each claimed valid or invalid;
   * `fixtures/reference/plutus-boundaries`) over a Conway ledger that holds their inputs.
   */
-class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+class MempoolInterventionSuite
+    extends xyz.kd5ujc.scarab.network.FailsOnUncaught
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "mempool-intervention.jsonl"
   private given Assertions[IO] = Assertions.noop[IO]
   private given cats.mtl.Raise[IO, StorageError] with
     def functor = cats.Functor[IO]
@@ -343,7 +346,8 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     val witnesses = hex(j, "witnesses").getOrElse(fail("no witnesses"))
     plutus -> Block.Transaction(body, witnesses, hex(j, "auxiliary"), plutus.tx.isValid)
 
-  test(
+  recordedTest(
+    "max-ex-units",
     "Babbage: a transaction over the maximum execution units is refused by the era's measure, nested as the reference nests it"
   ) {
     val (plutus, parts) = babbage
@@ -411,6 +415,7 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           .fold(e => fail(e.message), _.map(_.hex).getOrElse(fail("no flat bytes")))
       case other => fail(s"the flat pool did not refuse it: $other")
     assertEquals(flatReply, flat + reply.stripPrefix(era))
+    recordedAs("babbage", Vector("B:" + xyz.kd5ujc.scarab.ledger.FlatRecording.digest(reply)))
   }
 
   test(

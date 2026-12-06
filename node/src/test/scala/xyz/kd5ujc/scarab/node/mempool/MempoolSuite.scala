@@ -32,8 +32,10 @@ object TxKit:
       .fromLong(n)
       .getOrElse(munit.Assertions.fail(s"$n is not a Word32"))
 
-  val alice: Key = key()
-  val bob: Key = key()
+  // the same keys on every run: `EraMempoolSuite` holds the states its payments leave to a
+  // recording (`fixtures/pre-conway-flat-rules`), and a state holds the keys' addresses
+  val alice: Key = key(0x61.toByte)
+  val bob: Key = key(0x62.toByte)
   val ada: BigInt = 1000000
 
   val env: MempoolEnv =

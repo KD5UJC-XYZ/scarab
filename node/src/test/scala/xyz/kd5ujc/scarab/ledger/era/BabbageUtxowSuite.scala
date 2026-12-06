@@ -67,7 +67,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
   * The failures of UTXO are compared as `BabbageUtxoSuite` compares them
   * ([[BabbageRecorded.Seen]]), the others as the flat failure they project to.
   */
-class BabbageUtxowSuite extends FunSuite:
+class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "babbage-utxow.jsonl"
   import BabbageRecorded.*
 
   private val t = EraTx.babbage
@@ -227,6 +228,16 @@ class BabbageUtxowSuite extends FunSuite:
         assertEquals(e.donation, f.donation, s"${j.name}: donation")
         assertEquals(ec, fc, s"${j.name}: counters")
       case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build) match
+        case Left(failures) => FlatRuleCells.refused(failures.toList)
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused"))
+    )
     era
 
   /** [[same]] under every build and both policies, each outcome by its build and policy. */
@@ -279,7 +290,8 @@ class BabbageUtxowSuite extends FunSuite:
     "PPViewHashesDontMatch"
   )
 
-  test(
+  recordedTest(
+    "v1-context-submissions",
     "the V1-context submissions: the flat UTXOW's judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c))))
@@ -294,7 +306,8 @@ class BabbageUtxowSuite extends FunSuite:
     assertEquals(outcomes.count(_._3.isInstanceOf[Outcome.Accepted]), 4)
   }
 
-  test(
+  recordedTest(
+    "refusal-corpora-babbage",
     "the refusal corpora's Babbage cases: the flat UTXOW's judgment and state, and the reference's bytes"
   ) {
     val outcomes = refusals.map(r => r -> everyWay(r.judged))
@@ -340,7 +353,8 @@ class BabbageUtxowSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "forecast-horizon-corpora",
     "the forecast-horizon corpora's Babbage cases: the flat UTXOW's judgment, the reference's bytes"
   ) {
     val outcomes = horizon.map((j, reason) => (j, reason, everyWay(j)))
@@ -365,7 +379,8 @@ class BabbageUtxowSuite extends FunSuite:
     }
   }
 
-  test(
+  recordedTest(
+    "pre-conway-utxo",
     "the pre-Conway UTXO corpus's Babbage bodies: the flat UTXOW's failures, each build and policy"
   ) {
     assertEquals(measured.size, 17)
@@ -390,7 +405,10 @@ class BabbageUtxowSuite extends FunSuite:
   private def ownByPolicy(j: Judged): Map[TxEnv.Validation, Set[List[String]]] =
     everyOutcome(j).groupMap(_._1._2)(o => own(o._2)).view.mapValues(_.toSet).toMap
 
-  test("the signatures: a body its witnesses do not sign, checked on the signal alone") {
+  recordedTest(
+    "signatures-body-witnesses",
+    "the signatures: a body its witnesses do not sign, checked on the signal alone"
+  ) {
     val j = withTx(plain)(put(15, uint(0)))
     assertEquals(
       ownByPolicy(j),
@@ -407,7 +425,10 @@ class BabbageUtxowSuite extends FunSuite:
     * signal alone. The case's own Plutus policy is then needed no more, its script and redeemer
     * extra.
     */
-  test("a needed native script that does not hold, under both policies") {
+  recordedTest(
+    "needed-native-script",
+    "a needed native script that does not hold, under both policies"
+  ) {
     val script = arr(uint(2), arr())
     val policy = Blake2b.hash224.hash(Bytes(Vector(0.toByte)) ++ encoded(script))
     val j = withTx(plain)(
@@ -445,7 +466,8 @@ class BabbageUtxowSuite extends FunSuite:
     * `Alonzo/TxAuxData.hs:363-373`), so a Plutus script that does not deserialise is
     * `InvalidMetadata`.
     */
-  test(
+  recordedTest(
+    "auxiliary-data-hash",
     "the auxiliary data: its hash missing, the data missing, a hash that differs, a bad script"
   ) {
     val empty = Bytes(Vector(0xa0.toByte))
@@ -469,7 +491,10 @@ class BabbageUtxowSuite extends FunSuite:
     }
   }
 
-  test("a spent Plutus output with no datum hash, and the script integrity hash from version 11") {
+  recordedTest(
+    "spent-plutus-output",
+    "a spent Plutus output with no datum hash, and the script integrity hash from version 11"
+  ) {
     def lockedOf(j: Judged) = j.flat.body.inputs.find(in =>
       j.known
         .get(in)
@@ -509,7 +534,10 @@ class BabbageUtxowSuite extends FunSuite:
     * move of rewards is signed by at least the quorum of the genesis delegates; the refusal names
     * those that signed, and comes before the failures of `babbageUtxowTransition`.
     */
-  test("the MIR quorum: met, and one short, the delegates that signed named first") {
+  recordedTest(
+    "mir-quorum-met",
+    "the MIR quorum: met, and one short, the delegates that signed named first"
+  ) {
     val base = refusals
       .find(_.judged.name.endsWith("/mir-signed-intermediate-reserves"))
       .getOrElse(fail("no case"))

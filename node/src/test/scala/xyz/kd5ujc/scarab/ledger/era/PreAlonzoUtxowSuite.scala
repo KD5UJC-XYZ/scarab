@@ -133,8 +133,11 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     mirOf: MirSigners[E] =:= Set[Bytes],
     utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
     storedOut: StoredTxOut[E]
-) extends FunSuite:
+) extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import PreAlonzoUtxowSuite.*
+
+  protected def recordingName: String = s"pre-alonzo-utxow-${eraName.toLowerCase}.jsonl"
   import PreAlonzoUtxoSuite.{leaf, uint, put, isKey, right}
 
   protected type Rec = ShelleyUtxowPredFailure[E]
@@ -394,6 +397,15 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         assertEquals(e.gov, f.gov, s"${j.name}: governance state")
         assertEquals(e.donation, f.donation, s"${j.name}: donation")
       case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build) match
+        case Left(failures) => FlatRuleCells.refused(failures.toList)
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state) => FlatRuleCells.admittedValue(state, events.toList)
+            case refused                 => fail(s"${j.name}: $refused"))
+    )
     era
 
   protected val builds: Vector[ReferenceBuild] = ReferenceBuild.values.toVector
@@ -551,7 +563,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
 
   // ---- the tests
 
-  test(
+  recordedTest(
+    "refusal-corpora-cases",
     s"$eraName: the refusal corpora's cases, the flat UTXOW's judgment and state, and the reference's bytes"
   ) {
     assertEquals(recorded.size, 8)
@@ -572,12 +585,18 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     alone.foreach(r => assertEquals(refusalItem(r.judged), Right(r.reason), r.judged.name))
   }
 
-  test(s"$eraName: the payment with its needed keys signing is accepted, both ways") {
+  recordedTest(
+    "payment-needed-keys",
+    s"$eraName: the payment with its needed keys signing is accepted, both ways"
+  ) {
     assertEquals(ownByPolicy(signed).values.toSet, Set(List.empty[OwnKind]))
     assert(everyWay(signed).isInstanceOf[Outcome.Accepted], everyWay(signed).toString)
   }
 
-  test(s"$eraName: the signatures, a key witness and a bootstrap witness, on the signal alone") {
+  recordedTest(
+    "signatures-key-witness",
+    s"$eraName: the signatures, a key witness and a bootstrap witness, on the signal alone"
+  ) {
     // the body edited, so no key witness signs it
     val edited = withTx(signed)(body = put(3, uint(signed.slot + 7)))
     assertEquals(
@@ -637,7 +656,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     * alone, and the scripts provided are the needed ones exactly, the missing reported before the
     * extraneous.
     */
-  test(s"$eraName: native scripts that do not hold, missing and extraneous scripts") {
+  recordedTest(
+    "native-scripts-that",
+    s"$eraName: native scripts that do not hold, missing and extraneous scripts"
+  ) {
     // a script nothing needs that never holds
     assertEquals(
       ownByPolicy(withTx(signed)(wits = withScripts(never))),
@@ -708,7 +730,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     * data (`Shelley/TxAuxData.hs:97`, `Allegra/TxAuxData.hs:104`), so a text of more than 64 bytes
     * that Shelley's decoder reads passes, and Allegra's and Mary's decoders refuse it, both ways.
     */
-  test(
+  recordedTest(
+    "auxiliary-data-hash",
     s"$eraName: the auxiliary data: its hash missing, the data missing, a hash that differs, long"
   ) {
     val empty = Bytes(Vector(0xa0.toByte))
@@ -763,7 +786,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     * quorum of the genesis delegates' signatures, counted among the key witnesses' hashes (signed
     * or not), and the refusal names those that signed.
     */
-  test(s"$eraName: the MIR quorum, short and met, at protocol versions 2 to 4") {
+  recordedTest(
+    "mir-quorum-short",
+    s"$eraName: the MIR quorum, short and met, at protocol versions 2 to 4"
+  ) {
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
     val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
     val withMir = withTx(signed)(body = put(4, arr(mir)))
@@ -843,7 +869,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     )
   }
 
-  test(
+  recordedTest(
+    "recorded-case-under",
     s"$eraName: every recorded case under every combination of four changes, the same both ways"
   ) {
     // the key witnesses taken out, a script that never holds, auxiliary data with no hash, a MIR
@@ -862,7 +889,12 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     yield changes.zipWithIndex.foldLeft(r.judged) { case (j, (change, i)) =>
       if (mask & (1 << i)) != 0 then change(j) else j
     }
-    val outcomes = judged.flatMap(everyOutcome(_).map(_._2))
+    // each case's 16 combinations judged as one row of the recording
+    val outcomes = judged
+      .grouped(16)
+      .toVector
+      .zip(recorded)
+      .flatMap((js, r) => recordedGroup(r.judged.name)(js.flatMap(everyOutcome(_).map(_._2))))
     assertEquals(outcomes.size, recorded.size * 16 * builds.size * policies.size)
     assert(outcomes.exists(own(_).nonEmpty))
     assert(outcomes.exists { case Outcome.Accepted(_) => true; case _ => false })
@@ -916,7 +948,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     * the state the earlier ones left, its certificates' changes aside (DELEGS is not run here), and
     * held to the flat rule's judgment alone.
     */
-  test(
+  recordedTest(
+    "era-walking-captures",
     s"$eraName: the era-walking captures' transactions, accepted both ways as the reference did"
   ) {
     val judged = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
@@ -1194,7 +1227,10 @@ class ShelleyEraUtxowSuite
     * signature of a key that signed holds, of another does not; a Timelock form is no MultiSig, so
     * Shelley's witnesses cannot carry one.
     */
-  test("Shelley: a MultiSig of the key that signed holds, of another key does not") {
+  recordedTest(
+    "shelley-multisig-key",
+    "Shelley: a MultiSig of the key that signed holds, of another key does not"
+  ) {
     val signer = signed.flat.witnesses.vkeys.headOption.getOrElse(fail("no key witness"))._1
     val ofSigner = arr(uint(0), bytesOf(signed.ctx.verdicts.keyHash(signer)))
     val ofOther = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(5.toByte))))
@@ -1273,7 +1309,10 @@ abstract class AllegraStyleUtxowSuite[E <: EraTag](
     * time start holds when the validity interval starts at it or later, a time expiry when the
     * interval ends at it or earlier; neither holds without that bound.
     */
-  test(s"$eraName: a Timelock's time start and expiry against the validity interval") {
+  recordedTest(
+    "timelock-time-start",
+    s"$eraName: a Timelock's time start and expiry against the validity interval"
+  ) {
     val slot = signed.slot
     val start = arr(uint(4), uint(slot))
     // the validity interval: no start; a start at the lock; one before it
@@ -1452,7 +1491,7 @@ class MaryEraUtxowSuite
   /** Mary's minting policies are scripts needed (`getMaryScriptsNeeded`, `Mary/UTxO.hs:102-111`,
     * cardano-ledger f649f975): a mint under a policy whose script is missing, then provided.
     */
-  test("Mary: a minting policy is a script needed") {
+  recordedTest("mary-minting-policy", "Mary: a minting policy is a script needed") {
     val policy = always
     // one unit minted from nowhere is UTXO's (the value not conserved), not UTXOW's
     val minted =

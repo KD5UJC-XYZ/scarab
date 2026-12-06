@@ -138,8 +138,11 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         E
       ],
     delegsEra: DelegsEra[E]
-) extends FunSuite:
+) extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import PreAlonzoUtxoSuite.{leaf, mismatch, put, rewardAccount, right, uint}
+
+  protected def recordingName: String = s"pre-alonzo-ledger-${eraName.toLowerCase}.jsonl"
 
   protected type Rec = ShelleyLedgerPredFailure[E]
   protected val ledgerRun: Run[E, Rec, ShelleyLedgerEvent[E]] =
@@ -395,9 +398,22 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   protected val policies: Vector[TxEnv.Validation] =
     Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
+  /** The era LEDGER's judgment of `j` under `build` and `validation` as the recording holds it: the
+    * failures whole and their encoding, or the state after and the events.
+    */
+  private def eraCell(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): String =
+    eraFailures(j, validation, build) match
+      case Left(failures) =>
+        FlatRuleCells.refused(failures.toList) + ":" +
+          xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
+            .applyTxError(mempoolEra, failures)
+            .fold(FlatRuleCells.value, b => FlatRuleCells.bytes(Some(b)))
+      case Right((ls, gov, events)) =>
+        FlatRuleCells.admitted(written(j.state, ls, gov, j.globals), events.toList)
+
   /** LEDGER both ways under every build and both policies; the outcome under each. */
   protected def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
-    for
+    val judged = for
       build <- builds
       validation <- policies
     yield
@@ -405,7 +421,9 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
       sameBytes(j, validation, build)
       sameRun(j, validation, build)
-      (build, validation) -> era
+      ((build, validation) -> era, eraCell(j, validation, build))
+    recordedAs(j.name, judged.map(_._2))
+    judged.map(_._1)
 
   /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
     * case's state at `mkMempoolEnv` of its slot, its governance state written back into the node's
@@ -468,13 +486,13 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
 
   // ---- LEDGERS both ways
 
-  private def eraSeq(
+  private def eraSeqJudged(
       j: At,
       txs: Vector[Tx[TxLevel.Top, E]],
       validation: TxEnv.Validation,
       build: ReferenceBuild,
       policy: RuleT.Policy
-  ): Outcome =
+  ): Either[NonEmptyChain[ShelleyLedgersPredFailure[E]], LSS] =
     eraLedgers(
       j.globals,
       (j.state, govOf(j.state), Chain.empty),
@@ -485,12 +503,37 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       j.ctx(validation, build).decoder,
       policy
     ) match
-      case Left(defect) => fail(s"${j.name}: era defect $defect")
-      case Right(Left(failures)) =>
+      case Left(defect)  => fail(s"${j.name}: era defect $defect")
+      case Right(judged) => judged
+
+  private def eraSeq(
+      j: At,
+      txs: Vector[Tx[TxLevel.Top, E]],
+      validation: TxEnv.Validation,
+      build: ReferenceBuild,
+      policy: RuleT.Policy
+  ): Outcome =
+    eraSeqJudged(j, txs, validation, build, policy) match
+      case Left(failures) =>
         Outcome.Refused(failures.toList.map { case ShelleyLedgersPredFailure.LedgerFailure(l) =>
           flatLOf(ledgerOf(l))
         })
-      case Right(Right((ls, gov, _))) => Outcome.Accepted(written(j.state, ls, gov, j.globals))
+      case Right((ls, gov, _)) => Outcome.Accepted(written(j.state, ls, gov, j.globals))
+
+  /** LEDGERS's judgment as the recording holds it: the failures whole, or the state after and the
+    * events.
+    */
+  private def eraSeqCell(
+      j: At,
+      txs: Vector[Tx[TxLevel.Top, E]],
+      validation: TxEnv.Validation,
+      build: ReferenceBuild,
+      policy: RuleT.Policy
+  ): String =
+    eraSeqJudged(j, txs, validation, build, policy) match
+      case Left(failures) => FlatRuleCells.refused(failures.toList)
+      case Right((ls, gov, events)) =>
+        FlatRuleCells.admitted(written(j.state, ls, gov, j.globals), events.toList)
 
   private def ledgerOf(l: xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[E]): Rec =
     ledgerEvidence(l)
@@ -519,7 +562,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       txs: Vector[(FlatTx, Tx[TxLevel.Top, E])],
       policy: RuleT.Policy
   ): Vector[Outcome] =
-    for
+    val judged = for
       build <- builds
       validation <- policies
     yield
@@ -529,7 +572,9 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         era,
         flatSeq(j, txs.map(_._1), validation, build)
       )
-      era
+      (era, eraSeqCell(j, txs.map(_._2), validation, build, policy))
+    recordedAs(s"${j.name} LEDGERS of ${txs.size} $policy", judged.map(_._2))
+    judged.map(_._1)
 
   // ---- the recorded cases
 
@@ -596,7 +641,8 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         )
       case Right(_) => fail(s"${j.name}: not refused")
 
-  test(
+  recordedTest(
+    "corpora",
     s"$eraName: the refusal corpora's cases at LEDGER, the flat LEDGER and LEDGERS, and the reference's bytes"
   ) {
     assertEquals(recorded.size, 8)
@@ -698,7 +744,10 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     * f649f975, `Judgment.flatten`): UTXOW's failures, then DELEGS's, then LEDGER's own, the
     * incomplete withdrawals before the missing accounts.
     */
-  test(s"$eraName: DELEGS's and the withdrawals' failures with UTXOW's, in the reference's order") {
+  recordedTest(
+    "order",
+    s"$eraName: DELEGS's and the withdrawals' failures with UTXOW's, in the reference's order"
+  ) {
     def afterUtxow(o: Outcome): List[Kind] =
       kinds(o).dropWhile(k => k == Kind.Utxow || k == Kind.Utxo)
     // a deregistration of a key never registered (`[1, [0, hash]]`): DELEG's refusal, with UTXOW's
@@ -791,7 +840,10 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     )
     (credential, base, script, drained)
 
-  test(s"$eraName: the payment signed is accepted, and a withdrawal that drains its account") {
+  recordedTest(
+    "drained",
+    s"$eraName: the payment signed is accepted, and a withdrawal that drains its account"
+  ) {
     assertEquals(
       everyOutcome(signed).map(_._2).collect { case Outcome.Refused(fs) => fs },
       Vector.empty
@@ -860,7 +912,10 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     * txIx`, `Shelley/Rules/Ledger.hs:327`, cardano-ledger f649f975), which LEDGERS numbers (`zip
     * [minBound ..]`, `Ledgers.hs:210`) and a registration's pointer records.
     */
-  test(s"$eraName: a registration in the second transaction of a block, at its pointer") {
+  recordedTest(
+    "pointer",
+    s"$eraName: a registration in the second transaction of a block, at its pointer"
+  ) {
     val s = signed
     val address = s.flat.body.inputs.headOption
       .flatMap(s.state.utxo.utxo.utxo.toMap.get)
@@ -952,7 +1007,8 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   private lazy val captures: Vector[(String, (Globals, Int, Int, Vector[Captured]))] =
     Vector("fixtures/eras", "fixtures/chain-dep").map(dir => dir -> capture(dir))
 
-  test(
+  recordedTest(
+    "captures",
     s"$eraName: the captures' blocks, each transaction in sequence, as the flat LEDGERS and the node"
   ) {
     captures.foreach { case (dir, (globals, ofEra, unjudged, judged)) =>

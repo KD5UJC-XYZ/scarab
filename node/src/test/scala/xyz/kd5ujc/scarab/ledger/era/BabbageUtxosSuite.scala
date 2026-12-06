@@ -105,7 +105,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, StateLayout}
   *   - crafted PPUP and UTXOS cases for each failure and boundary the corpora do not reach, among
   *     them a deregistration's refund, which no recorded case collects.
   */
-class BabbageUtxosSuite extends FunSuite:
+class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "babbage-utxos.jsonl"
   import BabbageRecorded.*
 
   private given era: ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
@@ -432,6 +433,17 @@ class BabbageUtxosSuite extends FunSuite:
         assertEquals(e.donation, f.donation, s"${j.name}: donation")
         assertEquals(ec, fc, s"${j.name}: counters")
       case _ => assertEquals(typed, flat, j.name)
+    recordedAs(
+      s"${j.name} $validation",
+      Vector(typedRun(j, validation, ScarabEvaluator.default)._3 match
+        case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
+        case Right(Right((_, events))) =>
+          typed match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused")
+        case Left(defect) => fail(s"${j.name}: era defect $defect"))
+    )
     typed
 
   // ---- the recorded V1-context submissions
@@ -474,7 +486,8 @@ class BabbageUtxosSuite extends FunSuite:
             assertEquals(flag, c.tx.isValid, c.name)
           case other => fail(s"${c.name}: not the recorded validation tag mismatch: $other")
 
-  test(
+  recordedTest(
+    "v1-context-submissions",
     "the V1-context submissions: the flat rules' judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map { (c, v) =>
@@ -502,7 +515,8 @@ class BabbageUtxosSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "v1-context-submissions-2",
     "the V1-context submissions applied again (NonStatic) collect their scripts and evaluate none"
   ) {
     val compared = v1.map((c, _) => same(v1Judged(c), TxEnv.Validation.NonStatic))
@@ -602,6 +616,19 @@ class BabbageUtxosSuite extends FunSuite:
   /** Both sides on `c`, which must agree: the era rule's outcome. */
   private def ppupBoth(c: PpupCase): PpupOutcome =
     val typed = typedPpup(c)
+    val kept = c.kept.getOrElse(right(s"${c.name} update")(KeptUpdate.fromStored[Babbage](c.u)))
+    val gov = right(s"${c.name} governance")(ShelleyGovStateRecord.fromStored[Babbage](c.gov))
+    val pp = PParams[Babbage](right(s"${c.name} parameters")(BabbagePParams.fromStored(c.pp)))
+    recordedAs(
+      c.name,
+      Vector(
+        PpupRun.run(c.globals, PpupEnv(slotNo(c.slot), pp, c.genDelegs), Some(kept), gov) match
+          case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
+          case Right(Right((after, events))) =>
+            FlatRuleCells.admittedValue(after, events.toList)
+          case Left(defect) => fail(s"${c.name}: era defect $defect")
+      )
+    )
     assertEquals(typed, flatPpup(c), c.name)
     typed
 
@@ -633,7 +660,10 @@ class BabbageUtxosSuite extends FunSuite:
   ): PpupCase =
     PpupCase(name, g, slot, pp, delegs(1, 2, 3, 4, 5, 6, 7), gov, u)
 
-  test("PPUP: an update for this epoch before the point of no return, and for the next from it") {
+  recordedTest(
+    "ppup-update-for",
+    "PPUP: an update for this epoch before the point of no return, and for the next from it"
+  ) {
     val p = proposal(maxTx)
     val before = ppupBoth(crafted("this epoch", tooLate5 - 1, update(5, 1 -> p)))
     val at = ppupBoth(crafted("the next epoch", tooLate5, update(6, 1 -> p)))
@@ -646,7 +676,10 @@ class BabbageUtxosSuite extends FunSuite:
     assertEquals(at.map(_.futurePParams), ok(StoredFuturePParams.NoPParamsUpdate))
   }
 
-  test("PPUP: an update for the wrong epoch, on either side of the point of no return") {
+  recordedTest(
+    "ppup-update-for-2",
+    "PPUP: an update for the wrong epoch, on either side of the point of no return"
+  ) {
     val p = proposal(maxTx)
     import xyz.kd5ujc.scarab.ledger.VotingPeriod.*
     assertEquals(
@@ -662,7 +695,10 @@ class BabbageUtxosSuite extends FunSuite:
     assertEquals(ppupBoth(crafted("last slot", 599, update(6, 1 -> p))).isRight, true)
   }
 
-  test("PPUP: two stability windows longer than an epoch put the point of no return at slot 0") {
+  recordedTest(
+    "ppup-two-stability",
+    "PPUP: two stability windows longer than an epoch put the point of no return at slot 0"
+  ) {
     // k = 40, f = 1/2: a window of 240 slots, so `firstSlotNextEpoch *- 480` stops at 0
     val geometry = right("geometry")(
       xyz.kd5ujc.scarab.ledger.EpochGeometry.checked(
@@ -682,7 +718,7 @@ class BabbageUtxosSuite extends FunSuite:
     assert(at(0, 0).isLeft)
   }
 
-  test("PPUP: a proposer that is not a genesis key") {
+  recordedTest("ppup-proposer-that", "PPUP: a proposer that is not a genesis key") {
     val u = update(5, 1 -> proposal(maxTx), 9 -> proposal(maxTx))
     assertEquals(
       ppupBoth(crafted("non-genesis", 510, u).copy(genDelegs = delegs(1, 2, 3))),
@@ -699,7 +735,10 @@ class BabbageUtxosSuite extends FunSuite:
     )
   }
 
-  test("PPUP: the versions that follow the one in force, and the first that cannot, by key hash") {
+  recordedTest(
+    "ppup-versions-that",
+    "PPUP: the versions that follow the one in force, and the first that cannot, by key hash"
+  ) {
     // the parameters' version is (8, 0)
     val follows = Vector(protVer(9, 0), protVer(8, 1))
     follows.foreach(v =>
@@ -732,7 +771,7 @@ class BabbageUtxosSuite extends FunSuite:
     )
   }
 
-  test("PPUP: every failure at once, in the reference's order") {
+  recordedTest("ppup-failure-once", "PPUP: every failure at once, in the reference's order") {
     import xyz.kd5ujc.scarab.ledger.VotingPeriod.*
     val u = update(7, 9 -> proposal(protVer(9, 1)))
     // run here as the root, whose failures the reference lists in the reverse of their recording
@@ -752,7 +791,8 @@ class BabbageUtxosSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "ppup-minor-version",
     "PPUP: a minor version that wraps at Word32, which the reference's pvCanFollow follows (#1514)"
   ) {
     // the parameters at (8, 2^32 - 1): the reference's `curMinor + 1` is a `Word32` sum
@@ -766,7 +806,10 @@ class BabbageUtxosSuite extends FunSuite:
     assert(ppupBoth(c.copy(u = update(5, 1 -> proposal(protVer(9, 0))))).isRight)
   }
 
-  test("PPUP: the votes of a quorum, however each value is written, and their stored bytes") {
+  recordedTest(
+    "ppup-votes-quorum",
+    "PPUP: the votes of a quorum, however each value is written, and their stored bytes"
+  ) {
     // two delegates propose 16384, one in the shortest form and one in a four-byte head: one
     // update by value, which has the quorum of two
     val two =
@@ -823,7 +866,10 @@ class BabbageUtxosSuite extends FunSuite:
     assertEquals(split.map(_.futurePParams), ok(StoredFuturePParams.PotentialPParamsUpdate(None)))
   }
 
-  test("PPUP: a quorum from 2^63 - 1 up is never reached, on both sides (#1540)") {
+  recordedTest(
+    "ppup-quorum-from",
+    "PPUP: a quorum from 2^63 - 1 up is never reached, on both sides (#1540)"
+  ) {
     // `votedFuturePParams` compares each count with the `Word64` quorum (`Map.filter (>= quorumN)`,
     // `Shelley/Rules/Ppup.hs:214-220`, cardano-ledger f649f975): no count reaches such a quorum,
     // whether its top bit is set or not; the same two votes reach a quorum of two
@@ -844,7 +890,10 @@ class BabbageUtxosSuite extends FunSuite:
     )
   }
 
-  test("PPUP: the voted parameters need transaction and header sizes below the block body's") {
+  recordedTest(
+    "ppup-voted-parameters",
+    "PPUP: the voted parameters need transaction and header sizes below the block body's"
+  ) {
     // maxBlockBodySize 65536 and the header size 1100: a transaction size of 64435 is the largest
     // the guard lets through
     val header = pp8.maxBlockHeaderSize
@@ -859,7 +908,10 @@ class BabbageUtxosSuite extends FunSuite:
     assertEquals(voted(largest + 1), ok(StoredFuturePParams.PotentialPParamsUpdate(None)))
   }
 
-  test("PPUP: a delegate's new proposal replaces its earlier one, and the others' stay") {
+  recordedTest(
+    "ppup-delegate-new",
+    "PPUP: a delegate's new proposal replaces its earlier one, and the others' stay"
+  ) {
     val earlier =
       ppupBoth(crafted("earlier", 510, update(5, 1 -> proposal(maxTx), 2 -> proposal(maxTx))))
     val later = ppupBoth(
@@ -896,7 +948,8 @@ class BabbageUtxosSuite extends FunSuite:
 
   // ---- the refusal corpora's Babbage cases, with their recorded states
 
-  test(
+  recordedTest(
+    "refusal-corpora-babbage",
     "the refusal corpora's Babbage cases: the flat rules' judgment and state, deposits among it"
   ) {
     val outcomes = refusals.map(r => r -> same(r.judged))
@@ -1035,7 +1088,8 @@ class BabbageUtxosSuite extends FunSuite:
     val gov = nes.es.ls.utxo.gov
     PpupCase(name, walkGlobals, slot, gov.curPParams, nes.es.ls.cert.dState.genDelegs, gov, u)
 
-  test(
+  recordedTest(
+    "ppup-babbage-state",
     "PPUP on every Babbage state of the capture that holds proposals: proposed again on either side of the point of no return"
   ) {
     val globals = walkGlobals
@@ -1043,40 +1097,43 @@ class BabbageUtxosSuite extends FunSuite:
     assertEquals(walk.size, 188)
     assertEquals(walk.count(_._2.es.ls.utxo.gov.curProposals.isEmpty), 3)
     val judged: Vector[(String, PpupOutcome)] = walk.flatMap { (s, nes) =>
-      val gov = nes.es.ls.utxo.gov
-      val epoch = globals.epochOf(s.anchor.slot)
-      val tooLate = xyz.kd5ujc.scarab.ledger.EpochGeometry
-        .slotOfNoReturn(globals.firstSlot(epoch + 1), globals.stabilityWindow)
-      def proposed(ps: SortedMap[KeyHash[Genesis], ParamUpdate], target: BigInt) =
-        StoredUpdate(TreeMap.from(ps.map((k, p) => k.bytes -> p)), target)
-      val current = Option.when(gov.curProposals.nonEmpty && tooLate > s.anchor.slot)(
-        ppupBoth(
-          onState(s"${s.anchor} this epoch", nes, tooLate - 1, proposed(gov.curProposals, epoch))
-        )
-      )
-      val next = Option.when(gov.curProposals.nonEmpty)(
-        ppupBoth(
-          onState(
-            s"${s.anchor} next epoch",
-            nes,
-            tooLate.max(s.anchor.slot),
-            proposed(gov.curProposals, epoch + 1)
+      recordedGroup(s"${s.anchor}") {
+        val gov = nes.es.ls.utxo.gov
+        val epoch = globals.epochOf(s.anchor.slot)
+        val tooLate = xyz.kd5ujc.scarab.ledger.EpochGeometry
+          .slotOfNoReturn(globals.firstSlot(epoch + 1), globals.stabilityWindow)
+        def proposed(ps: SortedMap[KeyHash[Genesis], ParamUpdate], target: BigInt) =
+          StoredUpdate(TreeMap.from(ps.map((k, p) => k.bytes -> p)), target)
+        val current = Option.when(gov.curProposals.nonEmpty && tooLate > s.anchor.slot)(
+          ppupBoth(
+            onState(s"${s.anchor} this epoch", nes, tooLate - 1, proposed(gov.curProposals, epoch))
           )
         )
-      )
-      val wrong = Option.when(gov.curProposals.nonEmpty)(
-        ppupBoth(
-          onState(
-            s"${s.anchor} wrong epoch",
-            nes,
-            tooLate.max(s.anchor.slot),
-            proposed(gov.curProposals, epoch)
+        val next = Option.when(gov.curProposals.nonEmpty)(
+          ppupBoth(
+            onState(
+              s"${s.anchor} next epoch",
+              nes,
+              tooLate.max(s.anchor.slot),
+              proposed(gov.curProposals, epoch + 1)
+            )
           )
         )
-      )
-      current.toVector.map("current" -> _) ++ next.toVector.map("next" -> _) ++ wrong.toVector.map(
-        "wrong" -> _
-      )
+        val wrong = Option.when(gov.curProposals.nonEmpty)(
+          ppupBoth(
+            onState(
+              s"${s.anchor} wrong epoch",
+              nes,
+              tooLate.max(s.anchor.slot),
+              proposed(gov.curProposals, epoch)
+            )
+          )
+        )
+        current.toVector.map("current" -> _) ++ next.toVector.map("next" -> _) ++ wrong.toVector
+          .map(
+            "wrong" -> _
+          )
+      }
     }
     val tally = judged.groupMapReduce { case (kind, o) => (kind, o.isRight) }(_ => 1)(_ + _)
     assertEquals(tally, WalkTally)
@@ -1092,7 +1149,10 @@ class BabbageUtxosSuite extends FunSuite:
     )
   }
 
-  test("PPUP on the capture's Babbage transactions that propose an update, on the state before") {
+  recordedTest(
+    "ppup-capture-babbage",
+    "PPUP on the capture's Babbage transactions that propose an update, on the state before"
+  ) {
     val pairs = walk.zip(walk.drop(1))
     val judged = pairs.flatMap { case ((_, before), (after, _)) =>
       after.block match
@@ -1147,7 +1207,8 @@ class BabbageUtxosSuite extends FunSuite:
   private def withGenesis(j: Judged): Judged =
     j.copy(cert = j.cert.copy(dState = j.cert.dState.copy(genDelegs = delegs(1, 2, 3))))
 
-  test(
+  recordedTest(
+    "utxos-ppup-runs",
     "UTXOS: PPUP runs before the scripts, whose collection is still checked and which are not run once it fails"
   ) {
     // the slot 1000 is in epoch 10, before its point of no return (1076)
@@ -1222,7 +1283,10 @@ class BabbageUtxosSuite extends FunSuite:
       case other => fail(s"not accepted: $other")
   }
 
-  test("UTXOS: an update whose value is written wide is recorded as written, also applied again") {
+  recordedTest(
+    "utxos-update-whose",
+    "UTXOS: an update whose value is written wide is recorded as written, also applied again"
+  ) {
     val c = caseNamed("babbage-pv8-v1-plain")
     val wide = withGenesis(withUpdate(c, 10, valid = true, maxTxSize = "1a00004000"))
     Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic).foreach { policy =>
@@ -1237,7 +1301,8 @@ class BabbageUtxosSuite extends FunSuite:
     }
   }
 
-  test(
+  recordedTest(
+    "utxos-ppup-failure",
     "UTXOS: a PPUP failure and the scripts' collection failure are both recorded, no script run"
   ) {
     // a reference input refuses the Plutus V1 context, which UTXOS records beside PPUP's failure
@@ -1259,7 +1324,8 @@ class BabbageUtxosSuite extends FunSuite:
       case other => fail(s"not refused: $other")
   }
 
-  test(
+  recordedTest(
+    "utxos-transaction-flagged",
     "UTXOS: a transaction flagged invalid runs no PPUP and leaves the governance state as it was"
   ) {
     val c = caseNamed("babbage-pv8-v1-plain-invalid-tag")
@@ -1272,7 +1338,10 @@ class BabbageUtxosSuite extends FunSuite:
       case other => fail(s"not accepted with its script failed: $other")
   }
 
-  test("UTXOS and the change of the state: a deregistration's refund, from the account's deposit") {
+  recordedTest(
+    "utxos-change-state",
+    "UTXOS and the change of the state: a deregistration's refund, from the account's deposit"
+  ) {
     // a recorded case with no certificate, its body given a deregistration of a registered account
     // whose credential is a key's (`[1, [0, keyhash]]`, key 4)
     val (r, credential) = refusals.iterator
