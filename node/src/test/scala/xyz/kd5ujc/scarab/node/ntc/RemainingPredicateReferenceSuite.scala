@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.era.{EraCertsRun, EraTx, EraTxOut, PreConwayPool
 import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.DelegsEra
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraUtxo,
+  AllegraUtxoPredFailure,
   InjectShelleyUtxoFailure,
   LedgerMempoolEra,
   MaryUtxo,
@@ -308,27 +309,28 @@ class RemainingPredicateReferenceSuite extends FunSuite:
     *     before `validateOutputBootAddrAttrsTooBig`, `Shelley/Rules/Utxo.hs`, cardano-ledger
     *     f649f975; Allegra's the same);
     *   - the era's LEDGER as the pool judges the transaction ([[PreConwayPool.judgeIn]], from an
-    *     empty ledger under the parameters of `major`), which must report every failure the
-    *     isolated predicates report, and of those the one it recorded first: UTXO is two levels
-    *     below LEDGER, so its failures come out the last recorded first (`Judgment.flatten`) and
-    *     the one recorded first is the last of them. A transition that left a predicate out, or ran
-    *     the two in the other order, chooses another.
+    *     empty ledger under the parameters of `major`): every network and attribute failure it
+    *     reports (`isOutputCheck`), in its order and as often as it reports each, at UTXO's level
+    *     of the era's encoding. UTXO is two levels below LEDGER, so its failures come out the last
+    *     recorded first (`Judgment.flatten`): the attributes', then the network's.
     *
-    * None where both predicates hold.
+    * The isolated first is none where both predicates hold; the LEDGER's are empty where it reports
+    * neither.
     */
   private def firstOutputFailure[E <: EraTag](
       era: LedgerMempoolEra[E],
       parts: Block.Transaction,
       major: Int,
       network: Int,
-      inject: InjectShelleyUtxoFailure[E]
+      inject: InjectShelleyUtxoFailure[E],
+      isOutputCheck: ShelleyLedgerPredFailure[E] => Boolean
   )(using
       t: EraTx[E],
       o: EraTxOut[E],
       utxow: UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
       pool: PreConwayPool.Of[E],
       sbe: ShelleyBasedEra[E]
-  ): (Option[Bytes], Option[Bytes]) =
+  ): (Option[Bytes], Vector[Bytes]) =
     val tx = pool.decode(parts).fold(e => fail(s"$e"), identity)
     val outs = t.bodyOf.outputs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
       t.bodyOf.top
@@ -356,9 +358,56 @@ class RemainingPredicateReferenceSuite extends FunSuite:
         TestLedger.env.copy(network = network)
       )
       .fold(identity, _ => Vector.empty)
-    isolated.foreach(f => assert(judged.contains(f), s"the era's LEDGER does not report $f"))
-    val recordedFirst = isolated.maxByOption(judged.indexOf)
-    (isolated.headOption.map(encoded), recordedFirst.map(encoded))
+    (isolated.headOption.map(encoded), judged.filter(isOutputCheck).map(f => utxoOf(encoded(f))))
+
+  /** The failure of UTXO in the refusal `reason`, unwrapped from the hard-fork era, the failure
+    * list, LEDGER and UTXOW: the native UTXO bytes, with the original bootstrap output's.
+    */
+  private def utxoOf(reason: Bytes): Bytes =
+    def array(bytes: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
+      Cbor
+        .decode(bytes)
+        .fold(
+          e => fail(e.toString),
+          _.value match
+            case CborValue.Arr(xs) => xs
+            case other             => fail(s"array expected: $other")
+        )
+    val hfc = array(reason).headOption.getOrElse(fail("HFC error"))
+    val list = array(hfc.original)(1)
+    val ledger = array(list.original).headOption.getOrElse(fail("LEDGER error"))
+    val utxow = array(ledger.original)(1)
+    array(utxow.original)(1).original
+
+  /** Shelley's LEDGER failures of its network and attribute predicates. */
+  private def shelleyOutputCheck(f: ShelleyLedgerPredFailure[Shelley]): Boolean = f match
+    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+      (w: ShelleyUtxowPredFailure[Shelley]) match
+        case ShelleyUtxowPredFailure.UtxoFailure(u) =>
+          (u: ShelleyUtxoPredFailure[Shelley]) match
+            case ShelleyUtxoPredFailure.WrongNetwork(_, _)           => true
+            case ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(_) => true
+            case _                                                   => false
+        case _ => false
+    case _ => false
+
+  /** Allegra's and Mary's LEDGER failures of their network and attribute predicates, the
+    * attributes' as 11.1 injects Shelley's (`OutputTooBigUTxO`; the bodies' values are lovelace).
+    */
+  private def allegraOutputCheck[E <: EraTag](f: ShelleyLedgerPredFailure[E])(using
+      utxow: UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
+      utxo: xyz.kd5ujc.scarab.ledger.era.rules.UtxoPredFailure[E] =:= AllegraUtxoPredFailure[E]
+  ): Boolean = f match
+    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+      utxow(w) match
+        case ShelleyUtxowPredFailure.UtxoFailure(u) =>
+          utxo(u) match
+            case AllegraUtxoPredFailure.WrongNetwork(_, _)           => true
+            case AllegraUtxoPredFailure.OutputTooBigUTxO(_)          => true
+            case AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(_) => true
+            case _                                                   => false
+        case _ => false
+    case _ => false
 
   test("native early-era bootstrap predicates and exact NtC failure bytes match") {
     val fixtures = rows("outputs.json")
@@ -381,14 +430,15 @@ class RemainingPredicateReferenceSuite extends FunSuite:
       // the era's UTXO's network and attribute predicates, in its order (`Shelley/Rules/Utxo.hs`,
       // `validateWrongNetwork` before `validateOutputBootAddrAttrsTooBig`; Allegra's the same), the
       // first failure in the era's encoding under 11.1, the era's injection of Shelley's failure
-      def check(network: Int): (Option[Bytes], Option[Bytes]) = major match
+      def check(network: Int): (Option[Bytes], Vector[Bytes]) = major match
         case 2 =>
           firstOutputFailure[Shelley](
             LedgerMempoolEra.SShelley,
             parts,
             major,
             network,
-            ShelleyUtxo.injectShelleyFailure(ReferenceBuild.Release11_1)
+            ShelleyUtxo.injectShelleyFailure(ReferenceBuild.Release11_1),
+            shelleyOutputCheck
           )
         case 3 =>
           firstOutputFailure[Allegra](
@@ -396,7 +446,8 @@ class RemainingPredicateReferenceSuite extends FunSuite:
             parts,
             major,
             network,
-            AllegraUtxo.injectShelleyFailure(ReferenceBuild.Release11_1)
+            AllegraUtxo.injectShelleyFailure(ReferenceBuild.Release11_1),
+            allegraOutputCheck[Allegra]
           )
         case 4 =>
           firstOutputFailure[Mary](
@@ -404,25 +455,47 @@ class RemainingPredicateReferenceSuite extends FunSuite:
             parts,
             major,
             network,
-            MaryUtxo.injectShelleyFailure(ReferenceBuild.Release11_1)
+            MaryUtxo.injectShelleyFailure(ReferenceBuild.Release11_1),
+            allegraOutputCheck[Mary]
           )
         case other => fail(s"unsupported major $other")
       val outputNetwork = xyz.kd5ujc.scarab.ledger.byron.ByronAddress
         .decode(body.outputs.head.address.raw)
         .fold(e => fail(e.toString), _.network)
       // Isolate attributes by agreeing on network; then both predicates, isolated in their
-      // source order and as the era's LEDGER records them: Shelley and Allegra/Mary run the
+      // source order and as the era's LEDGER reports them: Shelley and Allegra/Mary run the
       // network check before the attributes, so where both captured predicates fail the network's
-      // failure is the first
+      // failure is the first recorded, and the LEDGER reports it last
       val (attributes, attributesInLedger) = check(outputNetwork)
       val (ordered, orderedInLedger) = check(field[Int](row, "network"))
-      val checks = Vector(
-        ("attributes", attributes, false),
-        ("attributes in LEDGER", attributesInLedger, false),
-        ("ordered", ordered, true),
-        ("ordered in LEDGER", orderedInLedger, true)
-      )
       val addresses = field[Json](row, "addresses")
+      // the capture's failure of a predicate at UTXO's level, as the era's UTXO reports it
+      def captured(j: Json): Vector[Bytes] =
+        if field[Boolean](j, "accepted") then Vector.empty
+        else
+          Vector(
+            injected(
+              era,
+              hex(
+                field[Vector[String]](j, "failureCbor").headOption
+                  .getOrElse(fail("native output predicate failure"))
+              )
+            )
+          )
+      val capturedAttributes = captured(field[Json](row, "attributes"))
+      // every network and attribute failure the era's LEDGER reports, in its order and as often:
+      // an accepted body's none, so a failure the reference's predicates do not give fails here
+      assertEquals(
+        attributesInLedger.map(_.hex),
+        capturedAttributes.map(_.hex),
+        s"$major attributes in LEDGER"
+      )
+      assertEquals(
+        orderedInLedger.map(_.hex),
+        (capturedAttributes ++ captured(addresses)).map(_.hex),
+        s"$major ordered in LEDGER"
+      )
+      val checks = Vector(("attributes", attributes, false), ("ordered", ordered, true))
       for (name, checked, inOrder) <- checks do
         val expected =
           if inOrder && !field[Boolean](addresses, "accepted") then addresses
@@ -434,22 +507,6 @@ class RemainingPredicateReferenceSuite extends FunSuite:
             assert(!field[Boolean](expected, "accepted"), s"$major $name")
             val native = field[Vector[String]](expected, "failureCbor").headOption
               .getOrElse(fail("native output predicate failure"))
-            // Unwrap hard-fork era, failure list, LEDGER and UTXOW. Preserve the native
-            // UTXO bytes, including its original bootstrap output representation.
-            def array(bytes: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
-              Cbor
-                .decode(bytes)
-                .fold(
-                  e => fail(e.toString),
-                  _.value match
-                    case CborValue.Arr(xs) => xs
-                    case other             => fail(s"array expected: $other")
-                )
-            val hfc = array(reason).headOption.getOrElse(fail("HFC error"))
-            val list = array(hfc.original)(1)
-            val ledger = array(list.original).headOption.getOrElse(fail("LEDGER error"))
-            val utxow = array(ledger.original)(1)
-            val utxo = array(utxow.original)(1)
-            assertEquals(utxo.original, injected(era, hex(native)), s"$major $name")
+            assertEquals(utxoOf(reason), injected(era, hex(native)), s"$major $name")
     }
   }
