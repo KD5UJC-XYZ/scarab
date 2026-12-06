@@ -92,7 +92,9 @@ writer bounds the actual bearer write, including a stalled handshake flush. A ti
 
 `TxSubmissionPolicy` is pure and immutable. The refusals of the side that offers transactions are the
 reference's `TxSubmissionProtocolError`, one `Violation` case per constructor with its fields, checked in
-the reference's order (a body request's ids from the last to the first, as its `foldr`), and their
+the reference's order (a body request's ids from the last to the first, as its `foldr`), at ouroboros-network
+`4646039f` (`TxSubmission/Outbound.hs:46-55, 106-209`; the pin above has no `ProtocolErrorDuplicateTxIds`
+and checks a body request's ids in any order), and their
 `message` is the constructor's `show`, the form the reference's peer-state traces give the reason; the
 others are bad counts from a caller, a body already asked for (`AlreadyRequested`) and excess/duplicate
 offers. The runtime raises `NetworkError.TxSubmission(violation)` in the calling fiber. An ID is outstanding once per advertisement

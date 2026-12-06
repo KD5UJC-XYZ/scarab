@@ -16,9 +16,11 @@ object TxSubmissionPolicy:
     * reference's `TxSubmissionProtocolError`, one case per constructor with its fields
     * (`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs:46-55`, ouroboros-network
     * 4646039f; `:43-50` at c45735a5, which has no `ProtocolErrorDuplicateTxIds`), and [[message]]
-    * presents each as the reference's node does: the constructor's `show`, which its peer-state
-    * traces write as the reason of the failure (`PeerStatusChangeFailure`,
-    * `Tracing/PeerSelection/PeerStateActions.hs:28-31`, ouroboros-network 4646039f).
+    * presents each as the reference's node does: the constructor's `show`, which its peer
+    * monitoring writes where a hot mini-protocol fails (`PeerMonitoringResult`,
+    * `PeerSelection/PeerStateActions.hs:696`; its `withProtocolTemp` field is the `show` of the
+    * result holding the exception, `Tracing/PeerSelection/PeerStateActions.hs:38-41`,
+    * ouroboros-network 4646039f).
     */
   enum Violation:
     /** `ProtocolErrorAckedTooManyTxids`: more ids acknowledged than are unacknowledged. */
