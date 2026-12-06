@@ -160,7 +160,7 @@ enum EventKind(val area: Area, val severity: Severity):
   /** A sample of the adaptive-endorsement controller: the announcement, whether the next block
     * could certify it, whether it missed its quorum, and the share of the endorser-block capacity
     * the forger forges with now (`LeiosAdaptiveEb`, Info, cardano-node 2d43d1c5
-    * `cardano-node/src/Cardano/Node/Tracing/Tracers/LeiosKernel.hs:188-195, 288`).
+    * `cardano-node/src/Cardano/Node/Tracing/Tracers/LeiosKernel.hs:188-195, 289`).
     */
   case LeiosAdaptiveEb extends EventKind(Area.Chain, Severity.Info)
   case LeiosVoteArrivedTooLate extends EventKind(Area.Chain, Severity.Info)

@@ -19,34 +19,38 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
   */
 object LeiosAdaptiveEndorsements:
 
-  /** `LeiosAdaptiveEbConfig` (`AdaptiveEndorsements.hs:68-76`): the factor a missed quorum scales
-    * the capacity by, the share of the protocol's capacity a quorum made adds back, and the share
-    * the capacity never shrinks below.
+  /** `LeiosAdaptiveEbConfig` (`AdaptiveEndorsements.hs:66-74`, ouroboros-consensus d6856cd1): the
+    * factor a missed quorum scales the capacity by, the share of the protocol's capacity a quorum
+    * made adds back, and the share the capacity never shrinks below.
     */
   final case class Config(decrease: Double, increase: Double, minScale: Double)
 
   object Config:
-    /** `defaultLeiosAdaptiveEbConfig` (`AdaptiveEndorsements.hs:78-84`). */
+    /** `defaultLeiosAdaptiveEbConfig` (`AdaptiveEndorsements.hs:76-82`, ouroboros-consensus
+      * d6856cd1).
+      */
     val default: Config = Config(decrease = 0.8, increase = 0.02, minScale = 0.1)
 
-  /** `stepAdaptiveEb` (`AdaptiveEndorsements.hs:89-92`): the share after an announcement whose
-    * certification was possible, by whether it missed its quorum.
+  /** `stepAdaptiveEb` (`AdaptiveEndorsements.hs:87-90`, ouroboros-consensus d6856cd1): the share
+    * after an announcement whose certification was possible, by whether it missed its quorum.
     */
   def step(config: Config, missed: Boolean, scale: Double): Double =
     if missed then math.max(config.minScale, scale * config.decrease)
     else math.min(1.0, scale + config.increase)
 
-  /** The share after a sample (`sample`, `AdaptiveEndorsements.hs:156-161`): a step back on a
-    * quorum reached, a cut on a certifiable announcement that missed it, else unchanged.
+  /** The share after a sample (`sample`, `AdaptiveEndorsements.hs:160-163`, ouroboros-consensus
+    * d6856cd1): a step back on a quorum reached, a cut on a certifiable announcement that missed
+    * it, else unchanged.
     */
   def next(config: Config, certifiable: Boolean, reached: Boolean, scale: Double): Double =
     if reached then step(config, missed = false, scale)
     else if certifiable then step(config, missed = true, scale)
     else scale
 
-  /** `TraceLeiosAdaptiveEb` (`AdaptiveEndorsements.hs:95-104`): one sample of the controller, at
-    * the block after one that announced: the announced endorser block, whether the next block came
-    * late enough to certify it, whether its quorum was reached, and the share to forge with now.
+  /** `TraceLeiosAdaptiveEb` (`AdaptiveEndorsements.hs:93-102`, ouroboros-consensus d6856cd1): one
+    * sample of the controller, at the block after one that announced: the announced endorser block,
+    * whether the next block came late enough to certify it, whether its quorum was reached, and the
+    * share to forge with now.
     */
   final case class Sample(
       point: EbPoint,
@@ -74,8 +78,8 @@ object LeiosAdaptiveEndorsements:
     * state's tip announced (`getCertifiableLeiosAnnouncement` of its chain-dependent state, at its
     * slot); whether a block in `slot` on a state could certify that announcement, as header
     * validation decides it on the state ticked to the slot (`leiosAnnouncementToCertify`,
-    * `AdaptiveEndorsements.hs:178-184`); and whether the vote state holds the certificate of the
-    * announcing block (`getCertificate`).
+    * `AdaptiveEndorsements.hs:181-188`, ouroboros-consensus d6856cd1); and whether the vote state
+    * holds the certificate of the announcing block (`getCertificate`).
     */
   trait Env[F[_], S]:
     def caughtUp: F[Boolean]
@@ -83,11 +87,11 @@ object LeiosAdaptiveEndorsements:
     def certifiable(state: S, slot: BigInt): Boolean
     def reached(announcer: RbHash): F[Boolean]
 
-  /** `runAdaptiveEndorsements` (`AdaptiveEndorsements.hs:106-150`): follow the selection's tips
-    * `tips`, and on each tip that extends the last one seen, while the node is caught up, sample
-    * the announcement of the block it extends and set `scale` to the share it moves to; a tip that
-    * does not extend the last (a switch, a rollback, the first) only becomes the last. The share
-    * starts at the whole capacity.
+  /** `runAdaptiveEndorsements` (`AdaptiveEndorsements.hs:110-151`, ouroboros-consensus d6856cd1):
+    * follow the selection's tips `tips`, and on each tip that extends the last one seen, while the
+    * node is caught up, sample the announcement of the block it extends and set `scale` to the
+    * share it moves to; a tip that does not extend the last (a switch, a rollback, the first) only
+    * becomes the last. The share starts at the whole capacity.
     */
   def run[F[_]: Concurrent, S](
       config: Config,

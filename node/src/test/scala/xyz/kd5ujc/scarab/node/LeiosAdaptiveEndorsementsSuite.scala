@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.node.mempool.EbCapacityScale
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
-/** `runAdaptiveEndorsements` (`Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:106-188`,
+/** `runAdaptiveEndorsements` (`Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:110-188`,
   * ouroboros-consensus d6856cd1): when it samples, and what it moves the share to.
   */
 class LeiosAdaptiveEndorsementsSuite extends FailsOnUncaught:
