@@ -53,7 +53,10 @@ class RecordedTestsAloneSuite extends FunSuite:
       c.getConstructor().newInstance().recordedTitles.flatMap { title =>
         // a fresh suite for each test, so that nothing another test did is there
         val suite = c.getConstructor().newInstance()
-        val test = suite.munitTests().find(_.name == title).getOrElse(fail(s"$title: no test"))
+        // the title names one test of the suite: two tests of one title would run the first twice
+        val test = suite.munitTests().filter(_.name == title).toList match
+          case only :: Nil => only
+          case found       => fail(s"${c.getSimpleName}: $title: ${found.size} tests of that title")
         scala.util
           .Try(Await.result(suite.munitTestTransform(test).body(), Duration.Inf))
           .failed

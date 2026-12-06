@@ -113,17 +113,31 @@ class FlatRecordingSuite extends munit.FunSuite:
     val witnesses: Map[Class[?], (Any, Any)] = Map(
       classOf[Bytes] -> (Bytes(Vector(1, 2).map(_.toByte)), Bytes(Vector(1, 3).map(_.toByte))),
       classOf[xyz.kd5ujc.scarab.codec.Rational] ->
-        (xyz.kd5ujc.scarab.codec.Rational(1, 3), xyz.kd5ujc.scarab.codec.Rational(1, 4)),
-      classOf[cats.data.NonEmptyVector[?]] ->
-        (cats.data.NonEmptyVector.of(fee(1), empty), cats.data.NonEmptyVector.of(fee(2), empty))
+        (xyz.kd5ujc.scarab.codec.Rational(1, 3), xyz.kd5ujc.scarab.codec.Rational(1, 4))
     )
     assertEquals(witnesses.keySet, FlatRecording.faithfulLeaves)
     witnesses.foreach((c, pair) => differ(c.getName)(pair._1, pair._2))
+    // a NonEmptyVector, by its elements
+    differ("NonEmptyVector")(
+      cats.data.NonEmptyVector.of(fee(1), empty),
+      cats.data.NonEmptyVector.of(fee(2), empty)
+    )
   }
 
   test("a leaf of a class not known to be whole fails the recording") {
     // equal by its fields, which its text leaves out (`FlatRecordingSuite.Partial`)
     intercept[munit.FailException](FlatRecording.cell(List(FlatRecordingSuite.Partial(1, 2))))
+    // also inside a NonEmptyVector, alone or in a case class's field
+    intercept[munit.FailException](
+      FlatRecording.cell(cats.data.NonEmptyVector.one(FlatRecordingSuite.Partial(1, 2)))
+    )
+    intercept[munit.FailException](
+      FlatRecording.cell(cats.data.NonEmptyVector.one(Some(FlatRecordingSuite.Partial(1, 2))))
+    )
+    // and a case class whose text is its own
+    intercept[munit.FailException](
+      FlatRecording.cell(cats.data.NonEmptyVector.one(FlatRecordingSuite.Terse(1, 2)))
+    )
   }
 
   test("a script failure's cause is content-free by design, its term left out of the cell") {
@@ -141,3 +155,7 @@ object FlatRecordingSuite:
       case _          => false
     override def hashCode: Int = (shown, hidden).##
     override def toString: String = s"Partial($shown)"
+
+  /** A case class whose text leaves out its second field. */
+  final case class Terse(shown: Int, hidden: Int):
+    override def toString: String = s"Terse($shown)"

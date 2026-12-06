@@ -57,30 +57,53 @@ object FlatRecording:
       p.productIterator
         .map(canonical)
         .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
-    case null  => "N"
-    case other =>
-      // a leaf's text must tell apart what its equality tells apart: a value of a class not known
-      // to (`faithful`) is refused, so that a field its equality compares and its text leaves out
-      // cannot pass unseen; a value whose text is `Object.toString` 's is no content at all
-      if !faithful(other) then
-        Assertions.fail(
-          s"no canonical text known to be whole: an instance of ${other.getClass.getName}"
-        )
-      val text = other.toString
-      if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
-      then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
+    case null                            => "N"
+    case xs: cats.data.NonEmptyVector[?] =>
+      // its text, as the recordings were made with: its elements' texts in order, each of which
+      // must be whole ([[whole]]), so that an element whose text leaves out a field its equality
+      // compares fails here as it would alone
+      val text = xs.iterator.map(whole).mkString("NonEmptyVector(", ", ", ")")
+      if text != xs.toString then
+        Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
       leaf(text)
+    case other => leaf(guarded(other))
+
+  /** The text of a leaf, which must tell apart what its equality tells apart: a value of a class
+    * not known to (`faithful`) is refused, so that a field its equality compares and its text
+    * leaves out cannot pass unseen; a value whose text is `Object.toString` 's is no content at
+    * all.
+    */
+  private def guarded(other: Any): String =
+    if !faithful(other) then
+      Assertions.fail(
+        s"no canonical text known to be whole: an instance of ${other.getClass.getName}"
+      )
+    val text = other.toString
+    if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
+    then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
+    text
+
+  /** The text of an element of a `NonEmptyVector`, known to be whole: a case class's the default
+    * rendering of its fields' whole texts (which a `toString` of its own fails), a leaf's its
+    * guarded text.
+    */
+  private def whole(a: Any): String = a match
+    case p: Product if p.productArity > 0 =>
+      val text = p.productIterator.map(whole).mkString(s"${p.productPrefix}(", ",", ")")
+      if text != p.toString then
+        Assertions.fail(s"no canonical text: a ${p.productPrefix} whose text is not its fields'")
+      text
+    case other => guarded(other)
 
   /** The classes of a leaf whose text is known to hold every field its equality compares, each
     * checked by a pair of values unequal in one such field (`FlatRecordingSuite`): the JVM's
     * scalars and strings, an enumeration's case and a case with no fields (its name), and the
-    * node's leaves listed here. A `NonEmptyVector` 's text is its elements' text in order (a past
-    * horizon's era summaries, each a case class's whole text).
+    * node's leaves listed here. A `NonEmptyVector` (a past horizon's era summaries) is no leaf: its
+    * elements are checked one by one ([[canonical]]).
     */
   val faithfulLeaves: Set[Class[?]] = Set(
     classOf[xyz.kd5ujc.scarab.codec.Bytes],
-    classOf[xyz.kd5ujc.scarab.codec.Rational],
-    classOf[cats.data.NonEmptyVector[?]]
+    classOf[xyz.kd5ujc.scarab.codec.Rational]
   )
 
   /** The classes of a leaf whose text is no content, by design: a script failure's cause, whose
