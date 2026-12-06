@@ -38,7 +38,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Mary,
   NewEpochState,
   Shelley,
-  ShelleyBasedEra
+  ShelleyBasedEra,
+  TxIx
 }
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
@@ -131,17 +132,20 @@ object PreConwayPool:
 
   /** The pool's verdict on the transaction of `parts` in the chain `nes` under `pp` and `ctx`, at
     * the slot of `ctx`: its failures in the reference's order, or the ledger state after it with
-    * what it was validated with. A defect, or parts the era's decoder refuses, fails the test.
+    * what it was validated with. A defect, or parts the era's decoder refuses, fails the test. The
+    * transaction's index is the pool's, the least (`mkMempoolEnv`), unless `txIx` names the one
+    * a block would give it, which the pointers of its registrations hold.
     */
   def judge[E <: EraTag](
       nes: NewEpochState[E],
       pp: ProtocolParams,
       parts: Block.Transaction,
-      ctx: TxEnv = TestLedger.env
+      ctx: TxEnv = TestLedger.env,
+      txIx: TxIx = TxIx.minBound
   )(using
       o: Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
-    judgeIn[E](nes.es.ls, nes.es.chainAccount, pp, parts, ctx)
+    judgeIn[E](nes.es.ls, nes.es.chainAccount, pp, parts, ctx, txIx)
 
   /** [[judge]] from the ledger state `state`, the treasury and reserves `account`. */
   def judgeIn[E <: EraTag](
@@ -149,7 +153,8 @@ object PreConwayPool:
       account: ChainAccountState,
       pp: ProtocolParams,
       parts: Block.Transaction,
-      ctx: TxEnv = TestLedger.env
+      ctx: TxEnv = TestLedger.env,
+      txIx: TxIx = TxIx.minBound
   )(using
       o: Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
@@ -158,7 +163,7 @@ object PreConwayPool:
     val run = o.era.run
     run.applyTxWithValidation(
       judging(ctx),
-      run.mkMempoolEnv(ctx.slot, params, account),
+      run.mkMempoolEnv(ctx.slot, params, account).copy(ledgerIx = txIx),
       state,
       tx,
       TxEnv.Validation.All
@@ -179,7 +184,8 @@ object PreConwayPool:
       witnesses: Witnesses = Witnesses.empty,
       isValid: Boolean = true,
       ctx: TxEnv = TestLedger.env,
-      bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
+      bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty,
+      txIx: TxIx = TxIx.minBound
   )(using
       o: Of[E],
       era: ShelleyBasedEra[E]
@@ -189,7 +195,8 @@ object PreConwayPool:
       nes,
       EraLedger.curPParams(nes.es.ls.utxo.gov),
       parts(tx, signers, o.legacyOutputs, bootstrap),
-      ctx
+      ctx,
+      txIx
     ).map((ls, _) => nes.copy(es = nes.es.copy(ls = ls)))
 
   /** The id of the flat test body `body` as the era `E` reads it: the hash of its encoding. */
