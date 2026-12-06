@@ -447,14 +447,43 @@ object ShelleyGovStateRecord:
     def eraOf: Era[Babbage] = Era.babbage
     def sbe: ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
 
+  /** A parameter record of the node's (`stored`) as era `E` reads it (`pp`), made only by
+    * [[readPParams]], so that `pp` is the record's reading by the era's record: a later read of the
+    * very same record may take `pp` instead of reading it again ([[fromStored]], #85).
+    */
+  final class ReadPParams[E <: EraTag] private[ShelleyGovStateRecord] (
+      val stored: ProtocolParams,
+      val pp: PParams[E]
+  )
+
+  /** The parameter record `stored` read into era `E` 's ([[ShelleyGovStateRecord.pparams]]), kept
+    * with the record it was read from ([[ReadPParams]]).
+    */
+  def readPParams[E <: EraTag](stored: ProtocolParams)(using
+      r: ShelleyGovStateRecord[E]
+  ): Either[PParamsError, ReadPParams[E]] =
+    r.pparams(stored).map(ReadPParams[E](stored, _))
+
   /** The node's flat record read into era `E` 's: each parameter record by the era's fields, each
     * proposed update by the era's decoder, with the bytes it keeps.
     */
   def fromStored[E <: EraTag](g: StoredShelleyGovState)(using
       r: ShelleyGovStateRecord[E]
+  ): Either[ShelleyGovStateReadError, ShelleyGovState[E]] = fromStored[E](g, None)
+
+  /** [[fromStored]], a parameter record that is the very record `known` was read from given as
+    * `known` read it rather than read again: a reading is a function of the record alone, so it is
+    * the reading [[fromStored]] would make, and a record `known` read was read without a refusal
+    * (#85).
+    */
+  def fromStored[E <: EraTag](g: StoredShelleyGovState, known: Option[ReadPParams[E]])(using
+      r: ShelleyGovStateRecord[E]
   ): Either[ShelleyGovStateReadError, ShelleyGovState[E]] =
     def params(which: GovStateParams, p: ProtocolParams) =
-      r.pparams(p).leftMap(ShelleyGovStateReadError.Parameters(which, _))
+      known
+        .collect { case read if read.stored eq p => read.pp }
+        .fold(r.pparams(p))(Right(_))
+        .leftMap(ShelleyGovStateReadError.Parameters(which, _))
     def proposals(which: ShelleyProposals, ps: SortedMap[KeyHash[Genesis], ParamUpdate]) =
       ps.toVector
         .traverse((genesis, stored) =>

@@ -1053,13 +1053,15 @@ object MirrorRules:
 
   /** The era run of `body` on the block `block`, from the state the checks before its body ticked
     * it to (`checked`), as [[eraRun]] runs an era's with phase 2: BBODY on BBODY's environment and
-    * state of that state ([[mkBbodyEnv]], [[bbodyState]]), the rules reading their system start and
-    * epoch information from `clock`, run as a body program with no Plutus script ([[Scriptless]]),
-    * and what its result makes of the block, each outcome placed by a total match: an admitted
-    * block is the mirror after it ([[updateNewEpochState]]), the node's counters as they were, as
-    * no Plutus script ran; a refusal is a refused block ([[ShelleyBodyRun.refused]]); a defect is
-    * placed by [[shelleyDefect]]. A state the combinator has not brought into the era is refused
-    * for it, and parameters in force that do not read into the era's are no verdict
+    * state of that state ([[mkBbodyEnv]]'s, its parameters in force read with the record they were
+    * read from, which the run's read of the governance state takes for that very record rather than
+    * read it again, `bbodyIn`, #85; [[bbodyState]]), the rules reading their system start and epoch
+    * information from `clock`, run as a body program with no Plutus script ([[Scriptless]]), and
+    * what its result makes of the block, each outcome placed by a total match: an admitted block is
+    * the mirror after it ([[updateNewEpochState]]), the node's counters as they were, as no Plutus
+    * script ran; a refusal is a refused block ([[ShelleyBodyRun.refused]]); a defect is placed by
+    * [[shelleyDefect]]. A state the combinator has not brought into the era is refused for it, and
+    * parameters in force that do not read into the era's are no verdict
     * ([[ShelleyBlockDefect.Params]]).
     */
   private def shelleyRun[E <: EraTag](
@@ -1081,43 +1083,47 @@ object MirrorRules:
           // the combinator has not brought the state into the block's era
           case None => Ready.refused(BlockFailure.LedgerEra(EraNes.eraOf(i.era), announced.era))
           case Some(nes) =>
-            mkBbodyEnv[E](nes, body.pparams).fold(
-              params =>
-                Ready.Done(
-                  Left(
-                    ChainError.ShelleyBlock(slot, announced.era, ShelleyBlockDefect.Params(params))
-                  )
-                ),
-              env =>
-                Ready.Running[body.run.Result](
-                  Scriptless(() =>
-                    body.run.bbody[TPraosBlockHeader](
-                      Globals(front.globals, front.config.geometry),
-                      env,
-                      block,
-                      clock.systemStart,
-                      clock.horizon,
-                      bbodyState(nes, announced.blockNo),
-                      front.config.verdicts,
-                      backend.decoder
-                    )(using body.header, body.evidence)
+            body.run
+              .readPParams(EraLedger.curPParams[E](nes.es.ls.utxo.gov))
+              .fold(
+                params =>
+                  Ready.Done(
+                    Left(
+                      ChainError
+                        .ShelleyBlock(slot, announced.era, ShelleyBlockDefect.Params(params))
+                    )
                   ),
-                  {
-                    case Left(defect) => shelleyDefect(slot, announced.era, defect).map(Left(_))
-                    case Right(Left(refusal)) => Right(Left(body.refused(refusal)))
-                    case Right(Right(applied)) =>
-                      Right(
-                        front.stepped(
-                          envelope,
-                          EraNes.InEra(body.era, updateNewEpochState(nes, applied.state)),
-                          praos,
-                          leader,
-                          front.pre.plutus
+                params =>
+                  Ready.Running[body.run.Result](
+                    Scriptless(() =>
+                      body.run.bbodyIn[TPraosBlockHeader](
+                        Globals(front.globals, front.config.geometry),
+                        params,
+                        nes.es.chainAccount,
+                        block,
+                        clock.systemStart,
+                        clock.horizon,
+                        bbodyState(nes, announced.blockNo),
+                        front.config.verdicts,
+                        backend.decoder
+                      )(using body.header, body.evidence)
+                    ),
+                    {
+                      case Left(defect) => shelleyDefect(slot, announced.era, defect).map(Left(_))
+                      case Right(Left(refusal)) => Right(Left(body.refused(refusal)))
+                      case Right(Right(applied)) =>
+                        Right(
+                          front.stepped(
+                            envelope,
+                            EraNes.InEra(body.era, updateNewEpochState(nes, applied.state)),
+                            praos,
+                            leader,
+                            front.pre.plutus
+                          )
                         )
-                      )
-                  }
-                )
-            )
+                    }
+                  )
+              )
 
   /** An Alonzo or Babbage block by its era's rules ([[AlonzoBlockRun]], [[BabbageBlockRun]], #85),
     * as [[conway]] applies a Conway block's: the block read into the era's types once (`prepared`,
@@ -1399,9 +1405,9 @@ object MirrorRules:
   /** What the node runs of the rules of an era with no phase 2, Shelley, Allegra or Mary, on a
     * block and what it makes of their outcome (#85), as [[EraBodyRun]] for an era's with phase 2:
     * the era's block run ([[ShelleyBbodyBlockRun]]) under TPraos's header with its header evidence,
-    * the era's reader of the block's bytes, the reading of the parameters in force into the era's,
-    * and the routes of a refusal and of a field the era's types refuse. Its defects are placed by
-    * [[shelleyDefect]]. One instance per era: [[ShelleyBodyRun]], [[AllegraBodyRun]],
+    * the era's reader of the block's bytes, and the routes of a refusal and of a field the era's
+    * types refuse; the run reads the parameters in force itself (`readPParams`). Its defects are
+    * placed by [[shelleyDefect]]. One instance per era: [[ShelleyBodyRun]], [[AllegraBodyRun]],
     * [[MaryBodyRun]].
     */
   private[node] trait ShelleyBodyRun[E <: EraTag]:
@@ -1412,9 +1418,6 @@ object MirrorRules:
 
     /** The block encoded as the bytes, read into the era's types in the layout given. */
     def read(raw: Bytes, layout: StateLayout): Either[AlonzoBlockError, ShelleyEraBlock.Read[E]]
-
-    /** The parameters in force read into the era's. */
-    def pparams(stored: xyz.kd5ujc.scarab.ledger.ProtocolParams): Either[PParamsError, PParams[E]]
 
     /** The refused block of a refusal of the run. */
     def refused(refusal: run.Refusal): BlockFailure
@@ -1433,9 +1436,6 @@ object MirrorRules:
         layout: StateLayout
     ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Shelley]] =
       ShelleyEraBlock.readShelley(raw, layout)
-    def pparams(
-        stored: xyz.kd5ujc.scarab.ledger.ProtocolParams
-    ): Either[PParamsError, PParams[Shelley]] = ShelleyGovStateRecord.shelley.pparams(stored)
     def refused(refusal: run.Refusal): BlockFailure = BlockFailure.ShelleyBbody(refusal)
     def eraField(cause: EraTxError): BlockFailure = BlockFailure.ShelleyEra(cause)
 
@@ -1450,9 +1450,6 @@ object MirrorRules:
         layout: StateLayout
     ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Allegra]] =
       ShelleyEraBlock.readAllegra(raw, layout)
-    def pparams(
-        stored: xyz.kd5ujc.scarab.ledger.ProtocolParams
-    ): Either[PParamsError, PParams[Allegra]] = ShelleyGovStateRecord.allegra.pparams(stored)
     def refused(refusal: run.Refusal): BlockFailure = BlockFailure.AllegraBbody(refusal)
     def eraField(cause: EraTxError): BlockFailure = BlockFailure.AllegraEra(cause)
 
@@ -1467,9 +1464,6 @@ object MirrorRules:
         layout: StateLayout
     ): Either[AlonzoBlockError, ShelleyEraBlock.Read[Mary]] =
       ShelleyEraBlock.readMary(raw, layout)
-    def pparams(
-        stored: xyz.kd5ujc.scarab.ledger.ProtocolParams
-    ): Either[PParamsError, PParams[Mary]] = ShelleyGovStateRecord.mary.pparams(stored)
     def refused(refusal: run.Refusal): BlockFailure = BlockFailure.MaryBbody(refusal)
     def eraField(cause: EraTxError): BlockFailure = BlockFailure.MaryEra(cause)
 

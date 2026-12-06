@@ -194,21 +194,47 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     case Halted(failures: Vector[ShelleyBbodyPredFailure[E]], defect: ShelleyRuleDefect)
     case Applied(ls: LedgerState[E], made: xyz.kd5ujc.scarab.ledger.state.BlocksMade)
 
-  /** The era's block run on `c`, its block read by the era's reader, every check validated. */
+  /** The era's block run on `c`, its block read by the era's reader, every check validated: on
+    * BBODY's environment as the reference makes it, and on the parameters in force read with their
+    * record as the node runs it (`bbodyIn`, which its read of the governance state takes for that
+    * very record, #85), the same result.
+    */
   private def eraRun(c: Case): Norm =
     val read = ok(s"${c.what}: read")(readBlock(c.raw, c.layout))
     assertEquals(read.envelope, c.flat, s"${c.what}: the envelope")
     val r = run
-    r.bbody[TPraosBlockHeader](
-      c.globals,
-      envOf(c),
-      read.block,
-      c.globals.systemStart,
-      c.horizon,
-      ShelleyBbodyState[E](stamped(c), c.ticked.bcur),
-      Verdicts.Direct,
-      ScarabEvaluator.defaultDecoder
-    )(using header, header) match
+    val state = ShelleyBbodyState[E](stamped(c), c.ticked.bcur)
+    val direct = norm(r)(
+      r.bbody[TPraosBlockHeader](
+        c.globals,
+        envOf(c),
+        read.block,
+        c.globals.systemStart,
+        c.horizon,
+        state,
+        Verdicts.Direct,
+        ScarabEvaluator.defaultDecoder
+      )(using header, header)
+    )
+    val params = ok("parameters")(r.readPParams(govOf(c.ticked.es.ls.utxo.gov).curPParams))
+    val node = norm(r)(
+      r.bbodyIn[TPraosBlockHeader](
+        c.globals,
+        params,
+        c.ticked.es.chainAccount,
+        read.block,
+        c.globals.systemStart,
+        c.horizon,
+        state,
+        Verdicts.Direct,
+        ScarabEvaluator.defaultDecoder
+      )(using header, header)
+    )
+    assertEquals(node, direct, s"${c.what}: the run on the parameters read with their record")
+    direct
+
+  private def norm(r: ShelleyBbodyBlockRun[E])(result: r.Result): Norm =
+    result match
       case Left(defect) => Norm.Stopped(defect)
       case Right(Left(refusal: r.Refusal)) =>
         val fs = refusal.failures.toNonEmptyList.toList.toVector.map(f => bbodyOf(f))

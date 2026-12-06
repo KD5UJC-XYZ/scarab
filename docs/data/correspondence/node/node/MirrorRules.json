@@ -100,28 +100,24 @@
     "def node.MirrorRules.AllegraBodyRun.eraField",
     "def node.MirrorRules.AllegraBodyRun.evidence",
     "def node.MirrorRules.AllegraBodyRun.header",
-    "def node.MirrorRules.AllegraBodyRun.pparams",
     "def node.MirrorRules.AllegraBodyRun.read",
     "def node.MirrorRules.AllegraBodyRun.refused",
     "def node.MirrorRules.MaryBodyRun.era",
     "def node.MirrorRules.MaryBodyRun.eraField",
     "def node.MirrorRules.MaryBodyRun.evidence",
     "def node.MirrorRules.MaryBodyRun.header",
-    "def node.MirrorRules.MaryBodyRun.pparams",
     "def node.MirrorRules.MaryBodyRun.read",
     "def node.MirrorRules.MaryBodyRun.refused",
     "def node.MirrorRules.ShelleyBodyRun#era",
     "def node.MirrorRules.ShelleyBodyRun#eraField",
     "def node.MirrorRules.ShelleyBodyRun#evidence",
     "def node.MirrorRules.ShelleyBodyRun#header",
-    "def node.MirrorRules.ShelleyBodyRun#pparams",
     "def node.MirrorRules.ShelleyBodyRun#read",
     "def node.MirrorRules.ShelleyBodyRun#refused",
     "def node.MirrorRules.ShelleyBodyRun.era",
     "def node.MirrorRules.ShelleyBodyRun.eraField",
     "def node.MirrorRules.ShelleyBodyRun.evidence",
     "def node.MirrorRules.ShelleyBodyRun.header",
-    "def node.MirrorRules.ShelleyBodyRun.pparams",
     "def node.MirrorRules.ShelleyBodyRun.read",
     "def node.MirrorRules.ShelleyBodyRun.refused",
     "object node.MirrorRules.AllegraBodyRun",
@@ -133,7 +129,7 @@
     "val node.MirrorRules.ShelleyBodyRun#run",
     "val node.MirrorRules.ShelleyBodyRun.run"
    ],
-   "reason": "the node's per-era dispatch for the eras without phase 2 (#85): which block run, TPraos header and header evidence, block reader, parameter reading and refusal route each of Shelley, Allegra and Mary takes, as EraBodyRun does for the eras with phase 2. Scala plumbing selecting mapped parts; the rules they select are the ledger area's, and the reference reaches them through the hard-fork combinator's per-era instances, not a table of its own"
+   "reason": "the node's per-era dispatch for the eras without phase 2 (#85): which block run, TPraos header and header evidence, block reader and refusal route each of Shelley, Allegra and Mary takes, as EraBodyRun does for the eras with phase 2. Scala plumbing selecting mapped parts; the rules they select are the ledger area's, and the reference reaches them through the hard-fork combinator's per-era instances, not a table of its own"
   },
   {
    "definitions": [
