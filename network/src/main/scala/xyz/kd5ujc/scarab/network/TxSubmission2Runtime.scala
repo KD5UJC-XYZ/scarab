@@ -238,15 +238,17 @@ private[network] object TxSubmission2Runtime:
       TxSubmissionPolicy
         .timeLimit(state)
         .fold(read)(duration => Timed.within(duration, protocol, state.toString)(read))
-    // the bodies of a reply, each id once, the last body of an id standing for it: the reference's V1
-    // inbound keys a reply by id (`Map.fromList`, `TxSubmission/Inbound/V1.hs:263`, ouroboros-network
-    // c45735a5 and 4646039f), so a body sent twice is taken once, and its peer kept
-    def distinct(received: Vector[(I, B)]): Vector[B] =
-      received.zipWithIndex.collect {
-        case ((id, body), at)
-            if !received.drop(at + 1).exists((later, _) => rules.requested(Vector(later), id)) =>
-          body
-      }
+    // the bodies of a reply in the order their ids were requested, which is the order the peer advertised
+    // them, the last body of an id standing for it: the reference's V1 inbound keys a reply by id
+    // (`Map.fromList`, `TxSubmission/Inbound/V1.hs:263`) and submits the acknowledged ids' bodies in the order
+    // of the unacknowledged ids (`txsReady`, `:361-366`, ouroboros-network 7732e7ec), so a body sent twice is
+    // taken once, its peer kept, and no transaction goes to the mempool ahead of one advertised before it
+    def ordered(group: Vector[I], received: Vector[(I, B)]): Vector[B] =
+      group.flatMap(wanted =>
+        received.reverseIterator.collectFirst {
+          case (id, body) if rules.requested(Vector(wanted), id) => body
+        }
+      )
     def fetch(wanted: Vector[I]): F[Unit] =
       if wanted.isEmpty then F.unit
       else
@@ -265,7 +267,7 @@ private[network] object TxSubmission2Runtime:
                           else illegal(NetworkError.RuntimeViolation.TransactionNotRequested)
                       )
                   )
-                  .flatMap(received => sink.submit(distinct(received)))
+                  .flatMap(received => sink.submit(ordered(group, received)))
               case other => illegal(unexpected(other))
             }
         }
