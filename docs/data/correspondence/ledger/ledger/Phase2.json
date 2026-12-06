@@ -1,6 +1,5 @@
 {
  "baseline": {
-  "class ledger.Phase2.Completed": null,
   "class ledger.Phase2.Defect": null,
   "class ledger.Phase2.Evaluation": null,
   "class ledger.Phase2.Failure": null,
@@ -11,18 +10,14 @@
   "def ledger.Phase2.Report#logs": null,
   "def ledger.Phase2.Report#scripts": null,
   "def ledger.Phase2.Report#used": null,
-  "def ledger.Phase2.capture": null,
   "def ledger.Phase2.collect": null,
   "def ledger.Phase2.evaluate": null,
-  "def ledger.Phase2.execute": null,
   "def ledger.Phase2.job": null,
   "def ledger.Phase2.languageOf": null,
   "def ledger.Phase2.run": null,
   "enum ledger.Phase2.Outcome": null,
   "object ledger.Phase2": null,
   "type ledger.Phase2.Collected": null,
-  "val ledger.Phase2.Completed#job": null,
-  "val ledger.Phase2.Completed#outcome": null,
   "val ledger.Phase2.Job#index": null,
   "val ledger.Phase2.Job#observation": null,
   "val ledger.Phase2.Job#requests": null

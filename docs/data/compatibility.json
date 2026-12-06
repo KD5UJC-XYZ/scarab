@@ -151,7 +151,7 @@
       "summary": "Ordered preparation, dependency batches, a shared bound and ordered verdict landing; serial reference kept",
       "evidence": {
         "suites": [
-          "PreparedBlockSuite",
+          "ConwayPreparedBlockSuite",
           "TxDependenciesSuite",
           "ParallelPlutusSuite"
         ],

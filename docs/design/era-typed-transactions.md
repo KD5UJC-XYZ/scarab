@@ -4398,10 +4398,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     parse), any other through the block decoder's reading as before (`DecodedBlock`). The verification cache reads
     it so ahead of the rules, its witness checks those the era's UTXOW asks for (`verifiedWitsAsked`), and the
     store's read set is the era transactions' (`AlonzoBlock.inputs`). A block these eras' readers refuse is not
-    prepared; the rules read it again. No block is prepared as `Prepared.Flat` any more: its one route left is an
+    prepared; the rules read it again. No block is prepared as `Prepared.Flat` any more: its one route left was an
     Alonzo, Babbage or Conway reader giving a block back as of another era, which the dispatch on the era rules out
     (a field their types refuse is in their reading), and the block decoder never gives a Byron or Dijkstra block as
-    `Block.Shelley`; the case goes with the flat rules (slice 13).
+    `Block.Shelley`; slice 13a deleted the case with the flat block path.
   - The run is slice 10's `ShelleyBbodyBlockRun` (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`) over the
     generic `mkBbodyEnv`, `bbodyState` and `updateNewEpochState`, described once per era by
     `MirrorRules.ShelleyBodyRun` (the run, TPraos's header evidence, the era's reader, the reading of the parameters
