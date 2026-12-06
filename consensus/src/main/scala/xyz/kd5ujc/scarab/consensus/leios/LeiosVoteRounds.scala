@@ -68,11 +68,18 @@ object LeiosAnnounceState:
   /** A distance in picoseconds to the nanosecond, as `diffRelTime` gives one. */
   def picosToNanos(picos: BigInt): FiniteDuration = (picos / 1000).toLong.nanos
 
-/** What the voter needs of an election, worked out once its endorser block's closure is acquired
-  * (`Election`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:604-613`): the
-  * election as the immutable tip forecasts it, and the seats the node's keys hold in it.
+/** What the voter needs of an election, worked out once its endorser block arrives (`Election`,
+  * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:604-613`): its view, its vote
+  * window, the seats the node's keys hold, L_hdr, and the end of the window to vote, in picoseconds
+  * since the Unix epoch.
   */
-final case class Election(view: VoterElection, seats: NonEmptyVector[(VotingKey, SeatId)])
+final case class Election(
+    view: VoterElection,
+    window: VoteWindow,
+    seats: NonEmptyVector[(VotingKey, SeatId)],
+    lHdr: FiniteDuration,
+    endsPicos: BigInt
+)
 
 object Election:
   /** `seatedElection` (`Voting.hs:548-560` at a65b396b): the election of the slot, if the immutable
@@ -87,8 +94,22 @@ object Election:
       case Some(v) =>
         NonEmptyVector
           .fromVector(LeiosVoting.seats(keys, v.committee))
-          .map(Election(v, _))
+          .map(make(v, _))
           .toRight(LeiosNotVotedReason.NotOnCommittee)
+
+  /** `mkElection` (`Voting.hs:563-578` at a65b396b) of the seats held: the window
+    * `leiosVoteWindow view onset`, L_hdr `llvAnnouncementPeriod`, and the end `L_vote` after the
+    * window opens.
+    */
+  def make(view: VoterElection, seats: NonEmptyVector[(VotingKey, SeatId)]): Election =
+    val window = VoteWindow.of(view.periods, view.onsetPicos)
+    Election(
+      view,
+      window,
+      seats,
+      view.periods.announcementMillis.toLong.millis,
+      window.fromPicos + BigInt(view.periods.voteMillis.toLong) * LeiosVoteCheck.PicosPerMilli
+    )
 
 /** A vote round for an endorser block whose closure the node acquired, as the keeper keeps it
   * (`VoteRound`, `Voting.hs:617-623` at a65b396b): its election, whether its window closed

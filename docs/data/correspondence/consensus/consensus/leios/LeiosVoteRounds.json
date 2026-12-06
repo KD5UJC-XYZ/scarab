@@ -39,8 +39,8 @@
   },
   "class consensus.leios.Election": {
    "class": "Mirror",
-   "digest": "198298721ba3ed32",
-   "note": "the election's view with the seats the node's keys hold; its window, L_hdr and end are VoterElection's, derived from the view and the onset",
+   "digest": "c4fd8687c53737e1",
+   "note": "the view, the vote window, the seats the node's keys hold, L_hdr and the end of the window to vote",
    "structure": "same",
    "upstream": [
     {
@@ -128,9 +128,27 @@
     }
    ]
   },
+  "def consensus.leios.Election.make": {
+   "class": "Mirror",
+   "digest": "dd66b2f93df08c14",
+   "note": "the window leiosVoteWindow view onset, L_hdr, and the end L_vote after the window opens, with the seats held",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      563,
+      578
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "mkElection"
+    }
+   ]
+  },
   "def consensus.leios.Election.seated": {
    "class": "Mirror",
-   "digest": "bfe1795f70af08ef",
+   "digest": "ad7651e58cb5767e",
    "note": "no Leios view NoLeiosLedgerView, no seat NotOnCommittee, else the election",
    "structure": "same",
    "upstream": [
@@ -408,7 +426,7 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
      "lines": [
-      381,
+      372,
       389
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
@@ -420,7 +438,7 @@
   "object consensus.leios.Election": {
    "class": "Mirror",
    "digest": "818a739c3b0d5ec3",
-   "note": "seatedElection",
+   "note": "seatedElection and mkElection",
    "structure": "same",
    "upstream": [
     {

@@ -41,10 +41,10 @@ class LeiosVoteRoundsSuite extends munit.FunSuite:
     ElId(Word64.fromUnsigned(slot), Bytes(Vector.fill(28)(pool.toByte)))
 
   test("the election: its window opens 3 L_hdr after the onset and its vote ends L_vote later") {
-    assertEquals(view.window.fromPicos, onset + 3000 * picosPerMilli)
-    assertEquals(view.endsPicos, onset + 7000 * picosPerMilli)
-    assertEquals(view.window.untilPicos, onset + 14000 * picosPerMilli)
-    assertEquals(view.lHdr, 1.second)
+    assertEquals(election.window.fromPicos, onset + 3000 * picosPerMilli)
+    assertEquals(election.endsPicos, onset + 7000 * picosPerMilli)
+    assertEquals(election.window.untilPicos, onset + 14000 * picosPerMilli)
+    assertEquals(election.lHdr, 1.second)
   }
 
   test("seatedElection: no Leios view is NoLeiosLedgerView, no seat NotOnCommittee, else seated") {

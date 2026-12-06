@@ -2,8 +2,8 @@
  "entries": {
   "class consensus.leios.VoterElection": {
    "class": "Mirror",
-   "digest": "bbdee426918ebdb6",
-   "note": "forecastElectionView's view of the election slot, seated, with its periods and onset",
+   "digest": "944cb47b63296c9a",
+   "note": "forecastElectionView's pair: the election slot's Leios ledger view, its committee seated with its quorum and its periods, and the slot's onset",
    "structure": "same",
    "upstream": [
     {
@@ -87,60 +87,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "tipAnnouncerFor"
-    }
-   ]
-  },
-  "def consensus.leios.VoterElection#endsPicos": {
-   "class": "Mirror",
-   "digest": "5d2a97713fb8e740",
-   "note": "electionEnds: L_vote after the window opens",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
-     "lines": [
-      563,
-      578
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
-     "symbol": "mkElection"
-    }
-   ]
-  },
-  "def consensus.leios.VoterElection#lHdr": {
-   "class": "Mirror",
-   "digest": "bd39b5b832bc5821",
-   "note": "electionLHdr",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
-     "lines": [
-      563,
-      578
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
-     "symbol": "mkElection"
-    }
-   ]
-  },
-  "def consensus.leios.VoterElection#window": {
-   "class": "Mirror",
-   "digest": "e7657c0806c135d4",
-   "note": "leiosVoteWindow view onset",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
-     "lines": [
-      563,
-      578
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
-     "symbol": "mkElection"
     }
    ]
   },

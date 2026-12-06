@@ -116,27 +116,14 @@ enum WhetherContinue derives CanEqual:
   case StopValidating
   case ContinueValidating
 
-/** What the voter needs of an endorser block's election as the immutable tip forecasts it
-  * (`forecastElectionView`, ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/Leios/Voting.hs:531-546`): its committee seated, with its quorum
+/** The Leios ledger view of an election slot as the immutable tip forecasts it, and when the slot
+  * begins (`forecastElectionView`'s `(LeiosLedgerView, RelativeTime)`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:529-546`): its committee seated, with its quorum
   * (`llvCommittee`, `llvQuorumStakeThreshold`), its Leios periods, and the onset of its slot, in
   * picoseconds since the Unix epoch, as the node places a slot's onset
   * ([[xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known]]).
   */
-final case class VoterElection(committee: TipCommittee, periods: LeiosPeriods, onsetPicos: BigInt):
-  /** The vote window (`leiosVoteWindow`, `Voting.hs:578` at a65b396b). */
-  def window: VoteWindow = VoteWindow.of(periods, onsetPicos)
-
-  /** `electionLHdr` (`Voting.hs:573` at a65b396b): how long after the slot's onset the node may
-    * accept the announcement and still vote for its block.
-    */
-  def lHdr: FiniteDuration = periods.announcementMillis.toLong.millis
-
-  /** `electionEnds` (`Voting.hs:574` at a65b396b): the end of the window to vote, `L_vote` after it
-    * opens.
-    */
-  def endsPicos: BigInt =
-    window.fromPicos + BigInt(periods.voteMillis.toLong) * LeiosVoteCheck.PicosPerMilli
+final case class VoterElection(committee: TipCommittee, periods: LeiosPeriods, onsetPicos: BigInt)
 
 /** A failure of this node, not a verdict on any block or vote. */
 enum LeiosVotingDefect:

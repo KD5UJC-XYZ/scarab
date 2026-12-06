@@ -218,12 +218,12 @@ object LeiosVotingRun:
             case Left(reason) => trace(LeiosKernelEvent.NotVoted(point, reason))
             case Right(election) =>
               (env.now, F.monotonic).flatMapN { (now, armedAt) =>
-                val closesIn = LeiosAnnounceState.picosToNanos(election.view.endsPicos - now)
+                val closesIn = LeiosAnnounceState.picosToNanos(election.endsPicos - now)
                 val closed = closesIn <= Duration.Zero
                 trace(
                   LeiosKernelEvent.VoteScheduled(
                     point,
-                    LeiosAnnounceState.picosToNanos(election.view.window.fromPicos - now),
+                    LeiosAnnounceState.picosToNanos(election.window.fromPicos - now),
                     closesIn
                   )
                 ) *> rounds.update(_.acquired(point, election, closed)) *> timers
@@ -377,7 +377,7 @@ object LeiosVotingRun:
             env.announcements.get.flatMap(ann =>
               LeiosVoteRounds.announcementCheck(
                 age,
-                c.election.view.lHdr,
+                c.election.lHdr,
                 ann.isEquivocated(c.announcing)
               ) match
                 case Some(reason) => notVoted(c, reason)
@@ -396,7 +396,7 @@ object LeiosVotingRun:
             F.monotonic.flatMap(end =>
               trace(LeiosKernelEvent.EbValidated(c.point, reapplied, applied, end - start))
             ) *> env.now.flatMap { now =>
-              val opensIn = LeiosAnnounceState.picosToNanos(c.election.view.window.fromPicos - now)
+              val opensIn = LeiosAnnounceState.picosToNanos(c.election.window.fromPicos - now)
               F.race(noLonger(c), F.sleep(opensIn.max(Duration.Zero))).flatMap {
                 case Left(_)  => F.unit
                 case Right(_) => isCurrent(c).ifM(castVotes(c), F.unit)
@@ -422,7 +422,7 @@ object LeiosVotingRun:
           )
         case Right(vote) =>
           env
-            .addVote(AcceptedVote(vote, c.point.slot, view.committee, view.window))
+            .addVote(AcceptedVote(vote, c.point.slot, view.committee, c.election.window))
             .map(vote -> _)
     }
 

@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVotingDefect,
   TipCommittee,
   ValidationOutcome,
+  VoteWindow,
   VoterElection,
   VotingKey,
   WhetherContinue
@@ -472,7 +473,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Handle
         .allow[LeiosVotesDefect](
           run.votes.accepted(
-            AcceptedVote(v, point.slot, committee, VoterElection(committee, periods, 0).window),
+            AcceptedVote(v, point.slot, committee, VoteWindow.of(periods, 0)),
             LeiosVotes.Verified.unread(v),
             0,
             IO.pure(true)
