@@ -2469,7 +2469,7 @@ object Main extends IOApp:
             onset,
             slotOnset,
             voteDeadline,
-            blockPool.leios.notifications.subscribe,
+            blockPool.leios.fetched.subscribe,
             immutableTipSlot,
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
             run.txCache,

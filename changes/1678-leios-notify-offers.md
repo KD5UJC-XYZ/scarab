@@ -11,3 +11,6 @@
   path. Before, a node catching up relayed old announcements, which an rc-2026w49 peer answers by disconnecting.
 - A vote is relayed over LeiosNotify only until the end of its window, as rc-2026w49's relay log keeps it, so a vote
   the node counts or casts late is not sent to a peer that would disconnect the node for it.
+- An endorser block's body and closure are offered only at the point they were fetched or forged for, as rc-2026w49
+  fetches and offers each point on its own. The store keeps one body per hash, and the node offered it also at
+  another point of the same hash, held to that slot's bound unchecked, which a peer refuses where the bound fell.

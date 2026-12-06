@@ -289,12 +289,13 @@ object LeiosFetchNode:
     * `fatal`, and an exception in one of them to `defect`, each of which stops the node. `onset`
     * places a slot on the wall clock since the system start, and `slotOnset` in picoseconds since
     * the Unix epoch, which the age of an announcement is read from. Its LeiosNotify servers
-    * ([[notifier]]) offer from `notifications`, the store's, pruned to the slot of the immutable
-    * tip `immutableTipNow` reads, and relay a vote until the end of its election slot's vote
-    * window, `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are pulled
-    * from the node's mempool through `pull` ([[LeiosMempoolPull]]), as the reference's fetch
-    * clients pull them (`Ouroboros/Consensus/Network/NodeToNode.hs` 950-952 at 2416493b), and its
-    * handlers keep the node's transaction cache `txCache` ([[LeiosTxCache]]).
+    * ([[notifier]]) offer from `notifications`, the store's acquisitions at the points written for
+    * ([[LeiosAcquired.fetched]]), pruned to the slot of the immutable tip `immutableTipNow` reads,
+    * and relay a vote until the end of its election slot's vote window, `voteDeadline`, in
+    * picoseconds since the Unix epoch. A body's transactions are pulled from the node's mempool
+    * through `pull` ([[LeiosMempoolPull]]), as the reference's fetch clients pull them
+    * (`Ouroboros/Consensus/Network/NodeToNode.hs` 950-952 at 2416493b), and its handlers keep the
+    * node's transaction cache `txCache` ([[LeiosTxCache]]).
     */
   def create[F[_]: Async](
       store: LeiosStore[F],

@@ -50,6 +50,7 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
+  BodyWritten,
   LeiosEbNotification,
   LeiosStore,
   LeiosStoreLocks,
@@ -342,7 +343,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     LeiosNotifyRelay
       .server(
         central,
-        acquired.notifications.subscribe,
+        acquired.fetched.subscribe,
         LeiosVotesSuite.noVotes,
         IO.pure(tip),
         LeiosNotifyRelaySuite.justBegun,
@@ -529,9 +530,18 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       }
   }
 
-  dirs.test("a body already stored is offered for a point announced after it") { dir =>
+  dirs.test("a body stored at another point of its hash is not offered at this one") { dir =>
+    // the store keeps one body per hash and gives it to a point announced after it, but rc-2026w49
+    // fetches each point on its own, so that a point is held to its own slot's bounds, and offers
+    // only what it acquired at a point (`LeiosOutstanding`'s `ebState`, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs:238-251`;
+    // `leiosOfferRelay`, `Ouroboros/Consensus/Leios/NotifyLog.hs:200-217`): the body fetched for
+    // `earlier` is never offered at `p`, a slot whose bound may be lower. The next endorser block's
+    // body, written for its own point, is offered after both announcements: the pump takes the
+    // store's acquisitions in order, so nothing for `p` comes before or after it.
     val p = first.fields.point
     val earlier = EbPoint(w64(p.slot.toBigInt - 1), p.hash)
+    val later = next.fields.point
     (store(dir), Resource.eval(LeiosAcquired.create[IO])).tupled.use { (rocks, acquired) =>
       val notifying = acquired.notifying(rocks)
       for
@@ -542,14 +552,47 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         )
         a <- chainSyncOfA(central, notifying)
         replies <- served(central, acquired, None).use { b =>
-          credited(b, 2) *> peer(a.rolledForward(announcing.dijkstraView, after(certifying))) *>
-            b.next.replicateA(2)
+          for
+            _ <- credited(b, 4)
+            _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
+            _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
+            _ <- ok(notifying.writeEbBody(later, body(2), Vector.empty))
+            replies <- b.next.replicateA(3)
+            rest <- b.poll
+          yield (replies, rest)
         }
       yield assertEquals(
         replies,
-        List(announcementOf(first), Reply.BlockOffer(p, word32(body(1).encoded.size.toLong)))
+        (
+          List(
+            announcementOf(first),
+            announcementOf(next),
+            Reply.BlockOffer(later, word32(body(2).encoded.size.toLong))
+          ),
+          None
+        )
       )
     }
+  }
+
+  test("a write's acquisitions go to the servers only at the point it was written for") {
+    val p = first.fields.point
+    val other = EbPoint(w64(p.slot.toBigInt + 5), p.hash)
+    val size = word32(4000)
+    assertEquals(
+      LeiosAcquired.atPoint(p, size, BodyWritten(Vector(other, p), Vector(other, p), Vector.empty)),
+      Vector(LeiosEbNotification.AcquiredEb(p, size), LeiosEbNotification.AcquiredEbTxs(p))
+    )
+    // the body given to the other point only, or the closure completed there only
+    assertEquals(
+      LeiosAcquired.atPoint(p, size, BodyWritten(Vector(other), Vector(other), Vector.empty)),
+      Vector.empty
+    )
+    assertEquals(
+      LeiosAcquired.closedAt(p, Vector(other, p)),
+      Vector(LeiosEbNotification.AcquiredEbTxs(p))
+    )
+    assertEquals(LeiosAcquired.closedAt(p, Vector(other)), Vector.empty)
   }
 
   dirs.test("the pump takes every offer and every vote, neither lost to the other") { dir =>
@@ -576,7 +619,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         replies <- LeiosNotifyRelay
           .server(
             central,
-            acquired.notifications.subscribe,
+            acquired.fetched.subscribe,
             Resource.pure(voted),
             IO.pure(None),
             LeiosNotifyRelaySuite.justBegun,
@@ -766,7 +809,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         notifier = LeiosNotifyRelay
           .server(
             central,
-            acquired.notifications.subscribe,
+            acquired.fetched.subscribe,
             LeiosVotesSuite.noVotes,
             IO.pure(None),
             LeiosNotifyRelaySuite.justBegun,

@@ -199,7 +199,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   _ => IO.pure(None),
                   LeiosNotifyRelaySuite.justBegun,
                   LeiosNotifyRelaySuite.neverDue,
-                  acquired.notifications.subscribe,
+                  acquired.fetched.subscribe,
                   IO.pure(None),
                   LeiosMempoolPull.none[IO],
                   txCache

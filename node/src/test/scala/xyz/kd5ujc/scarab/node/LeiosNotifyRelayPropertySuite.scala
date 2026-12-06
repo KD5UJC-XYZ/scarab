@@ -26,6 +26,7 @@ import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
+  BodyWritten,
   LeiosEb,
   LeiosEbNotification,
   LeiosStore,
@@ -105,11 +106,13 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       violations: Vector[(Int, Reply, Violation)]
   )
 
-  /** One schedule run against the node's servers, `relayRule` relaying its roll-forwards, every
-    * reply judged by the client checks, with the announcement each header carries read from the
-    * schedule.
+  /** One schedule run against the node's servers, `relayRule` relaying its roll-forwards and the
+    * servers hearing of the store's writes as `offers` says, every reply judged by the client
+    * checks, with the announcement each header carries read from the schedule.
     */
-  private def run(relayRule: RelayRule)(schedule: Vector[Step]): IO[Judged] =
+  private def run(relayRule: RelayRule, offers: Offers = Offers.AtPoint)(
+      schedule: Vector[Step]
+  ): IO[Judged] =
     val anc: Map[Bytes, AnnouncingHeader] =
       schedule
         .collect {
@@ -145,7 +148,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     for
       inbox <- Queue.unbounded[IO, Step]
       outbox <- Queue.unbounded[IO, Vector[(Int, BigInt, Reply)]]
-      control <- TestControl.execute(node(relayRule, inbox, outbox))
+      control <- TestControl.execute(node(relayRule, offers, inbox, outbox))
       _ <- control.advanceAndTick(Start)
       result <- schedule.foldLeftM(Judged(Map.empty, 0, 0, 0, Vector.empty)) { (j, step) =>
         val moved = step match
@@ -170,6 +173,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     */
   private def node(
       relayRule: RelayRule,
+      offers: Offers,
       inbox: Queue[IO, Step],
       outbox: Queue[IO, Vector[(Int, BigInt, Reply)]]
   ): IO[Unit] =
@@ -191,7 +195,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       )
       servers <- Ref.of[IO, Map[Int, Server]](Map.empty)
       _ <- (Peers.traverse_(open(central, immutable, servers, _)) *>
-        served(relayRule, inbox, outbox, central, immutable, chainSync, servers))
+        served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers))
         .guarantee(servers.get.flatMap(_.values.toVector.traverse_(_.release)))
     yield ()
 
@@ -231,6 +235,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
 
   private def served(
       relayRule: RelayRule,
+      offers: Offers,
       inbox: Queue[IO, Step],
       outbox: Queue[IO, Vector[(Int, BigInt, Reply)]],
       central: AtomicCell[IO, LeiosCentral[IO]],
@@ -264,8 +269,22 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
             .ageVerdict(LeiosNotifyHandling.age(at, now))
             .traverse_(LeiosCentral.announced(central, _, announcing(a), IO.unit))
         )
-      case Step.Acquired(n) =>
-        servers.get.flatMap(_.values.toVector.traverse_(_.acquired.offer(n)))
+      case Step.Wrote(point, size, sharing, kind) =>
+        // the store keeps one body and one closure per hash: a write gives them to every point of
+        // the hash announced so far, `sharing`; the servers hear what the node's own channel
+        // publishes ([[LeiosAcquired.fetched]]), or, under rc-2026w47's sharing, every point's
+        val written = kind match
+          case WriteKind.Body =>
+            BodyWritten(sharing, Vector.empty, Vector.empty)
+          case WriteKind.Txs => BodyWritten(Vector.empty, sharing, Vector.empty)
+        val heard = offers match
+          case Offers.AtPoint =>
+            kind match
+              case WriteKind.Body => LeiosAcquired.atPoint(point, Word32.wrap(size.toLong), written)
+              case WriteKind.Txs  => LeiosAcquired.closedAt(point, sharing)
+          case Offers.EveryPoint =>
+            LeiosEbNotification.of(Word32.wrap(size.toLong), written)
+        servers.get.flatMap(_.values.toVector.traverse_(s => heard.traverse_(s.acquired.offer)))
       case Step.Voted(rb, seat) =>
         val vote = signed.copy(
           announcingRbHash = RbHash.fromBytes(tagged(0x20, rb)).getOrElse(fail("not 32 bytes")),
@@ -368,6 +387,22 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   }
 
   test(
+    "a body offered at every point of its hash, as the store shares it, is refused by the checks"
+  ) {
+    // the evasion of #1678's review: an endorser block announced at two slots, its body fetched for
+    // one and offered at the other, is held there to the other slot's bound, which fell
+    // (`ExnLeiosBlockOfferBadSize`); rc-2026w49 fetches and offers each point on its own
+    // (`LeiosOutstanding`'s `ebState`, ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs:238-251`)
+    schedules.traverse(run(RelayRule.Node, Offers.EveryPoint)).map { results =>
+      val refused = results.flatMap(_.violations).map(_._3).collect {
+        case v: Violation.BlockOfferBadSize => v
+      }
+      assert(refused.nonEmpty, "no body was offered at another point of its hash and refused")
+    }
+  }
+
+  test(
     "rc-2026w47's relay of every roll-forward, as a catching-up node's, is refused by the checks"
   ) {
     // the evasion the checks must catch: an announcement relayed at any age is older than a
@@ -414,8 +449,25 @@ object LeiosNotifyRelayPropertySuite:
   val deadline: Word64 => IO[Option[BigInt]] = slot =>
     IO.pure(Some((slot.toBigInt + WindowUntil) * Picos))
 
-  /** The most bytes an endorser block may have, the bound a client holds an offer to. */
-  val MaxEbBodySize: BigInt = 512000
+  /** The most bytes an endorser block of `slot` may have, the bound a client holds an offer to
+    * (`llvMaxEbBodySize` of the slot's ledger view): it falls at [[BoundFalls]], so that an
+    * endorser block announced on both sides of it is held to two bounds.
+    */
+  def maxEbBodySize(slot: BigInt): BigInt = if slot < BoundFalls then 512000 else 40000
+
+  /** The slot from which the endorser-block bound is the lower one. */
+  val BoundFalls: BigInt = Start.toSeconds + 300
+
+  /** What the servers hear of a store write: what it acquired at the point it was written for
+    * ([[LeiosAcquired.fetched]]), or what it gave every point of the hash, as the store's channel
+    * publishes it and as the servers offered before #1678's review.
+    */
+  enum Offers:
+    case AtPoint, EveryPoint
+
+  /** A store write: a body's, or the transactions' that complete a closure. */
+  enum WriteKind:
+    case Body, Txs
 
   /** How many slots the peers' immutable tips forecast past themselves: the stability window. */
   val Horizon: BigInt = 6480
@@ -443,7 +495,7 @@ object LeiosNotifyRelayPropertySuite:
       immTip,
       immTip + Horizon,
       _ * Picos,
-      _ => Some(MaxEbBodySize),
+      slot => Some(maxEbBodySize(slot)),
       slot => ((slot + WindowFrom) * Picos, (slot + WindowUntil) * Picos),
       Skew * Picos
     )
@@ -453,7 +505,7 @@ object LeiosNotifyRelayPropertySuite:
     case RolledForward(a: Announced)
     case Forged(a: Announced)
     case Notified(a: Announced)
-    case Acquired(n: LeiosEbNotification)
+    case Wrote(point: EbPoint, size: BigInt, sharing: Vector[EbPoint], kind: WriteKind)
     case Voted(rb: Int, seat: Int)
     case Requests(peer: Int, n: Int)
     case Reconnect(peer: Int, lag: Int)
@@ -473,8 +525,9 @@ object LeiosNotifyRelayPropertySuite:
       def advanced(by: Int): Built = copy(now = now + by).and(Step.Advance(by.seconds))
     def some[A](as: Vector[A]): Gen[Option[A]] =
       if as.isEmpty then Gen.const(None) else Gen.oneOf(as).map(Some(_))
-    // a new announcement, up to `oldest` slots old; or one of an earlier announcement's election
-    // with another endorser block, an equivocation
+    // a new announcement, up to `oldest` slots old; one of an earlier announcement's election
+    // with another endorser block, an equivocation; or an earlier announcement's endorser block
+    // announced again at another slot, in another election, its body of the same size
     def announcement(b: Built, oldest: Int): Gen[Announced] =
       for
         slot <- Gen.frequency(
@@ -482,12 +535,14 @@ object LeiosNotifyRelayPropertySuite:
           1 -> Gen.choose(b.now - oldest, b.now)
         )
         twin <- Gen.frequency(5 -> Gen.const(Option.empty[Announced]), 1 -> some(b.announced))
+        same <- Gen.frequency(5 -> Gen.const(Option.empty[Announced]), 2 -> some(b.announced))
         pool <- Gen.choose(0, 3)
         eb <- Gen.choose(0, 1000000)
-        size <- Gen.choose(BigInt(1), MaxEbBodySize)
-      yield twin.fold(Announced(b.next, slot, pool, eb, size))(t =>
-        Announced(b.next, t.slot, t.pool, eb, size)
-      )
+        size <- Gen.choose(BigInt(1), maxEbBodySize(slot))
+      yield (twin, same) match
+        case (Some(t), _)                      => Announced(b.next, t.slot, t.pool, eb, size)
+        case (None, Some(o)) if o.slot != slot => Announced(b.next, slot, pool, o.eb, o.size)
+        case (None, _)                         => Announced(b.next, slot, pool, eb, size)
     def announced(b: Built, a: Announced, as: Announced => Step): Built =
       b.copy(next = b.next + 1, announced = b.announced :+ a).and(as(a))
     def voted(b: Built, open: Announced => Boolean): Gen[Built] =
@@ -510,16 +565,20 @@ object LeiosNotifyRelayPropertySuite:
             .map(as => b.and(as(a)))
         )
       )
-      // what the store acquires, at any time after the announcement, once or again
-      val acquired = some(b.announced).flatMap(
+      // what the store writes for a point it fetched, at any time after the announcement, once or
+      // again: a body of the size the point's slot allows, as the fetch holds it to its offer, or
+      // the transactions that complete its closure; the store gives them to every point of the
+      // hash announced so far
+      val acquired = some(b.announced.filter(a => a.size <= maxEbBodySize(a.slot))).flatMap(
         _.fold(Gen.const(b)) { a =>
           val point = EbPoint(Word64.clamped(a.slot), ebHash(a.eb))
+          val sharing = b.announced
+            .filter(_.eb == a.eb)
+            .map(o => EbPoint(Word64.clamped(o.slot), ebHash(o.eb)))
+            .distinct
           Gen
-            .oneOf[LeiosEbNotification](
-              LeiosEbNotification.AcquiredEb(point, Word32.wrap(a.size.toLong)),
-              LeiosEbNotification.AcquiredEbTxs(point)
-            )
-            .map(n => b.and(Step.Acquired(n)))
+            .oneOf(WriteKind.Body, WriteKind.Txs)
+            .map(kind => b.and(Step.Wrote(point, a.size, sharing, kind)))
         }
       )
       // a vote the vote state counted: for an announcement the node accepted, within its window,
