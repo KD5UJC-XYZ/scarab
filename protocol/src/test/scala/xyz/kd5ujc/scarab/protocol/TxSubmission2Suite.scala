@@ -247,27 +247,54 @@ class TxSubmission2Suite extends munit.FunSuite:
     })
     assert(next.requestTxs(Vector(second.transactionId)).isRight)
   }
-  test("inventory and wire collections have independent fixed eight-item bounds") {
+  test("inventory and wire collections have no item bound but the state's byte limit") {
     assert(TxSubmission2.Inventory.create(Vector.fill(2)(offer)) match {
       case Left(ProtocolError.DuplicateOfferID) => true
       case _                                    => false
     })
-    assert(TxSubmission2.Inventory.create(Vector.fill(9)(offer)) match {
-      case Left(ProtocolError.BatchLimitExceeded(_, _)) => true
-      case _                                            => false
-    })
-    val wire =
-      "82029f" + ("82065820d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c" * 9) + "ff"
-    assert(TxSubmission2.decode(State.Idle, Role.Server, hex(wire)) match {
-      case Left(ProtocolError.BatchLimitExceeded(_, _)) => true
-      case _                                            => false
-    })
-    assert(
-      TxSubmission2.encode(State.Txs, Role.Client, Message.ReplyTxs(Vector.fill(9)(tx))) match {
-        case Left(ProtocolError.BatchLimitExceeded(_, _)) => true
-        case _                                            => false
-      }
+    val nine = (0 until 9).toVector.map(n => offer.copy(transactionId = hex(f"$n%02x" * 32)))
+    assert(TxSubmission2.Inventory.create(nine).isRight)
+    // a TxSubmissionLogicV2 peer asks for up to ten ids and ten bodies at once (#338); the
+    // reference's codec reads a list of any length the state's byte limit holds
+    // (`TxSubmission2/Codec.hs:407-436`, ouroboros-network c45735a5 and 4646039f)
+    val entry = "82065820d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c"
+    Vector(9, 10, 11, 100).foreach { n =>
+      val wire = hex("82029f" + entry * n + "ff")
+      val ids = Message.RequestTxs(Vector.fill(n)(id))
+      assertEquals(TxSubmission2.decode(State.Idle, Role.Server, wire), Right(ids))
+      assertEquals(TxSubmission2.encode(State.Idle, Role.Server, ids), Right(wire))
+      val replies = Message.ReplyTxs(Vector.fill(n)(tx))
+      val reply = hex("82039f" + "8206d8184584a0a0f5f6" * n + "ff")
+      assertEquals(TxSubmission2.decode(State.Txs, Role.Client, reply), Right(replies))
+      assertEquals(TxSubmission2.encode(State.Txs, Role.Client, replies), Right(reply))
+      val offers = Message.ReplyIds(Vector.fill(n)(offer))
+      val offered = hex("82019f" + ("82" + entry + "0a") * n + "ff")
+      assertEquals(TxSubmission2.decode(State.Ids(false), Role.Client, offered), Right(offers))
+      assertEquals(TxSubmission2.encode(State.Ids(false), Role.Client, offers), Right(offered))
+    }
+    // in `StIdle` the bound is `smallByteLimit`: 65,535 bytes hold 1,820 ids of 36 bytes and the
+    // four bytes around them, and one more is a message past it
+    val most = (65535 - 4) / (entry.length / 2)
+    assertEquals(most, 1820)
+    assertEquals(
+      TxSubmission2.decode(State.Idle, Role.Server, hex("82029f" + entry * most + "ff")),
+      Right(Message.RequestTxs(Vector.fill(most)(id)))
     )
+    assertEquals(
+      TxSubmission2.encode(State.Idle, Role.Server, Message.RequestTxs(Vector.fill(most + 1)(id))),
+      Left(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      TxSubmission2
+        .decodePrefix(State.Idle, Role.Server, hex("82029f" + entry * (most + 1) + "ff")),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    // `StTxIds` and `StTxs` take `largeByteLimit`, 2,500,000 bytes
+    assertEquals(TxSubmission2.maxMessageBytes(State.Ids(true)), 2500000)
+    assertEquals(TxSubmission2.maxMessageBytes(State.Ids(false)), 2500000)
+    assertEquals(TxSubmission2.maxMessageBytes(State.Txs), 2500000)
+    assertEquals(TxSubmission2.maxMessageBytes(State.Idle), 65535)
+    assertEquals(TxSubmission2.maxMessageBytes(State.Init), 65535)
   }
 
   test("large protocol messages segment into uint16 SDUs without widening legacy API") {

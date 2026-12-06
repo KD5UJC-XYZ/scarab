@@ -80,8 +80,9 @@ one message may pass the budget.
 Message byte limits apply to complete messages too, including when multiple messages arrive in one
 SDU. TxSubmission keeps at most 10 unacknowledged IDs; repeated nonblocking requests cannot grow it
 without acknowledgement. Duplicate/unadvertised body requests and excess/duplicate offers are protocol
-violations. Body replies have 10 s; blocking ID waits remain indefinite. The existing local profile still
-limits each reply to eight items/524,400bytes and each original transaction to 65,536 bytes. The
+violations. Body replies have 10 s; blocking ID waits remain indefinite. A message takes the reference's
+byte limit of its state (65,535 bytes for a request, 2,500,000 for a reply) and its lists any length within
+it; each original transaction is still limited to 65,536 bytes. The
 [network-limit matrix](../design/network-limits.md) gives every protocol state, the reference pin, queue
 budgets and the remaining explicit local limits.
 

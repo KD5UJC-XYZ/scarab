@@ -422,6 +422,9 @@ def main():
                     help="highest node-to-node version the Scala node and the Haskell relay offer. 15 is the reference's "
                          "default (latestReleasedNodeVersion of cardano-node 11.1.3); 16 turns ExperimentalProtocolsEnabled on "
                          "in both configurations, which is how the reference offers it")
+    rl.add_argument("--tx-submission-logic", choices=["V1", "V2"], default=None,
+                    help="TxSubmissionLogicVersion of every reference node (the pools and the Haskell relay), with their "
+                         "inbound TxSubmission2 traces at Debug; unset leaves the cluster's configuration as written")
     rl.add_argument("--keep", action="store_true", help="leave the cluster running")
     rl.add_argument("--keep-data", action="store_true", help="keep the run directory")
     rl.set_defaults(run=relay)

@@ -142,7 +142,10 @@ object Traced:
         "scriptIntegrityHashChecked" -> u.integrityChecked.asJson
       )
     case FollowerEvent.Reconnecting(reason, attempt) =>
-      EventKind.Reconnecting.line("reason" -> reason.message.asJson, "attempt" -> attempt.asJson)
+      EventKind.Reconnecting.line(
+        List("reason" -> reason.message.asJson, "attempt" -> attempt.asJson) ++
+          approvedDeviation(reason).map("approvedDeviation" -> _)*
+      )
     case FollowerEvent.NoVerdict(at, cause, attempt, retry) =>
       val fields = List(
         "block" -> point(at),
@@ -187,6 +190,29 @@ object Traced:
         val head = if i == 0 then t.toString else s"Caused by: $t"
         (head +: shown) ++ Option.when(more > 0)(s"\t... $more more")
       }
+
+  /** The approved deviation a lost connection is the firing of, where it is one: Scarab's side that
+    * offers transactions refused a body asked for again under the same advertisement, which the
+    * reference does not refuse (ADR 0008, amendment of 2026-11-14, requests for transaction
+    * bodies). The refusal's `reason` is the reference's `ProtocolErrorRequestedUnavailableTx`
+    * (CNF-3); this field tells the deviation apart, so that its firings can be counted and the
+    * approval's condition, that no honest peer is refused, checked.
+    */
+  private[log] def approvedDeviation(reason: xyz.kd5ujc.scarab.ledger.PeerError): Option[Json] =
+    reason match
+      case xyz.kd5ujc.scarab.ledger.PeerError.Protocol(
+            xyz.kd5ujc.scarab.protocol.NetworkError.TxSubmission(
+              xyz.kd5ujc.scarab.protocol.TxSubmissionPolicy.Violation.AlreadyRequested(id)
+            )
+          ) =>
+        Some(
+          Json.obj(
+            "record" -> "ADR 0008, amendment of 2026-11-14 (requests for transaction bodies)".asJson,
+            "rule" -> "AlreadyRequested".asJson,
+            "txId" -> id.hex.asJson
+          )
+        )
+      case _ => None
 
   /** The `kind` field of a cause of no verdict. */
   private[log] def noVerdictKind(cause: xyz.kd5ujc.scarab.consensus.BlockNoVerdict): String =

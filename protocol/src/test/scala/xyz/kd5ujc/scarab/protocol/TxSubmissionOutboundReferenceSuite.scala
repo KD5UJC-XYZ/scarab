@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.protocol
+
+import munit.ScalaCheckSuite
+import org.scalacheck.{Gen, Prop}
+import org.scalacheck.Prop.forAll
+import org.scalacheck.rng.Seed
+import xyz.kd5ujc.scarab.codec.Bytes
+
+import TxSubmission2Fixtures.given
+import ChainSync.{DecodeResult, Role}
+import TxSubmission2.{Message, State}
+
+/** The side that offers transactions ([[TxSubmissionPolicy.acknowledge]] and
+  * [[TxSubmissionPolicy.bodies]]) against a transcription of the reference's, made here apart from
+  * the code under test: `recvMsgRequestTxIds` and `recvMsgRequestTxs` of `txSubmissionOutbound`
+  * (`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs:106-209`, ouroboros-network
+  * 4646039f, which cardano-node 11.2.1 links; the same at 2fb69829 and 2f1c154f; and `:131-273` at
+  * 7732e7ec, the w49 build's, under `TxOutboundV_1` and `TxOutboundV_2`), and the body check of
+  * c45735a5 (`:171-193`), which cardano-node 11.1.3 links. Over generated sequences of requests,
+  * each accepted or refused for the same reason, with two named exceptions, both approved
+  * deviations of ADR 0008: a body asked for again under the same advertisement
+  * ([[TxSubmissionPolicy.Violation.AlreadyRequested]], amendment of 2026-11-14, requests for
+  * transaction bodies) and, against c45735a5 alone, an id named twice in one request (D1).
+  */
+class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
+  import TxSubmissionPolicy.{Advertised, Violation}
+
+  /** `TxSubmissionProtocolError` (`Outbound.hs:46-55` at ouroboros-network 4646039f). */
+  private enum Refusal derives CanEqual:
+    case AckedTooManyTxids
+    case RequestedNothing
+    case RequestedTooManyTxids(reqNo: Int, unackedNo: Int, maxUnacked: Int)
+    case RequestBlocking
+    case RequestNonBlocking
+    case RequestedUnavailableTx
+    case DuplicateTxIds(txid: Bytes)
+
+  /** The reference's side that offers transactions, its state the ids of `unackedSeq`, oldest
+    * first.
+    */
+  private object Reference:
+    val maxUnacked = 10
+
+    /** `recvMsgRequestTxIds` (`Outbound.hs:131-228` at 7732e7ec; `:106-172` at 4646039f, which has
+      * `TxOutboundV_1` 's rule alone): the ids left unacknowledged, and how many the reply takes.
+      */
+    def requestTxIds(
+        unackedSeq: Vector[Bytes],
+        blocking: Boolean,
+        ackNo: Int,
+        reqNo0: Int,
+        version: TxSubmissionPolicy.OutboundVersion
+    ): Either[Refusal, (Vector[Bytes], Int)] =
+      val unackedNo = unackedSeq.size
+      if ackNo > unackedNo then Left(Refusal.AckedTooManyTxids)
+      else
+        val reqNo = version match
+          case TxSubmissionPolicy.OutboundVersion.V1 => reqNo0
+          case TxSubmissionPolicy.OutboundVersion.V2 => reqNo0.min(maxUnacked - (unackedNo - ackNo))
+        if unackedNo - ackNo + reqNo > maxUnacked then
+          Left(Refusal.RequestedTooManyTxids(reqNo, unackedNo, maxUnacked))
+        else
+          val unackedSeq1 = unackedSeq.drop(ackNo)
+          if blocking then
+            if reqNo0 == 0 then Left(Refusal.RequestedNothing)
+            else if unackedSeq1.nonEmpty then Left(Refusal.RequestBlocking)
+            else if reqNo == 0 then
+              Left(Refusal.RequestedTooManyTxids(reqNo0, unackedNo, maxUnacked))
+            else Right((unackedSeq1, reqNo))
+          else if reqNo0 == 0 && ackNo == 0 then Left(Refusal.RequestedNothing)
+          else if unackedSeq1.isEmpty then Left(Refusal.RequestNonBlocking)
+          else Right((unackedSeq1, reqNo))
+
+    /** `recvMsgRequestTxs` (`Outbound.hs:179-209` at 4646039f): `foldr lookupTxIds`, from the last
+      * id to the first, the first failure from the end the refusal.
+      */
+    def requestTxs(unackedSeq: Vector[Bytes], txids: List[Bytes]): Option[Refusal] =
+      txids
+        .foldRight[Either[Refusal, Set[Bytes]]](Right(Set.empty)) {
+          case (_, failed @ Left(_)) => failed
+          case (txid, Right(seen)) =>
+            val seen1 = seen + txid
+            if seen1.size == seen.size then Left(Refusal.DuplicateTxIds(txid))
+            else if !unackedSeq.contains(txid) then Left(Refusal.RequestedUnavailableTx)
+            else Right(seen1)
+        }
+        .left
+        .toOption
+
+    /** The body check of c45735a5 (`Outbound.hs:171-193`): any id outside the window, whatever its
+      * place; a duplicate is served twice.
+      */
+    def requestTxsLinked(unackedSeq: Vector[Bytes], txids: List[Bytes]): Option[Refusal] =
+      Option.when(txids.exists(!unackedSeq.contains(_)))(Refusal.RequestedUnavailableTx)
+
+  /** The approved rule over the reference's check: an advertisement asked for is marked, and an id
+    * whose advertisements are all marked is refused where the reference would look it up.
+    */
+  private def approved(
+      marks: Vector[(Bytes, Boolean)],
+      txids: List[Bytes]
+  ): Either[Violation, Vector[(Bytes, Boolean)]] =
+    txids
+      .foldRight[Either[Violation, (Set[Bytes], Vector[(Bytes, Boolean)])]](
+        Right((Set.empty, marks))
+      ) {
+        case (_, failed @ Left(_)) => failed
+        case (txid, Right((seen, window))) =>
+          if seen(txid) then Left(Violation.DuplicateTxIds(txid))
+          else if !window.exists(_._1 == txid) then Left(Violation.RequestedUnavailableTx)
+          else
+            window.indexWhere((t, asked) => t == txid && !asked) match
+              case -1 => Left(Violation.AlreadyRequested(txid))
+              case at => Right((seen + txid, window.updated(at, (txid, true))))
+      }
+      .map(_._2)
+
+  /** The reference's constructor of a refusal of Scarab's, where it has one. */
+  private def asReference(violation: Violation): Option[Refusal] = violation match
+    case Violation.AckedTooManyTxids              => Some(Refusal.AckedTooManyTxids)
+    case Violation.RequestedNothing               => Some(Refusal.RequestedNothing)
+    case Violation.RequestedTooManyTxids(r, n, m) => Some(Refusal.RequestedTooManyTxids(r, n, m))
+    case Violation.RequestBlocking                => Some(Refusal.RequestBlocking)
+    case Violation.RequestNonBlocking             => Some(Refusal.RequestNonBlocking)
+    case Violation.RequestedUnavailableTx         => Some(Refusal.RequestedUnavailableTx)
+    case Violation.DuplicateTxIds(id)             => Some(Refusal.DuplicateTxIds(id))
+    case Violation.AlreadyRequested(_) | Violation.Counts(_, _) | Violation.ExcessOffers(_, _) |
+        Violation.DuplicateOffer =>
+      None
+
+  private def id(n: Int): Bytes = Bytes(Vector.fill(31)(0.toByte) :+ n.toByte)
+
+  /** A request of the peer. The ids a reply offers come from a small alphabet, so that a
+    * transaction is offered again (a mempool that took it back); a request for bodies names ids of
+    * the window, ids never offered, and the same id twice.
+    */
+  private enum Step:
+    case Ids(
+        blocking: Boolean,
+        ack: Int,
+        request: Int,
+        offered: List[Int],
+        version: TxSubmissionPolicy.OutboundVersion
+    )
+    case Txs(picks: List[Either[Int, Int]])
+
+  // mostly the requests of an honest peer, so that sequences go on, and the counts of a hostile one
+  private val acknowledged: Gen[Int] =
+    Gen.frequency(
+      6 -> Gen.const(0),
+      4 -> Gen.choose(1, 4),
+      2 -> Gen.choose(0, 12),
+      1 -> Gen.const(65535)
+    )
+  private val requested: Gen[Int] =
+    Gen.frequency(
+      6 -> Gen.choose(1, 4),
+      2 -> Gen.const(0),
+      2 -> Gen.choose(0, 12),
+      1 -> Gen.const(65535)
+    )
+  private val step: Gen[Step] = Gen.frequency(
+    3 -> (for
+      blocking <- Gen.oneOf(true, false)
+      ack <- acknowledged
+      request <- requested
+      offered <- Gen.listOfN(12, Gen.choose(0, 5))
+      version <- Gen.oneOf(TxSubmissionPolicy.OutboundVersion.values.toSeq)
+    yield Step.Ids(blocking, ack, request, offered, version)),
+    2 -> Gen
+      .choose(0, 6)
+      .flatMap(
+        Gen.listOfN(
+          _,
+          Gen.frequency(
+            12 -> Gen.choose(0, 3).map(Left(_)),
+            2 -> Gen.choose(4, 9).map(Left(_)),
+            1 -> Gen.const(Right(9))
+          )
+        )
+      )
+      .map(Step.Txs(_))
+  )
+
+  /** What one sequence came to: each step's reference verdict, the reason Scarab gave, and whether
+    * every check held.
+    */
+  private final case class Run(
+      reasons: Vector[Option[Refusal]],
+      approvedOnly: Int,
+      linkedOnly: Int,
+      held: Boolean,
+      failures: Vector[String]
+  )
+
+  private final case class Window(
+      reference: Vector[Bytes],
+      scarab: Vector[Advertised[Bytes]],
+      marks: Vector[(Bytes, Boolean)]
+  )
+
+  /** The steps until the first refusal, which ends the connection on both sides. */
+  private def run(steps: List[Step]): Run =
+    @scala.annotation.tailrec
+    def go(rest: List[Step], window: Window, acc: Run): Run = rest match
+      case Nil => acc
+      case Step.Ids(blocking, ack, request, alphabet, version) :: tail =>
+        val reference = Reference.requestTxIds(window.reference, blocking, ack, request, version)
+        val scarab = TxSubmissionPolicy.acknowledge(window.scarab, blocking, ack, request, version)
+        val answered =
+          scarab.toOption.map(r => TxSubmissionPolicy.answered(version, r.size, request))
+        val same = reference.left.toOption == scarab.left.toOption.flatMap(asReference) &&
+          reference.isRight == scarab.isRight &&
+          scarab.toOption.forall(_.map(_.id) == reference.fold(_ => Vector.empty, _._1)) &&
+          answered == reference.toOption.map(_._2)
+        val checked = acc.copy(
+          reasons = acc.reasons :+ reference.left.toOption,
+          held = acc.held && same,
+          failures = if same then acc.failures
+          else
+            acc.failures :+ s"ids($blocking, $ack, $request, $version): $reference against $scarab"
+        )
+        (reference, scarab) match
+          case (Right((kept, reqNo)), Right(retained)) =>
+            // the reply holds at most the ids it answers with, never fewer than one when blocking
+            val offered =
+              alphabet.distinct.take(reqNo.max(if blocking then 1 else 0)).map(id).toVector
+            go(
+              tail,
+              Window(
+                kept ++ offered,
+                retained ++ offered.map(Advertised(_)),
+                window.marks.drop(ack) ++ offered.map((_, false))
+              ),
+              checked
+            )
+          case _ => checked
+      case Step.Txs(picks) :: tail =>
+        val txids = picks.map(_.fold(n => window.reference.lift(n).getOrElse(id(200 + n)), id))
+        val reference = Reference.requestTxs(window.reference, txids)
+        val linked = Reference.requestTxsLinked(window.reference, txids)
+        val expected = approved(window.marks, txids)
+        val scarab = TxSubmissionPolicy.bodies(window.scarab, txids.toVector)
+        // Scarab gives the reference's verdict and reason, but under the approved rule
+        val exact = scarab.left.toOption == expected.left.toOption &&
+          scarab.toOption.map(_.map(a => (a.id, a.requested))) == expected.toOption
+        // and differs from the reference only by a body asked for again
+        val narrow = scarab.left.toOption.flatMap(asReference) == reference ||
+          scarab.left.toOption.exists {
+            case Violation.AlreadyRequested(_) => true
+            case _                             => false
+          }
+        // against c45735a5, also by D1: a refusal there is one here, and a refusal here that
+        // c45735a5 does not make names an id twice or one asked for again
+        val againstLinked = linked.isEmpty || scarab.isLeft
+        val linkedDiffers = linked.isEmpty && scarab.isLeft && reference.isEmpty
+        val d1 = !linkedDiffers || scarab.left.toOption.exists {
+          case Violation.AlreadyRequested(_) | Violation.DuplicateTxIds(_) => true
+          case _                                                           => false
+        }
+        val held = exact && narrow && againstLinked && d1
+        val checked = acc.copy(
+          reasons = acc.reasons :+ reference,
+          approvedOnly = acc.approvedOnly + (if reference.isEmpty && scarab.isLeft then 1 else 0),
+          linkedOnly =
+            acc.linkedOnly + (if linked.isEmpty && scarab.isLeft && reference.nonEmpty then 1
+                              else 0),
+          held = acc.held && held,
+          failures =
+            if held then acc.failures
+            else
+              acc.failures :+ s"txs($txids): reference $reference, c45735a5 $linked, " +
+                s"approved $expected, Scarab $scarab"
+        )
+        scarab match
+          case Right(marked) =>
+            go(
+              tail,
+              window.copy(scarab = marked, marks = expected.getOrElse(window.marks)),
+              checked
+            )
+          case Left(_) => checked
+    go(
+      steps,
+      Window(Vector.empty, Vector.empty, Vector.empty),
+      Run(Vector.empty, 0, 0, true, Vector.empty)
+    )
+
+  private val sequences: Gen[List[Step]] = Gen.choose(1, 40).flatMap(Gen.listOfN(_, step))
+
+  property("each request is accepted or refused as the reference's outbound side does it"):
+    forAll(sequences) { steps =>
+      val result = run(steps)
+      Prop(result.held) :| result.failures.mkString("\n")
+    }
+
+  test("the generated requests reach every refusal of the reference, and both exceptions"):
+    val parameters = Gen.Parameters.default
+    val runs = (0 until 3000).map(n => run(sequences.pureApply(parameters, Seed(n.toLong))))
+    assert(runs.forall(_.held), runs.flatMap(_.failures).take(5).mkString("\n"))
+    assertEquals(
+      runs.flatMap(_.reasons.flatten).map(_.productPrefix).toSet,
+      Set(
+        "AckedTooManyTxids",
+        "RequestedNothing",
+        "RequestedTooManyTxids",
+        "RequestBlocking",
+        "RequestNonBlocking",
+        "RequestedUnavailableTx",
+        "DuplicateTxIds"
+      )
+    )
+    assert(runs.map(_.approvedOnly).sum > 0, "no body asked for again under its advertisement")
+    assert(runs.map(_.linkedOnly).sum > 0, "no request that only c45735a5 serves")
+
+  property("a request of any counts a Word16 holds is read and written"):
+    // `decodeWord16` (`TxSubmission2/Codec.hs:398-405`, ouroboros-network c45735a5 and 4646039f)
+    forAll(Gen.oneOf(true, false), Gen.choose(0, 65535), Gen.choose(0, 65535)) {
+      (blocking, ack, request) =>
+        TxSubmission2
+          .encode(State.Idle, Role.Server, Message.RequestIds(blocking, ack, request))
+          .flatMap(TxSubmission2.decode(State.Idle, Role.Server, _)) ==
+          Right(Message.RequestIds(blocking, ack, request))
+    }
+
+  property("MsgRequestTxs of any number of ids is read while it fits StIdle's byte limit"):
+    val one = "82065820" + id(1).hex
+    forAll(Gen.frequency(3 -> Gen.choose(0, 20), 1 -> Gen.choose(1800, 1840))) { n =>
+      val wire = Bytes.fromHex("82029f" + one * n + "ff").fold(e => fail(e.toString), identity)
+      val read = TxSubmission2.decodePrefix(State.Idle, Role.Server, wire)
+      if wire.size <= 65535 then
+        read == DecodeResult.Decoded(Message.RequestTxs(Vector.fill(n)(id(1))), wire.size)
+      else read == DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    }

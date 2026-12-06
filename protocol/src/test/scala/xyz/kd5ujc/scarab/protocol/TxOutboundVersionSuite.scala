@@ -25,7 +25,7 @@ class TxOutboundVersionSuite extends munit.FunSuite:
   test("a request past the window is a violation under V1 and answered with what fits under V2") {
     assertEquals(
       acknowledge(five, blocking = false, ack = 0, request = 10, OutboundVersion.V1),
-      Left(Violation.Outstanding(5, 10))
+      Left(Violation.RequestedTooManyTxids(10, 5, 10))
     )
     assertEquals(
       acknowledge(five, blocking = false, ack = 0, request = 10, OutboundVersion.V2),
@@ -49,7 +49,7 @@ class TxOutboundVersionSuite extends munit.FunSuite:
     assertEquals(answered(OutboundVersion.V2, 10, 3), 0)
     assertEquals(
       acknowledge(ten, blocking = false, ack = 0, request = 3, OutboundVersion.V1),
-      Left(Violation.Outstanding(10, 3))
+      Left(Violation.RequestedTooManyTxids(3, 10, 10))
     )
   }
 
@@ -57,22 +57,22 @@ class TxOutboundVersionSuite extends munit.FunSuite:
     OutboundVersion.values.foreach { v =>
       assertEquals(
         acknowledge(five, blocking = false, ack = 0, request = 0, v),
-        Left(Violation.EmptyRequest),
+        Left(Violation.RequestedNothing),
         v.toString
       )
       assertEquals(
         acknowledge(five, blocking = true, ack = 0, request = 1, v),
-        Left(Violation.BlockingWithOutstanding(5)),
+        Left(Violation.RequestBlocking),
         v.toString
       )
       assertEquals(
         acknowledge(five, blocking = false, ack = 6, request = 1, v),
-        Left(Violation.Acknowledgement(6, 5)),
+        Left(Violation.AckedTooManyTxids),
         v.toString
       )
       assertEquals(
         acknowledge(Vector.empty[Unit], blocking = false, ack = 0, request = 1, v),
-        Left(Violation.NonBlockingWithoutOutstanding),
+        Left(Violation.RequestNonBlocking),
         v.toString
       )
     }

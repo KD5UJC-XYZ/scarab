@@ -365,8 +365,6 @@ private[scarab] object BaseDecoders:
             case None => bad(ProtocolError.TruncatedList)
             case Some(b) if b == 0xff.toByte =>
               r.read(); collected
-            case Some(_) if collected.sizeIs >= TxSubmission2.MaxBatch =>
-              bad(ProtocolError.BatchLimitExceeded(collected.size, TxSubmission2.MaxBatch))
             case Some(_) => loop(collected :+ f())
         loop(Vector.empty)
       def uint16(): Int =
