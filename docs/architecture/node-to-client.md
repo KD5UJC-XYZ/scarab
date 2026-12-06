@@ -14,10 +14,10 @@ a transaction in the era's types (`Rejection.ConwayRefused`, the non-empty list 
 `ConwayLedgerPredFailure`), and `ConwayFailureCbor` writes it constructor by constructor as the
 ledger's `EncCBOR` instances do (constructor tag first, a `Mismatch` as two fields in line, reversed
 where the ledger swaps them, sets under tag 258, `StrictMaybe` as an empty or one-element list). From
-Shelley to Babbage the pool's rules refuse with the flat failures (`LedgerFailure.Rejected(txId,
-PredicateFailure)`), which `PreConwayFailureCbor` writes as each earlier era's own instances do. `LocalSubmission.reasonItem` wraps the failures as the hard-fork
+Shelley to Babbage the pool's rules refuse with the era's own typed failures (`EarlierPoolLedger`, the era's LEDGER),
+which `LedgerFailureCbor.applyTxError` writes as each earlier era's own instances do. `LocalSubmission.reasonItem` wraps the failures as the hard-fork
 combinator's `ApplyTxErr` of the pool's era: `[[6, [failure, ...]]]` in Conway, the era's own instances
-before it (a failure that has no encoding there has no reply, `NoEncoding`); a transaction of another
+before it (a failure that has no encoding there has no reply, `LedgerFailureCbor.NoReferenceEncoding`); a transaction of another
 era that does not reach the pool's gets the era mismatch `[[era, name], [ledger era, name]]` (#934). The
 node's own refusals (a duplicate, a full pool, a validation too slow, no ledger) are Conway's free-text
 `ConwayMempoolFailure`, and have no reply under a Dijkstra ledger. The encoders share their leaf writers and the hard-fork wrapper
@@ -25,7 +25,7 @@ node's own refusals (a duplicate, a full pool, a validation too slow, no ledger)
 refusals are written from its era rules' failures alone (`ConwayFailureCbor`). No failure carries a rule name as its identity (`ruleName` is derived from the
 case). In Conway the LEDGER-level checks (treasury value, reference-script size,
 withdrawals), CERTS and GOV run before UTXOW, as in the ledger, and a submitted transaction is judged
-by the ledger's MEMPOOL rule; from Shelley to Babbage the pool applies the era's LEDGER rule (`EarlierLedger`), as
+by the ledger's MEMPOOL rule; from Shelley to Babbage the pool applies the era's LEDGER rule (`EarlierPoolLedger`), as
 the reference's mempool does in those eras, where Conway's applies MEMPOOL (the `ApplyTx` instances,
 `Shelley/API/Mempool.hs:325-344` and `Conway.hs:50-59`, cardano-ledger `f649f975`). Either is run under the
 accumulating judgment (`rules/Judge.scala`,

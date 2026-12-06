@@ -339,7 +339,7 @@ class ShelleyLedgerSuite extends FunSuite:
   // either flag"); a payment accepted in every era and the refusals of an unbalanced, underpaid,
   // unsigned, unknown-input, too-small and late transaction in every era (`PreConwayRulesSuite`
   // "a balanced signed transfer is accepted in every era" and "rules reject unbalanced, underpaid,
-  // unsigned and mis-timed transactions").
+  // unsigned and mis-timed transactions, as each era says").
   //
   // Not held for Babbage: the comparison of the flat LEDGER on `RuleT` with the reference's stack
   // (`Kleisli` over `StateT` over `Either`) on a registration with a delegation and on an underpaid
@@ -347,7 +347,10 @@ class ShelleyLedgerSuite extends FunSuite:
   // TICK (`TickRulesSuite` "the rule is its own: RuleT and the reference stack (Kleisli over StateT
   // over Either) agree") and for Conway's LEDGER on the era types (`ConwayLedgerSuite` "the rules
   // are not tied to their interpreter: RuleT and the reference stack agree"); the outcomes of the
-  // two Babbage transactions are held on `RuleT` here.
+  // two Babbage transactions are held on `RuleT`: the registration with a delegation here ("a
+  // stake key is registered with its pointer, delegated, then deregistered, in every era"), the
+  // underpaid transaction in `PreConwayRulesSuite` "rules reject unbalanced, underpaid, unsigned and
+  // mis-timed transactions, as each era says".
 
   // ---- UTXOW and UTXO
 
