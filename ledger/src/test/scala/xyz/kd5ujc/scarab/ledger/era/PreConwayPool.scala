@@ -119,15 +119,16 @@ object PreConwayPool:
     * evaluator, verifiers and decoder, the system start its clock gives at slot 0, and one era with
     * no end over the test geometry ([[ConwayTestKit.contextOf]]). A bounded clock's horizon is not
     * kept, as the node's pool keeps a forecast's (`EarlierPool`): a test of the horizon judges by
-    * the pool itself (`PastHorizonReferenceSuite`).
+    * the pool itself (`PastHorizonReferenceSuite`). The rules' globals and that era's geometry are
+    * `globals` where given, a chain's own, rather than the test ledger's.
     */
-  def judging(ctx: TxEnv): LedgerMempoolRun.Judging =
+  def judging(ctx: TxEnv, globals: Option[Globals] = None): LedgerMempoolRun.Judging =
     val context = ConwayTestKit.contextOf(ctx)
     LedgerMempoolRun.Judging(
-      globalsOf(ctx),
+      globals.getOrElse(globalsOf(ctx)),
       context.netId,
       context.systemStart,
-      context.epochInfo,
+      globals.fold(context.epochInfo)(ConwayTestKit.epochInfo),
       ctx.evaluator,
       ctx.verdicts,
       ctx.decoder
@@ -144,11 +145,12 @@ object PreConwayPool:
       pp: ProtocolParams,
       parts: Block.Transaction,
       ctx: TxEnv = TestLedger.env,
-      txIx: TxIx = TxIx.minBound
+      txIx: TxIx = TxIx.minBound,
+      globals: Option[Globals] = None
   )(using
       o: Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
-    judgeIn[E](nes.es.ls, nes.es.chainAccount, pp, parts, ctx, txIx)
+    judgeIn[E](nes.es.ls, nes.es.chainAccount, pp, parts, ctx, txIx, globals)
 
   /** [[judge]] from the ledger state `state`, the treasury and reserves `account`. */
   def judgeIn[E <: EraTag](
@@ -157,7 +159,8 @@ object PreConwayPool:
       pp: ProtocolParams,
       parts: Block.Transaction,
       ctx: TxEnv = TestLedger.env,
-      txIx: TxIx = TxIx.minBound
+      txIx: TxIx = TxIx.minBound,
+      globals: Option[Globals] = None
   )(using
       o: Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
@@ -165,7 +168,7 @@ object PreConwayPool:
     val params = o.params(pp).fold(e => fail(s"parameters: $e"), identity)
     val run = o.era.run
     run.applyTxWithValidation(
-      judging(ctx),
+      judging(ctx, globals),
       run.mkMempoolEnv(ctx.slot, params, account).copy(ledgerIx = txIx),
       state,
       tx,
@@ -188,7 +191,8 @@ object PreConwayPool:
       isValid: Boolean = true,
       ctx: TxEnv = TestLedger.env,
       bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty,
-      txIx: TxIx = TxIx.minBound
+      txIx: TxIx = TxIx.minBound,
+      globals: Option[Globals] = None
   )(using
       o: Of[E],
       era: ShelleyBasedEra[E]
@@ -199,7 +203,8 @@ object PreConwayPool:
       EraLedger.curPParams(nes.es.ls.utxo.gov),
       parts(tx, signers, o.legacyOutputs, bootstrap),
       ctx,
-      txIx
+      txIx,
+      globals
     ).map((ls, _) => nes.copy(es = nes.es.copy(ls = ls)))
 
   /** The id of the flat test body `body` as the era `E` reads it: the hash of its encoding. */
