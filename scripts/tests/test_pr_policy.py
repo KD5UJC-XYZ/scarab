@@ -479,6 +479,21 @@ class StampTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "no review covers"):
             self.check(1, [loop])
 
+    def test_an_amended_tip_or_a_moved_merge_base_needs_a_review_of_the_whole_diff(self):
+        # The reviewed tip B is amended to B': codex_review.py's --base B resolves to the common ancestor A, which no
+        # review names, so the chain breaks; a review of the whole diff from the merge base covers B'.
+        full_b = comment(11, stamped("high", head=self.EARLIER))
+        fixes_from_a = comment(12, stamped("high", head=self.HEAD, scope="fixes", start=self.OTHER))
+        with self.assertRaisesRegex(policy.PolicyError, "no review covers the final head"):
+            self.check(1, [full_b, fixes_from_a])
+        self.assertEqual(self.check(1, [full_b, fixes_from_a, comment(13, stamped("high"))]), 1)
+        # The target merged into the branch moves the merge base: the full review's root no longer matches.
+        fixes_from_b = comment(12, stamped("high", head=self.HEAD, scope="fixes", start=self.EARLIER))
+        with self.assertRaisesRegex(policy.PolicyError, "not from the merge base"):
+            self.check(1, [full_b, fixes_from_b], merge_base="f" * 40)
+        self.assertEqual(self.check(1, [full_b, fixes_from_b, comment(13, stamped("high", start="f" * 40))],
+                                    merge_base="f" * 40), 1)
+
     def test_any_valid_chain_passes_whatever_else_is_posted(self):
         # A below-floor or narrower duplicate at the same head, a cycle, or a malformed stamp does not hide a valid one.
         good = comment(12, stamped("high"))

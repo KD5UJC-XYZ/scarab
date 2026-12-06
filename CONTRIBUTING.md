@@ -218,9 +218,9 @@ forming a chain, among the stamps the author posted. One stamp names the pull re
 commit); each review of fix commits (`scope=fixes`) starts at a head another stamp names (`from=`), down to a review of
 the whole diff (`scope=full`) whose `from=` is the pull request's merge base; any chain that gets there passes, and a
 GitHub review counts only for the commit it names. A commit after the last reviewed head leaves the head uncovered
-until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted, as long as the
-merge base is unchanged; once it moves (a rebase, the target merged into the branch, a retarget), the whole diff is
-reviewed again. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
+until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted, which holds
+while that head is still an ancestor of the new one and the merge base is unchanged; otherwise (an amended or
+force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
 stamp of the chain names a model the script accepts
 (`MODELS`, the pinned one first, so that a change of the pin does not refuse the stamps already posted) at an effort no
 lower than the floor for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
