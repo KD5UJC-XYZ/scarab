@@ -48,16 +48,16 @@ enum ConwayBbodyPredFailure[E <: EraTag]:
   /** The header's protocol version (supplied) and the highest the node supports (expected). */
   case HeaderProtVerTooHigh(mismatch: Mismatch[RelLTEQ, Version])
 
-/** `data DijkstraBbodyPredFailure era` (`Dijkstra/Rules/Bbody.hs:109-123`, cardano-ledger
-  * 2db03976), its constructors in the order of their tags (0 to 11, `:159-173`); the five Leios
-  * certificate failures, 7 to 11, are cardano-ledger 835d2863b's and f332c8262's.
+/** `data DijkstraBbodyPredFailure era` (`Dijkstra/Rules/Bbody.hs:107-119`, cardano-ledger
+  * cf400247), its constructors in the order of their tags (0 to 9, `:157-167`): the block's
+  * execution units and reference scripts are LEDGERS's failures since 24a556573b
+  * ([[ConwayLedgersPredFailure]]); the five Leios certificate failures, 5 to 9, are cardano-ledger
+  * 835d2863b's and f332c8262's.
   */
 enum DijkstraBbodyPredFailure[E <: EraTag]:
   case WrongBlockBodySizeBBODY(mismatch: Mismatch[RelEQ, Long])
   case InvalidBodyHashBBODY(mismatch: Mismatch[RelEQ, Hash32])
   case LedgersFailure(failure: LedgersPredFailure[E])
-  case TooManyExUnits(mismatch: Mismatch[RelLTEQ, ExUnits])
-  case BodyRefScriptsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
 
   /** The body's Peras certificate and the header's previous nonce. */
   case PerasCertValidationFailed(cert: PerasCert, nonce: Nonce)
@@ -155,15 +155,15 @@ object AlonzoBbodyEvent:
   given [E <: EraTag]: CanEqual[AlonzoBbodyEvent[E], AlonzoBbodyEvent[E]] = CanEqual.derived
 
 /** The constructors of Conway's BBODY failure that `conwayToDijkstraBbodyPredFailure` maps
-  * (`Dijkstra/Rules/Bbody.hs:405-413`, cardano-ledger 9df9f98c): `HeaderProtVerTooHigh`, which it
+  * (`Dijkstra/Rules/Bbody.hs:486-492`, cardano-ledger cf400247): `HeaderProtVerTooHigh`, which it
   * calls impossible, left out, by D7a's decision on the reference's partial injections (2026-11-20,
-  * #85). Each payload is taken whole.
+  * #85), and the units and the reference scripts, which Conway's BBODY no longer has at cf400247
+  * (`Conway/Rules/Bbody.hs:88-93`, 24a556573b). Each payload is taken whole.
   */
 type ConwayBbodyFailureInDijkstra[E <: EraTag] = ConwayBbodyPredFailure.WrongBlockBodySizeBBODY[E] |
-  ConwayBbodyPredFailure.InvalidBodyHashBBODY[E] | ConwayBbodyPredFailure.LedgersFailure[E] |
-  ConwayBbodyPredFailure.TooManyExUnits[E] | ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig[E]
+  ConwayBbodyPredFailure.InvalidBodyHashBBODY[E] | ConwayBbodyPredFailure.LedgersFailure[E]
 
-/** `conwayToDijkstraBbodyPredFailure` (`Dijkstra/Rules/Bbody.hs:405-413`, cardano-ledger 9df9f98c),
+/** `conwayToDijkstraBbodyPredFailure` (`Dijkstra/Rules/Bbody.hs:486-492`, cardano-ledger cf400247),
   * on [[ConwayBbodyFailureInDijkstra]].
   */
 def conwayToDijkstraBbodyPredFailure[E <: EraTag](
@@ -174,9 +174,6 @@ def conwayToDijkstraBbodyPredFailure[E <: EraTag](
   case ConwayBbodyPredFailure.InvalidBodyHashBBODY(m) =>
     DijkstraBbodyPredFailure.InvalidBodyHashBBODY(m)
   case ConwayBbodyPredFailure.LedgersFailure(f) => DijkstraBbodyPredFailure.LedgersFailure(f)
-  case ConwayBbodyPredFailure.TooManyExUnits(m) => DijkstraBbodyPredFailure.TooManyExUnits(m)
-  case ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig(m) =>
-    DijkstraBbodyPredFailure.BodyRefScriptsSizeTooBig(m)
 
 /** `InjectRuleFailure "BBODY" f era` (`Conway/Rules/Bbody.hs:153-216`, cardano-ledger f649f975;
   * `Dijkstra/Rules/Bbody.hs:150-296`, cardano-ledger 9df9f98c): how era `E` 's BBODY reports a
@@ -292,16 +289,18 @@ object InjectBbodyFailure:
         case ShelleyBbodyPredFailure.LedgersFailure(x) =>
           DijkstraBbodyPredFailure.LedgersFailure(x)
 
-  /** `Dijkstra/Rules/Bbody.hs:155-156`, cardano-ledger 9df9f98c: `conwayToDijkstraBbodyPredFailure
+  /** `Dijkstra/Rules/Bbody.hs:201-202`, cardano-ledger cf400247: `conwayToDijkstraBbodyPredFailure
     * . alonzoToConwayBbodyPredFailure`, which reaches no `HeaderProtVerTooHigh`: Shelley's through
-    * [[dijkstraShelley]], the units as Dijkstra's.
+    * [[dijkstraShelley]], the units as LEDGERS's `TooManyExUnits` (`LedgersFailure $ injectFailure
+    * (TooManyExUnits m)`, `Conway/Rules/Bbody.hs:224-225`).
     */
   given dijkstraAlonzo: InjectBbodyFailure[AlonzoBbodyPredFailure[Dijkstra], Dijkstra] with
     def injectFailure(failure: AlonzoBbodyPredFailure[Dijkstra]): BbodyPredFailure[Dijkstra] =
       failure match
         case AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(x) =>
           dijkstraShelley.injectFailure(x)
-        case AlonzoBbodyPredFailure.TooManyExUnits(m) => DijkstraBbodyPredFailure.TooManyExUnits(m)
+        case AlonzoBbodyPredFailure.TooManyExUnits(m) =>
+          DijkstraBbodyPredFailure.LedgersFailure(ConwayLedgersPredFailure.TooManyExUnits(m))
 
   /** `Dijkstra/Rules/Bbody.hs:161-296`, cardano-ledger 9df9f98c: LEDGERS's failure and each failure
     * below it, `conwayToDijkstraBbodyPredFailure . shelleyToConwayBbodyPredFailure . LedgersFailure

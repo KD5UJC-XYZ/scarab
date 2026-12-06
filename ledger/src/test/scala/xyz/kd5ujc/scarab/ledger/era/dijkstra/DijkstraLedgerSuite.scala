@@ -1546,13 +1546,18 @@ class DijkstraLedgerSuite extends FunSuite:
 
   // ---- LEDGERS -----------------------------------------------------------------------------------
 
-  private def ledgersEnv(k: Case): LedgersEnv[Dijkstra] =
-    LedgersEnv[Dijkstra](k.slot, epochOf(k), pp, ChainAccountState(Coin(0), Coin(0)))
+  private def ledgersEnv(k: Case, params: PParams[Dijkstra] = pp): LedgersEnv[Dijkstra] =
+    LedgersEnv[Dijkstra](k.slot, epochOf(k), params, ChainAccountState(Coin(0), Coin(0)))
 
-  private def ledgers(k: Case, txs: Vector[Tx[TxLevel.Top, Dijkstra]], s: Seed) =
+  private def ledgers(
+      k: Case,
+      txs: Vector[Tx[TxLevel.Top, Dijkstra]],
+      s: Seed,
+      params: PParams[Dijkstra] = pp
+  ) =
     DijkstraLedgerRun.ledgers(
       leios,
-      ledgersEnv(k),
+      ledgersEnv(k, params),
       txs,
       context(TxEnv.Validation.All),
       s.state,
@@ -1586,7 +1591,7 @@ class DijkstraLedgerSuite extends FunSuite:
           )
           .map(
             _.bimap(
-              _.toChain.toVector.map(ShelleyLedgersPredFailure.LedgerFailure[Dijkstra](_)),
+              _.toChain.toVector.map(ConwayLedgersPredFailure.LedgerFailureInLedgers[Dijkstra](_)),
               (st, ps, es) => (st, ps, es.map(ShelleyLedgersEvent.LedgerEvent[Dijkstra](_)))
             )
           )
@@ -1611,9 +1616,9 @@ class DijkstraLedgerSuite extends FunSuite:
           case other                      => fail(s"${k.name}: $other")
     }
 
-  private def sameAsInTurn(block: Vector[Case], from: Seed): Unit =
+  private def sameAsInTurn(block: Vector[Case], from: Seed, params: PParams[Dijkstra] = pp): Unit =
     val (after, proposals, events) = inTurn(block, from)
-    ledgers(block.head, block.map(_.tx), from) match
+    ledgers(block.head, block.map(_.tx), from, params) match
       case Right(Right((st, ps, es))) =>
         assertEquals(st, after)
         assertEquals(ps, proposals)
@@ -1642,7 +1647,34 @@ class DijkstraLedgerSuite extends FunSuite:
       storedState(utxo).copy[Dijkstra](gov = seeds.head.utxo.gov),
       seeds.head.proposals
     )
-    sameAsInTurn(block, together)
+    // the block's transactions declare more steps than the testnet's `maxBlockExUnits`, which
+    // LEDGERS checks after each transaction since cardano-ledger cf400247 (`TooManyExUnits`,
+    // `Conway/Rules/Ledgers.hs:223-226`): judged with the limit at their units, its boundary, and
+    // refused one step below it after the last transaction alone
+    val units = block.foldLeft(xyz.kd5ujc.scarab.plutus.ExUnits.zero)((a, k) =>
+      a + EraTx.dijkstra.getTotalExUnits[TxLevel.Top](k.tx)(using BothLevels.Top)
+    )
+    def limited(to: xyz.kd5ujc.scarab.plutus.ExUnits): PParams[Dijkstra] =
+      AlonzoEraPParams
+        .ppMaxBlockExUnitsL[Dijkstra]
+        .replace(ExUnits.from(to).getOrElse(fail(s"$to")))(pp)
+    sameAsInTurn(block, together, limited(units))
+    val fewer = xyz.kd5ujc.scarab.plutus.ExUnits(units.mem, units.steps - 1)
+    val beforeLast = block.init.foldLeft(xyz.kd5ujc.scarab.plutus.ExUnits.zero)((a, k) =>
+      a + EraTx.dijkstra.getTotalExUnits[TxLevel.Top](k.tx)(using BothLevels.Top)
+    )
+    assert(beforeLast.fits(fewer), s"$beforeLast $fewer")
+    assertEquals(
+      ledgers(block.head, block.map(_.tx), together, limited(fewer))
+        .map(_.leftMap(_.toChain.toVector)),
+      Right(
+        Left(
+          Vector[LedgersPredFailure[Dijkstra]](
+            ConwayLedgersPredFailure.TooManyExUnits[Dijkstra](Mismatch(units, fewer))
+          )
+        )
+      )
+    )
   }
 
   test("LEDGERS annotates each transaction against the state the one before left") {
@@ -1897,13 +1929,13 @@ class DijkstraLedgerSuite extends FunSuite:
     )
   }
 
-  test("LEDGERS injects the failures the reference lists, LEDGER's in Shelley's LedgerFailure") {
+  test("LEDGERS injects the failures the reference lists, LEDGER's in LedgerFailureInLedgers") {
     def into[F](f: F)(using i: InjectLedgersFailure[F, Dijkstra]): LedgersPredFailure[Dijkstra] =
       i.injectFailure(f)
     def viaLedger[F](f: F)(using
         i: InjectLedgerFailure[F, Dijkstra]
     ): LedgersPredFailure[Dijkstra] =
-      ShelleyLedgersPredFailure.LedgerFailure(i.injectFailure(f))
+      ConwayLedgersPredFailure.LedgerFailureInLedgers(i.injectFailure(f))
     val utxow = DijkstraUtxowPredFailure.InvalidMetadata[Dijkstra]()
     val utxo = DijkstraUtxoPredFailure.InputSetEmptyUTxO[Dijkstra]()
     val deleg = ConwayDelegPredFailure.IncorrectDepositDELEG[Dijkstra](Coin(1))
@@ -1914,12 +1946,17 @@ class DijkstraLedgerSuite extends FunSuite:
     val own = DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch[Dijkstra](
       Mismatch(Coin(1), Coin(2))
     )
-    // `Dijkstra/Rules/Ledgers.hs:25-82`, cardano-ledger 9df9f98c
-    assertEquals(into(own), ShelleyLedgersPredFailure.LedgerFailure[Dijkstra](own))
+    // `Dijkstra/Rules/Ledgers.hs:25-82`, cardano-ledger cf400247
+    assertEquals(into(own), ConwayLedgersPredFailure.LedgerFailureInLedgers[Dijkstra](own))
     assertEquals(
-      into(ShelleyLedgersPredFailure.LedgerFailure[Dijkstra](own)),
-      ShelleyLedgersPredFailure.LedgerFailure[Dijkstra](own)
+      into(ConwayLedgersPredFailure.LedgerFailureInLedgers[Dijkstra](own)),
+      ConwayLedgersPredFailure.LedgerFailureInLedgers[Dijkstra](own)
     )
+    // LEDGERS's own failures, the identity (`:25`)
+    val units = ConwayLedgersPredFailure.TooManyExUnits[Dijkstra](
+      Mismatch(xyz.kd5ujc.scarab.plutus.ExUnits(2, 2), xyz.kd5ujc.scarab.plutus.ExUnits(1, 1))
+    )
+    assertEquals(into(units), units)
     assertEquals(into(utxow), viaLedger(utxow))
     assertEquals(into(utxo), viaLedger(utxo))
     val shelley: DijkstraUtxo.ShelleyFailure[Dijkstra] =
@@ -1938,7 +1975,7 @@ class DijkstraLedgerSuite extends FunSuite:
     // the other ten families (`:33-40`, `:45-61`, `:72-76`), each against the constructors the
     // reference composes, not through LEDGER's injection
     def ledgerOf(f: DijkstraLedgerPredFailure[Dijkstra]): LedgersPredFailure[Dijkstra] =
-      ShelleyLedgersPredFailure.LedgerFailure[Dijkstra](f)
+      ConwayLedgersPredFailure.LedgerFailureInLedgers[Dijkstra](f)
     def inUtxow(f: DijkstraUtxowPredFailure[Dijkstra]) =
       ledgerOf(DijkstraLedgerPredFailure.DijkstraUtxowFailure(f))
     def inUtxo(f: DijkstraUtxoPredFailure[Dijkstra]) =

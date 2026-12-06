@@ -2,22 +2,22 @@
  "entries": {
   "def ledger.era.rules.DijkstraBbody.dijkstraBbodyTransition": {
    "class": "Mirror",
-   "digest": "1d5d54231aea4a1e",
+   "digest": "f0ce8b5b1cbb20ef",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "the signal the block with its header's two classes as using clauses (LeiosBbodySignal); the proposals in their own capability beside the ledger state, as LEDGER's are; the UTxO set the reference scripts are measured against the stored outputs of the block's inputs and reference inputs before LEDGERS, read into the era; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
+   "note": "the signal the block with its header's two classes as using clauses (LeiosBbodySignal); the proposals in their own capability beside the ledger state, as LEDGER's are; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      333,
-      402
+      380,
+      483
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "dijkstraBbodyTransition"
     }
    ]
