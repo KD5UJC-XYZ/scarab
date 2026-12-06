@@ -57,6 +57,14 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
 
   private def cpuNanos: IO[Long] = IO.delay(os.fold(0L)(_.getProcessCpuTime))
 
+  /** Every slot begins now, so nothing the bench relays is too old to relay. */
+  private val justBegun: BigInt => IO[BigInt] = _ =>
+    IO.realTimeInstant.map(LeiosNotifyHandling.picos)
+
+  /** No vote is due before the year 10,000. */
+  private val neverDue: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 => IO[Option[BigInt]] =
+    _ => IO.pure(Some(BigInt(10).pow(30)))
+
   private def bytes(n: Int, seed: Int): Bytes =
     Bytes.wrap(Array.tabulate(n)(i => (i * 31 + seed).toByte))
 
@@ -143,9 +151,8 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                 Resource.pure(acquired),
                 IO.pure(None),
-                // every slot begins now, so nothing is too old to relay, and no vote is due
-                _ => IO.realTimeInstant.map(LeiosNotifyHandling.picos),
-                _ => IO.pure(Some(BigInt(10).pow(30)))
+                justBegun,
+                neverDue
               )
               server <- Fibers
                 .scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(

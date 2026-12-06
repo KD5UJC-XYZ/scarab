@@ -102,8 +102,8 @@ class LeiosNotifyClientOracleSuite extends FunSuite:
   test(
     "an announcement before the immutable tip, beyond its horizon or in the far future is refused"
   ) {
-    // `SlotBeforeImmutableTip` and `OutsideHorizon` (Validation.hs:254-263), the in-future check
-    // (`:319-331`)
+    // `SlotBeforeImmutableTip` and `OutsideHorizon` (Validation.hs:254-263 at a65b396b), the
+    // in-future check (`:319-331`)
     assertEquals(
       refusal(announcement(a) -> arrival(1201, immTip = 1201)),
       Some(Violation.AnnouncementSlotBeforeImmutableTip(announcing(a).fields.election))

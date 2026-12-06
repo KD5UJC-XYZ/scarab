@@ -41,8 +41,8 @@ object LeiosNotifyClientOracle:
     * tip `immTip`, the first slot that tip cannot forecast to `horizon` (`forecastFor` 's
     * `OutsideForecastRange`), the onset of a slot, the most bytes an endorser block of a slot may
     * have (`llvMaxEbBodySize`, none where the slot has no Leios), the vote window of a slot
-    * (`leiosVoteWindow`, `State.hs:434-447`), and the clock skew it allows (`ClockSkew`), every
-    * time in picoseconds since the Unix epoch.
+    * (`leiosVoteWindow`, `State.hs:434-447` at a65b396b), and the clock skew it allows
+    * (`ClockSkew`), every time in picoseconds since the Unix epoch.
     */
   final case class Arrival(
       now: BigInt,
@@ -58,63 +58,63 @@ object LeiosNotifyClientOracle:
     * constructor it throws.
     */
   enum Violation derives CanEqual:
-    /** `ExnLeiosNotifyAnnouncementMissing` (`State.hs:282-284`). */
+    /** `ExnLeiosNotifyAnnouncementMissing` (`State.hs:282-284` at a65b396b). */
     case AnnouncementMissing
 
-    /** `ErrRepeat` (`Announcements.hs:109-110`). */
+    /** `ErrRepeat` (`Announcements.hs:109-110` at a65b396b). */
     case AnnouncementRepeat(election: ElId)
 
-    /** `ErrThird` (`Announcements.hs:111-112`). */
+    /** `ErrThird` (`Announcements.hs:111-112` at a65b396b). */
     case AnnouncementThird(election: ElId)
 
-    /** `HeaderArrivalException` of the in-future check (`Validation.hs:296-301`): a slot that
-      * begins later than the allowed skew.
+    /** `HeaderArrivalException` of the in-future check (`Validation.hs:296-301` at a65b396b): a
+      * slot that begins later than the allowed skew.
       */
     case AnnouncementFarFuture(election: ElId)
 
-    /** `ErrTooOld` (`Announcements.hs:115-118`, `Validation.hs:335-338`). */
+    /** `ErrTooOld` (`Announcements.hs:115-118`, `Validation.hs:335-338` at a65b396b). */
     case AnnouncementTooOld(election: ElId, age: BigInt)
 
-    /** `SlotBeforeImmutableTip` (`Validation.hs:137-150, 254-258`). */
+    /** `SlotBeforeImmutableTip` (`Validation.hs:137-150, 254-258` at a65b396b). */
     case AnnouncementSlotBeforeImmutableTip(election: ElId)
 
-    /** `OutsideHorizon` (`Validation.hs:130-136, 259-263`). */
+    /** `OutsideHorizon` (`Validation.hs:130-136, 259-263` at a65b396b). */
     case AnnouncementOutsideHorizon(election: ElId)
 
-    /** `ExnLeiosOfferTooOld` (`State.hs:195-205`). */
+    /** `ExnLeiosOfferTooOld` (`State.hs:195-205` at a65b396b). */
     case OfferTooOld(point: EbPoint, prunedTo: BigInt)
 
-    /** `ExnLeiosRepeatedBlockOffer` (`State.hs:189-190`). */
+    /** `ExnLeiosRepeatedBlockOffer` (`State.hs:189-190` at a65b396b). */
     case RepeatedBlockOffer(point: EbPoint)
 
-    /** `ExnLeiosBlockOfferWithoutAnnouncement` (`State.hs:176-180`). */
+    /** `ExnLeiosBlockOfferWithoutAnnouncement` (`State.hs:176-180` at a65b396b). */
     case BlockOfferWithoutAnnouncement(point: EbPoint)
 
-    /** `ExnLeiosBlockOfferOutsideHorizon` (`State.hs:206-209`). */
+    /** `ExnLeiosBlockOfferOutsideHorizon` (`State.hs:206-209` at a65b396b). */
     case BlockOfferOutsideHorizon(point: EbPoint)
 
-    /** `ExnLeiosBlockOfferBadSize` (`State.hs:181-188`). */
+    /** `ExnLeiosBlockOfferBadSize` (`State.hs:181-188` at a65b396b). */
     case BlockOfferBadSize(point: EbPoint, claimed: BigInt, bound: BigInt)
 
-    /** `ExnLeiosClosureOfferWithoutAnnouncement` (`State.hs:191-192`). */
+    /** `ExnLeiosClosureOfferWithoutAnnouncement` (`State.hs:191-192` at a65b396b). */
     case ClosureOfferWithoutAnnouncement(point: EbPoint)
 
-    /** `ExnLeiosRepeatedClosureOffer` (`State.hs:193-194`). */
+    /** `ExnLeiosRepeatedClosureOffer` (`State.hs:193-194` at a65b396b). */
     case RepeatedClosureOffer(point: EbPoint)
 
-    /** `ExnLeiosVoteWithoutAnnouncement` (`State.hs:346-348`). */
+    /** `ExnLeiosVoteWithoutAnnouncement` (`State.hs:346-348` at a65b396b). */
     case VoteWithoutAnnouncement(rbHash: Bytes)
 
-    /** `ExnLeiosRepeatedVote` (`State.hs:349-353`). */
+    /** `ExnLeiosRepeatedVote` (`State.hs:349-353` at a65b396b). */
     case RepeatedVote(slot: BigInt, seat: Int)
 
-    /** `ExnLeiosVoteTooEarly` (`State.hs:355-364`). */
+    /** `ExnLeiosVoteTooEarly` (`State.hs:355-364` at a65b396b). */
     case VoteTooEarly(rbHash: Bytes, slot: BigInt)
 
-    /** `ExnLeiosVoteTooLate` (`State.hs:365-376`). */
+    /** `ExnLeiosVoteTooLate` (`State.hs:365-376` at a65b396b). */
     case VoteTooLate(rbHash: Bytes, slot: BigInt)
 
-    /** `ExnLeiosVoteOutsideHorizon` (`State.hs:377-384`). */
+    /** `ExnLeiosVoteOutsideHorizon` (`State.hs:377-384` at a65b396b). */
     case VoteOutsideHorizon(rbHash: Bytes, slot: BigInt)
 
   /** `LeiosNotifyPeerState` (`State.hs:109-124` at a65b396b): the slot it was pruned to, what the
@@ -129,8 +129,8 @@ object LeiosNotifyClientOracle:
       announcedRbHashes: Map[Bytes, BigInt],
       votes: Set[(BigInt, Int)]
   ):
-    /** `pruneLeiosNotifyPeerState` (`State.hs:142-168`): everything of an election before the
-      * immutable tip's slot forgotten, where the state was pruned to a lower one.
+    /** `pruneLeiosNotifyPeerState` (`State.hs:142-168` at a65b396b): everything of an election
+      * before the immutable tip's slot forgotten, where the state was pruned to a lower one.
       */
     def prunedToImmTip(immTip: BigInt): PeerState =
       if prunedTo >= immTip then this
@@ -145,8 +145,8 @@ object LeiosNotifyClientOracle:
           votes.filter((slot, _) => slot >= immTip)
         )
 
-    /** `announcedIt` (`State.hs:272-277`): an announcement of the endorser block among the peer's
-      * announcements of elections in the point's slot.
+    /** `announcedIt` (`State.hs:272-277` at a65b396b): an announcement of the endorser block among
+      * the peer's announcements of elections in the point's slot.
       */
     def announcedIt(point: EbPoint): Boolean =
       announcements.exists((el, ancs) =>
@@ -154,7 +154,7 @@ object LeiosNotifyClientOracle:
       )
 
   object PeerState:
-    /** `emptyLeiosNotifyPeerState` (`State.hs:129-138`). */
+    /** `emptyLeiosNotifyPeerState` (`State.hs:129-138` at a65b396b). */
     val empty: PeerState =
       PeerState(BigInt(0), Map.empty, Set.empty, Set.empty, Map.empty, Set.empty)
 
@@ -176,10 +176,11 @@ object LeiosNotifyClientOracle:
           acc.flatMap(voted(_, vote.announcingRbHash.bytes, vote.voter.index, at))
         )
 
-  /** `onLeiosNotifyAnnouncement` (`State.hs:321-341`): counted first (`Announcements.insert`,
-    * `Announcements.hs:123-144`), then validated (`announcementValidity`, `Validation.hs:305-349`):
-    * the in-future check, the age against `maxAnnouncementAgeRecv`, the slot against the immutable
-    * tip and its forecast horizon; then the announcing block recorded by its hash.
+  /** `onLeiosNotifyAnnouncement` (`State.hs:321-341` at a65b396b): counted first
+    * (`Announcements.insert`, `Announcements.hs:123-144`), then validated (`announcementValidity`,
+    * `Validation.hs:305-349`): the in-future check, the age against `maxAnnouncementAgeRecv`, the
+    * slot against the immutable tip and its forecast horizon; then the announcing block recorded by
+    * its hash.
     */
   private def announced(
       st: PeerState,
@@ -210,9 +211,9 @@ object LeiosNotifyClientOracle:
       announcedRbHashes = st.announcedRbHashes.updated(anc.headerHash, slot)
     )
 
-  /** `checkLeiosBlockOffer` (`State.hs:224-250`): not below the slot pruned to, not offered before,
-    * announced by this peer, within the forecast horizon, and at a size above zero and at most the
-    * ledger's bound for the slot (zero without Leios).
+  /** `checkLeiosBlockOffer` (`State.hs:224-250` at a65b396b): not below the slot pruned to, not
+    * offered before, announced by this peer, within the forecast horizon, and at a size above zero
+    * and at most the ledger's bound for the slot (zero without Leios).
     */
   private def blockOffer(
       st: PeerState,
@@ -234,7 +235,7 @@ object LeiosNotifyClientOracle:
       )
     yield st.copy(bodyOffers = st.bodyOffers + point)
 
-  /** `checkLeiosClosureOffer` (`State.hs:258-270`). */
+  /** `checkLeiosClosureOffer` (`State.hs:258-270` at a65b396b). */
   private def closureOffer(st: PeerState, point: EbPoint): Either[Violation, PeerState] =
     for
       _ <- Either.cond(
@@ -246,9 +247,10 @@ object LeiosNotifyClientOracle:
       _ <- Either.cond(st.announcedIt(point), (), Violation.ClosureOfferWithoutAnnouncement(point))
     yield st.copy(closureOffers = st.closureOffers + point)
 
-  /** One vote of `checkLeiosVotes` (`State.hs:471-516`): for an announcing block this peer sent,
-    * the first from its seat in its election's slot, not behind the immutable tip, within the
-    * forecast horizon, and within its window, widened by the skew before and `voteLateGrace` after.
+  /** One vote of `checkLeiosVotes` (`State.hs:471-516` at a65b396b): for an announcing block this
+    * peer sent, the first from its seat in its election's slot, not behind the immutable tip,
+    * within the forecast horizon, and within its window, widened by the skew before and
+    * `voteLateGrace` after.
     */
   private def voted(
       st: PeerState,

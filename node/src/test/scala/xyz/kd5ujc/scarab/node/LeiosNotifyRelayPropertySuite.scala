@@ -490,71 +490,62 @@ object LeiosNotifyRelayPropertySuite:
       )
     def announced(b: Built, a: Announced, as: Announced => Step): Built =
       b.copy(next = b.next + 1, announced = b.announced :+ a).and(as(a))
+    def voted(b: Built, open: Announced => Boolean): Gen[Built] =
+      some(b.announced.filter(open)).flatMap(
+        _.fold(Gen.const(b))(a =>
+          Gen
+            .choose(0, 40)
+            .map(seat =>
+              if b.seats.contains(a.slot -> seat) then b
+              else b.copy(seats = b.seats + (a.slot -> seat)).and(Step.Voted(a.id, seat))
+            )
+        )
+      )
     def step(b: Built): Gen[Built] =
+      // an announcement again, by any path: the node's own relayed back to it, or a peer's twice
+      val again = some(b.announced).flatMap(
+        _.fold(Gen.const(b))(a =>
+          Gen
+            .oneOf[Announced => Step](Step.RolledForward(_), Step.Forged(_), Step.Notified(_))
+            .map(as => b.and(as(a)))
+        )
+      )
+      // what the store acquires, at any time after the announcement, once or again
+      val acquired = some(b.announced).flatMap(
+        _.fold(Gen.const(b)) { a =>
+          val point = EbPoint(Word64.clamped(a.slot), ebHash(a.eb))
+          Gen
+            .oneOf[LeiosEbNotification](
+              LeiosEbNotification.AcquiredEb(point, Word32.wrap(a.size.toLong)),
+              LeiosEbNotification.AcquiredEbTxs(point)
+            )
+            .map(n => b.and(Step.Acquired(n)))
+        }
+      )
+      // a vote the vote state counted: for an announcement the node accepted, within its window,
+      // once per seat and slot
+      val timely = voted(b, a => b.now >= a.slot + WindowFrom && b.now <= a.slot + WindowUntil)
+      // a vote counted, or cast, late: after its window opened, at any time since, as a vote whose
+      // verification was slow, or the node's own cast late
+      val late = voted(b, a => b.now >= a.slot + WindowFrom)
+      // a vote is cast 3 L_hdr after its slot began: the clock moved into the window
+      val intoWindow = Gen.choose(3, 12).map(b.advanced)
+      val (requestWeight, requested) = requests match
+        case Requests.Ample  => (3, Gen.choose(1, 8))
+        case Requests.Scarce => (2, Gen.choose(1, 2))
       Gen.frequency(
         3 -> Gen.choose(1, 20).map(b.advanced),
         1 -> Gen.choose(250, 700).map(b.advanced),
         3 -> announcement(b, 3000).map(announced(b, _, Step.RolledForward(_))),
         2 -> announcement(b, 0).map(announced(b, _, Step.Forged(_))),
         2 -> announcement(b, 700).map(announced(b, _, Step.Notified(_))),
-        // an announcement again, by any path: the node's own relayed back to it, or a peer's twice
-        1 -> some(b.announced).flatMap(
-          _.fold(Gen.const(b))(a =>
-            Gen
-              .oneOf[Announced => Step](Step.RolledForward(_), Step.Forged(_), Step.Notified(_))
-              .map(as => b.and(as(a)))
-          )
-        ),
-        // what the store acquires, at any time after the announcement, once or again
-        4 -> some(b.announced).flatMap(
-          _.fold(Gen.const(b)) { a =>
-            val point = EbPoint(Word64.clamped(a.slot), ebHash(a.eb))
-            Gen
-              .oneOf[LeiosEbNotification](
-                LeiosEbNotification.AcquiredEb(point, Word32.wrap(a.size.toLong)),
-                LeiosEbNotification.AcquiredEbTxs(point)
-              )
-              .map(n => b.and(Step.Acquired(n)))
-          }
-        ),
-        // a vote the vote state counted: for an announcement the node accepted, within its window,
-        // once per seat and slot
-        3 -> some(
-          b.announced.filter(a => b.now >= a.slot + WindowFrom && b.now <= a.slot + WindowUntil)
-        ).flatMap(
-          _.fold(Gen.const(b))(a =>
-            Gen
-              .choose(0, 40)
-              .map(seat =>
-                if b.seats.contains(a.slot -> seat) then b
-                else b.copy(seats = b.seats + (a.slot -> seat)).and(Step.Voted(a.id, seat))
-              )
-          )
-        ),
-        // a vote counted, or cast, late: after its window opened, at any time since, as a vote whose
-        // verification was slow, or the node's own cast late
-        1 -> some(b.announced.filter(a => b.now >= a.slot + WindowFrom)).flatMap(
-          _.fold(Gen.const(b))(a =>
-            Gen
-              .choose(0, 40)
-              .map(seat =>
-                if b.seats.contains(a.slot -> seat) then b
-                else b.copy(seats = b.seats + (a.slot -> seat)).and(Step.Voted(a.id, seat))
-              )
-          )
-        ),
-        // a vote is cast 3 L_hdr after its slot began: the clock moved into the window
-        2 -> Gen.choose(3, 12).map(b.advanced),
-        (requests match
-          case Requests.Ample  => 3
-          case Requests.Scarce => 2
-        ) -> Gen
-          .zip(
-            Gen.oneOf(Peers),
-            requests match
-              case Requests.Ample  => Gen.choose(1, 8)
-              case Requests.Scarce => Gen.choose(1, 2)
-          )
+        1 -> again,
+        4 -> acquired,
+        3 -> timely,
+        1 -> late,
+        2 -> intoWindow,
+        requestWeight -> Gen
+          .zip(Gen.oneOf(Peers), requested)
           .map((p, n) => b.and(Step.Requests(p, n))),
         1 -> Gen
           .zip(Gen.oneOf(Peers), Gen.choose(LagFloor, LagCeiling))
@@ -564,15 +555,14 @@ object LeiosNotifyRelayPropertySuite:
     val initial = requests match
       case Requests.Ample  => 8
       case Requests.Scarce => 2
+    // every peer holds requests from the start, as a client keeps them outstanding
+    val start = Built(BigInt(Start.toSeconds), 1, Vector.empty, Set.empty, Vector.empty)
+      .and(Step.Requests(0, initial))
+      .and(Step.Requests(1, initial))
     Gen.sized(n =>
       (1 to n)
         .foldLeft(
-          Gen.const(
-            Built(BigInt(Start.toSeconds), 1, Vector.empty, Set.empty, Vector.empty)
-              // every peer holds requests from the start, as a client keeps them outstanding
-              .and(Step.Requests(0, initial))
-              .and(Step.Requests(1, initial))
-          )
+          Gen.const(start)
         )((acc, _) => acc.flatMap(step))
         .map(_.steps)
     )
