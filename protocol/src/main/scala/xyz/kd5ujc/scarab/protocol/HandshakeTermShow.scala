@@ -17,6 +17,12 @@ private[protocol] object HandshakeTermShow:
   private val IntMin = BigInt(Long.MinValue)
   private val IntMax = BigInt(Long.MaxValue)
 
+  /** The chunks of an indefinite byte string as one, copied once into one array, so that a string
+    * split into many small chunks costs time linear in its bytes.
+    */
+  private def joined(chunks: Vector[Bytes]): Bytes =
+    Bytes.wrap(Array.concat(chunks.map(_.toArray)*))
+
   /** Whether `n` is an `Int` (64 bits), which cborg reads as `TInt`. */
   def isInt(n: BigInt): Boolean = n >= IntMin && n <= IntMax
 
@@ -89,9 +95,7 @@ private[protocol] object HandshakeTermShow:
       List(Piece.Text(paren(p, s"TStringI ${HaskellShow.text(cs.mkString)}")))
     case Term.ByteString(b) => List(Piece.Text(paren(p, s"TBytes ${HaskellShow.bytes(b)}")))
     case Term.ByteChunks(cs) =>
-      List(
-        Piece.Text(paren(p, s"TBytesI ${HaskellShow.bytes(cs.foldLeft(Bytes.empty)(_ ++ _))}"))
-      )
+      List(Piece.Text(paren(p, s"TBytesI ${HaskellShow.bytes(joined(cs))}")))
     case Term.Tag(tag, value) => applied(p, s"TTagged $tag", List(Piece.Show(11, value)))
     case Term.Simple(22)      => List(Piece.Text("TNull"))
     case Term.Simple(n)       => List(Piece.Text(paren(p, s"TSimple $n")))
