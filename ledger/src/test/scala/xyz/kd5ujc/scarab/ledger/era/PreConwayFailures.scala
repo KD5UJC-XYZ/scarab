@@ -2,12 +2,14 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import cats.data.NonEmptyList
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraUtxo,
   AllegraUtxoPredFailure,
   AlonzoUtxoPredFailure,
   AlonzoUtxo,
   AlonzoUtxowPredFailure,
+  AlonzoUtxosPredFailure,
   BabbageUtxo,
   BabbageUtxoPredFailure,
   BabbageUtxowPredFailure,
@@ -35,9 +37,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * injects them (`InjectRuleFailure "UTXO" ShelleyUtxoPredFailure`, by build), PPUP's
   * (`InjectRuleFailure "UTXO" ShelleyPpupPredFailure`), and DELEG's and POOL's through DELPL and
   * DELEGS; the era's value of an amount of lovelace alone; Allegra's UTXO failures as the eras from
-  * Allegra inject them (none in Shelley, which has no such failure); and the era's failure of
-  * outputs below their least lovelace, each with it, which Babbage's failure carries and the
-  * others' do not (`OutputTooSmallUTxO`, `BabbageOutputTooSmallUTxO`).
+  * Allegra inject them (none in Shelley, which has no such failure), and Alonzo's UTXOS and UTXOW
+  * failures as the eras from Alonzo report them, and the UTXOS failure a LEDGER failure is (none
+  * before Alonzo); UTXOW's failure of too few genesis signatures of a MIR certificate; and the
+  * era's failure of outputs below their least lovelace, each with it, which Babbage's failure
+  * carries and the others' do not (`OutputTooSmallUTxO`, `BabbageOutputTooSmallUTxO`).
   */
 final class PreConwayFailures[E <: EraTag](
     val utxow: ShelleyUtxowPredFailure[E] => ShelleyLedgerPredFailure[E],
@@ -49,8 +53,19 @@ final class PreConwayFailures[E <: EraTag](
     pool0: ShelleyPoolPredFailure[E] => ShelleyDelplPredFailure[E],
     val ada: BigInt => Value[E],
     val allegra: Option[AllegraUtxoPredFailure[E] => ShelleyLedgerPredFailure[E]],
-    tooSmall: NonEmptyList[(TxOut[E], Coin)] => UtxoPredFailure[E]
+    tooSmall: NonEmptyList[(TxOut[E], Coin)] => UtxoPredFailure[E],
+    mirSigners: Set[Bytes] => ShelleyUtxowPredFailure[E],
+    val alonzoUtxos: Option[AlonzoUtxosPredFailure[E] => ShelleyLedgerPredFailure[E]] = None,
+    val alonzoUtxow: Option[AlonzoUtxowPredFailure[E] => ShelleyLedgerPredFailure[E]] = None,
+    utxosOf: Option[ShelleyLedgerPredFailure[E] => Option[AlonzoUtxosPredFailure[E]]] = None
 ):
+  /** The UTXOS failure the LEDGER failure `f` is, if it is one. */
+  def alonzoUtxosOf(f: ShelleyLedgerPredFailure[E]): Option[AlonzoUtxosPredFailure[E]] =
+    utxosOf.flatMap(_(f))
+
+  /** UTXOW's failure of a MIR certificate signed by the genesis delegates `signers`, too few. */
+  def mirInsufficient(signers: Set[Bytes]): ShelleyLedgerPredFailure[E] = utxow(mirSigners(signers))
+
   /** The era's failure of the outputs `outs`, each below its least lovelace. */
   def outputTooSmall(outs: NonEmptyList[(TxOut[E], Coin)]): ShelleyLedgerPredFailure[E] =
     utxo(tooSmall(outs))
@@ -83,7 +98,8 @@ object PreConwayFailures:
     ShelleyDelplPredFailure.PoolFailure[Shelley](_),
     AdaValue(_),
     None,
-    outs => ShelleyUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1))
+    outs => ShelleyUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1)),
+    ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[Shelley](_)
   )
 
   given allegra: PreConwayFailures[Allegra] = new PreConwayFailures[Allegra](
@@ -100,7 +116,8 @@ object PreConwayFailures:
         ShelleyUtxowPredFailure.UtxoFailure(InjectUtxoFailure.allegra.injectFailure(a))
       )
     ),
-    outs => AllegraUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1))
+    outs => AllegraUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1)),
+    ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[Allegra](_)
   )
 
   given mary: PreConwayFailures[Mary] = new PreConwayFailures[Mary](
@@ -117,7 +134,8 @@ object PreConwayFailures:
         ShelleyUtxowPredFailure.UtxoFailure(InjectUtxoFailure.mary.injectFailure(a))
       )
     ),
-    outs => AllegraUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1))
+    outs => AllegraUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1)),
+    ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[Mary](_)
   )
 
   given alonzo: PreConwayFailures[Alonzo] = new PreConwayFailures[Alonzo](
@@ -144,8 +162,32 @@ object PreConwayFailures:
         )
       )
     ),
-    outs => AlonzoUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1))
+    outs => AlonzoUtxoPredFailure.OutputTooSmallUTxO(outs.map(_._1)),
+    ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[Alonzo](_),
+    Some(u =>
+      ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+        AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+          ShelleyUtxowPredFailure.UtxoFailure(AlonzoUtxoPredFailure.UtxosFailure(u))
+        )
+      )
+    ),
+    Some(w => ShelleyLedgerPredFailure.UtxowFailure[Alonzo](w)),
+    Some(alonzoUtxos)
   )
+
+  private def alonzoUtxos(
+      f: ShelleyLedgerPredFailure[Alonzo]
+  ): Option[AlonzoUtxosPredFailure[Alonzo]] = f match
+    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+      (w: AlonzoUtxowPredFailure[Alonzo]) match
+        case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+              ShelleyUtxowPredFailure.UtxoFailure(u)
+            ) =>
+          (u: AlonzoUtxoPredFailure[Alonzo]) match
+            case AlonzoUtxoPredFailure.UtxosFailure(x) => Some(x: AlonzoUtxosPredFailure[Alonzo])
+            case _                                     => None
+        case _ => None
+    case _ => None
 
   given babbage: PreConwayFailures[Babbage] = new PreConwayFailures[Babbage](
     f =>
@@ -166,5 +208,36 @@ object PreConwayFailures:
         BabbageUtxowPredFailure.UtxoFailure(InjectUtxoFailure.babbageAllegra.injectFailure(a))
       )
     ),
-    outs => BabbageUtxoPredFailure.BabbageOutputTooSmallUTxO(outs)
+    outs => BabbageUtxoPredFailure.BabbageOutputTooSmallUTxO(outs),
+    ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[Babbage](_),
+    Some(u =>
+      ShelleyLedgerPredFailure.UtxowFailure[Babbage](
+        BabbageUtxowPredFailure.UtxoFailure(
+          BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+            AlonzoUtxoPredFailure.UtxosFailure(u)
+          )
+        )
+      )
+    ),
+    Some(w =>
+      ShelleyLedgerPredFailure.UtxowFailure[Babbage](
+        BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(w)
+      )
+    ),
+    Some(babbageUtxos)
   )
+
+  private def babbageUtxos(
+      f: ShelleyLedgerPredFailure[Babbage]
+  ): Option[AlonzoUtxosPredFailure[Babbage]] = f match
+    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+      (w: BabbageUtxowPredFailure[Babbage]) match
+        case BabbageUtxowPredFailure.UtxoFailure(u) =>
+          (u: BabbageUtxoPredFailure[Babbage]) match
+            case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+                  AlonzoUtxoPredFailure.UtxosFailure(x)
+                ) =>
+              Some(x: AlonzoUtxosPredFailure[Babbage])
+            case _ => None
+        case _ => None
+    case _ => None
