@@ -21,23 +21,31 @@ private[protocol] object LeiosNotifyDecoder:
   private def malformed(index: Int, fault: CborFault): LeiosWireError =
     LeiosWireError.BadVote(index, BlsError.MalformedCbor(fault))
 
-  /** `decodeLeiosVote` (`LeiosDemoTypes.hs:1379-1390`, ouroboros-consensus 2416493b): `enforceSize
-    * 3`, the announcing ranking block hash (`decodeRbHash`, 32 bytes, `Leios/Types.hs:127-133`),
+  /** `decodeLeiosVote` (ouroboros-consensus a65b396b
+    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs:281-284`):
+    * `decodeRecordNamed` of three fields ([[LeiosStream.record]], in a definite or an indefinite
+    * list, its length or break checked after them), the announcing ranking block hash (32 bytes),
     * the seat a `Word16` of any head width, and the signature `decodeFixedSized` (48 bytes,
     * decompressed, on the curve, the identity included, its subgroup left to verification:
     * [[Signature.decoded]], cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
-    * BLS12381/Internal.hs:509-517`).
+    * BLS12381/Internal.hs:509-517`). `raw` is the vote's whole item as it came.
     */
   private def vote(index: Int): Decoder[(Vote, Bytes)] =
     for
       start <- position
-      _ <- enforceSize(3, malformed(index, CborFault.NotAnArray))
-      hash <- bytes(malformed(index, CborFault.FieldNotBytes(0)))
-      rbHash <- StateT.liftF[Result, Cursor, RbHash](
-        RbHash.fromBytes(hash).toRight(malformed(index, CborFault.HashNotThirtyTwoBytes(hash.size)))
+      fields <- record(3, malformed(index, CborFault.NotAnArray))(
+        for
+          hash <- bytes(malformed(index, CborFault.FieldNotBytes(0)))
+          rbHash <- StateT.liftF[Result, Cursor, RbHash](
+            RbHash
+              .fromBytes(hash)
+              .toRight(malformed(index, CborFault.HashNotThirtyTwoBytes(hash.size)))
+          )
+          seat <- unsigned(0, Word16.Max, malformed(index, CborFault.SeatAbove16Bits))
+          signature <- bytes(malformed(index, CborFault.FieldNotBytes(2)))
+        yield (rbHash, seat, signature)
       )
-      seat <- unsigned(0, Word16.Max, malformed(index, CborFault.SeatAbove16Bits))
-      signature <- bytes(malformed(index, CborFault.FieldNotBytes(2)))
+      (rbHash, seat, signature) = fields
       end <- position
       raw <- StateT.inspect[Result, Cursor, Bytes](_.input.slice(start, end))
       decoded <- StateT.liftF[Result, Cursor, Vote](

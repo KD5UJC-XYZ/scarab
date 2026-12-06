@@ -270,15 +270,26 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     val withIdentity =
       bs(0x83, 0x58, 0x20) ++ v.announcingRbHash.bytes ++ bs(0x01, 0x58, 0x30) ++ identity
     assert(decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ withIdentity).isRight)
-    // an indefinite vote, a hash of 31 bytes, a seat over 16 bits are refused
+    // an indefinite vote is a vote, `decodeRecordNamed` reading its three fields and then its
+    // break (ouroboros-consensus a65b396b `Leios/Types.hs:281-284`; the reference's "an indefinite
+    // vote", `Test/Consensus/Leios/LeiosNotify/Codec.hs:79-81`), its raw bytes the whole item
     val indefinite = bs(0x9f) ++ wide.drop(1) ++ bs(0xff)
+    decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ indefinite) match
+      case Right((Message.Votes(Vector(decoded), Vector(raw)), _)) =>
+        assertEquals(decoded, v)
+        assertEquals(raw, indefinite)
+      case other => fail(other.toString)
+    // an indefinite vote with a fourth item, a definite one of two holding three fields, a hash of
+    // 31 bytes, a seat over 16 bits are refused
+    val extra = bs(0x9f) ++ wide.drop(1) ++ bs(0x00, 0xff)
+    val shortList = bs(0x82) ++ wide.drop(1)
     val shortHash =
       bs(0x83, 0x58, 0x1f) ++ v.announcingRbHash.bytes.drop(1) ++ bs(0x01, 0x58, 0x30) ++
         v.signature.bytes
     val wideSeat =
       bs(0x83, 0x58, 0x20) ++ v.announcingRbHash.bytes ++ bs(0x1a, 0, 1, 0, 0, 0x58, 0x30) ++
         v.signature.bytes
-    Vector(indefinite, shortHash, wideSeat).foreach { bad =>
+    Vector(extra, shortList, shortHash, wideSeat).foreach { bad =>
       decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ bad) match
         case Left(LeiosWireError.BadVote(0, _)) => ()
         case other                              => fail(s"${bad.hex}: $other")
@@ -321,8 +332,8 @@ class LeiosCodecSuite extends ScalaCheckSuite:
   test("LeiosNotify: a point as `decodeLeiosPoint` reads it, in both messages that carry one") {
     import LeiosNotify.*
     val h = Bytes.wrap(Array.fill[Byte](32)(3))
-    // `enforceSize 2`, a `Word64` slot of any width, a 32-byte hash (`LeiosDemoTypes.hs:208-211`,
-    // ouroboros-consensus 2416493b)
+    // `decodeRecordNamed` of two fields, a `Word64` slot of any width and a 32-byte hash
+    // (ouroboros-consensus a65b396b `Leios/Types.hs:232-235`)
     val wideSlot = bs(0x82, 0x1b, 0, 0, 0, 0, 0, 0, 0, 5, 0x58, 0x20) ++ h
     assertEquals(
       decodePrefix(State.Busy, bs(0x82, 0x06) ++ wideSlot).map(_._1),
@@ -331,8 +342,19 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     val indefinite = bs(0x9f, 0x05, 0x58, 0x20) ++ h ++ bs(0xff)
     val shortHash = bs(0x82, 0x05, 0x58, 0x1f) ++ h.drop(1)
     val chunkedHash = bs(0x82, 0x05, 0x5f, 0x50) ++ h.take(16) ++ bs(0x50) ++ h.drop(16) ++ bs(0xff)
+    // an indefinite point is a point, in a body's offer and a closure's alike (the reference's "an
+    // indefinite point", `Test/Consensus/Leios/LeiosNotify/Codec.hs:73-78`); one with a third
+    // item is refused once its two fields are read
     assertEquals(
-      decodePrefix(State.Busy, bs(0x82, 0x06) ++ indefinite),
+      decodePrefix(State.Busy, bs(0x82, 0x06) ++ indefinite).map(_._1),
+      Right(Message.BlockTxsOffer(EbPoint(word64(5), EbHash.fromBytes(h))))
+    )
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x83, 0x05) ++ indefinite ++ bs(0x09)).map(_._1),
+      Right(Message.BlockOffer(EbPoint(word64(5), EbHash.fromBytes(h)), word32(9)))
+    )
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x82, 0x06, 0x9f, 0x05, 0x58, 0x20) ++ h ++ bs(0x00, 0xff)),
       Left(LeiosWireError.BadField(6, LeiosField.Point))
     )
     Vector(shortHash, chunkedHash).foreach { bad =>

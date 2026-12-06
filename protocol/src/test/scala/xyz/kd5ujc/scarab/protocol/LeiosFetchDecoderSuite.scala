@@ -167,14 +167,28 @@ class LeiosFetchDecoderSuite extends FunSuite:
       decodePrefix(State.Block, bs(0x82, 0x1a, 0, 1, 0, 0)),
       Left(LeiosWireError.UnknownTag(BigInt(65536)))
     )
-    // `enforceSize 2` of the point refuses a list of one before its field
-    // (`LeiosDemoTypes.hs:208-211`, ouroboros-consensus 2416493b)
+    // `decodeRecordNamed` of the point (ouroboros-consensus a65b396b `Leios/Types.hs:232-235`)
+    // reads its two fields first, then matches a definite length or reads an indefinite list's
+    // break: a list of one holding both fields is refused after them, an indefinite point is a
+    // point (the reference's "an indefinite point", `Test/Consensus/Leios/LeiosNotify/Codec.hs:73-78`),
+    // and an indefinite point with a third item is refused
+    val fields = bs(0) ++ bs(0x58, 0x20) ++ ebHash
     assertEquals(
-      decodePrefix(State.Idle, bs(0x82, 1, 0x81)),
+      decodePrefix(State.Idle, bs(0x82, 1, 0x81) ++ fields),
       Left(LeiosWireError.BadField(1, LeiosField.Point))
     )
+    val indefinite = bs(0x82, 1, 0x9f) ++ fields ++ bs(0xff)
     assertEquals(
-      decodePrefix(State.Idle, bs(0x82, 1, 0x9f, 0) ++ bs(0x58, 0x20) ++ ebHash ++ bs(0xff)),
+      decodePrefix(State.Idle, indefinite),
+      Right(
+        (
+          Message.BlockRequest(EbPoint(ok(LeiosWord.Word64.from(0)), EbHash.fromBytes(ebHash))),
+          indefinite.size
+        )
+      )
+    )
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x82, 1, 0x9f) ++ fields ++ bs(0, 0xff)),
       Left(LeiosWireError.BadField(1, LeiosField.Point))
     )
     assertEquals(decodePrefix(State.Idle, bs(0x82, 1, 0x82, 0)), Left(LeiosWireError.Incomplete))

@@ -53,6 +53,34 @@
     }
    ]
   },
+  "def protocol.LeiosStream.record": {
+   "class": "Mirror",
+   "digest": "9dc186937b237468",
+   "note": "a record of size fields in a definite or indefinite list, the fields read first, then matchSize or the break",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      100,
+      114
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeRecordNamed"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      125,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeListLikeT"
+    }
+   ]
+  },
   "val protocol.LeiosStream.framing": {
    "class": "Mirror",
    "digest": "0736c32958da10fd",
