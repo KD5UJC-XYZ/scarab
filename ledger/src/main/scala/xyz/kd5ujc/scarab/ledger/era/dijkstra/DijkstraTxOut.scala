@@ -98,7 +98,7 @@ object DijkstraTxOut:
         .bimap(LedgerDecodeError.PlutusData(DecodeField.InlineDatum, _), Datum.Datum(_))
 
   /** A Conway output carried into Dijkstra (`upgradeTxOut = upgradeBabbageTxOut`, `TxOut.hs:33`,
-    * cardano-ledger 9df9f98c; applied to the UTxO by `Dijkstra/Translation.hs:225-227` and to the
+    * cardano-ledger fa5547e6; applied to the UTxO by `Dijkstra/Translation.hs:228-230` and to the
     * ledger tables by ouroboros-consensus 2416493b `Cardano/CanHardFork.hs:757-765`): the decoded
     * address, value and datum carried as they are, and the reference script carried into Dijkstra
     * (`upgradeScript`, [[DijkstraScript.translate]]), as `upgradeBabbageTxOut` carries each field
@@ -106,32 +106,17 @@ object DijkstraTxOut:
     * is read again, so an output an earlier era read leniently (a pointer out of range, normalised
     * to `Ptr 0 0 0`) is carried as it was read.
     *
-    * A native reference script is encoded anew, so the output's bytes are those of the upgraded
-    * output, written as the translation of the ledger state writes them (`Translate.upgradeTxOut`:
-    * the script's new encoding,
-    * [[xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript.upgradeTimelock]], in the output's place of
-    * it, [[xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack.withNativeReference]]), never the Conway
-    * output's. An output with no native reference script keeps the bytes the store keeps for it, as
-    * the translation of the ledger state does and as
-    * [[xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut.translate]] keeps Babbage's: the reference
-    * holds no bytes of an output it has upgraded, and writes it in its own form where it writes one
-    * (#977).
+    * The output keeps the bytes the store keeps for it: a native reference script keeps its
+    * original bytes in Dijkstra (`upgradeNativeScript`, `Dijkstra/Scripts.hs:437-446`), so no
+    * field's encoding changes, as [[xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut.translate]]
+    * keeps Babbage's: the reference holds no bytes of an output it has upgraded, and writes it in
+    * its own form where it writes one (#977).
     */
   def translate(out: ConwayTxOut): Either[EraTxError, DijkstraTxOut] =
     val r = out.rep
-    val stored = ConwayTxOut.toStored(out)
-    val raw = stored.scriptRef.flatMap(_.native).fold(r.raw) { native =>
-      xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack
-        .withNativeReference(
-          stored,
-          xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript.upgradeTimelock(native),
-          native
-        )
-        .raw
-    }
     r.scriptRef
       .traverse(DijkstraScript.translate)
-      .map(script => BabbageTxOutRep(raw, r.address, r.value, r.valueSize, r.datum, script))
+      .map(script => BabbageTxOutRep(r.raw, r.address, r.value, r.valueSize, r.datum, script))
 
   /** The stored output read as a Dijkstra output: its inline datum taken unread, as the reference's
     * `MemPack` of `BinaryData` takes it, and its reference script read again from the output's

@@ -260,13 +260,15 @@ class DijkstraCrossingSuite extends CatsEffectSuite:
         val (was, now) =
           (MirrorStep.utxoOf(after).getOrElse(fail("no set")), MirrorStep.utxoOf(upgraded))
         val stored = now.flatMap(_.get(in))
+        // w49 keeps the output and its native script's bytes (#1691): the fixture's `conway*`
+        // columns, where w47's `dijkstra*` ones held a new encoding
         assertEquals(stored, Some(Translate.upgradeTxOut(out)))
-        assertEquals(stored.map(_.raw), Some(field("reference", "dijkstraTxOut")))
+        assertEquals(stored, Some(out))
+        assertEquals(stored.map(_.raw), Some(field("reference", "conwayTxOut")))
         assertEquals(
           stored.flatMap(_.scriptRef).map(_.hash),
-          Some(field("reference", "dijkstraScript", "hash"))
+          Some(field("reference", "conwayScript", "hash"))
         )
-        assertNotEquals(stored, Some(out))
         assertEquals(now.map(_.diff.keySet -- was.diff.keySet), Some(Set(in)))
         assertEquals(
           now.map(u => (u.coin, u.count, u.stake)),

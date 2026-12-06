@@ -15,7 +15,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Value as FlatValue,
   testByteStrings
 }
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript
 import xyz.kd5ujc.scarab.ledger.rules.Translate
 import xyz.kd5ujc.scarab.ledger.era.{
   AdaValue,
@@ -390,13 +389,10 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
           .flatMap(m => subs.map(FlatNativeScript.NOfK(m, _)))
       )
 
-  property("Allegra's encoding is the one the Dijkstra translation writes, and reads back") {
-    // the two encoders were written apart, each from its own era's `EncCBOR` (Dijkstra's at
-    // cardano-ledger 9df9f98c `Dijkstra/Scripts.hs:284-293`), which agree on the forms they share
+  property("Allegra's encoding reads back") {
     forAll(genTimelock(2)) { s =>
       val ours = AllegraScripts.encodeTimelock(s).bytes
-      val back = AllegraTimelock.decode(read(ours)).map(_.rep.script)
-      Prop(ours == DijkstraScript.upgradeTimelock(s)) && Prop(back == Right(s))
+      AllegraTimelock.decode(read(ours)).map(_.rep.script) == Right(s)
     }
   }
 
@@ -611,9 +607,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       DijkstraTxOut.toStored(dijkstra)
     )
 
-  /** The output read at Alonzo and at each era after it. None of these outputs holds a reference
-    * script, which alone the crossing into Dijkstra writes anew (`Translate.upgradeTxOut`).
-    */
+  /** The output read at Alonzo and at each era after it. */
   private def readAtEach(out: FlatTxOut): AtEach =
     AtEach(
       AlonzoTxOut.toStored(right("Alonzo")(AlonzoTxOut.fromStored(out))),
@@ -639,9 +633,8 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
       carried(era, o).all.foreach(c => assertEquals(c, o, s"$era ${hex(o.raw)}"))
   }
 
-  /** A Conway output carried into Dijkstra is the stored output read there once the crossing has
-    * rewritten it (`Translate.upgradeTxOut`, which writes a native reference script anew and keeps
-    * every other output), in the form the store keeps.
+  /** A Conway output carried into Dijkstra is the stored output read there after the crossing,
+    * which keeps every output (`Translate.upgradeTxOut`), in the form the store keeps.
     */
   private def carriedToDijkstra(conway: ConwayTxOut, out: FlatTxOut, what: String): Unit =
     assertEquals(
@@ -669,7 +662,8 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
     )
 
   // a native reference script in the encoding Allegra's constructors write, one whose list is of
-  // indefinite length, which the crossing into Dijkstra writes anew, and a Plutus V2 script
+  // indefinite length, which the crossing into Dijkstra keeps as w49 does (w47 wrote it anew), and
+  // a Plutus V2 script
   private lazy val referenceScripts = Vector(
     s"82008201818200581c${"44" * 28}",
     s"820082019f8200581c${"44" * 28}ff",
@@ -677,14 +671,12 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
   ).map(withReferenceScript)
 
   test("a recorded Babbage or Conway output carried to the tip is the output read at each era") {
-    // design §3.6, from Babbage and Conway: the crossing into Dijkstra rewrites an output whose
-    // encoding changes there, so the output read at Dijkstra is the rewritten one; outputs holding
-    // a reference script of each kind are added to the recorded ones
+    // design §3.6, from Babbage and Conway: the crossing into Dijkstra keeps every output, a
+    // native reference script in any form too (`upgradeNativeScript`, cardano-ledger fa5547e6
+    // `Dijkstra/Scripts.hs:437-446`); outputs holding a reference script of each kind are added to
+    // the recorded ones
     assert(babbageOuts.nonEmpty && conwayOuts.nonEmpty, (babbageOuts.size, conwayOuts.size))
-    assert(
-      referenceScripts.exists(o => Translate.upgradeTxOut(o).raw != o.raw),
-      "no output's native reference script is written anew at the crossing"
-    )
+    (conwayOuts ++ referenceScripts).foreach(o => assertEquals(Translate.upgradeTxOut(o), o))
     (babbageOuts ++ referenceScripts).foreach { o =>
       val babbage = right("Babbage")(BabbageTxOut.fromStored(o))
       val conway = ConwayTxOut.translate(babbage)

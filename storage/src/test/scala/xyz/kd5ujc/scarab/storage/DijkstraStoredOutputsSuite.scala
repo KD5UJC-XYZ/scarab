@@ -70,11 +70,12 @@ class DijkstraStoredOutputsSuite extends FunSuite:
       required(row, "name"),
       key(i),
       conwayOutput(hex(required(row, "txOut"))),
-      string(row, "reference", "dijkstraScript", "bytes").map(b =>
+      // w49 keeps the Conway output and its script (#1691): the fixture's `conway*` columns
+      string(row, "reference", "conwayScript", "bytes").map(b =>
         (
           hex(b),
-          hex(required(row, "reference", "dijkstraScript", "hash")),
-          hex(required(row, "reference", "dijkstraTxOut"))
+          hex(required(row, "reference", "conwayScript", "hash")),
+          hex(required(row, "reference", "conwayTxOut"))
         )
       )
     )
