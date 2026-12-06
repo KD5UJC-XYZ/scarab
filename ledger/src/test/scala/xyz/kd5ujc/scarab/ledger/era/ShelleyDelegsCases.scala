@@ -190,27 +190,19 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
   private def poolF(f: PoolFailure) = PredicateFailure.pool(f)
   private def back(c: Credential[Staking]) = Convert.back(c)
 
-  // the state of two pools, three accounts delegating to them, built by the rules themselves
-  private lazy val populated: ShelleyCertState =
-    accepted(
-      judged(
-        empty,
-        Vector(
-          regPool(1),
-          regPool(2),
-          reg(1),
-          reg(2),
-          reg(3),
-          deleg(1, 1),
-          deleg(2, 1),
-          deleg(3, 2)
-        )
-      )
-    )
+  // the certificates of two pools and three accounts delegating to them
+  private def populating: Vector[TxCert[E]] =
+    Vector(regPool(1), regPool(2), reg(1), reg(2), reg(3), deleg(1, 1), deleg(2, 1), deleg(3, 2))
 
-  // the state the later tests start from, judged in its own test so that its rows are its own
+  // the state they make, built by the rules themselves; computed apart from any test's recorded
+  // judgments, so that a test that starts from it runs alone as well
+  private lazy val populated: ShelleyCertState =
+    val e = right("epoch")(EpochNo.fromBigInt(g.epochOf(slot.toBigInt)))
+    accepted(EraDelegsRun.both[E](g, slot, e, TxIx.minBound, ppE, account, empty, populating).era)
+
+  // the state the later tests start from, judged and recorded in its own test
   recordedTest("populated", s"$name: two pools and three delegating accounts, built by DELEGS") {
-    val _ = populated
+    assertEquals(accepted(judged(empty, populating)), populated)
   }
 
   recordedTest(

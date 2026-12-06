@@ -25,6 +25,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoLedger,
   AlonzoUtxoEvent,
   AlonzoUtxowEvent,
+  AlonzoUtxowPredFailure,
+  BabbageUtxowPredFailure,
   BabbageLedgers,
   LedgerEnv,
   LedgersEnv,
@@ -289,11 +291,33 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
           xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
             .applyTxError(xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage, failures)
             .fold(FlatRuleCells.value, b => FlatRuleCells.bytes(Some(b)))
+          // and each missing redeemer's purpose as the reference's encoder writes it: its index,
+          // and a spending purpose's input with the output it resolves to
+          + ":" + xyz.kd5ujc.scarab.ledger.FlatRecording
+            .cell(failures.toList.flatMap(missingRedeemers(j)))
       case Right(Right(after)) =>
         accepted(j, after) match
           case Outcome.Accepted(ls, counted) => FlatRuleCells.admitted(ls, after._3.toList, counted)
           case other                         => fail(s"${j.name}: $other")
       case Left(defect) => fail(s"${j.name}: era defect $defect")
+
+  /** The purposes of a `MissingRedeemers` failure in UTXOW in their stored form
+    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    */
+  private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
+    f match
+      case ShelleyLedgerPredFailure.UtxowFailure(w) => utxowMissing(j)(w)
+      case _                                        => Nil
+
+  // matched a family at a time, each typed at Babbage
+  private def utxowMissing(j: Judged)(w: BabbageUtxowPredFailure[Babbage]): List[Any] = w match
+    case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a) => alonzoMissing(j)(a)
+    case _                                                          => Nil
+
+  private def alonzoMissing(j: Judged)(a: AlonzoUtxowPredFailure[Babbage]): List[Any] = a match
+    case AlonzoUtxowPredFailure.MissingRedeemers(ps) =>
+      ps.toList.map((p, h) => (BabbageRecorded.storedPurpose(j)(p), h))
+    case _ => Nil
 
   /** LEDGER both ways under `build` and `validation`, compared whole. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =

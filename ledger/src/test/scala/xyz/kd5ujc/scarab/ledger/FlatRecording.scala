@@ -28,10 +28,11 @@ object FlatRecording:
     * the text, a collection its kind, its size and its elements (a map's entries and a set's
     * elements sorted by their text, as the persisted encoders sort them; a sequence, a `Chain` and
     * an array in their order), a case class its name and its fields. A script with its context
-    * (`PlutusWithContext`) is the request the evaluator is given (`PlutusWithContext.evalRequest`):
-    * the script, its arguments as data, the cost model and the budget. A leaf's text is its
-    * `toString`, which must not be `Object` 's (a class and an identity hash). Recursive over the
-    * value's nesting, which the recorded values keep shallow.
+    * (`PlutusWithContext`) is the request the evaluator is given (`PlutusWithContext.evalRequest`:
+    * the script, its arguments as data, the cost model and the budget) and the script hash it
+    * carries (`plutusRunnableScriptHash`, which the reference's `Eq` compares). A leaf's text is
+    * its `toString`, which must not be `Object` 's (a class and an identity hash). Recursive over
+    * the value's nesting, which the recorded values keep shallow.
     */
   def canonical(a: Any): String = a match
     case m: scala.collection.Map[?, ?] =>
@@ -50,7 +51,8 @@ object FlatRecording:
       all.mkString(s"L${all.size}[", "", "]")
     case xs: Array[?] => xs.iterator.map(canonical).mkString(s"L${xs.length}[", "", "]")
     case pwc: xyz.kd5ujc.scarab.ledger.era.PlutusWithContext =>
-      s"W${canonical(xyz.kd5ujc.scarab.ledger.era.PlutusWithContext.evalRequest(pwc))}"
+      s"W${canonical(xyz.kd5ujc.scarab.ledger.era.PlutusWithContext.evalRequest(pwc))}" +
+        canonical(pwc.pwcScript.plutusRunnableScriptHash)
     case p: Product if p.productArity > 0 =>
       p.productIterator
         .map(canonical)

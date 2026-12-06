@@ -623,15 +623,47 @@ class EraUtxosSuite extends munit.FunSuite:
       pwc.pwcCostModel
     )(using pwc.plutusLanguage)
     assertNotEquals(pwc, other)
-    // a context is the request the evaluator is given, its arguments as data whole
+    // a context is the request the evaluator is given, its arguments as data whole, and its hash
     val request = PlutusWithContext.evalRequest(pwc)
     assertEquals(
       xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(pwc),
-      "W" + xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(request)
+      "W" + xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(request) +
+        xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(pwc.pwcScript.plutusRunnableScriptHash)
     )
     val changed =
       request.copy(args = request.args.updated(0, xyz.kd5ujc.scarab.uplc.PlutusData.I(BigInt(1))))
     assertNotEquals(request, changed)
+    // and the script hash it carries (the reference's `Eq PlutusWithContext` compares it), which the
+    // request does not hold: the same binary under another hash
+    val rehashed = PlutusWithContext[pwc.L](
+      pwc.pwcProtocolVersion,
+      pwc.pwcScript.withScriptHash(Bytes(Vector.fill(28)(0.toByte))),
+      pwc.pwcArgs,
+      pwc.pwcExUnits,
+      pwc.pwcCostModel
+    )(using pwc.plutusLanguage)
+    assertEquals(PlutusWithContext.evalRequest(rehashed), request)
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, pwc)),
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, rehashed))
+    )
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording
+        .cell(
+          List(
+            ConwayUtxosEvent.SuccessfulPlutusScriptsEvent[Conway](cats.data.NonEmptyList.one(pwc))
+          )
+        ),
+      xyz.kd5ujc.scarab.ledger.FlatRecording.cell(
+        List(
+          ConwayUtxosEvent.SuccessfulPlutusScriptsEvent[Conway](
+            cats.data.NonEmptyList.one(rehashed)
+          )
+        )
+      )
+    )
     assertNotEquals(
       xyz.kd5ujc.scarab.ledger.FlatRecording.cell(request),
       xyz.kd5ujc.scarab.ledger.FlatRecording.cell(changed)
