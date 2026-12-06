@@ -7,7 +7,7 @@ Apache-2.0, this project's (see `NOTICE`).
 Before Scarab deleted the flat predicates of `TxChecks` (`auxiliaryChecks`, `scriptsWellFormed`, `verifiedWits`,
 `failedNativeScripts`, `neededWitnesses`, `minUTxO` and the others its era rules no longer call), the suites that
 compared an era predicate with one of them ran once more, and each recorded, for every case it judged both ways,
-what the era predicate gave after asserting that the flat check gave the same. The era predicates that stay must
+what the era predicate gave after asserting that the flat check gave the same (but for the three rows named below). The era predicates that stay must
 keep giving it. The recorder is the suites at `c72e414a4` (the flat checks still present; run them with the system
 property `scarab.record.flat.checks` or the environment variable `SCARAB_RECORD_FLAT_CHECKS` set to a directory):
 recorded twice there, each in a one-shot sbt run, to these bytes, both runs passing whole. (They were first recorded,
@@ -41,5 +41,12 @@ What each file holds:
 - `alonzo-types.jsonl`: Alonzo's `getMinCoinTxOut` of each recorded and crafted output, by its bytes;
   `shelley-pparams.jsonl`: Mary's, by the minimum UTxO value and the output's place in the sweep; the flat
   `minUTxO` gave the same.
+
+What the era predicates gave alone: three rows of `era-plutus-context.jsonl` were recorded without the flat check
+giving the same. `metadata-no-hash|metadata no hash under another decoder#0` is Conway's `MissingTxBodyMetadataHash`
+for auxiliary data without its hash whose script the decoder gives no verdict for, the reference's order; the flat
+check read the scripts first and gave the node's defect there, a difference its test asserted. The two
+`cache-hit|...` rows judge a script whose runnable is in the annotated transaction's cache and the same without it,
+which the flat check, having no such cache, was never asked. The tests assert each of these values as well.
 
 A digest is the first 16 hex digits of the SHA-256 of the bytes it names.

@@ -30,7 +30,7 @@
    "definitions": [
     "class ledger.LedgerFailure.NativeScriptUnread"
    ],
-   "reason": "a flat native script with no time-lock tree to evaluate (a Dijkstra script with a guard, which only Dijkstra's era UTXOW evaluates) was a defect of the flat UTXOW, never a pass (#1126); the flat UTXOW is removed (#85), and only the flat check that remains, `TxChecks.failedNativeScripts`, which only tests call, raises it. The reference holds every script in its era's own form and has no counterpart"
+   "reason": "a flat native script with no time-lock tree to evaluate (a Dijkstra script with a guard, which only Dijkstra's era UTXOW evaluates) was a defect of the flat UTXOW, never a pass (#1126); the flat UTXOW and its checks are removed (#85), so nothing raises it now; the node still names it as a defect. The reference holds every script in its era's own form and has no counterpart"
   },
   {
    "definitions": [
