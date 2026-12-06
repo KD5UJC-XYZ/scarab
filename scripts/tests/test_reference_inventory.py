@@ -284,25 +284,44 @@ class ReviewFindingsTest(Fixture):
         current = ri.build_pins(SCOPE, 'Leios', dict(OLD_PINS, node='11.2.1'), registry)
         self.assertEqual(current['node'], NEW)
         found = {'Leios': ri.chain('Leios', baseline, current, [])}
-        problems, _ = check.check_movement({'Leios': baseline}, found, [])
+        problems = check.check_movement({'Leios': baseline}, found, [])
         self.assertTrue(any('moved since the base' in p for p in problems), problems)
         edge = self.edge('Leios-aaaaaaaa-bbbbbbbb', baseline, current)
         found = {'Leios': ri.chain('Leios', baseline, current, [edge])}
         self.assertEqual((found['Leios'].binding, found['Leios'].orphans), ((edge,), ()))
-        self.assertEqual(check.check_movement({'Leios': baseline}, found, [edge]), ([], {'Leios': (edge,)}))
+        self.assertEqual(check.check_movement({'Leios': baseline}, found, []), [])
         # a base whose registry did not resolve the release name yet: its first resolution is no movement
-        self.assertEqual(check.check_movement({'Leios': dict(baseline, node='11.2.1')}, found, [edge])[0], [])
+        self.assertEqual(check.check_movement({'Leios': dict(baseline, node='11.2.1')}, found, []), [])
 
-    def test_a_rollback_is_a_movement_of_its_own(self):
+    def test_a_rollback_is_refused(self):
+        a, b, c = OLD_PINS, dict(OLD_PINS, node=NEW), dict(OLD_PINS, node='6' * 40)
+        ab, bc, cb = self.edge('Leios-a-b', a, b), self.edge('Leios-b-c', b, c), self.edge('Leios-c-b', c, b)
+        # C in force at the base, A->B and B->C its records; the change moves back to B, with or without C->B
+        for inventories in ([ab, bc], [ab, bc, cb]):
+            found = {'Leios': ri.chain('Leios', a, b, inventories)}
+            problems = check.check_movement({'Leios': c}, found, [ab, bc])
+            self.assertTrue(any('rollbacks are not supported yet' in p and check.ROLLBACKS in p for p in problems),
+                            problems)
+        # back to the baseline itself, which A->B moved away from
+        found = {'Leios': ri.chain('Leios', a, a, [ab])}
+        self.assertTrue(check.check_movement({'Leios': b}, found, [ab]))
+
+    def test_the_forward_path_and_the_next_unrelated_run_pass(self):
         a, b, c = OLD_PINS, dict(OLD_PINS, node=NEW), dict(OLD_PINS, node='6' * 40)
         ab, bc = self.edge('Leios-a-b', a, b), self.edge('Leios-b-c', b, c)
-        found = {'Leios': ri.chain('Leios', a, b, [ab, bc])}
-        problems, _ = check.check_movement({'Leios': c}, found, [ab, bc])
-        self.assertTrue(any('rollback included' in p for p in problems), problems)
-        cb = self.edge('Leios-c-b', c, b)
-        found = {'Leios': ri.chain('Leios', a, b, [ab, bc, cb])}
-        problems, movement = check.check_movement({'Leios': c}, found, [ab, bc, cb])
-        self.assertEqual((problems, movement), ([], {'Leios': (cb,)}))
+        # forward: B in force at the base, A->B its record; the change adds B->C and moves to C
+        found = {'Leios': ri.chain('Leios', a, c, [ab, bc])}
+        self.assertEqual(check.check_movement({'Leios': b}, found, [ab]), [])
+        # the next unrelated change: C at the base and in force, both records kept as they were
+        texts = {f'{ri.DIRECTORY}/{i.name}.units.jsonl': i.units.text() for i in (ab, bc)}
+
+        class Same:
+            def show(self, path):
+                return texts.get(path)
+
+        self.assertEqual(check.check_movement({'Leios': c}, found, [ab, bc]), [])
+        self.assertEqual(check.check_frozen(Same(), [ab, bc], found, {'Leios-a-b', 'Leios-b-c'}), [])
+        self.assertEqual(found['Leios'].orphans, ())
 
     def test_the_inventory_runs_the_revisions_the_node_pins(self):
         with self.assertRaises(ri.InventoryError):
@@ -446,7 +465,7 @@ emptyCommittee = []
         self.assertTrue(any('earlier re-pin' in p for p in problems), problems)
         self.assertEqual(check.check_frozen(FakeBase('an older text\n'), [later], found), [])
         # replaced: the base's binding records A->B and B->C, the change keeps only a new A->C
-        problems = check.check_frozen(FakeBase(None), [later], found, {}, {'Leios-a-b', 'Leios-b-c'})
+        problems = check.check_frozen(FakeBase(None), [later], found, {'Leios-a-b', 'Leios-b-c'})
         self.assertEqual(len([p for p in problems if 'was removed' in p]), 2, problems)
 
 
