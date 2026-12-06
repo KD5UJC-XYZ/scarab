@@ -1,54 +1,61 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
-import cats.data.NonEmptyVector
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway}
+import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
+import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgerPredFailure
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag, ShelleyBasedEra}
 
-/** The scripts a transaction needs and the redeemers its UTXOW asks for, through each era's LEDGER
-  * (cardano-ledger f649f975). Before Conway a certificate that occurs again takes the redeemer
-  * index of its first occurrence (`getAlonzoScriptsNeeded`, `Alonzo/UTxO.hs:318-361`, which Babbage
-  * uses, `Babbage/UTxO.hs:52`); from Conway each certificate has its own position
-  * (`getConwayScriptsNeeded`, `Conway/UTxO.hs:62-80`). UTXOW asks for exactly the redeemers of
-  * those purposes (`hasExactSetOfRedeemers`, `Alonzo/Rules/Utxow.hs:239-262`), and lists the
-  * missing ones in the order of the scripts needed: spending, withdrawing, certifying, minting,
-  * voting, proposing. Conway's pool judges by its era rules: its distinct certificates and its
-  * missing redeemers of every purpose are held to the reference node's answers through them
-  * (`RedeemerIndexReferenceSuite`).
+/** The scripts a transaction needs and the redeemers its UTXOW asks for (cardano-ledger f649f975).
+  * Before Conway a certificate that occurs again takes the redeemer index of its first occurrence
+  * (`getAlonzoScriptsNeeded`, `Alonzo/UTxO.hs:318-361`, which Babbage uses, `Babbage/UTxO.hs:52`);
+  * from Conway each certificate has its own position (`getConwayScriptsNeeded`,
+  * `Conway/UTxO.hs:62-80`). UTXOW asks for exactly the redeemers of those purposes
+  * (`hasExactSetOfRedeemers`, `Alonzo/Rules/Utxow.hs:239-262`), and lists the missing ones in the
+  * order of the scripts needed: spending, withdrawing, certifying, minting, voting, proposing.
+  *
+  * Alonzo's and Babbage's cases (a repeated certificate with one redeemer, with two and with none;
+  * two distinct certificates with one redeemer; a redeemer missing for every purpose) are the
+  * reference node's answers, put to the era LEDGER as the pool judges them and held to the
+  * reference's refusal bytes (`RedeemerIndexReferenceSuite`, `alonzo-*` and `babbage-*`;
+  * `MissingRedeemersRefusalSuite` for Babbage's every purpose). Conway's pool judges by its era
+  * rules: its distinct certificates and its missing redeemers of every purpose are held to the
+  * reference node's answers through them (`RedeemerIndexReferenceSuite`). The two transactions
+  * Alonzo and Babbage accept are held here too, by the scripts the evaluator is asked to run.
   */
 class CertificateRedeemerIndexSuite extends FunSuite:
   import RedeemerIndexCases.*
 
-  private def extra(index: Int): PredicateFailure =
-    PredicateFailure.utxow(UtxowFailure.ExtraRedeemers(Vector((2, BigInt(index)))))
+  /** The era LEDGER's verdict on the transaction `of` builds, as the pool judges it, at version
+    * `major` ([[RedeemerIndexCases.judged]]), with an evaluator that passes every script and counts
+    * them: the refusal, or the scripts it ran, by outcome.
+    */
+  private def runs[E <: EraTag](major: Int)(of: ProtocolParams => Tx)(using
+      ShelleyBasedEra[E],
+      PreConwayPool.Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], (Long, Long)] =
+    val counting = TestLedger.Counting(TestLedger.scripted(succeeds = true))
+    val nes = state[E](major)
+    val pp = xyz.kd5ujc.scarab.ledger.rules.EraLedger.curPParams(nes.es.ls.utxo.gov)
+    judged[E](nes, pp, ctx.copy(evaluator = counting))(
+      PreConwayPool.partsOf[E](of(pp), Vector(alice))
+    ).map(_ => counting.counts)
 
-  private def collect(purposes: Vector[Purpose]): PredicateFailure =
-    PredicateFailure.utxo(
-      UtxoFailure.Utxos(
-        UtxosFailure.CollectErrors(
-          NonEmptyVector
-            .fromVector(purposes.map(CollectError.NoRedeemer(_)))
-            .getOrElse(fail("no purpose"))
-        )
-      )
-    )
+  test("Alonzo and Babbage run the script for each certificate, a repeat on its first redeemer") {
+    // each certificate is a purpose, both at index 0 (`Alonzo/UTxO.hs:351-361`, `Babbage/UTxO.hs:52`,
+    // cardano-ledger f649f975): the script runs twice, on the one redeemer
+    assertEquals(runs[Alonzo](6)(twice[Alonzo](_, Vector(0))), Right((2L, 0L)))
+    assertEquals(runs[Babbage](8)(twice[Babbage](_, Vector(0))), Right((2L, 0L)))
+  }
+
+  test("Alonzo and Babbage accept distinct certificates with redeemers 0 and 1, running both") {
+    assertEquals(runs[Alonzo](6)(distinct[Alonzo](_, Vector(0, 1))), Right((2L, 0L)))
+    assertEquals(runs[Babbage](8)(distinct[Babbage](_, Vector(0, 1))), Right((2L, 0L)))
+  }
 
   // ---- a certificate that occurs twice
-
-  private val first = Purpose.Certifying(0, delegation)
-
-  test("Alonzo: the repeated certificate takes its first redeemer index (Alonzo/UTxO.hs:351-361)") {
-    // each certificate is a purpose, both at index 0: the script runs twice, on the one redeemer
-    assertEquals(verdict[Alonzo](6)(twice[Alonzo](_, Vector(0))), Right(2L))
-    assertEquals(verdict[Alonzo](6)(twice[Alonzo](_, Vector(0, 1))), Left(Vector(extra(1))))
-  }
-
-  test("Babbage: the repeated certificate takes its first redeemer index (Babbage/UTxO.hs:52)") {
-    assertEquals(verdict[Babbage](8)(twice[Babbage](_, Vector(0))), Right(2L))
-    assertEquals(verdict[Babbage](8)(twice[Babbage](_, Vector(0, 1))), Left(Vector(extra(1))))
-  }
 
   test("Conway: a body cannot repeat a certificate, so each certificate has its own index") {
     // `getConwayScriptsNeeded` indexes the certificates by their position in the body's ordered set
@@ -84,58 +91,7 @@ class CertificateRedeemerIndexSuite extends FunSuite:
     )
   }
 
-  test("Alonzo and Babbage give different certificates their own redeemer indices") {
-    // only a certificate equal to an earlier one takes that one's index (`Map.lookup txCert`)
-    val other = Purpose.Certifying(1, otherDelegation)
-    val missing =
-      PredicateFailure.utxow(UtxowFailure.MissingRedeemers(Vector(other -> script.hash)))
-    val collected = collect(Vector(other))
-    assertEquals(
-      verdict[Alonzo](6)(distinct[Alonzo](_, Vector(0))),
-      Left(Vector(missing, collected))
-    )
-    assertEquals(verdict[Alonzo](6)(distinct[Alonzo](_, Vector(0, 1))), Right(2L))
-    assertEquals(
-      verdict[Babbage](8)(distinct[Babbage](_, Vector(0))),
-      Left(Vector(missing, collected))
-    )
-    assertEquals(verdict[Babbage](8)(distinct[Babbage](_, Vector(0, 1))), Right(2L))
-  }
-
-  test("Alonzo and Babbage list a repeated certificate's missing redeemer once for each") {
-    // `extSymmetricDifference` keeps every entry of the scripts needed (cardano-ledger f649f975
-    // `Alonzo/Rules/Utxow.hs:378-383`)
-    val missing = PredicateFailure.utxow(
-      UtxowFailure.MissingRedeemers(Vector(first -> script.hash, first -> script.hash))
-    )
-    val collected = collect(Vector(first, first))
-    assertEquals(
-      verdict[Alonzo](6)(twice[Alonzo](_, Vector.empty)),
-      Left(Vector(missing, collected))
-    )
-    assertEquals(
-      verdict[Babbage](8)(twice[Babbage](_, Vector.empty)),
-      Left(Vector(missing, collected))
-    )
-  }
-
   // ---- the order of the missing redeemers
-
-  /** `MissingRedeemers` in the order of the scripts needed, and UTXOS's collection errors, which
-    * list them in reverse (`merge`, `Alonzo/Plutus/Evaluate.hs:141-185`, cardano-ledger f649f975).
-    */
-  private val missing = PredicateFailure.utxow(
-    UtxowFailure.MissingRedeemers(purposes.map(_ -> script.hash))
-  )
-  private val collected = collect(purposes.reverse)
-
-  test("Alonzo lists missing redeemers as spending, withdrawing, certifying, minting") {
-    assertEquals(verdict[Alonzo](6)(unredeemed[Alonzo]), Left(Vector(missing, collected)))
-  }
-
-  test("Babbage lists missing redeemers as spending, withdrawing, certifying, minting") {
-    assertEquals(verdict[Babbage](8)(unredeemed[Babbage]), Left(Vector(missing, collected)))
-  }
 
   test("Conway lists missing voting and proposing redeemers last (Conway/UTxO.hs:67-73)") {
     // UTXOW's check alone: a transaction with these votes and proposals needs a governance state

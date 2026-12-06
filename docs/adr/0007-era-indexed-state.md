@@ -93,3 +93,16 @@ adopted design. The code reaches it in stages, and until a stage lands the const
 The work lands on one feature branch and reaches `main` stage by stage. The accumulation of predicate
 failures in the reference's order ([#412](https://github.com/KD5UJC-XYZ/scarab/issues/412)) is done after
 the rule rewrite, in a change of its own.
+
+## Amendment (2026-12-06): `PreConway[E]` removed
+
+`PreConway[E]`, the evidence that grouped Shelley to Babbage behind one implementation (item 2 of the
+amendment of 2026-11-14), is removed with the flat transaction rules that used it (`rules.ShelleyLedger`,
+`ShelleyUtxo`, `ShelleyCerts`, `Utxo` and `UtxoTests`; [#85](https://github.com/KD5UJC-XYZ/scarab/issues/85),
+stage 5 slice 13b). Each era from Shelley to Babbage is judged by its own rules on its own types
+(`ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/`: `ShelleyUtxo`, `AllegraUtxo`, `AlonzoUtxo`, `BabbageUtxo` and the rest, each generic in
+its era over the reference's classes). A test that needs the state of one of those eras as Shelley's asks
+for the state family's equality at a concrete era (`CertState[E] =:= ShelleyCertState`,
+`GovState[E] =:= ShelleyGovState`, `InstantStake[E] =:= ShelleyInstantStake`), which reduces there. The
+instant-stake updaters and the Shelley certificate-state changes the genesis registers its staking keys with
+stay, unchanged (`rules/InstantStake.scala`, `rules/ShelleyCertOps.scala`).

@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TxOut,
   Utxo
 }
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, PreConway, Sts, Tick, TickFailure}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Sts, Tick, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -235,9 +235,8 @@ class ReferenceRefusalSuite extends FunSuite:
     * types), `MempoolState.add`, and `LocalSubmission.reasonItem` in the era's encoding.
     */
   private def replayPreConway[E <: EraTag](c: Corpus, rc: RefusalCase, rules: ReferenceBuild)(using
-      pre: PreConway[E]
+      era: ShelleyBasedEra[E]
   ): Either[ReplayProblem, Judgement] =
-    given ShelleyBasedEra[E] = pre.era
     for
       at <- recorded[E](c, rc, rules)
       env = at.env
@@ -245,7 +244,7 @@ class ReferenceRefusalSuite extends FunSuite:
         .fromBigInt(rc.tipSlot + 1)
         .leftMap(e => ReplayProblem.Tick(TickFailure.Vocab(e)))
       ticked <- Sts(Tick.sts[E])(env.rules, (), at.nes, slot).leftMap(ReplayProblem.Tick(_))
-      of <- PoolLedger.of(EraNes.InEra(pre.era, ticked), rules).leftMap(ReplayProblem.Pool(_))
+      of <- PoolLedger.of(EraNes.InEra(era, ticked), rules).leftMap(ReplayProblem.Pool(_))
       ledger <- of.leftMap(ReplayProblem.NoLedger(_))
       pool <- admitted(MempoolState.empty(Right(ledger), rc.tipSlot, None), rc, env, rc.era.wire)
     yield submitted(pool, rc, env, rc.era.wire)

@@ -1050,10 +1050,8 @@
     {
       "module": "ledger",
       "path": "ledger/rules",
-      "responsibility": "Shelley to Conway rule interpreter: the flat LEDGER and UTXO of the eras before Conway (every block is its era run's, `era/rules`), the tick of a block to its slot (`EraBlock`), epoch, tick, rewards (with `MuslMath`, the release node's musl `log`, `pow` and `exp`), governance; Dijkstra's BBODY, LEDGER, UTXOW, UTXO, CERT, POOL and GOV, reached from tests only",
+      "responsibility": "Shelley to Conway rule interpreter: the tick of a block to its slot (`EraBlock`), epoch, tick, rewards (with `MuslMath`, the release node's musl `log`, `pow` and `exp`), governance; Dijkstra's BBODY, LEDGER, UTXOW, UTXO, CERT, POOL and GOV, reached from tests only",
       "entryPoints": [
-        "ShelleyLedger",
-        "ShelleyUtxo",
         "EraBlock",
         "NewEpoch",
         "Tick",
@@ -1692,7 +1690,6 @@
       "path": "ledger",
       "responsibility": "Hand-run benchmarks for the `ledger` package, and the ledger-rules report of node-diversity-conformance: the corpus's transaction fixtures judged by the mempool's decoder and rules (its package, for its package-private access)",
       "entryPoints": [
-        "ApplyBenchMain",
         "DetachedRecordsBench",
         "LedgerRulesMain",
         "RationalDecodeBench",

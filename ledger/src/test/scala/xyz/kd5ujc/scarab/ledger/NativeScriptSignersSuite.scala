@@ -1,33 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import cats.data.NonEmptySet
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.{StAnnTx, Test, UtxoEnv, Utxow}
+import xyz.kd5ujc.scarab.ledger.era.{PreConwayFailures, PreConwayPool}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  ConwayUtxowPredFailure,
+  LedgerPredFailure,
+  ShelleyLedgerPredFailure,
+  ShelleyUtxowPredFailure
+}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Build, Conway}
 
 /** Native scripts are evaluated over the key hashes of the vkey witnesses only (`validateTimelock`,
   * `Allegra/Tx.hs`; `validateMultiSig`, `Shelley/Scripts.hs`; `validateFailedNativeScripts`,
   * `Shelley/Rules/Utxow.hs`; cardano-ledger f649f975, all over `addrTxWitsL`). The address root of
   * a bootstrap witness satisfies a needed key hash (`MissingVKeyWitnesses`) but is no signer of a
-  * script.
+  * script. Each case is judged by Alonzo's LEDGER at version 5 and Conway's at version 9, on a
+  * transaction with genuine witnesses over the id of the body each era's decoder reads.
   */
 class NativeScriptSignersSuite extends FunSuite:
+  private given cats.Order[Bytes] = cats.Order.fromOrdering
   private val signer = TestLedger.key()
   private val bootKey = TestLedger.key()
 
   private def bytes(b: Int): Bytes = Bytes(Vector.fill(32)(b.toByte))
 
-  private val scriptHash = Bytes(Vector.fill(28)(0x5c.toByte))
-
-  /** An input locked by the script `scriptHash` (an enterprise script address), so the script is
-    * needed in every era.
-    */
   private val locked = TestLedger.txIn(0)
-
   private val funds = BigInt(10000000)
-
-  private val scriptAddress: Address =
-    Address.decode(Bytes(0x70.toByte +: scriptHash.value)).fold(e => fail(e.toString), identity)
 
   private def bootstrap(id: Bytes): BootstrapWitness =
     BootstrapWitness(
@@ -37,62 +39,99 @@ class NativeScriptSignersSuite extends FunSuite:
       attributes = Bytes(Vector(0xa0.toByte))
     )
 
-  /** The witness checks of UTXOW (`Utxow.checks`) of a transaction that spends `locked`, whose
-    * script is `native` (one that holds with no signer when there is none), in a Shelley-style era
-    * (every provided native script) and a Babbage-style one (the needed ones).
+  private val root: Bytes = bootstrap(Bytes.empty).addressRoot
+
+  /** The parameters of protocol version `major` asking no fee. */
+  private def free(major: Int) = TestLedger.params(major).copy(minFeeA = 0, minFeeB = 0)
+
+  /** The verdicts of Alonzo's LEDGER (at version 5) and Conway's (at 9) on a transaction that
+    * spends an input locked by `native` (one that holds with no signer where there is none), with
+    * the script, the body's required signers `required`, the key witnesses of `vkeys` and, when
+    * `boot`, a bootstrap witness, all over the id of the body the era reads: each era's failures.
     */
   private def run(
       required: Vector[Bytes],
       native: Option[NativeScript],
       vkeys: Vector[TestLedger.Key],
       boot: Boolean
-  ): Vector[Either[LedgerFailure, Unit]] =
-    val body =
-      TestLedger.body(
-        "native-signers",
-        Vector(locked),
-        Vector.empty,
-        0,
-        requiredSigners = required
-      )
-    val script = native.getOrElse(NativeScript.AllOf(Vector.empty))
-    val witnesses = Witnesses.empty.copy(
-      scripts = Vector(Script(ScriptKind.Native, scriptHash, Some(script))),
-      bootstrap = if boot then Vector(bootstrap(body.id)) else Vector.empty
+  ): (Vector[ShelleyLedgerPredFailure[Alonzo]], Vector[LedgerPredFailure[Conway]]) =
+    val script = ConwayTestKit.native(native.getOrElse(NativeScript.AllOf(Vector.empty)))
+    val scriptAddress =
+      Address.decode(Bytes(0x70.toByte +: script.hash.value)).fold(e => fail(e.toString), identity)
+    val body = TestLedger.body(
+      "native-signers",
+      Vector(locked),
+      Vector(TestLedger.out(signer.address(), funds)),
+      0,
+      requiredSigners = required
     )
-    val tx = TestLedger.tx(body, vkeys, witnesses)
-    val utxo = Utxo.fromMap(Map(locked -> TestLedger.out(scriptAddress, funds)))
-    Vector(5, 9).map { major =>
-      val env = UtxoEnv(TestLedger.env, TestLedger.params(major), ())
-      TestLedger.verdict(
-        tx.body.id,
-        Utxow.checks(env, Map.empty, StAnnTx(tx, utxo), Test.pass)(using TestLedger.usualEra(major))
+    val unsigned = TestLedger.tx(body, Vector.empty, Witnesses.empty.copy(scripts = Vector(script)))
+    val stored = Map(locked -> TestLedger.out(scriptAddress, funds))
+    val boots: Bytes => Vector[BootstrapWitness] =
+      id => if boot then Vector(bootstrap(id)) else Vector.empty
+    val alonzo = PreConwayPool
+      .judge[Alonzo](
+        Build.funded(Build.nes[Alonzo](5, free(5)), stored),
+        free(5),
+        PreConwayPool.parts(unsigned, vkeys, legacyOutputs = true, bootstrap = boots)
       )
-    }
-
-  private val root: Bytes = bootstrap(Bytes.empty).addressRoot
+      .fold(identity, _ => Vector.empty)
+    val conway = ConwayTestKit
+      .ledger(
+        Build.funded(Build.nes[Conway](5, free(9)), stored),
+        ConwayTestKit.read(PreConwayPool.parts(unsigned, vkeys, bootstrap = boots)),
+        TestLedger.env
+      )
+      .fold(identity, _ => Vector.empty)
+    (alonzo, conway)
 
   test("RequireSignature(root) with only a bootstrap witness is refused") {
-    run(Vector.empty, Some(NativeScript.Sig(root)), Vector.empty, boot = true).foreach {
-      case Left(LedgerFailure.Rejected(_, failures)) =>
-        assertEquals(
-          failures.toNonEmptyList.toList,
-          List(PredicateFailure.utxow(UtxowFailure.ScriptWitnessNotValidating(Set(scriptHash))))
+    val (alonzo, conway) =
+      run(Vector.empty, Some(NativeScript.Sig(root)), Vector.empty, boot = true)
+    val hash = ConwayTestKit.native(NativeScript.Sig(root)).hash
+    assertEquals(
+      alonzo,
+      Vector(
+        PreConwayFailures[Alonzo].utxow(
+          ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(NonEmptySet.one(hash))
         )
-      case other => fail(s"not refused as ScriptWitnessNotValidatingUTXOW: $other")
-    }
+      )
+    )
+    assertEquals(
+      conway,
+      Vector(
+        ConwayTestKit.Fails.utxow(
+          ConwayUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(NonEmptySet.one(hash))
+        )
+      )
+    )
   }
 
   test("RequireSignature of a vkey witness's hash holds, with or without a bootstrap witness") {
     List(false, true).foreach { boot =>
       assertEquals(
         run(Vector.empty, Some(NativeScript.Sig(signer.hash)), Vector(signer), boot),
-        Vector.fill(2)(Right(()))
+        (Vector.empty, Vector.empty),
+        s"bootstrap witness: $boot"
       )
     }
   }
 
-  test("the bootstrap root still satisfies a needed key hash") {
-    assertEquals(run(Vector(root), None, Vector.empty, boot = true), Vector.fill(2)(Right(())))
-    assert(run(Vector(root), None, Vector.empty, boot = false).forall(_.isLeft))
+  test("the bootstrap root still satisfies a needed key hash, and is needed") {
+    assertEquals(run(Vector(root), None, Vector.empty, boot = true), (Vector.empty, Vector.empty))
+    assertEquals(
+      run(Vector(root), None, Vector.empty, boot = false),
+      (
+        Vector(
+          PreConwayFailures[Alonzo].utxow(
+            ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(NonEmptySet.one(root))
+          )
+        ),
+        Vector(
+          ConwayTestKit.Fails.utxow(
+            ConwayUtxowPredFailure.MissingVKeyWitnessesUTXOW(NonEmptySet.one(root))
+          )
+        )
+      )
+    )
   }

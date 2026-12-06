@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
-import xyz.kd5ujc.scarab.ledger.testByteStrings
-import cats.data.Kleisli
-import cats.mtl.Handle.{handleForApplicativeError, handleKleisli}
+import cats.data.{NonEmptyMap, NonEmptySet}
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
@@ -12,15 +10,14 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
   Address,
+  BootstrapWitness,
   Certificate,
   Datum,
   GenDelegPair,
-  LedgerFailure,
   NativeScript,
   ParamUpdate,
   PoolParams,
   Pot,
-  PredicateFailure,
   Ptr,
   Redeemer,
   RewardAccount,
@@ -28,46 +25,88 @@ import xyz.kd5ujc.scarab.ledger.{
   ScriptIntegrity,
   ScriptKind,
   TestLedger,
-  Tx,
   TxEnv,
   TxOut,
   Update,
   Value,
+  VotingPeriod,
   Witnesses
 }
+import xyz.kd5ujc.scarab.ledger.era.{
+  IsPhase2Valid,
+  Mismatch,
+  PreConwayFailures,
+  PreConwayPool,
+  ProtVer,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
+  ShelleyDelegPredFailure,
+  ShelleyLedgerPredFailure,
+  ShelleyPoolPredFailure,
+  ShelleyPpupPredFailure,
+  ShelleyUtxoPredFailure,
+  ShelleyUtxowPredFailure,
+  TagMismatchDescription
+}
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.given
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
+import xyz.kd5ujc.scarab.ledger.testByteStrings
 
-/** The LEDGER rules of Shelley, Allegra, Mary, Alonzo and Babbage on the era-indexed state
-  * ([[ShelleyLedger]], one instance over the witness), on one transaction at a time and in every
-  * era: the state is built natively ([[NativeRules.stateIn]], [[Build]]), and what the rules do
-  * with the transaction is checked: the rule that refuses it, if it does, as the typed predicate
-  * failure with its payload, and the state after it, if it does not, together with what the rules
-  * maintain incrementally and the reference defines: the pools' delegators against the accounts,
-  * the accounts' pointers against the pointer map, the instant stake against the UTxO and the
-  * deposits against the obligation.
+/** The LEDGER rules of Shelley, Allegra, Mary, Alonzo and Babbage on the era types, on one
+  * transaction at a time and in every era, as the pool judges a submitted transaction
+  * ([[PreConwayPool.ledger]]): the state is built natively ([[NativeRules.stateUnder]], [[Build]]),
+  * the transaction is read by its era's decoder, and what the rules do with it is checked: its
+  * refusal, every failure in the reference's order with its payload, and the state after it if it
+  * is accepted, together with what the rules maintain incrementally and the reference defines: the
+  * pools' delegators against the accounts, the accounts' pointers against the pointer map, the
+  * instant stake against the UTxO and the deposits against the obligation.
+  *
+  * The suite's parameters ask a fee of 200 whatever a transaction's size, and its transactions are
+  * judged at slot 550 (epoch 5 of the test era history: epochs of 100 slots, a stability window
+  * `3k/f` of 12), unless a test says otherwise.
   */
 class ShelleyLedgerSuite extends FunSuite:
+  private given cats.Order[Bytes] = cats.Order.fromOrdering
   private val alice = key()
   private val bob = key()
   private val carol = key()
   private val ada = BigInt(1000000)
+  private val at: TxEnv = TestLedger.env.copy(slot = 550)
 
-  /** An era: the protocol version its parameters have, and its witness with the evidence. */
+  /** An era: its name, the protocol version its parameters have, and what its run takes. */
   private final class Case[E <: EraTag](
       val name: String,
       val pv: Int,
       witness: ShelleyBasedEra[E],
-      evidence: PreConway[E]
+      ofE: PreConwayPool.Of[E],
+      failuresE: PreConwayFailures[E],
+      val certIs: CertState[E] =:= ShelleyCertState,
+      val stakeIs: InstantStake[E] =:= ShelleyInstantStake,
+      val govIs: GovState[E] =:= ShelleyGovState
   ):
     given era: ShelleyBasedEra[E] = witness
-    given pre: PreConway[E] = evidence
+    given pool: PreConwayPool.Of[E] = ofE
+    given failures: PreConwayFailures[E] = failuresE
+    def f: PreConwayFailures[E] = failuresE
 
-  private val shelley = Case("Shelley", 2, ShelleyBasedEra.SShelley, summon[PreConway[Shelley]])
-  private val allegra = Case("Allegra", 3, ShelleyBasedEra.SAllegra, summon[PreConway[Allegra]])
-  private val mary = Case("Mary", 4, ShelleyBasedEra.SMary, summon[PreConway[Mary]])
-  private val alonzo = Case("Alonzo", 5, ShelleyBasedEra.SAlonzo, summon[PreConway[Alonzo]])
-  private val babbage = Case("Babbage", 7, ShelleyBasedEra.SBabbage, summon[PreConway[Babbage]])
+  private def caseOf[E <: EraTag](name: String, pv: Int)(using
+      era: ShelleyBasedEra[E],
+      pool: PreConwayPool.Of[E],
+      f: PreConwayFailures[E],
+      c: CertState[E] =:= ShelleyCertState,
+      s: InstantStake[E] =:= ShelleyInstantStake,
+      g: GovState[E] =:= ShelleyGovState
+  ): Case[E] = Case[E](name, pv, era, pool, f, c, s, g)
+
+  private val shelley = caseOf[Shelley]("Shelley", 2)
+  private val allegra = caseOf[Allegra]("Allegra", 3)
+  private val mary = caseOf[Mary]("Mary", 4)
+  private val alonzo = caseOf[Alonzo]("Alonzo", 5)
+  private val babbage = caseOf[Babbage]("Babbage", 7)
   private val eras: Vector[Case[?]] = Vector(shelley, allegra, mary, alonzo, babbage)
 
   /** One test body for every era, at the era's type. */
@@ -90,22 +129,26 @@ class ShelleyLedgerSuite extends FunSuite:
 
   private def coin(n: BigInt): Coin = Coin(n)
 
+  private def epoch(n: Long): EpochNo = EpochNo.fromUnsigned(n)
+
+  private def one(b: Bytes): NonEmptySet[Bytes] = NonEmptySet.one(b)
+
   // ---- the parts of a state the assertions read
 
   private def accounts[E <: EraTag](c: Case[E], n: NewEpochState[E]): ShelleyAccounts =
-    c.pre.dState.get(n.es.ls).accounts
+    c.certIs(n.es.ls.cert).dState.accounts
 
   private def pools[E <: EraTag](c: Case[E], n: NewEpochState[E]): PState =
-    c.pre.pState.get(n.es.ls)
+    c.certIs(n.es.ls.cert).pState
 
   private def iRewards[E <: EraTag](c: Case[E], n: NewEpochState[E]): InstantaneousRewards =
-    c.pre.dState.get(n.es.ls).iRewards
+    c.certIs(n.es.ls.cert).dState.iRewards
 
   private def gov[E <: EraTag](c: Case[E], n: NewEpochState[E]): ShelleyGovState =
-    c.pre.gov.get(n.es.ls.utxo)
+    c.govIs(n.es.ls.utxo.gov)
 
   private def stake[E <: EraTag](c: Case[E], n: NewEpochState[E]): ShelleyInstantStake =
-    c.pre.instantStake.get(n.es.ls.utxo)
+    c.stakeIs(n.es.ls.utxo.instantStake)
 
   private def utxo[E <: EraTag](n: NewEpochState[E]): node.Utxo = n.es.ls.utxo.utxo.utxo
 
@@ -123,75 +166,65 @@ class ShelleyLedgerSuite extends FunSuite:
   /** What the rules keep incrementally must be what the reference defines it as. */
   private def consistent[E <: EraTag](c: Case[E], n: NewEpochState[E]): Unit =
     import c.given
-    val ls = n.es.ls
-    val cert = c.pre.cert.get(ls)
+    val cert = c.certIs(n.es.ls.cert)
     assertEquals(Invariants.poolDelegators(cert), Vector.empty[Inconsistency], c.name)
     val held = cert.dState.accounts
     held.ptrs.foreach((p, k) => assertEquals(held.states.get(k).map(_.ptr), Some(p), c.name))
     val fromUtxo = ShelleyInstantStakeOps
-      .update(c.pre.stakeIs(Empty.instantStake[E]), utxo(n).valuesIterator.toVector, Nil)
+      .update(ShelleyInstantStake(Sorted.empty, Sorted.empty), utxo(n).valuesIterator.toVector, Nil)
       .fold(e => fail(s"${c.name}: $e"), identity)
     assertEquals(stake(c, n), fromUtxo, c.name)
     assertEquals(deposited(n), NativeRules.obligation(n), c.name)
 
   // ---- the rules on one transaction
 
+  /** A transaction's body, its signers and its other witnesses. */
+  private final case class Signed(
+      body: node.TxBody,
+      signers: Vector[Key],
+      witnesses: Witnesses = Witnesses.empty,
+      isValid: Boolean = true,
+      bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
+  )
+
+  /** The era's LEDGER on `t` from `s` under `ctx`, at the transaction index `txIx`: its failures,
+    * or the state after it, which must be [[consistent]].
+    */
   private def run[E <: EraTag](
       c: Case[E],
       s: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv
-  ): Either[LedgerFailure, Counted[NewEpochState[E]]] =
+      t: Signed,
+      ctx: TxEnv = at,
+      txIx: TxIx = TxIx.minBound
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], NewEpochState[E]] =
     import c.given
-    NativeRules.txIn[E](s, t, ctx)
-
-  private def acceptedOf[E <: EraTag](
-      c: Case[E],
-      result: Either[LedgerFailure, Counted[NewEpochState[E]]]
-  ): Counted[NewEpochState[E]] =
-    result.fold(
-      f => fail(s"${c.name}: expected the transaction to be accepted: ${f.message}"),
-      after =>
-        consistent(c, after.state)
+    PreConwayPool
+      .ledger[E](s, t.body, t.signers, t.witnesses, t.isValid, ctx, t.bootstrap, txIx)
+      .map { after =>
+        consistent(c, after)
         after
-    )
-
-  private def counted[E <: EraTag](
-      c: Case[E],
-      s: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv
-  ): Counted[NewEpochState[E]] =
-    acceptedOf(c, run(c, s, t, ctx))
+      }
 
   private def accepted[E <: EraTag](
       c: Case[E],
       s: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv = TestLedger.env
+      t: Signed,
+      ctx: TxEnv = at,
+      txIx: TxIx = TxIx.minBound
   ): NewEpochState[E] =
-    counted(c, s, t, ctx).state
+    run(c, s, t, ctx, txIx).fold(
+      f => fail(s"${c.name}: expected the transaction accepted: $f"),
+      identity
+    )
 
-  /** The predicate failure of the rule that refuses the transaction. */
+  /** The era's failures of the transaction, which must be refused. */
   private def refused[E <: EraTag](
       c: Case[E],
       s: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv
-  ): PredicateFailure =
-    run(c, s, t, ctx) match
-      case Left(LedgerFailure.Rejected.Single(_, p)) => p
-      case Left(other) => fail(s"${c.name}: expected a rule's refusal: ${other.message}")
-      case Right(_)    => fail(s"${c.name}: expected a refusal")
-
-  /** The name of the rule that refuses the transaction, as the reference names it. */
-  private def refusedWith[E <: EraTag](
-      c: Case[E],
-      s: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv = TestLedger.env
-  ): String =
-    refused(c, s, t, ctx).ruleName
+      t: Signed,
+      ctx: TxEnv = at
+  ): Vector[ShelleyLedgerPredFailure[E]] =
+    run(c, s, t, ctx).swap.getOrElse(fail(s"${c.name}: expected a refusal"))
 
   // ---- the states and the transactions
 
@@ -199,6 +232,10 @@ class ShelleyLedgerSuite extends FunSuite:
 
   /** What an account holds when the test starts. */
   private final case class Held(balance: BigInt, deposit: BigInt)
+
+  /** The parameters of the era of `c` with a fee of 200 for any transaction. */
+  private def paramsOf[E <: EraTag](c: Case[E]) =
+    TestLedger.params(c.pv).copy(minFeeA = 0, minFeeB = 200)
 
   /** The state of an era with `funds` as its UTxO, the accounts registered by no certificate (the
     * zero pointer and no entry in the pointer map), the pools of the operators with the pool
@@ -209,13 +246,15 @@ class ShelleyLedgerSuite extends FunSuite:
       funds: Vector[(node.TxIn, TxOut)],
       held: Map[Key, Held] = Map.empty,
       operators: Vector[Key] = Vector.empty,
-      genDelegs: Map[Bytes, GenDelegPair] = Map.empty
+      genDelegs: Map[Bytes, GenDelegPair] = Map.empty,
+      maxTxSize: BigInt = 16384
   ): NewEpochState[E] =
     import c.given
-    val start = NativeRules.stateIn[E](c.pv, funds)
+    val start = NativeRules.stateUnder[E](paramsOf(c).copy(maxTxSize = maxTxSize), funds)
     val pooled = operators.foldLeft(start)((n, op) => Build.pool(n, poolParams(op), poolDeposit))
     val ls = pooled.es.ls
-    val ds = c.pre.dState.get(ls)
+    val cert = c.certIs(ls.cert)
+    val ds = cert.dState
     val dState = ds.copy(
       accounts = ds.accounts.copy(states = Sorted.map(held.iterator.map { (k, h) =>
         staking(k) -> ShelleyAccountState(
@@ -228,11 +267,9 @@ class ShelleyLedgerSuite extends FunSuite:
       genDelegs = Sorted.map(genDelegs.iterator.map((k, p) => genesisId(k) -> p))
     )
     // the reference fills the VRF key-count map at protocol version 11, after these eras
-    val pState = c.pre.pState
-      .get(ls)
-      .copy(vrfKeyHashes = c.pre.pState.get(start.es.ls).vrfKeyHashes)
+    val pState = cert.pState.copy(vrfKeyHashes = c.certIs(start.es.ls.cert).pState.vrfKeyHashes)
     val deposits = held.values.map(_.deposit).sum + poolDeposit * operators.size
-    val next = c.pre.pState.replace(pState)(c.pre.dState.replace(dState)(ls))
+    val next = ls.copy[E](cert = c.certIs.flip(cert.copy(dState = dState, pState = pState)))
     pooled.copy(es =
       pooled.es.copy(
         ls = next.copy[E](utxo = next.utxo.copy[E](deposited = coin(deposits))),
@@ -254,58 +291,12 @@ class ShelleyLedgerSuite extends FunSuite:
   private val rich = 10000 * ada
   private val poolDeposit = 500 * ada
 
-  // Babbage's UTXO counts the collateral inputs of every transaction (`Babbage/Rules/Utxo.hs:412`);
-  // Alonzo's does not count them at all (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger `f649f975`)
-  test("Alonzo LEDGER does not count the collateral inputs") {
-    val inputs = Vector(coinIn, txIn(2), txIn(3), txIn(4))
-    val s = base(alonzo, inputs.map(_ -> out(alice.address(), rich)))
-    val t = tx(
-      body(
-        "collateral-count",
-        Vector(coinIn),
-        Vector(out(alice.address(), rich - 200)),
-        200,
-        collateral = inputs
-      ),
-      Vector(alice)
-    )
-    accepted(alonzo, s, t)
-  }
-
-  Vector(babbage).foreach { case c: Case[e] =>
-    test(s"${c.name} LEDGER refuses excessive collateral even without redeemers (#178)") {
-      val inputs = Vector(coinIn, txIn(2), txIn(3), txIn(4))
-      val s = base(c, inputs.map(_ -> out(alice.address(), rich)))
-      val t = tx(
-        body(
-          "collateral-count",
-          Vector(coinIn),
-          Vector(out(alice.address(), rich - 200)),
-          200,
-          collateral = inputs
-        ),
-        Vector(alice)
-      )
-      assert(t.witnesses.redeemers.isEmpty)
-      assertEquals(
-        run(c, s, t, TestLedger.env).left.toOption,
-        Some(
-          LedgerFailure.Rejected(
-            t.body.id,
-            node.PredicateFailure.utxo(
-              node.UtxoFailure.TooManyCollateralInputs(node.Mismatch(4, 3))
-            )
-          )
-        )
-      )
-      accepted(c, s, tx(t.body.copy(collateral = inputs.take(3)), Vector(alice)))
-    }
-  }
-
   private def fundedBy(k: Key, coin: BigInt = rich, i: Int = 1) =
     Vector(txIn(i) -> out(k.address(), coin))
 
-  /** A transaction of `k` spending `coinIn`, the change back to it. */
+  /** A transaction of `k` spending `coinIn`, the change back to it, signed by `k` and `signers`. A
+    * time to live, which Shelley's body requires, past the suite's slot.
+    */
   private def pay(
       id: String,
       k: Key,
@@ -316,8 +307,8 @@ class ShelleyLedgerSuite extends FunSuite:
       withdrawals: Map[RewardAccount, BigInt] = Map.empty,
       update: Option[Update] = None,
       signers: Vector[Key] = Vector.empty,
-      ttl: Option[BigInt] = None
-  ): Tx =
+      ttl: Option[BigInt] = Some(1000)
+  ): Signed =
     val b = body(
       id,
       Vector(coinIn),
@@ -328,7 +319,7 @@ class ShelleyLedgerSuite extends FunSuite:
       update = update,
       ttl = ttl
     )
-    tx(b, (k +: signers).distinct)
+    Signed(b, (k +: signers).distinct)
 
   private def poolParams(operator: Key, cost: BigInt = 0): PoolParams =
     PoolParams(
@@ -343,19 +334,22 @@ class ShelleyLedgerSuite extends FunSuite:
       metadata = None
     )
 
-  // ---- UTXOW and UTXO
+  // Held elsewhere: Alonzo's LEDGER not counting the collateral inputs and Babbage's refusing four
+  // (`PreConwayUtxoPredicatesSuite` "collateral count is checked from Babbage, without redeemers,
+  // either flag"); a payment accepted in every era and the refusals of an unbalanced, underpaid,
+  // unsigned, unknown-input, too-small and late transaction in every era (`PreConwayRulesSuite`
+  // "a balanced signed transfer is accepted in every era" and "rules reject unbalanced, underpaid,
+  // unsigned and mis-timed transactions").
+  //
+  // Not held for Babbage: the comparison of the flat LEDGER on `RuleT` with the reference's stack
+  // (`Kleisli` over `StateT` over `Either`) on a registration with a delegation and on an underpaid
+  // transaction went with the flat rules. The rules' independence of their interpreter is held for
+  // TICK (`TickRulesSuite` "the rule is its own: RuleT and the reference stack (Kleisli over StateT
+  // over Either) agree") and for Conway's LEDGER on the era types (`ConwayLedgerSuite` "the rules
+  // are not tied to their interpreter: RuleT and the reference stack agree"); the outcomes of the
+  // two Babbage transactions are held on `RuleT` here.
 
-  test("a payment is accepted in every era: the outputs move and the fee is collected") {
-    forEras(
-      [E <: EraTag] =>
-        (c: Case[E]) =>
-          val s = base(c, fundedBy(alice))
-          val next = accepted(c, s, pay("pay", alice))
-          assertEquals(fees(next), BigInt(200), c.name)
-          assertEquals(total(c, next), Supply, c.name)
-          assert(!utxo(next).contains(coinIn), c.name)
-    )
-  }
+  // ---- UTXOW and UTXO
 
   test(
     "the stake of an output follows its address: the credential of a base address, the pointer of a pointer address"
@@ -367,7 +361,7 @@ class ShelleyLedgerSuite extends FunSuite:
       [E <: EraTag] =>
         (c: Case[E]) =>
           val s = base(c, fundedBy(alice, 100 * ada))
-          val t = tx(
+          val t = Signed(
             body(
               "stake",
               Vector(coinIn),
@@ -376,7 +370,8 @@ class ShelleyLedgerSuite extends FunSuite:
                 out(pointer, 30 * ada),
                 out(alice.address(), 30 * ada - 200)
               ),
-              200
+              200,
+              ttl = Some(1000)
             ),
             Vector(alice)
           )
@@ -390,69 +385,15 @@ class ShelleyLedgerSuite extends FunSuite:
     )
   }
 
-  test("the transactions that break a rule are refused as the rule is named, in every era") {
-    forEras(
-      [E <: EraTag] =>
-        (c: Case[E]) =>
-          val s = base(c, fundedBy(alice))
-          def named(t: Tx) = refusedWith(c, s, t)
-          val dearer = pay("unbalanced", alice)
-          assertEquals(
-            named(
-              dearer.copy(body =
-                dearer.body.copy(outputs =
-                  dearer.body.outputs.map(o => o.copy(value = Value.coin(o.value.coin + 1)))
-                )
-              )
-            ),
-            "ValueNotConservedUTxO"
-          )
-          assertEquals(named(pay("cheap", alice, fee = 100)), "FeeTooSmallUTxO")
-          assertEquals(
-            named(tx(pay("unsigned", alice).body, Vector(bob))),
-            "MissingVKeyWitnessesUTXOW"
-          )
-          assertEquals(
-            named(
-              tx(
-                body("missing", Vector(txIn(9)), Vector(out(alice.address(), ada)), 200),
-                Vector(alice)
-              )
-            ),
-            "BadInputsUTxO"
-          )
-          assertEquals(
-            named(
-              tx(
-                body(
-                  "tiny",
-                  Vector(coinIn),
-                  Vector(out(alice.address(), 100), out(alice.address(), rich - 300)),
-                  200
-                ),
-                Vector(alice)
-              )
-            ),
-            "OutputTooSmallUTxO"
-          )
-          // the slot is 1000: Shelley's time to live is inclusive, Allegra's upper bound exclusive
-          if c.pv == 2 then
-            accepted(c, s, pay("ttl", alice, ttl = Some(1000)))
-            assertEquals(named(pay("late", alice, ttl = Some(999))), "ExpiredUTxO")
-          else
-            assertEquals(named(pay("late", alice, ttl = Some(1000))), "OutsideValidityIntervalUTxO")
-    )
-  }
-
   // ---- DELEGS: registrations, delegations, pointers
 
   test("a stake key is registered with its pointer, delegated, then deregistered, in every era") {
+    val third = TxIx.txIxFromIntegral(3).getOrElse(fail("no position 3"))
     forEras(
       [E <: EraTag] =>
         (c: Case[E]) =>
           val pool = key()
           val s = base(c, fundedBy(alice), operators = Vector(pool))
-          val ctx = TestLedger.env.copy(txIndex = 3)
           val register = pay(
             "reg",
             alice,
@@ -463,11 +404,11 @@ class ShelleyLedgerSuite extends FunSuite:
             ),
             signers = Vector(bob)
           )
-          val s1 = accepted(c, s, register, ctx)
+          val s1 = accepted(c, s, register, txIx = third)
           // the pointer is the slot, the position of the transaction in the block and of the certificate
           val registered = accounts(c, s1)
-          assertEquals(registered.ptrs.get(Ptr(1000, 3, 0)), Some(staking(bob)), c.name)
-          assertEquals(registered.states.get(staking(bob)).map(_.ptr), Some(Ptr(1000, 3, 0)))
+          assertEquals(registered.ptrs.get(Ptr(550, 3, 0)), Some(staking(bob)), c.name)
+          assertEquals(registered.states.get(staking(bob)).map(_.ptr), Some(Ptr(550, 3, 0)))
           assertEquals(registered.states.get(staking(bob)).flatMap(_.pool), Some(poolId(pool)))
           assertEquals(deposited(s1), 2 * ada + 500 * ada, c.name)
           val dereg = pay(
@@ -479,7 +420,7 @@ class ShelleyLedgerSuite extends FunSuite:
           )
           val s2 = accepted(c, withUtxoOf(s1, s), dereg)
           assertEquals(accounts(c, s2).states.get(staking(bob)), None, c.name)
-          assertEquals(accounts(c, s2).ptrs.get(Ptr(1000, 3, 0)), None, c.name)
+          assertEquals(accounts(c, s2).ptrs.get(Ptr(550, 3, 0)), None, c.name)
           assertEquals(deposited(s2), 500 * ada, c.name)
     )
   }
@@ -491,6 +432,7 @@ class ShelleyLedgerSuite extends FunSuite:
       [E <: EraTag] =>
         (c: Case[E]) =>
           val pool = key()
+          val unknownPool = key()
           val s = base(
             c,
             fundedBy(alice),
@@ -500,28 +442,35 @@ class ShelleyLedgerSuite extends FunSuite:
           def certify(cert: Certificate, who: Key, deposit: BigInt = 0) =
             pay("cert", alice, extra = deposit, certificates = Vector(cert), signers = Vector(who))
           assertEquals(
-            refusedWith(c, s, certify(Certificate.Register(bob.credential, None), bob, 2 * ada)),
-            "StakeKeyAlreadyRegisteredDELEG"
+            refused(c, s, certify(Certificate.Register(bob.credential, None), bob, 2 * ada)),
+            Vector(c.f.deleg(ShelleyDelegPredFailure.StakeKeyAlreadyRegisteredDELEG(staking(bob)))),
+            c.name
           )
           assertEquals(
-            refusedWith(
+            refused(
               c,
               s,
               certify(Certificate.Delegate(carol.credential, Some(pool.hash), None, None), carol)
             ),
-            "StakeDelegationImpossibleDELEG"
+            Vector(
+              c.f.deleg(ShelleyDelegPredFailure.StakeDelegationImpossibleDELEG(staking(carol)))
+            ),
+            c.name
           )
           assertEquals(
-            refusedWith(
+            refused(
               c,
               s,
-              certify(Certificate.Delegate(bob.credential, Some(key().hash), None, None), bob)
+              certify(Certificate.Delegate(bob.credential, Some(unknownPool.hash), None, None), bob)
             ),
-            "DelegateeNotRegisteredDELEG"
+            Vector(
+              c.f.deleg(ShelleyDelegPredFailure.DelegateeNotRegisteredDELEG(poolId(unknownPool)))
+            ),
+            c.name
           )
           assertEquals(
-            refusedWith(c, s, certify(Certificate.Unregister(carol.credential, None), carol)),
-            "StakeKeyNotRegisteredDELEG",
+            refused(c, s, certify(Certificate.Unregister(carol.credential, None), carol)),
+            Vector(c.f.deleg(ShelleyDelegPredFailure.StakeKeyNotRegisteredDELEG(staking(carol)))),
             c.name
         )
     )
@@ -537,7 +486,7 @@ class ShelleyLedgerSuite extends FunSuite:
             held = Map(bob -> Held(5, 2 * ada), carol -> Held(0, 3 * ada))
           )
           assertEquals(
-            refusedWith(
+            refused(
               c,
               s,
               pay(
@@ -548,7 +497,8 @@ class ShelleyLedgerSuite extends FunSuite:
                 signers = Vector(bob)
               )
             ),
-            "StakeKeyNonZeroAccountBalanceDELEG"
+            Vector(c.f.deleg(ShelleyDelegPredFailure.StakeKeyNonZeroAccountBalanceDELEG(coin(5)))),
+            c.name
           )
           // the reference refunds the deposit the account holds (3 ada), not the parameter's (2 ada)
           val dereg = pay(
@@ -562,6 +512,10 @@ class ShelleyLedgerSuite extends FunSuite:
           assertEquals(accounts(c, next).states.get(staking(carol)), None, c.name)
     )
   }
+
+  /** The account of `k` on the test network, as LEDGER's withdrawal failures name it. */
+  private def accountOf(k: Key): AccountAddress =
+    AccountAddress(Network.Testnet, AccountId(staking(k)))
 
   test("withdrawals drain the accounts; a partial one is refused as the reference names it") {
     forEras(
@@ -579,14 +533,30 @@ class ShelleyLedgerSuite extends FunSuite:
           )
           val partial =
             pay("partial", alice, withdrawals = Map(account -> 3 * ada), signers = Vector(bob))
-          assertEquals(refusedWith(c, s, partial), "ConwayIncompleteWithdrawals", c.name)
+          assertEquals(
+            refused(c, s, partial),
+            Vector(
+              ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals[E](
+                NonEmptyMap.one(accountOf(bob), Mismatch(coin(3 * ada), coin(7 * ada)))
+              )
+            ),
+            c.name
+          )
           val unknown = pay(
             "unknown",
             alice,
             withdrawals = Map(RewardAccount(0, carol.credential) -> 1),
             signers = Vector(carol)
           )
-          assertEquals(refusedWith(c, s, unknown), "ConwayWithdrawalsMissingAccounts", c.name)
+          assertEquals(
+            refused(c, s, unknown),
+            Vector(
+              ShelleyLedgerPredFailure.ShelleyWithdrawalsMissingAccounts[E](
+                Map(accountOf(carol) -> coin(1))
+              )
+            ),
+            c.name
+        )
     )
   }
 
@@ -635,8 +605,10 @@ class ShelleyLedgerSuite extends FunSuite:
             )
           )
           assertEquals(pools(c, retiring).retiring.get(poolId(op)).map(_.toBigInt), Some(BigInt(7)))
+          // the epoch is 5: a retirement is after it and at most `eMax` past it
+          val latest = epoch(5L + paramsOf(c).eMax.toLong)
           assertEquals(
-            refusedWith(
+            refused(
               c,
               s,
               pay(
@@ -646,10 +618,18 @@ class ShelleyLedgerSuite extends FunSuite:
                 signers = Vector(op)
               )
             ),
-            "StakePoolRetirementWrongEpochPOOL"
+            Vector(
+              c.f.pool(
+                ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL(
+                  Mismatch(epoch(100), epoch(5)),
+                  Mismatch(epoch(100), latest)
+                )
+              )
+            ),
+            c.name
           )
           assertEquals(
-            refusedWith(
+            refused(
               c,
               s,
               pay(
@@ -659,7 +639,8 @@ class ShelleyLedgerSuite extends FunSuite:
                 signers = Vector(fresh)
               )
             ),
-            "StakePoolNotRegisteredOnKeyPOOL"
+            Vector(c.f.pool(ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL(poolId(fresh)))),
+            c.name
         )
     )
   }
@@ -682,6 +663,15 @@ class ShelleyLedgerSuite extends FunSuite:
   private def reserves(r: InstantaneousRewards, k: Key): Option[BigInt] =
     r.reserves.get(staking(k)).map(_.value)
 
+  /** DELEG's failure of a MIR certificate at `slot`, from the slot 588 on (`checkSlotNotTooLate`,
+    * the next epoch's first slot 600 less the stability window 12,
+    * `Shelley/Rules/Deleg.hs:396-404`, cardano-ledger f649f975).
+    */
+  private def tooLate[E <: EraTag](slot: Long): ShelleyDelegPredFailure[E] =
+    ShelleyDelegPredFailure.MIRCertificateTooLateinEpochDELEG(
+      Mismatch(SlotNo.fromUnsigned(slot), SlotNo.fromUnsigned(588L))
+    )
+
   test("MIR needs the genesis quorum's signatures and moves coin at the next boundary") {
     forEras(
       [E <: EraTag] =>
@@ -691,13 +681,20 @@ class ShelleyLedgerSuite extends FunSuite:
           val signed = pay("mir", alice, certificates = Vector(cert), signers = delegates)
           val next = accepted(c, s, signed)
           assertEquals(reserves(iRewards(c, next), bob), Some(7 * ada), c.name)
-          // one signature of two: UTXOW refuses it
+          // one signature of two: UTXOW refuses it, naming the delegate that signed
           val partial = pay("mir", alice, certificates = Vector(cert), signers = delegates.take(1))
-          assertEquals(refusedWith(c, s, partial), "MIRInsufficientGenesisSigsUTXOW", c.name)
-          // too late in the epoch: the slot is within 3k/f (100) of the end of the epoch (5000)
           assertEquals(
-            refusedWith(c, s, signed, TestLedger.env.copy(slot = 4950)),
-            "MIRCertificateTooLateinEpochDELEG"
+            refused(c, s, partial),
+            Vector(
+              c.f.mirInsufficient((Set(delegates(0).hash)))
+            ),
+            c.name
+          )
+          // too late in the epoch: within 3k/f (12) of its end (600)
+          assertEquals(
+            refused(c, s, signed, at.copy(slot = 590)),
+            Vector(c.f.deleg(tooLate(590))),
+            c.name
         )
     )
   }
@@ -707,18 +704,18 @@ class ShelleyLedgerSuite extends FunSuite:
     // cardano-ledger f649f975): the `Word64` quorum as a 64-bit `Int`, negative from 2^63 up
     val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
     val unsigned = pay("mir", alice, certificates = Vector(cert))
-    def at(q: Word64): TxEnv = TestLedger.env.copy(updateQuorum = q)
+    def quorum(q: Word64): TxEnv = at.copy(updateQuorum = q)
     forEras(
       [E <: EraTag] =>
         (c: Case[E]) =>
           val s = withGenesis(c)
           assertEquals(
-            refused(c, s, unsigned, at(Word64.fromUnsigned(Long.MaxValue))),
-            PredicateFailure.utxow(node.UtxowFailure.MIRInsufficientGenesisSigs(Set.empty)),
+            refused(c, s, unsigned, quorum(Word64.fromUnsigned(Long.MaxValue))),
+            Vector(c.f.mirInsufficient((Set.empty))),
             c.name
           )
           Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
-            val next = accepted(c, s, unsigned, at(q))
+            val next = accepted(c, s, unsigned, quorum(q))
             assertEquals(reserves(iRewards(c, next), bob), Some(7 * ada), s"${c.name} ${q.decimal}")
         }
     )
@@ -731,7 +728,7 @@ class ShelleyLedgerSuite extends FunSuite:
     // `Babbage/Rules/Utxow.hs:302-305`, `libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs:538-544`)
     val spender = key()
     val unsignedWitness =
-      node.BootstrapWitness(
+      BootstrapWitness(
         spender.vkey,
         Bytes(Vector.fill(64)(0)),
         Bytes(Vector.fill(32)(5)),
@@ -743,9 +740,8 @@ class ShelleyLedgerSuite extends FunSuite:
       genesisKeys(1).hash -> GenDelegPair(root, Bytes(Vector.fill(32)(1)))
     )
     val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
-    def withBootstrap(t: Tx): Tx =
-      val signed = unsignedWitness.copy(signature = spender.sign(t.body.id))
-      t.copy(witnesses = t.witnesses.copy(bootstrap = Vector(signed)))
+    def withBootstrap(t: Signed): Signed =
+      t.copy(bootstrap = id => Vector(unsignedWitness.copy(signature = spender.sign(id))))
     forEras(
       [E <: EraTag] =>
         (c: Case[E]) =>
@@ -754,17 +750,17 @@ class ShelleyLedgerSuite extends FunSuite:
           val next = accepted(c, s, withBootstrap(vkeyOnly))
           assertEquals(reserves(iRewards(c, next), bob), Some(7 * ada), c.name)
           assertEquals(
-            refused(c, s, vkeyOnly, TestLedger.env),
-            PredicateFailure.utxow(
-              node.UtxowFailure.MIRInsufficientGenesisSigs(Set(delegates(0).hash))
+            refused(c, s, vkeyOnly),
+            Vector(
+              c.f.mirInsufficient((Set(delegates(0).hash)))
             ),
             c.name
           )
           // the bootstrap witness alone is one signature of two, and it is named among the signers
           val bootstrapOnly = withBootstrap(pay("mir", alice, certificates = Vector(cert)))
           assertEquals(
-            refused(c, s, bootstrapOnly, TestLedger.env),
-            PredicateFailure.utxow(node.UtxowFailure.MIRInsufficientGenesisSigs(Set(root))),
+            refused(c, s, bootstrapOnly),
+            Vector(c.f.mirInsufficient((Set(root)))),
             c.name
         )
     )
@@ -784,10 +780,22 @@ class ShelleyLedgerSuite extends FunSuite:
             val next = iRewards(c, accepted(c, s, transfer))
             assertEquals(next.deltaTreasury.value, 3 * ada, c.name)
             assertEquals(next.deltaReserves.value, -3 * ada, c.name)
-            assertEquals(refusedWith(c, s, negative), "MIRProducesNegativeUpdate")
+            assertEquals(
+              refused(c, s, negative),
+              Vector(c.f.deleg(ShelleyDelegPredFailure.MIRProducesNegativeUpdate())),
+              c.name
+            )
           else
-            assertEquals(refusedWith(c, s, transfer), "MIRTransferNotCurrentlyAllowed")
-            assertEquals(refusedWith(c, s, negative), "MIRNegativesNotCurrentlyAllowed")
+            assertEquals(
+              refused(c, s, transfer),
+              Vector(c.f.deleg(ShelleyDelegPredFailure.MIRTransferNotCurrentlyAllowed())),
+              c.name
+            )
+            assertEquals(
+              refused(c, s, negative),
+              Vector(c.f.deleg(ShelleyDelegPredFailure.MIRNegativesNotCurrentlyAllowed())),
+              c.name
+          )
     )
   }
 
@@ -831,21 +839,48 @@ class ShelleyLedgerSuite extends FunSuite:
               signers = Vector(g)
             )
           val next = accepted(c, s, delegation(genesisKeys(0), delegate.hash, vrf))
-          val scheduled = c.pre.dState.get(next.es.ls).futureGenDelegs
+          // scheduled a stability window (12) after the slot
+          val scheduled = c.certIs(next.es.ls.cert).dState.futureGenDelegs
           assertEquals(
             scheduled.keysIterator.map(d => (d.slot.toBigInt, d.genKeyHash.bytes)).toVector,
-            Vector((BigInt(1100), genesisKeys(0).hash)),
+            Vector((BigInt(562), genesisKeys(0).hash)),
             c.name
           )
           assertEquals(
-            refusedWith(c, s, delegation(carol, delegate.hash, vrf)),
-            "GenesisKeyNotInMappingDELEG"
+            refused(c, s, delegation(carol, delegate.hash, vrf)),
+            Vector(
+              c.f.deleg(ShelleyDelegPredFailure.GenesisKeyNotInMappingDELEG(genesisId(carol.hash)))
+            ),
+            c.name
           )
           // the other genesis key's delegate
           val dup = delegation(genesisKeys(0), delegates(1).hash, vrf)
-          assertEquals(refusedWith(c, s, dup), "DuplicateGenesisDelegateDELEG", c.name)
-          val dupVrf = delegation(genesisKeys(0), delegate.hash, Bytes(Vector.fill(32)(1.toByte)))
-          assertEquals(refusedWith(c, s, dupVrf), "DuplicateGenesisVRFDELEG", c.name)
+          assertEquals(
+            refused(c, s, dup),
+            Vector(
+              c.f.deleg(
+                ShelleyDelegPredFailure.DuplicateGenesisDelegateDELEG(
+                  KeyHash
+                    .fromBytes[GenesisDelegate](delegates(1).hash)
+                    .fold(e => fail(s"$e"), identity)
+                )
+              )
+            ),
+            c.name
+          )
+          val used = Bytes(Vector.fill(32)(1.toByte))
+          val dupVrf = delegation(genesisKeys(0), delegate.hash, used)
+          assertEquals(
+            refused(c, s, dupVrf),
+            Vector(
+              c.f.deleg(
+                ShelleyDelegPredFailure.DuplicateGenesisVRFDELEG(
+                  VRFVerKeyHash.fromBytes(used).fold(e => fail(s"$e"), identity)
+                )
+              )
+            ),
+            c.name
+        )
     )
   }
 
@@ -881,18 +916,41 @@ class ShelleyLedgerSuite extends FunSuite:
           gov(c, accepted(c, s, propose(Vector(0)))).futurePParams match
             case FuturePParams.PotentialPParamsUpdate(None) => ()
             case other                                      => fail(s"${c.name}: $other")
-          // after the point of no return (4800) a proposal is for the next epoch
-          val late = TestLedger.env.copy(slot = 4900)
+          // from the point of no return (600 less two windows, 576) a proposal is for the next epoch
+          val late = at.copy(slot = 580)
           val upcoming = gov(c, accepted(c, s, propose(Vector(0), epoch = 6), late))
           assertEquals(proposers(upcoming.futureProposals), Set(genesisKeys(0).hash), c.name)
           assertEquals(proposers(upcoming.curProposals), Set.empty[Bytes], c.name)
-          assertEquals(refusedWith(c, s, propose(Vector(0), epoch = 9)), "PPUpdateWrongEpoch")
-          assertEquals(refusedWith(c, s, propose(Vector(0), epoch = 5), late), "PPUpdateWrongEpoch")
-          // a protocol version that cannot follow: (9, 0) from a version below 8
-          val version = ParamUpdate(Map(14 -> Bytes(Vector(0x82, 0x09, 0x00).map(_.toByte))))
+          def wrongEpoch(target: Long, period: VotingPeriod) =
+            Vector(
+              c.f.ppup(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epoch(5), epoch(target), period))
+            )
           assertEquals(
-            refusedWith(c, s, propose(Vector(0), update = version)),
-            "PVCannotFollowPPUP"
+            refused(c, s, propose(Vector(0), epoch = 9)),
+            wrongEpoch(9, VotingPeriod.VoteForThisEpoch),
+            c.name
+          )
+          assertEquals(
+            refused(c, s, propose(Vector(0), epoch = 5), late),
+            wrongEpoch(5, VotingPeriod.VoteForNextEpoch),
+            c.name
+          )
+          // a protocol version that cannot follow: the era's own major at minor 5, from minor 0
+          // (the era's decoder reads no major past its own and the next's)
+          val version = ParamUpdate(Map(14 -> Bytes(Vector(0x82, c.pv, 0x05).map(_.toByte))))
+          assertEquals(
+            refused(c, s, propose(Vector(0), update = version)),
+            Vector(
+              c.f.ppup(
+                ShelleyPpupPredFailure.PVCannotFollowPPUP(
+                  ProtVer(
+                    Version.mkVersion(c.pv).getOrElse(fail(s"no version ${c.pv}")),
+                    node.Unsigned.from[node.Unsigned.Width.W32](5).getOrElse(fail("no minor 5"))
+                  )
+                )
+              )
+            ),
+            c.name
           )
           // not a genesis delegate's proposal
           val stranger = pay(
@@ -901,15 +959,31 @@ class ShelleyLedgerSuite extends FunSuite:
             update = Some(Update(Map(carol.hash -> newDeposit), 5)),
             signers = Vector.empty
           )
-          assertEquals(refusedWith(c, s, stranger), "NonGenesisUpdatePPUP")
+          assertEquals(
+            refused(c, s, stranger),
+            Vector(
+              c.f.ppup(
+                ShelleyPpupPredFailure.NonGenesisUpdatePPUP(
+                  Mismatch(
+                    Set(genesisId(carol.hash)),
+                    genesisKeys.map(k => genesisId(k.hash)).toSet
+                  )
+                )
+              )
+            ),
+            c.name
+          )
           // the delegate must sign
           assertEquals(
-            refusedWith(
+            refused(
               c,
               s,
               pay("up", alice, update = Some(Update(Map(genesisKeys(0).hash -> newDeposit), 5)))
             ),
-            "MissingVKeyWitnessesUTXOW"
+            Vector(
+              c.f.utxow(ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(one(delegates(0).hash)))
+            ),
+            c.name
         )
     )
   }
@@ -942,27 +1016,27 @@ class ShelleyLedgerSuite extends FunSuite:
       mint = Map(policy -> Map(asset -> BigInt(100)))
     )
     val provided = Witnesses(Vector.empty, scripts = Vector(policyScript))
-    val extra = Witnesses(
-      Vector.empty,
-      scripts = Vector(policyScript, scriptOf(NativeScript.AllOf(Vector.empty)))
-    )
+    val unneeded = scriptOf(NativeScript.AllOf(Vector.empty))
+    val extra = Witnesses(Vector.empty, scripts = Vector(policyScript, unneeded))
     Vector(mary, alonzo, babbage).foreach { case c: Case[e] =>
       val s = base(c, fundedBy(alice))
-      val next = accepted(c, s, tx(b, Vector(alice, signer), provided))
+      val next = accepted(c, s, Signed(b, Vector(alice, signer), provided))
       assertEquals(total(c, next), Supply, c.name)
       assertEquals(
-        refusedWith(c, s, tx(b, Vector(alice, signer))),
-        "MissingScriptWitnessesUTXOW",
+        refused(c, s, Signed(b, Vector(alice, signer))),
+        Vector(c.f.utxow(ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(one(policy)))),
         c.name
       )
       assertEquals(
-        refusedWith(c, s, tx(b, Vector(alice), provided)),
-        "ScriptWitnessNotValidatingUTXOW",
+        refused(c, s, Signed(b, Vector(alice), provided)),
+        Vector(c.f.utxow(ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(one(policy)))),
         c.name
       )
       assertEquals(
-        refusedWith(c, s, tx(b, Vector(alice, signer), extra)),
-        "ExtraneousScriptWitnessesUTXOW",
+        refused(c, s, Signed(b, Vector(alice, signer), extra)),
+        Vector(
+          c.f.utxow(ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(one(unneeded.hash)))
+        ),
         c.name
       )
     }
@@ -972,8 +1046,9 @@ class ShelleyLedgerSuite extends FunSuite:
 
   /** A script-locked output and the transaction that spends it, in the era of `c`. */
   private final class PlutusCase[E <: EraTag](c: Case[E]):
+    import c.given
     // a script that deserialises, as Babbage requires
-    private val plutus = Script.plutus(
+    val plutus = Script.plutus(
       ScriptKind.PlutusV1,
       xyz.kd5ujc.scarab.plutus.UplcScripts.compile("(program 1.0.0 (builtin addInteger))")
     )
@@ -986,7 +1061,7 @@ class ShelleyLedgerSuite extends FunSuite:
     val lockedIn: node.TxIn = txIn(3)
     val s: NewEpochState[E] =
       base(c, Vector(collateralIn -> out(alice.address(), 100 * ada), lockedIn -> locked))
-    private val params = c.pre.curPParams.get(s.es.ls.utxo)
+    private val params = EraLedger.curPParams(s.es.ls.utxo.gov)
     private val units = ExUnits(1000, 1000000)
     val wits: Witnesses = Witnesses(
       Vector.empty,
@@ -1001,7 +1076,7 @@ class ShelleyLedgerSuite extends FunSuite:
       ),
       datumsRaw = Some(Bytes(Vector(0x81, 0x01).map(_.toByte)))
     )
-    private val fee = BigInt(100 + 100) + (params.priceMem * Rational(1000) +
+    private val fee = BigInt(200) + (params.priceMem * Rational(1000) +
       params.priceSteps * Rational(1000000)).ceil
     def bodyWith(hash: Option[Bytes], returned: Option[TxOut]): node.TxBody =
       body(
@@ -1018,7 +1093,15 @@ class ShelleyLedgerSuite extends FunSuite:
         tx(bodyWith(None, None), Vector(alice), wits),
         params,
         Set(ScriptKind.PlutusV1)
-      )(using c.pre.era)
+      )(using c.era)
+
+  /** UTXOS's refusal of a transaction whose flag says `flag` and whose scripts did the other, in
+    * the era of `c`.
+    */
+  private def tagMismatch[E <: EraTag](c: Case[E], flag: IsPhase2Valid, d: TagMismatchDescription) =
+    c.f.alonzoUtxos match
+      case Some(lift) => lift(AlonzoUtxosPredFailure.ValidationTagMismatch(flag, d))
+      case None       => fail(s"${c.name} has no UTXOS")
 
   test(
     "Plutus: the verdict of the scripts must be the block's flag; a failed transaction collects its collateral"
@@ -1027,132 +1110,112 @@ class ShelleyLedgerSuite extends FunSuite:
       val p = PlutusCase(c)
       val s = p.s
       val b = p.bodyWith(p.hash, None)
-      def ctx(succeeds: Boolean) = TestLedger.env.copy(evaluator = scripted(succeeds))
-      val valid = counted(c, s, tx(b, Vector(alice), p.wits), ctx(true))
-      assertEquals((valid.plutus.succeeded, valid.plutus.failed), (1L, 0L), c.name)
-      assert(
-        utxo(valid.state).contains(p.collateralIn) && !utxo(valid.state).contains(p.lockedIn),
-        c.name
-      )
-      val failed = counted(c, s, tx(b, Vector(alice), p.wits, isValid = false), ctx(false))
-      assertEquals((failed.plutus.succeeded, failed.plutus.failed), (0L, 1L), c.name)
-      assert(
-        !utxo(failed.state).contains(p.collateralIn) && utxo(failed.state).contains(p.lockedIn),
-        c.name
-      )
-      assertEquals(fees(failed.state), 100 * ada, c.name)
+      def ctx(counting: TestLedger.Counting) = at.copy(evaluator = counting)
+      val passing = TestLedger.Counting(scripted(true))
+      val valid = accepted(c, s, Signed(b, Vector(alice), p.wits), ctx(passing))
+      assertEquals(passing.counts, (1L, 0L), c.name)
+      assert(utxo(valid).contains(p.collateralIn) && !utxo(valid).contains(p.lockedIn), c.name)
+      val failing = TestLedger.Counting(scripted(false))
+      val failed = accepted(c, s, Signed(b, Vector(alice), p.wits, isValid = false), ctx(failing))
+      assertEquals(failing.counts, (0L, 1L), c.name)
+      assert(!utxo(failed).contains(p.collateralIn) && utxo(failed).contains(p.lockedIn), c.name)
+      assertEquals(fees(failed), 100 * ada, c.name)
+      // the script failed where the flag says it passes: UTXOS's mismatch, with the one failure
+      refused(
+        c,
+        s,
+        Signed(b, Vector(alice), p.wits),
+        ctx(TestLedger.Counting(scripted(false)))
+      ).map(c.f.alonzoUtxosOf) match
+        case Vector(
+              Some(
+                AlonzoUtxosPredFailure.ValidationTagMismatch(
+                  IsPhase2Valid.Phase2Valid,
+                  TagMismatchDescription.FailedUnexpectedly(failures)
+                )
+              )
+            ) =>
+          assertEquals(failures.size, 1, c.name)
+        case other => fail(s"${c.name}: expected the script's failure against its flag: $other")
       assertEquals(
-        refusedWith(c, s, tx(b, Vector(alice), p.wits, isValid = true), ctx(false)),
-        "ValidationTagMismatch",
-        c.name
-      )
-      assertEquals(
-        refusedWith(c, s, tx(b, Vector(alice), p.wits, isValid = false), ctx(true)),
-        "ValidationTagMismatch",
-        c.name
-      )
-      assertEquals(
-        refusedWith(
+        refused(
           c,
           s,
-          tx(p.bodyWith(Some(Bytes(Vector.fill(32)(9))), None), Vector(alice), p.wits),
-          ctx(true)
+          Signed(b, Vector(alice), p.wits, isValid = false),
+          ctx(TestLedger.Counting(scripted(true)))
         ),
-        "PPViewHashesDontMatch",
+        Vector(
+          tagMismatch(c, IsPhase2Valid.Phase2Invalid, TagMismatchDescription.PassedUnexpectedly)
+        ),
         c.name
       )
+      val wrong = Some(Bytes(Vector.fill(32)(9)))
+      val hashes = refused(
+        c,
+        s,
+        Signed(p.bodyWith(wrong, None), Vector(alice), p.wits),
+        ctx(TestLedger.Counting(scripted(true)))
+      )
       assertEquals(
-        refusedWith(c, s, tx(b, Vector(alice), p.wits.copy(redeemers = Vector.empty)), ctx(true)),
-        "MissingRedeemers",
+        hashes,
+        Vector(
+          c.f.alonzoUtxow match
+            case Some(lift) =>
+              lift(AlonzoUtxowPredFailure.PPViewHashesDontMatch(Mismatch(wrong, p.hash)))
+            case None => fail(s"${c.name} has no Alonzo UTXOW")
+        ),
         c.name
       )
     }
   }
 
   test("Babbage: the collateral return comes back when a transaction fails phase 2") {
+    import babbage.given
     val p = PlutusCase(babbage)
     val returned = out(alice.address(), 99 * ada)
     val b = p.bodyWith(p.hash, Some(returned))
     val failed = accepted(
       babbage,
       p.s,
-      tx(b, Vector(alice), p.wits, isValid = false),
-      TestLedger.env.copy(evaluator = scripted(false))
+      Signed(b, Vector(alice), p.wits, isValid = false),
+      at.copy(evaluator = scripted(false))
     )
     assertEquals(fees(failed), ada, babbage.name)
     assert(!utxo(failed).contains(p.collateralIn))
-    assertEquals(utxo(failed).get(node.TxIn(b.id, 1)), Some(returned))
+    // the return as the body carries it, the stored output its bytes
+    assertEquals(
+      utxo(failed).get(node.TxIn(PreConwayPool.idOf[Babbage](b), 1)),
+      Some(xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.stored(returned))
+    )
     assertEquals(stake(babbage, failed).credentialStake.get(staking(alice)), None)
   }
 
   test("Babbage: a reference input is read and not spent") {
     val referenced = txIn(7)
     val s = base(babbage, fundedBy(alice) ++ Vector(referenced -> out(bob.address(), 5 * ada)))
-    val t = tx(
-      body(
-        "ref",
-        Vector(coinIn),
-        Vector(out(alice.address(), rich - 200)),
-        200,
-        referenceInputs = Vector(referenced)
-      ),
-      Vector(alice)
-    )
-    val next = accepted(babbage, s, t)
+    def reading(ref: node.TxIn) =
+      Signed(
+        body(
+          "ref",
+          Vector(coinIn),
+          Vector(out(alice.address(), rich - 200)),
+          200,
+          referenceInputs = Vector(ref)
+        ),
+        Vector(alice)
+      )
+    val next = accepted(babbage, s, reading(referenced))
     assert(utxo(next).contains(referenced))
-    val missing = tx(
-      body(
-        "ref",
-        Vector(coinIn),
-        Vector(out(alice.address(), rich - 200)),
-        200,
-        referenceInputs = Vector(txIn(8))
-      ),
-      Vector(alice)
-    )
-    assertEquals(refusedWith(babbage, s, missing), "BadInputsUTxO")
-  }
-
-  test("the era-indexed rules and the reference stack agree: RuleT and Kleisli over StateT") {
-    import cats.Monad
-    import cats.data.StateT
-    type R[A] = Either[LedgerFailure, A]
-    type S[A] = StateT[R, Counted[LedgerState[Babbage]], A]
-    type K[A] = Kleisli[S, Globals, A]
-    given Monad[K] = Kleisli.catsDataMonadForKleisli[S, Globals]
-    val pool = key()
-    val s = base(babbage, fundedBy(alice), operators = Vector(pool))
-    val start = Build.counted(s)
-    val globals = NativeRules.globalsOf(TestLedger.env)
-    val ledgerEnv = ShelleyLedgerEnv(TestLedger.env, s.es.chainAccount)
-    val delegate = pay(
-      "delegate",
-      alice,
-      extra = 2 * ada,
-      certificates = Vector(
-        Certificate.Register(bob.credential, None),
-        Certificate.Delegate(bob.credential, Some(pool.hash), None, None)
-      ),
-      signers = Vector(bob)
-    )
-    for t <- Vector(delegate, pay("cheap", alice, fee = 1)) do
-      val rules = ShelleyLedger.sts[Babbage]
-      val onRuleT =
-        JudgedSts(rules)(LedgerFailure.Rejected(t.body.id, _))(globals, ledgerEnv, start, t)
-      val onStack = rules
-        .transition[K](ledgerEnv, t)(using
-          summon,
-          summon,
-          summon,
-          summon,
-          Judge.raising[K, xyz.kd5ujc.scarab.ledger.PredicateFailure, LedgerFailure](
-            LedgerFailure.Rejected(t.body.id, _)
+    assertEquals(
+      refused(babbage, s, reading(txIn(8))),
+      Vector(
+        babbage.f.shelleyUtxo(
+          ShelleyUtxoPredFailure.BadInputsUTxO(
+            NonEmptySet.one(txIn(8))(using cats.Order.fromOrdering)
           )
         )
-        .run(globals)
-        .run(start)
-        .map(_._1)
-      assertEquals(onRuleT, onStack)
+      )
+    )
   }
 
   // ---- width: ADR 0011
@@ -1193,13 +1256,15 @@ class ShelleyLedgerSuite extends FunSuite:
     forEras(
       [E <: EraTag] =>
         (c: Case[E]) =>
+          // the parameters admit the transaction's size
           val s = base(
             c,
             fundedBy(alice),
             held = keys.map(_ -> Held(1, 2 * ada)).toMap,
-            operators = Vector(pool)
+            operators = Vector(pool),
+            maxTxSize = 10_000_000
           )
-          val after = acceptedOf(c, onSmallStack(run(c, s, t, TestLedger.env))).state
+          val after = onSmallStack(run(c, s, t)).fold(f => fail(s"${c.name}: $f"), identity)
           assertEquals(accounts(c, after).states.size, 2 * width, c.name)
           assertEquals(accounts(c, after).ptrs.size, width, c.name)
     )

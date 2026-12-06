@@ -4,7 +4,13 @@ package xyz.kd5ujc.scarab.ledger.rules
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Address, Ptr, TestLedger, TxChecks, TxIn, TxOut, Utxo as NodeUtxo}
+import cats.{Functor, Monad}
+import cats.data.Chain
+import cats.mtl.{Stateful, Tell}
+import xyz.kd5ujc.scarab.ledger.{Address, Block, Ptr, TestLedger, TxIn, TxOut, Utxo as NodeUtxo}
+import xyz.kd5ujc.scarab.ledger.era.{PParams, ShelleyGovStateRecord}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTestKit, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoUtxoEvent, BabbageUtxo, UtxoStateDefect}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.given
 
@@ -160,25 +166,46 @@ class ShelleyInstantStakeArithmeticSuite extends FunSuite:
       .utxo
       .copy[Babbage](utxo = UtxoTables(held), instantStake = credentials(Some(3)))
 
-  test("production cache deletion follows TxIn map order rather than signed input order") {
-    val body = TestLedger.body("cache-input-order", Vector(second, first), Vector.empty, 0)
-    val transaction = TestLedger.tx(body, Vector.empty)
-    val next = ShelleyUtxo
-      .update[Babbage](initial, StAnnTx(transaction, held), TxChecks.Collateral.none, 0, 0)
-      .fold(e => fail(e.toString), identity)
-    assertEquals(transaction.body.inputs, Vector(second, first))
+  private type Events = Chain[AlonzoUtxoEvent[Babbage]]
+  private type H[A] = RuleT[Nothing, UtxoStateDefect, Events, A]
+
+  /** Babbage's `updateUTxOState` (`Babbage/Rules/Utxo.hs:449-486`, cardano-ledger f649f975) of `tx`
+    * from [[initial]], the certificate state empty.
+    */
+  private def updated(tx: BabbageTx): UTxOState[Babbage] =
+    import RuleT.given
+    given Tell[H, Events] = new Tell[H, Events]:
+      val functor: Functor[H] = summon[Monad[H]]
+      def tell(l: Events): H[Unit] = summon[Stateful[H, Events]].modify(_ ++ l)
+    val pp: PParams[Babbage] = summon[ShelleyGovStateRecord[Babbage]]
+      .pparams(TestLedger.params(8))
+      .fold(e => fail(s"$e"), identity)
+    Judgment.judge(
+      BabbageUtxo.updateUTxOState[H, Babbage](pp, Empty.certState[Babbage], tx, initial),
+      RuleT.Policy.Accumulate
+    )(TestLedger.globals, Chain.empty) match
+      case Right(Right((_, next))) => next
+      case other                   => fail(s"the change of the state: $other")
+
+  test("the cache deletes the spent outputs in TxIn map order rather than signed input order") {
+    val tx = BabbageTestKit.encode(BabbageTestKit.flatBody(Vector(second, first), Vector.empty, 0))
+    assertEquals(tx.flat.body.inputs, Vector(second, first))
+    val next = updated(tx.tx)
     assertEquals(next.instantStake, credentials(Some(2)))
     assertEquals(next.utxo.utxo.count, 0L)
   }
 
   test("a phase 2 failure deletes its collateral in TxIn map order") {
-    val body = TestLedger
-      .body("cache-collateral-order", Vector.empty, Vector.empty, 0)
+    val body = BabbageTestKit
+      .flatBody(Vector.empty, Vector.empty, 0)
       .copy(collateral = Vector(second, first))
-    val transaction = TestLedger.tx(body, Vector.empty).copy(isValid = false)
-    val collateral = TxChecks.Collateral(Vector(output(baseAddress, 2), output(baseAddress, 3)), 0)
-    val next = ShelleyUtxo
-      .update[Babbage](initial, StAnnTx(transaction, held), collateral, 0, 0)
-      .fold(e => fail(e.toString), identity)
-    assertEquals(next.instantStake, credentials(Some(2)))
+    val tx = BabbageTestKit.read(
+      Block.Transaction(
+        BabbageTestKit.body(body),
+        BabbageTestKit.witnessSet(Vector.empty),
+        None,
+        isValid = false
+      )
+    )
+    assertEquals(updated(tx.tx).instantStake, credentials(Some(2)))
   }

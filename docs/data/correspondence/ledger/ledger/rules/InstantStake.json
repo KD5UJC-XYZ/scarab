@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def ledger.rules.InstantStakeOps.update": null,
+  "def ledger.rules.ShelleyInstantStakeOps.update": null,
+  "object ledger.rules.InstantStakeOps": null,
+  "object ledger.rules.ShelleyInstantStakeOps": null
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/InstantStake.scala"
+}

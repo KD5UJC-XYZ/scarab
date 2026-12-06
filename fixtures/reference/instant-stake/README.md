@@ -22,8 +22,8 @@ are deleted, and an enterprise address and the other map leaving the entry uncha
 `toCompact` results (-1, 0, 1, 2^64-1, 2^64, 2^64+1) record the released bounds of an output amount.
 
 `ShelleyInstantStakeReferenceSuite` replays every case through the production updater and through
-`ShelleyUtxo.update` with the consumed inputs listed in signed order, and the coin bounds through
-`CompactCoin`.
+Babbage's `updateUTxOState` with the consumed inputs listed in signed order, and the coin bounds
+through `CompactCoin`.
 
 Scope: independent execution of the two released functions on single transactions' output and
 input maps. It does not execute the full UTXO transition, the Alonzo/Babbage collateral path

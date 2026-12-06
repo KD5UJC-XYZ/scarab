@@ -57,14 +57,77 @@ object FlatRecording:
       p.productIterator
         .map(canonical)
         .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
-    case null  => "N"
+    case null                            => "N"
+    case xs: cats.data.NonEmptyVector[?] =>
+      // its elements' texts in order, each whole ([[whole]]), so that an element whose text leaves
+      // out a field its equality compares fails here as it would alone
+      val texts = xs.iterator.map(whole).toVector
+      val eraSummaries = xs.iterator.collect { case e: Horizon.Era => e }.size
+      if eraSummaries == xs.length then
+        // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: the
+        // texts joined, which no two of them can run together, a case class's text holding no
+        // ", " of its own
+        val text = texts.mkString("NonEmptyVector(", ", ", ")")
+        if text != xs.toString then
+          Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
+        leaf(text)
+      else
+        // any other, each element delimited by its length, so that no two run together
+        texts.map(leaf).mkString(s"V${texts.size}[", "", "]")
+    case other => leaf(guarded(other))
+
+  /** The text of a leaf, which must tell apart what its equality tells apart: a value of a class
+    * not known to (`faithful`) is refused, so that a field its equality compares and its text
+    * leaves out cannot pass unseen; a value whose text is `Object.toString` 's is no content at
+    * all.
+    */
+  private def guarded(other: Any): String =
+    if !faithful(other) then
+      Assertions.fail(
+        s"no canonical text known to be whole: an instance of ${other.getClass.getName}"
+      )
+    val text = other.toString
+    if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
+    then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
+    text
+
+  /** The text of an element of a `NonEmptyVector`, known to be whole: a case class's the default
+    * rendering of its fields' whole texts (which a `toString` of its own fails), a leaf's its
+    * guarded text.
+    */
+  private def whole(a: Any): String = a match
+    case p: Product if p.productArity > 0 =>
+      val text = p.productIterator.map(whole).mkString(s"${p.productPrefix}(", ",", ")")
+      if text != p.toString then
+        Assertions.fail(s"no canonical text: a ${p.productPrefix} whose text is not its fields'")
+      text
+    case other => guarded(other)
+
+  /** The classes of a leaf whose text is known to hold every field its equality compares, each
+    * checked by a pair of values unequal in one such field (`FlatRecordingSuite`): the JVM's
+    * scalars and strings, an enumeration's case and a case with no fields (its name), and the
+    * node's leaves listed here. A `NonEmptyVector` (a past horizon's era summaries) is no leaf: its
+    * elements are checked one by one ([[canonical]]).
+    */
+  val faithfulLeaves: Set[Class[?]] = Set(
+    classOf[xyz.kd5ujc.scarab.codec.Bytes],
+    classOf[xyz.kd5ujc.scarab.codec.Rational]
+  )
+
+  /** The classes of a leaf whose text is no content, by design: a script failure's cause, whose
+    * term the cells leave out (the README of `fixtures/pre-conway-flat-rules` says so), as the flat
+    * comparison compared a cause without its term; its equality is identity.
+    */
+  val contentFreeLeaves: Set[Class[?]] = Set(classOf[xyz.kd5ujc.scarab.uplc.cek.Cause])
+
+  private def faithful(a: Any): Boolean = a match
+    case _: String | _: Boolean | _: Int | _: Long | _: Short | _: Byte | _: Char | _: BigInt |
+        _: java.math.BigInteger =>
+      true
+    case _: java.lang.Enum[?]              => true
+    case p: Product if p.productArity == 0 => true
     case other =>
-      // a value whose text is `Object.toString` 's, its class and identity hash, is no content: two
-      // runs would differ, and equal values too
-      val text = other.toString
-      if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
-      then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
-      leaf(text)
+      faithfulLeaves.contains(other.getClass) || contentFreeLeaves.contains(other.getClass)
 
   /** A text that delimits itself: its length, `:` and the text. */
   private def leaf(text: String): String = s"${text.length}:$text"
@@ -135,6 +198,12 @@ trait FlatRecorded extends munit.FunSuite:
 
   private val current = scala.util.DynamicVariable[Option[String]](None)
   private val registered = java.util.concurrent.ConcurrentLinkedQueue[String]()
+  private val titles = java.util.concurrent.ConcurrentLinkedQueue[String]()
+
+  /** The titles of the suite's recorded tests, in the order registered: each must pass run alone in
+    * a suite of its own (`RecordedTestsAloneSuite`).
+    */
+  final def recordedTitles: Vector[String] = titles.asScala.toVector
   private val judgments =
     java.util.concurrent.ConcurrentLinkedQueue[(String, String, Vector[String])]()
 
@@ -147,12 +216,17 @@ trait FlatRecorded extends munit.FunSuite:
   }
 
   /** A test named `title` whose judgments are held to the recording's rows of `name`, a short tag
-    * of the test's own that its title's wording does not change.
+    * of the test's own that its title's wording does not change; a tag registered twice fails the
+    * suite's construction.
     */
   protected def recordedTest(name: String, title: String)(body: => Any)(using
       munit.Location
   ): Unit =
+    // a tag is one test's: two tests of one tag would read each other's judgments, so that one
+    // that judges nothing could pass on the other's rows
+    if registered.contains(name) then fail(s"$name: a recorded test's tag registered twice")
     val _ = registered.add(name)
+    val _ = titles.add(title)
     test(title) {
       current.withValue(Some(name)) {
         val _ = body

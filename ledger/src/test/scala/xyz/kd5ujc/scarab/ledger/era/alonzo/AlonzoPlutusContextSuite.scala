@@ -21,7 +21,6 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TranslationError,
   Tx as FlatTx,
-  TxChecks,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
@@ -31,7 +30,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
-import xyz.kd5ujc.scarab.ledger.rules.{Convert, ShelleyCertLens, ShelleyCertOps, ShelleyDeposits}
+import xyz.kd5ujc.scarab.ledger.rules.{Convert, ShelleyCertLens, ShelleyCertOps}
 import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
@@ -53,8 +52,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Alonzo's Plutus side on the era types (`EraPlutusTxInfo 'PlutusV1 AlonzoEra`, `EraPlutusContext
   * AlonzoEra`, `EraUTxO` and `AlonzoEraUTxO AlonzoEra`, `mkStAnnTx`) against the flat path the node
-  * runs for Alonzo (`ScriptContexts`, `Phase2.collect`, the flat `StAnnTx` and `TxChecks`, with the
-  * era `SAlonzo`) and the reference's requests of the context matrix field by field.
+  * runs for Alonzo (`ScriptContexts`, `Phase2.collect` and the flat `StAnnTx`, with the era
+  * `SAlonzo`) and the reference's requests of the context matrix field by field.
   *
   * The cases are every Alonzo transaction the repository holds: the Alonzo rows of the context
   * matrix (`fixtures/reference/context-matrix`, whose retained rows are the v1-context corpus's
@@ -543,7 +542,7 @@ class AlonzoPlutusContextSuite
       // the supplemental datums: the body's outputs' alone
       assertEquals(
         u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
-        TxChecks.supplementalDatumHashes[Alonzo](c.flat.body, ann.referenced),
+        outputDatumHashes(c),
         c.name
       )
       // each spent input's datum
@@ -601,7 +600,9 @@ class AlonzoPlutusContextSuite
         balances.count((consumed, produced, _) => consumed == produced),
         cases.count(_.flat.body.mint.nonEmpty),
         cases.count(c =>
-          ShelleyDeposits.of(flatParams(c), Empty.certState[Alonzo], c.flat.body)._1 > 0
+          t.bodyOf
+            .getTotalDepositsTxBody(eraParams(c), _ => false, t.body[TxLevel.Top](c.era))
+            .value > 0
         )
       ),
       (77, 10, 26, 4)
@@ -818,11 +819,18 @@ class AlonzoPlutusContextSuite
     val supplemental =
       u.getSupplementalDataHashes[TxLevel.Top](utxoOf(c), t.body[TxLevel.Top](c.era))
     assertEquals(supplemental, hashes.toSet)
-    assertEquals(
-      supplemental,
-      TxChecks.supplementalDatumHashes[Alonzo](c.flat.body, flatStAnnTx(c).referenced)
-    )
+    assertEquals(supplemental, outputDatumHashes(c))
   }
+
+  /** The datum hashes of the body's outputs as the decoder read them, Alonzo's supplemental datums
+    * (`getAlonzoSupplementalDataHashes`, `Alonzo/UTxO.hs`, cardano-ledger f649f975), read apart
+    * from the era's function.
+    */
+  private def outputDatumHashes(c: Case): Set[Bytes] =
+    c.flat.body.outputs
+      .map(_.datum)
+      .collect { case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) => h }
+      .toSet
 
   recordedTest(
     "deposits",
@@ -878,9 +886,21 @@ class AlonzoPlutusContextSuite
       )
     )
     val pp = flatParams(c)
-    val (deposits, refunds) = ShelleyDeposits.of(pp, withPool, c.flat.body)
+    val body = t.body[TxLevel.Top](c.era)
+    val accounts = ShelleyCertLens.states.get(withPool)
+    val deposits =
+      t.bodyOf.getTotalDepositsTxBody(
+        eraParams(c),
+        ShelleyCertLens.pools.get(withPool).contains,
+        body
+      )
+    val refunds = t.bodyOf.getTotalRefundsTxBody[TxLevel.Top](
+      eraParams(c),
+      k => accounts.get(k).map(_.deposit.toCoin),
+      body
+    )(using t.bodyOf.top)
     // the state's deposit refunded, and one pool deposit, the other pool being registered already
-    assertEquals((deposits, refunds), (pp.poolDeposit, BigInt(2000000)))
+    assertEquals((deposits.value, refunds.value), (pp.poolDeposit, BigInt(2000000)))
     recordedAs(
       c.name,
       Vector(

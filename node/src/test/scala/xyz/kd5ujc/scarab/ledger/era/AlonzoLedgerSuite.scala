@@ -311,10 +311,14 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       validation
     )
     (outcome, eraLedger(j, validation, build), eraOutcome(j, validation, build)) match
-      // the failures as printed and as written: a script's failure holds the context it ran with,
-      // which compares by identity
+      // the failures in their structural form and as written: a script's failure holds the context
+      // it ran with, which compares by identity, and its canonical form by its request and hash
       case (Right(Left(refused)), Right(Left(failures)), _) =>
-        assertEquals(refused.failures.toString, failures.toString, what)
+        assertEquals(
+          xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(refused.failures.toList),
+          xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(failures.toList),
+          what
+        )
         val era = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo
         assertEquals(
           xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
