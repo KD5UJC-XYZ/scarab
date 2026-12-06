@@ -153,8 +153,8 @@ class SupplementalDatumSuite extends FunSuite:
     )
     val returning = era.EraTxChecks.withBody(withDatum, 16 -> Some(output(hashOption(h))))
     // through Conway's rule: the reference input or the collateral return allows the datum
-    // (Babbage's supplemental hashes, the outputs', the collateral return's and the reference
-    // inputs': BabbagePlutusContextSuite, "scripts needed and provided, supplemental datums, ...")
+    // (Babbage's: "Babbage's UTXOW allows a datum whose hash a reference input or the collateral
+    // return holds")
     assertEquals(check(referencing, Map(refIn -> ref)), Vector.empty)
     assertEquals(check(returning), Vector.empty)
     assertEquals(notAllowed(check(withDatum)), (Set(h), Set.empty[Bytes]))
@@ -299,4 +299,36 @@ class SupplementalDatumSuite extends FunSuite:
       ),
       (Set(hashOf(extra)), Set.empty[Bytes])
     )
+  }
+
+  test(
+    "Babbage's UTXOW allows a datum whose hash a reference input or the collateral return holds"
+  ) {
+    // a key-locked input, the datum a witness datum: allowed where a reference input's output or the
+    // collateral return carries its hash, refused otherwise
+    val extra = datum(8)
+    val h = hashOf(extra)
+    val (in, refIn) = (TestLedger.txIn(1), TestLedger.txIn(2))
+    val keyOut = TestLedger.out(TestLedger.key().address(), 5000000)
+    val ref = keyOut.copy(datum = Datum.Hash(h))
+    val body = era.babbage.BabbageTestKit.flatBody(Vector(in), Vector.empty, 0)
+    def babbage(b: TxBody, outputs: Map[TxIn, TxOut]) =
+      era.EraTxChecks.datums(
+        Era.Babbage,
+        era.EraTxChecks.Read.Parts(
+          Block.Transaction(
+            era.babbage.BabbageTestKit.body(b),
+            era.babbage.BabbageTestKit.witnessSet(Vector.empty, datums = Vector(extra)),
+            None,
+            isValid = true
+          )
+        ),
+        outputs
+      )
+    assertEquals(
+      babbage(body.copy(referenceInputs = Vector(refIn)), Map(in -> keyOut, refIn -> ref)),
+      Vector.empty
+    )
+    assertEquals(babbage(body.copy(collateralReturn = Some(ref)), Map(in -> keyOut)), Vector.empty)
+    assertEquals(notAllowed(babbage(body, Map(in -> keyOut))), (Set(h), Set.empty[Bytes]))
   }
