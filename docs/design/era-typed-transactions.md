@@ -2806,8 +2806,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     (`BlockFailure.ConwayBbody`), the peer that served it treated as for any invalid block. A defect with no failure
     before it (`MirrorRules.conwayDefect`): a script named by its transaction, a phase-1 script the decoder cannot
     judge and a verifier's failure keep the flat routes, the block withheld; a quantity of the state out of range is
-    withheld as on the flat rules; the five transaction defects the flat rules refuse a block for (`Vocab`,
-    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`, `NativeScriptUnread`) stay refusals, so the switch
+    withheld as on the flat rules; the transaction defects the flat rules refuse a block for (`Vocab`,
+    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`; `NativeScriptUnread`, which nothing raised once the flat
+    checks went, was removed with them) stay refusals, so the switch
     reclassifies nothing; the rest, an unnamed script, the node's readings that disagree, parameters that are not
     Conway's, a stored output the era does not read, too many proposals and a record of the proposals that does not
     read or write, withhold the block and never stop the node (`ChainError.ConwayBlock`, `BlockNoVerdict.ofConway`,

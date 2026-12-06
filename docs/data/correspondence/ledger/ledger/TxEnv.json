@@ -27,12 +27,6 @@
  "glue": [
   {
    "definitions": [
-    "class ledger.LedgerFailure.NativeScriptUnread"
-   ],
-   "reason": "a flat native script with no time-lock tree to evaluate (a Dijkstra script with a guard, which only Dijkstra's era UTXOW evaluates) was a defect of the flat UTXOW, never a pass (#1126); the flat UTXOW and its checks are removed (#85), so nothing raises it now; the node still names it as a defect. The reference holds every script in its era's own form and has no counterpart"
-  },
-  {
-   "definitions": [
     "class ledger.LedgerFailure.PoolParamsLayout"
    ],
    "reason": "the conversions between the node's flat pool parameters, reward accounts and withdrawals and the state's (the flat rules and decoders read the node's, and the state holds the reference's types), each refusal the vocabulary's; and the instances and rendering that hold the state's pool parameters', metadata's and withdrawals' equality, the reference's derived Eq; the metadata of a term a decoder already read, as POOL reads its hash again (held); the decoder version of a stored record's ProtVer; and POOL's refusal of parameters of another layout than the state they go into, a defect the reference, one build, never meets"

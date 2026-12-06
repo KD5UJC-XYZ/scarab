@@ -180,8 +180,7 @@ class ConwayHeldSuite extends FunSuite:
     val ledgerDefects = Vector[LedgerDefect](
       LedgerFailure.Vocab(pot),
       LedgerFailure.StateOutOfRange(id, pot),
-      LedgerFailure.Undecodable(id, TxDefect.PlutusFieldsBeforeAlonzo),
-      LedgerFailure.NativeScriptUnread(id, Bytes.empty)
+      LedgerFailure.Undecodable(id, TxDefect.GovernanceFieldsBeforeConway)
     )
     ledgerDefects.foreach(d =>
       assertEquals(ConwayUnjudged.rejection(id, ConwayRuleDefect.Ledger(d)), Rejection.Ledger(d))
