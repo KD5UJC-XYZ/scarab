@@ -280,6 +280,56 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         case other => fail(s"unexpected $other")
       }
 
+  test(
+    "under TxOutboundV_2, as pool1's connections from version 16, the live case is answered too"
+  ):
+    // the w49 build's outbound answers a request past the window with what fits
+    // (`Outbound.hs:137-150, 212-228`, ouroboros-network 7732e7ec)
+    def requestTxs(ids: Vector[Bytes]): Bytes =
+      Bytes
+        .fromHex("82029f" + ids.map(i => "82065820" + i.hex).mkString + "ff")
+        .fold(e => fail(e.toString), identity)
+    TestControl
+      .executeEmbed(typed {
+        linked(protocols = Set(4)).use { (client, server) =>
+          for
+            c <- client.channel(4)
+            s <- server.channel(4)
+            running <- typed(
+              TxSubmissionClient.run(
+                c,
+                holding,
+                outbound = TxSubmissionPolicy.OutboundVersion.V2
+              )
+            ).start
+            _ <- receive(s, State.Init, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 0, 10))
+            offered <- receive(s, State.Ids(true), Role.Client)
+            ids = offered match
+              case Message.ReplyIds(offers) => offers.map(_.transactionId)
+              case other                    => fail(s"not a reply of ids: $other")
+            _ <- s.send(requestTxs(ids))
+            bodies <- receive(s, State.Txs, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 10, 1))
+            more <- receive(s, State.Ids(true), Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(false, 0, 10))
+            fits <- receive(s, State.Ids(false), Role.Client)
+            _ <- running.cancel
+          yield (ids, bodies, more, fits)
+        }
+      })
+      .map {
+        case Right(
+              (ids, Message.ReplyTxs(bodies), Message.ReplyIds(more), Message.ReplyIds(fits))
+            ) =>
+          assertEquals(ids, (0 until 10).toVector.map(id))
+          assertEquals(bodies, Vector.fill(10)(transaction))
+          assertEquals(more.map(_.transactionId), Vector(id(10)))
+          // one id outstanding: nine fit the window
+          assertEquals(fits.map(_.transactionId), (11 until 20).toVector.map(id))
+        case other => fail(s"unexpected $other")
+      }
+
   for (request, expected) <- List(
       Message.RequestIds(false, 0, 0) -> TxSubmissionPolicy.Violation.RequestedNothing,
       Message.RequestTxs(Vector(id(0), id(0))) -> TxSubmissionPolicy.Violation.DuplicateTxIds(
