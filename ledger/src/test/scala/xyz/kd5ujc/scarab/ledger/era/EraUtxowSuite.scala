@@ -34,7 +34,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * blocks have no UTxO set, so the scripts a transaction needs are not known here;
   * `ConwayUtxowChecksSuite` (node) compares the verdicts on the refusal corpus, with its UTxO sets.
   */
-class EraUtxowSuite extends munit.FunSuite:
+class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "era-utxow.jsonl"
   private given ShelleyBasedEra[Conway] = ShelleyBasedEra.SConway
 
   private val tx = EraTx.conway
@@ -138,14 +139,18 @@ class EraUtxowSuite extends munit.FunSuite:
     assert(flats.exists(_.witnesses.datums.nonEmpty))
   }
 
-  test("validateVerifiedWits gives the flat check's verdict on every recorded Conway transaction") {
+  recordedTest(
+    "verified-wits",
+    "validateVerifiedWits gives the flat check's verdict on every recorded Conway transaction"
+  ) {
     transactions.foreach { t =>
       val (flat, c) = both(t)
+      val judged =
+        ShelleyUtxow.validateVerifiedWits[Conway, TxLevel.Top](c, Verdicts.Direct)(using tx, top)
+      recordedAs(flat.body.id.hex, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged)))
       // the flat check, which the eras before Conway run, by the keys it reports
       assertEquals(
-        ShelleyUtxow
-          .validateVerifiedWits[Conway, TxLevel.Top](c, Verdicts.Direct)(using tx, top)
-          .map(test => invalidKeys(failuresOf(test)(EraUtxoRun.shelleyW))),
+        judged.map(test => invalidKeys(failuresOf(test)(EraUtxoRun.shelleyW))),
         TxChecks
           .verifiedWits(flat, Verdicts.Direct)
           .map(test =>

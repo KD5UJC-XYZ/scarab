@@ -16,7 +16,8 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * small stack, a script nesting each kind of list 2,000 times and the preprod transaction whose
   * script nests 5,383 levels.
   */
-class AllegraTimelockSuite extends munit.FunSuite:
+class AllegraTimelockSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "allegra-timelock.jsonl"
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
@@ -167,7 +168,8 @@ class AllegraTimelockSuite extends munit.FunSuite:
     }
   }
 
-  test(
+  recordedTest(
+    "failed-scripts",
     "validateFailedBabbageScripts reports a needed native script that fails, as the flat check"
   ) {
     // on the preprod transaction, its signers and its interval: a script no witness signs fails,
@@ -204,12 +206,17 @@ class AllegraTimelockSuite extends munit.FunSuite:
       .toSet
     val hashes = scripts.map(_._1)
     val verdicts = Vector(hashes.toSet, Set(hashes(1)), Set.empty[Bytes]).map { needed =>
-      // the failing scripts' hashes, in the flat check's vocabulary, which the eras before Conway run
-      val ours = rules.BabbageUtxow
+      val judged = rules.BabbageUtxow
         .validateFailedBabbageScripts[Conway, TxLevel.Top](conway, provided, needed)(using
           t,
           t.bodyOf.top
         )
+      recordedAs(
+        s"needed ${needed.toVector.map(_.hex).sorted.mkString(",")}",
+        Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged))
+      )
+      // the failing scripts' hashes, in the flat check's vocabulary, which the eras before Conway run
+      val ours = judged
         .leftMap(
           _.map(f =>
             EraUtxoRun.shelleyW(f) match

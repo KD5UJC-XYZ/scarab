@@ -68,6 +68,9 @@ class AlonzoPlutusContextSuite
     extends munit.FunSuite
     with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   protected def recordingName: String = "alonzo-plutus-context.jsonl"
+
+  /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
+  private val witsRecording = xyz.kd5ujc.scarab.ledger.FlatChecks("alonzo-plutus-context.jsonl")
   private val t = EraTx.alonzo
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
   private val u = EraUTxO.alonzo
@@ -496,8 +499,16 @@ class AlonzoPlutusContextSuite
 
   private def flatStAnnTx(c: Case): FlatStAnnTx = FlatStAnnTx(c.flat, Utxo(c.known))
 
-  private def flatWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair]): Set[Bytes] =
-    BabbageTestKit.flatWitsNeeded(c.flat, c.known, genDelegs)
+  /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, recorded,
+    * and the flat UTXOW's ([[BabbageTestKit.flatWitsNeeded]]).
+    */
+  private def sameWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair], ours: Set[Bytes]): Unit =
+    val delegated = if genDelegs.isEmpty then "" else " delegated"
+    recordedAs(
+      s"wits ${c.name}$delegated",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours))
+    )
+    assertEquals(ours, BabbageTestKit.flatWitsNeeded(c.flat, c.known, genDelegs), c.name)
 
   private def certState(genDelegs: Map[KeyHash[Genesis], GenDelegPair]): ShelleyCertState =
     val empty: ShelleyCertState = Empty.certState[Alonzo]
@@ -520,7 +531,8 @@ class AlonzoPlutusContextSuite
       )
       .map(args => Option.when(args.size == 3)(args.head))
 
-  test(
+  recordedTestIn(witsRecording)(
+    "needed",
     "scripts needed and provided, supplemental datums, spending datums and witnesses are the flat path's"
   ) {
     val counts = cases.map { c =>
@@ -562,10 +574,10 @@ class AlonzoPlutusContextSuite
         }
       }
       // the keys that must sign, no genesis delegation in force
-      assertEquals(
-        u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxo, body),
-        flatWitsNeeded(c, Map.empty),
-        c.name
+      sameWitsNeeded(
+        c,
+        Map.empty,
+        u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxo, body)
       )
       (
         needed.size,
@@ -976,7 +988,10 @@ class AlonzoPlutusContextSuite
     )
   }
 
-  test("the genesis delegates of a proposed update must sign, as the flat path asks") {
+  recordedTestIn(witsRecording)(
+    "genesis-delegates",
+    "the genesis delegates of a proposed update must sign, as the flat path asks"
+  ) {
     val genesis = Bytes(Vector.fill(28)(4.toByte))
     val delegate = Bytes(Vector.fill(28)(5.toByte))
     val proposed = xyz.kd5ujc.scarab.ledger.Update(
@@ -992,10 +1007,11 @@ class AlonzoPlutusContextSuite
       t.body[TxLevel.Top](c.era)
     )
     assert(ours.contains(delegate))
-    assertEquals(ours, flatWitsNeeded(c, Map(genesis -> pair)))
-    assertEquals(
-      u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxoOf(c), t.body[TxLevel.Top](c.era)),
-      flatWitsNeeded(c, Map.empty)
+    sameWitsNeeded(c, Map(genesis -> pair), ours)
+    sameWitsNeeded(
+      c,
+      Map.empty,
+      u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxoOf(c), t.body[TxLevel.Top](c.era))
     )
   }
 
