@@ -786,6 +786,73 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
     }.void
 
+  test(
+    "server submits a reply's bodies in the order their ids were advertised, each id's last body"
+  ):
+    import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2Engine}
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
+    // a parent advertised before its child is submitted first whatever the order of the reply: the reference
+    // submits the acknowledged ids' bodies in the order of the unacknowledged ids (`txsReady`,
+    // `Inbound/V1.hs:361-366`, ouroboros-network 7732e7ec), the last body of an id from the reply's map
+    val anyEra = new TxSubmission2.TransactionReader:
+      def body(original: Bytes) = TxSubmission2Fixtures.structural.body(original)
+      def read(original: Bytes) = TxSubmission2Fixtures.structural.read(original)
+      override def body(original: Bytes, era: Era) = body(original)
+      override def read(original: Bytes, era: Era) = read(original)
+    val eras = TxSubmission2.eraCodec(anyEra)
+    val parent = EraTx(Era.Conway, transaction)
+    val child =
+      EraTx(Era.Conway, Bytes(Vector(0x84, 0xa1, 0x00, 0x00, 0xa0, 0xf5, 0xf6).map(_.toByte)))
+    def idOf(tx: EraTx) =
+      eras.bodyId(tx).fold(e => fail(e.toString), identity)
+    def put(
+        channel: MuxChannel[IO],
+        state: State,
+        message: TxSubmission2Engine.Message[EraTxId, EraTx]
+    )(using
+        Net
+    ) = eras.encode(state, Role.Client, message).fold(e => fail(e.toString), channel.send)
+    List(Vector(parent, child, parent), Vector(child, parent), Vector(parent, child)).traverse {
+      reply =>
+        TestControl
+          .executeEmbed(for
+            taken <- Ref.of[IO, Vector[Vector[EraTx]]](Vector.empty)
+            sink = new TxSubmissionServer.Sink[IO]:
+              def reader = anyEra
+              def known(txId: Bytes) = IO.pure(false)
+              def submit(originals: Vector[EraTx])(using
+                  cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
+              ) = taken.update(_ :+ originals)
+            _ <- typed {
+              linked(protocols = Set(4)).use { (client, server) =>
+                for
+                  c <- client.channel(4)
+                  s <- server.channel(4)
+                  running <- typed(TxSubmissionServer.run(s, sink)).start
+                  _ <- send(c, State.Init, Role.Client, Message.Init)
+                  _ <- receive(c, State.Idle, Role.Server)
+                  _ <- put(
+                    c,
+                    State.Ids(true),
+                    TxSubmission2Engine.Message.ReplyIds(
+                      Vector(
+                        TxSubmission2Engine.Offer(idOf(parent), 10),
+                        TxSubmission2Engine.Offer(idOf(child), 10)
+                      )
+                    )
+                  )
+                  _ <- receive(c, State.Idle, Role.Server)
+                  _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
+                  next <- receive(c, State.Idle, Role.Server)
+                  _ <- running.cancel
+                yield next
+              }
+            }
+            got <- taken.get
+          yield got)
+          .map(got => assertEquals(got, Vector(Vector(parent, child)), clue(reply)))
+    }.void
+
   for duplicate <- List(false, true) do
     test(
       s"server rejects ${if duplicate then "duplicate" else "excess"} offers before calling sink"
