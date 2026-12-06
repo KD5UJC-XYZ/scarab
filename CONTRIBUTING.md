@@ -214,17 +214,20 @@ description.
 For a pull request created at or after the cutoff that `scripts/pr_policy.py` sets (`STAMP_CUTOFF`), the check reads
 the review from the pull request's comments and reviews, never from its description, and requires that it covers the
 final head: a GitHub review submitted by a person other than the author, or the stamps of `scripts/codex_review.py`
-forming a chain. One stamp names the pull request's head (`head=`); each review of fix commits (`scope=fixes`) starts
-at a head another stamp names (`from=`), down to a review of the whole diff (`scope=full`). A commit after the last
-reviewed head, a rebase included, breaks the chain until a review of the commits since that head
-(`scripts/codex_review.py --base <that head>`) is posted. Every stamp of the chain names a model the script accepts
+forming a chain, among the stamps the author posted. One stamp names the pull request's head (`head=`, the full
+commit); each review of fix commits (`scope=fixes`) starts at a head another stamp names (`from=`), down to a review of
+the whole diff (`scope=full`) whose `from=` is the pull request's merge base; any chain that gets there passes, and a
+GitHub review counts only for the commit it names. A commit after the last reviewed head leaves the head uncovered
+until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted; after a
+rebase the reviewed head is no longer an ancestor of the new one, so the review is of the whole diff again. Every
+stamp of the chain names a model the script accepts
 (`MODELS`, the pinned one first, so that a change of the pin does not refuse the stamps already posted) at an effort no
 lower than the floor for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
 default model; it is not a signature. An older pull request keeps the rule of the paragraph before the table. The
 check runs on a push or a body edit, so after posting or correcting a review, edit the body or run the check again.
-The model, the floors and the stamp are the owner's decision of 2026-11-18; the check as it stands (the stamp on a
-linked comment or pull request review, no review written in the section from the cutoff, the list of accepted models,
-the cutoff, and no requirement that a linked review reach the head) is the owner's decision of 2026-12-02
+The model, the floors and the stamp are the owner's decision of 2026-11-18; the stamp, the list of accepted models
+and the cutoff are the owner's decision of 2026-12-02; reading the review from the pull request, never its
+description, and requiring that it covers the final head is the owner's decision of 2026-12-06
 ([decisions register](docs/decisions.md#process)).
 
 ### The one scenario per area
@@ -400,7 +403,8 @@ A claim of compatibility needs evidence a reader can check:
   ([FMT-1](docs/design-rules.md#fmt-1)), a bot's pull request included; and, except for a bot's pull request and a
   promotion of `dev`, the level, its floor from the changed files (a file other than documentation makes it at
   least 1, the persisted-format register, the storage format manifest or its guard at least 3), both sections, and
-  the "Independent review" section of a pull request that is not a draft
+  the independent review of a pull request that is not a draft (from the cutoff, read from the pull request's
+  comments and reviews)
   (decided 2026-10-29, [#400](https://github.com/KD5UJC-XYZ/scarab/issues/400#issuecomment-6506671003); both
   sections required from level 1, owner decision 2026-11-04 — [decisions register](docs/decisions.md#process),
   [#778](https://github.com/KD5UJC-XYZ/scarab/pull/778)).

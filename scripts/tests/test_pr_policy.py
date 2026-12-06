@@ -349,23 +349,27 @@ def comment(number, body, user=AUTHOR, user_type="User"):
     return {"id": number, "body": body, "user": {"id": user, "type": user_type}}
 
 
-def review_of(number, body="", user=MAINTAINER, state="APPROVED", user_type="User"):
-    return {"id": number, "state": state, "body": body, "user": {"id": user, "type": user_type}}
+def review_of(number, body="", user=MAINTAINER, state="APPROVED", user_type="User", commit="a" * 40):
+    return {"id": number, "state": state, "body": body, "commit_id": commit, "user": {"id": user, "type": user_type}}
 
 
-def stamp(effort, model=None, head="a" * 40, scope=None, start=None):
+REVIEW_BASE = "e" * 40
+
+
+def stamp(effort, model=None, head="a" * 40, scope="full", start=REVIEW_BASE):
     fields = {"model": model or policy.codex_review.MODEL, "effort": effort, "level": 1}
     fields.update({k: v for k, v in (("head", head), ("from", start), ("scope", scope)) if v is not None})
     return policy.codex_review.stamp(fields)
 
 
-def stamped(effort, model=None, text="No findings; checked the diff.", head="a" * 40, scope=None, start=None):
+def stamped(effort, model=None, text="No findings; checked the diff.", head="a" * 40, scope="full", start=REVIEW_BASE):
     return stamp(effort, model, head, scope, start) + "\n" + text
 
 
 class StampTests(unittest.TestCase):
     """From the cutoff the review is posted on the pull request, never in its description, and covers its final head:
-    a chain of Codex stamps at the floor down to a review of the whole diff, or a person's review."""
+    a chain of the author's Codex stamps at the floor down to a review of the whole diff from the merge base, or a
+    person's review of the final head."""
 
     HEAD, EARLIER, OTHER = "a" * 40, "c" * 40, "d" * 40
 
@@ -375,10 +379,11 @@ class StampTests(unittest.TestCase):
         pr["body"] = body_of(level, "None", "None", None if section is None else "## Independent review\n\n" + section)
         return pr
 
-    def check(self, level, comments=(), reviews=(), files=None, created=AFTER_CUTOFF, evidence=True, section=None):
+    def check(self, level, comments=(), reviews=(), files=None, created=AFTER_CUTOFF, evidence=True, section=None,
+              merge_base=REVIEW_BASE):
         files = files if files is not None else (["docs/running.md"] if level == 0 else ["scripts/x.py"])
         return policy.check_body(self.pr(level, section, created), list(files),
-                                 (list(comments), list(reviews)) if evidence else None)
+                                 (list(comments), list(reviews)) if evidence else None, merge_base)
 
     def linked(self, *links):
         return "Clean: " + ", ".join(URL + link for link in links) + "\n"
@@ -413,13 +418,13 @@ class StampTests(unittest.TestCase):
             with self.subTest(level=level, effort=effort):
                 self.assertEqual(self.check(level, [comment(11, stamped(effort))]), level)
 
-    def test_a_stamp_below_the_floor_or_on_a_model_not_accepted_fails(self):
+    def test_a_stamp_below_the_floor_or_on_a_model_not_accepted_covers_nothing(self):
         for level, effort, model, message in [(1, "medium", None, "below high"), (3, "high", None, "below xhigh"),
                                               (0, "low", None, "below medium"),
                                               (1, "high", "gpt-daybreak-blue-latest", "not on an accepted model"),
                                               (1, "bogus", None, "unknown")]:
             with self.subTest(level=level, effort=effort, model=model), \
-                    self.assertRaisesRegex(policy.PolicyError, "the comment 11: .*" + message):
+                    self.assertRaisesRegex(policy.PolicyError, "no review covers.*the comment 11: .*" + message):
                 self.check(level, [comment(11, stamped(effort, model))])
 
     def test_every_model_on_the_list_is_accepted(self):
@@ -435,39 +440,66 @@ class StampTests(unittest.TestCase):
                     self.check(0, [comment(11, stamped("medium"))], files=files)
                 self.assertEqual(self.check(0, [comment(11, stamped("high"))], files=files), 0)
 
-    def test_a_review_must_cover_the_final_head(self):
+    def test_a_review_must_cover_the_final_head_named_in_full(self):
         # #1666 passed with its last commits unreviewed: a review of an earlier head no longer counts.
         with self.assertRaisesRegex(policy.PolicyError, "no review covers the final head aaaaaaaaa"):
             self.check(1, [comment(11, stamped("high", head=self.EARLIER))])
-        with self.assertRaisesRegex(policy.PolicyError, "no review covers the final head"):
-            self.check(1, [comment(11, stamped("high", head=None))])
-        self.assertEqual(self.check(1, [comment(11, stamped("high", head=self.HEAD[:9]))]), 1)
+        for fields in [dict(head=self.HEAD[:9]), dict(head=self.HEAD + "0"), dict(scope=None),
+                       dict(scope="partial"), dict(start=None), dict(start=REVIEW_BASE[:12])]:
+            body = stamped("high", **fields).replace(" scope=None", "").replace(" from=None", "")
+            with self.subTest(fields=fields), self.assertRaisesRegex(
+                    policy.PolicyError, "no review covers.*the comment 11: the stamp needs scope"):
+                self.check(1, [comment(11, body)])
+
+    def test_a_review_of_the_whole_diff_starts_at_the_merge_base(self):
+        # A review of a narrower range, from a wrong --pr-base or before a retarget, is not a review of the whole diff.
+        with self.assertRaisesRegex(policy.PolicyError, "reviews the whole diff from ddddddddd, not from the merge base"):
+            self.check(1, [comment(11, stamped("high", start=self.OTHER))])
+        with self.assertRaisesRegex(policy.PolicyError, "merge base of the pull request was not read"):
+            self.check(1, [comment(11, stamped("high"))], merge_base=None)
 
     def test_a_review_of_the_fix_commits_chains_down_to_a_review_of_the_whole_diff(self):
-        full = comment(11, stamped("high", head=self.EARLIER, scope="full", start=self.OTHER))
+        full = comment(11, stamped("high", head=self.EARLIER))
         fixes = comment(12, stamped("high", head=self.HEAD, scope="fixes", start=self.EARLIER))
         self.assertEqual(self.check(1, [full, fixes]), 1)
         self.assertEqual(self.check(1, [fixes, full]), 1)
         # A fix review whose start no review covers leaves the commits before it unreviewed (a rebase among them).
         gap = comment(12, stamped("high", head=self.HEAD, scope="fixes", start=self.OTHER))
-        with self.assertRaisesRegex(policy.PolicyError, "the comment 12 reviews the commits from ddddddddd, and no review"):
+        with self.assertRaisesRegex(policy.PolicyError, "no review covers the final head"):
             self.check(1, [full, gap])
-        with self.assertRaisesRegex(policy.PolicyError, "with no review before it"):
-            self.check(1, [full, comment(12, stamped("high", head=self.HEAD, scope="fixes"))])
         # Every stamp of the chain meets the floor; a stamp off the chain is not judged.
-        low_full = comment(11, stamped("medium", head=self.EARLIER, scope="full"))
-        with self.assertRaisesRegex(policy.PolicyError, "the comment 11: .*below high"):
+        low_full = comment(11, stamped("medium", head=self.EARLIER))
+        with self.assertRaisesRegex(policy.PolicyError, "no review covers.*the comment 11: .*below high"):
             self.check(1, [low_full, fixes])
         self.assertEqual(self.check(1, [comment(10, stamped("low", head=self.OTHER)), full, fixes]), 1)
-        # Two fix reviews in a row.
         middle = comment(13, stamped("high", head=self.OTHER, scope="fixes", start=self.EARLIER))
         last = comment(14, stamped("high", head=self.HEAD, scope="fixes", start=self.OTHER))
         self.assertEqual(self.check(1, [full, middle, last]), 1)
         loop = comment(15, stamped("high", head=self.HEAD, scope="fixes", start=self.HEAD))
-        with self.assertRaisesRegex(policy.PolicyError, "with no review before it"):
+        with self.assertRaisesRegex(policy.PolicyError, "no review covers"):
             self.check(1, [loop])
 
-    def test_the_stamp_may_start_a_submitted_review_even_by_the_author(self):
+    def test_any_valid_chain_passes_whatever_else_is_posted(self):
+        # A below-floor or narrower duplicate at the same head, a cycle, or a malformed stamp does not hide a valid one.
+        good = comment(12, stamped("high"))
+        for noise in [review_of(21, stamped("medium"), AUTHOR, "COMMENTED"),
+                      comment(13, stamped("high", start=self.OTHER)),
+                      comment(14, stamped("high", scope="fixes", start=self.HEAD)),
+                      comment(15, stamp("high")), comment(16, stamp("high").replace(" effort=high", "") + "\nx")]:
+            with self.subTest(noise=noise):
+                reviews = [noise] if "state" in noise else []
+                comments = [] if reviews else [noise]
+                self.assertEqual(self.check(1, comments + [good], reviews), 1)
+                self.assertEqual(self.check(1, [good] + comments, reviews), 1)
+
+    def test_only_the_authors_stamps_count(self):
+        for user, user_type in [(MAINTAINER, "User"), (3, "Bot")]:
+            with self.subTest(user=user), self.assertRaisesRegex(policy.PolicyError, "no review covers"):
+                self.check(1, [comment(11, stamped("high"), user=user, user_type=user_type)])
+        # Another account's malformed stamp neither counts nor vetoes the author's chain.
+        self.assertEqual(self.check(1, [comment(11, stamp("high"), user=MAINTAINER), comment(12, stamped("high"))]), 1)
+
+    def test_the_stamp_may_start_a_submitted_review_by_the_author(self):
         # A workspace fork of a security advisory takes no issue comments: a review by the author is the vehicle.
         for state in ["COMMENTED", "APPROVED", "CHANGES_REQUESTED"]:
             with self.subTest(state=state):
@@ -478,10 +510,13 @@ class StampTests(unittest.TestCase):
             with self.subTest(state=state), self.assertRaisesRegex(policy.PolicyError, "no review covers"):
                 self.check(1, reviews=[review_of(21, stamped("high"), AUTHOR, state)])
 
-    def test_a_submitted_review_by_a_person_other_than_the_author_passes_without_a_stamp(self):
+    def test_a_persons_review_counts_only_on_the_final_head(self):
         for state in ["APPROVED", "CHANGES_REQUESTED", "COMMENTED"]:
             with self.subTest(state=state):
                 self.assertEqual(self.check(1, reviews=[review_of(21, "Fine.", state=state)]), 1)
+        # A maintainer's review of commit A does not survive a push of commit B.
+        with self.assertRaisesRegex(policy.PolicyError, "no review covers"):
+            self.check(1, reviews=[review_of(21, "Fine.", commit=self.EARLIER)])
         for review in [review_of(21, user=AUTHOR), review_of(21, user_type="Bot"), review_of(21, state="PENDING"),
                        review_of(21, state="DISMISSED"), review_of(21, user="2"), {"id": 21, "state": "APPROVED"}]:
             with self.subTest(review=review), self.assertRaisesRegex(policy.PolicyError, "no review covers"):
@@ -517,7 +552,8 @@ class StampTests(unittest.TestCase):
             pr["title"], pr["changed_files"] = "fix(node): repair", 1
             argv = [sys.executable, str(script), "--event", write("event.json", json.dumps(
                 {"repository": {"id": 42}, "pull_request": pr})), "--repository", "example/scarab",
-                    "--repository-id", "42", "--files-nul", write("files.nul", "scripts/x.py\0")]
+                    "--repository-id", "42", "--files-nul", write("files.nul", "scripts/x.py\0"),
+                    "--merge-base", write("merge-base.txt", REVIEW_BASE + "\n")]
             def run(comments, reviews="", *extra):
                 return subprocess.run(argv + ["--comments", write("comments.jsonl", comments),
                                               "--reviews", write("reviews.jsonl", reviews), *extra],
@@ -587,12 +623,14 @@ class StampTests(unittest.TestCase):
             self.assertEqual(comments, [{"id": 11, "body": "Thanks.\r\nMore below.", "user": {"id": 1, "type": "User"}},
                                         {"id": 12, "body": stamped("high"), "user": {"id": 1, "type": "User"}},
                                         {"id": 13, "body": "late", "user": {"id": 3, "type": "Bot"}}])
-            self.assertEqual(reviews, [{"id": 21, "state": "APPROVED", "body": "", "user": {"id": 2, "type": "User"}},
-                                       {"id": 22, "state": "COMMENTED", "body": stamped("high"),
+            self.assertEqual(reviews, [{"id": 21, "state": "APPROVED", "body": "", "commit_id": "a" * 40,
+                                        "user": {"id": 2, "type": "User"}},
+                                       {"id": 22, "state": "COMMENTED", "body": stamped("high"), "commit_id": "a" * 40,
                                         "user": {"id": 1, "type": "User"}}])
-            self.assertEqual(policy.check_body(self.pr(1), ["scripts/x.py"], (comments, reviews)), 1)
-            self.assertEqual(policy.check_body(self.pr(1), ["scripts/x.py"], (comments[:1], reviews)), 1)
-            self.assertEqual(policy.check_body(self.pr(1), ["scripts/x.py"], (comments[:1], reviews[1:])), 1)
+            self.assertEqual(policy.check_body(self.pr(1), ["scripts/x.py"], (comments, reviews), REVIEW_BASE), 1)
+            self.assertEqual(policy.check_body(self.pr(1), ["scripts/x.py"], (comments[:1], reviews), REVIEW_BASE), 1)
+            self.assertEqual(policy.check_body(self.pr(1), ["scripts/x.py"], (comments[:1], reviews[1:]),
+                                               REVIEW_BASE), 1)
         for number, fail in [("8", "comments"), ("8", "reviews"), ("8; true", ""), ("", "")]:
             with self.subTest(number=number, fail=fail), tempfile.TemporaryDirectory() as tmp:
                 _, run, _ = self.evidence_step(tmp, number, fail)

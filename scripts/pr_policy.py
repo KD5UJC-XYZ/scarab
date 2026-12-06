@@ -263,7 +263,7 @@ def inline_review(text):
     return len(visible_prose(text)) >= INLINE_REVIEW_WORDS
 
 
-def check_review(pr, level=None, files=(), evidence=None):
+def check_review(pr, level=None, files=(), evidence=None, merge_base=None):
     """A pull request that is not a draft records the independent review of its final diff in its "Independent
     review" section, as `rendered_section` reads it: a link GitHub renders (`link_targets`: its destination, with
     reference definitions read from the whole body), outside code spans, to a comment or a review of that pull request
@@ -275,7 +275,7 @@ def check_review(pr, level=None, files=(), evidence=None):
     if pr.get("draft") is True:
         return
     if posted_review_required(pr):
-        check_posted_review(pr, level, files, evidence)
+        check_posted_review(pr, level, files, evidence, merge_base)
         return
     text, link = rendered_section(pr.get("body"), REVIEW), review_link(pr)
     linked = [] if text is None or link is None else [
@@ -327,21 +327,21 @@ def posted_review_required(pr):
     return stamp_required(pr)
 
 
-def head_matches(stamped, sha):
-    """Whether a stamp's `head` (or `from`) names `sha`: the full commit, or a prefix of at least 7 characters."""
-    return (isinstance(stamped, str) and isinstance(sha, str) and len(stamped) >= 7 and len(sha) >= 7
-            and (sha.lower().startswith(stamped.lower()) or stamped.lower().startswith(sha.lower())))
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+SCOPES = ("full", "fixes")
 
 
-def check_posted_review(pr, level, files, evidence):
+def check_posted_review(pr, level, files, evidence, merge_base):
     """The independent review of a pull request held to `posted_review_required`: posted on it, as comments or pull
     request reviews (`evidence`), never in its description, and covering its final head. The description has no
-    "Independent review" section. The review passes when a submitted review by a person other than the author
-    (`person_review`) exists, or when the stamps of `codex_review.py` among the comments and submitted reviews form a
-    chain: one names the pull request's head (`head=`), and each review of the fix commits (`scope=fixes`) starts at
-    the head another stamp names (`from=`), down to a review of the whole diff (`scope=full`, or a stamp without a
-    scope); a commit after the last reviewed head, a rebase among them, breaks it. Every stamp of the chain meets
-    `codex_review.stamp_problem` for the stated level and the changed files."""
+    "Independent review" section. The review passes when a review submitted by a person other than the author
+    (`person_review`) names the final head as its commit (`commit_id`), or when the stamps of `codex_review.py` the
+    author posted (comments, and the author's submitted reviews) form a chain: one names the pull request's head
+    (`head=`), each review of the fix commits (`scope=fixes`) starts at the head another stamp names (`from=`), down to
+    a review of the whole diff (`scope=full`) whose `from=` is the pull request's merge base (`merge_base`). Every
+    commit is named in full; a stamp without `scope` and both commits, or below the floor
+    (`codex_review.stamp_problem`), is not part of any chain, and any chain that reaches a whole-diff review passes. A
+    commit after the last reviewed head, a rebase included, leaves the head uncovered."""
     require(rendered_section(pr.get("body"), REVIEW) is None,
             'the independent review is posted on the pull request as comments or pull request reviews, never written '
             'or linked in its description: remove the "## Independent review" section (CONTRIBUTING.md, '
@@ -350,43 +350,55 @@ def check_posted_review(pr, level, files, evidence):
             "so its review cannot be checked")
     comments, reviews = evidence
     author = (pr.get("user") or {}).get("id")
-    if any(person_review(item, author) for item in reviews):
+    head = (pr.get("head") or {}).get("sha")
+    if any(person_review(item, author) and item.get("commit_id") == head for item in reviews):
         return
-    stamps = []
+    require(isinstance(merge_base, str) and FULL_SHA.fullmatch(merge_base),
+            "the merge base of the pull request was not read (--merge-base), so its review cannot be checked")
+    stamps, notes = {}, []
     for kind, group in (("comment", comments), ("review", reviews)):
         for item in group:
+            if (item.get("user") or {}).get("id") != author or type(author) is not int:
+                continue
             if kind == "review" and item.get("state") not in SUBMITTED:
                 continue
             where = f"the {kind} {item.get('id')}"
             try:
                 fields = codex_review.stamp_of(item.get("body"))
             except codex_review.ReviewError as error:
-                raise PolicyError(f"{where}: {error}") from error
-            if fields is not None:
-                stamps.append((where, fields))
-    head = (pr.get("head") or {}).get("sha")
-    covering = [s for s in stamps if head_matches(s[1].get("head"), head)]
-    named = ", ".join(sorted({str(f.get("head", "none"))[:9] for _, f in stamps})) or "none"
-    require(covering, f"no review covers the final head {str(head)[:9]}: run scripts/codex_review.py on it (a review of "
-            "the whole diff, or of the commits since the last reviewed head with --base that head) and post it on the "
-            f"pull request; the reviewed heads are: {named} (CONTRIBUTING.md, \"Independent review\")")
-    where, fields = covering[-1]
-    chain, seen = [(where, fields)], set()
-    while fields.get("scope", "full") != "full":
-        start = fields.get("from")
-        require(start and start not in seen, f"{where}: a review of the fix commits with no review before it to start "
-                "from (its from= names no reviewed head)")
-        seen.add(start)
-        before = [s for s in stamps if head_matches(s[1].get("head"), start)]
-        require(before, f"{where} reviews the commits from {str(start)[:9]}, and no review covers {str(start)[:9]}: "
-                "the commits before it are unreviewed (CONTRIBUTING.md, \"Independent review\")")
-        where, fields = before[-1]
-        chain.append((where, fields))
-    for where, fields in chain:
-        problem = codex_review.stamp_problem(fields, level, files)
-        require(problem is None, f"{where}: {problem}; run the review again with scripts/codex_review.py "
-                "(CONTRIBUTING.md, \"Independent review\")")
+                notes.append(f"{where}: {error}")
+                continue
+            if fields is None:
+                continue
+            if fields.get("scope") not in SCOPES or not all(
+                    isinstance(fields.get(k), str) and FULL_SHA.fullmatch(fields[k]) for k in ("head", "from")):
+                notes.append(f"{where}: the stamp needs scope=full or scope=fixes and full commits in head= and from=")
+                continue
+            problem = codex_review.stamp_problem(fields, level, files)
+            if problem is not None:
+                notes.append(f"{where}: {problem}")
+                continue
+            stamps.setdefault(fields["head"], []).append((where, fields))
 
+    def covered(sha, seen):
+        for where, fields in stamps.get(sha, []):
+            if fields["scope"] == "full":
+                if fields["from"] == merge_base:
+                    return True
+                notes.append(f"{where} reviews the whole diff from {fields['from'][:9]}, not from the merge base "
+                             f"{merge_base[:9]}")
+            elif fields["from"] not in seen and covered(fields["from"], seen | {fields["from"]}):
+                return True
+        return False
+
+    if not covered(head, {head}):
+        reviewed = ", ".join(sorted(h[:9] for h in stamps)) or "none"
+        raise PolicyError(
+            f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
+            f"{merge_base[:9]}: post a Codex review of the head (scripts/codex_review.py; after commits since a "
+            "reviewed head that is still an ancestor, --base that head; after a rebase, a review of the whole diff) "
+            f"(CONTRIBUTING.md, \"Independent review\"). Reviewed heads: {reviewed}"
+            + ("; " + "; ".join(notes) if notes else ""))
 
 def person_review(review, author):
     """Whether `review` is a submitted GitHub review by a person other than the pull request's `author` (account
@@ -628,10 +640,10 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
-def check_body(pr, files=(), evidence=None):
+def check_body(pr, files=(), evidence=None, merge_base=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
     passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
-    the pull request's comments and reviews, for `check_review`."""
+    the pull request's comments and reviews, and `merge_base` the merge base of its base and head, for `check_review`."""
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
     if promotion(pr):
@@ -648,7 +660,7 @@ def check_body(pr, files=(), evidence=None):
         found = sections(body)
         check_deviations(found.get(DEVIATIONS))
         check_gaps(found.get(GAPS))
-    check_review(pr, level, files, evidence)
+    check_review(pr, level, files, evidence, merge_base)
     return level
 
 
@@ -696,6 +708,7 @@ def main():
     parser.add_argument("--one-off-states", type=Path, help="the states of the pull requests its ONE_OFF_PATHS names")
     parser.add_argument("--comments", type=Path, help="the pull request's comments, one JSON object per line")
     parser.add_argument("--reviews", type=Path, help="the pull request's reviews, one JSON object per line")
+    parser.add_argument("--merge-base", type=Path, help="a file holding the merge base of the pull request's base and head")
     parser.add_argument("--print-one-off-keys", type=Path, metavar="GUARD",
                         help="print the pull requests ONE_OFF_PATHS names in GUARD, one per line, and stop")
     args = parser.parse_args()
@@ -716,9 +729,10 @@ def main():
                   if GUARD in files and args.head_guard is not None and args.head_guard.is_file() else None)
     states = one_off_states(args.one_off_states.read_text(encoding="utf-8")) if args.one_off_states else {}
     one_off = check_one_off(pr, files, head_guard, states)
+    merge_base = args.merge_base.read_text(encoding="utf-8").strip() if args.merge_base else None
     evidence = None if args.comments is None or args.reviews is None else (
         review_evidence(args.comments), review_evidence(args.reviews))
-    print(json.dumps(dict(result, level=check_body(pr, files, evidence), storageFormatChange=storage,
+    print(json.dumps(dict(result, level=check_body(pr, files, evidence, merge_base), storageFormatChange=storage,
                           oneOffPullRequests=one_off), sort_keys=True))
 
 
