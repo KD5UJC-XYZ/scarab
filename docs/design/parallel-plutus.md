@@ -55,14 +55,19 @@ application and certificates are never executed concurrently.
 Within each job every script runs in collection order; all failures, budgets and logs are retained
 ([I4 result aggregation](script-results.md)). One shared semaphore
 bounds jobs across concurrent validations. Non-interruptible `blocking` holds each permit until its
-machine returns, including cancellation. Joined fibers return `Phase2.Completed` values and hold no
-`Raise`. The owner resolves them by transaction order, calls observers only for reached transactions,
-and returns the original typed refusal, unavailability or raw defect. Later failures cannot overtake
-earlier refusals. Missing completions are evaluated locally rather than accepted as a success,
-and a completion is its plan's own type, so one another plan executed with its own evaluator does
-not type-check in this plan's resolution. Preparation retains an original raw defect alongside its recorded prefix. Earlier script refusals
-still win; when that prefix passes, the original defect lands without a retry. A transient defect
-cannot disappear because a second execution happened to succeed.
+machine returns, including cancellation. Joined fibers return the plan's own completed values (each
+plan's `Completed`) and hold no `Raise`. The owner resolves them by transaction order, calls observers
+only for reached transactions, and returns the original typed refusal, unavailability or raw defect.
+A later speculative evaluator defect cannot overtake an earlier script refusal: a job the serial run
+would not reach is never landed. A phase-1 defect is another matter: the rules go on past a refused
+transaction to the later ones (LEDGERS folds over every transaction, as the reference's does), so a
+later transaction's phase-1 defect is reached again when the plan replays the rules serially after a
+mismatch, and it lands after the refusal, as the serial run's own result. Missing completions are
+evaluated locally rather than accepted as a success, and a completion is its plan's own type, so one
+another plan executed with its own evaluator does not type-check in this plan's resolution.
+Preparation retains an original raw defect alongside its recorded prefix; when that prefix passes,
+the original defect lands without a retry. A transient defect cannot disappear because a second
+execution happened to succeed.
 
 On success only phase-2 counters need reconstruction; the already-checked integrity counter comes
 from preparation. On any refusal the entire tentative state is discarded. There is no state

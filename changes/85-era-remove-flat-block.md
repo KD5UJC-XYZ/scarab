@@ -7,7 +7,8 @@
   tick of a block to its slot, its context the network's constants, the era transition and the blocks after the
   voting deadline. Nothing the node does or stores changes.
 - The suites that held the era runs of Shelley to Babbage to the flat block path hold them to its judgments,
-  recorded before its removal (`fixtures/pre-conway-flat-blocks`); the suites of the body programs, the node's
-  workers and the scripts made ahead run on Conway's era run.
+  recorded before its removal (`fixtures/pre-conway-flat-blocks`); the Babbage block controls of the script
+  results and auxiliary data run on Babbage's era run at protocol version 8, and the suites of the body
+  programs, the node's workers and the scripts made ahead on Conway's.
 - The `keys` mode of `ScriptsAheadHitBench`, which measured the flat collections only; its `contention` mode
   measures an era run's preparation.
