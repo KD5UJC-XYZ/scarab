@@ -42,14 +42,15 @@ final case class MempoolTimeouts(soft: DiffTime, hard: DiffTime, capacity: DiffT
 
   /** The capacity of time an admission waits on under `build`: the time the held transactions took
     * holds a new one back under cardano-node 11.1.3 and 11.2.1 (ouroboros-consensus 82ecba32
-    * `Mempool/Update.hs` 423-426; 808e4005 426-429). The Leios build has no such wait (2416493b
-    * `Mempool/Update.hs` 433-438): there the capacity bounds the forger's revalidation of its
-    * snapshot instead, a tenth of it per step (`Mempool/Query.hs` 164), which Scarab does not do.
+    * `Mempool/Update.hs` 423-426; 808e4005 426-429) and under rc-2026w49 (d6856cd1
+    * `Mempool/Update.hs:426-429`), whose node passes its timeouts as the releases do (cardano-node
+    * 2d43d1c5 `cardano-node/src/Cardano/Node/Run.hs:413-416`). rc-2026w44's build had no such wait
+    * (2416493b `Mempool/Update.hs` 433-438).
     */
   def admissionCapacity(build: ReferenceBuild): Option[DiffTime] = build match
     case ReferenceBuild.Release11_1 => Some(capacity)
     case ReferenceBuild.Release11_2 => Some(capacity)
-    case ReferenceBuild.Leios       => None
+    case ReferenceBuild.Leios       => Some(capacity)
 
 object MempoolTimeouts:
 

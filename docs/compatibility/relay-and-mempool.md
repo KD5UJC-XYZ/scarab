@@ -45,8 +45,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
 - **Capacity:** each held transaction records how long its validation took, which revalidation keeps; while the held
   transactions took longer than the capacity together, a new transaction waits for the pool to change (one
   transaction can take them past it), after the second measure and the room in every component and before the rules.
-  This is the wait of `11.1` and `11.2` (`Mempool/Update.hs` 423-426 at `82ecba32`, 426-429 at `808e4005`); the Leios
-  build has none at admission (433-438 at `2416493b`).
+  This is the wait of `11.1` and `11.2` (`Mempool/Update.hs` 423-426 at `82ecba32`, 426-429 at `808e4005`) and of the
+  Leios build at rc-2026w49 (426-429 at `d6856cd1`, its node passing the timeouts as the releases do, cardano-node
+  `2d43d1c5` `Node/Run.hs` 413-416); rc-2026w44's had none at admission (433-438 at `2416493b`).
 - **No verdict:** a validation the rules or the evaluator give no verdict on (`RulesDefect`, `LedgerFailure.Unavailable`
   or `Unverifiable`) keeps its cause and its handling (the submitter's connection ends) however long it took: in the
   reference the exception escapes `timeout` and never meets the soft limit.
@@ -60,7 +61,7 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   `mempoolWaiting` line; `cardano_node_metrics_txsMempoolTimeoutSoft_counter` and `..._txsMempoolTimeoutHard_counter`
   count them as the reference's do ([metrics](../running/metrics.md)).
 - **Evidence:** `MempoolTimeoutsSuite` (the soft boundary from either source, a late refusal of the rules, the reply's
-  bytes and text, a cut-off per source and era, the capacity's wait and release and its absence under the Leios build,
+  bytes and text, a cut-off per source and era, the capacity's wait and release under every build,
   durations kept through revalidation, and the audit's G2 `hashToGroup` loop cut off at the hard limit through the
   node's own timing with the pool left empty, a no-verdict failure past the soft limit, a duplicate's and an era
   mismatch's place under each build);
@@ -79,8 +80,8 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   as too slow, Scarab refuses it with the era mismatch, or ends a local client's connection when the hard limit cuts it
   off. This shows when the era check of such a submission takes longer than the soft limit: rare, but possible at the
   default limits, as when a pause of the runtime falls in it.
-  Under the Leios build the capacity bounds the forger's revalidation of its snapshot instead, a tenth of it per step
-  (`Mempool/Query.hs` 148-164 at `2416493b`), which Scarab does not do; the build does not run yet.
+  Under the Leios build w49 also bounds the forger's revalidation of its snapshot in time (`revalidateUntilTimeout`,
+  `Mempool/Query.hs` at `d6856cd1`), which Scarab does not do yet (#1689).
 - **Cancellation:** a cancellation during the validation leaves the pool as it was; once a transaction is held, its
   state, the pool's version and the `mempoolAdded` event are separate steps, as before.
 
