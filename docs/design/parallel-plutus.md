@@ -65,9 +65,11 @@ later transaction's phase-1 defect is reached again when the plan replays the ru
 mismatch, and it lands after the refusal, as the serial run's own result. Missing completions are
 evaluated locally rather than accepted as a success, and a completion is its plan's own type, so one
 another plan executed with its own evaluator does not type-check in this plan's resolution.
-Preparation retains an original raw defect alongside its recorded prefix; when that prefix passes,
-the original defect lands without a retry. A transient defect cannot disappear because a second
-execution happened to succeed.
+Preparation retains an original raw defect alongside its recorded prefix; when every job of that prefix
+agrees with its flag, the original defect lands without a retry, so a transient defect cannot disappear
+because a second execution happened to succeed. When a job disagrees with its flag, the plan replays
+the rules serially with the landed results (`replay`), and the replay's own result stands: a one-shot
+phase-1 defect the preparation met can then disappear if the replay does not meet it again.
 
 On success only phase-2 counters need reconstruction; the already-checked integrity counter comes
 from preparation. On any refusal the entire tentative state is discarded. There is no state
