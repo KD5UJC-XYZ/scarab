@@ -18,7 +18,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   TestLedger,
   TxBody,
-  TxChecks,
   TxOut as FlatTxOut,
   Unsigned,
   Update as StoredUpdate,
@@ -553,10 +552,9 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
       s"82${address}821a000f4240a1581c${p1}a0" -> 29
     )
     cases.foreach { (h, words) =>
-      val (out, flat) = output(h)
+      val (out, _) = output(h)
       assertEquals(AlonzoTxOuts.utxoEntrySize[Alonzo](out), BigInt(words), h)
       val least = AlonzoTxOuts.getMinCoinTxOut[Alonzo](pp, out)
       assertEquals(least, Coin(BigInt(words) * 34482), h)
-      assertEquals(least.value, TxChecks.minUTxO[Alonzo](p, flat)(using ShelleyBasedEra.SAlonzo), h)
     }
     assertEquals(AlonzoTxOuts.dataHashSize(None), BigInt(0))

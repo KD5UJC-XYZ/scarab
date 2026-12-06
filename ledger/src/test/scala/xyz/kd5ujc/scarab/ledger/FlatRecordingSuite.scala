@@ -126,6 +126,15 @@ class FlatRecordingSuite extends munit.FunSuite:
       cats.data.NonEmptyVector.of("a, b", "c"),
       cats.data.NonEmptyVector.of("a", "b, c")
     )
+    // an element's fields delimited, not its text
+    differ("NonEmptyVector of a case class's texts")(
+      cats.data.NonEmptyVector.one(FlatRecordingSuite.Pair("a,b", "c")),
+      cats.data.NonEmptyVector.one(FlatRecordingSuite.Pair("a", "b,c"))
+    )
+    differ("NonEmptyVector of a case class whose text is its own")(
+      cats.data.NonEmptyVector.one(FlatRecordingSuite.Terse(1, 2)),
+      cats.data.NonEmptyVector.one(FlatRecordingSuite.Terse(1, 3))
+    )
   }
 
   test("a leaf of a class not known to be whole fails the recording") {
@@ -138,10 +147,19 @@ class FlatRecordingSuite extends munit.FunSuite:
     intercept[munit.FailException](
       FlatRecording.cell(cats.data.NonEmptyVector.one(Some(FlatRecordingSuite.Partial(1, 2))))
     )
-    // and a case class whose text is its own
-    intercept[munit.FailException](
-      FlatRecording.cell(cats.data.NonEmptyVector.one(FlatRecordingSuite.Terse(1, 2)))
+  }
+
+  test("a past horizon's era summaries keep their cell, which no text leaf shares") {
+    val summaries = cats.data.NonEmptyVector.one(
+      Horizon.Era(Horizon.Edge(0, 0, 0), None, Horizon.Params(1, 1, 1, 1))
     )
+    // the text the recordings of the Babbage forecast horizons were made with
+    assertEquals(
+      FlatRecording.canonical(summaries),
+      s"${summaries.toString.length}:${summaries.toString}"
+    )
+    // the same text as a text leaf is refused, rather than given the vector's cell
+    intercept[munit.FailException](FlatRecording.cell(summaries.toString))
   }
 
   test("a script failure's cause is content-free by design, its term left out of the cell") {
@@ -152,6 +170,9 @@ class FlatRecordingSuite extends munit.FunSuite:
   }
 
 object FlatRecordingSuite:
+  /** A case class of two texts, whose own text does not delimit them. */
+  final case class Pair(a: String, b: String)
+
   /** A class equal by two fields whose text shows one. */
   final class Partial(val shown: Int, val hidden: Int):
     override def equals(that: Any): Boolean = that match

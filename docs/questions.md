@@ -10,7 +10,7 @@ that record are authoritative. Modules and packages are in [codemap.md](codemap.
 
 | Question | Start at | Record |
 |---|---|---|
-| Where is min-UTxO computed? | `TxChecks.minUTxO` in [TxChecks.scala](../ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/TxChecks.scala) | [roadmap B](roadmap.md#b-unconfirmed-rules-implemented-but-not-yet-checked-against-the-reference-p1) |
+| Where is min-UTxO computed? | Each era's `getMinCoinTxOut` in [EraTxOut.scala](../ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/EraTxOut.scala) (Shelley to Mary, Alonzo's `AlonzoTxOuts`, Babbage's `BabbageTxOuts.babbageMinUTxOValue`) | [roadmap B](roadmap.md#b-unconfirmed-rules-implemented-but-not-yet-checked-against-the-reference-p1) |
 | Where are the typed ledger failures and their wire encoding? | [PredicateFailure.scala](../ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PredicateFailure.scala), [ConwayFailureCbor.scala](../node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/ConwayFailureCbor.scala), [PreConwayFailureCbor.scala](../node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/PreConwayFailureCbor.scala) | [roadmap F](roadmap.md#f-node-to-client-p1) |
 | How is a header validated before its block is fetched? | `HeaderGate.forNodeChain` in [HeaderGate.scala](../node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderGate.scala) | [design/genesis.md](design/genesis.md#shared-early-header-validation-318) |
 | Which clock admits a header by wall time? | `HeaderEligibility` in [HeaderClock.scala](../node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderClock.scala) | [roadmap G](roadmap.md#g-networking-p1p2) |

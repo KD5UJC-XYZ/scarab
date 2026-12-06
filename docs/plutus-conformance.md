@@ -150,7 +150,7 @@ only Allegra and Mary read the definite `[metadata, native scripts]` list, tag 2
 fields are refused before Alonzo, structure precedes the hash check and the hash covers the
 original bytes. Scarab reads auxiliary data with one era-aware reader (`AuxiliaryScripts.read`,
 decoder versions 2/3/4 are `eraProtVerLow`, Core/Internal/Definition/Era.hs 95-109) from both
-`Tx.fromBlock` and `TxChecks.auxiliaryChecks`; `HistoricalAuxiliarySuite` replays all 504 rows
+`Tx.fromBlock` and the era decoders; each era's `validateMetadata` judges the data, and `HistoricalAuxiliarySuite` replays all 504 rows
 without exclusions.
 
 ## Independent costing and context matrix (2026-10-20)

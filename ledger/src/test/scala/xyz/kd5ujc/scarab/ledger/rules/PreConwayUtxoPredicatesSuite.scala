@@ -714,8 +714,21 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       )
       // no fee per byte: the body pays the fee it was recorded with, for a size not its Conway bytes'
       assertEquals(conwayUtxo(tx, pp.copy(minFeeA = 0), inputs.toMap, TestLedger.env), None)
-      val checked = TxChecks.collateral[Conway](inputs, tx.flat)
-      assertEquals(checked.fee, if redeemers then read[BigInt]("collateralCoin") else BigInt(0))
+      // the collateral's lovelace, as Babbage's rule Conway runs sums it over the decoded set
+      // (`collAdaBalance`); a transaction with no redeemer pays none, as its UTXOS judges it
+      if redeemers then
+        val conway = xyz.kd5ujc.scarab.ledger.era.EraTx.conway
+        val collateralUtxo = xyz.kd5ujc.scarab.ledger.era.UTxOs
+          .fromStored[Conway](coll)
+          .fold(e => fail(e.toString), identity)
+        assertEquals(
+          xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.collAdaBalance[Conway](
+            conway
+              .body[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](tx.typed)(using conway.bodyOf.top),
+            collateralUtxo.unUTxO
+          ),
+          read[BigInt]("collateralCoin")
+        )
       if !valid && redeemers then
         val stake = InstantStakeOps
           .update(empty.utxo.instantStake, Vector(out), Vector.empty)

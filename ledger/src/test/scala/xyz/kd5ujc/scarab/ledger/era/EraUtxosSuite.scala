@@ -1119,7 +1119,7 @@ class EraUtxosSuite extends munit.FunSuite:
   test(
     "on the recorded blocks' transactions, the state after is the flat rule's recorded one, under both flags"
   ) {
-    // a transaction flagged invalid with no redeemer never reaches the change: its scripts pass,
+    // and UTXOS refuses it (the removed flat rule took its collateral as empty there)
     // and UTXOS refuses it (the flat rule's collateral is empty there, `TxChecks.collateral`)
     val cases = blockCases.filter(c => c.flat.isValid || c.flat.witnesses.redeemers.nonEmpty) ++
       donated

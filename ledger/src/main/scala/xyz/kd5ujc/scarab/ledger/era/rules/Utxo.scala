@@ -244,7 +244,8 @@ object ShelleyUtxo:
     )
 
   /** `getNetwork` of an address: a Shelley address's header network, a bootstrap address's
-    * attributes' network. A bootstrap address the node cannot read has none, as in the flat check.
+    * attributes' network. A bootstrap address the node cannot read has none, as in the removed flat
+    * check.
     */
   private def networkOf(a: Address): Option[Int] = a.kind match
     case Address.Kind.Shelley(n, _, _, _) => Some(n)
@@ -324,7 +325,7 @@ object ShelleyUtxo:
     * f649f975): the outputs to a bootstrap address whose attributes take more than 64 bytes. It
     * reports Shelley's own failure; each later era's UTXO injects it as its build has it, which the
     * era's rule does when it runs this. A bootstrap address the node cannot read has no attributes,
-    * as in the flat check (a stored output's address was read when its output was).
+    * as in the removed flat check (a stored output's address was read when its output was).
     */
   def validateOutputBootAddrAttrsTooBig[E <: EraTag](outputs: Vector[TxOut[E]])(using
       o: EraTxOut[E]

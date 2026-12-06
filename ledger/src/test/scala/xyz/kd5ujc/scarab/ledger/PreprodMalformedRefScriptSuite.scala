@@ -130,17 +130,35 @@ class PreprodMalformedRefScriptSuite extends FunSuite:
     val bad = c.tx.copy(body =
       c.tx.body.copy(outputs = c.tx.body.outputs.updated(at, out.copy(raw = raw3)))
     )
-    TxChecks
-      .scriptsWellFormed(params, bad, env)(using TestLedger.usualEra((params).protocolMajor.toInt))
-      .flatMap(TestLedger.verdict(bad.body.id, _)) match
-      case Left(
-            LedgerFailure.Rejected.Single(
-              _,
-              PredicateFailure.Utxow(UtxowFailure.MalformedReferenceScripts(hashes))
+    // the body with the patched output, as Conway's decoder reads it
+    val body = c.tx.body.raw.value
+    val inBody = body.indexOfSlice(out.raw.value)
+    assert(inBody > 0)
+    val parts = Block.Transaction(
+      Bytes(body.patch(inBody, raw3.value, raw3.size)),
+      c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
+      c.tx.auxiliary,
+      c.tx.isValid
+    )
+    // the script as the patched output carries it: its hash is that of a V3 script
+    val v3 = bad.body.outputs(at).referenceScript.getOrElse(fail("no reference script"))
+    // Conway's UTXOW's `validateScriptsWellFormed`
+    assertEquals(
+      era.EraTxChecks.wellFormed(
+        era.EraTxChecks.eraAt(params.protocolMajor.toInt),
+        era.EraTxChecks.Read.Parts(parts),
+        params,
+        TestLedger.env.decoder,
+        c.spent ++ c.references
+      ),
+      Some(
+        Right(
+          Vector(
+            era.rules.BabbageUtxowPredFailure.MalformedReferenceScripts[Conway](
+              cats.data.NonEmptySet.fromSetUnsafe(scala.collection.immutable.SortedSet(v3.hash))
             )
-          ) =>
-        // the script as the patched output carries it: its hash is that of a V3 script
-        val v3 = bad.body.outputs(at).referenceScript.getOrElse(fail("no reference script"))
-        assertEquals(hashes, Set(v3.hash))
-      case other => fail(s"$other")
+          )
+        )
+      )
+    )
   }

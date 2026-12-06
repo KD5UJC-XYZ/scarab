@@ -820,8 +820,9 @@ object MempoolState:
       case Read.Decoded(transaction) =>
         decoding(injection.into(transaction, ledger)).map(transaction.era -> _)
 
-  /** The first measure of `in` against `ledger` ([[Capacity.phase1]], [[DijkstraLedger.phase1]]): a
-    * transaction of another era than the ledger's is the era mismatch.
+  /** The first measure of `in` against `ledger` ([[ConwayPoolLedger.phase1]],
+    * [[DijkstraLedger.phase1]]): a transaction of another era than the ledger's is the era
+    * mismatch.
     */
   private def phase1(ledger: PoolLedger, in: InEra): Either[Rejection, TxMeasure] =
     (ledger, in) match

@@ -341,8 +341,9 @@ object ReferenceRefusalSuite:
     ).map(BuildSensitive("conway-devnet", _, ReferenceBuild.Leios))
 
   /** The bootstrap-attribute case (#832), refused as `OutputBootAddrAttrsTooBig` by the Leios build
-    * and as `OutputTooBigUTxO` by 11.1 from Allegra on (`UtxoTests.injectedBootAddrAttrsTooBig`):
-    * each corpus that holds it, against the other build.
+    * and as `OutputTooBigUTxO` by 11.1 from Allegra on (the injection each era's LEDGER selects by
+    * the build, `LedgerMempoolEra.injectShelley`): each corpus that holds it, against the other
+    * build.
     */
   val buildSensitive: Vector[BuildSensitive] =
     val label = "utxo-bootstrap-attributes-too-big"

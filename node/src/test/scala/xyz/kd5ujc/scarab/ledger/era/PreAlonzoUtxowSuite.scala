@@ -583,8 +583,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       case other => fail(s"not the bootstrap key: $other")
     // its address root is a signer: made a genesis delegate, it meets a MIR quorum of one
     val vkeyHashes = booted.flat.witnesses.vkeys.map(w => booted.ctx.verdicts.keyHash(w._1))
-    val root = (xyz.kd5ujc.scarab.ledger.TxChecks.providedKeyHashes(booted.flat, vkeyHashes) --
-      vkeyHashes).headOption.getOrElse(fail("no bootstrap root"))
+    val root = (booted.flat.witnesses.bootstrap.map(_.addressRoot).toSet -- vkeyHashes).headOption
+      .getOrElse(fail("no bootstrap root"))
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
     val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
     val rooted = withCert(withTx(booted)(body = put(4, arr(mir))))(

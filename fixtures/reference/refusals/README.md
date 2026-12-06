@@ -65,8 +65,9 @@ result must equal `reason` byte for byte: every failure, their number and their 
 
 For a **Shelley, Allegra, Mary, Alonzo or Babbage** case the same state is ticked and the transaction
 goes through the same node-to-client path: `LocalSubmission.unwrap`, `MempoolState.add` on an empty mempool whose
-ledger is that era's (`EarlierLedger`, whose rule is the era's LEDGER, `ShelleyLedger.sts[E]`), and
-`LocalSubmission.reasonItem`, which writes the refusal in the era's encoding (`PreConwayFailureCbor`).
+ledger is that era's (`EarlierPoolLedger`, which judges by the era's LEDGER on the era types,
+`LedgerMempoolRun.applyTxWithValidation`), and `LocalSubmission.reasonItem`, which writes the era's typed failures in
+the era's encoding (`LedgerFailureCbor.applyTxError`).
 
 The 2026-10-26 corpus contains 105 transactions: 7 each in Shelley, Allegra and Mary,
 8 in Alonzo, 28 in Babbage and 48 in Conway. Every case compares the complete refusal bytes,

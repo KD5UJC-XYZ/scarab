@@ -44,7 +44,7 @@ puts each of those transactions to the node's pool rules and requires the same v
 refusal the same bytes. The collection's request order is compared with the reference in
 `ContextCollectionSuite` and `RecordedScriptContextsSuite`.
 
-UTXOS and the block's execution units run in every era from Alonzo whatever the protocol version (cardano-ledger f649f975): Alonzo at version 4 evaluates the scripts against the `is_valid` flag and takes the collateral of a transaction that fails phase 2 (`Alonzo/Rules/Utxos.hs:159-238`, `Alonzo/Rules/Utxo.hs:775-784`, `Babbage/Rules/Utxo.hs:474-485`; #881, `EraNotVersionUtxosSuite`, through Alonzo's LEDGER), and limits the execution units of the block (`validateExUnits`, `Alonzo/Rules/Bbody.hs:149-167,212`; #882, `ShelleyBbodySuite`), which Shelley's BBODY does not, at any version.
+UTXOS and the block's execution units run in every era from Alonzo whatever the protocol version (cardano-ledger f649f975): Alonzo at version 4 evaluates the scripts against the `is_valid` flag and takes the collateral of a transaction that fails phase 2 (`Alonzo/Rules/Utxos.hs:159-238`, `Alonzo/Rules/Utxo.hs:775-784`, `Babbage/Rules/Utxo.hs:474-485`; #881, `EraNotVersionUtxosSuite`, through Alonzo's LEDGER), and limits the execution units of the block (`validateExUnits`, `Alonzo/Rules/Bbody.hs:149-167,212`; #882, `PreConwayBbodySuite`), which Shelley's BBODY does not, at any version.
 
 The slot of no return (`getTheSlotOfNoReturn`, cardano-ledger f649f975 `Slot.hs:106-114`), which TICK's solidifying of the future parameters and the PPUP too-late check use, is computed exactly (`EpochGeometrySuite`). The reference's `Word64` doubling of the stability window wraps for a window of 2^63 slots or more, which Scarab does not reproduce (#825): an approved deviation ([owner decision](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-6747536849)).
 
@@ -62,7 +62,7 @@ future parameters (`Babbage/Translation.hs:84-91`, `Babbage/PParams.hs:316-345,3
 `PreConwayRulesSuite` exercises a Babbage update at version 6, its adoption without a second
 conversion, an Alonzo update at version 7, and the subsequent conversion at the era boundary.
 The era's `ppDG` is `d` through Alonzo (`Alonzo/PParams.hs:338`) and zero from Babbage
-(`Babbage/PParams.hs:198`): `ShelleyBbodySuite` checks the blocks counted in Alonzo at version 7
+(`Babbage/PParams.hs:198`): `PreConwayBbodySuite` checks the blocks counted in Alonzo at version 7
 and Babbage at version 6, and `EraTransitionSuite` checks both production TPraos header paths at
 Alonzo version 7. The parameter record and snapshot schema are unchanged.
 
