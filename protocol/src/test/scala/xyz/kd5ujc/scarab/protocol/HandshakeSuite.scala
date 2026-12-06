@@ -128,14 +128,15 @@ class HandshakeSuite extends munit.FunSuite:
     // `decodeTerm` of `nodeToNodeCodecCBORTerm` (ouroboros-network 7732e7ec
     // `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:202-241`): the shape, then
     // the magic, the peer sharing and the Peras flag
-    def refusal(v: Int, d: Term): Either[String, Data] = decodeData(ntn, v, d).left.map(_.message)
+    def refusal(v: Int, d: Term): Option[String] =
+      decodeData(ntn, v, d).left.toOption.map(_.message)
     assertEquals(
       refusal(14, data(16)),
-      Left("invalid encoding for perasSupport given the version NodeToNodeV_14: [TBool False]")
+      Some("invalid encoding for perasSupport given the version NodeToNodeV_14: [TBool False]")
     )
     assertEquals(
       refusal(16, data(14)),
-      Left("invalid encoding for perasSupport given the version NodeToNodeV_16: []")
+      Some("invalid encoding for perasSupport given the version NodeToNodeV_16: []")
     )
     assert(dataTerm(ntn, 15, Data(2, peras = true)) match {
       case Left(ProtocolError.PerasRequiresVersion16) => true
