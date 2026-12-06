@@ -81,7 +81,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           checked match
             case Left(_) => (held, valid && !allowed)
             case Right(rest) =>
-              val next = rest ++ Vector.fill(count.min(8))(id(1))
+              val next = rest ++ Vector.fill(count)(id(1))
               (next, valid && allowed && rest == held.drop(ack) && next.size <= 10)
       }
       valid
