@@ -226,7 +226,7 @@ Approved deviations:
     the transaction, while it is still in the mempool, once for each time the request names it; only an id outside the window is an error,
     `ProtocolErrorRequestedUnavailableTx` (`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs`
     171-193 at `c45735a5`).
-  - **What Scarab does.** `TxSubmissionPolicy.bodies` refuses the request with `Violation.DuplicateBody`,
+  - **What Scarab does.** `TxSubmissionPolicy.bodies` refuses the request with `Violation.DuplicateTxIds`,
     and the connection ends.
   - **Decision.** Approved. It is the rule upstream added after 11.1.3: `ProtocolErrorDuplicateTxIds`,
     ouroboros-network pull request [#5435](https://github.com/IntersectMBO/ouroboros-network/pull/5435),

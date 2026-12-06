@@ -181,11 +181,11 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     )
     assertEquals(
       TxSubmissionPolicy.bodies(window, Vector(id(2))),
-      Left(TxSubmissionPolicy.Violation.UnadvertisedBody(id(2)))
+      Left(TxSubmissionPolicy.Violation.RequestedUnavailableTx)
     )
     assertEquals(
       TxSubmissionPolicy.bodies(window, Vector(id(0), id(0))),
-      Left(TxSubmissionPolicy.Violation.DuplicateBody(id(0)))
+      Left(TxSubmissionPolicy.Violation.DuplicateTxIds(id(0)))
     )
     // acknowledging the oldest drops its mark with it; the later advertisement keeps its own
     assertEquals(
@@ -225,7 +225,10 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           assertEquals(second.size, 2)
           assertEquals(
             ended,
-            Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.Outstanding(10, 1)))
+            Left(
+              NetworkError
+                .TxSubmission(TxSubmissionPolicy.Violation.RequestedTooManyTxids(1, 10, 10))
+            )
           )
         case other => fail(s"unexpected $other")
       }
@@ -269,15 +272,20 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           // asked for is past it
           assertEquals(
             ended,
-            Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.Outstanding(1, 10)))
+            Left(
+              NetworkError
+                .TxSubmission(TxSubmissionPolicy.Violation.RequestedTooManyTxids(10, 1, 10))
+            )
           )
         case other => fail(s"unexpected $other")
       }
 
   for (request, expected) <- List(
-      Message.RequestIds(false, 0, 0) -> TxSubmissionPolicy.Violation.EmptyRequest,
-      Message.RequestTxs(Vector(id(0), id(0))) -> TxSubmissionPolicy.Violation.DuplicateBody(id(0)),
-      Message.RequestTxs(Vector(id(63))) -> TxSubmissionPolicy.Violation.UnadvertisedBody(id(63))
+      Message.RequestIds(false, 0, 0) -> TxSubmissionPolicy.Violation.RequestedNothing,
+      Message.RequestTxs(Vector(id(0), id(0))) -> TxSubmissionPolicy.Violation.DuplicateTxIds(
+        id(0)
+      ),
+      Message.RequestTxs(Vector(id(63))) -> TxSubmissionPolicy.Violation.RequestedUnavailableTx
     )
   do
     test(s"runtime refuses ${expected.productPrefix} before looking up a body"):
@@ -330,7 +338,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           Right(
             (
               Message.ReplyTxs(Vector(transaction, transaction)),
-              Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.EmptyRequest))
+              Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.RequestedNothing))
             )
           )
         )
@@ -455,7 +463,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   test("credit is checked before any body is looked up; invalid numeric callers stay typed"):
     assertEquals(
       TxSubmissionPolicy.acknowledge(Vector.empty, true, 0, 65535),
-      Left(TxSubmissionPolicy.Violation.Outstanding(0, 65535))
+      Left(TxSubmissionPolicy.Violation.RequestedTooManyTxids(65535, 0, 10))
     )
     List(-1, 65536, Int.MaxValue).foreach { count =>
       assertEquals(

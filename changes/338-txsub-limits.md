@@ -6,3 +6,11 @@
   have no bound on their length but the byte limit of its state, as the reference's codec reads them: 65,535 bytes for a
   request and 2,500,000 for a reply (`byteLimitsTxSubmission2`; the replies were held to 524,400 bytes before). A request
   for more ids than the unacknowledged window of ten still ends the connection, as it does in the reference.
+
+### Changed (TxSubmission2, #338)
+- **A peer's request that breaks the protocol is refused for the reference's reason, presented as the reference does.** The
+  side that offers transactions refuses with the reference's `TxSubmissionProtocolError`, one case per constructor with
+  its fields, and the log line gives it as the reference's traces do (`ProtocolErrorRequestedTooManyTxids (NumTxIdsToReq
+  11) 0 (NumTxIdsToAck 10)`, for example). A window passed is counted, as the reference counts it, on the ids
+  unacknowledged before the request's acknowledgement, and a request for bodies is checked from its last id to its first,
+  so a request with both an unknown and a repeated id is refused for whichever comes last.

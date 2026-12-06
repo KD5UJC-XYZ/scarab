@@ -90,10 +90,12 @@ stream's resource scope and cancels its source/timer on completion, timeout or m
 writer bounds the actual bearer write, including a stalled handshake flush. A timeout completes
 `Mux.closed` with `NetworkError.SduTimeout(Read|Write)`; it does not throw a domain exception.
 
-`TxSubmissionPolicy` is pure and immutable. Its closed `Violation` distinguishes bad counts,
-acknowledgement/credit, invalid blocking style, duplicate/unadvertised body IDs, a body already asked
-for (`AlreadyRequested`) and excess/duplicate offers. The runtime raises
-`NetworkError.TxSubmission(violation)` in the calling fiber. An ID is outstanding once per advertisement
+`TxSubmissionPolicy` is pure and immutable. The refusals of the side that offers transactions are the
+reference's `TxSubmissionProtocolError`, one `Violation` case per constructor with its fields, checked in
+the reference's order (a body request's ids from the last to the first, as its `foldr`), and their
+`message` is the constructor's `show`, the form the reference's peer-state traces give the reason; the
+others are bad counts from a caller, a body already asked for (`AlreadyRequested`) and excess/duplicate
+offers. The runtime raises `NetworkError.TxSubmission(violation)` in the calling fiber. An ID is outstanding once per advertisement
 in the unacknowledged window, and a request takes its oldest advertisement not yet asked for; asking for
 an ID none of whose advertisements is left is refused, a rule stricter than upstream's serving side
 ([ADR 0008 amendment](../adr/0008-networking-mirrors-ouroboros-network.md#amendment-2026-11-14-requests-for-transaction-bodies)).
