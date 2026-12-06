@@ -859,18 +859,23 @@ def write_inventory(directory: Path, name: str, units: Units,
 
 def write_whole(path: Path, text: str) -> None:
     """`path` holds `text` or what it held before, never a part: the text goes to a sibling file first, which then
-    replaces it."""
-    with tempfile.NamedTemporaryFile('w', dir=path.parent, prefix=f'.{path.name}.', delete=False) as part:
-        try:
-            part.write(text)
-        except BaseException:
-            Path(part.name).unlink(missing_ok=True)
-            raise
+    replaces it, with the permissions `path` had (a new file's, by the umask, when there was none). The sibling
+    never outlives the call."""
+    mode = path.stat().st_mode & 0o7777 if path.exists() else 0o666 & ~current_umask()
+    descriptor, part = tempfile.mkstemp(dir=path.parent, prefix=f'.{path.name}.')
     try:
-        os.replace(part.name, path)
-    except BaseException:
-        Path(part.name).unlink(missing_ok=True)
-        raise
+        with os.fdopen(descriptor, 'w') as stream:
+            stream.write(text)
+        os.chmod(part, mode)
+        os.replace(part, path)
+    finally:
+        Path(part).unlink(missing_ok=True)
+
+
+def current_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def load_inventory_files(path: Path) -> Inventory:

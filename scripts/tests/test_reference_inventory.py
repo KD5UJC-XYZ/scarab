@@ -763,20 +763,38 @@ class WholeDiffReviewTest(Fixture):
         self.assertEqual(json.loads((directory / 'Leios-a-c.json').read_text())['decisions'], {})
         self.assertEqual(ri.write_inventory(directory, 'Leios-a-c', units, carry), (0, 1, []))
 
-    def test_a_write_that_fails_leaves_the_file_as_it_was(self):
+    def test_a_carry_whose_last_write_fails_keeps_the_saved_decisions(self):
         directory = Path(self.temporary.name) / 'inventory'
         units = self.units()
-        ri.write_inventory(directory, 'Leios-x-y', units)
-        capacity = f'{self.consensus}:src/Mempool.hs:value capacity'
-        document = json.loads((directory / 'Leios-x-y.json').read_text())
+        quorum, capacity = (f'{self.consensus}:src/Mempool.hs:value {v}' for v in ('quorum', 'capacity'))
+        ri.write_inventory(directory, 'Leios-a-b', units)
+        document = json.loads((directory / 'Leios-a-b.json').read_text())
+        document['decisions'] = {quorum: {'decision': 'gap', 'issue': self.issue}}
+        (directory / 'Leios-a-b.json').write_text(ri.decisions_text(document))
+        carry = ri.load_inventory_files(directory / 'Leios-a-b.json')
+        ri.write_inventory(directory, 'Leios-a-c', units)
         document['decisions'] = {capacity: {'decision': 'gap', 'issue': self.issue}}
-        saved = ri.decisions_text(document)
-        (directory / 'Leios-x-y.json').write_text(saved)
-        with mock.patch.object(ri.os, 'replace', side_effect=OSError('no space left')):
+        (directory / 'Leios-a-c.json').write_text(ri.decisions_text(document))
+        os.chmod(directory / 'Leios-a-c.json', 0o664)
+        replace, calls = os.replace, []
+
+        def third_fails(source, target):
+            calls.append(target)
+            if len(calls) == 3:
+                raise OSError('no space left on device')
+            replace(source, target)
+
+        with mock.patch.object(ri.os, 'replace', side_effect=third_fails):
             with self.assertRaises(OSError):
-                ri.write_inventory(directory, 'Leios-x-y', units)
-        self.assertEqual((directory / 'Leios-x-y.json').read_text(), saved)
-        self.assertEqual(sorted(p.name for p in directory.iterdir()), ['Leios-x-y.json', 'Leios-x-y.units.jsonl'])
+                ri.write_inventory(directory, 'Leios-a-c', units, carry)
+        self.assertEqual(json.loads((directory / 'Leios-a-c.json').read_text())['decisions'],
+                         {capacity: {'decision': 'gap', 'issue': self.issue}})
+        self.assertEqual(sorted(p.name for p in directory.iterdir()),
+                         ['Leios-a-b.json', 'Leios-a-b.units.jsonl', 'Leios-a-c.json', 'Leios-a-c.units.jsonl'])
+        self.assertEqual(ri.write_inventory(directory, 'Leios-a-c', units, carry), (1, 1, []))
+        self.assertEqual(sorted(json.loads((directory / 'Leios-a-c.json').read_text())['decisions']),
+                         [capacity, quorum])
+        self.assertEqual((directory / 'Leios-a-c.json').stat().st_mode & 0o777, 0o664)
 
     def test_a_slot_newly_watched_does_not_block_regeneration(self):
         directory = Path(self.temporary.name) / 'inventory'
