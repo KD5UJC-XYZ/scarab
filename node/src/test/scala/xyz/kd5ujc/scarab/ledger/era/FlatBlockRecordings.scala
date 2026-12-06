@@ -61,9 +61,23 @@ object FlatBlockRecordings:
     case xs: scala.collection.Set[?] =>
       xs.iterator.map(canonical).toVector.sorted.mkString("#{", ",", "}")
     case xs: Iterable[?] => xs.iterator.map(canonical).mkString("[", ",", "]")
+    // the fields rc-2026w49 added (feat/1573-w49), which the recordings predate, render as before
+    // them while they hold nothing, as in every era the recordings hold: the ledger state's last
+    // endorser-block announcement and the pools' BLS key hashes
     case p: Product if p.productArity > 0 =>
-      p.productIterator.map(canonical).mkString(s"${p.productPrefix}(", ",", ")")
+      p.productElementNames
+        .zip(p.productIterator)
+        .filterNot((name, value) => addedAtW49(name) && isEmpty(value))
+        .map((_, value) => canonical(value))
+        .mkString(s"${p.productPrefix}(", ",", ")")
     case other => other.toString
+
+  private val addedAtW49: Set[String] = Set("lastEbAnnouncement", "blsKeyHashes")
+
+  private def isEmpty(value: Any): Boolean = value match
+    case o: Option[?]                     => o.isEmpty
+    case xs: scala.collection.Iterable[?] => xs.isEmpty
+    case _                                => false
 
   /** The node's UTxO set (`Utxo`) as text, every field its equality compares: each change of the
     * diff with its stamp, each resident entry, the stake and pointer stake, the coin, count, stamp
