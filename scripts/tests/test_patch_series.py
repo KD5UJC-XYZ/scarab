@@ -2,6 +2,7 @@
 """A review carries over a rebase only when every commit's patch is unchanged: `scripts/patch_series.py` on real
 repositories, `pr_policy.check_posted_review` on what it reads, and the workflow step that fetches and reads it."""
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -67,8 +68,8 @@ def range_of(repo, base, tip):
 
 
 class Scenario:
-    """main: B0 -> B1 (another file changed, and the PR's file far from its hunks); the pull request: two commits on
-    B0, then rebased onto B1."""
+    """main: B0 -> B1 (a file the pull request does not touch changed); the pull request: two commits on B0, then
+    rebased onto B1."""
 
     def __init__(self, tmp):
         self.repo = repo = Repository(tmp)
@@ -77,7 +78,7 @@ class Scenario:
         self.c1 = repo.commit({"a.txt": LINES.replace("line 5\n", "line five\n")}, "one")
         self.c2 = repo.commit({"b.txt": "new\n"}, "two")
         repo.checkout("main")
-        self.b1 = repo.commit({"other.txt": "y\n", "a.txt": LINES.replace("line 35\n", "line 35 on main\n")})
+        self.b1 = repo.commit({"other.txt": "y\n"})
         repo.checkout("-q", "-b", "rebased", "pr")
         self.r2 = repo.rebase(self.b1, self.b0, "rebased")
 
@@ -131,6 +132,35 @@ class PatchSeriesTests(unittest.TestCase):
             moved = r.commit({"code.py": "if y:\n    a()\nb()\n"})
             again = r.commit({"code.py": "if y:\n    a()\n    b()\n"})
             self.assertNotEqual(range_of(r, base, indented)["series"], range_of(r, moved, again)["series"])
+
+    def test_a_rebase_past_a_change_to_a_touched_file_does_not_carry(self):
+        # The conservative side: the target changed the pull request's file, far from its hunk; the resulting file
+        # differs from the one reviewed, so the series differ.
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Scenario(tmp)
+            r = s.repo
+            r.checkout("main")
+            b2 = r.commit({"a.txt": LINES.replace("line 35\n", "line 35 on main\n")})
+            r.checkout("-q", "-b", "past", "pr")
+            moved = r.rebase(b2, s.b0, "past")
+            self.assertNotEqual(range_of(r, s.b0, s.c2)["series"], range_of(r, b2, moved)["series"])
+
+    def test_an_edit_moved_between_blocks_with_the_same_context_does_not_carry(self):
+        # Two blocks of one function with the same three lines of context on each side: an edit of the first and the
+        # same edit of the second have the same hunk once its line numbers are set aside, and different files.
+        block = "    a()\n    b()\n    c()\n    d()\n    e()\n    f()\n    g()\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Repository(tmp)
+            base = r.commit({"code.py": "def run():\n" + block + block})
+            first = r.commit({"code.py": "def run():\n" + block.replace("d()", "D()") + block})
+            r.checkout("-q", "-b", "second", base)
+            second = r.commit({"code.py": "def run():\n" + block + block.replace("d()", "D()")})
+            def hunk_text(commit):
+                patch = r.git("diff", "-U3", base, commit)
+                return [re.sub(r"^@@ -\d+(,\d+)? \+\d+(,\d+)? @@", "@@", line) for line in patch.splitlines()
+                        if not line.startswith("index ")]
+            self.assertEqual(hunk_text(first), hunk_text(second))
+            self.assertNotEqual(range_of(r, base, first)["series"], range_of(r, base, second)["series"])
 
     def test_a_binary_change_is_compared_in_full(self):
         with tempfile.TemporaryDirectory() as tmp:

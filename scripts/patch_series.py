@@ -9,13 +9,14 @@ reason no series was read. A range is incomplete, never a series, when the repos
 at its boundary), either commit is missing, `base` is not an ancestor of `tip`, the range is empty or holds a merge
 commit, or one of its commits changes nothing; `pr_policy.py` carries nothing over an incomplete range.
 
-A commit's patch id is the SHA-256 of its patch against its parent (`git diff-tree -p`, no rename detection, full
-blob names, binary patches in full, no external diff or text conversion), with what only the base decides taken out:
-each hunk header's line numbers (its line counts and function context stay) and, for a text file, the `index` line of
-blob names, whose old blob is the base's. Everything else stays byte for byte: white space, context lines, file modes
-and names, and a binary file's `index` line, since its patch has no context to show the base it applies to. So two
-commits have the same id when they make the same change to the same context, as `git range-diff` would pair them,
-and a changed hunk, a white-space change or a conflict resolved differently gives a different id.
+A commit's patch id is the SHA-256 of what it changes against its parent, path by path: each touched path with its
+mode and blob before and after (`git diff-tree -r --raw --full-index`, no rename detection). Two commits have the
+same id only when they turn the same files into the same files, byte for byte. A patch read as text is not enough:
+two blocks of a file with the same context let an edit move from one to the other with the same hunk, and so the
+same text once the line numbers are set aside. So a rebase keeps a commit's id only when the target did not touch the
+files the commit touches; a rebase onto a target that changed one of them, a changed hunk, a resolved conflict or a
+white-space change gives a different id, and its review does not carry over. That is the conservative side: a
+rebase past an unrelated change of the target needs no new review, any other does.
 
 The repository is `--git-dir`, a bare partial clone the workflow fetched: commits and trees of the whole history, and
 blobs on demand from its promisor remote, with the credentials of the environment.
@@ -29,9 +30,7 @@ import subprocess
 import sys
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
-HUNK = re.compile(rb"@@ -\d+(,\d+)? \+\d+(,\d+)? @@")
-DIFF = ("diff-tree", "-p", "-r", "--no-renames", "--full-index", "--binary", "--no-color", "--no-ext-diff",
-        "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
+DIFF = ("diff-tree", "-r", "-z", "--raw", "--no-renames", "--full-index", "--no-abbrev")
 
 
 class Incomplete(Exception):
@@ -45,32 +44,14 @@ def git(git_dir, *args, check=True):
     return run
 
 
-def normalize(patch):
-    """The patch without what only the base decides: hunk headers' line numbers, and a text file's `index` line."""
-    out, section = [], []
-    def flush():
-        binary = any(line.startswith(b"GIT binary patch") for line in section)
-        out.extend(line for line in section if binary or not line.startswith(b"index "))
-        section.clear()
-    for line in patch.split(b"\n"):
-        if line.startswith(b"diff --git "):
-            flush()
-        hunk = HUNK.match(line)
-        if hunk:
-            line = b"@@ -" + (hunk.group(1) or b"") + b" +" + (hunk.group(2) or b"") + b" @@" + line[hunk.end():]
-        section.append(line)
-    flush()
-    return b"\n".join(out)
-
-
 def patch_id(git_dir, commit):
     parents = git(git_dir, "rev-list", "--parents", "-n", "1", commit).stdout.split()
     if len(parents) != 2:
         raise Incomplete(f"{commit[:9]} is a merge or a root commit")
-    patch = git(git_dir, *DIFF, parents[1].decode(), commit).stdout
-    if not patch.strip():
+    changes = git(git_dir, *DIFF, parents[1].decode(), commit).stdout
+    if not changes.strip(b"\0\n"):
         raise Incomplete(f"{commit[:9]} changes nothing")
-    return hashlib.sha256(normalize(patch)).hexdigest()
+    return hashlib.sha256(changes).hexdigest()
 
 
 def series(git_dir, base, tip):

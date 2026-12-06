@@ -22,7 +22,8 @@ the dispositions, stays. Given its comments (`--comments`) and reviews (`--revie
 comment or a submitted review whose first line is the stamp of `scripts/codex_review.py`, or a submitted review by a
 person other than the author (by account id). Every stamp it links names a model `codex_review.MODELS` accepts at an
 effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). A
-rebase that leaves every commit's patch as it was carries the review of the earlier head over (`check_posted_review`):
+rebase past changes that touch none of the pull request's files carries the review of the earlier head over
+(`check_posted_review`):
 `--print-carry-ranges` prints the ranges of commits to compare, `scripts/patch_series.py` reads their patch series in
 the workflow, and `--patch-series` hands them back. An older pull request keeps the rule of the paragraph above. A bot's pull request (a release
 proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
@@ -358,10 +359,11 @@ def check_posted_review(pr, level, files, evidence, merge_base, series=None):
     commit after the last reviewed head leaves the head uncovered.
 
     A rebase carries a review over (`carried`): a commit of the chain is also covered when the commits from the merge
-    base to it have the same patch series (`series`, from `scripts/patch_series.py`: each commit's patch, in order)
-    as the commits from the root of an earlier chain to its reviewed head. Only the base differs then, as `git
-    range-diff` would pair every commit unchanged; a changed hunk, a conflict resolved, a commit added, dropped or
-    reordered, or a series that was not read (missing, incomplete, empty) carries nothing. The new side is always the
+    base to it have the same patch series (`series`, from `scripts/patch_series.py`: what each commit changes, every
+    touched path with its mode and blob before and after, in order) as the commits from the root of an earlier chain
+    to its reviewed head. Each commit then turns the same files into the same files, so only a rebase past changes
+    that touch none of them carries; a target that changed one of them, a changed hunk, a conflict resolved, a commit
+    added, dropped or reordered, or a series that was not read (missing, incomplete, empty) carries nothing. The new side is always the
     commits from this pull request's merge base, so a review of a narrower range carries no more than it reviewed."""
     require(rendered_section(pr.get("body"), REVIEW) is None,
             'the independent review is posted on the pull request as comments or pull request reviews, never written '
@@ -392,8 +394,9 @@ def check_posted_review(pr, level, files, evidence, merge_base, series=None):
         f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
         f"{merge_base[:9]}: post a Codex review of the head (scripts/codex_review.py; after commits since a "
         "reviewed head that is still an ancestor, with the merge base unchanged, --base that head; otherwise a "
-        "review of the whole diff). A rebase that left every commit's patch as it was carries the earlier head's "
-        "review over; one that changed a hunk, or added or dropped a commit, does not "
+        "review of the whole diff). A rebase past changes that touch none of the pull request's files carries the "
+        "earlier head's review over; one onto a change of those files, a changed hunk, or a commit added or dropped "
+        "does not "
         f"(CONTRIBUTING.md, \"Independent review\"). Reviewed heads: {reviewed}"
         + ("; " + "; ".join(notes) if notes else ""))
 
@@ -470,7 +473,7 @@ def carried(stamps, merge_base, at, series, notes):
         notes.append(f"the review of {reviewed[:9]} does not carry over to {at[:9]}: " + (
             f"the patch series from {root[:9]} to {reviewed[:9]} was not read" if not old else
             f"the commits from {root[:9]} to {reviewed[:9]} are not those from {merge_base[:9]} to {at[:9]} "
-            "with only the base changed"))
+            "with only the base changed (each commit turning the same files into the same files)"))
     return False
 
 
