@@ -17,8 +17,8 @@ import TxSubmission2.{Message, State}
   * (`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs:106-209`, ouroboros-network
   * 4646039f, which cardano-node 11.2.1 links; the same at 2fb69829 and 2f1c154f; and `:131-273` at
   * 7732e7ec, the w49 build's, under `TxOutboundV_1` and `TxOutboundV_2`), and the body check of
-  * c45735a5 (`:171-193`), which cardano-node 11.1.3 links. Over generated sequences of
-  * requests, each accepted or refused for the same reason, with two named exceptions, both approved
+  * c45735a5 (`:171-193`), which cardano-node 11.1.3 links. Over generated sequences of requests,
+  * each accepted or refused for the same reason, with two named exceptions, both approved
   * deviations of ADR 0008: a body asked for again under the same advertisement
   * ([[TxSubmissionPolicy.Violation.AlreadyRequested]], amendment of 2026-11-14, requests for
   * transaction bodies) and, against c45735a5 alone, an id named twice in one request (D1).
@@ -43,7 +43,7 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     val maxUnacked = 10
 
     /** `recvMsgRequestTxIds` (`Outbound.hs:131-228` at 7732e7ec; `:106-172` at 4646039f, which has
-      * `TxOutboundV_1`'s rule alone): the ids left unacknowledged, and how many the reply takes.
+      * `TxOutboundV_1` 's rule alone): the ids left unacknowledged, and how many the reply takes.
       */
     def requestTxIds(
         unackedSeq: Vector[Bytes],
@@ -217,10 +217,9 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
         val checked = acc.copy(
           reasons = acc.reasons :+ reference.left.toOption,
           held = acc.held && same,
-          failures =
-            if same then acc.failures
-            else
-              acc.failures :+ s"ids($blocking, $ack, $request, $version): $reference against $scarab"
+          failures = if same then acc.failures
+          else
+            acc.failures :+ s"ids($blocking, $ack, $request, $version): $reference against $scarab"
         )
         (reference, scarab) match
           case (Right((kept, reqNo)), Right(retained)) =>
