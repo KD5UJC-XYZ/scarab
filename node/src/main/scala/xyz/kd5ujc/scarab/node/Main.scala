@@ -2575,7 +2575,12 @@ object Main extends IOApp:
             )
             .compile
             .drain
-        ).parTupled.void.background.void
+        ).parTupled.void
+          // linked to the node, as the reference forks it (`forkLinkedThread`,
+          // `NodeKernel.hs:566-567` at a65b396b): an exception stops the node
+          .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+          .background
+          .void
       )
       // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus 2416493b
       // `Storage/ChainDB/Impl.hs:248`), recorded by the precheck of each block the selection worker

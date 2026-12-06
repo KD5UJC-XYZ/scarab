@@ -540,3 +540,36 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         Some(Right(Weight(Rational(3, 4))))
       )
   }
+
+  test("the closure check's verdict as validate's outcome: no body, no closure, refused, stopped") {
+    import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+    import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
+    import xyz.kd5ujc.scarab.node.mempool.Rejection
+    import xyz.kd5ujc.scarab.protocol.Era
+    val eb = point.hash
+    val refused = Rejection.WrongEra(6, Era.Dijkstra)
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Valid(3, 4)),
+      ValidationOutcome.Valid(3, 4)
+    )
+    // `lookupEbBody ... ?>= BodyUnavailable`, `lookupEbClosure ... ?>= TxsUnavailable`
+    // (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:427-428`)
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(eb))),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
+    )
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(eb))),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable)
+    )
+    // `Left err -> NotValid (EbInvalid err)`, `Left ValidationStopped -> NoLongerCurrent` (`:445-446`)
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Invalid(refused)),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(refused))
+    )
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.NotSupported(eb))),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(LeiosClosureDefect.NotSupported(eb)))
+    )
+    assertEquals(LeiosVoter.outcome(EbClosureVerdict.Stopped), ValidationOutcome.NoLongerCurrent)
+  }
