@@ -11,17 +11,21 @@ import xyz.kd5ujc.scarab.ledger.{PosixClock, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.node.mempool.{
   CertifyingView,
   DijkstraAdmitted,
   DijkstraPoolEnv,
+  DijkstraRevalidation,
   DijkstraState,
   Entry,
   Held,
   Mempool,
   MempoolEnv,
   MempoolState,
-  Rejection
+  MempoolTimeouts,
+  Rejection,
+  TimeBoundedLoop
 }
 import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
@@ -107,6 +111,27 @@ trait DijkstraSnapshots[F[_]]:
   def certifyingFor(eb: EbHash, tip: Option[Bytes], slot: BigInt): F[Option[DijkstraSnapshot]]
 
 object DijkstraSnapshots:
+  /** `snapshotTxsPerStep` (`Mempool/Query.hs:123-124`, ouroboros-consensus d6856cd1): the
+    * transactions reapplied in each step between two readings of the clock, which bound how far a
+    * step can overshoot the time limit.
+    */
+  val snapshotTxsPerStep: Int = 100
+
+  /** `snapshotTimeLimitDefault` (`Mempool/Query.hs:128-129`, ouroboros-consensus d6856cd1): the
+    * floor of the time limit.
+    */
+  val snapshotTimeLimitDefault: FiniteDuration = 100.millis
+
+  /** `snapshotTimeLimit` (`Mempool/Query.hs:105-107`, ouroboros-consensus d6856cd1): the floor, or
+    * a tenth of the pool's capacity of time when the mempool has its timeouts, which the node
+    * always passes (cardano-node 2d43d1c5 `cardano-node/src/Cardano/Node/Run.hs:413-416`),
+    * whichever is longer.
+    */
+  def snapshotTimeLimit(timeouts: Option[MempoolTimeouts]): FiniteDuration =
+    timeouts.fold(snapshotTimeLimitDefault)(t =>
+      snapshotTimeLimitDefault.max((t.capacity.dividedBy(10).toPicoseconds / 1000).toLong.nanos)
+    )
+
   /** The forger's snapshot of the transactions `kept`, each with its measure, and of those
     * `withheld`, by id.
     */
@@ -147,7 +172,8 @@ object DijkstraSnapshots:
   def ofPool[F[_]: Sync](
       mempool: Mempool[F],
       utxoStore: Option[UtxoReadView[F]],
-      environment: F[MempoolEnv]
+      environment: F[MempoolEnv],
+      snapshotLimit: FiniteDuration = snapshotTimeLimitDefault
   ): F[DijkstraSnapshots[F]] = Ref.of[F, Option[CertifyingView]](None).map { views =>
     new DijkstraSnapshots[F]:
       /** `state` with the stored outputs the Dijkstra transactions of `entries` read. */
@@ -173,16 +199,22 @@ object DijkstraSnapshots:
               pool.dijkstraCached(tip, slot, env.geometry)
             case SnapshotCachePolicy.AlwaysRevalidate => None
           snapshot <- cached.fold {
+            // `revalidateUntilTimeout` (`Mempool/Query.hs:94-100, 137-177` at ouroboros-consensus
+            // d6856cd1): the held transactions reapplied in steps of `snapshotTxsPerStep` until
+            // all are or the time limit is reached, the clock read between steps; the snapshot is
+            // the prefix reached
+            val poolEnv = DijkstraPoolEnv.of(env, slot).copy(clock = clock)
             for
               state <- completed(DijkstraState.of(ticked), pool.entries)
-              judged <- Sync[F].blocking(
-                MempoolState.dijkstraSnapshot(
-                  pool.entries,
-                  state,
-                  DijkstraPoolEnv.of(env, slot).copy(clock = clock)
-                )
-              )
-            yield snapshotOf(judged._1, judged._2)
+              bounded <- TimeBoundedLoop
+                .foldChunksOrTimeout[F, DijkstraRevalidation, Entry](
+                  snapshotLimit,
+                  snapshotTxsPerStep,
+                  (done, now) =>
+                    Sync[F].blocking(MempoolState.dijkstraRevalidated(now, done, poolEnv))
+                )(DijkstraRevalidation.from(state), pool.entries)
+              done = bounded.value._1
+            yield snapshotOf(done.kept, done.withheld)
           }(kept => Sync[F].pure(snapshotOf(kept, Vector.empty)))
         yield snapshot
 

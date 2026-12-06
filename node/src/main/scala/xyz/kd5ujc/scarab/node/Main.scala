@@ -2966,7 +2966,7 @@ object Main extends IOApp:
     * its chain-dependent state's announcement, [[LeiosCertification.announcement]]); whether a
     * block in a slot could certify it, as header validation decides it on the state ticked to the
     * slot (`leiosAnnouncementToCertify`, ouroboros-consensus d6856cd1
-    * `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:178-184`): an announcement of the slot's
+    * `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:181-188`): an announcement of the slot's
     * epoch (the tick across a boundary leaves none, `Praos2.State.newEpoch`) whose certification
     * gap of the state's parameters has elapsed by the slot (`minCertificationSlot`, a gap that
     * cannot be computed counting as not certifiable, as the reference's `either (const False)`);
@@ -3142,7 +3142,8 @@ object Main extends IOApp:
               DijkstraSnapshots.ofPool[IO](
                 mempool,
                 Some(store),
-                chain.mempoolEnvironment.ask[MempoolEnv]
+                chain.mempoolEnvironment.ask[MempoolEnv],
+                DijkstraSnapshots.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
               )
             ).flatMapN { (memoized, dijkstraSnapshots) =>
               Forger.create[IO, MirrorState](
