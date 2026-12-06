@@ -10,12 +10,17 @@ import xyz.kd5ujc.scarab.ledger.{
   Certificate,
   DecoderVersion,
   LedgerDecodeError,
+  PredicateFailure,
   ProtocolParams,
+  TestLedger,
   TranslationError,
   Tx,
   TxBody as FlatTxBody,
   TxIn,
   TxOut,
+  UtxoFailure,
+  UtxowFailure,
+  Utxo,
   Value as FlatValue,
   Witnesses as FlatWitnesses
 }
@@ -32,7 +37,15 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.{AuxView, WitsView}
-import xyz.kd5ujc.scarab.ledger.rules.{Convert, ShelleyCertLens}
+import xyz.kd5ujc.scarab.ledger.rules.{
+  Convert,
+  ShelleyCertLens,
+  ShelleyDeposits,
+  StAnnTx,
+  Test,
+  UtxoChecks,
+  UtxoEnv
+}
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Coin, PoolParamsBlsKey, ShelleyCertState}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -89,13 +102,47 @@ object AlonzoTestKit extends munit.Assertions:
         AlonzoContextError.ImpossibleContextError(_) =>
       fail(s"no Alonzo translation fails with $e")
 
+  /** What the flat UTXO computes of `flat` against the outputs `known`, the parameters `pp` and the
+    * certificate state `cert`: the value consumed and produced and the minimum fee, as its checks
+    * compute them ([[xyz.kd5ujc.scarab.ledger.rules.UtxoChecks.of]], with the deposits and refunds
+    * of [[xyz.kd5ujc.scarab.ledger.rules.ShelleyDeposits.of]]). The checks report the values only
+    * when they fail, so the refunds and the fixed fee are raised by an offset no transaction
+    * balances, which the failures' values are taken back by.
+    */
+  def flatBalance(
+      flat: Tx,
+      known: Map[TxIn, TxOut],
+      pp: ProtocolParams,
+      cert: ShelleyCertState
+  ): (FlatValue, FlatValue, BigInt) =
+    val offset = BigInt(10).pow(15)
+    val (deposits, refunds) = ShelleyDeposits.of(pp, cert, flat.body)
+    val checks = UtxoChecks.of[Alonzo](
+      UtxoEnv(TestLedger.env, pp.copy(minFeeB = pp.minFeeB + offset), cert),
+      StAnnTx(flat, Utxo(known)),
+      deposits,
+      refunds + offset
+    )
+    val failures = Test.failures(checks.beforePpup).fold(Vector.empty)(_.toChain.toVector)
+    val value = failures
+      .collectFirst {
+        case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.ValueNotConserved(m))) => m
+      }
+      .getOrElse(fail(s"the offset value is conserved: $failures"))
+    val fee = failures
+      .collectFirst { case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.FeeTooSmall(m))) =>
+        m
+      }
+      .getOrElse(fail(s"the offset fee is paid: $failures"))
+    (value.supplied - FlatValue.coin(offset), value.expected, fee.expected - offset)
+
   /** Alonzo's consumed and produced values and minimum fee of `era` (`getConsumedValue`,
     * `getProducedValue`, `getMinFeeTxUtxo`), each credential's deposit and each pool read from
-    * `cert`, in their stored forms, which the suites hold to what the flat UTXO computed
-    * (`fixtures/pre-conway-flat-rules`, recorded once the two agreed).
+    * `cert`, against the flat UTXO's ([[flatBalance]]); the era's values returned, once equal.
     */
   def sameBalance(
       era: AlonzoTx,
+      flat: Tx,
       known: Map[TxIn, TxOut],
       pp: ProtocolParams,
       cert: ShelleyCertState,
@@ -117,7 +164,9 @@ object AlonzoTestKit extends munit.Assertions:
     )
     val produced = u.getProducedValue(eraPp, pools.contains, body)
     val minFee = u.getMinFeeTxUtxo[TxLevel.Top](eraPp, era, utxo)
-    (consumed.stored, produced.stored, minFee.value)
+    val values = (consumed.stored, produced.stored, minFee.value)
+    assertEquals(values, flatBalance(flat, known, pp, cert), what)
+    values
 
   /** The transactions of the Preview ImmutableDB chunks (`fixtures/haskell-immutable/preview`), cut
     * by the lengths `expected-blocks.tsv` lists, in order: each block a `[era tag, block]`, all of

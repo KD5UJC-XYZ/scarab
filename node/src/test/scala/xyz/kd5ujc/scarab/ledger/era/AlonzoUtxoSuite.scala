@@ -14,8 +14,11 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   LedgerDecodeError,
   LedgerFailure,
+  PlutusStats,
+  PredicateFailure,
   ProtocolParams,
   TestLedger,
+  TranslationError,
   Tx as FlatTx,
   TxChecks,
   TxEnv,
@@ -41,7 +44,18 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoEnv,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, Test, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.rules.{
+  Counted,
+  Judge,
+  Judgment,
+  RuleT,
+  ShelleyUtxo as FlatUtxo,
+  StAnnTx as FlatStAnnTx,
+  Test,
+  UtxoEnv as FlatUtxoEnv,
+  contramap,
+  focus
+}
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, ShelleyBasedEra, UTxOState, UtxoTables}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
@@ -51,11 +65,10 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayo
 /** Alonzo's UTXO on the era types whole (`AlonzoUtxo.utxoTransition`, cardano-ledger f649f975
   * `Alonzo/Rules/Utxo.hs:486-576`): Alonzo's predicates in the reference's order, Alonzo's UTXOS as
   * its sub-rule and the change of the UTxO state, with Alonzo's failure family and its injections,
-  * held to the recorded judgments (`fixtures/pre-conway-flat-rules`) of the flat UTXO
-  * (`ShelleyUtxo.sts` at Alonzo, with UTXOS and PPUP under it) and to the reference's recorded
-  * verdicts. Both rules run two levels below the root, where a submitted transaction's UTXO runs
-  * (LEDGER, UTXOW, UTXO), so the failures are in the order the reference reports them
-  * ([[underLedger]]):
+  * held to the flat UTXO (`ShelleyUtxo.sts` at Alonzo, with UTXOS and PPUP under it) and to the
+  * reference's recorded verdicts. Both rules run two levels below the root, where a submitted
+  * transaction's UTXO runs (LEDGER, UTXOW, UTXO), so the failures are in the order the reference
+  * reports them ([[underLedger]]):
   *
   *   - the 10 Alonzo V1-context submissions and the 13 Alonzo cases of the refusal corpora with
   *     their states, under each reference build and both validation policies: the same verdict, the
@@ -166,13 +179,45 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
 
   // ---- the flat rule, one level down
 
-  // ---- one judgment of UTXO
+  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[Alonzo]]]
+
+  private def flatRun(
+      j: Judged,
+      validation: TxEnv.Validation,
+      build: ReferenceBuild,
+      evaluator: ScriptEvaluator[Id]
+  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[Alonzo]], Unit] =
+    import RuleT.given
+    val ctx = j.ctx.copy(validation = validation, referenceBuild = build, evaluator = evaluator)
+    underLedger[G, PredicateFailure](
+      FlatUtxo
+        .sts[Alonzo]
+        .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
+    )
+      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
+
+  // ---- one judgment of UTXO both ways
 
   /** What a judgment came to: its failures in order, or the state after with the scripts' counters.
     */
   private enum Outcome:
     case Refused(failures: List[Seen])
     case Accepted(state: UTxOState[Alonzo], counters: (Long, Long, Long))
+
+  private def flatOutcome(
+      j: Judged,
+      validation: TxEnv.Validation,
+      build: ReferenceBuild,
+      evaluator: ScriptEvaluator[Id]
+  ): Outcome =
+    flatRun(j, validation, build, evaluator) match
+      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatSeenOf))
+      case RuleT.Outcome.Passed(after, _) =>
+        Outcome.Accepted(
+          after.state,
+          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
+        )
+      case other => fail(s"${j.name}: flat defect $other")
 
   /** The counters the flat UTXOS keeps (`PlutusStats`), as UTXOS's events, in UTXO's, give them. */
   private def counters(valid: Boolean, events: Events): (Long, Long, Long) =
@@ -228,7 +273,25 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       evaluator: Option[ScriptEvaluator[Id]] = None
   ): Outcome =
     val ev = evaluator.getOrElse(j.ctx.evaluator)
+    val flat = flatOutcome(j, validation, build, ev)
     val era = eraOutcome(j, validation, build, ev)
+    (flat, era) match
+      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
+        val (eu, fu) = (e.utxo.utxo, f.utxo.utxo)
+        assertEquals(eu.toMap, fu.toMap, s"${j.name}: UTxO")
+        assertEquals(
+          (eu.coin, eu.count, eu.stake, eu.ptrStake),
+          (fu.coin, fu.count, fu.stake, fu.ptrStake),
+          s"${j.name}: UTxO totals"
+        )
+        assertEquals(eu, fu, s"${j.name}: UTxO record")
+        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
+        assertEquals(e.fees, f.fees, s"${j.name}: fees")
+        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
+        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
+        assertEquals(e.donation, f.donation, s"${j.name}: donation")
+        assertEquals(ec, fc, s"${j.name}: counters")
+      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
     recordedAs(
       s"${j.name} ${build.name} $validation",
       Vector(eraJudgment(j, validation, build, ev) match
@@ -590,16 +653,24 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       names(everyWay(withBody(plain)(put(0, leaf(CborValue.Arr(Vector.empty))))))
         .contains("InputSetEmpty")
     )
-    // a spent input missing: UTXO's failures, and no translation failure of the scripts' context,
-    // which Alonzo's UTXOS does not record (`isNotBadTranslation`, `Alonzo/Rules/Utxos.hs:178-187`,
-    // cardano-ledger f649f975; #85): the failures whole as the flat UTXO gave them, less the
-    // translation failure the flat UTXOS recorded
+    // a spent input missing: the same failures of UTXO, but the translation failure of the scripts'
+    // context the flat UTXOS records and Alonzo's does not (`isNotBadTranslation`,
+    // `Alonzo/Rules/Utxos.hs:178-187`, cardano-ledger f649f975; #85)
     val base = v1Judged(caseNamed(plain))
     val spent = base.flat.body.inputs.head
     val missing = withKnown(base, base.known - spent)
     val ev = missing.ctx.evaluator
     val era = eraOutcome(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev)
+    val flat = flatOutcome(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev)
     assertEquals(names(era), List("BadInputs", "ValueNotConserved").reverse)
+    flat match
+      case Outcome.Refused(Seen.Collected(errors) :: rest) =>
+        assertEquals(Outcome.Refused(rest), era)
+        assertEquals(
+          errors,
+          List(BabbageRecorded.Collect.BadTranslation(TranslationError.UnresolvedInput(spent)))
+        )
+      case other => fail(s"not the flat UTXOS's translation failure: $other")
     eraJudgment(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev) match
       case Left(failures) =>
         failures.toList match
