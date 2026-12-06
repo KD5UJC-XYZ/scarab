@@ -46,7 +46,16 @@ What the era predicates gave alone: three rows of `era-plutus-context.jsonl` wer
 giving the same. `metadata-no-hash|metadata no hash under another decoder#0` is Conway's `MissingTxBodyMetadataHash`
 for auxiliary data without its hash whose script the decoder gives no verdict for, the reference's order; the flat
 check read the scripts first and gave the node's defect there, a difference its test asserted. The two
-`cache-hit|...` rows judge a script whose runnable is in the annotated transaction's cache and the same without it,
-which the flat check, having no such cache, was never asked. The tests assert each of these values as well.
+`cache-hit|...` rows judge a script whose runnable is in the annotated transaction's cache, with a binary of its own,
+and the same without it: the flat check, which has no such cache, ran on the transaction's own binary both times and
+its result was discarded; the era's cached binary gave the defect and its uncached control passed. The tests assert
+each of these values as well.
+
+What a row's key names: the row is held to the case its key names, which pins the request only as far as the key
+does. The keys of `alonzo-types.jsonl` are each output's own bytes, so those rows reproduce their request whole. The
+keys of `era-utxow.jsonl` are each transaction's body id, which leaves its witnesses out; those of
+`shelley-pparams.jsonl` are the minimum and the output's place in the suite's sweep, not its bytes; the others name
+the suite's case. A request changed under the same key, which only a change of the suite can make, can leave its row
+as it was; the cells hold the results whole.
 
 A digest is the first 16 hex digits of the SHA-256 of the bytes it names.

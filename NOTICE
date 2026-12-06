@@ -91,7 +91,8 @@ no key is included.
 
 fixtures/flat-tx-checks contains digests of what Scarab's era predicates of UTXOW and UTXO gave on its
 test cases and on the recorded corpora's cases where its own former flat transaction checks gave the
-same, recorded by this project's Apache-2.0 tests before the flat checks were removed. They are
+same (but for three rows its README names), recorded by this project's Apache-2.0 tests before the flat
+checks were removed; the rows of its Alonzo outputs name the outputs' own bytes. They are
 distributed under this project's Apache-2.0 license; no third-party material and no key is included.
 
 This source distribution includes test fixtures derived from Cardano Ledger,
