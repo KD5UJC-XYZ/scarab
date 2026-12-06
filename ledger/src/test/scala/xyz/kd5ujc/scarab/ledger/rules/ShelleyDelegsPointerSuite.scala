@@ -6,7 +6,10 @@ import java.time.Instant
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
+  Certificate,
+  DecodeField,
   EpochGeometry,
+  LedgerDecodeError,
   LedgerDefect,
   LedgerGlobals,
   Ptr,
@@ -97,6 +100,37 @@ class ShelleyDelegsPointerSuite extends FunSuite:
       Left(
         xyz.kd5ujc.scarab.ledger.era.PParamsError
           .OutOfRange(xyz.kd5ujc.scarab.ledger.DecodeField.KeyDeposit, deposit)
+      )
+    )
+  }
+
+  test("a registration's credential of 3 bytes is the decoder's typed refusal") {
+    // a key hash is 28 bytes: Shelley's decoder reads none shorter, so no rule meets it
+    val k = TestLedger.key()
+    val registration = TestLedger.tx(
+      TestLedger.body(
+        "short",
+        Vector(TestLedger.txIn(1)),
+        Vector(TestLedger.out(k.address(), 5)),
+        1,
+        ttl = Some(9),
+        certificates = Vector(
+          Certificate.Register(
+            xyz.kd5ujc.scarab.ledger.Credential.Key(Bytes.fromArray(Array.fill(3)(1.toByte))),
+            None
+          )
+        )
+      ),
+      Vector.empty
+    )
+    val o = summon[xyz.kd5ujc.scarab.ledger.era.PreConwayPool.Of[Shelley]]
+    assertEquals(
+      o.decode(
+        xyz.kd5ujc.scarab.ledger.era.PreConwayPool.partsOf[Shelley](registration, Vector.empty)
+      ).map(_ => ()),
+      Left(
+        xyz.kd5ujc.scarab.ledger.era.EraTxError
+          .Decode(LedgerDecodeError.ByteLength(DecodeField.CertificateCredential, 28, 3))
       )
     )
   }

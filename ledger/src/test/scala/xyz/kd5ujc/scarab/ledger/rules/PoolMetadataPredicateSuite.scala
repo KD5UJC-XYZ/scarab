@@ -151,6 +151,33 @@ class PoolMetadataPredicateSuite extends FunSuite:
   // POOL records the network, the metadata and the cost in that order (`Shelley/Rules/Pool.hs:
   // 228-262`, cardano-ledger f649f975) and the reference reports them last recorded first
   // (`Extended.hs:708`; `Judgment.flatten`)
+  test("malformed metadata is the decoder's typed refusal, not a size predicate's") {
+    // `[url, hash]` read as an array of two (`PoolMetadata`'s decoder); an empty array is no
+    // metadata, which no era's decoder reads
+    val registration = TestLedger.tx(
+      TestLedger.body(
+        "metadata",
+        Vector(TestLedger.txIn(1)),
+        Vector(TestLedger.out(owner.address(), 5)),
+        1,
+        ttl = Some(9),
+        certificates = Vector(
+          Certificate.RegisterPool(params(33).copy(metadata = Some(Bytes(Vector(0x80.toByte)))))
+        )
+      ),
+      Vector.empty
+    )
+    val refused = Left(
+      xyz.kd5ujc.scarab.ledger.era.EraTxError
+        .Decode(LedgerDecodeError.ArrayLength(DecodeField.PoolMetadata, 2, 0))
+    )
+    def read[E <: EraTag](using o: xyz.kd5ujc.scarab.ledger.era.PreConwayPool.Of[E]) =
+      o.decode(xyz.kd5ujc.scarab.ledger.era.PreConwayPool.partsOf[E](registration, Vector.empty))
+        .map(_ => ())
+    assertEquals(read[Shelley], refused)
+    assertEquals(read[Babbage], refused)
+  }
+
   test("network, metadata and cost are each refused for a multiply invalid registration") {
     val pp = TestLedger.params(11).copy(minPoolCost = 10)
     val p = params(33).copy(cost = 0)
