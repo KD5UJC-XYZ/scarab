@@ -250,6 +250,10 @@ class CarryOverTests(unittest.TestCase):
             self.check(s, fixed, [stamp(s.c2, s.b0), dict(stamp(fixed, s.r2, "fixes"), id=12)])
             # a head directly covered needs no series
             self.assertEqual(policy.carry_ranges(pull_request(s.c2), ["a.txt"], ([stamp(s.c2, s.b0)], []), s.b0), [])
+            # nor one a person reviewed, whatever old stamps there are: no history is fetched for it
+            person = {"id": 21, "state": "APPROVED", "body": "", "commit_id": s.r2, "user": {"id": 2, "type": "User"}}
+            self.assertEqual(policy.carry_ranges(pull_request(s.r2), ["a.txt"], ([stamp(s.c2, s.b0)], [person]), s.b1),
+                             [])
 
     def test_a_rebase_with_a_changed_hunk_or_an_added_commit_does_not(self):
         with tempfile.TemporaryDirectory() as tmp:

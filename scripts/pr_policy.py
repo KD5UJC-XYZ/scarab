@@ -473,21 +473,25 @@ def carried(stamps, merge_base, at, series, notes):
 
 def carry_ranges(pr, files, evidence, merge_base):
     """The ranges whose patch series `check_posted_review` compares, for the workflow to read with
-    `scripts/patch_series.py`: none when the final head is covered without them, or when what they would be read
-    from is missing or malformed (the check itself then says what is wrong); otherwise each reviewed range
-    (`reviewed_ranges`) and the commits from the merge base to each commit of the head's chain."""
+    `scripts/patch_series.py`: none when the review check passes without them (a person's review of the head, or a
+    chain down to the merge base), so no history is fetched then, or when what they would be read from is missing or
+    malformed (the check itself then says what is wrong); otherwise each reviewed range (`reviewed_ranges`) and the
+    commits from the merge base to each commit of the head's chain."""
     head = (pr.get("head") or {}).get("sha")
     level = level_of(pr.get("body") or "")
     if (evidence is None or level is None or not isinstance(head, str) or not FULL_SHA.fullmatch(head)
             or not isinstance(merge_base, str) or not FULL_SHA.fullmatch(merge_base)):
         return []
     try:
+        check_posted_review(pr, level, files, evidence, merge_base, {})
+        return []
+    except PolicyError:
+        pass
+    try:
         stamps, _ = posted_stamps(pr, level, files, evidence)
     except codex_review.ReviewError:
         return []
-    nodes, roots = chain(stamps, head)
-    if merge_base in roots:
-        return []
+    nodes, _ = chain(stamps, head)
     old = reviewed_ranges(stamps)
     return sorted(old | {(merge_base, at) for at in nodes}) if old else []
 
