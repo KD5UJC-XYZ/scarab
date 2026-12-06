@@ -58,8 +58,8 @@ The bodies specify:
 Creation authority is separate from immutability. Giving the release App a bypass on a combined
 creation/update/deletion ruleset would allow it to rewrite release identities.
 
-The required checks are the named always-reporting jobs in `promotion_rules.py`. PR CI, native
-comparison and decoder fuzz reporting cover every protected target; main push checks stay enabled.
+The required checks are the named always-reporting jobs in `promotion_rules.py`. PR CI and decoder
+fuzz reporting cover every protected target; main push checks stay enabled.
 The CDDL cross-check runs on every protected PR and reports **CDDL comparison gate**, which fails
 unless the comparison succeeded.
 Path-filtered workflows must not be selected as required checks that can remain pending forever.
