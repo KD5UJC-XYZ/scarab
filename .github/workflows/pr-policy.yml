@@ -9,16 +9,24 @@ name: PR policy
 # states of the pull requests its one-off exceptions name (FMT-1). The pull request's comments and reviews are read
 # too, for the independent review stamp. The PR body and its GitHub-rendered HTML are read as data to check a
 # claimed local gate waiver against the triggering event. Bodies stay in files and never enter the shell.
+#
+# In the merge queue (`merge_group`) the job reports the same check on the queue's commit and checks the event only
+# (scripts/pr_policy.py, "A merge group" says why): the event names no pull request, and where this check is required
+# the queue admits a pull request only once it passed on the pull request's head. The workflow file is the queue
+# commit's; the policy is checked out from the target branch, as on a pull request, and nothing of the queue's
+# commit is run.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited, ready_for_review]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: pr-policy-${{ github.event.pull_request.number }}
+  group: pr-policy-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -30,7 +38,7 @@ jobs:
       - name: Check out trusted default-branch policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.sha }}
           persist-credentials: false
       # The changed paths are read from git at the event's own commits, never from the live pull request: the merge
       # base of the event's base and head SHAs (compare API) and the head, fetched with depth 1 and no blobs (commits
@@ -38,6 +46,7 @@ jobs:
       # which names both sides of a rename and keeps each path whole, NUL-delimited, into scripts/pr_policy.py.
       # Nothing of the pull request is checked out or run, and a read that fails fails the job.
       - name: Read the changed paths
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -58,6 +67,7 @@ jobs:
       # among the changed paths (files.nul, NUL-delimited, from the step before). A read that fails leaves no file, or
       # no state: the validation step refuses what it cannot read.
       - name: Read the one-off exceptions of the pull request's guard
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -81,6 +91,7 @@ jobs:
       # The comments and reviews of the pull request, one JSON object per line with the fields scripts/pr_policy.py
       # reads (the reviews' stamps, and a review's commit). A read that fails fails the job.
       - name: Read the comments and reviews
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -91,6 +102,7 @@ jobs:
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
             --jq '.[] | {id, state, body, commit_id, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
       - name: Check the preflight waiver in GitHub's rendered PR body
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -100,9 +112,15 @@ jobs:
             --jq '{number, body, body_html}' > "$RUNNER_TEMP/rendered-pr.json"
           python3 scripts/check_preflight_waiver.py "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/rendered-pr.json"
       - name: Validate event metadata
+        if: github.event_name == 'pull_request_target'
         env:
           SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
         run: |
           python3 scripts/pr_policy.py --files-nul "$RUNNER_TEMP/files.nul" --head-guard "$RUNNER_TEMP/head-guard.py" \
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
             --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt"
+      - name: Validate the merge group
+        if: github.event_name == 'merge_group'
+        env:
+          SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
+        run: python3 scripts/pr_policy.py

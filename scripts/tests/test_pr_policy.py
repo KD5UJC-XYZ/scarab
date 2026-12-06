@@ -1108,5 +1108,104 @@ class OneOffTests(unittest.TestCase):
                 policy.one_off_keys(source)
 
 
+GROUP_BASE, GROUP_HEAD = "b" * 40, "9" * 40
+
+
+def merge_group(**fields):
+    group = {"base_ref": "refs/heads/main", "base_sha": GROUP_BASE, "head_sha": GROUP_HEAD,
+             "head_ref": f"refs/heads/gh-readonly-queue/main/pr-8-{GROUP_BASE}",
+             "head_commit": {"id": GROUP_HEAD, "message": "feat(node): validate original bytes (#8)"}}
+    group.update(fields)
+    return {"action": "checks_requested", "repository": {"id": 42, "full_name": "example/scarab"},
+            "merge_group": {k: v for k, v in group.items() if v is not None}}
+
+
+class MergeGroupTests(unittest.TestCase):
+    """The merge queue's event is checked for its form, and reports the check the queue requires; the checks of a pull
+    request stay with the pull request's own event, which the queue requires before it admits one."""
+
+    def run_policy(self, event, mode=None):
+        script = Path(__file__).resolve().parents[1] / "pr_policy.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "event.json"
+            path.write_text(json.dumps(event), encoding="utf-8")
+            env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_REPOSITORY": "example/scarab", "GITHUB_REPOSITORY_ID": "42"}
+            if mode is not None:
+                env["SCARAB_PROMOTION_POLICY"] = mode
+            return subprocess.run([sys.executable, str(script)], capture_output=True, text=True, env=env)
+
+    def test_a_well_formed_merge_group_passes_without_a_pull_request(self):
+        for mode in (None, "dev-only-main"):
+            with self.subTest(mode=mode):
+                run = self.run_policy(merge_group(), mode)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(json.loads(run.stdout)["mergeGroup"],
+                                 {"base": "main", "baseSha": GROUP_BASE, "headSha": GROUP_HEAD,
+                                  "head": f"gh-readonly-queue/main/pr-8-{GROUP_BASE}"})
+        release = merge_group(base_ref="refs/heads/release/beta", head_ref="refs/heads/gh-readonly-queue/release/beta/x")
+        self.assertEqual(policy.check_merge_group(release, "example/scarab", 42, "transition")["mergeGroup"]["base"],
+                         "release/beta")
+
+    def test_a_malformed_merge_group_fails(self):
+        for fields, message in [
+            (dict(base_ref=None), "no target branch"), (dict(base_ref="main"), "no target branch"),
+            (dict(base_ref="refs/heads/"), "no target branch"),
+            (dict(head_ref=None), "not a queue branch of main"),
+            (dict(head_ref="refs/heads/feature"), "not a queue branch of main"),
+            (dict(head_ref="refs/heads/gh-readonly-queue/dev/pr-8"), "not a queue branch of main"),
+            (dict(head_ref="refs/heads/gh-readonly-queue/main/"), "not a queue branch of main"),
+            (dict(head_ref="refs/heads/gh-readonly-queue/mainline/pr-8"), "not a queue branch of main"),
+            (dict(base_sha=None), "no full commit in base_sha"), (dict(base_sha="b" * 7), "no full commit in base_sha"),
+            (dict(head_sha="HEAD"), "no full commit in head_sha"), (dict(head_sha=7), "no full commit in head_sha"),
+        ]:
+            with self.subTest(fields=fields), self.assertRaisesRegex(policy.PolicyError, message):
+                policy.check_merge_group(merge_group(**fields), "example/scarab", 42, "transition")
+        for event, message in [({"merge_group": None}, "no merge_group"), ({"merge_group": "x"}, "no merge_group"),
+                               (dict(merge_group(), pull_request=pull_request()), "not both")]:
+            with self.subTest(event=event), self.assertRaisesRegex(policy.PolicyError, message):
+                policy.check_merge_group(event, "example/scarab", 42, "transition")
+        with self.assertRaisesRegex(policy.PolicyError, "unknown promotion policy mode"):
+            policy.check_merge_group(merge_group(), "example/scarab", 42, "other")
+
+    def test_the_command_line_refuses_a_foreign_repository_and_an_event_of_neither_kind(self):
+        foreign = merge_group()
+        foreign["repository"]["id"] = 900
+        for event, message in [(foreign, "event repository identity differs"),
+                               ({"repository": {"id": 42}}, "missing pull-request number"),
+                               ({"repository": {"id": 42}, "pull_request": {}}, "missing pull-request number"),
+                               (dict(merge_group(), pull_request=pull_request()), "not both"),
+                               (merge_group(head_sha="9" * 39), "no full commit in head_sha")]:
+            with self.subTest(message=message):
+                run = self.run_policy(event)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(message, run.stderr)
+
+    def test_the_workflow_reports_the_check_on_a_merge_group_and_reads_the_pull_request_only_on_its_event(self):
+        import check_ci_parity
+        spec = check_ci_parity.read_yaml(WORKFLOW.read_text(encoding="utf-8"))
+        self.assertEqual(spec["on"]["merge_group"], {"types": ["checks_requested"]})
+        self.assertIn("pull_request_target", spec["on"])
+        # every queue entry has a group of its own: one shared group would cancel the queue's other runs
+        self.assertEqual(spec["concurrency"]["group"], "pr-policy-${{ github.event.pull_request.number || github.ref }}")
+        job = spec["jobs"]["metadata"]
+        self.assertEqual(job["name"], "PR title and promotion source")
+        self.assertNotIn("if", job)
+        checkout, *steps = job["steps"]
+        # the policy that runs is the target branch's, never the queue commit's
+        self.assertEqual(checkout["with"]["ref"],
+                         "${{ github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.sha }}")
+        for step in steps:
+            reads_pull_request = "pull_request" in json.dumps(step.get("env", {})) or "--files-nul" in step["run"]
+            with self.subTest(step=step["name"]):
+                if step["name"] == "Validate the merge group":
+                    self.assertEqual(step["if"], "github.event_name == 'merge_group'")
+                    self.assertEqual(step["run"], "python3 scripts/pr_policy.py")
+                else:
+                    self.assertEqual(step["if"], "github.event_name == 'pull_request_target'")
+                    self.assertTrue(reads_pull_request or "GITHUB_EVENT_PATH" in step["run"]
+                                    or "RUNNER_TEMP" in step["run"])
+        self.assertEqual([s["name"] for s in steps if s["if"].endswith("'merge_group'")], ["Validate the merge group"])
+
+
 if __name__ == "__main__":
     unittest.main()

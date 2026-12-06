@@ -70,6 +70,74 @@ class ChangesTest(unittest.TestCase):
             commit()
             self.assertTrue(ci_changes.required('pull_request', {}, run))
 
+    def test_a_merge_group_compares_with_its_base_sha_and_runs_everything_without_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.check_output(['git', '-C', tmp, *args]).decode().strip()
+            def commit():
+                git('add', '-A')
+                git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'test')
+                return git('rev-parse', 'HEAD')
+            def run(command, **kwargs):
+                return subprocess.run(command, cwd=tmp, **kwargs)
+            p = Path(tmp)
+            git('init', '-q')
+            (p/'source.scala').write_text('source')
+            target = commit()
+            # the pull request ahead in the queue changes code; this one only documentation
+            (p/'source.scala').write_text('changed source')
+            ahead = commit()
+            (p/'README.md').write_text('docs')
+            commit()
+            self.assertFalse(ci_changes.required('merge_group', {'merge_group': {'base_sha': ahead}}, run))
+            # a base_sha below the pull requests ahead makes the diff larger, never smaller
+            self.assertTrue(ci_changes.required('merge_group', {'merge_group': {'base_sha': target}}, run))
+            for event in ({}, {'merge_group': None}, {'merge_group': {}}, {'merge_group': {'base_sha': 'HEAD^1'}},
+                          {'merge_group': {'base_sha': ahead[:12]}}, {'merge_group': {'base_sha': 7}},
+                          {'merge_group': {'base_sha': '0' * 40}}, {'merge_group': {'base_sha': 'f' * 40}}):
+                with self.subTest(event=event):
+                    self.assertTrue(ci_changes.required('merge_group', event, run))
+
+    def test_the_fuzz_gate_compares_a_merge_group_with_its_base_sha(self):
+        spec = check_ci_parity.read_yaml((ROOT/'.github/workflows/fuzz-gate.yml').read_text())
+        self.assertEqual(spec['on']['merge_group'], {'types': ['checks_requested']})
+        detect = spec['jobs']['detect']
+        # the whole history, so that the group's base_sha is there
+        self.assertEqual(detect['steps'][0]['with']['fetch-depth'], 0)
+        step = next(s for s in detect['steps'] if s.get('id') == 'detect')
+        self.assertEqual(step['env']['GROUP_BASE'], '${{ github.event.merge_group.base_sha }}')
+        script = step['run'].replace('${{ steps.docs.outputs.run }}', 'true')
+        self.assertNotIn('${{', script)
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.check_output(['git', '-C', tmp, *args]).decode().strip()
+            def commit():
+                git('add', '-A')
+                git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'test')
+                return git('rev-parse', 'HEAD')
+            p = Path(tmp)
+            git('init', '-q')
+            (p/'README.md').write_text('docs')
+            target = commit()
+            (p/'codec').mkdir()
+            (p/'codec'/'A.scala').write_text('decoder')
+            ahead = commit()
+            (p/'README.md').write_text('changed docs')
+            commit()
+            def detect(event, base):
+                output = p/'output'
+                output.write_text('')
+                run = subprocess.run(['bash', '-e', '-c', script], cwd=tmp, capture_output=True, text=True,
+                                     env={'PATH': os.environ['PATH'], 'EVENT': event, 'GROUP_BASE': base,
+                                          'GITHUB_OUTPUT': str(output)})
+                return run.returncode, output.read_text()
+            self.assertEqual(detect('merge_group', ahead), (0, 'run=false\n'))
+            self.assertEqual(detect('merge_group', target), (0, 'run=true\n'))
+            self.assertEqual(detect('pull_request', target), (0, 'run=false\n'))
+            for base in ('', 'HEAD~2', ahead[:12], 'f' * 40):
+                with self.subTest(base=base):
+                    self.assertNotEqual(detect('merge_group', base)[0], 0)
+
     def test_bad_event_falls_back_to_full_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             event, output = Path(tmp)/'event', Path(tmp)/'output'

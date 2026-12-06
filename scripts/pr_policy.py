@@ -49,6 +49,18 @@ not have merged (`--one-off-states`, the states the workflow reads from the API,
 one may be reopened, so its entry may stay. A pull request
 that leaves the guard alone, and a promotion of `dev`, are not checked for this, so an entry that outlives its pull
 request never blocks other work. `--print-one-off-keys` prints the numbers the workflow asks the API for.
+
+A merge group (the merge queue's `merge_group` event, `check_merge_group`) is checked for its form only: the
+repository, the target branch, the queue's branch under `gh-readonly-queue/<target>/` and the full commits. The run
+reports the check the queue requires on its commit; it does not repeat the checks above, for these reasons. Where
+this check is a required check of the target (`CHECKS` in `promotion_rules.py`), the queue admits a pull request only
+once it passed on the pull request's head, on the pull request's own event. The event carries no pull request: no
+title, body, level, comments, reviews or changed paths, and GitHub's documentation states no way to name the pull
+requests of a group from it, so those checks could only fail there for what the event lacks, never for anything
+queuing changed. What changes after a pull request is queued is not seen there: an edit of its body runs this check
+again on the pull request's own event, but whether the queue then drops it is GitHub's, and a deleted or edited
+comment or review runs nothing. A re-check of each queued pull request at merge time is a gap of its own (#1664). An
+event that is neither a pull request nor a merge group fails.
 """
 import argparse
 import ast
@@ -689,6 +701,34 @@ def evaluate(pr, repository, repository_id, mode):
             "titleSha256": hashlib.sha256(pr["title"].encode()).hexdigest()}
 
 
+QUEUE_PREFIX = "refs/heads/gh-readonly-queue/"
+
+
+def check_merge_group(event, repository, repository_id, mode):
+    """The form of a merge group event (`merge_group`): the repository the runner trusts, the target branch
+    (`base_ref`, `refs/heads/<branch>`), the queue's branch for it (`head_ref`, under `gh-readonly-queue/<branch>/`) and
+    the full commits of both sides; the checks of a pull request are not repeated (the module's "A merge group")."""
+    require(mode in MODES, "unknown promotion policy mode")
+    require(isinstance(repository, str) and REPOSITORY.fullmatch(repository), "invalid repository identity")
+    require(type(repository_id) is int and repository_id > 0, "repository ID must be a positive integer")
+    require("pull_request" not in event, "an event is a pull request or a merge group, not both")
+    group = event.get("merge_group")
+    require(isinstance(group, dict), "the merge group event has no merge_group")
+    base, head = group.get("base_ref"), group.get("head_ref")
+    require(isinstance(base, str) and base.startswith("refs/heads/") and len(base) > len("refs/heads/"),
+            "the merge group names no target branch (base_ref)")
+    target = base.removeprefix("refs/heads/")
+    require(isinstance(head, str) and head.startswith(QUEUE_PREFIX + target + "/")
+            and len(head) > len(QUEUE_PREFIX + target + "/"),
+            f"the merge group's branch (head_ref) is not a queue branch of {target}")
+    for field in ("base_sha", "head_sha"):
+        require(isinstance(group.get(field), str) and COMMIT.fullmatch(group[field]),
+                f"the merge group names no full commit in {field}")
+    return {"schemaVersion": 1, "repository": repository, "repositoryId": repository_id, "mode": mode,
+            "mergeGroup": {"base": target, "baseSha": group["base_sha"], "head": head.removeprefix("refs/heads/"),
+                           "headSha": group["head_sha"]}}
+
+
 def review_evidence(path):
     """The comments or the reviews in `path`, one JSON object per line as the workflow writes them; a line that is not
     one fails."""
@@ -719,8 +759,12 @@ def main():
         return
     require(args.event is not None and args.repository is not None, "require event and repository identity")
     event = json.loads(args.event.read_text())
-    require(event.get("repository", {}).get("id") == args.repository_id,
+    require(isinstance(event, dict) and isinstance(event.get("repository"), dict)
+            and event["repository"].get("id") == args.repository_id,
             "event repository identity differs from the trusted runner")
+    if "merge_group" in event:
+        print(json.dumps(check_merge_group(event, args.repository, args.repository_id, args.mode), sort_keys=True))
+        return
     pr = event.get("pull_request", {})
     result = evaluate(pr, args.repository, args.repository_id, args.mode)
     files = changed_paths(args.files_nul.read_bytes()) if args.files_nul else []

@@ -323,9 +323,26 @@ affect them. Recheck factual claims against the new base. Apply the rule for the
   ready without pushing a rebase. A target advance calls for fresh integration evidence.
   For a PR workflow that checks out the GitHub test merge, verify its parents from the passing run
   against the current head and base. A check attached only to the source commit cannot establish that pair.
+  Where the merge queue is on for the target, its run on the queue's commit is that evidence
+  (below).
 - **Promotion.** After cutover, the [controller](docs/promotion-cutover.md) also requires the approved
   head and base for `dev` to `main`. Refresh the promotion if either moves. Until cutover, PRs into
   `main` use the same integration rule above. For other targets use the ordinary change-level gates.
+
+<a id="merge-queue"></a>
+**The merge queue.** Turning GitHub's merge queue on for a branch is a repository setting, the owner's; this
+section says how a pull request lands where it is on. A pull request whose required checks passed on its head and
+whose review covers that head is added to the queue (its merge button, or `gh pr merge`) instead of being merged.
+The queue builds a commit of it on top of the target and of the pull requests ahead of it and runs the required
+checks there (the `merge_group` event); it merges only when they pass, so two pull requests that pass apart but fail
+together do not both land. One whose group fails leaves the queue: fix or rebase it, and add it again. Every
+workflow that reports a required check (`CHECKS` in `scripts/promotion_rules.py`) runs on `merge_group`, compares
+a group with its `base_sha` where it reads a diff, and always reports; `scripts/tests/test_required_checks.py`
+refuses a required name that no job reports, or that a merge group leaves out. On a merge group, the PR policy check
+checks the event's form only, so it must be one of the queue's required checks: the queue then admits a pull request
+only once that check passed on the pull request's own event (`scripts/pr_policy.py`, "A merge group"). The queue
+needs the squash merge method, one commit for each pull request: the scripts job, which may not read the event,
+compares the commit with its first parent.
 
 Only the owner can waive an outstanding local gate, by explicitly confirming the particular case in
 the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,

@@ -44,6 +44,27 @@ class RequiredChecksTests(unittest.TestCase):
                     self.assertTrue(branches is None or "main" in branches, f"{file}: {event} leaves out main")
                     self.assertNotIn("paths", on[event] or {}, f"{file}: a path filter can leave {name!r} pending")
 
+    def test_every_required_name_reports_on_a_merge_group(self):
+        # The merge queue waits for the required checks on its own commit; a workflow without `merge_group`, or a job
+        # whose condition leaves it out, never reports there (CONTRIBUTING.md, "Landing in parallel").
+        def runs_on_merge_group(file, workflow, job_id, seen=()):
+            job = workflow["jobs"][job_id]
+            condition = job.get("if")
+            if isinstance(condition, str) and "always()" in condition:
+                return True
+            if condition is not None and "github.event_name == 'merge_group'" not in str(condition):
+                return False
+            needs = job.get("needs") or []
+            return all(runs_on_merge_group(file, workflow, need, seen + (job_id,))
+                       for need in ([needs] if isinstance(needs, str) else needs) if need not in seen)
+        for name in promotion_rules.CHECKS:
+            with self.subTest(name=name):
+                (file, job_id, _, workflow), = jobs_named(name)
+                self.assertEqual(triggers(workflow).get("merge_group"), {"types": ["checks_requested"]},
+                                 f"{file} does not run on a merge group")
+                self.assertTrue(runs_on_merge_group(file, workflow, job_id),
+                                f"{file}: job {job_id} or a job it needs is left out of a merge group")
+
     def test_the_list_names_each_check_once(self):
         self.assertEqual(len(promotion_rules.CHECKS), len(set(promotion_rules.CHECKS)))
 
