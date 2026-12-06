@@ -1,21 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
+import cats.{Functor, Monad}
+import cats.data.{Chain, NonEmptyList}
+import cats.mtl.{Stateful, Tell}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  PredicateFailure,
-  TestLedger,
-  TxChecks,
-  TxIn,
-  TxOut,
-  UtxoFailure,
-  Utxo as NodeUtxo
-}
+import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, TxIn, TxOut, Utxo as NodeUtxo}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.ledger.era.EraUtxoRun
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraTx,
+  EraTxBody,
+  EraUtxoRun,
+  PParams,
+  PreConwayPool,
+  ShelleyGovStateRecord,
+  TxLevel,
+  UTxOs
+}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AllegraUtxo,
+  AlonzoUtxoEvent,
+  BabbageUtxo,
+  ShelleyUtxo,
+  ShelleyUtxoPredFailure,
+  UtxoStateDefect
+}
 
 /** A transaction's outputs are numbered with the bounded `TxIx`, a `Word16`
   * (`libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs:918-921`, cardano-ledger f649f975):
@@ -68,22 +80,39 @@ class TxOutsBoundSuite extends FunSuite:
       collateralReturn = collateralReturn
     )
 
+  private type Events = Chain[AlonzoUtxoEvent[Babbage]]
+  private type H[A] = RuleT[Nothing, UtxoStateDefect, Events, A]
+
   test("Babbage's UTXO creates and stakes the outputs txouts creates, 65,536 of 65,537") {
+    // `updateUTxOState` (`Babbage/Rules/Utxo.hs:449-486`, cardano-ledger f649f975) on the
+    // transaction Babbage's decoder read
     val utxo = NodeUtxo.fromMap(Map(spent -> held))
     val state = Empty.ledgerState[Babbage](TestLedger.params(8)).utxo
     val start = state.copy[Babbage](utxo = UtxoTables(utxo))
     val outs = Vector.fill(Count)(out)
-    val b = body(outs)
-    val next = ShelleyUtxo
-      .update[Babbage](
-        start,
-        StAnnTx(TestLedger.tx(b, Vector.empty), utxo),
-        TxChecks.Collateral.none,
-        0,
-        0
+    val tx = BabbageTestKit.read(
+      Block.Transaction(
+        BabbageTestKit.body(body(outs)),
+        BabbageTestKit.witnessSet(Vector.empty),
+        None,
+        isValid = true
       )
-      .fold(e => fail(e.toString), identity)
-    val created = next.utxo.utxo.toMap.keySet.filter(_.id == b.id)
+    )
+    import RuleT.given
+    given Tell[H, Events] = new Tell[H, Events]:
+      val functor: Functor[H] = summon[Monad[H]]
+      def tell(l: Events): H[Unit] = summon[Stateful[H, Events]].modify(_ ++ l)
+    val pp: PParams[Babbage] = summon[ShelleyGovStateRecord[Babbage]]
+      .pparams(TestLedger.params(8))
+      .fold(e => fail(s"$e"), identity)
+    val next = Judgment.judge(
+      BabbageUtxo.updateUTxOState[H, Babbage](pp, Empty.certState[Babbage], tx.tx, start),
+      RuleT.Policy.Accumulate
+    )(TestLedger.globals, Chain.empty) match
+      case Right(Right((_, after))) => after
+      case other                    => fail(s"the change of the state: $other")
+    val id = tx.flat.body.id
+    val created = next.utxo.utxo.toMap.keySet.filter(_.id == id)
     assertEquals(created.size, 65536)
     assertEquals(created.map(_.index).max, BigInt(65535))
     assertEquals(
@@ -132,16 +161,40 @@ class TxOutsBoundSuite extends FunSuite:
 
   test("Mary checks the outputs txouts creates, Shelley every output") {
     // the 65,537th output is below the minimum: past the last index, Mary does not see it
+    // (Allegra's `validateOutputTooSmallUTxO` of `txouts`), Shelley's
+    // `validateOutputTooSmallUTxO` reads every output of the body
     val small = TestLedger.out(owner.address(), 1)
-    val tx = TestLedger.tx(body(Vector.fill(65536)(out) :+ small), Vector.empty)
+    val flat = TestLedger.tx(
+      // a time to live, which Shelley's body requires
+      TestLedger.body("wide", Vector(spent), Vector.fill(65536)(out) :+ small, 0, ttl = Some(1000)),
+      Vector.empty
+    )
     val pp = TestLedger.params(4)
-    def failures[E <: EraTag](using PreConway[E]) =
-      Test
-        .failures(UtxoTests.shelleyAfterPpup[E](ReferenceBuild.Release11_1, pp, tx))
-        .map(_.iterator.toList)
-    assertEquals(failures[Mary], None)
+    def tx[E <: EraTag](using o: PreConwayPool.Of[E]) =
+      o.decode(PreConwayPool.partsOf[E](flat, Vector.empty)).fold(e => fail(s"$e"), identity)
+    def params[E <: EraTag](using o: PreConwayPool.Of[E]) =
+      o.params(pp).fold(e => fail(s"$e"), identity)
+    val m = EraTx.mary
+    val maryBody = m.body[TxLevel.Top](tx[Mary])(using m.bodyOf.top)
     assertEquals(
-      failures[Shelley],
-      Some(List(PredicateFailure.utxo(UtxoFailure.OutputTooSmall(Vector(small)))))
+      Test.failures(
+        AllegraUtxo.validateOutputTooSmallUTxO[Mary](
+          params[Mary],
+          UTxOs.txouts[Mary, TxLevel.Top](maryBody)(using EraTxBody.mary, EraTxBody.mary.top)
+        )
+      ),
+      None
+    )
+    val sh = EraTx.shelley
+    val shelleyOuts = sh.bodyOf.outputs[TxLevel.Top](
+      sh.body[TxLevel.Top](tx[Shelley])(using sh.bodyOf.top)
+    )(using sh.bodyOf.top)
+    assertEquals(
+      Test
+        .failures(ShelleyUtxo.validateOutputTooSmallUTxO[Shelley](params[Shelley], shelleyOuts))
+        .map(_.toNonEmptyList.toList: List[ShelleyUtxoPredFailure[Shelley]]),
+      Some(
+        List(ShelleyUtxoPredFailure.OutputTooSmallUTxO[Shelley](NonEmptyList.one(shelleyOuts.last)))
+      )
     )
   }
