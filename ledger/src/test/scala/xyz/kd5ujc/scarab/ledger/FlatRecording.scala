@@ -74,12 +74,12 @@ object FlatRecording:
   /** The classes of a leaf whose text is known to hold every field its equality compares, each
     * checked by a pair of values unequal in one such field (`FlatRecordingSuite`): the JVM's
     * scalars and strings, an enumeration's case and a case with no fields (its name), and the
-    * node's leaves listed here.
+    * node's leaves listed here. A `NonEmptyVector`'s text is its elements' text in order (a past
+    * horizon's era summaries, each a case class's whole text).
     */
   val faithfulLeaves: Set[Class[?]] = Set(
     classOf[xyz.kd5ujc.scarab.codec.Bytes],
     classOf[xyz.kd5ujc.scarab.codec.Rational],
-    // its elements' text in order (a past horizon's era summaries, each a case class's whole text)
     classOf[cats.data.NonEmptyVector[?]]
   )
 

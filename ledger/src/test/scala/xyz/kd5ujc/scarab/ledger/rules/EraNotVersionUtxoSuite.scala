@@ -251,13 +251,12 @@ class EraNotVersionUtxoSuite extends FunSuite:
       t.body[TxLevel.Top](tx[Babbage](Vector(small, out(funds - fee - 1000))))(using t.bodyOf.top)
     )(using t.bodyOf.top)
     // `validateOutputTooSmallUTxO` (`Babbage/Rules/Utxo.hs:302-321`, cardano-ledger f649f975)
-    // reports the minimum too
+    // reports the minimum too, 160 bytes over the output's size as the body carries it
     assertEquals(
       failures(BabbageUtxo.validateOutputTooSmallUTxO[Babbage](params[Babbage](babbageAt6), sized)),
       List(
         BabbageUtxoPredFailure.BabbageOutputTooSmallUTxO[Babbage](
           NonEmptyList.one(
-            // 160 bytes over the output's size as the body carries it
             sized.head.value -> Coin((160 + ConwayTestKit.output(small).size) * 4310)
           )
         )

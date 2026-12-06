@@ -165,6 +165,8 @@ class EraNotVersionUtxowSuite extends FunSuite:
       Vector(alice),
       Witnesses.empty.copy(scripts = Vector(unneeded))
     )
+    // the second failure: the script not being needed, an extraneous witness
+    // (`validateMissingScripts`, `Alonzo/Rules/Utxow.hs:331-336`, cardano-ledger f649f975)
     assertEquals(
       ledger[Alonzo](7, tx),
       Left(
@@ -174,8 +176,6 @@ class EraNotVersionUtxowSuite extends FunSuite:
               ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(one(unneeded.hash))
             )
           ),
-          // and, the script not being needed, an extraneous witness
-          // (`validateMissingScripts`, `Alonzo/Rules/Utxow.hs:331-336`, cardano-ledger f649f975)
           L.UtxowFailure[Alonzo](
             AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
               ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(one(unneeded.hash))

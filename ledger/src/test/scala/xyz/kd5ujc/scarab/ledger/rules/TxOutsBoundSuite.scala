@@ -164,8 +164,8 @@ class TxOutsBoundSuite extends FunSuite:
     // (Allegra's `validateOutputTooSmallUTxO` of `txouts`), Shelley's
     // `validateOutputTooSmallUTxO` reads every output of the body
     val small = TestLedger.out(owner.address(), 1)
+    // with a time to live, which Shelley's body requires
     val flat = TestLedger.tx(
-      // a time to live, which Shelley's body requires
       TestLedger.body("wide", Vector(spent), Vector.fill(65536)(out) :+ small, 0, ttl = Some(1000)),
       Vector.empty
     )

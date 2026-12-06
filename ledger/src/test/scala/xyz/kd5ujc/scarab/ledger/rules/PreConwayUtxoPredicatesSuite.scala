@@ -82,13 +82,13 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       returned: Option[TxOut] = None,
       isValid: Boolean = true
   ): Tx =
+    // with a time to live, which Shelley's body requires
     TestLedger.tx(
       TestLedger.body(
         "pre-conway-utxo",
         Vector(input),
         outputs,
         fee,
-        // a time to live, which Shelley's body requires
         ttl = Some(TestLedger.env.slot + 1000),
         collateral = coll,
         collateralReturn = returned
@@ -130,8 +130,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
     def ledger(u: UtxoPredFailure[E]): L[E]
 
     /** The attributes' failure of `outs` under `build`: from Allegra under 11.1 `OutputTooBigUTxO`
-      * (Alonzo's with sizes 0 and 0, `Allegra/Rules/Utxo.hs:374-387`, `Alonzo/Rules/Utxo.hs:749`),
-      * Shelley's own otherwise.
+      * (Alonzo's with sizes 0 and 0, `Allegra/Rules/Utxo.hs:374-387`, `Alonzo/Rules/Utxo.hs:749`,
+      * cardano-ledger f649f975), Shelley's own otherwise.
       */
     def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[E]]): UtxoPredFailure[E]
     def wrongNetwork(n: Network, addresses: NonEmptySet[Address]): UtxoPredFailure[E]
@@ -353,7 +353,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       transaction(Vector(TestLedger.out(address, funds - fee)), isValid = isValid)
 
     // Babbage's UTXO runs `validateTooManyCollateralInputs` (`Babbage/Rules/Utxo.hs:412`), Alonzo's
-    // does not (`Alonzo/Rules/Utxo.hs:570-572`)
+    // does not (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975)
     test(s"$name: collateral count is checked from Babbage, without redeemers, either flag") {
       for valid <- Vector(true, false) do
         val tx = transaction(
@@ -434,8 +434,9 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
     }
 
     // the value sizes and the bootstrap attributes are two tests (`Alonzo/Rules/Utxo.hs:548-551`,
-    // `Babbage/Rules/Utxo.hs:389-392`), so two `OutputTooBigUTxO` failures: the first with the sizes
-    // and the last output first, the second with sizes 0 and 0 and the outputs in their order
+    // `Babbage/Rules/Utxo.hs:389-392`, cardano-ledger f649f975), so two `OutputTooBigUTxO`
+    // failures: the first with the sizes and the last output first, the second with sizes 0 and 0
+    // and the outputs in their order
     test(s"$name: bootstrap attributes are a second OutputTooBigUTxO after the value sizes") {
       val big = TestLedger.out(bootstrap(65, Some(42)), funds / 2)
       val other = TestLedger.out(bootstrap(66, Some(42)), funds / 2 - fee)
@@ -625,8 +626,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       conwayUtxo(conwayTx, TestLedger.params(9).copy(minFeeA = 0), utxo.toMap, env(build))
     val conwayOuts = nel(outs[Conway](conwayTx.typed)(using era.EraTx.conway))
     // each era judged at its usual version, then Shelley and Allegra each at the other's: the
-    // injection follows the era (`Allegra/Rules/Utxo.hs:374-387`), and a chain whose eras are set
-    // by epoch keeps its genesis version across a hard fork
+    // injection follows the era (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger f649f975), and a
+    // chain whose eras are set by epoch keeps its genesis version across a hard fork
     def at[E <: EraTag](f: Fam[E], major: Int, build: ReferenceBuild)(using
         era.PreConwayPool.Of[E],
         ShelleyBasedEra[E],
@@ -647,7 +648,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       at(shelleyFam, 3, build)
       at(allegraFam, 2, build)
       // 11.1 injects Shelley's failure as `OutputTooBigUTxO` from Allegra, Conway's too
-      // (`Conway/Rules/Utxo.hs:426`); 11.2 and the Leios build keep it
+      // (`Conway/Rules/Utxo.hs:426`, cardano-ledger f649f975); 11.2 and the Leios build keep it
       assertEquals(
         conway(build),
         Some(List(build match
@@ -773,8 +774,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       )
       // every failing predicate, in the order of the rule, reported last recorded first
       // (`Judgment.flatten`); Alonzo's UTXO does not count the collateral inputs
-      // (`Alonzo/Rules/Utxo.hs:570-572`), Babbage's does last; both eras inject the attributes
-      // failure
+      // (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975), Babbage's does last; both eras
+      // inject the attributes failure
       def check[E <: EraTag](
           f: AlonzoFam[E],
           readOuts: era.Tx[era.TxLevel.Top, E] => Vector[EraTxOut[E]]

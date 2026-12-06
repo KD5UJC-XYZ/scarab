@@ -22,7 +22,6 @@
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/ShelleyUtxo.scala": 3,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/TickFailure.scala": 1,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/UtxoTests.scala": 24,
-  "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/PreConwayUtxoPredicatesSuite.scala": 5,
   "network/src/main/scala/xyz/kd5ujc/scarab/network/AcceptedConnectionsLimit.scala": 1,
   "network/src/main/scala/xyz/kd5ujc/scarab/network/ConnectionManager.scala": 4,
   "network/src/main/scala/xyz/kd5ujc/scarab/network/PeerSharingAddress.scala": 1,
