@@ -81,13 +81,10 @@ private[network] object TxSubmission2Runtime:
       maxUnacked: Int = TxSubmissionPolicy.MaxUnacknowledged
   )
 
-  def validateServerSettings(
-      settings: ServerSettings,
-      codec: Codec[?, ?]
-  ): Either[ProtocolError, Unit] =
+  def validateServerSettings(settings: ServerSettings): Either[ProtocolError, Unit] =
     if settings.idsPerRequest <= 0 || settings.idsPerRequest > 65535 ||
       settings.maxTxToRequest <= 0 || settings.maxTxToRequest > 65535 ||
-      settings.maxUnacked <= 0 || settings.maxUnacked > 65535 || codec.maxBatch <= 0
+      settings.maxUnacked <= 0 || settings.maxUnacked > 65535
     then Left(ProtocolError.InvalidTxSubmission2Limits)
     else Right(())
 
@@ -148,11 +145,12 @@ private[network] object TxSubmission2Runtime:
         ack: Int,
         request: Int
     ): F[Option[Window[I]]] =
-      val limit = request.min(codec.maxBatch)
       rules
         .acknowledge(window.unacked, blocking, ack, request)
         .fold(error => illegal(error), F.pure)
         .flatMap { retained =>
+          // at most the ids asked for, however many (`take (fromIntegral reqNo) txs`,
+          // `TxSubmission/Outbound.hs:142, 164`, ouroboros-network c45735a5)
           val fresh: F[Option[Vector[Held[I]]]] =
             if blocking then
               finish
@@ -161,9 +159,9 @@ private[network] object TxSubmission2Runtime:
                 )
                 .flatMap {
                   case Left(_)  => F.pure(None)
-                  case Right(_) => source.after(window.cursor, limit).map(Some(_))
+                  case Right(_) => source.after(window.cursor, request).map(Some(_))
                 }
-            else source.after(window.cursor, limit).map(Some(_))
+            else source.after(window.cursor, request).map(Some(_))
           fresh.flatMap {
             case None =>
               send(State.Ids(true), TxSubmission2Engine.Message.Done).as(None)
@@ -230,7 +228,7 @@ private[network] object TxSubmission2Runtime:
     def fetch(wanted: Vector[I]): F[Unit] =
       if wanted.isEmpty then F.unit
       else
-        wanted.grouped(settings.maxTxToRequest.min(codec.maxBatch)).toVector.traverse_ { group =>
+        wanted.grouped(settings.maxTxToRequest).toVector.traverse_ { group =>
           send(State.Idle, TxSubmission2Engine.Message.RequestTxs(group)) *>
             receive(State.Txs).flatMap {
               case TxSubmission2Engine.Message.ReplyTxs(originals) =>
@@ -267,7 +265,7 @@ private[network] object TxSubmission2Runtime:
           case TxSubmission2Engine.Message.Done => F.unit
           case other                            => illegal(unexpected(other))
         }
-    validateServerSettings(settings, codec).fold(
+    validateServerSettings(settings).fold(
       error => illegal(error),
       _ =>
         receive(State.Init).flatMap {
