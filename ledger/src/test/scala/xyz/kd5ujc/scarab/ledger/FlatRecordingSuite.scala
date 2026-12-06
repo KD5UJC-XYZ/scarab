@@ -64,6 +64,33 @@ class FlatRecordingSuite extends munit.FunSuite:
     )
   }
 
+  test(
+    "a collection's elements are delimited: no element and an empty one, one with a comma and two"
+  ) {
+    differ("empty")(Vector.empty[String], Vector(""))
+    differ("comma")(Vector("a,b"), Vector("a", "b"))
+    differ("nested")(
+      Vector(Vector("a"), Vector.empty[String]),
+      Vector(Vector.empty[String], Vector("a"))
+    )
+  }
+
+  test("a script's argument: two 33-byte byte strings differing in their last byte") {
+    val a = Bytes(Vector.fill(33)(1.toByte))
+    val b = Bytes(Vector.fill(32)(1.toByte) :+ 2.toByte)
+    differ("bytes")(
+      xyz.kd5ujc.scarab.uplc.PlutusData.B(a),
+      xyz.kd5ujc.scarab.uplc.PlutusData.B(b)
+    )
+  }
+
+  test("a stored proposal's bytes: a ratio written 2/4 and written 1/2") {
+    // `#6.30([2, 4])` and `#6.30([1, 2])`: one value decoded, two proposals stored
+    def proposal(hex: String) =
+      ParamUpdate(Map(10 -> Bytes.fromHex(hex).fold(e => fail(e.message), identity)))
+    differ("proposal")(proposal("d81e820204"), proposal("d81e820102"))
+  }
+
   test("a value whose text is Object.toString's fails the recording") {
     final class Opaque
     intercept[munit.FailException](FlatRecording.cell(List(new Opaque)))

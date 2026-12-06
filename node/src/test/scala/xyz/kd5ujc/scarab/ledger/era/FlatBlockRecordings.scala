@@ -35,20 +35,28 @@ object FlatBlockRecordings:
     * omits), the first 16 hex digits of the SHA-256 of the three.
     */
   def state[E <: EraTag](ls: LedgerState[E])(using sbe: ShelleyBasedEra[E]): String =
+    stateBy(ls, canonical)
+
+  /** [[state]] with the canonical text `canon`: [[canonical]] for the flat block recordings,
+    * [[xyz.kd5ujc.scarab.ledger.FlatRecording.canonical]] for the flat rules' (`FlatRuleCells`).
+    */
+  def stateBy[E <: EraTag](ls: LedgerState[E], canon: Any => String)(using
+      sbe: ShelleyBasedEra[E]
+  ): String =
     given ProtVer = ProtVer(Word64.fromUnsigned(9), Word64.zero)
     val codecs = ReferenceRefusalSuite
       .stateCodecs(ReferenceBuild.Release11_1)
       .fold(e => Assertions.fail(e.message), identity)
     FlatRecordings.digest(
       codecs.ledgerState[E].encodeUnchecked(ls) ++
-        Bytes.fromArray(utxoText(ls.utxo.utxo.utxo).getBytes(StandardCharsets.UTF_8)) ++
-        Bytes.fromArray(canonical(ls).getBytes(StandardCharsets.UTF_8))
+        Bytes.fromArray(utxoText(ls.utxo.utxo.utxo, canon).getBytes(StandardCharsets.UTF_8)) ++
+        Bytes.fromArray(canon(ls).getBytes(StandardCharsets.UTF_8))
     )
 
   /** `a` as text that two equal values share however their maps and sets were built
     * ([[xyz.kd5ujc.scarab.ledger.FlatRecording.canonical]]).
     */
-  def canonical(a: Any): String = xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(a)
+  def canonical(a: Any): String = xyz.kd5ujc.scarab.ledger.FlatRecording.canonicalOfBlocks(a)
 
   /** The node's UTxO set (`Utxo`) as text, every field its equality compares: each change of the
     * diff with its stamp, each resident entry, the stake and pointer stake, the coin, count, stamp
@@ -56,14 +64,14 @@ object FlatBlockRecordings:
     * were read from, with their value's size, reference script and address as read, every
     * collection sorted.
     */
-  private def utxoText(u: Utxo): String =
+  private def utxoText(u: Utxo, canon: Any => String): String =
     def in(i: xyz.kd5ujc.scarab.ledger.TxIn): String = UtxoCodecs.txIn.encodeUnchecked(i).hex
     // the output as the reference writes it, then the bytes it was read from, its value's size, the
     // reference script it holds (which the encoding reads again from the bytes) and its address as
     // read (its kind and credentials, which the encoding writes as the address's bytes alone)
     def out(o: xyz.kd5ujc.scarab.ledger.TxOut): String =
       s"${UtxoCodecs.txOut.encodeUnchecked(o).hex}/${o.raw.hex}/${o.valueSize}/" +
-        s"${canonical(o.scriptRef)}/${canonical(o.address)}"
+        s"${canon(o.scriptRef)}/${canon(o.address)}"
     val diff = u.diff.toVector
       .map((i, c) => s"${in(i)} ${c.stamp} ${c.out.fold("-")(out)}")
       .sorted

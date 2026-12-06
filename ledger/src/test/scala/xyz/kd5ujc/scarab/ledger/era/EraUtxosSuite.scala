@@ -623,6 +623,19 @@ class EraUtxosSuite extends munit.FunSuite:
       pwc.pwcCostModel
     )(using pwc.plutusLanguage)
     assertNotEquals(pwc, other)
+    // a context is the request the evaluator is given, its arguments as data whole
+    val request = PlutusWithContext.evalRequest(pwc)
+    assertEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(pwc),
+      "W" + xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(request)
+    )
+    val changed =
+      request.copy(args = request.args.updated(0, xyz.kd5ujc.scarab.uplc.PlutusData.I(BigInt(1))))
+    assertNotEquals(request, changed)
+    assertNotEquals(
+      xyz.kd5ujc.scarab.ledger.FlatRecording.cell(request),
+      xyz.kd5ujc.scarab.ledger.FlatRecording.cell(changed)
+    )
     assertNotEquals(
       xyz.kd5ujc.scarab.ledger.FlatRecording
         .cell(FailureDescription.PlutusFailure(EvalFailure.OutOfBudget, pwc)),

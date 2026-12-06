@@ -231,7 +231,12 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     recordedAs(
       s"${j.name} ${build.name} $validation",
       Vector(eraJudgment(j, validation, build) match
-        case Left(failures) => FlatRuleCells.refused(failures.toList)
+        case Left(failures) =>
+          // and each missing redeemer's purpose as the reference's encoder writes it: its index,
+          // and a spending purpose's input with the output it resolves to
+          FlatRuleCells.refused(failures.toList) + ":" +
+            xyz.kd5ujc.scarab.ledger.FlatRecording
+              .cell(failures.toList.flatMap(missingRedeemers(j)))
         case Right((_, _, events)) =>
           era match
             case Outcome.Accepted(state, counted) =>
@@ -239,6 +244,17 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
             case refused => fail(s"${j.name}: $refused"))
     )
     era
+
+  /** The purposes of a `MissingRedeemers` failure in their stored form
+    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    */
+  private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
+    f match
+      case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+            AlonzoUtxowPredFailure.MissingRedeemers(ps)
+          ) =>
+        ps.toList.map((p, h) => (BabbageRecorded.storedPurpose(j)(p), h))
+      case _ => Nil
 
   /** [[same]] under every build and both policies, each outcome by its build and policy. */
   private def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =

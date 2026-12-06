@@ -23,30 +23,70 @@ object FlatRecording:
   /** The digest of `text` 's UTF-8 bytes. */
   def digest(text: String): String = digest(text.getBytes(StandardCharsets.UTF_8))
 
-  /** `a` as text that two equal values share however their maps and sets were built: a case class
-    * by its name and its fields, a map's entries and a set's elements sorted by their text (as the
-    * persisted encoders sort them), a sequence (a `Chain`, an array) in its order, anything else by
-    * its `toString`, which must not be `Object` 's (a class and an identity hash). Recursive over
-    * the value's nesting, which the recorded values keep shallow.
+  /** `a` as text that two equal values share however their maps and sets were built, and that tells
+    * any two unequal ones apart: every piece is self-delimiting, a leaf its text's length, `:` and
+    * the text, a collection its kind, its size and its elements (a map's entries and a set's
+    * elements sorted by their text, as the persisted encoders sort them; a sequence, a `Chain` and
+    * an array in their order), a case class its name and its fields. A script with its context
+    * (`PlutusWithContext`) is the request the evaluator is given (`PlutusWithContext.evalRequest`):
+    * the script, its arguments as data, the cost model and the budget. A leaf's text is its
+    * `toString`, which must not be `Object` 's (a class and an identity hash). Recursive over the
+    * value's nesting, which the recorded values keep shallow.
     */
   def canonical(a: Any): String = a match
     case m: scala.collection.Map[?, ?] =>
       m.iterator
-        .map((k, v) => s"${canonical(k)}->${canonical(v)}")
+        .map((k, v) => s"${canonical(k)}${canonical(v)}")
+        .toVector
+        .sorted
+        .mkString(s"M${m.size}{", "", "}")
+    case xs: scala.collection.Set[?] =>
+      xs.iterator.map(canonical).toVector.sorted.mkString(s"S${xs.size}{", "", "}")
+    case xs: Iterable[?] =>
+      val all = xs.iterator.map(canonical).toVector
+      all.mkString(s"L${all.size}[", "", "]")
+    case xs: cats.data.Chain[?] =>
+      val all = xs.iterator.map(canonical).toVector
+      all.mkString(s"L${all.size}[", "", "]")
+    case xs: Array[?] => xs.iterator.map(canonical).mkString(s"L${xs.length}[", "", "]")
+    case pwc: xyz.kd5ujc.scarab.ledger.era.PlutusWithContext =>
+      s"W${canonical(xyz.kd5ujc.scarab.ledger.era.PlutusWithContext.evalRequest(pwc))}"
+    case p: Product if p.productArity > 0 =>
+      p.productIterator
+        .map(canonical)
+        .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
+    case null  => "N"
+    case other =>
+      // a value whose text is `Object.toString` 's, its class and identity hash, is no content: two
+      // runs would differ, and equal values too
+      val text = other.toString
+      if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
+      then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
+      leaf(text)
+
+  /** A text that delimits itself: its length, `:` and the text. */
+  private def leaf(text: String): String = s"${text.length}:$text"
+
+  /** The canonical text the flat block recordings were made with
+    * (`fixtures/pre-conway-flat-blocks`, frozen with them): pieces joined by commas, a leaf by its
+    * `toString`.
+    */
+  def canonicalOfBlocks(a: Any): String = a match
+    case m: scala.collection.Map[?, ?] =>
+      m.iterator
+        .map((k, v) => s"${canonicalOfBlocks(k)}->${canonicalOfBlocks(v)}")
         .toVector
         .sorted
         .mkString("{", ",", "}")
     case xs: scala.collection.Set[?] =>
-      xs.iterator.map(canonical).toVector.sorted.mkString("#{", ",", "}")
-    case xs: Iterable[?]        => xs.iterator.map(canonical).mkString("[", ",", "]")
-    case xs: cats.data.Chain[?] => xs.iterator.map(canonical).mkString("[", ",", "]")
-    case xs: Array[?]           => xs.iterator.map(canonical).mkString("[", ",", "]")
+      xs.iterator.map(canonicalOfBlocks).toVector.sorted.mkString("#{", ",", "}")
+    case xs: Iterable[?]        => xs.iterator.map(canonicalOfBlocks).mkString("[", ",", "]")
+    case xs: cats.data.Chain[?] => xs.iterator.map(canonicalOfBlocks).mkString("[", ",", "]")
+    case xs: Array[?]           => xs.iterator.map(canonicalOfBlocks).mkString("[", ",", "]")
     case p: Product if p.productArity > 0 =>
-      p.productIterator.map(canonical).mkString(s"${p.productPrefix}(", ",", ")")
-    case null  => "null"
+      p.productIterator.map(canonicalOfBlocks).mkString(s"${p.productPrefix}(", ",", ")")
+    case null => "null"
     case other =>
-      // a value whose text is `Object.toString` 's, its class and identity hash, is no content: two
-      // runs would differ, and equal values too
       val text = other.toString
       if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
       then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
@@ -97,6 +137,7 @@ trait FlatRecorded extends munit.FunSuite:
 
   private val current = scala.util.DynamicVariable[Option[String]](None)
   private val registered = java.util.concurrent.ConcurrentLinkedQueue[String]()
+  private val passed = java.util.concurrent.ConcurrentLinkedQueue[String]()
   private val judgments =
     java.util.concurrent.ConcurrentLinkedQueue[(String, String, Vector[String])]()
 
@@ -124,11 +165,15 @@ trait FlatRecorded extends munit.FunSuite:
       current.withValue(Some(name)) {
         val _ = body
       }
+      val mine = judgments.asScala.filter(_._1 == name).toVector
+      // a recorded test that judges nothing holds nothing: it fails, recording or not
+      assert(mine.nonEmpty, s"$name: no case judged")
       if recordingTo.isEmpty then
-        val mine = judgments.asScala.filter(_._1 == name).toVector
         val recorded = expected.filter(_._1.startsWith(s"$name|"))
         assertEquals(mine.map(_._2).toSet, recorded.keySet, s"$name: the cases judged")
         assert(recorded.nonEmpty, s"$name: no recorded case")
+      // only a test that passed whole, its comparisons with the deleted code among them, is written
+      val _ = passed.add(name)
     }
 
   /** The cells `cells` of the judgment of the case `key` in the running [[recordedTest]], the `n`
@@ -165,7 +210,10 @@ trait FlatRecorded extends munit.FunSuite:
       )
 
   override def afterAll(): Unit =
-    recordingTo.foreach { dir =>
+    // a recording is written only where every recorded test passed: a row of a failed test, or of
+    // a run that stopped, never reaches it
+    val all = registered.asScala.toSet
+    recordingTo.filter(_ => all.nonEmpty && all.subsetOf(passed.asScala.toSet)).foreach { dir =>
       val rows = judgments.asScala.toVector
         .map((_, id, cells) => (id, cells))
         .sortBy(_._1)

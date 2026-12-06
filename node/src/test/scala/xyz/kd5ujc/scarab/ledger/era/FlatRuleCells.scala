@@ -14,11 +14,14 @@ object FlatRuleCells:
   def refused(failures: Iterable[Any]): String = "R:" + FlatRecording.cell(failures.toList)
 
   /** An admission: `A:`, the digest of the ledger state after it as the flat block recordings take
-    * it ([[FlatBlockRecordings.state]]), and the cell of each of `more` (the events told, the
-    * counters), each after a `:`.
+    * it, with this recording's canonical text ([[FlatBlockRecordings.stateBy]]), and the cell of
+    * each of `more` (the events told, the counters), each after a `:`.
     */
   def admitted[E <: EraTag](ls: LedgerState[E], more: Any*)(using ShelleyBasedEra[E]): String =
-    ("A" +: FlatBlockRecordings.state(ls) +: more.map(FlatRecording.cell)).mkString(":")
+    ("A" +: FlatBlockRecordings.stateBy(ls, FlatRecording.canonical) +: more.map(
+      FlatRecording.cell
+    ))
+      .mkString(":")
 
   /** An admission whose state is not a ledger state (UTXO's, UTXOW's): `A:` and the cell of the
     * state's canonical text, then the cell of each of `more`.

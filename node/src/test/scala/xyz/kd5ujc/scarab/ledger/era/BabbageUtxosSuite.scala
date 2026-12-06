@@ -619,17 +619,26 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     val kept = c.kept.getOrElse(right(s"${c.name} update")(KeptUpdate.fromStored[Babbage](c.u)))
     val gov = right(s"${c.name} governance")(ShelleyGovStateRecord.fromStored[Babbage](c.gov))
     val pp = PParams[Babbage](right(s"${c.name} parameters")(BabbagePParams.fromStored(c.pp)))
+    assertEquals(typed, flatPpup(c), c.name)
+    // the stored governance state the era rule's leaves once written back (each proposal's stored
+    // bytes among it), as the flat rule's was compared, then the events
     recordedAs(
       c.name,
       Vector(
         PpupRun.run(c.globals, PpupEnv(slotNo(c.slot), pp, c.genDelegs), Some(kept), gov) match
           case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
           case Right(Right((after, events))) =>
-            FlatRuleCells.admittedValue(after, events.toList)
+            FlatRuleCells.admittedValue(
+              ShelleyGovStateRecord.toStored[Babbage](
+                after,
+                c.gov,
+                xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+              ),
+              events.toList
+            )
           case Left(defect) => fail(s"${c.name}: era defect $defect")
       )
     )
-    assertEquals(typed, flatPpup(c), c.name)
     typed
 
   private def ok[A](a: A): Either[List[PpupFailure], A] = Right(a)

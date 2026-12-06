@@ -673,6 +673,13 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       case other => fail(s"not the flat UTXOS's translation failure: $other")
     eraJudgment(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev) match
       case Left(failures) =>
+        failures.toList match
+          case List(
+                AlonzoUtxoPredFailure.ValueNotConservedUTxO(_),
+                AlonzoUtxoPredFailure.BadInputsUTxO(ins)
+              ) =>
+            assertEquals(ins.toSortedSet.unsorted, Set(spent), "the missing input")
+          case other => fail(s"not the value and the missing input: $other")
         recordedAs("missing input", Vector(FlatRuleCells.refused(failures.toList)))
       case Right(_) => fail("the case without its input is accepted")
   }

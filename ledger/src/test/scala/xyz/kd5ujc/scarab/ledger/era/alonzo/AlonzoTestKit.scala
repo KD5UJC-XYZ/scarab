@@ -138,7 +138,7 @@ object AlonzoTestKit extends munit.Assertions:
 
   /** Alonzo's consumed and produced values and minimum fee of `era` (`getConsumedValue`,
     * `getProducedValue`, `getMinFeeTxUtxo`), each credential's deposit and each pool read from
-    * `cert`, against the flat UTXO's ([[flatBalance]]); the flat values returned.
+    * `cert`, against the flat UTXO's ([[flatBalance]]); the era's values returned, once equal.
     */
   def sameBalance(
       era: AlonzoTx,
@@ -164,9 +164,9 @@ object AlonzoTestKit extends munit.Assertions:
     )
     val produced = u.getProducedValue(eraPp, pools.contains, body)
     val minFee = u.getMinFeeTxUtxo[TxLevel.Top](eraPp, era, utxo)
-    val expected = flatBalance(flat, known, pp, cert)
-    assertEquals((consumed.stored, produced.stored, minFee.value), expected, what)
-    expected
+    val values = (consumed.stored, produced.stored, minFee.value)
+    assertEquals(values, flatBalance(flat, known, pp, cert), what)
+    values
 
   /** The transactions of the Preview ImmutableDB chunks (`fixtures/haskell-immutable/preview`), cut
     * by the lengths `expected-blocks.tsv` lists, in order: each block a `[era tag, block]`, all of
