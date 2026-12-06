@@ -419,8 +419,8 @@ A claim of compatibility needs evidence a reader can check:
 ## Commits and pull requests
 
 - Give the PR a conventional title such as `docs(readme): shorten the navigation labels`. The scope in
-  parentheses is optional. Use `!` before the colon for a breaking change. If the PR policy check fails,
-  open its Actions run summary for the reason.
+  parentheses is optional. Use `!` before the colon for a breaking change. Open the Actions run summary to see which PR policy rule failed.
+  If the workflow fails while fetching inputs, open the failed step’s log.
 - Small, logical commits. The subject says what changed in the imperative or as a statement, and
   names the evidence when the change was driven by data (for example "... (Preview slot 65493476)").
 - Describe the why in the body when it is not obvious; reference roadmap IDs.

@@ -121,12 +121,12 @@ def report_failure(message):
     summary = os.environ.get("GITHUB_STEP_SUMMARY") if os.environ.get("SCARAB_REPORT_POLICY_FAILURE") == "true" else None
     if summary:
         # Reasons can include paths from the PR. Keep each reason on one line and render it as literal text.
-        reason = " ".join(str(message).split()).encode("utf-8", "backslashreplace").decode()
+        reason = "".join(char if char.isprintable() and char != "\\" else ascii(char)[1:-1] for char in str(message))
         if len(reason) > 8000:
             reason = reason[:8000] + "…"
         print("::error title=PR policy failed::" + reason.replace("%", "%25"), file=sys.stderr)
         with Path(summary).open("a", encoding="utf-8") as output:
-            print(f"## PR policy failed\n\n<p>{html.escape(reason)}</p>\n", file=output)
+            print(f"## PR policy failed\n\n<pre><code>{html.escape(reason)}</code></pre>\n", file=output)
         raise SystemExit(1)
     raise SystemExit(f"PR policy failed: {message}")
 
@@ -403,8 +403,9 @@ def check_posted_review(pr, level, files, evidence, merge_base, series=None):
     reviewed = ", ".join(sorted(h[:9] for h in stamps)) or "none"
     raise PolicyError(
         f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
-        f"{merge_base[:9]}: keep the PR in draft until another contributor submits a GitHub review of this head, "
-        "or the PR author posts a Codex review of the head (scripts/codex_review.py; after commits since a "
+        f"{merge_base[:9]}: keep the PR in draft. For a human contribution, ask another contributor to submit a GitHub "
+        "review of this head. For agent work, the PR author posts the independent read-only Codex review of the "
+        "head (scripts/codex_review.py; after commits since a "
         "reviewed head that is still an ancestor, with the merge base unchanged, --base that head; otherwise a "
         "review of the whole diff). A rebase past changes that touch none of the pull request's files carries the "
         "earlier head's review over; one onto a change of those files, a changed hunk, or a commit added or dropped "
