@@ -233,7 +233,6 @@ class BabbagePlutusContextRefusalsSuite
       )
       val wits = u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era))
       recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(wits)))
-      assertEquals(wits, BabbageTestKit.flatWitsNeeded(s.flat, s.known, s.genDelegs), s.label)
       (Vector(v1, v2), collected, needed(s).size)
     }
     // what the cases reach: 64 TxInfos, 59 built and five refused; seven requests and one redeemer

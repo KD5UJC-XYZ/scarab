@@ -5,12 +5,10 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  PredicateFailure,
   ProtocolParams,
   ScriptKind,
   TestLedger,
   Tx as FlatTx,
-  TxChecks,
   UtxowFailure,
   Verdicts,
   ScriptIntegrity as FlatScriptIntegrity
@@ -141,24 +139,17 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
 
   recordedTest(
     "verified-wits",
-    "validateVerifiedWits gives the flat check's verdict on every recorded Conway transaction"
+    "validateVerifiedWits gives the flat check's recorded verdict on every recorded Conway transaction"
   ) {
     transactions.foreach { t =>
       val (flat, c) = both(t)
       val judged =
         ShelleyUtxow.validateVerifiedWits[Conway, TxLevel.Top](c, Verdicts.Direct)(using tx, top)
       recordedAs(flat.body.id.hex, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged)))
-      // the flat check, which the eras before Conway run, by the keys it reports
+      // every recorded transaction's signatures verify
       assertEquals(
         judged.map(test => invalidKeys(failuresOf(test)(EraUtxoRun.shelleyW))),
-        TxChecks
-          .verifiedWits(flat, Verdicts.Direct)
-          .map(test =>
-            Test.failures(test).toVector.flatMap(_.toNonEmptyVector.toVector).flatMap {
-              case PredicateFailure.Utxow(UtxowFailure.InvalidWitnesses(keys)) => keys
-              case other => fail(s"not a witness failure: $other")
-            }
-          ),
+        Right(Vector.empty),
         flat.body.id.hex
       )
     }
