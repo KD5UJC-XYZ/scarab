@@ -31,6 +31,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.state.{ChainAccountState, Coin, VocabError}
 import xyz.kd5ujc.scarab.network.{LocalTxSubmissionServer, NetworkError}
+import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.network.selection.FailureClass
 import xyz.kd5ujc.scarab.node.{Disposition, FailurePolicy, Fault, Peer, SessionEnd}
 import xyz.kd5ujc.scarab.node.forge.BlockBuilder
@@ -89,22 +90,26 @@ class ConwayHeldSuite extends FunSuite:
     val ledger = TxKit.ledger(2)
     val conway =
       Entry(Held.InConway(admitted(ledger)), 1L, 7L, scala.concurrent.duration.Duration.Zero)
-    val flat = Entry(Era.Conway, parsed.parts, parsed.tx, 1L, 7L)
+    val flat = InEra.Flat(Era.Conway, EraTx(parsed.parts, parsed.tx))
+    val units = parsed.tx.witnesses.totalExUnits
     assertEquals(conway.era, Era.Conway)
     assertEquals(conway.id, flat.id)
     assertEquals(conway.raw, flat.raw)
-    assertEquals(conway.size, flat.size)
+    assertEquals(conway.size, flat.raw.size)
     assertEquals(conway.leiosTx, None)
     // the measure: `sizeTxF` and the redeemers' units of the era's transaction, as of the flat one
-    assertEquals(Capacity.measure(conway), Capacity.measure(flat))
+    assertEquals(
+      Capacity.measure(conway),
+      TxMeasure(parsed.tx.size + Capacity.PerTxOverhead, units.mem, units.steps, 7L)
+    )
     // the read set: every input of the era's body, the flat one's spent, reference and collateral
     assertEquals(
       MempoolState.readSet(Vector(conway.held.in)).toSet,
-      MempoolState.readSet(Vector(flat.held.in)).toSet
+      MempoolState.readSet(Vector(flat)).toSet
     )
     assertEquals(
       LocalMonitor.wrapTx(conway.era, conway.raw),
-      LocalMonitor.wrapTx(flat.era, flat.raw)
+      LocalMonitor.wrapTx(Era.Conway, flat.raw)
     )
   }
 

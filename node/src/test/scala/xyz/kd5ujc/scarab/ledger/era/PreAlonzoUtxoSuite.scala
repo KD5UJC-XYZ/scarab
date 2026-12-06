@@ -498,7 +498,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
   private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
     eraJudgment(j, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
       case Left(failures) =>
-        LocalSubmission.reasonItem(
+        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
           Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, failures.map(flatOf))),
           Some(protocolEra)
         )

@@ -239,7 +239,7 @@ object ConwayFailureCbor:
     * attributes (`makeAddress`, `:255-262`), so two addresses with one root are one address. A root
     * that did not parse, which Conway's decoder refuses, falls back to the address's bytes.
     */
-  private val addrOrder: cats.Order[xyz.kd5ujc.scarab.ledger.Address] =
+  private[ntc] val addrOrder: cats.Order[xyz.kd5ujc.scarab.ledger.Address] =
     import xyz.kd5ujc.scarab.ledger.Address.Kind
     import xyz.kd5ujc.scarab.ledger.{Credential as FlatCredential, Ptr}
     val credentials = summon[cats.Order[FlatCredential]]
@@ -419,7 +419,7 @@ object ConwayFailureCbor:
       case WrongNetwork(network, addresses) =>
         Right(build { w =>
           w.array(3).uint(7).uint(network.wire)
-          set(w, addresses.toSortedSet.toList)((k, a) => { k.bytes(a.raw); () })(using addrOrder)
+          FailureCbor.addressSet(w, addresses.toSortedSet.toList)(addrOrder); ()
         })
       case WrongNetworkWithdrawal(network, accounts) =>
         Right(build { w =>

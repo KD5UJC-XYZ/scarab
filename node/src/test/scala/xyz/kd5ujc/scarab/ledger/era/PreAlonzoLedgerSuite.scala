@@ -157,6 +157,9 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   /** The era's injection of Shelley's UTXO failures under `build`. */
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[E]
 
+  /** The era's witness of the mempool's eras, whose refusal encoder writes its failures. */
+  protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[E]
+
   /** An era failure of UTXO as the flat failure it projects to. */
   protected def projectUtxo(f: UtxoPredFailure[E]): UtxoFailure
 
@@ -400,7 +403,65 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     yield
       val era = eraOutcome(j, validation, build)
       sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
+      sameBytes(j, validation, build)
+      sameRun(j, validation, build)
       (build, validation) -> era
+
+  /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
+    * case's state at `mkMempoolEnv` of its slot, its governance state written back into the node's
+    * record, under `build` and `validation`: the era LEDGER's failures, or the flat rules' state.
+    */
+  private def sameRun(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
+    val run = mempoolEra.run
+    val context = contextOf(j.at, validation, build)
+    val globals = j.globals.copy(ledger = j.globals.ledger.copy(referenceBuild = build))
+    val judging = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolRun.Judging(
+      globals,
+      context.netId,
+      context.systemStart,
+      context.epochInfo,
+      j.ctx(validation, build).evaluator,
+      j.ctx(validation, build).verdicts,
+      j.ctx(validation, build).decoder
+    )
+    val what = s"${j.name} ($validation, $build): the pool's run"
+    val outcome = run.applyTxWithValidation(
+      judging,
+      run.mkMempoolEnv(j.slot, paramsOf(j.state), j.account),
+      j.state,
+      j.typed,
+      validation
+    )
+    (outcome, eraFailures(j, validation, build), flatOutcome(j, validation, build)) match
+      case (Right(Left(refused)), Left(failures), _) =>
+        assertEquals(refused.failures, failures, what)
+      case (Right(Right((after, _))), _, Outcome.Accepted(state)) =>
+        assertEquals(after, state, what)
+      case other => fail(s"$what: $other")
+
+  /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
+    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the
+    * pool's switch to the era rules).
+    */
+  private def sameBytes(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
+    (
+      eraFailures(j, validation, build),
+      PreConwayLedgerRun
+        .flatLedger[E](j.globals, j.ctx(validation, build), j.account, j.state, j.flat)
+    ) match
+      case (Left(eraFails), RuleT.Outcome.Refused(flatFails)) =>
+        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+          .applyTxError(protocolEra, flatFails.toList.toVector) match
+          case Right(Some(flat)) =>
+            assertEquals(
+              xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
+                .applyTxError(mempoolEra, eraFails)
+                .map(_.hex),
+              Right(flat.hex),
+              s"${j.name} ($validation, $build): the era's bytes"
+            )
+          case _ => ()
+      case _ => ()
 
   /** The outcome under 11.1 and `All`, held to the flat rule's under every build and policy. */
   protected def everyWay(j: Judged): Outcome = everyOutcome(j).head._2
@@ -529,7 +590,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
     eraFailures(j, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
       case Left(failures) =>
-        LocalSubmission.reasonItem(
+        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
           Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, failures.map(flatLOf))),
           Some(protocolEra)
         )
@@ -542,8 +603,23 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     recorded.foreach { r =>
       val o = everyWay(r.judged)
       assert(o.isInstanceOf[Outcome.Refused], s"${r.judged.name}: $o")
-      // the era LEDGER's failures, every one recorded, are the reference's refusal byte for byte
+      // the era LEDGER's failures, every one recorded, are the reference's refusal byte for byte,
+      // through the flat encoder and through the era's (`LedgerFailureCbor`), the pool's since #85
       assertEquals(refusalItem(r.judged), Right(r.reason), r.judged.name)
+      eraFailures(r.judged, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
+        case Left(failures) =>
+          assertEquals(
+            LocalSubmission.reasonItem(
+              Rejection.EarlierRefused(
+                r.judged.flat.body.id,
+                xyz.kd5ujc.scarab.node.mempool.EarlierRefusal(mempoolEra, failures)
+              ),
+              Some(protocolEra)
+            ),
+            Right(r.reason),
+            s"${r.judged.name}: the era's encoder"
+          )
+        case Right(_) => fail(s"${r.judged.name}: not refused")
       // LEDGERS on it alone: to its first failure, as the flat LEDGERS raises it
       everySeq(r.judged.at, Vector(r.judged.flat -> r.judged.typed), RuleT.Policy.FirstFailure)
         .foreach {
@@ -932,6 +1008,8 @@ class ShelleyEraLedgerSuite
     ):
   import PreAlonzoUtxoSuite.{flatPpupOf, flatShelleyOf}
 
+  protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[Shelley] =
+    xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SShelley
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Shelley]] =
     ShelleyTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Shelley] =
@@ -1101,6 +1179,8 @@ class AllegraEraLedgerSuite
     ):
   import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
 
+  protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[Allegra] =
+    xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAllegra
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Allegra]] =
     AllegraTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Allegra] =
@@ -1187,6 +1267,8 @@ class MaryEraLedgerSuite
     ):
   import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
 
+  protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[Mary] =
+    xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SMary
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Mary]] =
     MaryTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =

@@ -42,5 +42,13 @@
   "object node.mempool.ConwayUnjudged": null,
   "val node.mempool.ConwayRead#raw": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.mempool.ConwayRead.translated"
+   ],
+   "reason": "a Babbage transaction translated into Conway held with the parts it was read from, whose bytes the translation keeps: the reference's translated GenTx holds the transaction alone"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/ConwayPool.scala"
 }

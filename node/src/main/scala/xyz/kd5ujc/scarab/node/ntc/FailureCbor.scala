@@ -64,6 +64,64 @@ object FailureCbor:
       value: (W, V) => Unit
   )(using ProtVer): W = put(w, entries)(using Wire.sortedMapOf(element(key), element(value)))
 
+  /** An address of a set as the reference holds and writes it (`Set Addr`): a Shelley address, its
+    * bytes, which the reader normalised as `putAddr` writes them; a bootstrap address decoded, its
+    * reference equality and order those of the derived `Ord Byron.Address` over its root, its
+    * attributes and its type (`ByronAddress` 's), written again as `putAddr` writes it (`serialize
+    * byronProtVer byronAddr`, `libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs: 278-281`,
+    * cardano-ledger f649f975); one whose decoding the reader did not keep, its bytes.
+    */
+  private enum SetAddress:
+    case Shelley(address: Address)
+    case Bootstrap(
+        key: (Bytes, Option[Bytes], Option[Long], Vector[(BigInt, Bytes)], Int),
+        bytes: Bytes
+    )
+    case Undecoded(bytes: Bytes)
+
+  private object SetAddress:
+    def of(a: Address): SetAddress = a.kind match
+      case _: Address.Kind.Shelley => Shelley(a)
+      case _: Address.Kind.Byron =>
+        byron.ByronAddress
+          .decode(a.raw)
+          .fold(
+            _ => Undecoded(a.raw),
+            b =>
+              Bootstrap(
+                (b.root, b.derivationPath, b.networkMagic, b.unparsedAttributes, b.addrType),
+                b.canonical
+              )
+          )
+
+  /** A set of addresses (`EncCBOR (Set Addr)`) in the reference's order, the derived `Ord Addr`
+    * (`Address.hs:167-170`, cardano-ledger f649f975): a Shelley address before a bootstrap one, the
+    * Shelley ones by `shelley`, the bootstrap ones by root, attributes and type (the derived `Ord`
+    * of a Byron `Address`, [[byron.ByronAddress]]); two encodings of one bootstrap address one
+    * element.
+    */
+  private[ntc] def addressSet(w: W, addresses: Iterable[Address])(shelley: Order[Address])(using
+      ProtVer
+  ): W =
+    import scala.math.Ordering.Implicits.seqOrdering
+    val bootstrap = Ordering[(Bytes, Option[Bytes], Option[Long], Seq[(BigInt, Bytes)], Int)]
+    given Order[SetAddress] = Order.from {
+      case (SetAddress.Shelley(x), SetAddress.Shelley(y))           => shelley.compare(x, y)
+      case (SetAddress.Shelley(_), _)                               => -1
+      case (_, SetAddress.Shelley(_))                               => 1
+      case (SetAddress.Bootstrap(x, _), SetAddress.Bootstrap(y, _)) => bootstrap.compare(x, y)
+      case (SetAddress.Bootstrap(_, _), SetAddress.Undecoded(_))    => -1
+      case (SetAddress.Undecoded(_), SetAddress.Bootstrap(_, _))    => 1
+      case (SetAddress.Undecoded(x), SetAddress.Undecoded(y)) =>
+        summon[Order[Bytes]].compare(x, y)
+    }
+    set(w, addresses.map(SetAddress.of))((k, a) =>
+      a match
+        case SetAddress.Shelley(address)    => k.bytes(address.raw); ()
+        case SetAddress.Bootstrap(_, bytes) => k.bytes(bytes); ()
+        case SetAddress.Undecoded(bytes)    => k.bytes(bytes); ()
+    )
+
   private[ntc] def maybe[A](w: W, a: Option[A])(each: (W, A) => Unit): W =
     put(w, a)(using Wire.strictMaybe(element(each)))
 

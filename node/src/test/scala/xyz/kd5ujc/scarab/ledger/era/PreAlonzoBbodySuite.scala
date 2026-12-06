@@ -683,7 +683,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
         assertEquals(failures.map(flatLOf).toList, flat, c.what)
         // and under 11.1, the reference's refusal byte for byte
         if build == ReferenceBuild.Release11_1 then
-          val encoded = LocalSubmission.reasonItem(
+          val encoded = xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
             Rejection.Ledger(
               LedgerFailure.Rejected(
                 r.tx.body.id,

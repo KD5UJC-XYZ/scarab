@@ -541,7 +541,7 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
     only.foreach { r =>
       val failures = belowLedger(r)
       assertEquals(
-        LocalSubmission.reasonItem(
+        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
           Rejection.Ledger(LedgerFailure.Rejected(r.id, failures)),
           Some(protocolEra)
         ),

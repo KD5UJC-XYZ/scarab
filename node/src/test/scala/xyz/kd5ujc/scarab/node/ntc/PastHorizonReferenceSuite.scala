@@ -69,6 +69,7 @@ import xyz.kd5ujc.scarab.node.mempool.{
   LocalSubmission,
   MempoolEnv,
   MempoolState,
+  PoolLedger,
   Source
 }
 import xyz.kd5ujc.scarab.protocol.Era
@@ -212,6 +213,38 @@ class PastHorizonReferenceSuite extends FunSuite:
       case Left(defect) => fail(s"not judged: ${defect.message}")
       case Right(_)     => None
 
+  /** The pool's own path on a case of era `E` (#85): a pool whose ledger is the recorded state
+    * ticked to the slot after the tip ([[PoolLedger.of]], the era's LEDGER on the era's types),
+    * judged with the clock of the cluster's era history at the tip, `MempoolState.add`, and
+    * `LocalSubmission.reasonItem` in the era's encoding.
+    */
+  private def replayPool[E <: EraTag](r: Recorded, era: Era)(using
+      sbe: ShelleyBasedEra[E]
+  ): Option[Bytes] =
+    val setup = setupOf(r)
+    val nes = stateOf[E](r)
+    val env = MempoolEnv(
+      setup.globals,
+      setup.geometry,
+      xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
+      xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder,
+      clock = Some(_ => clockAt(setup, era, nes.epoch.toBigInt, r.tip))
+    )
+    val slot = SlotNo.fromBigInt(r.tip + 1).fold(e => fail(e.toString), identity)
+    val ticked = Sts(Tick.sts[E])(env.rules, (), nes, slot).fold(e => fail(e.show), identity)
+    val ledger = PoolLedger
+      .of(xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(sbe, ticked), setup.globals.referenceBuild)
+      .fold(f => fail(s"$f"), _.fold(u => fail(s"$u"), identity))
+    val pool = MempoolState.empty(Right(ledger), r.tip, None)
+    LocalSubmission
+      .unwrap(r.item)
+      .flatMap(tx => pool.add(tx, env, Source.Local).map(_ => ()))
+      .fold(
+        rejection =>
+          Some(LocalSubmission.reasonItem(rejection, Some(era)).fold(e => fail(s"$e"), identity)),
+        _ => None
+      )
+
   private def replayConway(r: Recorded): Option[Bytes] =
     val setup = setupOf(r)
     val nes = stateOf[Conway](r)(using ShelleyBasedEra.SConway)
@@ -251,6 +284,13 @@ class PastHorizonReferenceSuite extends FunSuite:
           )
         case _ => replayConway(r)
       assertEquals(ours.map(_.hex), r.reason.map(_.hex))
+      // before Conway, the pool's own path on the era rules too (#85)
+      val pooled = r.era match
+        case Era.Alonzo => Some(replayPool[Alonzo](r, Era.Alonzo)(using ShelleyBasedEra.SAlonzo))
+        case Era.Babbage =>
+          Some(replayPool[Babbage](r, Era.Babbage)(using ShelleyBasedEra.SBabbage))
+        case _ => None
+      pooled.foreach(p => assertEquals(p.map(_.hex), r.reason.map(_.hex), "the pool's era rules"))
     }
   }
 

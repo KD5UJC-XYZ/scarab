@@ -85,7 +85,7 @@ extension (l: ConwayPoolLedger)
     case Held.InConway(held) =>
       l.admit(held.read, ConwayPoolEnv.of(env, tipSlot + 1), Source.Local)
         .fold(r => munit.Assertions.fail(r.message), _._1)
-    case other @ (Held.Flat(_, _, _) | Held.InDijkstra(_)) =>
+    case other @ (Held.InEarlier(_) | Held.InDijkstra(_)) =>
       munit.Assertions.fail(s"not a Conway transaction: ${other.era}")
 
   /** `read` held as if validated in this ledger at `env` 's slot (`unsafeMakeValidatedTx`, which
@@ -134,7 +134,7 @@ extension (e: Entry)
   /** The held Conway transaction of `e`, which the suite holds as one. */
   def conwayAdmitted: ConwayAdmitted = e.held match
     case Held.InConway(held) => held
-    case other @ (Held.Flat(_, _, _) | Held.InDijkstra(_)) =>
+    case other @ (Held.InEarlier(_) | Held.InDijkstra(_)) =>
       munit.Assertions.fail(s"not a Conway transaction: ${other.era}")
 
 /** Held Conway transactions for the forger's suites, which take of a held one its flat form, its

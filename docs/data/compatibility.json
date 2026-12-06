@@ -1786,7 +1786,7 @@
       "id": "relay-and-mempool",
       "component": "Relay and mempool",
       "status": "implemented",
-      "summary": "Pure mempool state in every era from Shelley to Conway, TxSubmission2 in both roles over every Shelley-based era's transactions, and typed rejections",
+      "summary": "Pure mempool state in every era from Shelley to Conway, each era's transactions judged by its era rules on its types, TxSubmission2 in both roles over every Shelley-based era's transactions, and typed rejections",
       "evidence": {
         "suites": [
           "MempoolSuite",
@@ -1797,7 +1797,8 @@
           "EraMempoolSuite",
           "MempoolInterventionSuite",
           "TxSubmissionLimitsSuite",
-          "MempoolSyncSuite"
+          "MempoolSyncSuite",
+          "EarlierMempoolDifferentialSuite"
         ]
       },
       "page": "docs/compatibility/relay-and-mempool.md"

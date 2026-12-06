@@ -135,7 +135,7 @@
   "def ledger.era.conway.ConwayTx.translate": {
    "class": "Mirror",
    "digest": "c63638797e061354",
-   "note": "each part's memoised bytes read by Conway's decoder of the part at Conway's lowest version (translateEraThroughCBOR), in the reference's order, the flag kept, the first part refused named. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "note": "each part's memoised bytes read by Conway's decoder of the part at Conway's lowest version (translateEraThroughCBOR), in the reference's order, the flag kept, the first part refused named. its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs), the pool's under 11.1 (EraInjection, EarlierEras.next)",
    "structure": "same",
    "upstream": [
     {

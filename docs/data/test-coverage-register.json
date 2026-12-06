@@ -667,7 +667,7 @@
       "classification": "native-parity",
       "status": "covered",
       "scope": "Transactions a pinned reference node refused over node-to-client LocalTxSubmission in all six Shelley-based eras, with the ledger state, UTxO and genesis each was judged against; the families each era must cover are declared in the manifest for the 11.1 build. Each corpus names the reference build that recorded it (none: 11.1) and is replayed under that build's rules; one Conway corpus is from the Leios testnet build (#826). Byron transaction-error coverage is not established.",
-      "assertion": "Replay every case through Scarab (LocalSubmission and MempoolState.add on the reference's ticked state, whose rule is MEMPOOL in Conway and the era's LEDGER from Shelley through Babbage, written by ConwayFailureCbor or PreConwayFailureCbor) and require the complete ApplyTxErr bytes, every accumulated failure in order; every required family per era must have a case.",
+      "assertion": "Replay every case through Scarab (LocalSubmission and MempoolState.add on the reference's ticked state, whose rule is MEMPOOL in Conway and the era's LEDGER from Shelley through Babbage, written by ConwayFailureCbor or, from Shelley through Babbage, by LedgerFailureCbor from the era rules' failures) and require the complete ApplyTxErr bytes, every accumulated failure in order; every required family per era must have a case.",
       "rationale": "First-failure comparisons cannot show check-order regressions or a missing accumulated failure, and replays of accepted chains never contain a refused transaction.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/401",
@@ -677,7 +677,8 @@
         "fixtures/reference/refusals/README.md",
         "scripts/devnet/refusalcorpus.py",
         "scripts/devnet/refusalcases.py",
-        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala"
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/EarlierMempoolDifferentialSuite.scala"
       ],
       "candidateRequired": true
     },
@@ -2033,6 +2034,21 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyDelegsCorpus.scala"
       ],
       "candidateRequired": true
+    },
+    {
+      "id": "pre-conway-refusal-encoding",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The refusals of the eras from Shelley to Babbage written from the era rules' failures (LedgerFailureCbor) where they differ from the flat encoder's: a wrong network's set of addresses (in Conway's encoder too), an Alonzo output of lovelace only with a bootstrap address, Babbage's mempool measure over its execution units and a value not conserved past 2^64 - 1, none of which a recording holds; and the integrity hash mismatch under Babbage's UTXOW, where the two encoders agree below protocol version 11 (PPViewHashesDontMatch, 4, which a recorded Babbage refusal holds, utxow-spend-redeemer-without-datum-wrong-hash of fixtures/reference/refusals/babbage-devnet) and version 11's ScriptIntegrityHashMismatch, 8, which no recording holds.",
+      "assertion": "Write each failure and require the bytes derived by hand from the reference's EncCBOR instances (cardano-ledger f649f975) and the consensus measure's nesting (ouroboros-consensus 82ecba32); where the flat encoder differs, require its other bytes, and for the integrity hash below version 11 the same bytes from both.",
+      "rationale": "The refusal corpus holds none of the cases where the encoders differ, nor version 11's integrity hash failure, so the corpus replay cannot show them.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered by the hand-derived bytes; a recorded refusal of each from the reference would replace them.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LedgerFailureCborSuite.scala"
+      ],
+      "candidateRequired": false
     }
   ]
 }

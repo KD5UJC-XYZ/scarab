@@ -43,6 +43,9 @@ final class BabbageTx private (
   override def hashCode(): Int = fields.hashCode
   override def toString: String = s"BabbageTx($fields)"
 
+  /** The transaction with the phase-two flag `valid` (`isValidTxL`), its parts as they are. */
+  def withIsValid(valid: IsPhase2Valid): BabbageTx = new BabbageTx(body, wits, valid, auxData)
+
   /** `sizeTxForFeeCalculation`: a list header of one byte and the parts' bytes, one for no
     * auxiliary data.
     */
@@ -167,9 +170,8 @@ object BabbageTx:
     * of the whole transaction are not kept (`Translation.hs:65-67`), so its list is written anew. A
     * pool's parameters are read in `layout` ([[BabbageTxBody.decode]]).
     *
-    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
-    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
-    * `Cardano/CanHardFork.hs:182-224`).
+    * Its consumer, as the reference's, is the mempool's injection of an earlier era's transaction
+    * (`hardForkInjectTxs`, ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`).
     */
   def translate(
       alonzo: xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx,

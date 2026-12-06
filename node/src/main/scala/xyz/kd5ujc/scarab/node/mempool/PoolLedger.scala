@@ -7,29 +7,12 @@ import xyz.kd5ujc.scarab.ledger.{
   ChainError,
   ForgeError,
   ForgeProtocolProblem,
-  LedgerFailure,
   NodeError,
-  PlutusStats,
-  PredicateFailure,
   ProtocolParams,
-  Tx,
   TxEnv,
-  Utxo,
-  UtxoFailure,
-  UtxosFailure,
-  UtxowFailure
+  Utxo
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  EraNes,
-  Globals,
-  Hfc,
-  Judgment,
-  PreConway,
-  ShelleyLedger,
-  ShelleyLedgerEnv,
-  TickFailure
-}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Hfc, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
   Conway,
@@ -75,7 +58,10 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraMempoolRun,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
-  InjectMempoolFailure
+  InjectMempoolFailure,
+  LedgerMempoolEra,
+  LedgerMempoolRun,
+  ShelleyLedgerPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
@@ -92,10 +78,10 @@ import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
   * (`HardFork/Combinator/Mempool.hs:495-536`, ouroboros-consensus 82ecba32).
   *
   * Each era applies a transaction by its own rule (`ApplyTx`, cardano-ledger f649f975): LEDGER from
-  * Shelley to Babbage ([[EarlierLedger]]; `Shelley/API/Mempool.hs:325-344`, `Allegra.hs:37-47`,
-  * `Mary.hs:44-53`, `Alonzo.hs:77-94`, `Babbage.hs:59-69`), Conway's MEMPOOL on the era's types in
-  * Conway ([[ConwayPoolLedger]]; `Conway.hs:50-59`), and Dijkstra's MEMPOOL in the Leios build
-  * ([[DijkstraLedger]]; `Dijkstra.hs:87-96`, cardano-ledger 9df9f98c).
+  * Shelley to Babbage on the era's types ([[EarlierPoolLedger]]; `Shelley/API/Mempool.hs:325-344`,
+  * `Allegra.hs:37-47`, `Mary.hs:44-53`, `Alonzo.hs:77-115`, `Babbage.hs:59-69`), Conway's MEMPOOL
+  * on the era's types in Conway ([[ConwayPoolLedger]]; `Conway.hs:50-59`), and Dijkstra's MEMPOOL
+  * in the Leios build ([[DijkstraLedger]]; `Dijkstra.hs:87-96`, cardano-ledger 9df9f98c).
   */
 sealed trait PoolLedger:
   /** The era of the ledger, which every transaction the pool holds is of. */
@@ -112,60 +98,7 @@ sealed trait PoolLedger:
 
   def withUtxo(u: Utxo): PoolLedger
 
-/** The ledger of an era from Shelley to Babbage, whose transactions are the node's flat ones
-  * ([[Tx]]).
-  */
-sealed trait FlatLedger extends PoolLedger:
-  def withUtxo(u: Utxo): FlatLedger
-
-  /** The transaction applied with every check (`applyTx`, `ValidateAll`). */
-  def submit(tx: Tx, env: TxEnv, rules: Globals): Either[LedgerFailure, FlatLedger]
-
-  /** A transaction validated before, applied again without the static checks (`reapplyTx`,
-    * `ValidateSuchThat (notElem lblStatic)`, `Shelley/API/Mempool.hs:472-473`, cardano-ledger
-    * f649f975).
-    */
-  def reapply(tx: Tx, env: TxEnv, rules: Globals): Either[LedgerFailure, FlatLedger]
-
-  /** The transaction admitted from `source`, with the transaction as it is to be held. */
-  def admit(
-      tx: Tx,
-      env: TxEnv,
-      rules: Globals,
-      source: Source
-  ): Either[LedgerFailure, (FlatLedger, Tx)]
-
 object PoolLedger:
-
-  /** `applyShelleyBasedTx` of the era (`Shelley/Eras.hs:146-269`, ouroboros-consensus 82ecba32):
-    * Shelley, Allegra and Mary apply the transaction as received (`defaultApplyShelleyBasedTx`,
-    * lines 169-188); from Alonzo a transaction from a peer (`DoNotIntervene`) is applied with
-    * `is_valid` true, and when exactly that flag is what the rules refuse, because a script fails,
-    * again with `is_valid` false (`applyAlonzoBasedTx`, lines 190-269, `isIncorrectClaimedFlag`).
-    * The reference takes a refusal that is the only element of the failure list
-    * ([[LedgerFailure.Rejected.Single]]).
-    */
-  private[mempool] def admitting[L](era: Era, tx: Tx, source: Source)(
-      submit: Tx => Either[LedgerFailure, L]
-  ): Either[LedgerFailure, (L, Tx)] =
-    source match
-      case Source.Remote if era.ordinal >= Era.Alonzo.ordinal =>
-        val claimed = tx.copy(isValid = true)
-        submit(claimed) match
-          case Left(
-                LedgerFailure.Rejected.Single(
-                  _,
-                  PredicateFailure.Utxow(
-                    UtxowFailure.Utxo(
-                      UtxoFailure.Utxos(UtxosFailure.ValidationTagMismatch(true, _))
-                    )
-                  )
-                )
-              ) =>
-            val failed = tx.copy(isValid = false)
-            submit(failed).map(_ -> failed)
-          case other => other.map(_ -> claimed)
-      case _ => submit(tx).map(_ -> tx)
 
   /** Why the pool has no ledger of a chain that the node stops for: the tick to the slot after the
     * tip failed, an internal failure of the ledger; or the parameters of a Dijkstra state set an
@@ -206,15 +139,16 @@ object PoolLedger:
               DijkstraLedger.of(i.nes).bimap(Failure.WireLimit(_), Right(_))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
               Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
-        case other =>
-          Right(
-            PreConway
-              .of(other)
-              .toRight(ConwayView.Unavailable.InEarlier(EraNes.eraOf(other)))
-              .map(pre =>
-                EarlierLedger[x](pre, i.nes.es.ls, i.nes.es.chainAccount, i.nes.epoch.toBigInt)
-              )
-          )
+        case ShelleyBasedEra.SShelley =>
+          Right(EarlierPoolLedger.of(LedgerMempoolEra.SShelley, i.nes))
+        case ShelleyBasedEra.SAllegra =>
+          Right(EarlierPoolLedger.of(LedgerMempoolEra.SAllegra, i.nes))
+        case ShelleyBasedEra.SMary =>
+          Right(EarlierPoolLedger.of(LedgerMempoolEra.SMary, i.nes))
+        case ShelleyBasedEra.SAlonzo =>
+          Right(EarlierPoolLedger.of(LedgerMempoolEra.SAlonzo, i.nes))
+        case ShelleyBasedEra.SBabbage =>
+          Right(EarlierPoolLedger.of(LedgerMempoolEra.SBabbage, i.nes))
 
   /** The ledger of the chain whose state is `s` at its tip `tip`, ticked to the slot after the tip
     * (slot zero at Origin) by the hard-fork combinator's tick ([[Hfc.tick]]), which translates the
@@ -252,50 +186,165 @@ object PoolLedger:
       next <- Hfc.tick(env.rules, transition)(start, afterVoting, slot)
     yield next).leftMap(Failure.Tick(_)).flatMap(of(_, env.globals.referenceBuild))
 
-/** The ledger of an era from Shelley to Babbage, whose transactions LEDGER applies
-  * (`ruleApplyTxValidation @"LEDGER"`, `Shelley/API/Mempool.hs:230-262`, cardano-ledger f649f975):
-  * the ledger state ticked to the slot after the tip, the chain account the MIR certificates draw
-  * on, and the epoch.
+/** The pool's ledger of an era from Shelley to Babbage, whose transactions the era's LEDGER judges
+  * on the era's types (`LedgerSupportsMempool (ShelleyBlock proto era)`, ouroboros-consensus
+  * 82ecba32 `Shelley/Ledger/Mempool.hs`; the era's `ApplyTx`, [[LedgerMempoolRun]]): the ledger
+  * state of the new-epoch state ticked to the slot after the tip (`mkMempoolState`,
+  * `Shelley/API/Mempool.hs:384-385`, cardano-ledger f649f975) and its chain account
+  * (`mkMempoolEnv`, `:363-377`), the epoch, the parameters in force read into the era's once, when
+  * the ledger is made ([[EarlierPoolLedger.of]]), and the layout of the state, which the era's
+  * decoders read a transaction's pool registrations in ([[EarlierRead.of]]).
   */
-final case class EarlierLedger[E <: EraTag](
-    pre: PreConway[E],
+final case class EarlierPoolLedger[E <: EraTag] private (
+    eraOf: LedgerMempoolEra[E],
     ls: LedgerState[E],
     account: ChainAccountState,
-    epoch: BigInt
-) extends FlatLedger:
-  def era: Era = EraNes.eraOf(pre.era)
+    epoch: BigInt,
+    pp: PParams[E],
+    layout: StateLayout
+) extends PoolLedger:
+  private val run: LedgerMempoolRun[E] = eraOf.run
 
-  def params: ProtocolParams = pre.curPParams.get(ls.utxo)
+  def era: Era = EarlierEras.protocolEra(eraOf)
+
+  /** The parameters in force, in the node's record. */
+  def params: ProtocolParams = EarlierEras.govIs(eraOf)(ls.utxo.gov).curPParams
 
   def utxo: Utxo = ls.utxo.utxo.utxo
 
-  def withUtxo(u: Utxo): EarlierLedger[E] =
+  def withUtxo(u: Utxo): EarlierPoolLedger[E] =
     copy(ls = ls.copy[E](utxo = ls.utxo.copy[E](utxo = UtxoTables(u))))
 
-  def submit(tx: Tx, env: TxEnv, rules: Globals): Either[LedgerFailure, EarlierLedger[E]] =
-    judged(tx, env, rules)
+  /** `t`, which the flat decoders read in the ledger's era, read by the era's decoders in the
+    * ledger's layout ([[EarlierRead.of]]): where they refuse what the flat ones read, the node's
+    * two readings disagree, which is no verdict on the transaction
+    * ([[EarlierUnjudged.Projection]]).
+    */
+  def read(t: xyz.kd5ujc.scarab.node.mempool.EraTx): Either[Rejection, EarlierRead[E]] =
+    EarlierRead
+      .of(eraOf, t.parts, layout)
+      .leftMap(e => Rejection.EarlierUnjudged(Some(t.parts.id), EarlierUnjudged.Projection(e)))
 
-  def reapply(tx: Tx, env: TxEnv, rules: Globals): Either[LedgerFailure, EarlierLedger[E]] =
-    judged(tx, env.copy(validation = TxEnv.Validation.NonStatic), rules)
+  /** `r` if it is of this ledger's era. */
+  def ofEra[F <: EraTag](r: EarlierRead[F]): Option[EarlierRead[E]] =
+    r.era.same(eraOf).map(same => same[EarlierRead](r))
 
-  def admit(
-      tx: Tx,
-      env: TxEnv,
-      rules: Globals,
-      source: Source
-  ): Either[LedgerFailure, (EarlierLedger[E], Tx)] =
-    PoolLedger.admitting(era, tx, source)(submit(_, env, rules))
+  /** `held` if it is of this ledger's era. */
+  def heldOfEra[F <: EraTag](held: EarlierAdmitted[F]): Option[EarlierAdmitted[E]] =
+    held.read.era.same(eraOf).map(same => same[EarlierAdmitted](held))
 
-  private def judged(tx: Tx, env: TxEnv, rules: Globals): Either[LedgerFailure, EarlierLedger[E]] =
-    Judgment
-      .run(ShelleyLedger.sts[E](using pre), Judgment.Policy.Accumulate)(
-        rules,
-        ShelleyLedgerEnv(env, account),
-        Counted(ls, PlutusStats.zero),
-        tx
+  private def refused(id: Bytes)(failures: NonEmptyChain[ShelleyLedgerPredFailure[E]]): Rejection =
+    Rejection.EarlierRefused(id, EarlierRefusal(eraOf, failures))
+
+  /** `txMeasurePhase1` of the era ([[EarlierEras.phase1]]). */
+  def phase1(r: EarlierRead[E]): Either[Rejection, TxMeasure] =
+    EarlierEras.phase1(r, pp).leftMap(refused(r.id))
+
+  /** `mkMempoolEnv` of the slot (`Shelley/API/Mempool.hs:363-377`, cardano-ledger f649f975). */
+  private def mempoolEnv(slot: BigInt): EraLedgerEnv[E] = run.mkMempoolEnv(slot, pp, account)
+
+  /** A judgment of the era's rules on the transaction `id`: a defect
+    * ([[EarlierUnjudged.rejection]]), the refusal ([[Rejection.EarlierRefused]]), or what the
+    * transaction leaves.
+    */
+  private def judged[A](id: Bytes)(outcome: run.Outcome[A]): Either[Rejection, A] =
+    outcome
+      .leftMap(EarlierUnjudged.rejection(id, _))
+      .flatMap(_.leftMap(e => refused(id)(e.failures)))
+
+  /** `applyTxWithFullValidation` (`Shelley/API/Mempool.hs:406-413`, cardano-ledger f649f975) of `r`
+    * at the environment's slot, a defect of the rules no verdict ([[EarlierUnjudged.rejection]]):
+    * LEDGER's failures, or the ledger after it and the transaction as held with what it was
+    * validated with.
+    */
+  private def applied(r: EarlierRead[E], env: EarlierPoolEnv): Either[
+    Rejection,
+    Either[NonEmptyChain[ShelleyLedgerPredFailure[E]], (EarlierPoolLedger[E], EarlierAdmitted[E])]
+  ] =
+    run
+      .applyTx(env.judging, mempoolEnv(env.slot), ls, r.tx)
+      .leftMap(EarlierUnjudged.rejection(r.id, _))
+      .map(
+        _.bimap(_.failures, (after, validated) => copy(ls = after) -> EarlierAdmitted(r, validated))
       )
-      .flatMap(_.leftMap(LedgerFailure.Rejected(tx.body.id, _)))
-      .map(after => copy(ls = after.state))
+
+  /** [[applied]] with LEDGER's failures the refusal ([[Rejection.EarlierRefused]]). */
+  private def applyFull(
+      r: EarlierRead[E],
+      env: EarlierPoolEnv
+  ): Either[Rejection, (EarlierPoolLedger[E], EarlierAdmitted[E])] =
+    applied(r, env).flatMap(_.leftMap(refused(r.id)))
+
+  /** `applyShelleyBasedTx` of the era (`Shelley/Eras.hs:146-269`, ouroboros-consensus 82ecba32):
+    * Shelley, Allegra and Mary apply the transaction as received (`defaultApplyShelleyBasedTx`,
+    * `:169-188`); Alonzo and Babbage apply a local one (`Intervene`) as it is, and a peer's
+    * (`DoNotIntervene`) with its flag `Phase2Valid`, and, when the only failure is UTXOS's
+    * `ValidationTagMismatch` (`isIncorrectClaimedFlag`, [[EarlierEras.isIncorrectClaimedFlag]]),
+    * again with `Phase2Invalid`, that result the answer (`applyAlonzoBasedTx`, `:190-269`).
+    */
+  def admit(
+      r: EarlierRead[E],
+      env: EarlierPoolEnv,
+      source: Source
+  ): Either[Rejection, (EarlierPoolLedger[E], EarlierAdmitted[E])] =
+    source match
+      case Source.Local => applyFull(r, env)
+      case Source.Remote =>
+        r.withIsValid(IsPhase2Valid.Phase2Valid).fold(applyFull(r, env)) { claimed =>
+          applied(claimed, env).flatMap {
+            case Left(failures) if EarlierEras.isIncorrectClaimedFlag(eraOf, failures) =>
+              r.withIsValid(IsPhase2Valid.Phase2Invalid).fold(applyFull(r, env))(applyFull(_, env))
+            case Left(failures)  => Left(refused(r.id)(failures))
+            case Right(admitted) => Right(admitted)
+          }
+        }
+
+  /** A held transaction applied again as the build's consensus applies it
+    * ([[LedgerMempoolRun.reapply]]: 11.1's `reapplyTx`, 11.2's and the Leios build's
+    * `reapplyValidatedTx`). The transaction stays as held.
+    */
+  def reapply(
+      held: EarlierAdmitted[E],
+      env: EarlierPoolEnv
+  ): Either[Rejection, EarlierPoolLedger[E]] =
+    judged(held.read.id)(
+      run.reapply(env.judging, mempoolEnv(env.slot), ls, held.validated)
+    ).map(after => copy(ls = after))
+
+  /** A held transaction of an earlier era, translated into this one, `r`, reapplied as 11.1's
+    * consensus reapplies it across the crossing ([[LedgerMempoolRun.reapplyTranslated]]): the
+    * ledger after it, and the transaction held from then on.
+    */
+  def reapplyTranslated(
+      r: EarlierRead[E],
+      env: EarlierPoolEnv
+  ): Either[Rejection, (EarlierPoolLedger[E], EarlierAdmitted[E])] =
+    judged(r.id)(run.reapplyTranslated(env.judging, mempoolEnv(env.slot), ls, r.tx)).map(
+      (after, validated) => copy(ls = after) -> EarlierAdmitted(r, validated)
+    )
+
+object EarlierPoolLedger:
+  /** The pool's ledger of `era` of the new-epoch state `nes`, ticked to the slot after the tip;
+    * parameters in force that do not read into the era's ([[PParamsError]]) give none.
+    */
+  def of[E <: EraTag](
+      era: LedgerMempoolEra[E],
+      nes: NewEpochState[E]
+  ): Either[ConwayView.Unavailable, EarlierPoolLedger[E]] =
+    val ls = nes.es.ls
+    EarlierEras
+      .pparams(era, EarlierEras.govIs(era)(ls.utxo.gov).curPParams)
+      .bimap(
+        ConwayView.Unavailable.Params(_),
+        EarlierPoolLedger(
+          era,
+          ls,
+          nes.es.chainAccount,
+          nes.epoch.toBigInt,
+          _,
+          nes.layout.stateLayout
+        )
+      )
 
 /** The pool's ledger of Conway, whose transactions Conway's MEMPOOL judges on the era's types
   * (`LedgerSupportsMempool (ShelleyBlock proto ConwayEra)`, ouroboros-consensus 82ecba32

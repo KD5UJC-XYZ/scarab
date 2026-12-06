@@ -205,7 +205,7 @@
   },
   "def node.mempool.Capacity.of": {
    "class": "Deviation",
-   "digest": "b332cb53e8a65b03",
+   "digest": "6a45d779861a6d7e",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
    "note": "both overloads: computeMempoolCapacity of Conway's parameters, and of the pool ledger's era in the measure the hard-fork combinator injects it into (Shape: bytes alone to Mary, execution units from Alonzo, reference-script bytes from Conway); under Dijkstra the Leios build's, one ranking block (dijkstraBlockUnit) plus the endorser-block reservation the DijkstraLedger holds (endorserBlockReservation, whose Gap it carries). The structure differs where the reference works in Word32: its count rounds down where rounding up would overflow and its capacity's bytes wrap, while Scarab's are exact, the approved deviation of #845. It also counts one unit where a unit holds no transaction bytes and the reference, given an override, divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-6747479546",
