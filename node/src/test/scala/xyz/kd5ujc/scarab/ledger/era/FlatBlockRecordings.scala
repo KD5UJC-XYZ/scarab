@@ -30,7 +30,10 @@ object FlatBlockRecordings:
 
   /** The digest of a ledger state as the recordings hold it: the Haskell state's encoding of `ls`
     * in the 11.1 layout at protocol version 9 (which writes the UTxO set as an empty map), then the
-    * node's UTxO set whole ([[utxoText]]), the first 16 hex digits of the SHA-256 of both.
+    * node's UTxO set whole ([[utxoText]]), then the node's text of the state (its `Show`, every
+    * field the state's equality compares but the UTxO set's entries: the pools' BLS keys, which the
+    * 11.1 encoding drops, and the stored parameters whole, the fields out of the era among them,
+    * which the era's encoding omits), the first 16 hex digits of the SHA-256 of the three.
     */
   def state[E <: EraTag](ls: LedgerState[E])(using sbe: ShelleyBasedEra[E]): String =
     given ProtVer = ProtVer(Word64.fromUnsigned(9), Word64.zero)
@@ -39,19 +42,21 @@ object FlatBlockRecordings:
       .fold(e => Assertions.fail(e.message), identity)
     FlatRecordings.digest(
       codecs.ledgerState[E].encodeUnchecked(ls) ++
-        Bytes.fromArray(utxoText(ls.utxo.utxo.utxo).getBytes(StandardCharsets.UTF_8))
+        Bytes.fromArray(utxoText(ls.utxo.utxo.utxo).getBytes(StandardCharsets.UTF_8)) ++
+        Bytes.fromArray(cats.Show[LedgerState[E]].show(ls).getBytes(StandardCharsets.UTF_8))
     )
 
   /** The node's UTxO set (`Utxo`) as text, every field its equality compares: each change of the
     * diff with its stamp, each resident entry, the stake and pointer stake, the coin, count, stamp
     * and flushed stamp; inputs in the Haskell state's encoding, outputs in it and as the bytes they
-    * were read from, with their value's size, every collection sorted.
+    * were read from, with their value's size and reference script, every collection sorted.
     */
   private def utxoText(u: Utxo): String =
     def in(i: xyz.kd5ujc.scarab.ledger.TxIn): String = UtxoCodecs.txIn.encodeUnchecked(i).hex
-    // the output as the reference writes it, then the bytes it was read from and its value's size
+    // the output as the reference writes it, then the bytes it was read from, its value's size and
+    // the reference script it holds (which the encoding reads again from the bytes)
     def out(o: xyz.kd5ujc.scarab.ledger.TxOut): String =
-      s"${UtxoCodecs.txOut.encodeUnchecked(o).hex}/${o.raw.hex}/${o.valueSize}"
+      s"${UtxoCodecs.txOut.encodeUnchecked(o).hex}/${o.raw.hex}/${o.valueSize}/${o.scriptRef}"
     val diff = u.diff.toVector
       .map((i, c) => s"${in(i)} ${c.stamp} ${c.out.fold("-")(out)}")
       .sorted
@@ -113,6 +118,15 @@ trait FlatBlockRecorded extends munit.FunSuite:
     FlatBlockRecordings.recorded(recordingName)
 
   private val current = scala.util.DynamicVariable[Option[String]](None)
+  private val registered = java.util.concurrent.ConcurrentLinkedQueue[String]()
+
+  // every test of the recording is one of the suite's: a recorded test removed leaves its rows
+  // unchecked, which this refuses
+  test("every test the recording holds is one of the suite's") {
+    val tags = expected.keySet.map(_.takeWhile(_ != '|'))
+    assertEquals(tags -- registered.asScala.toSet, Set.empty[String], "recorded tests no test runs")
+    assert(tags.nonEmpty, "an empty recording")
+  }
   private val judgments =
     java.util.concurrent.ConcurrentLinkedQueue[(String, String, Vector[String])]()
 
@@ -122,6 +136,7 @@ trait FlatBlockRecorded extends munit.FunSuite:
   protected def recordedTest(name: String, title: String)(body: => Any)(using
       munit.Location
   ): Unit =
+    val _ = registered.add(name)
     test(title) {
       current.withValue(Some(name)) {
         val _ = body

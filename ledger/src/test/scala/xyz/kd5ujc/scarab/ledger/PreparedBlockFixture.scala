@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.Era
   */
 object PreparedBlockFixture:
   private val recorded = PlutusCase.load(Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))
-  private val script = (recorded.tx.witnesses.scripts ++
+  val script: Script = (recorded.tx.witnesses.scripts ++
     (recorded.spent.values ++ recorded.references.values).flatMap(_.referenceScript))
     .find(_.kind.isPlutus)
     .getOrElse(sys.error("fixture script absent"))
