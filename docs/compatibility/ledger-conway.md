@@ -28,9 +28,8 @@ The slot of no return (`getTheSlotOfNoReturn`, cardano-ledger f649f975 `Slot.hs:
 Script-context translation follows the ledger era carried through UTXOS (#883), including Conway's
 V1 reference inputs and reference-script outputs, its exclusive upper bound without a lower bound,
 and each certificate's own purpose pointer (`Conway/TxInfo.hs:315-320,399-411,790-803`,
-`Conway/UTxO.hs:62-80`, cardano-ledger f649f975). The era is the type of the rules that translate,
-`ScriptContextV1EraSuite` and `EraPlutusContextSuite` holding Conway's choices;
-`ScriptContextUsualVersionSuite` checks complete unchanged TxInfo CBOR at
+`Conway/UTxO.hs:62-80`, cardano-ledger f649f975). `ScriptContextEraSuite` covers Conway at version 8
+and Babbage at version 9; `ScriptContextUsualVersionSuite` checks complete unchanged TxInfo CBOR at
 usual versions 5 to 12 for every supported V1/V2/V3 translation. Before Alonzo no Plutus context is
 built, and Dijkstra's V4 translator is separate.
 
