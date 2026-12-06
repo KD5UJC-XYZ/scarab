@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger.era
+
+import munit.Assertions.fail
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{Block, ProtocolParams, ScriptKind, TestLedger, Tx as FlatTx, TxEnv}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTx}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTestKit, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  LedgerMempoolEra,
+  LedgerMempoolRun,
+  LedgerValidatedTx,
+  ShelleyLedgerPredFailure
+}
+import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, EraTag, LedgerState, NewEpochState}
+import xyz.kd5ujc.scarab.protocol.StateLayout
+
+/** A transaction of Alonzo or Babbage put to the era's LEDGER as the node's pool judges a submitted
+  * one (`LedgerMempoolRun.applyTxWithValidation`, every check; `applyTx`,
+  * `Shelley/API/Mempool.hs:406-413`, cardano-ledger f649f975): read by the era's decoder from its
+  * parts, from a chain's ledger state, under a test environment. A transaction the flat test
+  * vocabulary builds ([[TestLedger.body]], whose body bytes are a name) is given its parts first
+  * ([[parts]]): its body encoded, signed by its signers under that body's id.
+  */
+object PreConwayPool:
+  /** What the pool's run takes of an era: its witness, its decoder of a transaction's parts at the
+    * 11.1 build's layout, its parameters' form, and the number of Plutus scripts an admission's
+    * annotation collected with their contexts (each run once at admission).
+    */
+  final class Of[E <: EraTag](
+      val era: LedgerMempoolEra[E],
+      val decode: Block.Transaction => Either[?, Tx[TxLevel.Top, E]],
+      val params: ProtocolParams => Either[?, PParams[E]],
+      val collected: LedgerValidatedTx[E] => Long
+  )
+
+  given alonzo: Of[Alonzo] = Of[Alonzo](
+    LedgerMempoolEra.SAlonzo,
+    AlonzoTx.decode(_, StateLayout.Node11_1),
+    p => AlonzoPParams.fromStored(p).map(PParams[Alonzo](_)),
+    _.stAnnTx.asatPlutusScriptsWithContext.fold(_ => 0L, _.size.toLong)
+  )
+
+  given babbage: Of[Babbage] = Of[Babbage](
+    LedgerMempoolEra.SBabbage,
+    BabbageTx.decode(_, StateLayout.Node11_1),
+    p => BabbagePParams.fromStored(p).map(PParams[Babbage](_)),
+    _.stAnnTx.asatPlutusScriptsWithContext.fold(_ => 0L, _.size.toLong)
+  )
+
+  /** The rules' globals under `ctx`: the test ledger's, at the network and update quorum of `ctx`.
+    */
+  def globalsOf(ctx: TxEnv): Globals =
+    TestLedger.globals.copy(ledger =
+      TestLedger.globals.ledger.copy(
+        network = Network.of(BigInt(ctx.network)).getOrElse(fail(s"network ${ctx.network}")),
+        updateQuorum = ctx.updateQuorum
+      )
+    )
+
+  /** What the era's LEDGER is judged with under `ctx`: the rules' globals, the network, the system
+    * start and era history of its clock, its evaluator, verifiers and decoder.
+    */
+  def judging(ctx: TxEnv): LedgerMempoolRun.Judging =
+    val context = ConwayTestKit.contextOf(ctx)
+    LedgerMempoolRun.Judging(
+      globalsOf(ctx),
+      context.netId,
+      context.systemStart,
+      context.epochInfo,
+      ctx.evaluator,
+      ctx.verdicts,
+      ctx.decoder
+    )
+
+  /** The pool's verdict on the transaction of `parts` in the chain `nes` under `pp` and `ctx`, at
+    * the slot of `ctx`: its failures in the reference's order, or the ledger state after it with
+    * what it was validated with. A defect, or parts the era's decoder refuses, fails the test.
+    */
+  def judge[E <: EraTag](
+      nes: NewEpochState[E],
+      pp: ProtocolParams,
+      parts: Block.Transaction,
+      ctx: TxEnv = TestLedger.env
+  )(using
+      o: Of[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], (LedgerState[E], LedgerValidatedTx[E])] =
+    val tx = o.decode(parts).fold(e => fail(s"the era's decoder: $e"), identity)
+    val params = o.params(pp).fold(e => fail(s"parameters: $e"), identity)
+    val run = o.era.run
+    run.applyTxWithValidation(
+      judging(ctx),
+      run.mkMempoolEnv(ctx.slot, params, nes.es.chainAccount),
+      nes.es.ls,
+      tx,
+      TxEnv.Validation.All
+    ) match
+      case Left(defect)           => fail(s"the era LEDGER: $defect")
+      case Right(Left(refused))   => Left(refused.failures.toChain.toVector)
+      case Right(Right(admitted)) => Right(admitted)
+
+  /** The parts of the flat test transaction `tx`: its body encoded ([[BabbageTestKit.body]]), the
+    * key witnesses of `signers` over that body's id in place of its own, and its scripts, datums
+    * and redeemers. Its native scripts must keep their encoding, and it may hold no bootstrap
+    * witness.
+    */
+  def parts(tx: FlatTx, signers: Vector[TestLedger.Key]): Block.Transaction =
+    val body = BabbageTestKit.body(tx.body)
+    val id = Blake2b.hash256.hash(body)
+    val w = tx.witnesses
+    if w.bootstrap.nonEmpty then fail("a bootstrap witness is not encoded here")
+    def plutus(kind: ScriptKind) =
+      w.scripts.filter(_.kind == kind).map(_.plutus.getOrElse(fail(s"a $kind script's bytes")))
+    val wits = BabbageTestKit.witnessSet(
+      signers.map(_.witness(id)),
+      native = w.scripts
+        .filter(_.kind == ScriptKind.Native)
+        .map(_.encoding.getOrElse(fail("a native script's encoding"))),
+      datums = w.datums,
+      redeemers = w.redeemers,
+      plutusV1 = plutus(ScriptKind.PlutusV1),
+      plutusV2 = plutus(ScriptKind.PlutusV2)
+    )
+    Block.Transaction(body, wits, tx.auxiliary, tx.isValid)

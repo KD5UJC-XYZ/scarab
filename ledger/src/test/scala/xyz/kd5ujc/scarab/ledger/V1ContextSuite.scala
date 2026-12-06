@@ -6,10 +6,8 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.*
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
-import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The Plutus V1 script context against the reference node, case by case.
   *
@@ -244,50 +242,22 @@ class V1ContextSuite extends FunSuite:
       case Vector(L.UtxowFailure(w)) => utxow(w)
       case _                         => None
 
-  /** What the era's LEDGER is judged with: the rules' globals, the network, the system start and
-    * era history of the case's clock, its evaluator, verifiers and decoder.
+  /** The era LEDGER of Alonzo or Babbage on the case's transaction as the pool judges it
+    * ([[era.PreConwayPool.judge]]), read by the era's decoder from its original parts, from a
+    * ledger holding the outputs the case reads: its failures, or the state after it.
     */
-  private def judging(ctx: TxEnv): era.rules.LedgerMempoolRun.Judging =
-    val context = era.conway.ConwayTestKit.contextOf(ctx)
-    era.rules.LedgerMempoolRun.Judging(
-      NativeRules.globalsOf(ctx),
-      context.netId,
-      context.systemStart,
-      context.epochInfo,
-      ctx.evaluator,
-      ctx.verdicts,
-      ctx.decoder
-    )
-
-  /** The era LEDGER of Alonzo or Babbage on the case's transaction as the pool runs it
-    * (`LedgerMempoolRun.applyTxWithValidation`, every check), read by the era's decoder from its
-    * original parts, from a ledger holding the outputs the case reads: its failures, or the state.
-    */
-  private def preConwayTx[E <: EraTag](
-      c: PlutusCase,
-      lme: era.rules.LedgerMempoolEra[E],
-      decoded: Block.Transaction => Either[?, era.Tx[era.TxLevel.Top, E]],
-      pparams: ProtocolParams => Either[?, era.PParams[E]]
-  )(using
-      ShelleyBasedEra[E]
+  private def preConwayTx[E <: EraTag](c: PlutusCase)(using
+      ShelleyBasedEra[E],
+      era.PreConwayPool.Of[E]
   ): Either[Vector[era.rules.ShelleyLedgerPredFailure[E]], LedgerState[E]] =
-    val nes = Build.funded(Build.nes[E](5, c.params), utxoOf(c))
     val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val tx = decoded(Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid))
-      .fold(e => fail(s"${c.name}: the era's decoder: $e"), identity)
-    val pp = pparams(c.params).fold(e => fail(s"parameters: $e"), identity)
-    val run = lme.run
-    val ctx = TestLedger.env
-    run.applyTxWithValidation(
-      judging(ctx),
-      run.mkMempoolEnv(ctx.slot, pp, nes.es.chainAccount),
-      nes.es.ls,
-      tx,
-      TxEnv.Validation.All
-    ) match
-      case Left(defect)             => fail(s"${c.name}: the era LEDGER: $defect")
-      case Right(Left(refused))     => Left(refused.failures.toChain.toVector)
-      case Right(Right((after, _))) => Right(after)
+    era.PreConwayPool
+      .judge[E](
+        Build.funded(Build.nes[E](5, c.params), utxoOf(c)),
+        c.params,
+        Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
+      )
+      .map(_._1)
 
   /** Conway's era LEDGER on the case's transaction, read by Conway's decoder from its original
     * parts.
@@ -316,19 +286,8 @@ class V1ContextSuite extends FunSuite:
           ]]
         ], LedgerState[?]] =
           if c.protocolMajor >= 7 then
-            preConwayTx[Babbage](
-              c,
-              era.rules.LedgerMempoolEra.SBabbage,
-              era.babbage.BabbageTx.decode(_, StateLayout.Node11_1),
-              stored => era.babbage.BabbagePParams.fromStored(stored).map(era.PParams[Babbage](_))
-            ).left.map(fs => babbageUtxos(fs).map(u => Right(u)))
-          else
-            preConwayTx[Alonzo](
-              c,
-              era.rules.LedgerMempoolEra.SAlonzo,
-              era.alonzo.AlonzoTx.decode(_, StateLayout.Node11_1),
-              stored => era.alonzo.AlonzoPParams.fromStored(stored).map(era.PParams[Alonzo](_))
-            ).left.map(fs => alonzoUtxos(fs).map(u => Left(u)))
+            preConwayTx[Babbage](c).left.map(fs => babbageUtxos(fs).map(u => Right(u)))
+          else preConwayTx[Alonzo](c).left.map(fs => alonzoUtxos(fs).map(u => Left(u)))
         utxos match
           case Right(_) =>
             assert(

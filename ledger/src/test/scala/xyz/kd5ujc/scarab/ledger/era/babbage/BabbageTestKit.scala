@@ -143,18 +143,21 @@ object BabbageTestKit extends munit.Assertions:
     map(order(fields.keys.toVector.sorted).map(k => uint(k) -> fields(k))*)
 
   /** `transaction_witness_set` with the key witnesses `vkeys`, the native scripts' bytes `native`,
-    * the datums' bytes and the redeemers in the list form, each field present only where it holds
-    * something.
+    * the datums' bytes, the redeemers in the list form and the Plutus V1 and V2 scripts' bytes,
+    * each field present only where it holds something.
     */
   def witnessSet(
       vkeys: Vector[(Bytes, Bytes)],
       native: Vector[Bytes] = Vector.empty,
       datums: Vector[Bytes] = Vector.empty,
-      redeemers: Vector[Redeemer] = Vector.empty
+      redeemers: Vector[Redeemer] = Vector.empty,
+      plutusV1: Vector[Bytes] = Vector.empty,
+      plutusV2: Vector[Bytes] = Vector.empty
   ): Bytes =
     val fields = Vector(
       Option.when(vkeys.nonEmpty)(0 -> arr(vkeys.map((vk, sig) => arr(bytes(vk), bytes(sig)))*)),
       Option.when(native.nonEmpty)(1 -> arr(native*)),
+      Option.when(plutusV1.nonEmpty)(3 -> arr(plutusV1.map(bytes)*)),
       Option.when(datums.nonEmpty)(4 -> arr(datums*)),
       Option.when(redeemers.nonEmpty)(
         5 -> arr(
@@ -162,7 +165,8 @@ object BabbageTestKit extends munit.Assertions:
             arr(uint(r.tag), uint(r.index), r.data, arr(uint(r.exUnits.mem), uint(r.exUnits.steps)))
           )*
         )
-      )
+      ),
+      Option.when(plutusV2.nonEmpty)(6 -> arr(plutusV2.map(bytes)*))
     ).flatten
     map(fields.map((k, v) => uint(k) -> v)*)
 
