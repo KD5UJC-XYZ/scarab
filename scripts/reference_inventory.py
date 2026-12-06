@@ -58,6 +58,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -839,10 +840,10 @@ def write_inventory(directory: Path, name: str, units: Units,
     for key in dropped:
         del document['decisions'][key]
     kept = len(document['decisions'])
-    # three writes, each leaving the pair consistent if the next never happens: the pruned decisions (valid for the
-    # old list and the new), then the new list, then the decisions carried for the new list
-    decisions_path.write_text(decisions_text(document))
-    units_path.write_text(units.text())
+    # three writes, each whole or not at all, each leaving the pair consistent if the next never happens: the pruned
+    # decisions (valid for the old list and the new), then the new list, then the decisions carried for the new list
+    write_whole(decisions_path, decisions_text(document))
+    write_whole(units_path, units.text())
     carried = 0
     if carry is not None:
         previous = {i.id: i for i in carry.units.items}
@@ -852,8 +853,24 @@ def write_inventory(directory: Path, name: str, units: Units,
                     and id_ not in document['decisions']:
                 document['decisions'][id_] = decision
                 carried += 1
-        decisions_path.write_text(decisions_text(document))
+        write_whole(decisions_path, decisions_text(document))
     return kept, carried, dropped
+
+
+def write_whole(path: Path, text: str) -> None:
+    """`path` holds `text` or what it held before, never a part: the text goes to a sibling file first, which then
+    replaces it."""
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, prefix=f'.{path.name}.', delete=False) as part:
+        try:
+            part.write(text)
+        except BaseException:
+            Path(part.name).unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(part.name, path)
+    except BaseException:
+        Path(part.name).unlink(missing_ok=True)
+        raise
 
 
 def load_inventory_files(path: Path) -> Inventory:

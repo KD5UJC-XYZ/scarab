@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_reference_inventory as check
@@ -761,6 +762,21 @@ class WholeDiffReviewTest(Fixture):
             ri.write_inventory(directory, 'Leios-a-c', Interrupted(units.header, units.items), carry)
         self.assertEqual(json.loads((directory / 'Leios-a-c.json').read_text())['decisions'], {})
         self.assertEqual(ri.write_inventory(directory, 'Leios-a-c', units, carry), (0, 1, []))
+
+    def test_a_write_that_fails_leaves_the_file_as_it_was(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        units = self.units()
+        ri.write_inventory(directory, 'Leios-x-y', units)
+        capacity = f'{self.consensus}:src/Mempool.hs:value capacity'
+        document = json.loads((directory / 'Leios-x-y.json').read_text())
+        document['decisions'] = {capacity: {'decision': 'gap', 'issue': self.issue}}
+        saved = ri.decisions_text(document)
+        (directory / 'Leios-x-y.json').write_text(saved)
+        with mock.patch.object(ri.os, 'replace', side_effect=OSError('no space left')):
+            with self.assertRaises(OSError):
+                ri.write_inventory(directory, 'Leios-x-y', units)
+        self.assertEqual((directory / 'Leios-x-y.json').read_text(), saved)
+        self.assertEqual(sorted(p.name for p in directory.iterdir()), ['Leios-x-y.json', 'Leios-x-y.units.jsonl'])
 
     def test_a_slot_newly_watched_does_not_block_regeneration(self):
         directory = Path(self.temporary.name) / 'inventory'

@@ -207,7 +207,8 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   hides behind a changed or added case. A test file in which a registering function is not followed by a
   literal name (`it s test`, a registration chosen by a condition, `it` used as a variable) and a test file
   that is not Haskell (a golden, a Plutus conformance case) stand as one item. A test module added or
-  removed is an item of its whole text and one for each case it registers.
+  removed is an item of its whole text, and one for each case it registers when every registration is
+  followed (otherwise the whole text alone, as above).
 - **The scope** is [`docs/data/reference-inventory/scope.json`](../data/reference-inventory/scope.json):
   per repository the watched globs, the test globs, the module rules, `otherPins` (registered pins the
   code cites that are no build's, such as a corpus's source, each with why) and `citedCommits` (commits
