@@ -76,7 +76,7 @@ PINS = 'docs/data/reference-pins.json'
 REPOSITORY = 'KD5UJC-XYZ/scarab'
 # The version of the unit reading: raise it with any change to haskell_definitions.py or `units_of` that changes a
 # key or a digest, so that every inventory made before is seen to be stale.
-READER = 4
+READER = 5
 UNITS_SCHEMA = 'scarab-reference-inventory-units-v1'
 DECISIONS_SCHEMA = 'scarab-reference-inventory-v1'
 # The pins of a `ReferenceBuild` value, in the order `ReferenceBuild.Pins` takes them.
@@ -839,19 +839,20 @@ def write_inventory(directory: Path, name: str, units: Units,
     for key in dropped:
         del document['decisions'][key]
     kept = len(document['decisions'])
+    # three writes, each leaving the pair consistent if the next never happens: the pruned decisions (valid for the
+    # old list and the new), then the new list, then the decisions carried for the new list
+    decisions_path.write_text(decisions_text(document))
+    units_path.write_text(units.text())
     carried = 0
     if carry is not None:
         previous = {i.id: i for i in carry.units.items}
         for id_, decision in carry.document.get('decisions', {}).items():
-            item, before = ids.get(id_), previous.get(id_)
-            if item is not None and before is not None and (before.change, before.after) == (item.change, item.after) \
+            item, prior = ids.get(id_), previous.get(id_)
+            if item is not None and prior is not None and (prior.change, prior.after) == (item.change, item.after) \
                     and id_ not in document['decisions']:
                 document['decisions'][id_] = decision
                 carried += 1
-    # the decisions first: an interruption before the list is written leaves no decision a retry would judge against
-    # the new list as the old one's
-    decisions_path.write_text(decisions_text(document))
-    units_path.write_text(units.text())
+        decisions_path.write_text(decisions_text(document))
     return kept, carried, dropped
 
 

@@ -691,12 +691,12 @@ class WholeDiffReviewTest(Fixture):
         for old, new, change in ((None, spec, 'added'), (spec, None, 'removed')):
             items = ri.compare_file(self.consensus, 'test/Spec.hs', old and spec.encode(), new and spec.encode(), True)
             self.assertEqual([(i.id, i.change) for i in items], [(f'{self.consensus}:test/Spec.hs:file', change)])
-        # a module that registers cases keeps them as items of their own
-        items = ri.compare_file(self.consensus, 'test/Test/Mempool.hs', None, TEST_NEW.encode(), True)
-        ids = [i.id.rsplit(':', 1)[1] for i in items]
-        self.assertIn('file', ids)
-        self.assertGreaterEqual(len(ids), 3, ids)
-        self.assertNotIn('module', ids)
+        # a module that registers cases keeps them as items of their own, added or removed
+        for old, new, change in ((None, TEST_NEW, 'added'), (TEST_NEW, None, 'removed')):
+            items = ri.compare_file(self.consensus, 'test/Test/Mempool.hs', old and old.encode(), new and new.encode(),
+                                    True)
+            self.assertEqual([(i.id.split(':', 2)[2], i.change) for i in items],
+                             [('file', change), ('test capacity', change), ('test no quorum, no capacity', change)])
         # the spec's call disabled: the added module's one item has another digest, so no decision carries over
         enabled = ri.compare_file(self.consensus, 'test/Spec.hs', None, spec.encode(), True)
         emptied = ri.compare_file(self.consensus, 'test/Spec.hs', None, disabled.encode(), True)
@@ -739,6 +739,28 @@ class WholeDiffReviewTest(Fixture):
         with self.assertRaises(KeyboardInterrupt):
             ri.write_inventory(directory, 'Leios-x-y', Interrupted(changed.header, changed.items))
         self.assertEqual(json.loads((directory / 'Leios-x-y.json').read_text())['decisions'], {})
+
+    def test_an_interrupted_carry_leaves_no_carried_decision_on_the_old_list(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        units = self.units()
+        ri.write_inventory(directory, 'Leios-a-b', units)
+        quorum = f'{self.consensus}:src/Mempool.hs:value quorum'
+        document = json.loads((directory / 'Leios-a-b.json').read_text())
+        document['decisions'] = {quorum: {'decision': 'gap', 'issue': self.issue}}
+        (directory / 'Leios-a-b.json').write_text(ri.decisions_text(document))
+        carry = ri.load_inventory_files(directory / 'Leios-a-b.json')
+        old = ri.Units(units.header, tuple(
+            ri.Item(i.id, i.list, i.change, i.before, '0' * 16, i.line) if i.id == quorum else i for i in units.items))
+        ri.write_inventory(directory, 'Leios-a-c', old)
+
+        class Interrupted(ri.Units):
+            def text(self):
+                raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            ri.write_inventory(directory, 'Leios-a-c', Interrupted(units.header, units.items), carry)
+        self.assertEqual(json.loads((directory / 'Leios-a-c.json').read_text())['decisions'], {})
+        self.assertEqual(ri.write_inventory(directory, 'Leios-a-c', units, carry), (0, 1, []))
 
     def test_a_slot_newly_watched_does_not_block_regeneration(self):
         directory = Path(self.temporary.name) / 'inventory'
