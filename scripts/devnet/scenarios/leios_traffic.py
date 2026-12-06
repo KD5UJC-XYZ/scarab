@@ -25,10 +25,12 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   transactions meet only the byte limit. The load is transactions padded with metadata to about 14 KB, built
   offline from chained fan-outs. Whenever the mempool holds less than `--overflow` (1.5) RBs, a wave tops it up to
   that (`wave_size`), until a node's log shows a certifying block forged.
-- **Diffusion.** A node offers an EB onward only when its slot is `LeiosMinOfferLead` or more past the node's
-  immutable tip (`LeiosDemoLogic.hs:2353-2363`). The testnet's 1,200 slots exceed this cluster's immutable lag of
-  about k/f slots, so no EB would leave its forger (cardano-node `Cardano/Node/Configuration/Leios.hs:45-57`); the
-  cluster sets a small lead, as consensus' own Leios tests do (`Test/Consensus/Leios/NodeUnderTest.hs:115`).
+- **Diffusion.** Before rc-2026w49 a node offered an EB onward only when its slot was `LeiosMinOfferLead` or more
+  past the node's immutable tip (`LeiosDemoLogic.hs:2353-2363` at ouroboros-consensus 2416493b); the testnet's
+  1,200 slots exceed this cluster's immutable lag of about k/f slots, so the cluster sets a small lead. The
+  rc-2026w49 node reads no such key and offers what it acquires while the announcement is relayed
+  (`leiosOfferRelay`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:184-217`), as the Scala
+  node does; the key is written for older images only.
 - **Timing.** A vote opens three announcement periods after the announcing slot and closes a vote period later, in
   wall-clock time (`LeiosDemoTypes.hs:2819-2826`; `LeiosVoting.hs:174-212`), and the voter's selection must still
   end in the announcing RB (`LeiosVoting.hs:338-341`). Only the RB's child can certify, and only when it is at least

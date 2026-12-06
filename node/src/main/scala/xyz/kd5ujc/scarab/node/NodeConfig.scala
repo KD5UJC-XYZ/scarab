@@ -347,7 +347,6 @@ object NodeConfig:
       "MinBigLedgerPeersForTrustedState",
       "EgressBudgetMbps",
       "LeiosDbConfig",
-      "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements",
       "LedgerDB",
       "SnapshotInterval",

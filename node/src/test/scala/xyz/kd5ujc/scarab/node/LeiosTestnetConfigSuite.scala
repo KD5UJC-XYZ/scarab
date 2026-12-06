@@ -59,7 +59,6 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(settings.dijkstraHardForkEpoch, Some(BigInt(0)))
     assertEquals(settings.leios.egressBudgetMbps, 250.0)
     assertEquals(settings.leios.database, LeiosDbBackend.SQLite)
-    assertEquals(settings.leios.minOfferLead.map(_.toBigInt), Some(BigInt(1200)))
     assertEquals(settings.leios.adaptiveEndorsements, Some(LeiosAdaptiveSettings()))
     assertEquals(settings.ledgerDb.backend, LedgerDbBackend.V2InMemory)
     assertEquals(
@@ -78,10 +77,10 @@ class LeiosTestnetConfigSuite extends FunSuite:
         "LedgerDB"
       )
     do assert(settings.unsupported.contains(s"$key: recognised but unused"))
-    // its SQLite backend is where the Leios build's node opens the endorser-block store, whose
-    // LeiosNotify servers offer by the lead
+    // its offer lead is no key of the node's, as rc-2026w49's reads none (cardano-node 78843ec2)
+    assert(config.ignoredKeys.contains("LeiosMinOfferLead"))
+    // its SQLite backend is where the Leios build's node opens the endorser-block store
     assert(!settings.unsupported.contains("LeiosDbConfig: recognised but unused"))
-    assert(!settings.unsupported.contains("LeiosMinOfferLead: recognised but unused"))
   }
 
   test("the node setup reads the genesis, funds and pool from `extraConfig` included") {

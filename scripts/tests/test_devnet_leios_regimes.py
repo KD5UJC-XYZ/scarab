@@ -73,6 +73,20 @@ def reference_forge(slot, size, mode="TraceForgePrepared", eb=None):
     return lines
 
 
+def took_in(eb, rb, body=True, closure=True, voted=True, certified=True, slot=3400):
+    """A reference node's lines of an EB reaching it at its point (`slot`, #1678): its body and its closure acquired,
+    its vote for the announcing block `rb`, and its vote state's certificate for it, each where asked."""
+    return ([ref_line("LeiosBlockAcquired", ebSlot=slot, ebHash=eb)] if body else []) + (
+        [ref_line("LeiosBlockTxsAcquired", ebSlot=slot, ebHash=eb)] if closure else []) + (
+        [ref_line("LeiosVoted", ebSlot=slot, ebHash=eb, vote={"rbHash": rb, "voterId": 0})] if voted else []) + (
+        [ref_line("LeiosCertified", ebSlot=slot, rbHash=rb)] if certified else [])
+
+
+# Scarab's announcing block of the quorate window (`scarab_forge(3400, ..., eb="s4")`, hash `s3400`) on node 1's
+# immutable chain
+SCARAB_ON_CHAIN = [{"slot": 3400, "hash": "s3400", "announces": "s4"}]
+
+
 def scarab_forge(slot, size, eb=None):
     """Scarab's lines of one forge at `slot` with `size` bytes in its pool, announcing `eb` if given."""
     events = [{"event": "mempoolAdded", "tx": f"t{slot}", "size": 14_000, "count": 1, "bytes": size},
@@ -182,14 +196,15 @@ class JudgeTest(unittest.TestCase):
     def producers(self, scarab_no_quorum_eb=None, reference_no_quorum_eb=None, scarab_quorate_eb="s4",
                   reference_quorate_eb="r4", no_quorum_size=150_000):
         reference = (reference_forge(1700, no_quorum_size, eb=reference_no_quorum_eb)
-                     + reference_forge(3300, 150_000, eb=reference_quorate_eb))
+                     + reference_forge(3300, 150_000, eb=reference_quorate_eb) + took_in("s4", "s3400"))
         scarab = scarab_forge(2500, no_quorum_size, eb=scarab_no_quorum_eb) + scarab_forge(3400, 150_000,
                                                                                          eb=scarab_quorate_eb)
         return {"reference node 1": lr.reference_log(ref_text(reference)),
                 lr.SCARAB: lr.scarab_log(scarab_events(scarab))}
 
     def test_no_announcement_without_a_quorum_and_both_sides_once_quorate_pass(self):
-        verdict = lr.judge(self.producers(), REGIMES, EPOCH, CAPACITY, chain=[{"slot": 3300, "announces": "r4"}])
+        verdict = lr.judge(self.producers(), REGIMES, EPOCH, CAPACITY,
+                           chain=[{"slot": 3300, "announces": "r4"}, *SCARAB_ON_CHAIN])
         self.assertEqual(verdict["verdict"], "passed", verdict)
         self.assertEqual(verdict["noQuorum"]["sides"][lr.SCARAB]["overflowed"], 1)
         self.assertEqual(verdict["noQuorum"]["sides"]["reference"]["overflowed"], 1)
@@ -210,7 +225,7 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("node 1's chain holds a block at slot 1700", verdict["problems"][0])
 
     def test_no_overflow_while_no_quorum_is_possible_is_incomplete_not_a_pass(self):
-        verdict = lr.judge(self.producers(no_quorum_size=CAPACITY), REGIMES, EPOCH, CAPACITY)
+        verdict = lr.judge(self.producers(no_quorum_size=CAPACITY), REGIMES, EPOCH, CAPACITY, chain=SCARAB_ON_CHAIN)
         self.assertEqual(verdict["verdict"], "incomplete")
         self.assertEqual(len(verdict["incomplete"]), 2, "neither side's silence shows anything")
 
@@ -244,16 +259,18 @@ class UsabilityTest(unittest.TestCase):
     EXPECTED = ["reference node 1", "reference node 3", lr.SCARAB]
 
     def producers(self, node3):
-        quiet = reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4")
+        quiet = reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4") + took_in("s4", "s3400")
         return {"reference node 1": lr.reference_log(ref_text(quiet)), "reference node 3": lr.reference_log(node3),
                 lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000,
                                                                                                     eb="s4")))}
 
     def verdict(self, node3):
-        return lr.judge(self.producers(node3), REGIMES, EPOCH, CAPACITY, expected=self.EXPECTED)
+        return lr.judge(self.producers(node3), REGIMES, EPOCH, CAPACITY, chain=SCARAB_ON_CHAIN,
+                        expected=self.EXPECTED)
 
     def test_every_expected_log_whole_passes(self):
-        self.assertEqual(self.verdict(ref_text(reference_forge(1800, 150_000)))["verdict"], "passed")
+        self.assertEqual(self.verdict(ref_text(reference_forge(1800, 150_000)
+                                               + took_in("s4", "s3400", certified=False)))["verdict"], "passed")
 
     def test_an_empty_missing_cut_or_unreadable_reference_log_is_incomplete_not_silence(self):
         announcement = ref_line("LeiosBlockAnnounced", ebSlot=1800, ebHash="ee", rbHash="rr")
@@ -346,13 +363,15 @@ class RejudgeTest(unittest.TestCase):
                  "late": {"pools": [1, 3], "txid": "l", "slot": 1650, "epoch": 2}}
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            (root / "regimes.json").write_text(json.dumps({"waves": waves, "cluster": cluster}))
+            (root / "regimes.json").write_text(json.dumps({"waves": waves, "cluster": cluster,
+                                                           "chain": {"announcing": SCARAB_ON_CHAIN}}))
             for n in (1, 3):
                 (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
-                                                            + reference_forge(3300 + n, 150_000, eb=f"r{n}")))
+                                                            + reference_forge(3300 + n, 150_000, eb=f"r{n}")
+                                                            + took_in("s4", "s3400")))
             (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
                 scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4"))))
-            verdict, regimes, _ = lr.judge_run(root, waves, cluster, None)
+            verdict, regimes, _ = lr.judge_run(root, waves, cluster, SCARAB_ON_CHAIN)
             self.assertEqual(verdict["verdict"], "passed", verdict)
             self.assertEqual(verdict["noQuorum"]["epochs"], [2, 3])
             (root / "node3.log").write_text("")
@@ -370,10 +389,12 @@ RUN_WAVES = {"early": {"pools": [2], "txid": "e", "slot": 830, "epoch": 1},
 def write_run(root, summary=None, scarab_extra=()):
     """A finished run's files in `root` that pass: reference nodes 1 and 3, Scarab as pool 2, `summary` added to its
     `regimes.json`, `scarab_extra` events added to Scarab's log."""
-    (root / "regimes.json").write_text(json.dumps({"waves": RUN_WAVES, "cluster": RUN_CLUSTER, **(summary or {})}))
+    (root / "regimes.json").write_text(json.dumps({"waves": RUN_WAVES, "cluster": RUN_CLUSTER,
+                                                   "chain": {"announcing": SCARAB_ON_CHAIN}, **(summary or {})}))
     for n in (1, 3):
         (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
-                                                    + reference_forge(3300 + n, 150_000, eb=f"r{n}")))
+                                                    + reference_forge(3300 + n, 150_000, eb=f"r{n}")
+                                                    + took_in("s4", "s3400")))
     (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
         scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4") + list(scarab_extra))))
 
@@ -503,6 +524,99 @@ class ObservedFailureTest(unittest.TestCase):
             _, verdict = rejudged(pathlib.Path(directory))
         self.assertEqual(verdict["verdict"], "failed")
         self.assertTrue(any("logged a line at an error severity" in p for p in verdict["problems"]))
+
+
+class DiffusionTest(unittest.TestCase):
+    """Once quorate, the reference nodes take in, vote on and certify Scarab's endorser blocks (#1678): an EB Scarab
+    never offers is never fetched. A silence counts only where the logs are whole and the chain witnessed the EB."""
+    EXPECTED = ["reference node 1", "reference node 3", lr.SCARAB]
+
+    def verdict(self, node1, node3, chain=SCARAB_ON_CHAIN, scarab_end=True):
+        def text(lines):
+            return lines if lines is None or isinstance(lines, str) else ref_text(
+                reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4") + lines)
+        producers = {"reference node 1": lr.reference_log(text(node1)),
+                     "reference node 3": lr.reference_log(text(node3)),
+                     lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000)
+                                                            + scarab_forge(3400, 150_000, eb="s4"), end=scarab_end))}
+        return lr.judge(producers, REGIMES, EPOCH, CAPACITY, chain=chain, expected=self.EXPECTED)
+
+    def test_every_reference_node_taking_in_scarabs_eb_and_one_certifying_it_passes(self):
+        verdict = self.verdict(took_in("s4", "s3400"), took_in("s4", "s3400", certified=False))
+        self.assertEqual(verdict["verdict"], "passed", verdict)
+        self.assertEqual(verdict["scarabEbs"], [{"ebHash": "s4", "slot": 3400,
+                                                 "acquired": ["reference node 1", "reference node 3"],
+                                                 "txsAcquired": ["reference node 1", "reference node 3"],
+                                                 "voted": ["reference node 1", "reference node 3"],
+                                                 "certified": ["reference node 1"]}])
+
+    def test_a_reference_node_that_never_acquired_scarabs_eb_fails_the_run(self):
+        # the rc-2026w47 offer lead suppressed every offer: no reference node fetched the body or the closure
+        for node3, what in ((took_in("s4", "s3400", body=False), "body"),
+                            (took_in("s4", "s3400", closure=False), "closure")):
+            verdict = self.verdict(took_in("s4", "s3400"), node3)
+            self.assertEqual(verdict["verdict"], "failed", what)
+            self.assertTrue(any(f"reference node 3 never acquired the {what} of Scarab's endorser block s4" in p
+                                for p in verdict["problems"]), verdict["problems"])
+        verdict = self.verdict([], [])
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertTrue(any("no reference node certified" in p for p in verdict["problems"]), verdict["problems"])
+
+    def test_no_certificate_for_any_of_scarabs_ebs_fails_the_run(self):
+        verdict = self.verdict(took_in("s4", "s3400", certified=False), took_in("s4", "s3400", certified=False))
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertTrue(any("no reference node certified any of Scarab's 1 endorser blocks" in p
+                            for p in verdict["problems"]), verdict["problems"])
+
+    def test_a_silence_in_a_log_not_whole_is_incomplete_not_a_failure(self):
+        cut = ref_text(reference_forge(1700, 150_000) + reference_forge(3300, 150_000, eb="r4"), end=False)
+        for node3, reason in ((cut, "no end record"), (cut + took_in("s4", "s3400")[0][:40], "cut short"),
+                              ("", "empty"), (None, "missing"),
+                              (ref_text(reference_forge(3300, 150_000, eb="r4")
+                                        + [ref_line("LeiosBlockAcquired", ebSlot=0)]), "LeiosBlockAcquired: ebHash")):
+            verdict = self.verdict(took_in("s4", "s3400"), node3)
+            self.assertEqual(verdict["verdict"], "incomplete", (reason, verdict["problems"]))
+            self.assertTrue(any("reference node 3" in i and "cannot show it whole" in i for i in verdict["incomplete"]),
+                            (reason, verdict["incomplete"]))
+        # no certificate where a log is not whole: the certificate may be in what is missing
+        verdict = self.verdict(took_in("s4", "s3400", certified=False), None)
+        self.assertEqual(verdict["verdict"], "incomplete")
+        self.assertTrue(any("no reference node certified" in i for i in verdict["incomplete"]))
+
+    def test_without_the_chain_witnessing_scarabs_eb_the_window_shows_nothing(self):
+        for chain, reason in ((None, "no chain witness"), ([], "is on node 1's immutable chain"),
+                              ([{"slot": 3300, "announces": "r4"}], "is on node 1's immutable chain")):
+            verdict = self.verdict([], [], chain=chain)
+            self.assertEqual(verdict["verdict"], "incomplete", (chain, verdict["problems"]))
+            self.assertTrue(any(reason in i for i in verdict["incomplete"]), verdict["incomplete"])
+
+    def test_the_lines_count_in_any_order_and_an_eb_announced_without_a_quorum_is_not_judged_here(self):
+        late_first = [ref_line("LeiosCertified", 0.0, ebSlot=3400, rbHash="s3400"),
+                      ref_line("LeiosBlockTxsAcquired", 0.1, ebSlot=3400, ebHash="s4"),
+                      ref_line("LeiosBlockAcquired", 0.2, ebSlot=3400, ebHash="s4")]
+        verdict = self.verdict(late_first, took_in("s4", "s3400"))
+        self.assertEqual(verdict["verdict"], "passed", verdict)
+        self.assertEqual([e["ebHash"] for e in verdict["scarabEbs"]], ["s4"])
+
+    def test_another_block_announcing_the_same_eb_does_not_stand_for_scarabs(self):
+        # #1685's review: another producer's block at slot 3300 announces an EB of the same hash; the chain holds it,
+        # not Scarab's announcing block, and the reference nodes acquired that point, not Scarab's
+        other = [{"slot": 3300, "hash": "r3300", "announces": "s4"}]
+        theirs = took_in("s4", "r3300", slot=3300)
+        verdict = self.verdict(theirs, theirs, chain=other)
+        self.assertEqual(verdict["verdict"], "incomplete", verdict["problems"])
+        self.assertTrue(any("is on node 1's immutable chain" in i for i in verdict["incomplete"]))
+        verdict = self.verdict(theirs, theirs, chain=other + SCARAB_ON_CHAIN)
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertTrue(any("reference node 1 never acquired the body of Scarab's endorser block s4" in p
+                            for p in verdict["problems"]), verdict["problems"])
+        self.assertEqual(verdict["scarabEbs"][0]["acquired"], [])
+
+    def test_the_offer_lead_is_written_only_when_given(self):
+        with unittest.mock.patch.object(sys, "argv", ["devnet.py", "leios-regimes", "--rejudge", "/nowhere"]), \
+                unittest.mock.patch.object(cli, "run") as run:
+            cli.main()
+        self.assertIsNone(run.call_args.args[0].min_offer_lead)
 
 
 class ChainTest(unittest.TestCase):

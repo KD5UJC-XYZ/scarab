@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Async, Concurrent, Outcome, Ref, Resource, Unique}
+import cats.effect.{Async, Clock, Concurrent, Outcome, Ref, Resource, Unique}
 import cats.effect.std.{AtomicCell, Queue}
 import cats.syntax.all.*
 import scala.collection.immutable.{Queue as Fifo, SortedMap}
+import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, ElId, ElState, LeiosAnnouncements}
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -22,23 +23,19 @@ import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 enum ShouldRelay derives CanEqual:
   case DoRelay, DoNotRelay
 
-/** How many slots past the immutable tip an endorser block must be to be offered
-  * (`LeiosMinOfferLead`, `LeiosDemoLogic.hs` 2365-2385 at ouroboros-consensus 2416493b): not a
-  * protocol parameter, each node configures its own (`LeiosMinOfferLead` of the node's
-  * configuration, cardano-node b004fe0c `Configuration/POM.hs:444`).
-  */
-final case class LeiosMinOfferLead(slots: Word64):
-  /** `leiosOfferRelayDecision` (`LeiosDemoLogic.hs` 2353-2363): an endorser block of `slot` is
-    * offered unless `slot < immTip + lead`, the origin's slot 0, the sum taken in `Word64` and so
-    * modulo 2^64 as the reference adds.
+object ShouldRelay:
+  /** Whether what concerns an announcement `age` old is relayed: an announcement the node accepts
+    * is relayed where it is at most `maxAnnouncementAgeSend` old (`onValidAnnouncement`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`), on every
+    * path it is accepted by, and an offer at its point only until it is that old ("Do not relay an
+    * announcement older than this, nor offer at its point", `maxAnnouncementAgeSend`,
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:447-449`; the
+    * notify log keeps an offer exactly as long as the announcement at its point,
+    * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`). The bound is inclusive, as the log prunes
+    * only what expired before the time it prunes at (`pruneNotifyLog`, `NotifyLog.hs:159-170`).
     */
-  def decision(immTip: Option[Word64], slot: Word64): ShouldRelay =
-    val bound = Word64.fromUnsigned((immTip.fold(BigInt(0))(_.toBigInt) + slots.toBigInt).toLong)
-    if slot.toBigInt < bound.toBigInt then ShouldRelay.DoNotRelay else ShouldRelay.DoRelay
-
-object LeiosMinOfferLead:
-  /** `defaultLeiosMinOfferLead` (`LeiosDemoLogic.hs` 2384-2385): an hour of one-second slots. */
-  val Default: LeiosMinOfferLead = LeiosMinOfferLead(Word64.fromUnsigned(3600L))
+  def ofAge(age: FiniteDuration): ShouldRelay =
+    if age <= LeiosNotifyHandling.MaxAnnouncementAgeSend then DoRelay else DoNotRelay
 
 /** One downstream peer's LeiosNotify queue, its credits and what it has been announced
   * (`OutgoingLeiosNotify` and the credit counter, `NodeToNode.hs` 408-428 and 769-785 at
@@ -71,9 +68,14 @@ final case class LeiosNotifyOutgoing(
       )
     )
 
-  /** `offer` and the pump's enqueue (`NodeToNode.hs` 885-933): the offer of `part` of `point`,
-    * `reply`, is queued and recorded where it is to be relayed, this peer was announced the point,
-    * the part was not offered to it, and it has a credit; otherwise it is dropped.
+  /** `offer` and the pump's enqueue (`NodeToNode.hs` 885-933 at ouroboros-consensus 2416493b): the
+    * offer of `part` of `point`, `reply`, is queued and recorded where the announcement at the
+    * point is still relayed (`relay`, [[ShouldRelay.ofAge]]), this peer was announced the point,
+    * the part was not offered to it, and it has a credit; otherwise it is dropped. rc-2026w49
+    * offers what the node acquires wherever the notify log still holds the announcement of its
+    * point, and only there, so that a peer was sent the announcement before the offer, with no lead
+    * from the immutable tip (`leiosOfferRelay`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`): its node reads no `LeiosMinOfferLead`.
     */
   def offering(
       point: EbPoint,
@@ -102,12 +104,20 @@ final case class LeiosNotifyOutgoing(
     * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:191-223`), and its client disconnects a
     * peer that sends a vote for an announcing block it did not send (`checkLeiosVotes`,
     * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a queue that dropped
-    * the announcement for want of a credit must not send the vote.
+    * the announcement for want of a credit must not send the vote. The vote goes only while it is
+    * still relayed (`relay`): rc-2026w49 relays a vote until its deadline, the end of its window
+    * (`recordVote` appends it to the log until `voteValidUntil`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/VoteState.hs:349-364`, `voteUntil` of `leiosVoteWindow`,
+    * `Client/State.hs:434-447`), and its client disconnects a peer whose vote arrives more than
+    * `voteLateGrace` after it (`ExnLeiosVoteTooLate`, `Client/State.hs:365-376, 502-503`).
     */
-  def voting(vote: Vote): LeiosNotifyOutgoing =
-    if credits > 0 && announcingBlocks.contains(vote.announcingRbHash.bytes) then
-      copy(credits = credits - 1, messages = messages.enqueue(Reply.Vote(vote)))
-    else this
+  def voting(vote: Vote, relay: ShouldRelay): LeiosNotifyOutgoing =
+    relay match
+      case ShouldRelay.DoNotRelay => this
+      case ShouldRelay.DoRelay =>
+        if credits > 0 && announcingBlocks.contains(vote.announcingRbHash.bytes) then
+          copy(credits = credits - 1, messages = messages.enqueue(Reply.Vote(vote)))
+        else this
 
   /** `next`: the first queued reply, and the queue without it. */
   def next: Option[(Reply, LeiosNotifyOutgoing)] =
@@ -245,7 +255,7 @@ object LeiosCentral:
 
 /** The node's LeiosNotify servers (`hLeiosNotifyServer`, `NodeToNode.hs` 769-936 at
   * ouroboros-consensus 2416493b) over the central announcement state, the store's notifications,
-  * the immutable tip's slot and the node's offer lead.
+  * the immutable tip's slot and the onset of a slot.
   */
 private[node] object LeiosNotifyRelay:
   /** One run of a peer's server: the store's notifications and the vote state's votes subscribed to
@@ -254,16 +264,21 @@ private[node] object LeiosNotifyRelay:
     * pump's `finally`). Its replies count requests into credits (`incr`) and take the queue's next
     * reply (`next`); its pump takes whichever of a notification and a vote comes first
     * (`pumpNext`), pruning first what the peer was announced to the immutable tip: a notification
-    * becomes an offer, dropped where it is not to be relayed, was not announced to the peer, was
+    * becomes an offer, dropped where the announcement at its point is relayed no more, as old by
+    * the clock from the onset of its slot, `slotOnset`, in picoseconds since the Unix epoch, as
+    * `maxAnnouncementAgeSend` ([[ShouldRelay.ofAge]]), where it was not announced to the peer, was
     * offered to it already, or finds it with no credit; a vote becomes `MsgLeiosVotes` of it,
-    * dropped where the peer has no credit.
+    * dropped where the clock is past its deadline, `voteDeadline` of the election slot of the
+    * announcing block it is for, as this peer was sent it (none where the immutable tip cannot
+    * place that slot's window), where the peer was not sent that block, or has no credit.
     */
   def server[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
       notifications: Resource[F, Queue[F, LeiosEbNotification]],
       votes: Resource[F, Queue[F, Vote]],
       immutableTip: F[Option[Word64]],
-      lead: LeiosMinOfferLead,
+      slotOnset: BigInt => F[BigInt],
+      voteDeadline: Word64 => F[Option[BigInt]],
       depth: Int = LeiosNotifyServer.PipelineDepth
   )(using F: Async[F]): Resource[F, LeiosNotifyServer.Replies[F]] =
     for
@@ -320,18 +335,38 @@ private[node] object LeiosNotifyRelay:
                 }
         }
 
-      /** The notification or the vote into the peer's queue, the announced points pruned first. */
+      /** The notification or the vote into the peer's queue, the announced points pruned first; an
+        * offer judged by the age the clock gives the announcement at its point now, a vote by its
+        * deadline. A vote whose announcing block this peer was sent only after the queue is read
+        * here is dropped, as one that came before its announcement.
+        */
       private def moved(next: Either[LeiosEbNotification, Vote]): F[Unit] =
-        immutableTip.flatMap(tip =>
-          queue.update { outgoing =>
-            val pruned = outgoing.prunedTo(tip)
-            next match
-              case Left(notification) =>
-                val (point, part, reply) = LeiosNotifyOutgoing.offer(notification)
-                pruned.offering(point, part, reply, lead.decision(tip, point.slot))
-              case Right(vote) => pruned.voting(vote)
-          }
-        )
+        val relayed = next match
+          case Left(notification) =>
+            val (point, part, reply) = LeiosNotifyOutgoing.offer(notification)
+            (slotOnset(point.slot.toBigInt), Clock[F].realTimeInstant).mapN((onset, now) =>
+              (o: LeiosNotifyOutgoing) =>
+                o.offering(
+                  point,
+                  part,
+                  reply,
+                  ShouldRelay.ofAge(LeiosNotifyHandling.age(onset, now))
+                )
+            )
+          case Right(vote) =>
+            (
+              queue.get.flatMap(
+                _.announcingBlocks.get(vote.announcingRbHash.bytes).flatTraverse(voteDeadline)
+              ),
+              Clock[F].realTimeInstant
+            ).mapN((deadline, now) =>
+              val relay = deadline.fold(ShouldRelay.DoNotRelay)(until =>
+                if LeiosNotifyHandling.picos(now) <= until then ShouldRelay.DoRelay
+                else ShouldRelay.DoNotRelay
+              )
+              (o: LeiosNotifyOutgoing) => o.voting(vote, relay)
+            )
+        (immutableTip, relayed).flatMapN((tip, into) => queue.update(o => into(o.prunedTo(tip))))
 
       private def settled[A](outcome: Outcome[F, Throwable, A]): F[Option[A]] = outcome match
         case Outcome.Succeeded(fa) => fa.map(Some(_))
