@@ -19,7 +19,6 @@
   "def node.mempool.MempoolEnv#injection": null,
   "def node.mempool.MempoolEnv#mismatch": null,
   "def node.mempool.MempoolEnv#rules": null,
-  "def node.mempool.MempoolEnv#txEnv": null,
   "def node.mempool.MempoolState#add": null,
   "def node.mempool.MempoolState#after": [
    {
