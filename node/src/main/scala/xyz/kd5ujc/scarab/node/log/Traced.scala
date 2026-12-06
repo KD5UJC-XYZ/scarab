@@ -887,10 +887,6 @@ object Traced:
       "reason" -> reason.asJson
     )
 
-  /** `prettyLeiosPoint`: the slot and the endorser block's hash. */
-  private def leiosPoint(point: EbPoint): String =
-    s"${point.slot.toBigInt}@${point.hash.bytes.hex}"
-
   /** A weight as the LeiosNotify client's lines write one, `numerator/denominator`. */
   private def weightOf(w: Weight): Json = s"${w.value.numerator}/${w.value.denominator}".asJson
 
