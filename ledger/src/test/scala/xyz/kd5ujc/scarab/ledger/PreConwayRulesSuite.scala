@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import cats.data.{NonEmptyList, NonEmptySet}
 import xyz.kd5ujc.scarab.ledger.state.Network
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -8,33 +9,68 @@ import org.scalacheck.Prop.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.byron.ByronCbor
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraTx,
+  EraTxOut,
+  IsPhase2Valid,
+  MIRPot,
+  Mismatch as EraMismatch,
+  PParams,
+  PreConwayFailures,
+  PreConwayPool,
+  ProtVer,
+  StoredTxOut,
+  TxLevel,
+  ValidityInterval,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.TxOut as EraOut
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AllegraUtxo,
+  AllegraUtxoPredFailure,
+  AlonzoUtxo,
+  AlonzoUtxoPredFailure,
+  AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
+  BabbageUtxo,
+  BabbageUtxoPredFailure,
+  BabbageUtxow,
+  BabbageUtxowPredFailure,
+  ShelleyDelegPredFailure,
+  ShelleyLedgerPredFailure,
+  ShelleyPpupPredFailure,
+  ShelleyUtxo,
+  ShelleyUtxoPredFailure,
+  ShelleyUtxowPredFailure,
+  TagMismatchDescription
+}
 import xyz.kd5ujc.scarab.ledger.rules.{
   Convert,
-  Counted,
   EraLedger,
   EraNes,
   Invariants,
   NativeRules,
-  PreConway,
   ShelleyInstantStakeOps,
   StakeDistribution,
-  Test,
-  Upec,
-  UtxoTests
+  Test as RuleTest,
+  Upec
 }
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
   Babbage,
   BlocksMade,
+  CertState,
   Coin as NativeCoin,
   CompactCoin,
   Conway,
   DeltaCoin,
+  EpochNo,
   EraTag,
   FuturePParams,
   Genesis,
+  GovState,
+  InstantStake,
   InstantaneousRewards,
   KeyHash,
   Mary,
@@ -44,12 +80,14 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyAccountState,
   ShelleyAccounts,
   ShelleyBasedEra,
+  ShelleyCertState,
+  ShelleyGovState,
   ShelleyInstantStake,
+  SlotNo,
   SnapShots,
   Sorted,
   StakePool,
   Staking,
-  UTxOState,
   VocabError,
   Word64
 }
@@ -60,15 +98,23 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
 import TestLedger.*
 
 /** The transaction and epoch rules of the eras before Conway, on the native state of each era: the
-  * era is the one the protocol version names ([[NativeRules.eraOf]]). Every transaction the rules
-  * accept leaves a state whose pools list exactly the accounts that delegate to them, whose deposit
-  * pot is the obligation, and whose instant stake is the UTxO's.
+  * era is the one the protocol version names ([[NativeRules.eraOf]]). A transaction is judged by
+  * the era's LEDGER as the pool judges a submitted one ([[PreConwayPool.ledger]]), from the bytes
+  * its era's decoder reads; a refusal is the era's typed failures, every one, in the reference's
+  * order. Every transaction the rules accept leaves a state whose pools list exactly the accounts
+  * that delegate to them, whose deposit pot is the obligation, and whose instant stake is the
+  * UTxO's.
+  *
+  * The suite's parameters ask a fee of 200 whatever a transaction's size ([[paramsAt]]), so a
+  * transaction's balance stays easy to state; its transactions are judged at slot 550, in epoch 5
+  * of the test era history (epochs of 100 slots, a stability window `3k/f` of 12, [[at]]).
   */
 class PreConwayRulesSuite extends ScalaCheckSuite:
+  private given cats.Order[Bytes] = cats.Order.fromOrdering
+  private given cats.Order[TxIn] = cats.Order.fromOrdering
   private val alice = key()
   private val bob = key()
   private val ada = BigInt(1000000)
-  private val eras = Vector(2, 3, 4, 5, 7)
   private val boundaryGlobals = LedgerGlobals(
     Supply,
     10000,
@@ -80,6 +126,57 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
   )
 
+  /** The slot the suite's transactions are judged at: in epoch 5, before the point of no return of
+    * PPUP (600 less two windows, 576) and the MIR deadline (600 less one window, 588).
+    */
+  private val at: TxEnv = env.copy(slot = 550)
+
+  /** The parameters of protocol version `pv` with a fee of 200 for any transaction. */
+  private def paramsAt(pv: Int): ProtocolParams = params(pv).copy(minFeeA = 0, minFeeB = 200)
+
+  /** An era of the suite: its protocol version, and what the pool's run, the expected failures and
+    * the reads of its state take of it.
+    */
+  private final class Case[E <: EraTag](
+      val pv: Int,
+      witness: ShelleyBasedEra[E],
+      ofE: PreConwayPool.Of[E],
+      failuresE: PreConwayFailures[E],
+      val certIs: CertState[E] =:= ShelleyCertState,
+      val stakeIs: InstantStake[E] =:= ShelleyInstantStake,
+      val govIs: GovState[E] =:= ShelleyGovState,
+      txE: EraTx[E]
+  ):
+    given era: ShelleyBasedEra[E] = witness
+    given pool: PreConwayPool.Of[E] = ofE
+    given failures: PreConwayFailures[E] = failuresE
+    given eraTx: EraTx[E] = txE
+    given cert: (CertState[E] =:= ShelleyCertState) = certIs
+    given stake: (InstantStake[E] =:= ShelleyInstantStake) = stakeIs
+    given gov: (GovState[E] =:= ShelleyGovState) = govIs
+
+  private def caseOf[E <: EraTag](pv: Int)(using
+      era: ShelleyBasedEra[E],
+      pool: PreConwayPool.Of[E],
+      f: PreConwayFailures[E],
+      c: CertState[E] =:= ShelleyCertState,
+      s: InstantStake[E] =:= ShelleyInstantStake,
+      g: GovState[E] =:= ShelleyGovState,
+      t: EraTx[E]
+  ): Case[E] = Case[E](pv, era, pool, f, c, s, g, t)
+
+  private val shelleyCase = caseOf[Shelley](2)
+  private val allegraCase = caseOf[Allegra](3)
+  private val maryCase = caseOf[Mary](4)
+  private val alonzoCase = caseOf[Alonzo](5)
+  private val babbageCase = caseOf[Babbage](7)
+  private val cases: Vector[Case[?]] =
+    Vector(shelleyCase, allegraCase, maryCase, alonzoCase, babbageCase)
+
+  /** One test body for every era, at the era's type. */
+  private def forEras(f: [E <: EraTag] => Case[E] => Unit): Unit =
+    cases.foreach { case c: Case[e] => f[e](c) }
+
   private def ok[A](v: Either[VocabError, A]): A = v.fold(e => fail(e.toString), identity)
   private def coin(n: BigInt): NativeCoin = NativeCoin(n)
   private def compact(n: BigInt): CompactCoin = ok(CompactCoin.fromBigInt(n))
@@ -87,21 +184,19 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     ok(Convert.credential[Staking](c))
   private def poolId(k: Key): KeyHash[StakePool] = ok(KeyHash.fromBytes[StakePool](k.hash))
   private def genesisId(k: Key): KeyHash[Genesis] = ok(KeyHash.fromBytes[Genesis](k.hash))
+  private def one(b: Bytes): NonEmptySet[Bytes] = NonEmptySet.one(b)
 
-  private def funded(pv: Int, coin: BigInt = 100 * ada): (EraNes, TxIn) =
-    val in = txIn(1)
-    NativeRules.state(pv, Vector(in -> out(alice.address(), coin))) -> in
+  private def stateIn[E <: EraTag](pv: Int, funds: Vector[(TxIn, TxOut)])(using
+      ShelleyBasedEra[E]
+  ): NewEpochState[E] = NativeRules.stateUnder[E](paramsAt(pv), funds)
 
   private def fundedIn[E <: EraTag](pv: Int, coin: BigInt = 100 * ada)(using
       ShelleyBasedEra[E]
   ): (NewEpochState[E], TxIn) =
     val in = txIn(1)
-    NativeRules.stateIn[E](pv, Vector(in -> out(alice.address(), coin))) -> in
+    stateIn[E](pv, Vector(in -> out(alice.address(), coin))) -> in
 
   // ---- reading the native state
-
-  private def utxoState(e: EraNes): UTxOState[?] = e match
-    case i: EraNes.InEra[x] => i.nes.es.ls.utxo
 
   private def utxo[E <: EraTag](nes: NewEpochState[E]): Utxo = nes.es.ls.utxo.utxo.utxo
 
@@ -126,12 +221,6 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     u.utxo.utxo.coin + u.fees.value + u.deposited.value + u.donation.value +
       nes.es.chainAccount.treasury.value + nes.es.chainAccount.reserves.value +
       EraLedger.accounts(nes.es.ls).map(_._2.balance.toBigInt).sum
-
-  private def totalOf(e: EraNes): BigInt = e match
-    case i: EraNes.InEra[x] => total(i.nes)(using i.era)
-
-  private def accountCount(e: EraNes): Int = e match
-    case i: EraNes.InEra[x] => accounts(i.nes)(using i.era).size
 
   /** The state as one of the era `E`, which it must be in. */
   private def as[E <: EraTag](e: EraNes)(using era: ShelleyBasedEra[E]): NewEpochState[E] =
@@ -166,9 +255,10 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       balance: BigInt,
       deposit: BigInt,
       pool: Option[KeyHash[StakePool]] = None
-  )(using pre: PreConway[E]): NewEpochState[E] =
+  )(using certIs: CertState[E] =:= ShelleyCertState): NewEpochState[E] =
     val credential = staking(c)
-    val ls = pre.dState.modify { d =>
+    val ls = nes.es.ls
+    val cert = ShelleyCertState.dState.modify { d =>
       val ptr = Ptr(0, 0, d.accounts.states.size)
       val account = ShelleyAccountState(ptr, compact(balance), compact(deposit), pool)
       d.copy(accounts =
@@ -177,8 +267,8 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
           d.accounts.ptrs.updated(ptr, credential)
         )
       )
-    }(nes.es.ls)
-    paid(nes.copy(es = nes.es.copy(ls = ls)), deposit, balance)
+    }(certIs(ls.cert))
+    paid(nes.copy(es = nes.es.copy(ls = ls.copy[E](cert = certIs.flip(cert)))), deposit, balance)
 
   /** `nes` with each genesis key delegating to its delegate (no VRF key). */
   private def withGenesis[E <: EraTag](nes: NewEpochState[E], delegations: Vector[(Key, Key)])(using
@@ -198,31 +288,71 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     */
   private def checked[E <: EraTag](nes: NewEpochState[E])(using
       ShelleyBasedEra[E],
-      PreConway[E]
+      CertState[E] =:= ShelleyCertState,
+      InstantStake[E] =:= ShelleyInstantStake
   ): NewEpochState[E] =
     val ls = nes.es.ls
-    assertEquals(Invariants.poolDelegators(PreConway[E].cert.get(ls)), Vector.empty)
+    assertEquals(
+      Invariants.poolDelegators(summon[CertState[E] =:= ShelleyCertState](ls.cert)),
+      Vector.empty
+    )
     assertEquals(ls.utxo.deposited.value, NativeRules.obligation(nes))
     val stake = ShelleyInstantStakeOps.update(
       ShelleyInstantStake(Sorted.empty, Sorted.empty),
       utxo(nes).valuesIterator.toVector,
       Nil
     )
-    assertEquals(PreConway[E].instantStake.get(ls.utxo), ok(stake))
+    assertEquals(summon[InstantStake[E] =:= ShelleyInstantStake](ls.utxo.instantStake), ok(stake))
     nes
 
-  private def run[E <: EraTag](nes: NewEpochState[E], t: Tx, ctx: TxEnv = env)(using
+  /** The era's LEDGER on the body `b` signed by `signers` ([[PreConwayPool.ledger]]): its failures,
+    * or the state after it, which must be [[checked]].
+    */
+  private def run[E <: EraTag](
+      nes: NewEpochState[E],
+      b: TxBody,
+      signers: Vector[Key],
+      witnesses: Witnesses = Witnesses.empty,
+      isValid: Boolean = true,
+      ctx: TxEnv = at,
+      bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
+  )(using
       ShelleyBasedEra[E],
-      PreConway[E]
-  ): Either[LedgerFailure, Counted[NewEpochState[E]]] =
-    NativeRules.txIn[E](nes, t, ctx).map(c => Counted(checked(c.state), c.plutus))
+      PreConwayPool.Of[E],
+      CertState[E] =:= ShelleyCertState,
+      InstantStake[E] =:= ShelleyInstantStake
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], NewEpochState[E]] =
+    PreConwayPool.ledger[E](nes, b, signers, witnesses, isValid, ctx, bootstrap).map(checked[E])
 
-  private def runAny(e: EraNes, t: Tx, ctx: TxEnv = env): Either[LedgerFailure, EraNes] =
-    e match
-      case i: EraNes.InEra[x] =>
-        given ShelleyBasedEra[x] = i.era
-        given PreConway[x] = PreConway.of(i.era).getOrElse(fail(s"${i.era} is not before Conway"))
-        run[x](i.nes, t, ctx).map(c => EraNes.InEra(i.era, c.state))
+  /** [[run]], which must accept the transaction. */
+  private def accepted[E <: EraTag](
+      nes: NewEpochState[E],
+      b: TxBody,
+      signers: Vector[Key],
+      witnesses: Witnesses = Witnesses.empty,
+      isValid: Boolean = true,
+      ctx: TxEnv = at
+  )(using
+      ShelleyBasedEra[E],
+      PreConwayPool.Of[E],
+      CertState[E] =:= ShelleyCertState,
+      InstantStake[E] =:= ShelleyInstantStake
+  ): NewEpochState[E] =
+    run[E](nes, b, signers, witnesses, isValid, ctx).fold(f => fail(s"refused: $f"), identity)
+
+  /** The id of `b` as the era `E` reads it, which the outputs it creates are spent by. */
+  private def idOf[E <: EraTag](b: TxBody)(using PreConwayPool.Of[E]): Bytes =
+    PreConwayPool.idOf[E](b)
+
+  /** The outputs of `b` as the era's decoder reads them, in their order. */
+  private def outputsOf[E <: EraTag](b: TxBody)(using
+      o: PreConwayPool.Of[E],
+      t: EraTx[E]
+  ): Vector[EraOut[E]] =
+    val tx = o
+      .decode(PreConwayPool.partsOf[E](TestLedger.tx(b, Vector.empty), Vector.empty))
+      .fold(e => fail(s"the era's decoder: $e"), identity)
+    t.bodyOf.outputs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using t.bodyOf.top)
 
   private def boundary[E <: EraTag](nes: NewEpochState[E], g: LedgerGlobals)(using
       era: ShelleyBasedEra[E]
@@ -241,112 +371,207 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val last = NativeRules.globals(g).firstSlot(nes.epoch.toBigInt + 1) - 1
     NativeRules.boundary(NativeRules.tick(EraNes.InEra(era, nes), last, g), g)
 
-  private def rule(r: Either[LedgerFailure, ?]): String = r match
-    case Left(LedgerFailure.Rejected.Single(_, f)) => f.ruleName
-    case Left(other)                               => other.message
-    case Right(_)                                  => "accepted"
-
+  /** A payment of `pay` to bob with `change` back to alice. A time to live, which Shelley's body
+    * requires, past the suite's slot.
+    */
   private def transfer(in: TxIn, pay: BigInt, change: BigInt, fee: BigInt = 200, id: String = "t") =
-    body(id, Vector(in), Vector(out(bob.address(), pay), out(alice.address(), change)), fee)
+    body(
+      id,
+      Vector(in),
+      Vector(out(bob.address(), pay), out(alice.address(), change)),
+      fee,
+      ttl = Some(1000)
+    )
 
   test("a balanced signed transfer is accepted in every era and conserves the supply") {
-    eras.foreach { pv =>
-      val (s, in) = funded(pv)
-      val b = transfer(in, 40 * ada, 60 * ada - 200)
-      val after = runAny(s, tx(b, Vector(alice))).fold(f => fail(f.message), identity)
-      assertEquals(totalOf(after), Supply, s"era $pv")
-      assertEquals(utxoState(after).fees.value, BigInt(200))
-      assert(!utxoState(after).utxo.utxo.contains(in))
-      assertEquals(utxoState(after).utxo.utxo.size, 2)
-    }
+    forEras(
+      [E <: EraTag] =>
+        (c: Case[E]) =>
+          import c.given
+          val (s, in) = fundedIn[E](c.pv)
+          val after = accepted[E](s, transfer(in, 40 * ada, 60 * ada - 200), Vector(alice))
+          assertEquals(total(after), Supply, s"era ${c.pv}")
+          assertEquals(after.es.ls.utxo.fees.value, BigInt(200))
+          assert(!utxo(after).contains(in))
+          assertEquals(utxo(after).size, 2)
+    )
   }
 
-  test("rules reject unbalanced, underpaid, unsigned and mis-timed transactions") {
-    eras.foreach { pv =>
-      val (s, in) = funded(pv)
-      def attempt(b: TxBody, signers: Vector[Key] = Vector(alice)) =
-        rule(runAny(s, tx(b, signers)))
-      assertEquals(attempt(transfer(in, 40 * ada, 60 * ada - 199)), "ValueNotConservedUTxO")
-      assertEquals(attempt(transfer(in, 40 * ada, 60 * ada - 100, fee = 100)), "FeeTooSmallUTxO")
-      assertEquals(
-        attempt(transfer(in, 40 * ada, 60 * ada - 200), Vector(bob)),
-        "MissingVKeyWitnessesUTXOW"
+  test(
+    "rules reject unbalanced, underpaid, unsigned and mis-timed transactions, as each era says"
+  ) {
+    forEras(
+      [E <: EraTag] =>
+        (c: Case[E]) =>
+          import c.given
+          val f = PreConwayFailures[E]
+          val name = s"era ${c.pv}"
+          val (s, in) = fundedIn[E](c.pv)
+          def attempt(b: TxBody, signers: Vector[Key] = Vector(alice)) =
+            run[E](s, b, signers).swap.toOption
+          def notConserved(consumed: BigInt, produced: BigInt) =
+            f.shelleyUtxo(
+              ShelleyUtxoPredFailure.ValueNotConservedUTxO(
+                EraMismatch(f.ada(consumed), f.ada(produced))
+              )
+            )
+          // one lovelace more out than in
+          assertEquals(
+            attempt(transfer(in, 40 * ada, 60 * ada - 199)),
+            Some(Vector(notConserved(100 * ada, 100 * ada + 1))),
+            name
+          )
+          // a fee of 100 where the parameters ask 200
+          assertEquals(
+            attempt(transfer(in, 40 * ada, 60 * ada - 100, fee = 100)),
+            Some(
+              Vector(
+                f.shelleyUtxo(
+                  ShelleyUtxoPredFailure.FeeTooSmallUTxO(EraMismatch(coin(100), coin(200)))
+                )
+              )
+            ),
+            name
+          )
+          // signed by bob, not by the owner of the input
+          assertEquals(
+            attempt(transfer(in, 40 * ada, 60 * ada - 200), Vector(bob)),
+            Some(
+              Vector(f.utxow(ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(one(alice.hash))))
+            ),
+            name
+          )
+          // the slot is 550: Shelley's time to live is inclusive, Allegra's upper bound exclusive
+          val paid = transfer(in, 40 * ada, 60 * ada - 200)
+          f.allegra match
+            case None =>
+              assertEquals(attempt(paid.copy(ttl = Some(550))), None, name)
+              assertEquals(
+                attempt(paid.copy(ttl = Some(549))),
+                Some(
+                  Vector(f.shelleyUtxo(ShelleyUtxoPredFailure.ExpiredUTxO(EraMismatch(549, 550))))
+                ),
+                name
+              )
+            case Some(allegra) =>
+              def outside(start: Option[BigInt], end: Option[BigInt]) =
+                Some(
+                  Vector(
+                    allegra(
+                      AllegraUtxoPredFailure.OutsideValidityIntervalUTxO(
+                        ValidityInterval(start, end),
+                        550
+                      )
+                    )
+                  )
+                )
+              assertEquals(attempt(paid.copy(ttl = Some(550))), outside(None, Some(550)), name)
+              assertEquals(
+                attempt(paid.copy(validityStart = Some(551))),
+                outside(Some(551), Some(1000)),
+                name
+              )
+          // an input the UTxO does not hold: it is not counted as consumed either
+          assertEquals(
+            attempt(transfer(txIn(9), 40 * ada, 60 * ada - 200)),
+            Some(
+              Vector(
+                notConserved(0, 100 * ada),
+                f.shelleyUtxo(ShelleyUtxoPredFailure.BadInputsUTxO(NonEmptySet.one(txIn(9))))
+              )
+            ),
+            name
+          )
+          // 100 lovelace to bob, below the least an output holds
+          val small = transfer(in, 100, 100 * ada - 300)
+          val tooSmall = outputsOf[E](small).headOption.getOrElse(fail("no output"))
+          assertEquals(
+            attempt(small),
+            Some(Vector(f.outputTooSmall(NonEmptyList.one(tooSmall -> leastOf[E](c, tooSmall))))),
+            name
+        )
+    )
+  }
+
+  /** The least lovelace of `o` in the era of `c`, under the suite's parameters, as the era's
+    * failure of a small output states it: Babbage's `(160 + size) * coinsPerUTxOByte` over the
+    * output's encoded size, which only Babbage's failure carries (the others' none, given as 0).
+    */
+  private def leastOf[E <: EraTag](c: Case[E], o: EraOut[E]): NativeCoin =
+    c.era match
+      case ShelleyBasedEra.SBabbage =>
+        val size = StoredTxOut.babbage.toStored(o).raw.size
+        coin((160 + size) * paramsAt(c.pv).coinsPerUTxOByte)
+      case _ => coin(0)
+
+  test("two failures of one rule are reported last recorded first (`Judgment.flatten`)") {
+    // Shelley's UTXO records the bad input before the value it does not conserve
+    // (`Shelley/Rules/Utxo.hs:381-397`, cardano-ledger f649f975); the reference prepends each
+    // failure and reverses a sub-rule's list at each level (`Extended.hs:708,720-722`): UTXO's,
+    // two levels below LEDGER, come out the later first
+    import shelleyCase.given
+    val (s, _) = fundedIn[Shelley](2)
+    val f = PreConwayFailures[Shelley]
+    assertEquals(
+      run[Shelley](s, transfer(txIn(9), 40 * ada, 60 * ada - 200), Vector(alice)),
+      Left(
+        Vector(
+          f.shelleyUtxo(
+            ShelleyUtxoPredFailure.ValueNotConservedUTxO(
+              EraMismatch(f.ada(0), f.ada(100 * ada))
+            )
+          ),
+          f.shelleyUtxo(ShelleyUtxoPredFailure.BadInputsUTxO(NonEmptySet.one(txIn(9))))
+        )
       )
-      // the slot is 1000: Shelley's time to live is inclusive, Allegra's upper bound exclusive
-      if pv == 2 then
-        assertEquals(
-          attempt(transfer(in, 40 * ada, 60 * ada - 200).copy(ttl = Some(1000))),
-          "accepted"
-        )
-        assertEquals(
-          attempt(transfer(in, 40 * ada, 60 * ada - 200).copy(ttl = Some(999))),
-          "ExpiredUTxO"
-        )
-      else
-        assertEquals(
-          attempt(transfer(in, 40 * ada, 60 * ada - 200).copy(ttl = Some(1000))),
-          "OutsideValidityIntervalUTxO"
-        )
-        assertEquals(
-          attempt(transfer(in, 40 * ada, 60 * ada - 200).copy(validityStart = Some(1001))),
-          "OutsideValidityIntervalUTxO"
-        )
-      assertEquals(attempt(transfer(txIn(9), 40 * ada, 60 * ada - 200)), "BadInputsUTxO")
-      assertEquals(attempt(transfer(in, 100, 100 * ada - 300)), "OutputTooSmallUTxO")
-    }
-  }
-
-  test("Alonzo scales the minimum output by datum hash presence, Babbage by output size") {
-    val dh = Datum.Hash(Bytes(Vector.fill(32)(1)))
-    val withDatum = out(bob.address(), 0).copy(datum = dh)
-    val alonzo = TestLedger.params(5)
-    assertEquals(TxChecks.minUTxO[Alonzo](alonzo, out(bob.address(), 0)), BigInt(29 * 34482))
-    assertEquals(TxChecks.minUTxO[Alonzo](alonzo, withDatum), BigInt(39 * 34482))
-    val babbage = TestLedger.params(7)
-    val sized = out(bob.address(), 0).copy(raw = Bytes(Vector.fill(65)(0)))
-    assertEquals(TxChecks.minUTxO[Babbage](babbage, sized), BigInt(225 * 4310))
+    )
   }
 
   property("stake key deposits and refunds keep the supply and the deposit pot exact") {
-    forAll(Gen.choose(1, 5), Gen.choose(0, 5), Gen.oneOf(eras)) { (regs, deregs, pv) =>
-      val cred = (0 until regs).map(_ => key()).toVector
-      val (s0, in) = funded(pv)
-      val keyDeposit = TestLedger.params(pv).keyDeposit
-      val deposit = keyDeposit * regs
-      val reg = body(
-        "reg",
-        Vector(in),
-        Vector(out(alice.address(), 100 * ada - deposit - 200)),
-        200,
-        certificates = cred.map(k => Certificate.Register(k.credential, None))
-      )
-      val s1 = runAny(s0, tx(reg, Vector(alice))).fold(f => fail(f.message), identity)
-      assertEquals(totalOf(s1), Supply)
-      assertEquals(utxoState(s1).deposited.value, deposit)
-      assertEquals(accountCount(s1), regs)
-      val leaving = cred.take(deregs.min(regs))
-      val in2 = TxIn(reg.id, 0)
-      val dereg = body(
-        "dereg",
-        Vector(in2),
-        Vector(
-          out(
-            alice.address(),
-            100 * ada - deposit - 200 - 200 + keyDeposit * leaving.size
+    forAll(Gen.choose(1, 5), Gen.choose(0, 5), Gen.oneOf(cases)) { (regs, deregs, picked) =>
+      picked match
+        case c: Case[e] =>
+          import c.given
+          val cred = (0 until regs).map(_ => key()).toVector
+          val (s0, in) = fundedIn[e](c.pv)
+          val keyDeposit = params(c.pv).keyDeposit
+          val deposit = keyDeposit * regs
+          val reg = body(
+            "reg",
+            Vector(in),
+            Vector(out(alice.address(), 100 * ada - deposit - 200)),
+            200,
+            certificates = cred.map(k => Certificate.Register(k.credential, None)),
+            ttl = Some(1000)
           )
-        ),
-        200,
-        certificates = leaving.map(k => Certificate.Unregister(k.credential, None))
-      )
-      val s2 = runAny(s1, tx(dereg, Vector(alice) ++ leaving), env.copy(txIndex = 1))
-        .fold(f => fail(f.message), identity)
-      assertEquals(totalOf(s2), Supply)
-      assertEquals(utxoState(s2).deposited.value, keyDeposit * (regs - leaving.size))
-      assertEquals(accountCount(s2), regs - leaving.size)
+          val s1 = accepted[e](s0, reg, Vector(alice))
+          assertEquals(total(s1), Supply)
+          assertEquals(s1.es.ls.utxo.deposited.value, deposit)
+          assertEquals(accounts(s1).size, regs)
+          val leaving = cred.take(deregs.min(regs))
+          val dereg = body(
+            "dereg",
+            Vector(TxIn(idOf[e](reg), 0)),
+            Vector(
+              out(
+                alice.address(),
+                100 * ada - deposit - 200 - 200 + keyDeposit * leaving.size
+              )
+            ),
+            200,
+            certificates = leaving.map(k => Certificate.Unregister(k.credential, None)),
+            ttl = Some(1000)
+          )
+          val s2 = accepted[e](s1, dereg, Vector(alice) ++ leaving)
+          assertEquals(total(s2), Supply)
+          assertEquals(s2.es.ls.utxo.deposited.value, keyDeposit * (regs - leaving.size))
+          assertEquals(accounts(s2).size, regs - leaving.size)
     }
   }
 
   test("deregistering needs the stake key's signature and an empty reward balance") {
+    import maryCase.given
+    val f = PreConwayFailures[Mary]
     val (s0, in) = fundedIn[Mary](4)
     val stake = key()
     val reg = body(
@@ -356,27 +581,32 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       200,
       certificates = Vector(Certificate.Register(stake.credential, None))
     )
-    val s1 = run(s0, tx(reg, Vector(alice))).fold(f => fail(f.message), _.state)
+    val s1 = accepted[Mary](s0, reg, Vector(alice))
     val dereg = body(
       "dereg",
-      Vector(TxIn(reg.id, 0)),
+      Vector(TxIn(idOf[Mary](reg), 0)),
       Vector(out(alice.address(), 100 * ada - 2 * ada - 400 + 2 * ada)),
       200,
       certificates = Vector(Certificate.Unregister(stake.credential, None))
     )
-    assertEquals(rule(run(s1, tx(dereg, Vector(alice)))), "MissingVKeyWitnessesUTXOW")
+    assertEquals(
+      run[Mary](s1, dereg, Vector(alice)),
+      Left(Vector(f.utxow(ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(one(stake.hash)))))
+    )
     // five lovelace of rewards in the account, paid from the reserves
     val credited = EraLedger.credit(s1.es.ls, Map(staking(stake.credential) -> compact(5)))
     val funded1 = paid(s1.copy(es = s1.es.copy(ls = credited)), 0, 5)
     assertEquals(
-      rule(run(funded1, tx(dereg, Vector(alice, stake)))),
-      "StakeKeyNonZeroAccountBalanceDELEG"
+      run[Mary](funded1, dereg, Vector(alice, stake)),
+      Left(Vector(f.deleg(ShelleyDelegPredFailure.StakeKeyNonZeroAccountBalanceDELEG(coin(5)))))
     )
   }
 
   test(
     "pool registration needs operator and owner signatures and one deposit; re-registration none"
   ) {
+    import alonzoCase.given
+    val f = PreConwayFailures[Alonzo]
     val (rich, in) = fundedIn[Alonzo](5, 1000 * ada)
     val operator = key()
     val owner = key()
@@ -391,7 +621,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       relays = Bytes.empty,
       metadata = None
     )
-    val poolDeposit = TestLedger.params(5).poolDeposit
+    val poolDeposit = params(5).poolDeposit
     val registration = body(
       "pool",
       Vector(in),
@@ -400,22 +630,20 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       certificates = Vector(Certificate.RegisterPool(pool))
     )
     assertEquals(
-      rule(run(rich, tx(registration, Vector(alice, operator)))),
-      "MissingVKeyWitnessesUTXOW"
+      run[Alonzo](rich, registration, Vector(alice, operator)),
+      Left(Vector(f.utxow(ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(one(owner.hash)))))
     )
-    val s1 = run(rich, tx(registration, Vector(alice, operator, owner)))
-      .fold(f => fail(f.message), _.state)
+    val s1 = accepted[Alonzo](rich, registration, Vector(alice, operator, owner))
     assertEquals(s1.es.ls.utxo.deposited.value, poolDeposit)
     assertEquals(total(s1), Supply)
     val again = body(
       "pool2",
-      Vector(TxIn(registration.id, 0)),
+      Vector(TxIn(idOf[Alonzo](registration), 0)),
       Vector(out(alice.address(), 1000 * ada - 500 * ada - 400)),
       200,
       certificates = Vector(Certificate.RegisterPool(pool.copy(pledge = 7)))
     )
-    val s2 = run(s1, tx(again, Vector(alice, operator, owner)))
-      .fold(f => fail(f.message), _.state)
+    val s2 = accepted[Alonzo](s1, again, Vector(alice, operator, owner))
     assertEquals(s2.es.ls.utxo.deposited.value, poolDeposit)
     val pools = s2.es.ls.cert.pState
     assertEquals(pools.future.get(poolId(operator)).map(_.pledge.value), Some(BigInt(7)))
@@ -423,6 +651,8 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
   }
 
   test("native scripts: minting needs the policy script, which must hold and be needed") {
+    import maryCase.given
+    val f = PreConwayFailures[Mary]
     val signer = key()
     val script = NativeScript.AllOf(Vector(NativeScript.Sig(signer.hash)))
     val policyScript = scriptOf(script)
@@ -442,39 +672,34 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       mint = mint
     )
     val withScript = Witnesses(Vector.empty, scripts = Vector(policyScript))
+    val burn = accepted[Mary](s, b, Vector(alice, signer), withScript)
     assertEquals(
-      rule(run(s, tx(b, Vector(alice, signer), withScript))),
-      "accepted"
+      run[Mary](s, b, Vector(alice, signer)),
+      Left(Vector(f.utxow(ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(one(policy)))))
     )
     assertEquals(
-      rule(run(s, tx(b, Vector(alice, signer)))),
-      "MissingScriptWitnessesUTXOW"
-    )
-    assertEquals(
-      rule(run(s, tx(b, Vector(alice), withScript))),
-      "ScriptWitnessNotValidatingUTXOW"
+      run[Mary](s, b, Vector(alice), withScript),
+      Left(Vector(f.utxow(ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(one(policy)))))
     )
     // an extraneous script that holds: before Babbage every native script provided must hold
     // (`validateFailedNativeScripts`, `Shelley/Rules/Utxow.hs:365-373`, cardano-ledger f649f975),
-    // and that check comes first
-    val extra = Witnesses(
-      Vector.empty,
-      scripts = Vector(policyScript, scriptOf(NativeScript.AllOf(Vector.empty)))
-    )
+    // and it is not needed
+    val unneeded = scriptOf(NativeScript.AllOf(Vector.empty))
+    val extra = Witnesses(Vector.empty, scripts = Vector(policyScript, unneeded))
     assertEquals(
-      rule(run(s, tx(b, Vector(alice, signer), extra))),
-      "ExtraneousScriptWitnessesUTXOW"
+      run[Mary](s, b, Vector(alice, signer), extra),
+      Left(
+        Vector(f.utxow(ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(one(unneeded.hash))))
+      )
     )
-    val burn = run(s, tx(b, Vector(alice, signer), withScript)).fold(f => fail(f.message), _.state)
     val burnTx = body(
       "burn",
-      Vector(TxIn(b.id, 0)),
+      Vector(TxIn(idOf[Mary](b), 0)),
       Vector(out(bob.address(), 2 * ada - 200)),
       200,
       mint = Map(policy -> Map(asset -> BigInt(-100)))
     )
-    val afterBurn = run(burn, tx(burnTx, Vector(bob, signer), withScript))
-      .fold(f => fail(f.message), _.state)
+    val afterBurn = accepted[Mary](burn, burnTx, Vector(bob, signer), withScript)
     assertEquals(total(afterBurn), Supply)
     assert(utxo(afterBurn).valuesIterator.forall(_.value.assets.isEmpty))
   }
@@ -521,6 +746,8 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
   }
 
   test("Plutus transactions: the evaluation verdict must equal the is_valid flag") {
+    import alonzoCase.given
+    val f = PreConwayFailures[Alonzo]
     val plutus = Script.plutus(ScriptKind.PlutusV1, Bytes(Vector.fill(10)(7)))
     val scriptAddress =
       Address.decode(Bytes(0x70.toByte +: plutus.hash.value)).fold(e => fail(e.toString), identity)
@@ -529,14 +756,15 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val locked = TxOut(scriptAddress, Value.coin(50 * ada)).copy(datum = Datum.Hash(datumHash))
     val collateralIn = txIn(2)
     val lockedIn = txIn(3)
-    val s = NativeRules.stateIn[Alonzo](
+    val s = stateIn[Alonzo](
       5,
       Vector(collateralIn -> out(alice.address(), 100 * ada), lockedIn -> locked)
     )
     val pp = paramsOf(s)
     val units = ExUnits(1000, 1000000)
     val redeemer = Redeemer(0, 0, Bytes(Vector(0x01)), units)
-    // witness-set encodings: `[ [0, 0, 1, [1000, 1000000]] ]` and `[ 1 ]`
+    // witness-set encodings, as the era's parts write them: `[ [0, 0, 1, [1000, 1000000]] ]` and
+    // `[ 1 ]`
     val wits = Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
@@ -551,7 +779,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         ),
       datumsRaw = Some(Bytes(Vector(0x81, 0x01).map(_.toByte)))
     )
-    val fee = BigInt(100 + 100) + (pp.priceMem * Rational(1000) +
+    val fee = BigInt(200) + (pp.priceMem * Rational(1000) +
       pp.priceSteps * Rational(1000000)).ceil
     def bodyWith(hash: Option[Bytes]) =
       body(
@@ -562,68 +790,176 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         collateral = Vector(collateralIn),
         scriptDataHash = hash
       )
-    val hash = ScriptIntegrity.hash(
-      tx(bodyWith(None), Vector(alice), wits),
-      pp,
-      Set(ScriptKind.PlutusV1)
-    )(using TestLedger.usualEra((pp).protocolMajor.toInt))
-    val b = bodyWith(hash)
-    def attempt(succeeds: Boolean, isValid: Boolean, body: TxBody = b) =
-      run(
-        s,
-        tx(body, Vector(alice), wits, isValid = isValid),
-        env.copy(evaluator = scripted(succeeds))
+    def integrity(w: Witnesses) =
+      ScriptIntegrity.hash(tx(bodyWith(None), Vector(alice), w), pp, Set(ScriptKind.PlutusV1))(using
+        TestLedger.usualEra(pp.protocolMajor.toInt)
       )
-    val valid = attempt(succeeds = true, isValid = true).fold(f => fail(f.message), identity)
-    assertEquals((valid.plutus.succeeded, valid.plutus.failed), (1L, 0L))
-    assertEquals((valid.plutus.scripts, valid.plutus.integrityChecked), (1L, 1L))
-    assert(utxo(valid.state).contains(collateralIn) && !utxo(valid.state).contains(lockedIn))
-    assertEquals(total(valid.state), Supply)
-    val failed = attempt(succeeds = false, isValid = false).fold(f => fail(f.message), identity)
-    assertEquals((failed.plutus.succeeded, failed.plutus.failed), (0L, 1L))
-    assert(!utxo(failed.state).contains(collateralIn) && utxo(failed.state).contains(lockedIn))
-    assertEquals(failed.state.es.ls.utxo.fees.value, 100 * ada)
-    assertEquals(total(failed.state), Supply)
+    val hash = integrity(wits)
+    val b = bodyWith(hash)
+    def attempt(succeeds: Boolean, isValid: Boolean, body: TxBody = b, w: Witnesses = wits) =
+      run[Alonzo](s, body, Vector(alice), w, isValid, at.copy(evaluator = scripted(succeeds)))
+    val valid = attempt(succeeds = true, isValid = true).fold(e => fail(s"$e"), identity)
+    assert(utxo(valid).contains(collateralIn) && !utxo(valid).contains(lockedIn))
+    assertEquals(total(valid), Supply)
+    val failed = attempt(succeeds = false, isValid = false).fold(e => fail(s"$e"), identity)
+    assert(!utxo(failed).contains(collateralIn) && utxo(failed).contains(lockedIn))
+    assertEquals(failed.es.ls.utxo.fees.value, 100 * ada)
+    assertEquals(total(failed), Supply)
     // The flag and the evaluation must agree, in both directions.
-    assertEquals(rule(attempt(succeeds = false, isValid = true)), "ValidationTagMismatch")
-    assertEquals(rule(attempt(succeeds = true, isValid = false)), "ValidationTagMismatch")
+    def mismatch(d: TagMismatchDescription, flag: IsPhase2Valid) =
+      f.utxo(
+        AlonzoUtxoPredFailure.UtxosFailure(AlonzoUtxosPredFailure.ValidationTagMismatch(flag, d))
+      )
+    attempt(succeeds = false, isValid = true) match
+      case Left(
+            Vector(
+              ShelleyLedgerPredFailure.UtxowFailure(
+                AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+                  ShelleyUtxowPredFailure.UtxoFailure(
+                    AlonzoUtxoPredFailure.UtxosFailure(
+                      AlonzoUtxosPredFailure.ValidationTagMismatch(
+                        IsPhase2Valid.Phase2Valid,
+                        TagMismatchDescription.FailedUnexpectedly(failures)
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          ) =>
+        assertEquals(failures.size, 1)
+      case other => fail(s"expected the script's failure to mismatch the flag: $other")
+    assertEquals(
+      attempt(succeeds = true, isValid = false),
+      Left(Vector(mismatch(TagMismatchDescription.PassedUnexpectedly, IsPhase2Valid.Phase2Invalid)))
+    )
     // A script data hash that is not the recomputed one is rejected.
+    val wrong = Some(Bytes(Vector.fill(32)(9)))
     assertEquals(
-      rule(attempt(succeeds = true, isValid = true, bodyWith(Some(Bytes(Vector.fill(32)(9)))))),
-      "PPViewHashesDontMatch"
+      attempt(succeeds = true, isValid = true, bodyWith(wrong)),
+      Left(
+        Vector(
+          ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.PPViewHashesDontMatch(EraMismatch(wrong, hash))
+          )
+        )
+      )
     )
-    // a missing datum or redeemer is a phase-1 failure
+    // a missing datum or redeemer is a phase-1 failure, and the hash over the witnesses left is
+    // not the body's
+    val noDatum = wits.copy(datums = Vector.empty, datumsRaw = None)
     assertEquals(
-      rule(run(s, tx(b, Vector(alice), wits.copy(datums = Vector.empty)))),
-      "MissingRequiredDatums"
+      attempt(succeeds = true, isValid = true, w = noDatum),
+      Left(
+        Vector(
+          ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.MissingRequiredDatums(one(datumHash), Set.empty)
+          ),
+          ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.PPViewHashesDontMatch(EraMismatch(hash, integrity(noDatum)))
+          )
+        )
+      )
     )
-    assertEquals(
-      rule(run(s, tx(b, Vector(alice), wits.copy(redeemers = Vector.empty)))),
-      "MissingRedeemers"
-    )
+    val noRedeemer = wits.copy(redeemers = Vector.empty, redeemersRaw = None)
+    attempt(succeeds = true, isValid = true, w = noRedeemer) match
+      case Left(
+            Vector(
+              ShelleyLedgerPredFailure.UtxowFailure(
+                AlonzoUtxowPredFailure.MissingRedeemers(missing)
+              ),
+              ShelleyLedgerPredFailure.UtxowFailure(
+                AlonzoUtxowPredFailure.PPViewHashesDontMatch(h)
+              ),
+              ShelleyLedgerPredFailure.UtxowFailure(
+                AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+                  ShelleyUtxowPredFailure.UtxoFailure(
+                    AlonzoUtxoPredFailure.UtxosFailure(
+                      AlonzoUtxosPredFailure.CollectErrors(collect)
+                    )
+                  )
+                )
+              )
+            )
+          ) =>
+        // UTXOW's two, then UTXOS's: the script it cannot collect without its redeemer
+        assertEquals(missing.map(_._2), NonEmptyList.one(plutus.hash))
+        assertEquals(h, EraMismatch(hash, integrity(noRedeemer)))
+        collect.toList match
+          case List(xyz.kd5ujc.scarab.ledger.era.CollectError.NoRedeemer(purpose)) =>
+            assertEquals[Any, Any](purpose, missing.head._1)
+          case other => fail(s"expected the purpose without its redeemer: $other")
+      case other => fail(s"expected the missing redeemer: $other")
     // is_valid = false is meaningless when there is no Plutus script that could fail
     val (plain, in) = fundedIn[Alonzo](5)
     assertEquals(
-      rule(run(plain, tx(transfer(in, 40 * ada, 60 * ada - 200), Vector(alice), isValid = false))),
-      "ValidationTagMismatch"
+      run[Alonzo](plain, transfer(in, 40 * ada, 60 * ada - 200), Vector(alice), isValid = false),
+      Left(Vector(mismatch(TagMismatchDescription.PassedUnexpectedly, IsPhase2Valid.Phase2Invalid)))
     )
   }
 
-  /** What the well-formedness check of the scripts (UTXOW from Babbage) says of a transaction that
-    * spends the suite's first input and creates outputs holding the `referenced` scripts, with the
-    * parameters of protocol version `protocol` in force.
+  /** What the well-formedness check of the scripts (Babbage's `validateScriptsWellFormedTxOuts`,
+    * `Babbage/Rules/Utxow.hs:254-276`, cardano-ledger f649f975, which Conway's UTXOW runs too) says
+    * of a transaction that spends the suite's first input and creates outputs holding the
+    * `referenced` scripts, with the witness scripts `scripts`, read by the decoder of Babbage (at
+    * protocol 7 and 8) or Conway (from 9) under the parameters of protocol version `protocol`: the
+    * hashes of the malformed witness scripts (`MalformedScriptWitnesses`) and of the malformed
+    * reference scripts (`MalformedReferenceScripts`), none where it holds.
     */
-  private def wellFormed(protocol: Int, scripts: Vector[Script], referenced: Vector[Script]) =
+  private def wellFormed(
+      protocol: Int,
+      scripts: Vector[Script],
+      referenced: Vector[Script]
+  ): (Set[Bytes], Set[Bytes]) =
     val outputs = referenced.map(r => out(bob.address(), 2 * ada).copy(scriptRef = Some(r)))
-    val b = body("wf", Vector(txIn(1)), outputs, 200)
-    val checked = tx(b, Vector(alice), Witnesses(Vector.empty, scripts = scripts))
-    rule(
-      TxChecks
-        .scriptsWellFormed(TestLedger.params(protocol), checked, env)(using
-          TestLedger.usualEra((TestLedger.params(protocol)).protocolMajor.toInt)
-        )
-        .flatMap(TestLedger.verdict(checked.body.id, _))
+    val unsigned = tx(
+      body("wf", Vector(txIn(1)), outputs, 200),
+      Vector.empty,
+      Witnesses(Vector.empty, scripts = scripts)
     )
+    def malformed[E <: EraTag](
+        failures: Option[cats.data.NonEmptyChain[BabbageUtxow.WellFormedFailure[E]]]
+    ): (Set[Bytes], Set[Bytes]) =
+      val all = failures.fold(List.empty[BabbageUtxow.WellFormedFailure[E]])(_.toChain.toList)
+      val witnesses = all.flatMap {
+        case BabbageUtxowPredFailure.MalformedScriptWitnesses(hs) => hs.toSortedSet.toList
+        case BabbageUtxowPredFailure.MalformedReferenceScripts(_) => Nil
+      }
+      val refs = all.flatMap {
+        case BabbageUtxowPredFailure.MalformedScriptWitnesses(_)   => Nil
+        case BabbageUtxowPredFailure.MalformedReferenceScripts(hs) => hs.toSortedSet.toList
+      }
+      (witnesses.toSet, refs.toSet)
+    def checked[E <: EraTag](tx: era.Tx[TxLevel.Top, E], pp: PParams[E])(using
+        t: EraTx[E],
+        o: era.BabbageEraTxOut[E],
+        s: era.AlonzoEraScript[E],
+        p: era.EraPParams[E]
+    ) =
+      val outs = t.bodyOf.outputs[TxLevel.Top](t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+        t.bodyOf.top
+      )
+      val wits = t.witsOf.scriptTxWits(t.wits[TxLevel.Top](tx)(using t.bodyOf.top))
+      BabbageUtxow
+        .validateScriptsWellFormedTxOuts[E](env.decoder, Map.empty, pp, wits, outs)
+        .fold(e => fail(s"no verdict: $e"), test => malformed[E](RuleTest.failures(test)))
+    if protocol >= 9 then
+      val pp = PParams[Conway](
+        era.conway.ConwayPParams.fromStored(params(protocol)).fold(e => fail(s"$e"), identity)
+      )
+      checked[Conway](era.conway.ConwayTestKit.encode(unsigned, Vector.empty).typed, pp)
+    else
+      val pp = PParams[Babbage](
+        era.babbage.BabbagePParams.fromStored(params(protocol)).fold(e => fail(s"$e"), identity)
+      )
+      checked[Babbage](
+        era.babbage.BabbageTestKit.read(PreConwayPool.parts(unsigned, Vector.empty)).tx,
+        pp
+      )
+
+  private val none: (Set[Bytes], Set[Bytes]) = (Set.empty, Set.empty)
+  private def witnesses(s: Script*): (Set[Bytes], Set[Bytes]) = (s.map(_.hash).toSet, Set.empty)
+  private def references(s: Script*): (Set[Bytes], Set[Bytes]) = (Set.empty, s.map(_.hash).toSet)
 
   test("from Babbage a Plutus script must deserialise: an unavailable builtin is phase-1 invalid") {
     def plutus(kind: ScriptKind, f: String) =
@@ -636,16 +972,17 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val addV2 = plutus(ScriptKind.PlutusV2, "addInteger")
     def check(protocol: Int, scripts: Vector[Script], referenced: Vector[Script]) =
       wellFormed(protocol, scripts, referenced)
-    assertEquals(check(8, Vector(keccakV2), Vector.empty), "MalformedScriptWitnesses")
-    assertEquals(check(8, Vector.empty, Vector(keccakV2)), "MalformedReferenceScripts")
-    assertEquals(check(8, Vector(addV2), Vector(addV2)), "accepted")
-    assertEquals(check(7, Vector.empty, Vector(keccakV2, addV2)), "MalformedReferenceScripts")
-    assertEquals(check(9, Vector(ripemdV3), Vector.empty), "MalformedScriptWitnesses")
-    assertEquals(check(10, Vector(ripemdV3), Vector(ripemdV3)), "accepted")
-    assertEquals(check(10, Vector(keccakV2), Vector.empty), "MalformedScriptWitnesses")
-    assertEquals(check(11, Vector(keccakV2), Vector(keccakV2)), "accepted")
-    // Alonzo has no such rule: an undecodable script fails phase 2 only when it is needed.
-    assertEquals(check(5, Vector(keccakV2), Vector.empty), "accepted")
+    assertEquals(check(8, Vector(keccakV2), Vector.empty), witnesses(keccakV2))
+    assertEquals(check(8, Vector.empty, Vector(keccakV2)), references(keccakV2))
+    assertEquals(check(8, Vector(addV2), Vector(addV2)), none)
+    assertEquals(check(7, Vector.empty, Vector(keccakV2, addV2)), references(keccakV2))
+    assertEquals(check(9, Vector(ripemdV3), Vector.empty), witnesses(ripemdV3))
+    assertEquals(check(10, Vector(ripemdV3), Vector(ripemdV3)), none)
+    assertEquals(check(10, Vector(keccakV2), Vector.empty), witnesses(keccakV2))
+    assertEquals(check(11, Vector(keccakV2), Vector(keccakV2)), none)
+    // Alonzo has no such rule: its UTXOW (`alonzoStyleWitness`, `Alonzo/Rules/Utxow.hs:294-374`,
+    // cardano-ledger f649f975; [[era.rules.AlonzoUtxow.alonzoStyleWitness]]) does not run the
+    // check, so an undecodable script fails phase 2 only when it is needed
   }
 
   test(
@@ -675,36 +1012,34 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     def check(protocol: Int, scripts: Vector[Script], referenced: Vector[Script]) =
       wellFormed(protocol, scripts, referenced)
     for pv <- Seq(8, 10, 11) do
-      assertEquals(
-        check(pv, Vector(zeroAsset), Vector.empty),
-        "MalformedScriptWitnesses",
-        s"value $pv"
-      )
+      assertEquals(check(pv, Vector(zeroAsset), Vector.empty), witnesses(zeroAsset), s"value $pv")
       assertEquals(
         check(pv, Vector.empty, Vector(zeroAsset)),
-        "MalformedReferenceScripts",
+        references(zeroAsset),
         s"value $pv"
       )
     // the limits apply from protocol 11 only; the boundary values are admitted at 11
     for pv <- Seq(9, 10, 11) do
       assertEquals(
         check(pv, Vector(constr1024, type31), Vector(constr1024, type31)),
-        "accepted",
+        none,
         s"$pv"
       )
     for pv <- Seq(9, 10) do
       assertEquals(
         check(pv, Vector(constr1025, type33), Vector(constr1025, type33)),
-        "accepted",
+        none,
         s"$pv"
       )
-    assertEquals(check(11, Vector(constr1025), Vector.empty), "MalformedScriptWitnesses")
-    assertEquals(check(11, Vector.empty, Vector(constr1025)), "MalformedReferenceScripts")
-    assertEquals(check(11, Vector(type33), Vector.empty), "MalformedScriptWitnesses")
-    assertEquals(check(11, Vector.empty, Vector(type33)), "MalformedReferenceScripts")
+    assertEquals(check(11, Vector(constr1025), Vector.empty), witnesses(constr1025))
+    assertEquals(check(11, Vector.empty, Vector(constr1025)), references(constr1025))
+    assertEquals(check(11, Vector(type33), Vector.empty), witnesses(type33))
+    assertEquals(check(11, Vector.empty, Vector(type33)), references(type33))
   }
 
   test("Byron outputs are spent with bootstrap witnesses whose address root matches") {
+    import alonzoCase.given
+    val f = PreConwayFailures[Alonzo]
     val spender = key()
     val chainCode = Bytes(Vector.fill(32)(5))
     val attributes = Bytes(Vector(0xa0.toByte))
@@ -718,18 +1053,37 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val address = Address.decode(byron).fold(e => fail(e.toString), identity)
     assertEquals(address.kind, Address.Kind.Byron(witness.addressRoot))
     val in = txIn(4)
-    val s = NativeRules.stateIn[Alonzo](5, Vector(in -> TxOut(address, Value.coin(100 * ada))))
+    val s = stateIn[Alonzo](5, Vector(in -> TxOut(address, Value.coin(100 * ada))))
     val b = transfer(in, 40 * ada, 60 * ada - 200)
-    val signed = witness.copy(signature = spender.sign(b.id))
-    val accepted = Tx(b, Witnesses(Vector.empty, bootstrap = Vector(signed)), 100, true, None)
-    assertEquals(rule(run(s, accepted)), "accepted")
-    val unsigned = Tx(b, Witnesses.empty, 100, true, None)
-    assertEquals(rule(run(s, unsigned)), "MissingVKeyWitnessesUTXOW")
-    val forged = Tx(b, Witnesses(Vector.empty, bootstrap = Vector(witness)), 100, true, None)
-    assertEquals(rule(run(s, forged)), "InvalidWitnessesUTXOW")
+    // signed over the id of the body the era reads
+    val after = run[Alonzo](
+      s,
+      b,
+      Vector.empty,
+      bootstrap = id => Vector(witness.copy(signature = spender.sign(id)))
+    ).fold(f => fail(s"refused: $f"), identity)
+    assertEquals(total(after), Supply)
+    assertEquals(
+      run[Alonzo](s, b, Vector.empty),
+      Left(
+        Vector(
+          f.utxow(ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(one(witness.addressRoot)))
+        )
+      )
+    )
+    assertEquals(
+      run[Alonzo](s, b, Vector.empty, bootstrap = _ => Vector(witness)),
+      Left(
+        Vector(
+          f.utxow(ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(NonEmptyList.one(spender.vkey)))
+        )
+      )
+    )
   }
 
   test("MIR needs a genesis quorum and moves coin at the next epoch boundary") {
+    import alonzoCase.given
+    val f = PreConwayFailures[Alonzo]
     val g1 = key()
     val g2 = key()
     val (s0, in) = fundedIn[Alonzo](5)
@@ -745,11 +1099,12 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       200,
       certificates = Vector(cert)
     )
+    // the delegates that signed, one of a quorum of two
     assertEquals(
-      rule(run(registered, tx(b, Vector(alice, g1)))),
-      "MIRInsufficientGenesisSigsUTXOW"
+      run[Alonzo](registered, b, Vector(alice, g1)),
+      Left(Vector(f.utxow(ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(Set(g1.hash)))))
     )
-    val s1 = run(registered, tx(b, Vector(alice, g1, g2))).fold(f => fail(f.message), _.state)
+    val s1 = accepted[Alonzo](registered, b, Vector(alice, g1, g2))
     assertEquals(mir(s1).reserves.get(staking(stake.credential)).map(_.value), Some(7 * ada))
     val reserves = s1.es.chainAccount.reserves.value
     val s2 = boundary(s1, boundaryGlobals)
@@ -763,14 +1118,25 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     assertEquals(s2.es.ls.utxo.deposited.value, s1.es.ls.utxo.deposited.value)
     assertEquals(total(s2), total(s1))
     assertEquals(total(s2), Supply)
-    // too late in the epoch
+    // too late in the epoch: from 600 less the window of 12
     assertEquals(
-      rule(run(registered, tx(b, Vector(alice, g1, g2)), env.copy(slot = 4950))),
-      "MIRCertificateTooLateinEpochDELEG"
+      run[Alonzo](registered, b, Vector(alice, g1, g2), ctx = at.copy(slot = 590)),
+      Left(Vector(f.deleg(tooLate(590))))
     )
   }
 
+  /** DELEG's failure of a MIR certificate at `slot`, from the slot 588 on (`checkSlotNotTooLate`,
+    * the next epoch's first slot 600 less the stability window 12,
+    * `Shelley/Rules/Deleg.hs:396-404`, cardano-ledger f649f975).
+    */
+  private def tooLate[E <: EraTag](slot: Long): ShelleyDelegPredFailure[E] =
+    ShelleyDelegPredFailure.MIRCertificateTooLateinEpochDELEG(
+      EraMismatch(SlotNo.fromUnsigned(slot), SlotNo.fromUnsigned(588L))
+    )
+
   test("a quorum of identical update proposals changes the parameters at the boundary") {
+    import alonzoCase.given
+    val f = PreConwayFailures[Alonzo]
     val genesis = Vector(key(), key(), key())
     val delegates = Vector(key(), key(), key())
     val (s0, in) = fundedIn[Alonzo](5)
@@ -781,7 +1147,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       val u = Update(from.map(i => genesis(i).hash -> newDeposit).toMap, 5)
       val b =
         body("up", Vector(in), Vector(out(alice.address(), 100 * ada - 200)), 200, update = Some(u))
-      run(s, tx(b, Vector(alice) ++ from.map(delegates))).fold(f => fail(f.message), _.state)
+      accepted[Alonzo](s, b, Vector(alice) ++ from.map(delegates))
     val globals = LedgerGlobals(
       Supply,
       10000,
@@ -802,26 +1168,30 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val u = Update(Map(genesis(0).hash -> newDeposit), 5)
     val b =
       body("up", Vector(in), Vector(out(alice.address(), 100 * ada - 200)), 200, update = Some(u))
-    assertEquals(rule(run(s, tx(b, Vector(alice)))), "MissingVKeyWitnessesUTXOW")
-    // a proposal for the wrong epoch is refused
+    assertEquals(
+      run[Alonzo](s, b, Vector(alice)),
+      Left(
+        Vector(f.utxow(ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(one(delegates(0).hash))))
+      )
+    )
+    // a proposal for the wrong epoch is refused; that the point of no return is monus (slot 0
+    // when two windows are longer than the epoch, `Slot.hs:106-114`, cardano-ledger f649f975) is
+    // held by `AlonzoUtxosSuite`'s "two stability windows longer than an epoch" case
     val late = b.copy(update = Some(u.copy(epoch = 9)))
-    assertEquals(rule(run(s, tx(late, Vector(alice, delegates(0))))), "PPUpdateWrongEpoch")
-    // `getTheSlotOfNoReturn` is monus (`Slot.hs:106-114`, cardano-ledger f649f975): with 2 * 3k/f
-    // past the next epoch's first slot the point is slot 0, so even slot 0 votes for the next epoch
-    val past = env.copy(slot = 0, stabilityWindow = env.firstSlotNextEpoch)
-    run(s, tx(b, Vector(alice, delegates(0))), past) match
-      case Left(LedgerFailure.Rejected(_, fs)) =>
-        assertEquals(
-          fs.toChain.toVector,
-          Vector(
-            PredicateFailure.utxo(
-              UtxoFailure.Update(
-                PpupFailure.PPUpdateWrongEpoch(env.epoch, 5, VotingPeriod.VoteForNextEpoch)
-              )
+    assertEquals(
+      run[Alonzo](s, late, Vector(alice, delegates(0))),
+      Left(
+        Vector(
+          f.ppup(
+            ShelleyPpupPredFailure.PPUpdateWrongEpoch(
+              EpochNo.fromUnsigned(5L),
+              EpochNo.fromUnsigned(9L),
+              VotingPeriod.VoteForThisEpoch
             )
           )
         )
-      case other => fail(s"expected PPUpdateWrongEpoch, got $other")
+      )
+    )
   }
 
   /** The state after two genesis delegates of a quorum of two propose `update` for this epoch in
@@ -830,34 +1200,58 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     */
   private def proposedIn[E <: EraTag](pp: ProtocolParams, update: ParamUpdate)(using
       ShelleyBasedEra[E],
-      PreConway[E]
-  ): NewEpochState[E] = proposingIn[E](pp, update).fold(f => fail(f.message), identity)
+      PreConwayPool.Of[E],
+      CertState[E] =:= ShelleyCertState,
+      InstantStake[E] =:= ShelleyInstantStake,
+      GovState[E] =:= ShelleyGovState
+  ): NewEpochState[E] = proposingIn[E](pp, update).fold(f => fail(s"refused: $f"), identity)
 
-  /** What PPUP says of the transaction [[proposedIn]] submits: the state after it, or its failure.
+  /** What PPUP says of the transaction [[proposedIn]] submits: the state after it, or its failures.
     */
   private def proposingIn[E <: EraTag](pp: ProtocolParams, update: ParamUpdate)(using
       ShelleyBasedEra[E],
-      PreConway[E]
-  ): Either[LedgerFailure, NewEpochState[E]] =
-    val genesis = Vector(key(), key())
-    val delegates = Vector(key(), key())
-    val (funded, in) = fundedIn[E](pp.protocolMajor.toInt)
+      PreConwayPool.Of[E],
+      CertState[E] =:= ShelleyCertState,
+      InstantStake[E] =:= ShelleyInstantStake,
+      GovState[E] =:= ShelleyGovState
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], NewEpochState[E]] =
+    run[E](proposalState[E](pp), proposal(update), Vector(alice) ++ proposers.map(_._2))
+
+  /** The two genesis keys of [[proposedIn]] and their delegates. */
+  private val proposers: Vector[(Key, Key)] = Vector(key() -> key(), key() -> key())
+
+  /** The chain [[proposedIn]] proposes in: funded, under `pp` with the suite's fee, the genesis
+    * keys of [[proposers]] delegating.
+    */
+  private def proposalState[E <: EraTag](pp: ProtocolParams)(using
+      ShelleyBasedEra[E],
+      GovState[E] =:= ShelleyGovState
+  ): NewEpochState[E] =
+    val govIs = summon[GovState[E] =:= ShelleyGovState]
+    val withFee = pp.copy(minFeeA = 0, minFeeB = 200)
+    val (funded, _) = fundedIn[E](pp.protocolMajor.toInt)
     val ls = funded.es.ls
-    val ev = summon[PreConway[E]].govIs
-    val g = ev(ls.utxo.gov)
-    val withPP = ev.flip(
+    val g = govIs(ls.utxo.gov)
+    val withPP = govIs.flip(
       g.copy(
-        curPParams = pp,
-        prevPParams = pp,
-        futurePParams = FuturePParams.map(g.futurePParams)(_ => pp)
+        curPParams = withFee,
+        prevPParams = withFee,
+        futurePParams = FuturePParams.map(g.futurePParams)(_ => withFee)
       )
     )
     val s0 = funded.copy(es = funded.es.copy(ls = ls.copy[E](utxo = ls.utxo.copy[E](gov = withPP))))
-    val s = withGenesis(s0, genesis.zip(delegates))
-    val u = Update(genesis.map(_.hash -> update).toMap, 5)
-    val b =
-      body("up", Vector(in), Vector(out(alice.address(), 100 * ada - 200)), 200, update = Some(u))
-    run(s, tx(b, Vector(alice) ++ delegates)).map(_.state)
+    withGenesis(s0, proposers)
+
+  /** The body that proposes `update` for epoch 5 from every genesis key of [[proposers]]. */
+  private def proposal(update: ParamUpdate): TxBody =
+    val u = Update(proposers.map(_._1.hash -> update).toMap, 5)
+    body(
+      "up",
+      Vector(txIn(1)),
+      Vector(out(alice.address(), 100 * ada - 200)),
+      200,
+      update = Some(u)
+    )
 
   private def predicted[E <: EraTag](nes: NewEpochState[E])(using
       ShelleyBasedEra[E]
@@ -1006,12 +1400,19 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
   /** PPUP's failure when a proposed version cannot follow (`PVCannotFollowPPUP`, `Ppup.hs:170-175`,
     * cardano-ledger f649f975).
     */
-  private def cannotFollow(major: BigInt, minor: BigInt): Vector[PredicateFailure] =
-    Vector(PredicateFailure.utxo(UtxoFailure.Update(PpupFailure.PVCannotFollow(major, minor))))
+  private def cannotFollow(major: Int, minor: BigInt): Vector[ShelleyLedgerPredFailure[Babbage]] =
+    val version = Version.mkVersion(BigInt(major)).getOrElse(fail(s"no version $major"))
+    val word = Unsigned.from[Unsigned.Width.W32](minor).getOrElse(fail(s"$minor is no Word32"))
+    Vector(
+      PreConwayFailures[Babbage].ppup(
+        ShelleyPpupPredFailure.PVCannotFollowPPUP(ProtVer(version, word))
+      )
+    )
 
-  private def rejected[E <: EraTag](r: Either[LedgerFailure, NewEpochState[E]]) = r match
-    case Left(LedgerFailure.Rejected(_, fs)) => fs.toChain.toVector
-    case other                               => fail(s"expected a rejection, got $other")
+  private def rejected[E <: EraTag](
+      r: Either[Vector[ShelleyLedgerPredFailure[E]], NewEpochState[E]]
+  ): Vector[ShelleyLedgerPredFailure[E]] =
+    r.swap.getOrElse(fail("expected a refusal"))
 
   // Babbage at version 7, minor 4294967295: the largest minor a `Word32` holds
   private val atWrap = params(7).copy(protocolMinor = word32Max)
@@ -1030,11 +1431,15 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
   }
 
   test("PPUP: a minor of 4294967296 is no Word32, and the update is unreadable, not a follower") {
-    // the body's decoder refuses it (`NumberOutOfRange` of the minor, the oracle's update cases);
-    // a body built in memory reaches PPUP, which cannot read it as a `ProtVer` either
-    proposingIn[Babbage](atWrap, versionUpdate(7, word32Max + 1)) match
-      case Left(LedgerFailure.Undecodable(_, TxDefect.UnreadableProtocolVersion)) => ()
-      case other => fail(s"expected an unreadable protocol version, got $other")
+    // the body's decoder refuses it (`NumberOutOfRange` of the minor, the oracle's update cases),
+    // so no transaction reaches PPUP; PPUP's check cannot read it as a `ProtVer` either
+    val parts = PreConwayPool.partsOf[Babbage](
+      tx(proposal(versionUpdate(7, word32Max + 1)), Vector.empty),
+      Vector.empty
+    )
+    era.babbage.BabbageTx.decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1) match
+      case Left(refused) => assertEquals(refused, refused)
+      case Right(read)   => fail(s"the era's decoder read it: $read")
     assertEquals(
       UpdateChecks.canFollow(params(7), versionUpdate(7, word32Max + 1)),
       Left(UpdateChecks.Refusal.Unreadable)
@@ -1198,7 +1603,6 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       assertEquals(total(end), Supply)
     }
   }
-
   // ---------------------------------------------------------------------------------------------
   // B7 / B12: min-UTxO, output value size, MIR rules (cardano-ledger Mary.TxOut, Allegra.Rules.Utxo,
   // Shelley.Rules.Deleg)
@@ -1209,62 +1613,166 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val v = Value(coin, assets)
     out(bob.address(), 0).copy(value = v)
 
-  /** The first failure of the output checks of the UTXO of the era `E`, in the era's order. */
-  private def outputRule[E <: EraTag](pp: ProtocolParams, o: TxOut)(using
-      era: ShelleyBasedEra[E]
-  ): String =
-    val outs = Vector(o)
-    val allegra = era.atLeast(ShelleyBasedEra.SAllegra)
-    val checks = Vector(
-      UtxoTests.outputTooSmall[E](pp, outs),
-      if allegra then UtxoTests.outputTooBig[E](pp, outs) else Test.pass,
-      if allegra then UtxoTests.injectedBootAddrAttrsTooBig(ReferenceBuild.Release11_1, outs)
-      else UtxoTests.bootAddrAttrsTooBig(outs),
-      if era.atLeast(ShelleyBasedEra.SAlonzo) then UtxoTests.wrongNetwork(env.network, outs)
-      else Test.pass
-    ).flatMap(Test.failures(_).toVector.flatMap(_.iterator))
-    checks.headOption.fold("accepted")(_.ruleName)
+  /** The era's parameters of `pp`. */
+  private def eraParams[E <: EraTag](pp: ProtocolParams)(using o: PreConwayPool.Of[E]): PParams[E] =
+    o.params(pp).fold(e => fail(s"parameters: $e"), identity)
+
+  /** The body of the suite's first input and the one output `o`, as the decoder of the era `E`
+    * reads it.
+    */
+  private def bodyWith[E <: EraTag](o: TxOut)(using p: PreConwayPool.Of[E], t: EraTx[E]) =
+    val unsigned = tx(body("o", Vector(txIn(1)), Vector(o), 0, ttl = Some(1000)), Vector.empty)
+    val read =
+      p.decode(PreConwayPool.partsOf[E](unsigned, Vector.empty)).fold(e => fail(s"$e"), identity)
+    t.body[TxLevel.Top](read)(using t.bodyOf.top)
+
+  private def failures[A](test: RuleTest[A]): Vector[A] =
+    RuleTest.failures(test).fold(Vector.empty[A])(_.toChain.toVector)
+
+  /** The output checks of Shelley's UTXO on the body of `o` under `pp`: its outputs below their
+    * least lovelace (`validateOutputTooSmallUTxO`), and the output.
+    */
+  private def shelleyOutputs(
+      pp: ProtocolParams,
+      o: TxOut
+  ): (Vector[ShelleyUtxoPredFailure[Shelley]], EraOut[Shelley]) =
+    val t = EraTx.shelley
+    val outs = t.bodyOf.outputs[TxLevel.Top](bodyWith[Shelley](o))(using t.bodyOf.top)
+    (
+      failures(ShelleyUtxo.validateOutputTooSmallUTxO[Shelley](eraParams[Shelley](pp), outs)),
+      outs.headOption.getOrElse(fail("no output"))
+    )
+
+  /** The output checks of Allegra's UTXO, which Mary runs, on the body of `o` under `pp`, in the
+    * rule's order: the outputs below their least lovelace, then those whose value is too big
+    * (`validateOutputTooBigUTxO`, 4000 bytes); and the output.
+    */
+  private def maryOutputs(
+      pp: ProtocolParams,
+      o: TxOut
+  ): (Vector[AllegraUtxoPredFailure[Mary]], EraOut[Mary]) =
+    val b = bodyWith[Mary](o)
+    val created = era.UTxOs.txouts[Mary, TxLevel.Top](b)(using
+      era.EraTxBody.mary,
+      era.EraTxBody.mary.top
+    )
+    val params = eraParams[Mary](pp)
+    (
+      failures(AllegraUtxo.validateOutputTooSmallUTxO[Mary](params, created)) ++
+        failures(AllegraUtxo.validateOutputTooBigUTxO[Mary](params, created)),
+      created.unUTxO.values.headOption.getOrElse(fail("no output"))
+    )
+
+  /** [[maryOutputs]] at Allegra, whose outputs hold lovelace alone. */
+  private def allegraOutputs(
+      pp: ProtocolParams,
+      o: TxOut
+  ): (Vector[AllegraUtxoPredFailure[Allegra]], EraOut[Allegra]) =
+    val b = bodyWith[Allegra](o)
+    val created = era.UTxOs.txouts[Allegra, TxLevel.Top](b)(using
+      era.EraTxBody.allegra,
+      era.EraTxBody.allegra.top
+    )
+    (
+      failures(AllegraUtxo.validateOutputTooSmallUTxO[Allegra](eraParams[Allegra](pp), created)),
+      created.unUTxO.values.headOption.getOrElse(fail("no output"))
+    )
+
+  /** The output checks of Alonzo's UTXO on the body of `o` under `pp`, in the rule's order: the
+    * outputs below their least lovelace, then those whose value is bigger than `maxValSize`; and
+    * the output.
+    */
+  private def alonzoOutputs(
+      pp: ProtocolParams,
+      o: TxOut
+  ): (Vector[AlonzoUtxoPredFailure[Alonzo]], EraOut[Alonzo]) =
+    val t = EraTx.alonzo
+    val outs = t.bodyOf.outputs[TxLevel.Top](bodyWith[Alonzo](o))(using t.bodyOf.top)
+    val params = eraParams[Alonzo](pp)
+    (
+      failures(AlonzoUtxo.validateOutputTooSmallUTxO[Alonzo](params, outs)) ++
+        failures(AlonzoUtxo.validateOutputTooBigUTxO[Alonzo](params, outs)),
+      outs.headOption.getOrElse(fail("no output"))
+    )
+
+  /** The output checks of Babbage's UTXO on the body of `o` under `pp`, in the rule's order:
+    * Babbage's outputs below their least lovelace, then Alonzo's too big; and the output.
+    */
+  private def babbageOutputs(
+      pp: ProtocolParams,
+      o: TxOut
+  ): (Vector[BabbageUtxoPredFailure[Babbage]], EraOut[Babbage]) =
+    val t = EraTx.babbage
+    val b = bodyWith[Babbage](o)
+    val sized = t.bodyOf.sizedOutputs[TxLevel.Top](b)(using t.bodyOf.top)
+    val outs = sized.map(_.value)
+    val params = eraParams[Babbage](pp)
+    (
+      failures(BabbageUtxo.validateOutputTooSmallUTxO[Babbage](params, sized)) ++
+        failures(AlonzoUtxo.validateOutputTooBigUTxO[Babbage](params, outs))
+          .map(BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(_)),
+      outs.headOption.getOrElse(fail("no output"))
+    )
 
   test("Shelley and Allegra require exactly minUTxOValue, Mary scales it for native assets") {
     // ada-only outputs: the flat parameter in every Shelley-based era up to Mary
-    def flat[E <: EraTag](pv: Int)(using ShelleyBasedEra[E]) =
-      assertEquals(outputRule[E](params(pv), valued(ada, Map.empty)), "accepted", s"era $pv")
-      assertEquals(
-        outputRule[E](params(pv), valued(ada - 1, Map.empty)),
-        "OutputTooSmallUTxO",
-        s"era $pv"
-      )
-    flat[Shelley](2)
-    flat[Allegra](3)
-    flat[Mary](4)
+    val (atShelley, shelleyOut) = shelleyOutputs(paramsAt(2), valued(ada - 1, Map.empty))
+    assertEquals(shelleyOutputs(paramsAt(2), valued(ada, Map.empty))._1, Vector.empty)
+    assertEquals(
+      atShelley,
+      Vector(ShelleyUtxoPredFailure.OutputTooSmallUTxO[Shelley](NonEmptyList.one(shelleyOut)))
+    )
+    val (atAllegra, allegraOut) = allegraOutputs(paramsAt(3), valued(ada - 1, Map.empty))
+    assertEquals(allegraOutputs(paramsAt(3), valued(ada, Map.empty))._1, Vector.empty)
+    assertEquals(
+      atAllegra,
+      Vector(AllegraUtxoPredFailure.OutputTooSmallUTxO[Allegra](NonEmptyList.one(allegraOut)))
+    )
+    val (atMary, maryOut) = maryOutputs(paramsAt(4), valued(ada - 1, Map.empty))
+    assertEquals(maryOutputs(paramsAt(4), valued(ada, Map.empty))._1, Vector.empty)
+    assertEquals(
+      atMary,
+      Vector(AllegraUtxoPredFailure.OutputTooSmallUTxO[Mary](NonEmptyList.one(maryOut)))
+    )
     // Mary scaledMinDeposit: max(mv, (mv / 27) * (27 + size v)); one 5-byte name: 6 + ceil(45 / 8) = 12 words
     val one = Map(policy -> Map(assetName("abcde") -> BigInt(1)))
     val mv = BigInt(1000000)
     val expected = (mv / 27) * (27 + 12)
     assertEquals(expected, BigInt(1444443))
-    assertEquals(TxChecks.minUTxO[Mary](params(4), valued(0, one)), expected)
-    assertEquals(outputRule[Mary](params(4), valued(expected, one)), "accepted")
+    def maryLeast(pp: ProtocolParams, o: TxOut) =
+      era.mary.MaryTxOut.getMinCoinTxOut(eraParams[Mary](pp), maryOutputs(pp, o)._2).value
+    assertEquals(maryLeast(paramsAt(4), valued(0, one)), expected)
+    assertEquals(maryOutputs(paramsAt(4), valued(expected, one))._1, Vector.empty)
     // ... but the Allegra/Mary rule tests `pointwise (<) v (inject min)`, which no value with assets
     // satisfies, so only ada-only outputs can be too small (observed on the 11.1.3 reference too)
-    assertEquals(outputRule[Mary](params(4), valued(expected - 1, one)), "accepted")
-    assertEquals(outputRule[Mary](params(4), valued(1, one)), "accepted")
-    assertEquals(outputRule[Alonzo](params(5), valued(1, one)), "OutputTooSmallUTxO")
-    // a small value never goes below the parameter
+    assertEquals(maryOutputs(paramsAt(4), valued(expected - 1, one))._1, Vector.empty)
+    assertEquals(maryOutputs(paramsAt(4), valued(1, one))._1, Vector.empty)
+    val (atAlonzo, alonzoOut) = alonzoOutputs(paramsAt(5), valued(1, one))
     assertEquals(
-      TxChecks.minUTxO[Mary](params(4).copy(minUTxOValue = 40), valued(0, one)),
-      BigInt(40)
+      atAlonzo,
+      Vector(AlonzoUtxoPredFailure.OutputTooSmallUTxO[Alonzo](NonEmptyList.one(alonzoOut)))
     )
-    // Shelley and Allegra do not scale (they cannot hold assets, the rule is the flat parameter)
-    assertEquals(TxChecks.minUTxO[Allegra](params(3), valued(0, one)), mv)
+    // a small value never goes below the parameter
+    assertEquals(maryLeast(paramsAt(4).copy(minUTxOValue = 40), valued(0, one)), BigInt(40))
+    // Shelley and Allegra cannot hold assets, and their least lovelace is the parameter whatever
+    // the output (`ShelleyPParamsSuite`'s "the least coin of Shelley and Allegra")
     // the same asset name under two policies counts once: 2 triples, 2 policies, 5 name bytes
     val twice = one.updated(Bytes(Vector.fill(28)(0x22)), Map(assetName("abcde") -> BigInt(1)))
     assertEquals(
       TxChecks.valueWords(valued(0, twice).value),
       BigInt(6 + (24 + 5 + 56 + 7) / 8)
     )
-    assertEquals(TxChecks.minUTxO[Mary](params(4), valued(0, twice)), (mv / 27) * (27 + 17))
+    assertEquals(maryLeast(paramsAt(4), valued(0, twice)), (mv / 27) * (27 + 17))
     // Alonzo divides by the 29 words of an ada-only entry instead
-    assertEquals(TxChecks.minUTxO[Alonzo](params(5), valued(0, Map.empty)), BigInt(29 * 34482))
+    assertEquals(
+      era.AlonzoTxOuts
+        .getMinCoinTxOut[Alonzo](
+          eraParams[Alonzo](paramsAt(5)),
+          alonzoOutputs(paramsAt(5), valued(0, Map.empty))._2
+        )
+        .value,
+      BigInt(29 * 34482)
+    )
   }
 
   /** The bytes of `serialize v` as cardano-ledger-binary writes them: minimal heads, and a map of
@@ -1349,10 +1857,15 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     assertEquals(big.value.serializedSize, 5000)
     assertEquals(cborValue(big.value), 5000)
     // Babbage on preprod, maxValueSize 5000: accepted; one byte less allowed and it would be refused
-    assertEquals(outputRule[Babbage](params(8), big), "accepted")
+    assertEquals(babbageOutputs(paramsAt(8), big)._1, Vector.empty)
+    val (tooBig, read) = babbageOutputs(paramsAt(8).copy(maxValueSize = 4999), big)
     assertEquals(
-      outputRule[Babbage](params(8).copy(maxValueSize = 4999), big),
-      "OutputTooBigUTxO"
+      tooBig,
+      Vector(
+        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+          AlonzoUtxoPredFailure.OutputTooBigUTxO[Babbage](NonEmptyList.one((5000, 4999, read)))
+        )
+      )
     )
     body.outputs.foreach(o => assert(o.value.serializedSize <= 5000, o.toString))
   }
@@ -1364,25 +1877,43 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     // one policy: 1 + 5 (coin) + 1 + 30 (policy) + 2 (inner map head, 113 entries) + n * (2 + 32 + 1)
     assertEquals(withNames(113).value.serializedSize, 3994)
     assertEquals(withNames(114).value.serializedSize, 4029)
-    assertEquals(TxChecks.maxOutputValueSize[Allegra](params(3)), Some(BigInt(4000)))
-    assertEquals(TxChecks.maxOutputValueSize[Mary](params(4)), Some(BigInt(4000)))
-    assertEquals(outputRule[Mary](params(4), withNames(113)), "accepted")
-    assertEquals(outputRule[Mary](params(4), withNames(114)), "OutputTooBigUTxO")
-    // Shelley has no value size rule; a pre-Mary chain cannot carry such a value anyway
-    assertEquals(TxChecks.maxOutputValueSize[Shelley](params(2)), None)
-    // Alonzo and later use the maxValueSize parameter (5000 here)
-    def parameter[E <: EraTag](pv: Int)(using ShelleyBasedEra[E]) =
-      assertEquals(outputRule[E](params(pv), withNames(114)), "accepted", s"era $pv")
-      assertEquals(outputRule[E](params(pv), withNames(141)), "accepted", s"era $pv")
-      assertEquals(outputRule[E](params(pv), withNames(142)), "OutputTooBigUTxO", s"era $pv")
-    parameter[Alonzo](5)
-    parameter[Babbage](7)
-    val tight = params(5).copy(maxValueSize = 3994)
-    assertEquals(outputRule[Alonzo](tight, withNames(113)), "accepted")
+    assertEquals(maryOutputs(paramsAt(4), withNames(113))._1, Vector.empty)
+    val (tooBig, maryOut) = maryOutputs(paramsAt(4), withNames(114))
     assertEquals(
-      outputRule[Alonzo](tight.copy(maxValueSize = 3993), withNames(113)),
-      "OutputTooBigUTxO"
+      tooBig,
+      Vector(AllegraUtxoPredFailure.OutputTooBigUTxO[Mary](NonEmptyList.one(maryOut)))
     )
+    // Shelley has no value size rule, and a pre-Mary chain cannot carry such a value: Shelley's
+    // and Allegra's decoders read lovelace alone
+    // Alonzo and later use the maxValueSize parameter (5000 here), the failure carrying the size
+    // and the parameter
+    def tooBigAlonzo(pp: ProtocolParams, names: Int) =
+      val (found, o) = alonzoOutputs(pp, withNames(names))
+      found -> Vector(
+        AlonzoUtxoPredFailure.OutputTooBigUTxO[Alonzo](
+          NonEmptyList.one((withNames(names).value.serializedSize, pp.maxValueSize.toInt, o))
+        )
+      )
+    def tooBigBabbage(pp: ProtocolParams, names: Int) =
+      val (found, o) = babbageOutputs(pp, withNames(names))
+      found -> Vector(
+        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+          AlonzoUtxoPredFailure.OutputTooBigUTxO[Babbage](
+            NonEmptyList.one((withNames(names).value.serializedSize, pp.maxValueSize.toInt, o))
+          )
+        )
+      )
+    for names <- Vector(114, 141) do
+      assertEquals(alonzoOutputs(paramsAt(5), withNames(names))._1, Vector.empty, s"$names")
+      assertEquals(babbageOutputs(paramsAt(7), withNames(names))._1, Vector.empty, s"$names")
+    val (alonzo142, alonzoExpected) = tooBigAlonzo(paramsAt(5), 142)
+    assertEquals(alonzo142, alonzoExpected)
+    val (babbage142, babbageExpected) = tooBigBabbage(paramsAt(7), 142)
+    assertEquals(babbage142, babbageExpected)
+    val tight = paramsAt(5).copy(maxValueSize = 3994)
+    assertEquals(alonzoOutputs(tight, withNames(113))._1, Vector.empty)
+    val (tighter, tighterExpected) = tooBigAlonzo(tight.copy(maxValueSize = 3993), 113)
+    assertEquals(tighter, tighterExpected)
   }
 
   /** A state of the era `E` at protocol version `pv` with two genesis keys and their delegates, and
@@ -1390,7 +1921,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     */
   private def mirState[E <: EraTag](pv: Int)(using
       ShelleyBasedEra[E],
-      PreConway[E]
+      CertState[E] =:= ShelleyCertState
   ): (NewEpochState[E], TxIn, Key, Vector[Key]) =
     val g = Vector(key(), key())
     val d = Vector(key(), key())
@@ -1404,8 +1935,13 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       in: TxIn,
       signers: Vector[Key],
       certs: Vector[Certificate],
-      e: TxEnv = env
-  )(using ShelleyBasedEra[E], PreConway[E]) =
+      e: TxEnv = at
+  )(using
+      ShelleyBasedEra[E],
+      PreConwayPool.Of[E],
+      CertState[E] =:= ShelleyCertState,
+      InstantStake[E] =:= ShelleyInstantStake
+  ) =
     val b = body(
       "mir",
       Vector(in),
@@ -1413,39 +1949,62 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       200,
       certificates = certs
     )
-    run(s, tx(b, alice +: signers), e).map(_.state)
+    run[E](s, b, alice +: signers, ctx = e)
 
   test("MIR: transfers between pots and negative amounts need protocol 5 (Alonzo)") {
     val (s4, in4, stake4, d4) = mirState[Mary](4)
     val (s5, in5, stake5, d5) = mirState[Alonzo](5)
+    val mary = PreConwayFailures[Mary]
     val transfer = Certificate.MoveRewards(Pot.Reserves, Left(5 * ada))
-    assertEquals(rule(mirTx(s4, in4, d4, Vector(transfer))), "MIRTransferNotCurrentlyAllowed")
-    val moved = mirTx(s5, in5, d5, Vector(transfer)).fold(f => fail(f.message), identity)
+    assertEquals(
+      mirTx(s4, in4, d4, Vector(transfer)),
+      Left(Vector(mary.deleg(ShelleyDelegPredFailure.MIRTransferNotCurrentlyAllowed())))
+    )
+    val moved = mirTx(s5, in5, d5, Vector(transfer)).fold(f => fail(s"refused: $f"), identity)
     assertEquals(mir(moved).deltaReserves.value, -5 * ada)
     assertEquals(mir(moved).deltaTreasury.value, 5 * ada)
     val negative = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake4.credential -> -ada)))
-    assertEquals(rule(mirTx(s4, in4, d4, Vector(negative))), "MIRNegativesNotCurrentlyAllowed")
+    assertEquals(
+      mirTx(s4, in4, d4, Vector(negative)),
+      Left(Vector(mary.deleg(ShelleyDelegPredFailure.MIRNegativesNotCurrentlyAllowed())))
+    )
     // from Alonzo a negative entry may cancel an earlier one but not go below zero
     val plus = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake5.credential -> 3 * ada)))
     val minus = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake5.credential -> -(4 * ada))))
     val cancel = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake5.credential -> -(3 * ada))))
-    assertEquals(rule(mirTx(s5, in5, d5, Vector(plus, minus))), "MIRProducesNegativeUpdate")
-    val zero = mirTx(s5, in5, d5, Vector(plus, cancel)).fold(f => fail(f.message), identity)
+    assertEquals(
+      mirTx(s5, in5, d5, Vector(plus, minus)),
+      Left(
+        Vector(
+          PreConwayFailures[Alonzo].deleg(ShelleyDelegPredFailure.MIRProducesNegativeUpdate())
+        )
+      )
+    )
+    val zero = mirTx(s5, in5, d5, Vector(plus, cancel)).fold(f => fail(s"refused: $f"), identity)
     assertEquals(mir(zero).reserves.get(staking(stake5.credential)).map(_.value), Some(BigInt(0)))
   }
 
   test("MIR: a later certificate replaces an earlier one before Alonzo and adds to it after") {
-    def entry[E <: EraTag](pv: Int)(using ShelleyBasedEra[E], PreConway[E]) =
+    def entry[E <: EraTag](pv: Int)(using
+        ShelleyBasedEra[E],
+        PreConwayPool.Of[E],
+        CertState[E] =:= ShelleyCertState,
+        InstantStake[E] =:= ShelleyInstantStake
+    ) =
       val (s, in, stake, d) = mirState[E](pv)
       val first = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake.credential -> 7 * ada)))
       val second = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake.credential -> 3 * ada)))
       mirTx(s, in, d, Vector(first, second))
-        .fold(f => fail(f.message), mir(_).reserves.get(staking(stake.credential)).map(_.value))
+        .fold(
+          f => fail(s"refused: $f"),
+          mir(_).reserves.get(staking(stake.credential)).map(_.value)
+        )
     assertEquals(entry[Mary](4), Some(3 * ada))
     assertEquals(entry[Alonzo](5), Some(10 * ada))
   }
 
   test("MIR is refused from the slot 3k/f before the next epoch") {
+    val f = PreConwayFailures[Mary]
     val (s, in, stake, d) = mirState[Mary](4)
     val cert = Vector(Certificate.MoveRewards(Pot.Treasury, Right(Map(stake.credential -> ada))))
     // the treasury must hold the coin
@@ -1455,34 +2014,35 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         pots.copy(treasury = coin(5 * ada), reserves = coin(pots.reserves.value - 5 * ada))
       )
     )
-    val last = env.firstSlotNextEpoch - env.stabilityWindow - 1
-    assertEquals(rule(mirTx(holding, in, d, cert, env.copy(slot = last))), "accepted")
+    // the next epoch's first slot 600 less the window 12
+    assert(mirTx(holding, in, d, cert, at.copy(slot = 587)).isRight)
     assertEquals(
-      rule(mirTx(holding, in, d, cert, env.copy(slot = last + 1))),
-      "MIRCertificateTooLateinEpochDELEG"
+      mirTx(holding, in, d, cert, at.copy(slot = 588)),
+      Left(Vector(f.deleg(tooLate[Mary](588))))
     )
     // more than the pot holds is refused whatever the slot
     val greedy =
       Vector(Certificate.MoveRewards(Pot.Treasury, Right(Map(stake.credential -> 6 * ada))))
-    assertEquals(rule(mirTx(holding, in, d, greedy)), "InsufficientForInstantaneousRewardsDELEG")
-  }
-
-  test("the MIR deadline is monus: 3k/f past the next epoch's first slot gives slot 0, not below") {
-    // `checkSlotNotTooLate`, `firstSlot *- Duration sp` (cardano-ledger f649f975,
-    // `Shelley/Rules/Deleg.hs:396-404`, `Slot.hs:63-64`)
-    val (s, in, stake, d) = mirState[Mary](4)
-    val cert = Vector(Certificate.MoveRewards(Pot.Reserves, Right(Map(stake.credential -> ada))))
-    val late = env.copy(slot = 0, stabilityWindow = env.firstSlotNextEpoch + 10)
-    val failures = mirTx(s, in, d, cert, late) match
-      case Left(LedgerFailure.Rejected(_, fs)) => fs.toChain.toVector
-      case other                               => fail(s"expected a refusal, got $other")
     assertEquals(
-      failures,
-      Vector(PredicateFailure.deleg(DelegFailure.MIRCertificateTooLateinEpoch(Mismatch(0, 0))))
+      mirTx(holding, in, d, greedy),
+      Left(
+        Vector(
+          f.deleg(
+            ShelleyDelegPredFailure.InsufficientForInstantaneousRewardsDELEG(
+              MIRPot.TreasuryMIR,
+              EraMismatch(coin(6 * ada), coin(5 * ada))
+            )
+          )
+        )
+      )
     )
+    // that the deadline is monus, slot 0 when the window is longer than the epoch, is held by
+    // `ShelleyDelegsCases`' "the MIR cutoff is the next epoch's first slot cut to 64 bits, less the
+    // window by monus"
   }
 
   test("MIR entries survive stake key deregistration and are dropped at the boundary") {
+    import maryCase.given
     val (s0, in, stake, _) = mirState[Mary](4)
     val ir =
       noInstantRewards.copy(reserves = Sorted.map(Seq(staking(stake.credential) -> coin(7 * ada))))
@@ -1494,7 +2054,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       200,
       certificates = Vector(Certificate.Unregister(stake.credential, None))
     )
-    val after = run(s, tx(dereg, Vector(alice, stake))).fold(f => fail(f.message), _.state)
+    val after = accepted[Mary](s, dereg, Vector(alice, stake))
     assert(!accounts(after).contains(staking(stake.credential)))
     // `Unregister` leaves `dsIRewards` alone: the entry stays until the MIR rule filters it
     assertEquals(mir(after).reserves.get(staking(stake.credential)).map(_.value), Some(7 * ada))

@@ -2,8 +2,19 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import munit.Assertions.fail
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, ProtocolParams, ScriptKind, TestLedger, Tx as FlatTx, TxEnv}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  BootstrapWitness,
+  ProtocolParams,
+  ScriptKind,
+  TestLedger,
+  Tx as FlatTx,
+  TxBody as FlatTxBody,
+  TxEnv,
+  Witnesses
+}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTestKit, BabbageTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
@@ -13,7 +24,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LedgerValidatedTx,
   ShelleyLedgerPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, Globals}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
 import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyPParams, ShelleyTx}
@@ -26,7 +37,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   LedgerState,
   Mary,
   NewEpochState,
-  Shelley
+  Shelley,
+  ShelleyBasedEra
 }
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
@@ -155,25 +167,55 @@ object PreConwayPool:
       case Right(Left(refused))   => Left(refused.failures.toChain.toVector)
       case Right(Right(admitted)) => Right(admitted)
 
+  /** The era LEDGER as the pool judges it ([[judge]]) on the flat test body `body` signed by
+    * `signers`, with the scripts, datums and redeemers of `witnesses` and the bootstrap witnesses
+    * `bootstrap` makes of the encoded body's id, from the chain `nes` under the parameters in force
+    * in it: its failures in the reference's order, or the chain after it.
+    */
+  def ledger[E <: EraTag](
+      nes: NewEpochState[E],
+      body: FlatTxBody,
+      signers: Vector[TestLedger.Key],
+      witnesses: Witnesses = Witnesses.empty,
+      isValid: Boolean = true,
+      ctx: TxEnv = TestLedger.env,
+      bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
+  )(using
+      o: Of[E],
+      era: ShelleyBasedEra[E]
+  ): Either[Vector[ShelleyLedgerPredFailure[E]], NewEpochState[E]] =
+    val tx = FlatTx(body, witnesses, 100, isValid, None)
+    judge[E](
+      nes,
+      EraLedger.curPParams(nes.es.ls.utxo.gov),
+      parts(tx, signers, o.legacyOutputs, bootstrap),
+      ctx
+    ).map((ls, _) => nes.copy(es = nes.es.copy(ls = ls)))
+
+  /** The id of the flat test body `body` as the era `E` reads it: the hash of its encoding. */
+  def idOf[E <: EraTag](body: FlatTxBody)(using o: Of[E]): Bytes =
+    Blake2b.hash256.hash(BabbageTestKit.body(body, legacy = o.legacyOutputs))
+
   /** [[parts]] in the output form of the era `E`. */
   def partsOf[E <: EraTag](tx: FlatTx, signers: Vector[TestLedger.Key])(using
       o: Of[E]
   ): Block.Transaction = parts(tx, signers, o.legacyOutputs)
 
   /** The parts of the flat test transaction `tx`: its body encoded ([[BabbageTestKit.body]]), the
-    * key witnesses of `signers` over that body's id in place of its own, and its scripts, datums
-    * and redeemers. Its native scripts must keep their encoding, and it may hold no bootstrap
-    * witness.
+    * key witnesses of `signers` over that body's id in place of its own, the bootstrap witnesses
+    * `bootstrap` makes of that id in place of its own, and its scripts, datums and redeemers. Its
+    * native scripts must keep their encoding.
     */
   def parts(
       tx: FlatTx,
       signers: Vector[TestLedger.Key],
-      legacyOutputs: Boolean = false
+      legacyOutputs: Boolean = false,
+      bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
   ): Block.Transaction =
     val body = BabbageTestKit.body(tx.body, legacy = legacyOutputs)
     val id = Blake2b.hash256.hash(body)
     val w = tx.witnesses
-    if w.bootstrap.nonEmpty then fail("a bootstrap witness is not encoded here")
+    if w.bootstrap.nonEmpty then fail("a bootstrap witness is made of the encoded body's id here")
     def plutus(kind: ScriptKind) =
       w.scripts.filter(_.kind == kind).map(_.plutus.getOrElse(fail(s"a $kind script's bytes")))
     val wits = BabbageTestKit.witnessSet(
@@ -184,6 +226,7 @@ object PreConwayPool:
       datums = w.datums,
       redeemers = w.redeemers,
       plutusV1 = plutus(ScriptKind.PlutusV1),
-      plutusV2 = plutus(ScriptKind.PlutusV2)
+      plutusV2 = plutus(ScriptKind.PlutusV2),
+      bootstrap = bootstrap(id)
     )
     Block.Transaction(body, wits, tx.auxiliary, tx.isValid)

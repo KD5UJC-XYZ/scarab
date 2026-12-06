@@ -162,8 +162,9 @@ object BabbageTestKit extends munit.Assertions:
         fail("an inline datum has no form before Babbage")
 
   /** `transaction_witness_set` with the key witnesses `vkeys`, the native scripts' bytes `native`,
-    * the datums' bytes, the redeemers in the list form and the Plutus V1 and V2 scripts' bytes,
-    * each field present only where it holds something.
+    * the bootstrap witnesses `bootstrap` (`[public_key, signature, chain_code, attributes]`), the
+    * datums' bytes, the redeemers in the list form and the Plutus V1 and V2 scripts' bytes, each
+    * field present only where it holds something.
     */
   def witnessSet(
       vkeys: Vector[(Bytes, Bytes)],
@@ -171,11 +172,19 @@ object BabbageTestKit extends munit.Assertions:
       datums: Vector[Bytes] = Vector.empty,
       redeemers: Vector[Redeemer] = Vector.empty,
       plutusV1: Vector[Bytes] = Vector.empty,
-      plutusV2: Vector[Bytes] = Vector.empty
+      plutusV2: Vector[Bytes] = Vector.empty,
+      bootstrap: Vector[BootstrapWitness] = Vector.empty
   ): Bytes =
     val fields = Vector(
       Option.when(vkeys.nonEmpty)(0 -> arr(vkeys.map((vk, sig) => arr(bytes(vk), bytes(sig)))*)),
       Option.when(native.nonEmpty)(1 -> arr(native*)),
+      Option.when(bootstrap.nonEmpty)(
+        2 -> arr(
+          bootstrap.map(w =>
+            arr(bytes(w.vkey), bytes(w.signature), bytes(w.chainCode), bytes(w.attributes))
+          )*
+        )
+      ),
       Option.when(plutusV1.nonEmpty)(3 -> arr(plutusV1.map(bytes)*)),
       Option.when(datums.nonEmpty)(4 -> arr(datums*)),
       Option.when(redeemers.nonEmpty)(
