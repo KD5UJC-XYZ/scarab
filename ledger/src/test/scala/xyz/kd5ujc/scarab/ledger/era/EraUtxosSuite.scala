@@ -247,7 +247,7 @@ class EraUtxosSuite extends munit.FunSuite:
       }
     }
 
-  /** Both paths read the case's clock: the flat rule from its environment (`TxChecks.phase2`). */
+  /** The era rule reads the case's clock, as the removed flat rule read it from its environment. */
   private def stAnnTx(c: Case): AlonzoStAnnTx[Conway] =
     AlonzoStAnnTx.mkAlonzoStAnnTx[Conway](c.clock.posix, c.pp, c.eraUtxo, Map.empty, c.typed)
 

@@ -9,7 +9,7 @@ is required and incomplete under [#796](https://github.com/KD5UJC-XYZ/scarab/iss
 script failure. `Report` retains each redeemer, original script/request, typed `EvalResult`, actual
 backend units and trace output. `Outcome.Failed` retains a nonempty ordered collection of all failures;
 `Outcome.Passed` means every result succeeded. Both serial BBODY and prepared-plan landing use this
-same interpreter and `TxChecks.checkedPhase2`. Observations land in transaction order; ordinary
+same interpreter and each era's UTXOS verdict (the flat rules' own check went with them, #85). Observations land in transaction order; ordinary
 checks, declared execution-unit caps, validity flags, collateral and original signed bytes keep their
 existing rules. Script counters count every evaluation in an admitted transaction, including scripts
 after a failure in a transaction correctly advertised as invalid.

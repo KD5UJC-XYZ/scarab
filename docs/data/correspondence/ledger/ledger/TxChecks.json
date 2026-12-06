@@ -1,11 +1,8 @@
 {
  "baseline": {
-  "def ledger.TxChecks.checkedPhase2": null,
-  "def ledger.TxChecks.phase2": null,
   "def ledger.TxChecks.providedScripts": null,
   "object ledger.RefScripts": null,
   "object ledger.TxChecks": null,
-  "type ledger.TxChecks.Env": null,
   "val ledger.RefScripts.MaxRefScriptSizePerBlock": null,
   "val ledger.RefScripts.MaxRefScriptSizePerTx": null
  },

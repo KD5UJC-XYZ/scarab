@@ -22,8 +22,7 @@
   "object ledger.TxEnv": null,
   "trait ledger.LedgerDefect": null,
   "trait ledger.LedgerFailure": null,
-  "type ledger.TxEnv.Result": null,
-  "val ledger.TxEnv#preparation": null
+  "type ledger.TxEnv.Result": null
  },
  "glue": [
   {

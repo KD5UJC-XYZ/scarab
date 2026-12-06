@@ -2738,7 +2738,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     script ran or one had no verdict. A transaction whose scripts UTXOS cannot collect with their contexts is told to
     the run by UTXOS before it records `CollectErrors`, with the era's collection's failures
     (`Phase2Deferral.uncollected`, Scarab's own; the mempool tells no one), and the run observes it as
-    `TxChecks.phase2` does: only where nothing failed before in the judgment, with those failures. The case files name
+    the removed flat UTXOS did: only where nothing failed before in the judgment, with those failures. The case files name
     them as they named the flat collection's, through a projection into the flat vocabulary
     (`ConwayPhase2.storedErrors`, glue for the case files' text, which keeps their bytes), so a Conway case is the one
     the flat observation of the same transaction writes. The judgment is

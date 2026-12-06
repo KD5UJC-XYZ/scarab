@@ -57,26 +57,45 @@ class Phase2UnavailableSuite extends FunSuite:
       )
       .getOrElse(fail(s"no well-formedness check at $major"))
 
-  private def checked(tx: Tx, evaluator: ScriptEvaluator[Id]) =
-    TxChecks.phase2(
-      c.params,
-      PlutusStats.zero,
-      tx,
-      TxEnv(
-        c.slot,
-        189,
-        0,
-        clock = Some(
-          PosixClock.Total(slot => c.posix(slot).fold(error => fail(error.message), identity))
-        ),
-        evaluator = evaluator,
-        decoder = ScarabEvaluator.defaultDecoder
-      ),
-      scripts,
-      tx.body.inputs.flatMap(in => c.spent.get(in).map(in -> _)).toMap,
-      tx.body.referenceInputs.flatMap(in => c.references.get(in).map(in -> _)).toMap,
-      evaluate = true
-    )(using TestLedger.usualEra((c.params).protocolMajor.toInt))
+  /** Conway's LEDGER (the case's version is Conway's) on the case's transaction flagged `valid`,
+    * from a state that holds its spent, referenced and collateral outputs, the scripts evaluated by
+    * `evaluator`: a defect, its failures in the reference's order, or the state after. The case's
+    * budget is within the transaction's limit, which the test parameters set lower; the clock is
+    * the test ledger's, total from slot 0, as the evaluator here answers alike whatever the
+    * contexts' times.
+    */
+  private def judged(valid: Boolean, evaluator: ScriptEvaluator[Id]) =
+    val params = c.params.copy(maxTxExUnits = ExUnits(BigInt(1) << 40, BigInt(1) << 50))
+    era.conway.ConwayTestKit.eraLedger(
+      state.Build
+        .funded(state.Build.nes[state.Conway](5, params), c.spent ++ c.collateral ++ c.references),
+      era.conway.ConwayTestKit.typed(c.tx.copy(isValid = valid)),
+      TestLedger.env.copy(slot = c.slot, evaluator = evaluator)
+    )
+
+  /** Conway's LEDGER failure that is UTXOS's `ValidationTagMismatch`, its flag and description. */
+  private object UtxosMismatch:
+    import era.rules.{
+      ConwayLedgerPredFailure as L,
+      ConwayUtxoPredFailure as U,
+      ConwayUtxosPredFailure as S,
+      ConwayUtxowPredFailure as W
+    }
+    def unapply(
+        f: era.rules.LedgerPredFailure[state.Conway]
+    ): Option[(era.IsPhase2Valid, era.rules.TagMismatchDescription)] = f match
+      case L.ConwayUtxowFailure(W.UtxoFailure(U.UtxosFailure(S.ValidationTagMismatch(v, d)))) =>
+        Some((v, d))
+      case _ => None
+
+  /** The reason the evaluator gave no verdict, where the LEDGER has none: a script's. */
+  private def noVerdict(
+      result: era.EraLedgerRun.Judged[era.rules.LedgerPredFailure[
+        state.Conway
+      ], era.rules.LedgerEvent[state.Conway]]
+  ): Option[EvalFailure] = result match
+    case Left(era.EraLedgerRun.Defect.Script(cause)) => Some(cause.reason)
+    case _                                           => None
 
   test("implementation unavailability supplies no verdict for either transaction validity flag") {
     for valid <- Vector(true, false) do
@@ -94,17 +113,20 @@ class Phase2UnavailableSuite extends FunSuite:
         case Right(Phase2.Outcome.Unavailable(report, _, `limit`)) =>
           assertEquals(report.scripts, 0)
         case other => fail(s"unexpected phase-2 outcome: $other")
-      checked(tx, unavailable) match
-        case Left(LedgerFailure.Unavailable(id, _, `limit`)) => assertEquals(id, tx.body.id)
-        case other => fail(s"unexpected transaction outcome: $other")
+      assertEquals(noVerdict(judged(valid, unavailable)), Some(limit), s"valid $valid")
   }
 
   test("a proven script failure still supplies the invalid-tag collateral verdict") {
     val failing: ScriptEvaluator[Id] =
       _ => EvalResult.Failure(EvalFailure.OutOfBudget, ExUnits.zero, Vector.empty)
-    assert(checked(c.tx.copy(isValid = false), failing).isRight)
-    checked(c.tx.copy(isValid = true), failing) match
-      case Left(LedgerFailure.Rejected.Single(_, _)) => ()
+    // flagged invalid, the transaction is admitted, its collateral taken
+    assert(judged(valid = false, failing).exists(_.isRight))
+    // flagged valid, it is refused for the flag alone
+    judged(valid = true, failing) match
+      case Right(Left(failures)) =>
+        failures.toChain.toVector match
+          case Vector(UtxosMismatch(era.IsPhase2Valid.Phase2Valid, _)) => ()
+          case other => fail(s"not the flag's refusal alone: $other")
       case other => fail(s"unexpected script-failure outcome: $other")
   }
 
@@ -113,24 +135,25 @@ class Phase2UnavailableSuite extends FunSuite:
       ScriptFailure.Uplc(EvaluationError.InvalidReturnValue, Vector("before refusal"))
     )
     val evaluator: ScriptEvaluator[Id] = _ => EvalResult.Failure(reason, ExUnits.zero, Vector.empty)
-    checked(c.tx.copy(isValid = true), evaluator) match
-      case Left(
-            LedgerFailure.Rejected.Single(
-              _,
-              PredicateFailure.Utxow(
-                UtxowFailure.Utxo(
-                  UtxoFailure.Utxos(UtxosFailure.ValidationTagMismatch(true, Some(failures)))
+    judged(valid = true, evaluator) match
+      case Right(Left(failures)) =>
+        failures.toChain.toVector match
+          case Vector(
+                UtxosMismatch(
+                  era.IsPhase2Valid.Phase2Valid,
+                  era.rules.TagMismatchDescription.FailedUnexpectedly(described)
                 )
-              )
-            )
-          ) =>
-        assert(failures.forall(_.cause == reason))
-        assert(failures.forall(_.request.isDefined))
-        failures.headOption.map(_.cause) match
-          case Some(EvalFailure.Script(ScriptFailure.Uplc(cause, logs))) =>
-            assertEquals(cause, EvaluationError.InvalidReturnValue)
-            assertEquals(logs, Vector("before refusal"))
-          case other => fail(s"lost evaluator cause: $other")
+              ) =>
+            val causes = described.toList.map {
+              case era.rules.FailureDescription.PlutusFailure(cause, _) => cause
+            }
+            assert(causes.forall(_ == reason))
+            causes.headOption match
+              case Some(EvalFailure.Script(ScriptFailure.Uplc(cause, logs))) =>
+                assertEquals(cause, EvaluationError.InvalidReturnValue)
+                assertEquals(logs, Vector("before refusal"))
+              case other => fail(s"lost evaluator cause: $other")
+          case other => fail(s"not the flag's refusal alone: $other")
       case other => fail(s"unexpected script-failure outcome: $other")
   }
 
@@ -188,13 +211,14 @@ class Phase2UnavailableSuite extends FunSuite:
     val script =
       scripts.values.find(_.kind.isPlutus).getOrElse(fail("fixture has no Plutus script"))
     for valid <- Vector(true, false) do
-      val tx = c.tx.copy(isValid = valid)
       for reason <- Vector(defect, missing, limit) do
         val evaluator: ScriptEvaluator[Id] =
           _ => EvalResult.Failure(reason, ExUnits.zero, Vector.empty)
-        checked(tx, evaluator) match
-          case Left(failure: LedgerFailure.Unavailable) => assertEquals(failure.reason, reason)
-          case other => fail(s"unexpected phase-2 outcome: $other")
+        assertEquals(
+          noVerdict(judged(valid, evaluator)),
+          Some(reason),
+          s"valid $valid, $reason"
+        )
       for reason <- Vector(
           BackendFailure.StackExhausted,
           BackendFailure.Uplc(

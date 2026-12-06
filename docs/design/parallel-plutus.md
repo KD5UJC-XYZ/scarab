@@ -375,24 +375,21 @@ in two stages that run beside each other:
 
 - **Reading.** It reads each block on the selection worker's tip, with the outputs of the blocks before it.
   It collects each transaction's scripts with the rules' own collection: `mkAlonzoStAnnTx`'s contexts from
-  Alonzo to Conway, through `KeptContexts`, with the clock the era's LEDGERS annotates through, and
-  `Phase2.collect` for the flat rules, through `Phase2.Kept`. It keeps the collections for the rules at once.
+  Alonzo to Conway, through `KeptContexts`, with the clock the era's LEDGERS annotates through (the flat rules'
+  collections went with the flat rules, #85). It keeps the collections for the rules at once.
 - **Evaluating.** It evaluates the requests of two blocks at once on threads of its own (`ScriptsAhead.parallelism`)
   and keeps the results.
 
 Each kept collection holds what it was collected from and the clock's answer to each slot it asked for:
 
 - from Alonzo to Conway, `ContextInputs`: the protocol version, the outputs of `allInputs`, the transaction, the
-  scripts used as resolved, and the cost models;
-- for the flat rules, `Phase2.Inputs`: the era, the transaction, the parameters, the scripts it has, and the
-  outputs it spends and reads. The node applies no block that holds a Plutus script with the flat rules since Alonzo
-  and Babbage moved to their era rules (#85); the flat rules keep the hook while they remain.
+  scripts used as resolved, and the cost models.
 
-The annotation of Alonzo's, Babbage's and Conway's LEDGERS and the flat rules' UTXOS (`TxChecks.phase2`) take a
-kept collection only where it is their own
-(`Phase2.collected`, `ContextInputs.collected`): their inputs are equal, and their clock answers the same slots
+The annotation of Alonzo's, Babbage's and Conway's LEDGERS takes a
+kept collection only where it is its own
+(`ContextInputs.collected`): their inputs are equal, and their clock answers the same slots
 alike. The collection is a deterministic function of those, so what they take is what they would collect.
-Otherwise they collect as before, and with nothing kept they are unchanged. The clock's answers are compared
+Otherwise it collects as before, and with nothing kept it is unchanged. The clock's answers are compared
 rather than the clock, because the era history's horizon moves with the tip.
 
 The evaluator answers a request from a result kept for an equal request (`ScriptsAhead.Results`), looking for

@@ -66,13 +66,12 @@ import xyz.kd5ujc.scarab.plutus.{
   * ([[ScriptsAhead.Results.keeps]]).
   *
   * The collections, kept too (#1499): each transaction's collection is kept with everything it was
-  * collected from and what it asked the clock, made by the rules' own code (`Phase2.Kept`,
-  * `KeptContexts`), and the rules take it only where it is their own collection
-  * (`Phase2.collected`, `ContextInputs.collected`): their inputs equal, field by field and the data
-  * by structure, and their clock answering the slots it asked as it was answered. They then build
-  * no script context and compare none, and their evaluator finds each result by the request itself,
-  * the same object, before it compares any ([[ScriptsAhead.Results.lookup]]). Otherwise they
-  * collect as without this.
+  * collected from and what it asked the clock, made by the rules' own code (`KeptContexts`), and
+  * the rules take it only where it is their own collection (`ContextInputs.collected`): their
+  * inputs equal, field by field and the data by structure, and their clock answering the slots it
+  * asked as it was answered. They then build no script context and compare none, and their
+  * evaluator finds each result by the request itself, the same object, before it compares any
+  * ([[ScriptsAhead.Results.lookup]]). Otherwise they collect as without this.
   *
   * What is kept: the results and collections of each block until the worker has applied it (the
   * worker takes the next block) or passes it by, and within bounds of blocks, entries and bytes
