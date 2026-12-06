@@ -1634,10 +1634,10 @@ final class Forger[F[_]: Async, S](
           snapshot.tipSlot + 1
         )
       )
-      // the ranking block's transactions and its endorser block's: both leave the pool when the
-      // block is refused (`addBlockToChainDB`, `NodeKernel/Forge.hs:543-592` at
-      // ouroboros-consensus 2416493b)
-      ids = body.ids ++ body.endorsedIds
+      // the ranking block's transactions, which leave the pool when the block is refused; its
+      // endorser block's stay ([[BlockBuilder.Assembly.refusedIds]], `addBlockToChainDB`,
+      // `NodeKernel/Forge.hs:283-292, 306, 679-684` at ouroboros-consensus d6856cd1)
+      ids = body.refusedIds
       _ <- perform(pause(Forger.Point.Signing(slot)))
       signed <- perform(assemble(context, forecastable, ticked.params, cert, vrf, body, admitted))
         .flatMap(_.fold(disabled)(proceed))

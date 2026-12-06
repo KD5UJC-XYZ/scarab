@@ -260,10 +260,16 @@ object BlockBuilder:
       case InDijkstra(b, _) => b.transactions.map(_.id)
 
     /** The ids of the transactions of the endorser block forged with the block, in order: the
-      * block's `fbEbTxs`, which leave the pool with its own when the block is refused
-      * (`addBlockToChainDB`, `NodeKernel/Forge.hs:543-592` of ouroboros-consensus-diffusion at
-      * 2416493b).
+      * block's `fbEbTxs` (`NodeKernel/Forge.hs:307` of ouroboros-consensus-diffusion at d6856cd1).
       */
+    /** The ids of the transactions that leave the pool, valid or not, when the block is refused by
+      * the node's own rules or has no verdict: the ranking block's (`fbTxs`, `rankingBlockTxs`),
+      * which `addBlockToChainDB` removes (`NodeKernel/Forge.hs:283-292, 306, 679-684` of
+      * ouroboros-consensus-diffusion at d6856cd1). The endorser block's stay: rc-2026w44's forge
+      * removed both (`:543-592` at 2416493b).
+      */
+    def refusedIds: Vector[Bytes] = ids
+
     def endorsedIds: Vector[Bytes] = this match
       case InConway(_)      => Vector.empty
       case InDijkstra(_, e) => e.fold(Vector.empty[Bytes])(_.transactions.toVector.map(_.id))

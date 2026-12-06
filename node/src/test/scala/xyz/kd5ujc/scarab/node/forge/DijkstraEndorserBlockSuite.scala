@@ -181,6 +181,12 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     assertEquals(built.encode, announcing.header.signable)
     assertEquals(assembly.endorsedIds, endorsed.toVector.map(_.id))
     assertEquals(assembly.endorserBlockOverWire, None)
+    // refused by our own rules, the block takes only its ranking block's transactions out of the
+    // pool, as rc-2026w49's `addBlockToChainDB` does with `fbTxs` (`NodeKernel/Forge.hs:306, 683`
+    // at ouroboros-consensus d6856cd1); the endorser block's stay
+    assertEquals(assembly.refusedIds, assembly.ids)
+    assert(assembly.endorsedIds.nonEmpty)
+    assert(assembly.refusedIds.intersect(assembly.endorsedIds).isEmpty)
   }
 
   test("the partition gives the ranking block its 40 and the endorser block the 323 after them") {
