@@ -205,6 +205,30 @@ class AlonzoPlutusContextRefusalsSuite
     assertEquals(v1, ScriptContexts.txInfo(PlutusLanguage.V1, s.flat, s.env), s.label)
     v1
 
+  /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
+  private val witsRecording =
+    xyz.kd5ujc.scarab.ledger.FlatChecks("alonzo-plutus-context-refusals.jsonl")
+
+  recordedTestIn(witsRecording)(
+    "corpora-wits",
+    "every Alonzo case of the refusal corpora: the keys that must sign are the flat path's"
+  ) {
+    assertEquals(refused.size, 1 + 4 + 8)
+    refused.foreach { s =>
+      val empty: ShelleyCertState = Empty.certState[Alonzo]
+      val certState = empty.copy(dState =
+        empty.dState.copy(genDelegs =
+          empty.dState.genDelegs ++ s.genDelegs.map((g, pair) =>
+            right("genesis key")(KeyHash.fromBytes[Genesis](g)) -> pair
+          )
+        )
+      )
+      val ours = u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era))
+      recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours)))
+      assertEquals(ours, BabbageTestKit.flatWitsNeeded(s.flat, s.known, s.genDelegs), s.label)
+    }
+  }
+
   recordedTest(
     "corpora",
     "every Alonzo case of the refusal corpora: TxInfos, contexts, scripts and keys are the flat path's"
@@ -218,19 +242,6 @@ class AlonzoPlutusContextRefusalsSuite
       assertEquals(
         needed(s).map((p, h) => (asIx(p).tag, asIx(p).ix.value, h)),
         ann.needed[Alonzo].map((p, h) => (p.tag, BigInt(p.index), h)),
-        s.label
-      )
-      val empty: ShelleyCertState = Empty.certState[Alonzo]
-      val certState = empty.copy(dState =
-        empty.dState.copy(genDelegs =
-          empty.dState.genDelegs ++ s.genDelegs.map((g, pair) =>
-            right("genesis key")(KeyHash.fromBytes[Genesis](g)) -> pair
-          )
-        )
-      )
-      assertEquals(
-        u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era)),
-        BabbageTestKit.flatWitsNeeded(s.flat, s.known, s.genDelegs),
         s.label
       )
       val balance =

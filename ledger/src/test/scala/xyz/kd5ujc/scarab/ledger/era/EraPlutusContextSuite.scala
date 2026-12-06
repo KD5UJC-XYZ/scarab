@@ -59,7 +59,8 @@ import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
   * The same holds of Plutus V1 and V2: their `TxInfo` s, through the era's memoised result
   * (`EraPlutusContext`), and their arguments, argument for argument.
   */
-class EraPlutusContextSuite extends munit.FunSuite:
+class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "era-plutus-context.jsonl"
   private val RecordedBlockCount = 62
   private val t = EraTx.conway
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -1712,6 +1713,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
     val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(s"$name: $e"), identity)
     c.copy(name = name, parts = parts, flat = flat)
 
+  /** How a recorded judgment's key names the decoder `scripts`: the suite's, or another. */
+  private def decoderLabel(scripts: ScriptDecoder[Id]): String =
+    if scripts eq decoder then "" else " under another decoder"
+
   private def sameMetadata(
       c: Case
   ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[PredicateFailure]] =
@@ -1722,17 +1727,24 @@ class EraPlutusContextSuite extends munit.FunSuite:
   /** The era's `validateMetadata` and the flat check of `c` with `scripts` as the decoder. */
   private def metadataBoth(c: Case, scripts: ScriptDecoder[Id]) =
     val (_, _, st) = annotated(c)
-    val era =
+    val judged =
       rules.ShelleyUtxow
         .validateMetadata[Conway, TxLevel.Top](scripts, eraParams(c), st)(using t, top)
-        .map(test => checked(test)(EraUtxoRun.shelleyW))
+    recordedAs(
+      s"metadata ${c.name}${decoderLabel(scripts)}",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged))
+    )
+    val era = judged.map(test => checked(test)(EraUtxoRun.shelleyW))
     val flat = xyz.kd5ujc.scarab.ledger.TxChecks
       .auxiliaryChecks[Conway](flatParams(c), c.flat, TestLedger.env.copy(decoder = scripts))(using
         ShelleyBasedEra.SConway
       )
     (era, flat)
 
-  test("validateMetadata gives the flat check's verdict, on every Conway case and each failure") {
+  recordedTest(
+    "metadata",
+    "validateMetadata gives the flat check's verdict, on every Conway case and each failure"
+  ) {
     val corpus = (cases ++ recordedBlocks).map(sameMetadata)
     assert(corpus.forall(_.isRight))
     val c = collectedV3
@@ -1814,16 +1826,24 @@ class EraPlutusContextSuite extends munit.FunSuite:
     val pp =
       PParams[Conway](ConwayPParams.fromStored(flatPp).fold(e => fail(s"${c.name}: $e"), identity))
     val (_, _, st) = annotated(c, cache)
-    val era = rules.BabbageUtxow
-      .validateScriptsWellFormed[Conway](scripts, pp, st)
-      .map(test => checked(test)(EraUtxoRun.babbageW))
+    val judged = rules.BabbageUtxow.validateScriptsWellFormed[Conway](scripts, pp, st)
+    recordedAs(
+      s"well-formed ${c.name} at $at${decoderLabel(scripts)}${
+          if cache.isEmpty then "" else " cached"
+        }",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged))
+    )
+    val era = judged.map(test => checked(test)(EraUtxoRun.babbageW))
     val flat = xyz.kd5ujc.scarab.ledger.TxChecks
       .scriptsWellFormed[Conway](flatPp, c.flat, TestLedger.env.copy(decoder = scripts))(using
         ShelleyBasedEra.SConway
       )
     (era, flat)
 
-  test("validateScriptsWellFormed gives the flat check's verdict, on every Conway case") {
+  recordedTest(
+    "well-formed",
+    "validateScriptsWellFormed gives the flat check's verdict, on every Conway case"
+  ) {
     val corpus = (cases ++ recordedBlocks).map(c => sameWellFormed(c))
     assert(corpus.forall(_.exists(_.isValid)))
     // a Plutus V1 witness script that is not one (`h'00'`)
@@ -1919,7 +1939,8 @@ class EraPlutusContextSuite extends munit.FunSuite:
 
   private def encoded(v: CborValue): Bytes = Cbor.encode(v).fold(e => fail(e.toString), identity)
 
-  test(
+  recordedTest(
+    "metadata-no-hash",
     "validateMetadata: data without its hash fails so before a script is read, as the reference"
   ) {
     // the flat check reads the auxiliary scripts first, so where the decoder gives no verdict for
@@ -1956,7 +1977,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
       if a != b && plutusHash(first, a).compareTo(plutusHash(second, b)) > 0
     yield (a, b)).headOption.getOrElse(fail("no pair"))
 
-  test("the first script the decoder gives no verdict for is the flat check's, in arrival order") {
+  recordedTest(
+    "first-unavailable",
+    "the first script the decoder gives no verdict for is the flat check's, in arrival order"
+  ) {
     val c = collectedV3
     // auxiliary data whose Plutus V2 field is encoded before its Plutus V1 field: the V2 script
     // arrives first, though the languages' order and the hashes' order both pick the V1 one
@@ -2012,7 +2036,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("within one list, and among the outputs, the first script to arrive is the one named") {
+  recordedTest(
+    "first-arrived",
+    "within one list, and among the outputs, the first script to arrive is the one named"
+  ) {
     val c = collectedV3
     // two auxiliary scripts of one language, the first of the larger hash
     val (aux1, aux2) = largerFirst(PlutusLanguage.V1, PlutusLanguage.V1)
@@ -2087,7 +2114,8 @@ class EraPlutusContextSuite extends munit.FunSuite:
   private def withOutputs(c: Case, name: String, extra: Vector[CborValue]): Case =
     withBody(c, name, 1 -> CborValue.Arr(bodyOutputs(c) ++ extra.map(node)))
 
-  test(
+  recordedTest(
+    "malformed-references",
     "validateScriptsWellFormed: malformed reference scripts, alone, on the collateral return, with a witness"
   ) {
     val c = collectedV3
@@ -2141,7 +2169,8 @@ class EraPlutusContextSuite extends munit.FunSuite:
       .find(_._2.nonEmpty)
       .getOrElse(fail("no case has a Plutus V3 witness script"))
 
-  test(
+  recordedTest(
+    "v3-at-8",
     "a Plutus V3 script is malformed at protocol 8 and well formed from 9, as the flat check says"
   ) {
     val (c, v3) = v3Witnesses
@@ -2154,7 +2183,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
     assertEquals(sameWellFormed(c.copy(major = 9)).map(failuresOf), Right(Vector.empty))
   }
 
-  test("a cache hit is validated by the cached runnable's binary") {
+  recordedTest(
+    "cache-hit",
+    "a cache hit is validated by the cached runnable's binary"
+  ) {
     val (c, v3) = v3Witnesses
     val hash = v3.head
     val other = Bytes(Vector(0x42.toByte, 7.toByte))
@@ -2173,7 +2205,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
     assertEquals(uncached.map(failuresOf), Right(Vector.empty))
   }
 
-  test("the reference's recorded verdict: a malformed witness and reference script, both refused") {
+  recordedTest(
+    "reference-malformed",
+    "the reference's recorded verdict: a malformed witness and reference script, both refused"
+  ) {
     val line = Files
       .readAllLines(Path.of("fixtures/reference/refusals/conway-devnet/cases/cases.jsonl"))
       .toArray
