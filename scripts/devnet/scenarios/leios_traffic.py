@@ -198,14 +198,14 @@ def fan_out_command(index, txin, value, address, outputs, fee):
             f"{CLI} transaction txid --output-text --tx-file {signed}"), change
 
 
-def load_txs_script(address, fee):
+def load_txs_script(address, fee, inputs=f"{LOAD}/inputs"):
     """A shell script that builds offline and signs one load transaction per line `<index> <txin>` of
-    `LOAD/inputs`: `LOAD/t<index>.tx` spends the fan-out output `txin`."""
+    `inputs` (`LOAD/inputs`): `LOAD/t<index>.tx` spends the fan-out output `txin`."""
     return (f"while read i txin; do {CLI} transaction build-raw --tx-in $txin "
             f"--tx-out {address}+{FAN_OUT_LOVELACE - fee} --fee {fee} --metadata-json-file {LOAD}/meta.json "
             f"--out-file {LOAD}/t$i.body && {CLI} transaction sign --tx-body-file {LOAD}/t$i.body "
             f"--signing-key-file {ENV}/utxo-keys/utxo1/utxo.skey --testnet-magic {MAGIC} --out-file {LOAD}/t$i.tx "
-            f"|| exit 1; done < {LOAD}/inputs")
+            f"|| exit 1; done < {inputs}")
 
 
 # ---------------------------------------------------------------- the chain
