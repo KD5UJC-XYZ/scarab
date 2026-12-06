@@ -34,7 +34,7 @@ def base_url(value):
     return value.rstrip('/')
 
 
-def substitute(expression, host, container, window='1h', rate_window='5m'):
+def substitute(expression, host, container, window='1h', rate_window='5m', extra=None):
     """Mirror selector interpolation, including both regex and query-string escaping."""
     values = {
         'host': json.dumps(re.escape(host))[1:-1],
@@ -42,6 +42,8 @@ def substitute(expression, host, container, window='1h', rate_window='5m'):
         '__range': window, '__auto': rate_window, '__rate_interval': rate_window,
         'peer:raw': '.*', 'expected': '14', 'epoch': '5d',
     }
+
+    values.update(extra or {})
 
     def replace(match):
         key = match[1] or match[2]
@@ -154,6 +156,8 @@ def main(argv=None):
     parser.add_argument('--container', required=True, help='Literal container label value, safely regex escaped')
     parser.add_argument('--output', required=True, type=pathlib.Path, help='Private JSON evidence file')
     parser.add_argument('--dashboard-dir', type=pathlib.Path, default=DEFAULT_DASHBOARDS)
+    parser.add_argument('--leios-node', action='append', default=[], help='Also verify the Leios dashboard for these node labels (repeatable)')
+    parser.add_argument('--leios-threshold', type=float, help='Observed committee threshold for the selected network')
     parser.add_argument('--window', default='1h', help='Stat/increase window substituted for $__range (default: 1h)')
     parser.add_argument('--rate-window', default='5m', help='Rate/LogQL window (default: 5m)')
     parser.add_argument('--range-window', default='5m', help='Time span actually fetched for range panels (default: 5m)')
@@ -172,12 +176,29 @@ def main(argv=None):
     if not files:
         parser.error(f'no dashboard JSON files in {args.dashboard_dir}')
     target_count = 0
+    if args.leios_node and (args.leios_threshold is None or not 0 < args.leios_threshold <= 1):
+        parser.error('--leios-node requires --leios-threshold in (0, 1]')
+    leios_vars = {
+        'instance': '|'.join(json.dumps(re.escape(node))[1:-1] for node in args.leios_node),
+        'tallyInstance': json.dumps(next(iter(args.leios_node), ''))[1:-1],
+        'fanInInstance': json.dumps(next(iter(args.leios_node), ''))[1:-1],
+        'name': '.*', 'thread': '.*', 'rbHash': '.+', 'voterId': '.+', 'window': '60',
+        '__interval': args.rate_window, 'threshold': str(args.leios_threshold), '1': '${1}',
+    }
+    inspected = 0
     for path in files:
         try:
             dashboard = json.loads(path.read_text())
+            leios = dashboard.get('uid') == 'scarab-leios'
+            if leios and not args.leios_node:
+                continue
+            inspected += 1
             for panel in panels(dashboard.get('panels', [])):
                 for target in panel.get('targets', []):
-                    if target.get('hide'):
+                    # Grafana evaluates expressions and shared-panel references after the datasource queries.
+                    if leios and target.get('datasource', {}).get('uid') in {'-- Dashboard --', '__expr__'}:
+                        continue
+                    if target.get('hide') and not leios:
                         continue
                     target_count += 1
                     identity = {'dashboard': dashboard.get('uid', path.stem),
@@ -185,7 +206,8 @@ def main(argv=None):
                     try:
                         if not target.get('expr'):
                             raise ValueError('target has no expression')
-                        expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window)
+                        expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window,
+                                          leios_vars if leios else None)
                         for request in requests_for_target(panel, target, expr, prom, loki, now, span):
                             key = (request['datasource'], request['mode'], request['expression'])
                             if key not in queries:
@@ -196,16 +218,18 @@ def main(argv=None):
                         failures.append(dict(identity, status='error', error=str(error)))
         except (OSError, ValueError) as error:
             failures.append({'dashboard_file': str(path), 'status': 'error', 'error': str(error)})
+    if not inspected and not failures:
+        parser.error('no dashboards selected: pass --leios-node to verify the Leios fleet dashboard')
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         results = list(executor.map(observe, queries.values()))
     errors = len(failures) + sum(item['status'] == 'error' for item in results)
-    summary = {'dashboards': len(files), 'targets': target_count, 'distinct_queries': len(results),
+    summary = {'dashboards': inspected, 'targets': target_count, 'distinct_queries': len(results),
                'errors': errors, 'empty': sum(item.get('data_state') == 'empty' for item in results),
                'with_nonfinite': sum(item.get('nonfinite_samples', 0) > 0 for item in results),
                'elapsed_seconds': round(time.monotonic() - started, 3),
                'summed_query_seconds': round(sum(item['duration_seconds'] for item in results), 3)}
     evidence = {'recorded_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                'host': args.host, 'container': args.container, 'window': args.window,
+                'host': args.host, 'container': args.container, 'leios_nodes': args.leios_node, 'window': args.window,
                 'rate_window': args.rate_window, 'range_window': args.range_window,
                 'summary': summary, 'configuration_errors': failures, 'queries': results}
     args.output.parent.mkdir(parents=True, exist_ok=True)

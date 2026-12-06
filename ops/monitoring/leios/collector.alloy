@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+// The worker supplies two target lists and mounts just the selected Docker log directories.
+local.file "nodes" { filename = "/etc/leios/metrics.json" }
+local.file "logs" { filename = "/etc/leios/logs.json" }
+import.file "upstream" { filename = "/etc/leios/modules" }
+
+prometheus.remote_write "fleet" {
+  endpoint { url = sys.env("PROMETHEUS_PUSH_URL") }
+}
+loki.write "fleet" {
+  endpoint { url = sys.env("LOKI_PUSH_URL") }
+}
+prometheus.scrape "nodes" {
+  targets = encoding.from_json(local.file.nodes.content)
+  job_name = "integrations/cardano-node"
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  forward_to = [prometheus.relabel.node_metrics.receiver]
+}
+prometheus.relabel "node_metrics" {
+  // Only public node measurements, including JVM-independent Cardano counters.
+  // Pool schedule/next-leader gauges are private.
+  rule {
+    source_labels = ["__name__"]
+    regex = "up|cardano_node_metrics_.*|rts_gc_.*|process_start_time_seconds"
+    action = "keep"
+  }
+  forward_to = [prometheus.remote_write.fleet.receiver]
+}
+prometheus.scrape "pipeline" {
+  targets = [{"__address__" = "127.0.0.1:19483", "environment" = "leios", "instance" = sys.env("COLLECTOR_INSTANCE")}]
+  scrape_interval = "5s"
+  scrape_timeout = "4s"
+  honor_labels = true
+  forward_to = [prometheus.relabel.pipeline.receiver]
+}
+prometheus.relabel "pipeline" {
+  rule {
+    source_labels = ["__name__"]
+    regex = "leios_logmetrics_.*"
+    action = "keep"
+  }
+  forward_to = [prometheus.remote_write.fleet.receiver]
+}
+loki.source.file "nodes" {
+  targets = encoding.from_json(local.file.logs.content)
+  tail_from_end = true
+  forward_to = [loki.process.nodes.receiver]
+}
+loki.process "nodes" {
+  stage.docker {}
+  stage.label_drop { values = ["filename", "stream"] }
+
+  stage.match {
+    selector = `{implementation="scarab"}`
+    stage.json {
+      expressions = { event = "event" }
+      drop_malformed = true
+    }
+    stage.labels { values = { event = "" } }
+    stage.match {
+      selector = `{event!~"leiosVoteAcquired|leiosCertified|leiosVoted|leiosNotVoted|leiosVoteScheduled|leiosEbValidated|leiosAdaptiveEb|leiosBlockForged|leiosBlockAnnounced|leiosBlockCertified|forgedBlock"}`
+      action = "drop"
+    }
+    // Normalize only fields Scarab observed. Missing trace fields stay absent.
+    stage.template {
+      source = "normalized"
+      template = `{{- $e := fromJson .Entry -}}
+        {{- $kind := regexReplaceAll "^leios" $e.event "Leios" -}}
+        {{- $ns := printf "Consensus.LeiosKernel.%s" (trimPrefix "Leios" $kind) -}}
+        {{- if eq $e.event "forgedBlock" }}{{ $kind = "TraceForgedBlock" }}{{ $ns = "Forge.Loop.ForgedBlock" }}{{ end -}}
+        {{- if hasKey $e "seat" }}{{ $_ := set $e "vote" (dict "rbHash" $e.rbHash "voterId" $e.seat) }}{{ end -}}
+        {{- range $key := list "weight" "tally" "threshold" -}}
+          {{- if hasKey $e $key -}}
+            {{- $parts := splitList "/" (toString (get $e $key)) -}}
+            {{- if eq (len $parts) 2 }}{{ $_ := set $e $key (divf (index $parts 0) (index $parts 1)) }}{{ end -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $_ := set $e "kind" $kind -}}
+        {{- dict "at" $e.at "ns" $ns "data" $e | toJson -}}`
+    }
+    stage.output { source = "normalized" }
+    stage.label_drop { values = ["event"] }
+  }
+  stage.json {
+    expressions = { kind = "data.kind", ns = "ns" }
+    drop_malformed = true
+  }
+  stage.labels { values = { kind = "", ns = "" } }
+  // Select the upstream panel inputs before forwarding; mempool transaction bodies and
+  // private producer schedules do not belong in the monitoring store.
+  stage.match {
+    selector = `{kind!~"Leios(AdaptiveEb|AnnouncementAccepted|BlockAcquired|BlockForged|BlockAnnounced|BlockCertified|Certified|EbValidated|NotVoted|PeerAnnouncement|VoteAcquired|VoteScheduled|Voted|BodyHits|FetchDecision)|Call",ns!~"Forge.Loop.ForgedBlock|Consensus.LeiosKernel.(BlockAnnounced|BlockCertified)"}`
+    action = "drop"
+  }
+  stage.static_labels { values = { service = "cardano-node" } }
+  forward_to = [upstream.cardano_node_process.node.receiver]
+}
+upstream.cardano_node_process "node" { forward_to = [upstream.leios_voting_process.vote.receiver] }
+upstream.leios_voting_process "vote" { forward_to = [upstream.leios_diffusion_process.diffusion.receiver] }
+upstream.leios_diffusion_process "diffusion" { forward_to = [upstream.call_trace_process.call.receiver] }
+upstream.call_trace_process "call" { forward_to = [loki.write.fleet.receiver] }
