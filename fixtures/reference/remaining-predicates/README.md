@@ -19,9 +19,11 @@ several failures (`11-metadata-before-cost`, `11-network-before-metadata`) check
 `outputs.json` contains 36 original Shelley/Allegra/Mary bodies. Two actual native predicate APIs
 run per body: 72 calls across unknown and derivation-path attributes with 0/64/65-byte payloads,
 and bootstrap mainnet/testnet addresses. The Scala reference suite isolates each predicate by
-using a matching network when measuring attributes, then executes combined production
-validation with the original network. Where both captured native predicates fail, the expected
-first failure follows reference source order (network before attributes). It compares typed
+using a matching network when measuring attributes, then runs both with the original network, in
+isolation and through the era's LEDGER, which must report every failure the isolated predicates
+report. Where both captured native predicates fail (six bodies), the failure the LEDGER recorded
+first must be the network's, as the reference's source order has it (network before attributes).
+It compares typed
 verdicts and complete emitted UTXO failure bytes. The captured attribute failure is that of
 Shelley's predicate itself, before an era's UTXO injects it: from Allegra the reference reports it
 as `OutputTooBigUTxO` (`Allegra/Rules/Utxo.hs:387`), so the suite applies that injection to the
