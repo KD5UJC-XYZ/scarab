@@ -30,10 +30,10 @@ object FlatBlockRecordings:
 
   /** The digest of a ledger state as the recordings hold it: the Haskell state's encoding of `ls`
     * in the 11.1 layout at protocol version 9 (which writes the UTxO set as an empty map), then the
-    * node's UTxO set whole ([[utxoText]]), then the node's text of the state (its `Show`, every
-    * field the state's equality compares but the UTxO set's entries: the pools' BLS keys, which the
-    * 11.1 encoding drops, and the stored parameters whole, the fields out of the era among them,
-    * which the era's encoding omits), the first 16 hex digits of the SHA-256 of the three.
+    * node's UTxO set whole ([[utxoText]]), then the state's canonical text ([[canonical]]: every
+    * field the state's equality compares, the pools' BLS keys, which the 11.1 encoding drops, and
+    * the stored parameters whole, the fields out of the era among them, which the era's encoding
+    * omits), the first 16 hex digits of the SHA-256 of the three.
     */
   def state[E <: EraTag](ls: LedgerState[E])(using sbe: ShelleyBasedEra[E]): String =
     given ProtVer = ProtVer(Word64.fromUnsigned(9), Word64.zero)
@@ -43,20 +43,42 @@ object FlatBlockRecordings:
     FlatRecordings.digest(
       codecs.ledgerState[E].encodeUnchecked(ls) ++
         Bytes.fromArray(utxoText(ls.utxo.utxo.utxo).getBytes(StandardCharsets.UTF_8)) ++
-        Bytes.fromArray(cats.Show[LedgerState[E]].show(ls).getBytes(StandardCharsets.UTF_8))
+        Bytes.fromArray(canonical(ls).getBytes(StandardCharsets.UTF_8))
     )
+
+  /** `a` as text that two equal values share however their maps and sets were built: a case class
+    * by its name and its fields, a map's entries and a set's elements sorted by their text (as the
+    * persisted encoders sort them), a sequence in its order, anything else by its `toString`.
+    * Recursive over the value's nesting, which the recorded states keep shallow.
+    */
+  def canonical(a: Any): String = a match
+    case m: scala.collection.Map[?, ?] =>
+      m.iterator
+        .map((k, v) => s"${canonical(k)}->${canonical(v)}")
+        .toVector
+        .sorted
+        .mkString("{", ",", "}")
+    case xs: scala.collection.Set[?] =>
+      xs.iterator.map(canonical).toVector.sorted.mkString("#{", ",", "}")
+    case xs: Iterable[?] => xs.iterator.map(canonical).mkString("[", ",", "]")
+    case p: Product if p.productArity > 0 =>
+      p.productIterator.map(canonical).mkString(s"${p.productPrefix}(", ",", ")")
+    case other => other.toString
 
   /** The node's UTxO set (`Utxo`) as text, every field its equality compares: each change of the
     * diff with its stamp, each resident entry, the stake and pointer stake, the coin, count, stamp
     * and flushed stamp; inputs in the Haskell state's encoding, outputs in it and as the bytes they
-    * were read from, with their value's size and reference script, every collection sorted.
+    * were read from, with their value's size, reference script and address as read, every
+    * collection sorted.
     */
   private def utxoText(u: Utxo): String =
     def in(i: xyz.kd5ujc.scarab.ledger.TxIn): String = UtxoCodecs.txIn.encodeUnchecked(i).hex
-    // the output as the reference writes it, then the bytes it was read from, its value's size and
-    // the reference script it holds (which the encoding reads again from the bytes)
+    // the output as the reference writes it, then the bytes it was read from, its value's size, the
+    // reference script it holds (which the encoding reads again from the bytes) and its address as
+    // read (its kind and credentials, which the encoding writes as the address's bytes alone)
     def out(o: xyz.kd5ujc.scarab.ledger.TxOut): String =
-      s"${UtxoCodecs.txOut.encodeUnchecked(o).hex}/${o.raw.hex}/${o.valueSize}/${o.scriptRef}"
+      s"${UtxoCodecs.txOut.encodeUnchecked(o).hex}/${o.raw.hex}/${o.valueSize}/" +
+        s"${canonical(o.scriptRef)}/${canonical(o.address)}"
     val diff = u.diff.toVector
       .map((i, c) => s"${in(i)} ${c.stamp} ${c.out.fold("-")(out)}")
       .sorted

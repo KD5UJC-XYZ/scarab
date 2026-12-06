@@ -8,9 +8,9 @@ Before Scarab deleted its flat block path (`EraBlock.body` and the flat `Shelley
 blocks of Shelley to Babbage with before stage 5's switch), the suites that held the era runs of those eras to it ran
 once more, and each recorded, for every block it judged, what the era side gave after asserting that the flat side
 gave the same. The era side that stays must keep giving it. The recorder is the suites at `e58358028` (the
-commit that added them, on main `a16ec4388`, the flat block path still present; run them with
+commit that added them, on main `32c6b65f3`, the flat block path still present; run them with
 `SCARAB_RECORD_FLAT_BLOCKS` set to a directory), with the state digest of `FlatBlockRecordings` as it is now
-(the node's text of the state added to it): recorded twice, to the same bytes.
+(the state's canonical text and each output's address as read added to it): recorded twice, to the same bytes.
 
 One file per suite, `pre-alonzo-bbody-<era>.jsonl` and `pre-conway-bbody-<era>.jsonl`, one line per judgment:
 
@@ -36,7 +36,8 @@ A cell is:
 A digest is the first 16 hex digits of the SHA-256 of the bytes it names. The ledger state's bytes are the
 Haskell state's encoding of the ledger state in the 11.1 layout at protocol version 9, then the node's UTxO set
 as text, every field its equality compares (each change with its block number, each output in the Haskell
-state's encoding, as the bytes it was read from and with its reference script, the stake, the counts and
-stamps), then the node's text of the state (its `Show`: what the encoding drops or omits, such as a pool's BLS
-key and the stored parameters' fields out of the era, among every field the state's equality compares). The blocks made are each
+state's encoding, as the bytes it was read from, with its reference script and its address as read, the stake,
+the counts and stamps), then the state's canonical text (every field its equality compares, each map's entries
+and set's elements sorted: what the encoding drops or omits among them, such as a pool's BLS key and the stored
+parameters' fields out of the era). The blocks made are each
 pool's key hash and count, in order.
