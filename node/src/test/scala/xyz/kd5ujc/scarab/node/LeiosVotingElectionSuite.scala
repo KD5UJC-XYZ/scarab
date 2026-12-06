@@ -205,9 +205,10 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       case Opening(t: Tip)
 
     /** One incarnation: the announcements accepted and when, the vote state's votes by seat and
-      * election slot (`slotVotes`, `VoteState.hs:129-137`), the rounds and whether each is
-      * concluded (`VoteRound`, `:617-623`), the acquisitions not taken yet, the floor, the current
-      * round and whether the voter voted in it (`CurrentRound`, `:627-634`), and the voter's phase.
+      * election slot (`slotVotes`, ouroboros-consensus a65b396b `VoteState.hs:129-137`), the rounds
+      * and whether each is concluded (`VoteRound`, `:617-623`), the acquisitions not taken yet, the
+      * floor, the current round and whether the voter voted in it (`CurrentRound`, `:627-634`), and
+      * the voter's phase.
       */
     final case class Node(
         inc: Int,
@@ -240,14 +241,16 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
         o != t && slotOf(o) == slotOf(t) && poolOf(o, true) == poolOf(t, true)
       )
 
-    /** `endedReason` (`Voting.hs:308-315`). */
+    /** `endedReason` (ouroboros-consensus a65b396b `Voting.hs:308-315`). */
     private def endedReason(w: World, n: Node, t: Tip): LeiosNotVotedReason[String] =
       if slotOf(t) < n.floor then LeiosNotVotedReason.Superseded(Word64.fromUnsigned(n.floor))
       else if !announces(w).contains(t) then LeiosNotVotedReason.TipDoesNotAnnounce
       else if n.accepted.contains(t) then LeiosNotVotedReason.TooLate
       else LeiosNotVotedReason.NotAccepted
 
-    /** The keeper's next step, if one is ready (`go`, `Voting.hs:257-287`). */
+    /** The keeper's next step, if one is ready (`go`, ouroboros-consensus a65b396b
+      * `Voting.hs:257-287`).
+      */
     private def keeper(w: World, n: Node): Option[World] =
       def withNode(m: Node, out: Vector[(Int, Tip, Outcome)] = w.outcomes) =
         w.copy(node = Some(m), outcomes = out)
@@ -295,7 +298,9 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
                     )
                   )
 
-    /** The voter's next step, if it can take one (`voteInCurrentRounds`, `Voting.hs:346-512`). */
+    /** The voter's next step, if it can take one (`voteInCurrentRounds`, ouroboros-consensus
+      * a65b396b `Voting.hs:346-512`).
+      */
     private def voter(w: World, n: Node, equivocates: Boolean): Option[World] =
       def concluded(t: Tip, voted: Boolean, outcome: Outcome, m: Node = n) =
         w.copy(
@@ -328,7 +333,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           else if equivocated(n, t, equivocates) then
             Some(notVoted(t, LeiosNotVotedReason.Equivocated))
           else
-            // `addVote` of each seat's vote (`VoteState.hs:246-259`)
+            // `addVote` of each seat's vote (ouroboros-consensus a65b396b `VoteState.hs:246-259`)
             val (votes, results) = Vector(0, 1).foldLeft((n.votes, Vector.empty[AddVoteResult])) {
               case ((vs, rs), seat) =>
                 if w.now > until(t) then (vs, rs :+ AddVoteResult.ArrivedTooLate)

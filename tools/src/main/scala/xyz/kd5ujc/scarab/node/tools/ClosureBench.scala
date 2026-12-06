@@ -381,6 +381,7 @@ object ClosureBench extends IOApp:
             _ <- cache.insertApplied(cachedSet, parity)
             start <- IO.monotonic
             ticked <- tick
+            // the bench's closure check is never stopped, as a voter's current round goes on
             verdict <- Handle
               .allow[StorageError](
                 LeiosClosureCheck.validateEbClosure[IO](
@@ -397,7 +398,6 @@ object ClosureBench extends IOApp:
                       clock = setup.txClock.at(mirror, Era.Dijkstra, slot),
                       verdicts = witnesses
                     ),
-                  // the bench's closure check is never stopped, as a voter's current round goes on
                   IO.pure(WhetherContinue.ContinueValidating)
                 )
               )

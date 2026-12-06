@@ -68,6 +68,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
     yield
       val (answers, published) = seen
       assert(late.isInstanceOf[AddVoteResult.Added])
+      // the certificate told by the vote that records it only: the third vote's
       assertEquals(
         answers.map {
           case AddVoteResult.Added(_, c) => s"added ${c.isDefined}"
@@ -77,7 +78,6 @@ class LeiosVotesSuite extends FailsOnUncaught:
           "added false",
           AddVoteResult.AlreadyKnown.toString,
           AddVoteResult.Invalid(VoteInvalid.InvalidSignature).toString,
-          // the certificate told by the vote that records it only
           "added true",
           "added false"
         )

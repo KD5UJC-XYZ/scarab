@@ -594,16 +594,18 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(hex("ab" * 32)))
     val txHash = LeiosTxHash.fromBytes(hex("cd" * 32))
     val garbled = Vector(txHash -> hex("8200"))
+    // without a body the closure is not looked up at all
+    def lookup(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
+      (_: EbHash) =>
+        if refs.isEmpty then IO.raiseError(new AssertionError("closure looked up"))
+        else IO.pure(closure)
     def check(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
       LeiosTxCache
         .create[IO]
         .flatMap(cache =>
           LeiosClosureCheck.validateEbClosure[IO](
             _ => IO.pure(refs),
-            // without a body the closure is not looked up at all
-            _ =>
-              if refs.isEmpty then IO.raiseError(new AssertionError("closure looked up"))
-              else IO.pure(closure),
+            lookup(refs, closure),
             None,
             cache,
             (_: Vector[WitnessCheck]) => IO.unit,
