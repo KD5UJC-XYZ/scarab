@@ -109,8 +109,8 @@ REFERENCE_EB = "LeiosBlockForged"
 REFERENCE_FORGED = "TraceForgedBlock"
 REFERENCE_ADAPTIVE = "LeiosAdaptiveEb"
 # a reference node's traces of an endorser block reaching it and of its vote state certifying one: its body and its
-# closure acquired (`ebHash`), its own vote for it (`ebHash`), and a certificate its vote state assembled for the
-# announcing block (`rbHash`)
+# closure acquired at a point (`ebSlot`, `ebHash`), its own vote for an announcing block (`vote.rbHash`), and a
+# certificate its vote state assembled for an announcing block (`rbHash`)
 REFERENCE_ACQUIRED = "LeiosBlockAcquired"
 REFERENCE_TXS_ACQUIRED = "LeiosBlockTxsAcquired"
 REFERENCE_VOTED = "LeiosVoted"
@@ -130,8 +130,9 @@ REFERENCE_PREAMBLE = ("cardano-config: ", "Node configuration: ")
 # `at`, by which it is ordered: one without them cannot be placed, and makes its producer's log incomplete
 REFERENCE_FIELDS = {REFERENCE_ANNOUNCED: {"ebSlot": int}, REFERENCE_EB: {"slot": int}, REFERENCE_FORGED: {"slot": int},
                     **{kind: {"slot": int} for kind in FORGE_MODES},
-                    REFERENCE_ACQUIRED: {"ebHash": str}, REFERENCE_TXS_ACQUIRED: {"ebHash": str},
-                    REFERENCE_VOTED: {"ebHash": str}, REFERENCE_CERTIFIED: {"rbHash": str}}
+                    REFERENCE_ACQUIRED: {"ebSlot": int, "ebHash": str},
+                    REFERENCE_TXS_ACQUIRED: {"ebSlot": int, "ebHash": str},
+                    REFERENCE_VOTED: {"vote": dict}, REFERENCE_CERTIFIED: {"rbHash": str}}
 SCARAB_FIELDS = {"forged": {"slot": int}, "nodeIsLeader": {"slot": int}, "leiosBlockAnnounced": {"ebSlot": int},
                  "leiosBlockForged": {"slot": int}, "mempoolAdded": {"tx": str, "size": int, "bytes": int},
                  "mempoolSynced": {"bytes": int}, **{kind: {"tx": str} for kind in SCARAB_REMOVALS}}
@@ -287,9 +288,9 @@ def reference_log(text):
     when the forge's path was traced (`FORGE_MODES`): the prepared forge selected its transactions before
     `TraceForgePrepared` and forges them whatever the mempool does after it (`Forge.hs:161-172` at a65b396b), so a
     later size is not read; its announcements ({slot, ebHash, rbHash, line}) with the EB's transactions; its
-    adaptive-endorsement samples ({slot, scale, line}); the EBs it acquired the body (`acquired`) and the closure
-    (`txsAcquired`) of and voted for (`voted`), by hash, and the announcing blocks its vote state certified
-    (`certified`) (`DIFFUSION_KINDS`); and the log's `usability`. The records are read in the order of their
+    adaptive-endorsement samples ({slot, scale, line}); the points (ebSlot, ebHash) it acquired the body
+    (`acquired`) and the closure (`txsAcquired`) of, the announcing blocks it voted for (`voted`, `vote.rbHash`) and
+    those its vote state certified (`certified`) (`DIFFUSION_KINDS`); and the log's `usability`. The records are read in the order of their
     times."""
     if text is None:
         return {"forged": [], "announced": [], "adaptive": [], "errors": [], **nothing_taken_in(),
@@ -327,8 +328,12 @@ def reference_log(text):
     for data, line in in_time_order(records):
         kind = data.get("kind")
         seen.add(kind)
-        if kind in DIFFUSION_KINDS:
-            diffusion[DIFFUSION_KINDS[kind]].add(data["rbHash" if kind == REFERENCE_CERTIFIED else "ebHash"])
+        if kind in (REFERENCE_ACQUIRED, REFERENCE_TXS_ACQUIRED):
+            diffusion[DIFFUSION_KINDS[kind]].add((data["ebSlot"], data["ebHash"]))
+        elif kind == REFERENCE_VOTED:
+            diffusion["voted"].add(data["vote"].get("rbHash"))
+        elif kind == REFERENCE_CERTIFIED:
+            diffusion["certified"].add(data["rbHash"])
         if "mempoolSize" in data:
             size = data["mempoolSize"]["bytes"]
         if kind in FORGE_MODES:
@@ -513,12 +518,14 @@ def diffusion(producers, regimes, epoch_length, chain, references, unusable):
     """Whether the reference nodes took in, voted on and certified the EBs Scarab announced once the committee was
     quorate (#1678): an EB no peer of Scarab's was offered is never fetched, and one never fetched is never voted on.
 
-    Judged are Scarab's announcements of the quorate window whose EB node 1's immutable chain shows announced
-    (`chain`, [{slot, announces}]): such a block is k blocks deep when the run stops, so its EB had time to diffuse;
-    an announcement after it did not, and is only counted. Every reference node of `references` must have acquired the
-    body and the closure of each (`LeiosBlockAcquired`, `LeiosBlockTxsAcquired`), which it can only fetch once some
-    peer offered it, and Scarab first; and some reference node's vote state must have certified at least one of them
-    (`LeiosCertified` naming its announcing block), which takes the votes of a quorum. A node whose log is in
+    Judged are Scarab's announcements of the quorate window whose announcing block node 1's immutable chain holds
+    (`chain`, [{slot, hash, announces}], matched by the block's hash, `rbHash`, and the EB it announces): such a block
+    is k blocks deep when the run stops, so its EB had time to diffuse; an announcement after it did not, and is only
+    counted. Every reference node of `references` must have acquired the body and the closure of each at its point
+    (`LeiosBlockAcquired`, `LeiosBlockTxsAcquired`, by `ebSlot` and `ebHash`: another producer's EB of the same
+    transactions has the same hash at another slot), which it can only fetch once some peer offered it, and Scarab
+    first; and some reference node's vote state must have certified at least one of them (`LeiosCertified` naming its
+    announcing block), which takes the votes of a quorum. A node whose log is in
     `unusable` (`log_problems`) shows nothing by its silence: what it lacks is incomplete, not a failure. With no
     chain witness, or no judged EB, the window shows nothing either, and is incomplete (CNF-2).
 
@@ -531,16 +538,17 @@ def diffusion(producers, regimes, epoch_length, chain, references, unusable):
     if chain is None:
         return {"problems": [], "ebs": [],
                 "incomplete": ["no chain witness: which of Scarab's endorser blocks had time to diffuse is unknown"]}
-    on_chain = {b.get("announces") for b in chain}
-    judged = [a for a in quorate if a["ebHash"] in on_chain]
+    on_chain = {(b.get("hash"), b.get("announces")) for b in chain}
+    judged = [a for a in quorate if (a["rbHash"], a["ebHash"]) in on_chain]
     if not judged:
         incomplete.append(f"none of Scarab's {len(quorate)} endorser blocks announced once the committee was quorate "
                           f"is on node 1's immutable chain: nothing shows whether the reference nodes took one in")
         return {"problems": problems, "incomplete": incomplete, "ebs": ebs}
     seen = {name: producers.get(name) for name in references}
     for a in judged:
-        took = {k: sorted(n for n, p in seen.items()
-                          if p is not None and a["rbHash" if k == "certified" else "ebHash"] in p.get(k, ()))
+        keys = {"acquired": (a["slot"], a["ebHash"]), "txsAcquired": (a["slot"], a["ebHash"]),
+                "voted": a["rbHash"], "certified": a["rbHash"]}
+        took = {k: sorted(n for n, p in seen.items() if p is not None and keys[k] in p.get(k, ()))
                 for k in DIFFUSION_KINDS.values()}
         ebs.append({"ebHash": a["ebHash"], "slot": a["slot"], **took})
         for k, what in (("acquired", "body"), ("txsAcquired", "closure")):
@@ -593,7 +601,8 @@ def inclusion_slots(chain, txids):
 
 
 def node_chain(name, node=1):
-    """Node `node`'s immutable chain: per block its slot, the EB it announces and its transaction ids."""
+    """Node `node`'s immutable chain: per block its slot, block number, hash, the EB it announces and its transaction
+    ids."""
     db = f"{ENV}/node-data/node{node}/db/immutable"
     blocks = []
     for chunk in in_ref(name, f"ls {db} | grep '\\.chunk$' | sort").stdout.split():
@@ -601,7 +610,7 @@ def node_chain(name, node=1):
                               capture_output=True, check=True).stdout
         for raw in split_chunk(data):
             described = lt.describe_leios_block(raw)
-            blocks.append({"slot": described["slot"], "blockNo": described["blockNo"],
+            blocks.append({"slot": described["slot"], "blockNo": described["blockNo"], "hash": described["hash"],
                            "announces": described["announces"], "txIds": describe_block(raw)["txIds"]})
     return blocks
 
@@ -943,7 +952,7 @@ def _drive(args, root, started, early, late):
     for w in waves.values():
         w["slot"] = slots.get(w["txid"])
         w["epoch"] = None if w["slot"] is None else w["slot"] // args.epoch_length
-    chain = [{"slot": b["slot"], "announces": b["announces"]} for b in blocks if b["announces"]]
+    chain = [{"slot": b["slot"], "hash": b["hash"], "announces": b["announces"]} for b in blocks if b["announces"]]
     cluster = {"pools": args.pools, "forger": args.forger, "epochLength": args.epoch_length,
                "slotLength": args.slot_length, "activeSlotsCoeff": args.active_slots_coeff,
                "securityParam": args.security_param, "dijkstraEpoch": args.dijkstra_epoch,

@@ -73,17 +73,18 @@ def reference_forge(slot, size, mode="TraceForgePrepared", eb=None):
     return lines
 
 
-def took_in(eb, rb, body=True, closure=True, voted=True, certified=True):
-    """A reference node's lines of an EB reaching it (#1678): its body and its closure acquired, its vote, and its
-    vote state's certificate for the announcing block `rb`, each where asked."""
-    return ([ref_line("LeiosBlockAcquired", ebSlot=0, ebHash=eb)] if body else []) + (
-        [ref_line("LeiosBlockTxsAcquired", ebSlot=0, ebHash=eb)] if closure else []) + (
-        [ref_line("LeiosVoted", ebSlot=0, ebHash=eb, vote={"rbHash": rb, "voterId": 0})] if voted else []) + (
-        [ref_line("LeiosCertified", ebSlot=0, rbHash=rb)] if certified else [])
+def took_in(eb, rb, body=True, closure=True, voted=True, certified=True, slot=3400):
+    """A reference node's lines of an EB reaching it at its point (`slot`, #1678): its body and its closure acquired,
+    its vote for the announcing block `rb`, and its vote state's certificate for it, each where asked."""
+    return ([ref_line("LeiosBlockAcquired", ebSlot=slot, ebHash=eb)] if body else []) + (
+        [ref_line("LeiosBlockTxsAcquired", ebSlot=slot, ebHash=eb)] if closure else []) + (
+        [ref_line("LeiosVoted", ebSlot=slot, ebHash=eb, vote={"rbHash": rb, "voterId": 0})] if voted else []) + (
+        [ref_line("LeiosCertified", ebSlot=slot, rbHash=rb)] if certified else [])
 
 
-# Scarab's EB of the quorate window (`scarab_forge(3400, ..., eb="s4")`) on node 1's immutable chain
-SCARAB_ON_CHAIN = [{"slot": 3400, "announces": "s4"}]
+# Scarab's announcing block of the quorate window (`scarab_forge(3400, ..., eb="s4")`, hash `s3400`) on node 1's
+# immutable chain
+SCARAB_ON_CHAIN = [{"slot": 3400, "hash": "s3400", "announces": "s4"}]
 
 
 def scarab_forge(slot, size, eb=None):
@@ -590,12 +591,26 @@ class DiffusionTest(unittest.TestCase):
             self.assertTrue(any(reason in i for i in verdict["incomplete"]), verdict["incomplete"])
 
     def test_the_lines_count_in_any_order_and_an_eb_announced_without_a_quorum_is_not_judged_here(self):
-        late_first = [ref_line("LeiosCertified", 0.0, ebSlot=0, rbHash="s3400"),
-                      ref_line("LeiosBlockTxsAcquired", 0.1, ebSlot=0, ebHash="s4"),
-                      ref_line("LeiosBlockAcquired", 0.2, ebSlot=0, ebHash="s4")]
+        late_first = [ref_line("LeiosCertified", 0.0, ebSlot=3400, rbHash="s3400"),
+                      ref_line("LeiosBlockTxsAcquired", 0.1, ebSlot=3400, ebHash="s4"),
+                      ref_line("LeiosBlockAcquired", 0.2, ebSlot=3400, ebHash="s4")]
         verdict = self.verdict(late_first, took_in("s4", "s3400"))
         self.assertEqual(verdict["verdict"], "passed", verdict)
         self.assertEqual([e["ebHash"] for e in verdict["scarabEbs"]], ["s4"])
+
+    def test_another_block_announcing_the_same_eb_does_not_stand_for_scarabs(self):
+        # #1685's review: another producer's block at slot 3300 announces an EB of the same hash; the chain holds it,
+        # not Scarab's announcing block, and the reference nodes acquired that point, not Scarab's
+        other = [{"slot": 3300, "hash": "r3300", "announces": "s4"}]
+        theirs = took_in("s4", "r3300", slot=3300)
+        verdict = self.verdict(theirs, theirs, chain=other)
+        self.assertEqual(verdict["verdict"], "incomplete", verdict["problems"])
+        self.assertTrue(any("is on node 1's immutable chain" in i for i in verdict["incomplete"]))
+        verdict = self.verdict(theirs, theirs, chain=other + SCARAB_ON_CHAIN)
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertTrue(any("reference node 1 never acquired the body of Scarab's endorser block s4" in p
+                            for p in verdict["problems"]), verdict["problems"])
+        self.assertEqual(verdict["scarabEbs"][0]["acquired"], [])
 
     def test_the_offer_lead_is_written_only_when_given(self):
         with unittest.mock.patch.object(sys, "argv", ["devnet.py", "leios-regimes", "--rejudge", "/nowhere"]), \
