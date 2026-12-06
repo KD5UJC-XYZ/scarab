@@ -158,20 +158,66 @@ class AuxiliaryScriptsSuite extends FunSuite:
     )
   }
 
-  /** A Conway block of three script transactions ([[era.conway.ConwayScriptedBlocks]]), each
-    * flagged `valid`, the second's auxiliary data `supplied`, its scripts run by
-    * `TestLedger.scripted(valid)` and decoded by `decoder`, on Conway's era run, as the node
-    * applies Conway blocks (the auxiliary data's cases are recorded at protocol version 10). The
-    * flat body ran these checks on Babbage blocks until it was deleted (#85).
+  // ---- the auxiliary data in a block --------------------------------------------------------
+
+  /** The second transaction's auxiliary data, refused or giving no verdict, through a whole block's
+    * BBODY, serially and prepared, on Babbage's era run at protocol version 8 (as the flat body ran
+    * these checks until it was deleted, #85) and on Conway's at 11
+    * ([[era.conway.ConwayScriptedBlocks]] builds its blocks at 11; the auxiliary data's cases are
+    * recorded at 10).
     */
-  private def eraBody(
-      supplied: Option[Bytes],
+  private val passing = ContextReferenceCases
+    .Recorded(
+      parse(Files.readString(Path.of("fixtures/reference/script-results/aggregation.json")))
+        .fold(e => fail(e.message), identity)
+        .asArray
+        .flatMap(_.find(j => field[String](j, "name") == "api-v1-passpasspass"))
+        .getOrElse(fail("no api-v1-passpasspass"))
+    )
+
+  /** The parameters of the Babbage blocks: the recorded case's at version 8, without fees. */
+  private val babbageParams = passing.params.copy(
+    protocolMajor = 8,
+    minFeeA = 0,
+    minFeeB = 0,
+    coinsPerUTxOByte = 0,
+    priceMem = xyz.kd5ujc.scarab.codec.Rational.zero,
+    priceSteps = xyz.kd5ujc.scarab.codec.Rational.zero
+  )
+
+  /** A Babbage block at 8 of two V1 minting transactions flagged `valid`, the second's auxiliary
+    * data `supplied`.
+    */
+  private def babbageBlock(supplied: Option[Bytes], valid: Boolean) =
+    era.babbage.BabbageScriptBlocks.minting(
+      passing.original,
+      passing.tx,
+      babbageParams,
+      valid,
+      supplied.fold(Map.empty[Int, Bytes])(a => Map(1 -> a))
+    )
+
+  private def babbageBody(
+      minted: era.babbage.BabbageScriptBlocks.Minted,
       valid: Boolean,
-      decoder: ScriptDecoder[Id]
-  ): (era.conway.ConwayScriptedBlocks.Scripted, era.rules.ConwayBlockRun.Body) =
+      decoder: ScriptDecoder[Id],
+      on: Option[state.LedgerState[state.Babbage]] = None
+  ): era.rules.BabbageBlockRun.Body =
+    era.babbage.BabbageScriptBlocks.program(
+      minted.raw,
+      on.getOrElse(minted.state),
+      minted.params,
+      TestLedger.scripted(valid),
+      decoder
+    )
+
+  /** A Conway block at 11 of three script transactions, each flagged `valid`, the second's
+    * auxiliary data `supplied`.
+    */
+  private def conwayBlock(supplied: Option[Bytes], valid: Boolean) =
     import era.conway.ConwayScriptedBlocks
     val script = era.PlutusLoop.script(2)
-    val scripted = ConwayScriptedBlocks.shaped(
+    ConwayScriptedBlocks.shaped(
       3,
       script,
       ConwayScriptedBlocks.spent(script),
@@ -182,8 +228,23 @@ class AuxiliaryScriptsSuite extends FunSuite:
         auxiliaryHash = supplied.filter(_ => i == 1).map(Blake2b.hash256.hash(_))
       )
     )
-    val body = scripted.programWith(TestLedger.scripted(valid), decoder)
-    (scripted, body)
+
+  private val babbageMetadataRefused: era.rules.AlonzoBbodyPredFailure[state.Babbage] => Boolean =
+    case era.rules.AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+          era.rules.ShelleyBbodyPredFailure.LedgersFailure(
+            era.rules.ShelleyLedgersPredFailure.LedgerFailure(
+              era.rules.ShelleyLedgerPredFailure.UtxowFailure(
+                era.rules.BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+                  era.rules.AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+                    era.rules.ShelleyUtxowPredFailure.InvalidMetadata()
+                  )
+                )
+              )
+            )
+          )
+        ) =>
+      true
+    case _ => false
 
   private val metadataRefused: era.rules.BbodyPredFailure[state.Conway] => Boolean =
     case era.rules.ConwayBbodyPredFailure.LedgersFailure(
@@ -196,13 +257,74 @@ class AuxiliaryScriptsSuite extends FunSuite:
       true
     case _ => false
 
+  /** The decoder that has no verdict on the well-formed auxiliary script, the default's on any
+    * other.
+    */
+  private val auxiliaryOutage: ScriptDecoder[Id] =
+    val code = AuxiliaryScripts
+      .read(auxiliary("v1-wellformed"), Era.Conway, 10)
+      .fold(error => fail(error.toString), identity)
+      .headOption
+      .getOrElse(fail("no auxiliary script"))
+      .code
+    (language, major, script) =>
+      if script == code then unavailable.validate(language, major, script)
+      else ScarabEvaluator.defaultDecoder.validate(language, major, script)
+
+  /** The decoder's outage on the auxiliary script, named as phase 1 names it. */
+  private def auxiliaryUnavailable(failure: LedgerFailure): Boolean = failure match
+    case LedgerFailure.Unavailable(
+          _,
+          _: ScriptLocation.Phase1,
+          EvalFailure.Unsupported(BackendFailure.StackExhausted)
+        ) =>
+      true
+    case _ => false
+
   test(
-    "late auxiliary failure refuses full BBODY in serial/prepared paths without publishing its prefix"
+    "Babbage at 8: late auxiliary failure refuses full BBODY in serial/prepared paths without publishing its prefix"
   ) {
     for valid <- Vector(true, false) do
-      val (scripted, program) =
-        eraBody(Some(auxiliary("v1-malformed")), valid, ScarabEvaluator.defaultDecoder)
+      val minted = babbageBlock(Some(auxiliary("v1-malformed")), valid)
+      val initial = minted.state
+      val program = babbageBody(minted, valid, ScarabEvaluator.defaultDecoder)
+      val serial = program.serial
+      val plan = program.prepare
+      assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
+      serial match
+        case Right(Left(era.rules.BabbageBlockRun.Refusal.Failed(failures))) =>
+          assert(failures.toChain.toVector.exists(babbageMetadataRefused), s"$failures")
+        case other => fail(s"late auxiliary failure did not refuse BBODY: $other")
+      // the same block without the auxiliary data, on the state the refused block was judged on
+      val good = babbageBlock(None, valid)
+      babbageBody(good, valid, ScarabEvaluator.defaultDecoder, Some(initial)).serial match
+        case Right(Right(_)) => ()
+        case other           => fail(s"refused block contaminated the reusable state: $other")
+  }
+
+  test(
+    "Babbage at 8: late auxiliary backend outage remains unavailable through full BBODY and prepared landing"
+  ) {
+    for valid <- Vector(true, false) do
+      val program =
+        babbageBody(babbageBlock(Some(auxiliary("v1-wellformed")), valid), valid, auxiliaryOutage)
+      val serial = program.serial
+      val plan = program.prepare
+      assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
+      serial match
+        case Left(era.rules.AlonzoRuleDefect.Ledger(failure: LedgerFailure))
+            if auxiliaryUnavailable(failure) =>
+          ()
+        case other => fail(s"BBODY backend outage became consensus failure: $other")
+  }
+
+  test(
+    "Conway at 11: late auxiliary failure refuses full BBODY in serial/prepared paths without publishing its prefix"
+  ) {
+    for valid <- Vector(true, false) do
+      val scripted = conwayBlock(Some(auxiliary("v1-malformed")), valid)
       val initial = scripted.state
+      val program = scripted.programWith(TestLedger.scripted(valid))
       val serial = program.serial
       val plan = program.prepare
       assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
@@ -210,33 +332,29 @@ class AuxiliaryScriptsSuite extends FunSuite:
         case Right(Left(era.rules.ConwayBlockRun.Refusal.Failed(failures))) =>
           assert(failures.toChain.toVector.exists(metadataRefused), s"$failures")
         case other => fail(s"late auxiliary failure did not refuse BBODY: $other")
-      assertEquals(scripted.state, initial)
-      eraBody(None, valid, ScarabEvaluator.defaultDecoder)._2.serial match
+      // the same block without the auxiliary data, on the state the refused block was judged on
+      conwayBlock(None, valid)
+        .copy(state = initial)
+        .programWith(TestLedger.scripted(valid))
+        .serial match
         case Right(Right(_)) => ()
         case other           => fail(s"refused block contaminated the reusable state: $other")
   }
 
   test(
-    "late auxiliary backend outage remains unavailable through full BBODY and prepared landing"
+    "Conway at 11: late auxiliary backend outage remains unavailable through full BBODY and prepared landing"
   ) {
     for valid <- Vector(true, false) do
-      val supplied = auxiliary("v1-wellformed")
-      val code = AuxiliaryScripts
-        .read(supplied, Era.Conway, 10)
-        .fold(error => fail(error.toString), identity)
-        .headOption
-        .getOrElse(fail("no auxiliary script"))
-        .code
-      val decoder: ScriptDecoder[Id] = (language, major, script) =>
-        if script == code then unavailable.validate(language, major, script)
-        else ScarabEvaluator.defaultDecoder.validate(language, major, script)
-      val program = eraBody(Some(supplied), valid, decoder)._2
+      val program = conwayBlock(Some(auxiliary("v1-wellformed")), valid)
+        .programWith(TestLedger.scripted(valid), auxiliaryOutage)
       val serial = program.serial
       val plan = program.prepare
       assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
       serial match
-        case Left(_) => ()
-        case other   => fail(s"BBODY backend outage became consensus failure: $other")
+        case Left(era.rules.ConwayRuleDefect.Ledger(failure: LedgerFailure))
+            if auxiliaryUnavailable(failure) =>
+          ()
+        case other => fail(s"BBODY backend outage became consensus failure: $other")
   }
 
   test("an unavailable auxiliary decode dominates malformed Flat flags in either script order") {

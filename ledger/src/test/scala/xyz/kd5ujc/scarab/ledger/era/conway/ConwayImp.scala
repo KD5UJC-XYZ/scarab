@@ -470,7 +470,7 @@ object ConwayImp extends Assertions:
     * parts and its header body's fields as `body` and `header` make them, every other item the
     * bytes it was read as.
     */
-  private def crafted(raw: Bytes)(
+  private[era] def crafted(raw: Bytes)(
       body: Vector[Bytes] => Vector[Bytes],
       header: (Vector[Bytes], Vector[Bytes]) => Vector[Bytes]
   ): Bytes =
@@ -488,7 +488,7 @@ object ConwayImp extends Assertions:
     * the digest of their digests, `hashAlonzoSegWits`), and the parameters' version, `major` and 0
     * (field 9).
     */
-  private def imp(major: Int)(fields: Vector[Bytes], parts: Vector[Bytes]): Vector[Bytes] =
+  private[era] def imp(major: Int)(fields: Vector[Bytes], parts: Vector[Bytes]): Vector[Bytes] =
     fields
       .updated(6, encoded(Value.UInt(BigInt(parts.map(_.size).sum))))
       .updated(
@@ -511,11 +511,27 @@ object ConwayImp extends Assertions:
       modify: Vector[Bytes] => Vector[Bytes] = identity,
       auxiliary: Map[Int, Bytes] = Map.empty
   ): Bytes =
-    val sorted = auxiliary.toVector.sortBy(_._1)
-    val auxiliaryMap = sorted.foldLeft(
-      Bytes.fromArray(Array((0xa0 + sorted.size).toByte))
-    )((m, e) => m ++ encoded(Value.UInt(BigInt(e._1))) ++ e._2)
-    crafted(plain)(
+    blockFrom(plain, major, txs, modify, auxiliary)
+
+  /** [[blockOf]] on the recorded block `template`, of a Praos header (Babbage's or Conway's): its
+    * body's four parts made of `txs` and `auxiliary`, its header's body size, hash and version.
+    */
+  def blockFrom(
+      template: Bytes,
+      major: Int,
+      txs: Vector[Built],
+      modify: Vector[Bytes] => Vector[Bytes] = identity,
+      auxiliary: Map[Int, Bytes] = Map.empty
+  ): Bytes =
+    // the auxiliary data's map, its values the bytes given; its head the CBOR encoder's head of
+    // the count, the map's major type (5) in place of the unsigned integer's (0)
+    val count = encoded(Value.UInt(BigInt(auxiliary.size))).value
+    val auxiliaryMap = auxiliary.toVector
+      .sortBy(_._1)
+      .foldLeft(Bytes(((count.head & 0x1f) | 0xa0).toByte +: count.tail))((m, e) =>
+        m ++ encoded(Value.UInt(BigInt(e._1))) ++ e._2
+      )
+    crafted(template)(
       _ =>
         Vector(
           array(txs.map(_.body)),
