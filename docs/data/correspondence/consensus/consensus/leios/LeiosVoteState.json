@@ -2,8 +2,8 @@
  "entries": {
   "class consensus.leios.LeiosVoteState": {
    "class": "Mirror",
-   "digest": "eea49a7f4808bd69",
-   "note": "the state newLeiosVoteState's two TVars hold: the tallies by announcing block and the first-seen order of their blocks",
+   "digest": "4ea95ae6c7f34bc1",
+   "note": "the state newLeiosVoteState's two TVars hold: the tallies by announcing block and the first-seen order of their blocks; with rc-2026w49's deadline of each election slot's votes, the time they were last pruned (Votes) and the certificates apart, each with its election slot, and when they were last pruned (Certificates)",
    "structure": "same",
    "upstream": [
     {
@@ -15,6 +15,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "newLeiosVoteState"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      117,
+      124
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "Votes"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      432,
+      442
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "Certificates"
     }
    ]
   },
@@ -56,8 +76,8 @@
   },
   "def consensus.leios.LeiosVoteState#add": {
    "class": "Mirror",
-   "digest": "c3fc5ab47b6a6c38",
-   "note": "addVote's transaction once the vote is validated: the seen check again, boundPoints before the insertion, the seat's weight replacing any earlier one, the certificate aggregated by aggregateLeiosCert (seats range-checked only) the first time the total reaches the threshold and kept; the reference's error on a failed aggregation is a typed defect",
+   "digest": "6538a28e00d5b9ad",
+   "note": "addVote's transaction once the vote is validated: the seen check again, boundPoints before the insertion, the seat's weight replacing any earlier one, the certificate aggregated by aggregateLeiosCert (seats range-checked only) the first time the total reaches the threshold and kept; the reference's error on a failed aggregation is a typed defect; with a deadline, recordVote's checks: pruned past it ArrivedTooLate, then known; kept until the pruning passes it, out of the window of blocks",
    "structure": "same",
    "upstream": [
     {
@@ -79,24 +99,70 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "boundPoints"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      349,
+      400
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "recordVote"
     }
    ]
   },
   "def consensus.leios.LeiosVoteState#certificate": {
    "class": "Mirror",
-   "digest": "41d21a02750aca02",
-   "note": "the certificate of a block's tally, if assembled",
+   "digest": "3374f4cdf03283f1",
+   "note": "the certificate of the announcement, kept apart from its tally",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosVoteState.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
      "lines": [
-      241,
-      243
+      444,
+      450
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "queryCert"
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "getCertificate"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteState#prunedCertificates": {
+   "class": "Mirror",
+   "digest": "2e8363b4a3b7741e",
+   "note": "the certificates of every election slot before the immutable tip's forgotten",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      459,
+      465
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "pruneCertificates"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteState#prunedVotes": {
+   "class": "Mirror",
+   "digest": "5a58658f921e8697",
+   "note": "the votes of every election slot whose deadline passed forgotten, the time recorded; nothing at or before the last pruning",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      406,
+      426
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "pruneVotes"
     }
    ]
   },
@@ -115,6 +181,24 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "seenIn"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteState#seenIn": {
+   "class": "Mirror",
+   "digest": "f3aa621095b437f1",
+   "note": "a vote of the seat in the election slot, for any of its announcing blocks",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      152,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "hasSeenVote"
     }
    ]
   },
@@ -300,8 +384,8 @@
   },
   "val consensus.leios.LeiosVoteState.empty": {
    "class": "Mirror",
-   "digest": "e4836034632a54b7",
-   "note": "the empty map and order newLeiosVoteState starts from",
+   "digest": "13d08ce586a2f15b",
+   "note": "the empty map and order newLeiosVoteState starts from; with no deadline, no certificate, pruned at 0",
    "structure": "same",
    "upstream": [
     {
@@ -313,6 +397,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "newLeiosVoteState"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      141,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "newVoteState"
     }
    ]
   },

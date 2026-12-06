@@ -1,56 +1,20 @@
 {
  "entries": {
-  "class consensus.leios.LeiosVoteTiming": {
+  "class consensus.leios.VoterElection": {
    "class": "Mirror",
-   "digest": "9e6d3f68a598567c",
-   "note": "the equivocation wait and the window, as durations",
+   "digest": "bbdee426918ebdb6",
+   "note": "forecastElectionView's view of the election slot, seated, with its periods and onset",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
      "lines": [
-      2806,
-      2813
+      529,
+      546
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosVoteTiming"
-    }
-   ]
-  },
-  "def consensus.leios.LeiosVoteTiming#windowFrom": {
-   "class": "Mirror",
-   "digest": "6683975ccc3735ce",
-   "note": "voteAt and voteDeadline from the announcing slot's onset; the timers themselves are not built yet (#54)",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosVoting.hs",
-     "lines": [
-      174,
-      211
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "newVoteTimers"
-    }
-   ]
-  },
-  "def consensus.leios.LeiosVoteTiming.of": {
-   "class": "Mirror",
-   "digest": "e81afe4826a22ce2",
-   "note": "three announcement periods and one vote period, in milliseconds",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      2819,
-      2826
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "leiosVoteTiming"
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "forecastElectionView"
     }
    ]
   },
@@ -126,28 +90,64 @@
     }
    ]
   },
-  "def consensus.leios.LeiosVoting.vote": {
+  "def consensus.leios.VoterElection#endsPicos": {
    "class": "Mirror",
-   "digest": "522b886a9c66a324",
-   "note": "the deadline, the tip announcing the point, the committee and seats, the closure's verdict, the deadline again, then one signed vote per seat added to the vote state, every vote refused being VoteRejected; over a capability for the clock, the forker at the volatile tip, the closure validation and addVote",
+   "digest": "5d2a97713fb8e740",
+   "note": "electionEnds: L_vote after the window opens",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosVoting.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
      "lines": [
-      309,
-      419
+      563,
+      578
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "goVote"
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "mkElection"
+    }
+   ]
+  },
+  "def consensus.leios.VoterElection#lHdr": {
+   "class": "Mirror",
+   "digest": "bd39b5b832bc5821",
+   "note": "electionLHdr",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      563,
+      578
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "mkElection"
+    }
+   ]
+  },
+  "def consensus.leios.VoterElection#window": {
+   "class": "Mirror",
+   "digest": "e7657c0806c135d4",
+   "note": "leiosVoteWindow view onset",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      563,
+      578
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "mkElection"
     }
    ]
   },
   "enum consensus.leios.EbClosureVerdict": {
    "class": "Gap",
-   "digest": "919b4a17cd59bc6c",
-   "note": "valid (with the counts reapplied and applied), invalid, unreadable; the valid case carries no summed measure of the applied transactions, which the reference only traces",
+   "digest": "2446672b44115d27",
+   "note": "valid (with the counts reapplied and applied), invalid, unreadable; the valid case carries no summed measure of the applied transactions, which the reference only traces; Stopped is ValidationStopped (Ouroboros/Consensus/Block/SupportsLeios.hs:117 at a65b396b), which validate turns into NoLongerCurrent",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7071535058",
    "structure": "differs",
    "upstream": [
@@ -165,55 +165,55 @@
   },
   "enum consensus.leios.LeiosNotVotedReason": {
    "class": "Mirror",
-   "digest": "800512561bdfc501",
-   "note": "the six reasons in the reference's order; the ledger's rejection, the unreadable closure and the vote state's answers stay typed where the reference renders text",
+   "digest": "e94ef1d3aeef8145",
+   "note": "the twelve reasons, case for case, the ledger's verdict typed",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
      "lines": [
-      1839,
-      1860
+      168,
+      198
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosNotVotedReason"
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "NotVotedReason"
     }
    ]
   },
-  "object consensus.leios.LeiosVoteTiming": {
+  "enum consensus.leios.ValidationOutcome": {
    "class": "Mirror",
-   "digest": "1b6b466b7ca7f590",
-   "note": "the default timing and the parameters' timing",
+   "digest": "bb29f47731450ecc",
+   "note": "Valid with the summary, NotValid with the reason, NoLongerCurrent; the duration is the voter's own measure",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
      "lines": [
-      2815,
-      2826
+      652,
+      658
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "leiosVoteTiming"
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "ValidationOutcome"
     }
    ]
   },
-  "val consensus.leios.LeiosVoteTiming.default": {
+  "enum consensus.leios.WhetherContinue": {
    "class": "Mirror",
-   "digest": "181dc39fcde75fbb",
-   "note": "3 s and 4 s",
+   "digest": "2437768a3a535800",
+   "note": "StopValidating and ContinueValidating",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
      "lines": [
-      2815,
-      2816
+      99,
+      101
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "defaultLeiosVoteTiming"
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "WhetherContinue"
     }
    ]
   }
@@ -221,19 +221,13 @@
  "glue": [
   {
    "definitions": [
-    "class consensus.leios.SelectionView",
     "class consensus.leios.VotingKey",
-    "def consensus.leios.LeiosVotingEnv#addVote",
-    "def consensus.leios.LeiosVotingEnv#now",
-    "def consensus.leios.LeiosVotingEnv#selection",
-    "def consensus.leios.LeiosVotingEnv#validateClosure",
     "def consensus.leios.VotingKey.of",
     "enum consensus.leios.CertifyDecision",
     "enum consensus.leios.CertifyDefect",
     "enum consensus.leios.LeiosVotingDefect",
     "object consensus.leios.LeiosVoting",
-    "object consensus.leios.VotingKey",
-    "trait consensus.leios.LeiosVotingEnv"
+    "object consensus.leios.VotingKey"
    ],
    "reason": "the Leios voting's Scala plumbing with no counterpart of its own: the companion of the decisions, a voting key kept with the verification key derived from it once (deriveVerKeyDSIGN in goVote), the capability goVote runs over and the view of the selection it reads (the reference's forker at the volatile tip), the typed outcome of decideLeiosCertify (the reference returns Maybe and traces), and the defects that are the reference's error calls (decideLeiosCertify's on genesis its own) or a native library failure (#54)"
   }
