@@ -874,7 +874,7 @@ def _drive(args, root, started, early, late):
     early_epoch = waves["early"]["seenAtEpoch"] if early else entered["epoch"] - 1
     left = list(range(args.load_txs))
     submitted, rejected, last_check = 0, 0, time.monotonic()
-    quorate_from, failure, counts, announced_both = None, None, {}, None
+    quorate_from, failure, counts, announced_both, settled_at = None, None, {}, None, None
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
     while time.monotonic() < deadline and left:
         size = _json(args.name, f"{CLI} query tx-mempool info {net}")["sizeInBytes"]
@@ -918,13 +918,17 @@ def _drive(args, root, started, early, late):
                     any(a["slot"] >= quorate_from for a in seen["announced"]) for seen in (scarab_seen, reference_seen)):
                 announced_both = time.monotonic()
                 log({"announcedOnceQuorate": True})
-            # then until a reference node certifies an EB Scarab announced once quorate, or --diffusion-seconds pass
-            if announced_both is not None:
+            # then until a reference node certifies an EB Scarab announced once quorate, or --diffusion-seconds pass,
+            # and after that until the chain is k blocks longer, so that node 1's immutable chain holds the
+            # announcing block, which the judge requires of the EBs it judges
+            if announced_both is not None and settled_at is None:
                 ours = {a["rbHash"] for a in scarab_seen["announced"] if a["slot"] >= quorate_from}
                 certified = reference_log(in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout)["certified"]
                 if ours & certified or time.monotonic() - announced_both > args.diffusion_seconds:
-                    log({"scarabCertified": sorted(ours & certified)})
-                    break
+                    settled_at = (now or {}).get("block", 0) + args.security_param + 1
+                    log({"scarabCertified": sorted(ours & certified), "stopAtBlock": settled_at})
+        if settled_at is not None and now is not None and now.get("block", 0) >= settled_at:
+            break
         time.sleep(0.5)
     log({"loadStopped": submitted, "left": len(left), "rejected": rejected, "scarabFailure": failure})
     status = leios_follow.stop(follower_args, follower)
