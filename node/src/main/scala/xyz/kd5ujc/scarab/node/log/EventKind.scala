@@ -369,6 +369,13 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case LeiosValidClaim extends EventKind(Area.Chain, Severity.Debug)
 
+  /** A certifying block's claim the certificate precheck did not record ([[LeiosClaimCheck]]):
+    * Scarab's own, so that a claim it rejects is seen before a rejection refuses the block at
+    * arrival, as `checkLeiosCert` does at ouroboros-consensus d6856cd1 (`ChainSel.hs:1505-1546`,
+    * issue 1589).
+    */
+  case LeiosClaimNotRecorded extends EventKind(Area.Chain, Severity.Info)
+
   /** The certifying blocks the start did not select, forgotten (`ForgotLeiosCertBlocks`, Info as
     * the reference's, `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:3350` at 2416493b).
     */

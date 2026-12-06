@@ -3192,7 +3192,12 @@ object Main extends IOApp:
             logged(
               NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, rb.bytes, size)
             )
-          case _ => IO.unit
+          case other =>
+            LeiosClaimCheck.Unrecorded
+              .of(other)
+              .traverse_((o: LeiosClaimCheck.Unrecorded) =>
+                logged(NodeEvent.LeiosClaimNotRecorded(header.slot, header.hash, o))
+              )
         }
     // the certifying blocks the start does not select are forgotten, once the start's chain
     // selection is done and under its lock, before any other selection

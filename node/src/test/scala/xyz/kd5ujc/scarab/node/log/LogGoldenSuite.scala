@@ -79,6 +79,13 @@ class LogGoldenSuite extends CatsEffectSuite:
           )
         )
         _ <- node(NodeEvent.LeiosValidClaim(BigInt(3760121), hash, BigInt(3760120), hash, 3))
+        _ <- node(
+          NodeEvent.LeiosClaimNotRecorded(
+            BigInt(3760122),
+            hash,
+            xyz.kd5ujc.scarab.node.LeiosClaimCheck.Outcome.PredecessorUnknown
+          )
+        )
         _ <- node(NodeEvent.ForgotLeiosCertBlocks(2))
         _ <- node(NodeEvent.Memory(memory))
         _ <- node(NodeEvent.CpuStarvation(250.millis, 0.1, 1.second))
@@ -353,6 +360,40 @@ class LogGoldenSuite extends CatsEffectSuite:
         ),
       Render.json(line, at)
     )
+  }
+
+  test("a claim the certificate precheck does not record is traced with why (issue 1589)") {
+    import xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
+    import xyz.kd5ujc.scarab.crypto.bls.{RbHash, VerificationError}
+    import xyz.kd5ujc.scarab.node.LeiosClaimCheck
+    val hash = Bytes(Vector.fill(32)(5))
+    val rbBytes = Bytes(Vector.fill(32)(6))
+    def json(outcome: LeiosClaimCheck.Unrecorded): String =
+      Render.json(
+        summon[Traced[NodeEvent]].line(NodeEvent.LeiosClaimNotRecorded(BigInt(77), hash, outcome)),
+        at
+      )
+    RbHash.fromBytes(rbBytes) match
+      case None => fail("a 32-byte hash is a ranking block hash")
+      case Some(rb) =>
+        val rejected = json(
+          LeiosClaimCheck.Outcome.Decided(
+            LeiosValidClaims.Verdict.Rejected(
+              LeiosValidClaims.Rejection.InvalidCertificate(rb, VerificationError.InvalidSignature)
+            )
+          )
+        )
+        assert(rejected.contains("\"event\":\"leiosClaimNotRecorded\""), rejected)
+        assert(rejected.contains("\"blockSlot\":77"), rejected)
+        assert(rejected.contains("\"outcome\":\"rejected\""), rejected)
+        assert(
+          rejected.contains(s"\"detail\":\"InvalidCertificate ${rbBytes.hex} InvalidSignature\""),
+          rejected
+        )
+    val unknown = json(LeiosClaimCheck.Outcome.PredecessorUnknown)
+    assert(unknown.contains("\"outcome\":\"predecessorUnknown\""), unknown)
+    val held = json(LeiosClaimCheck.Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished))
+    assert(held.contains("\"outcome\":\"alreadyEstablished\""), held)
   }
 
   test("the JSON line is the event, the time and the fields, as JsonLog wrote it") {
