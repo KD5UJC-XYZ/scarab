@@ -140,14 +140,35 @@ class CertificateRedeemerIndexSuite extends FunSuite:
       )
     )
     val governance = Vector(Purpose.Voting(0, voter), Purpose.Proposing(0, proposal))
+    // each purpose's item as Conway's decoder read it from this body: the locked input, the policy,
+    // the body's one certificate, account, voter and proposal
+    import xyz.kd5ujc.scarab.ledger.era.{AsItem, EraTx, TxLevel}
+    import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPlutusPurpose as P, ConwayTx}
+    import xyz.kd5ujc.scarab.ledger.state.Withdrawals.unWithdrawals
+    val t = EraTx.conway
+    val b = t.body[TxLevel.Top](
+      ConwayTx
+        .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .fold(e => fail(s"Conway's decoder: $e"), identity)
+    )(using t.bodyOf.top)
+    def only[A](what: String, xs: Iterable[A]): A = xs.toList match
+      case List(a) => a
+      case other   => fail(s"not one $what: $other")
+    def item[A](a: A) = AsItem[Unsigned[Unsigned.Width.W32], A](a)
+    def expected(tag: Int): P[AsItem] = tag match
+      case 0     => P.ConwaySpending(item(locked))
+      case 1     => P.ConwayMinting(item(script.hash))
+      case 2     => P.ConwayCertifying(item(only("certificate", b.certs.toVector)))
+      case 3     => P.ConwayWithdrawing(item(only("account", b.withdrawals.unWithdrawals.keys)))
+      case 4     => P.ConwayVoting(item(only("voter", b.votingProcedures.unVotingProcedures.keys)))
+      case 5     => P.ConwayProposing(item(only("proposal", b.proposalProcedures.toVector)))
+      case other => fail(s"no purpose of tag $other")
     EraTxChecks.redeemers(Era.Conway, EraTxChecks.Read.Parts(parts), Map(locked -> lockedOut)) match
       case Vector(xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxowPredFailure.MissingRedeemers(ps)) =>
+        // the purposes whole, in order, each with its script's hash
         assertEquals(
-          ps.toList.toVector.map {
-            case (p: xyz.kd5ujc.scarab.ledger.era.conway.ConwayPlutusPurpose[?], h) => (p.tag, h)
-            case other => fail(s"not Conway's purpose: $other")
-          },
-          (purposes ++ governance).map(p => (p.tag, script.hash))
+          ps.toList.toVector: Vector[(Any, Bytes)],
+          (purposes ++ governance).map(p => (expected(p.tag), script.hash)): Vector[(Any, Bytes)]
         )
       case other => fail(s"not the missing redeemers: $other")
   }

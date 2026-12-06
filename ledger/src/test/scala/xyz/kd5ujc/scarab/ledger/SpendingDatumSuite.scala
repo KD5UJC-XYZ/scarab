@@ -208,21 +208,23 @@ class SpendingDatumSuite extends FunSuite:
   // ---- Alonzo's and Babbage's UTXOW, which the reference's Conway cases cannot reach
 
   test(
-    "Alonzo's and Babbage's UTXOW refuse a missing required datum, of a V1 or V2 script, either flag"
+    "Alonzo's and Babbage's UTXOW refuse a missing required datum alone, of a V1 script at 5 to 8 or a V2 at 7 and 8, either flag"
   ) {
-    // a spent output locked by a Plutus script, the script a witness, its datum hash not among the
-    // witness datums: `MissingRequiredDatums` of that hash, no datum received
+    // a spent output locked by a Plutus script, the script a witness and its spending redeemer
+    // given, its datum hash not among the witness datums: the datum and redeemer predicates of the
+    // era of the version on the one transaction give `MissingRequiredDatums` of that hash, no datum
+    // received, and nothing else (the old sweep's matrix: V1 at 5 to 8, V2 at 7 and 8)
     val datum = Bytes(Vector(0x01.toByte))
     val hash = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(datum)
     val spent = TestLedger.txIn(3)
+    val redeemer = xyz.kd5ujc.scarab.ledger
+      .Redeemer(0, 0, Bytes(Vector(0x00.toByte)), xyz.kd5ujc.scarab.plutus.ExUnits(1000, 1000))
     for
-      (at, kind) <- Vector(
-        xyz.kd5ujc.scarab.protocol.Era.Alonzo -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1,
-        xyz.kd5ujc.scarab.protocol.Era.Babbage -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1,
-        xyz.kd5ujc.scarab.protocol.Era.Babbage -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2
-      )
+      (major, kind) <- Vector(5, 6, 7, 8).map(_ -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1) ++
+        Vector(7, 8).map(_ -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2)
       valid <- Vector(true, false)
     do
+      val at = era.EraTxChecks.eraAt(major)
       val script = xyz.kd5ujc.scarab.ledger.Script.plutus(kind, Bytes(Vector.fill(10)(7.toByte)))
       val address =
         xyz.kd5ujc.scarab.ledger.Address
@@ -234,7 +236,8 @@ class SpendingDatumSuite extends FunSuite:
       val tx = TestLedger.tx(
         era.babbage.BabbageTestKit.flatBody(Vector(spent), Vector.empty, 0),
         Vector.empty,
-        xyz.kd5ujc.scarab.ledger.Witnesses(Vector.empty, scripts = Vector(script)),
+        xyz.kd5ujc.scarab.ledger
+          .Witnesses(Vector.empty, scripts = Vector(script), redeemers = Vector(redeemer)),
         isValid = valid
       )
       val parts = era.PreConwayPool.parts(
@@ -242,8 +245,11 @@ class SpendingDatumSuite extends FunSuite:
         Vector.empty,
         legacyOutputs = at == xyz.kd5ujc.scarab.protocol.Era.Alonzo
       )
-      era.EraTxChecks.datums(at, era.EraTxChecks.Read.Parts(parts), Map(spent -> locked)) match
+      val read = era.EraTxChecks.Read.Parts(parts)
+      val outputs = Map(spent -> locked)
+      era.EraTxChecks
+        .datums(at, read, outputs) ++ era.EraTxChecks.redeemers(at, read, outputs) match
         case Vector(era.rules.AlonzoUtxowPredFailure.MissingRequiredDatums(missing, received)) =>
           assertEquals((missing.toSortedSet.toSet, received), (Set(hash), Set.empty[Bytes]))
-        case other => fail(s"$at, $kind, valid $valid: not the missing datum: $other")
+        case other => fail(s"$major, $kind, valid $valid: not the missing datum alone: $other")
   }
