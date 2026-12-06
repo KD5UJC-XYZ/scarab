@@ -7,6 +7,7 @@ Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import contextlib
 import io
+import itertools
 import json
 import pathlib
 import sys
@@ -35,10 +36,18 @@ def at(second):
     return (BASE + timedelta(seconds=second)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+# the times of lines a test gives none: increasing in the order the lines are made, before any time a test gives
+CLOCK = itertools.count()
+
+
+def auto_time():
+    return at(-1000 + next(CLOCK) * 1e-6)
+
+
 def ref_line(kind, when=None, **fields):
-    """A reference node's JSON log line; without `when` it has no readable time and keeps its place in the file."""
-    return json.dumps({"at": at(when) if when is not None else "t", "ns": "x", "data": {"kind": kind, **fields},
-                       "sev": "Info"})
+    """A reference node's JSON log line, at `when` or else a time after every line made before it."""
+    return json.dumps({"at": at(when) if when is not None else auto_time(), "ns": "x",
+                       "data": {"kind": kind, **fields}, "sev": "Info"})
 
 
 def ref_text(lines, end=True):
@@ -77,9 +86,11 @@ def scarab_forge(slot, size, eb=None):
 
 
 def scarab_events(events, end=True):
-    """Scarab's whole log around `events`: its start and its forging, and (with `end`) its shutdown snapshot."""
-    return ([{"event": "started"}, {"event": "forgeStarted"}] + events
-            + ([{"event": "shutdownSnapshot", "written": False}] if end else []))
+    """Scarab's whole log around `events`: its start and its forging, and (with `end`) its shutdown snapshot; an
+    event without a time is given one after every line made before it."""
+    whole = ([{"event": "started"}, {"event": "forgeStarted"}] + events
+             + ([{"event": "shutdownSnapshot", "written": False}] if end else []))
+    return [e if "at" in e else {**e, "at": auto_time()} for e in whole]
 
 
 # Dijkstra at epoch 1, the early wave (pools 1 and 2) in epoch 1, the late wave in epoch 2: no quorum possible in
@@ -150,7 +161,8 @@ class LogTest(unittest.TestCase):
                   {"event": "nodeIsLeader", "slot": 990},
                   {"event": "forged", "slot": 990, "hash": "s3", "txs": [], "bodySize": 10},
                   {"event": "forged", "slot": 995, "hash": "s4", "txs": [], "bodySize": 10}]
-        self.assertEqual([f["mempoolBytes"] for f in lr.scarab_log(events)["forged"]], [100_000, 50_000, 0, None],
+        self.assertEqual([f["mempoolBytes"] for f in lr.scarab_log(scarab_events(events))["forged"]],
+                         [100_000, 50_000, 0, None],
                          "a forge without its leader line has no selection-time size")
 
     def test_scarabs_announcement_carries_its_eb(self):
@@ -347,6 +359,150 @@ class RejudgeTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as raised, contextlib.redirect_stdout(io.StringIO()):
                 lr.rejudge(SimpleNamespace(rejudge=str(root)))
             self.assertIn("INCOMPLETE", str(raised.exception))
+
+
+RUN_CLUSTER = {"pools": 3, "forger": 2, "epochLength": EPOCH, "dijkstraEpoch": 1, "threshold": "3/4",
+               "rbCapacityBytes": CAPACITY}
+RUN_WAVES = {"early": {"pools": [2], "txid": "e", "slot": 830, "epoch": 1},
+             "late": {"pools": [1, 3], "txid": "l", "slot": 1650, "epoch": 2}}
+
+
+def write_run(root, summary=None, scarab_extra=()):
+    """A finished run's files in `root` that pass: reference nodes 1 and 3, Scarab as pool 2, `summary` added to its
+    `regimes.json`, `scarab_extra` events added to Scarab's log."""
+    (root / "regimes.json").write_text(json.dumps({"waves": RUN_WAVES, "cluster": RUN_CLUSTER, **(summary or {})}))
+    for n in (1, 3):
+        (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
+                                                    + reference_forge(3300 + n, 150_000, eb=f"r{n}")))
+    (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
+        scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4") + list(scarab_extra))))
+
+
+def rejudged(root):
+    """`--rejudge` of `root`: (its exit message or None, the verdict it printed)."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            lr.rejudge(SimpleNamespace(rejudge=str(root)))
+        message = None
+    except SystemExit as exit_:
+        message = str(exit_)
+    return message, json.loads(out.getvalue())["verdict"]
+
+
+class FieldTest(unittest.TestCase):
+    """A record the verdict reads must hold every field it reads, its time among them (#1667 second review)."""
+
+    def test_an_announcement_without_its_slot_makes_its_producers_log_incomplete(self):
+        node3 = ref_text(reference_forge(1800, 150_000) + [ref_line("LeiosBlockAnnounced", ebHash="ee", rbHash="rr")])
+        verdict = UsabilityTest().verdict(node3)
+        self.assertEqual(verdict["verdict"], "incomplete")
+        self.assertTrue(any("reference node 3" in i and "LeiosBlockAnnounced: ebSlot" in i
+                            for i in verdict["incomplete"]), verdict["incomplete"])
+
+    def test_a_scarab_forge_without_a_time_never_overflows(self):
+        # slot 1682 of the pre-fix run with the times of its leader and forge lines removed
+        events = [{"event": "mempoolAdded", "at": at(1.0), "tx": "a", "size": 14_000, "count": 5, "bytes": 69_215},
+                  {"event": "mempoolAdded", "at": at(1.3), "tx": "b", "size": 14_000, "count": 12, "bytes": 166_116},
+                  {"event": "nodeIsLeader", "at": None, "slot": 1682},
+                  {"event": "forged", "at": None, "slot": 1682, "hash": "s", "txs": ["a"] * 5}]
+        seen = lr.scarab_log(scarab_events(events))
+        self.assertFalse(any(lr.overflowed(f, CAPACITY, reference=False) for f in seen["forged"]))
+        self.assertIn("2 records lacking a field the verdict reads (nodeIsLeader: at; forged: at)",
+                      lr.log_problems(seen["usability"]))
+
+    def test_a_reference_forge_traced_without_a_time_never_overflows(self):
+        lines = [mempool(150_000, 1.0), json.dumps({"at": "t", "data": {"kind": "TraceForgePrepared", "slot": 900}}),
+                 ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]
+        seen = lr.reference_log(ref_text(lines))
+        self.assertFalse(lr.overflowed(seen["forged"][0], CAPACITY, reference=True))
+        self.assertTrue(any("TraceForgePrepared: at" in p for p in lr.log_problems(seen["usability"])))
+
+
+class AbsenceTest(unittest.TestCase):
+    """A side's announcing nothing is a failure only when every log of that side is whole (#1667 second review)."""
+
+    def test_no_quorate_announcement_in_a_cut_reference_log_is_incomplete_not_a_failure(self):
+        # the reference node's overflowing quorate forge is in its log, which ends before its announcement could
+        cut = ref_text(reference_forge(1700, 150_000) + reference_forge(3300, 150_000), end=False)
+        producers = {"reference node 1": lr.reference_log(cut),
+                     lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000)
+                                                            + scarab_forge(3400, 150_000, eb="s4")))}
+        verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=["reference node 1", lr.SCARAB])
+        self.assertEqual(verdict["verdict"], "incomplete", verdict["problems"])
+        self.assertTrue(any("cannot be read whole" in i for i in verdict["incomplete"]))
+
+    def test_no_quorate_announcement_in_a_cut_scarab_log_is_incomplete_not_a_failure(self):
+        producers = {"reference node 1": lr.reference_log(ref_text(reference_forge(1700, 150_000)
+                                                                   + reference_forge(3300, 150_000, eb="r4"))),
+                     lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000),
+                                                            end=False))}
+        verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=["reference node 1", lr.SCARAB])
+        self.assertEqual(verdict["verdict"], "incomplete", verdict["problems"])
+
+    def test_with_every_log_whole_no_quorate_announcement_still_fails(self):
+        producers = {"reference node 1": lr.reference_log(ref_text(reference_forge(1700, 150_000)
+                                                                   + reference_forge(3300, 150_000))),
+                     lr.SCARAB: lr.scarab_log(scarab_events(scarab_forge(2500, 150_000)
+                                                            + scarab_forge(3400, 150_000, eb="s4")))}
+        verdict = lr.judge(producers, REGIMES, EPOCH, CAPACITY, expected=["reference node 1", lr.SCARAB])
+        self.assertEqual(verdict["verdict"], "failed")
+
+
+class ReadErrorTest(unittest.TestCase):
+    """A log that is there and cannot be read is incomplete evidence, not a crash (#1667 second review)."""
+
+    def test_a_reference_log_that_raises_on_reading_is_incomplete(self):
+        real = pathlib.Path.read_text
+
+        def refusing(path, *args, **kwargs):
+            if path.name == "node3.log":
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write_run(root)
+            with unittest.mock.patch.object(pathlib.Path, "read_text", refusing):
+                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None)
+        self.assertEqual(verdict["verdict"], "incomplete")
+        self.assertTrue(any("reference node 3" in i and "unreadable (PermissionError)" in i
+                            for i in verdict["incomplete"]), verdict["incomplete"])
+
+    def test_a_scarab_log_that_raises_on_reading_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write_run(root)
+            with unittest.mock.patch.object(lr, "read_final_log", side_effect=PermissionError(13, "denied")):
+                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None)
+        self.assertEqual(verdict["verdict"], "incomplete")
+        self.assertTrue(any("scarab" in i and "unreadable" in i for i in verdict["incomplete"]))
+
+
+class ObservedFailureTest(unittest.TestCase):
+    """A failure the live run saw stays a failure when its files are judged again (#1667 second review)."""
+
+    def test_a_kept_run_passes_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(pathlib.Path(directory), {"observedFailures": [], "scarabStopped": 143})
+            self.assertEqual(rejudged(pathlib.Path(directory)), (None, unittest.mock.ANY))
+
+    def test_a_recorded_live_failure_is_kept(self):
+        for summary in ({"observedFailures": ["Scarab failed: the follower logged slf4j"]},
+                        {"verdict": {"problems": ["Scarab failed: the follower ended with 1"]}, "scarabStopped": 143},
+                        {"scarabStopped": 1}):
+            with tempfile.TemporaryDirectory() as directory:
+                write_run(pathlib.Path(directory), summary)
+                message, verdict = rejudged(pathlib.Path(directory))
+            self.assertEqual(verdict["verdict"], "failed", summary)
+            self.assertIn("failed", message)
+
+    def test_an_error_line_in_scarabs_log_fails_without_a_recorded_failure(self):
+        error = {"event": "slf4j", "at": at(5000), "logger": "x", "level": "Error", "message": "boom"}
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(pathlib.Path(directory), scarab_extra=[error])
+            _, verdict = rejudged(pathlib.Path(directory))
+        self.assertEqual(verdict["verdict"], "failed")
+        self.assertTrue(any("logged a line at an error severity" in p for p in verdict["problems"]))
 
 
 class ChainTest(unittest.TestCase):

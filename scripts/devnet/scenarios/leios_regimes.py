@@ -55,16 +55,22 @@ nodes' `TraceForgedBlock`, `LeiosBlockForged` and `LeiosBlockAnnounced`; Scarab'
 `leiosBlockAnnounced`), places each by its slot's epoch in the epoch regime (`epoch_regimes`, from the slots of the
 blocks holding the two registrations on node 1's ImmutableDB), and requires:
 
-- every producer's log whole (`log_problems`): there, not empty, not cut short, every record parsed, and holding the
-  producer's start, its forging loop and its orderly end; a producer whose log is not can have announced anything,
-  so the run is incomplete;
+- every producer's log whole (`log_problems`): there and readable, not empty, not cut short, every record parsed,
+  every record of a kind the verdict reads holding the fields it reads and a readable time (`REFERENCE_FIELDS`,
+  `SCARAB_FIELDS`; one that does not is not used, so a forge whose selection time is unknown never overflows), and
+  holding the producer's start, its forging loop and its orderly end; a producer whose log is not can have announced
+  anything, so the run is incomplete;
 - while no quorum is possible, no producer, Scarab included, announced an EB (any announcement fails, as does a block
   of node 1's chain that announces one), and Scarab and the reference producers each forged an RB that overflowed:
   without one, their silence shows nothing and the run is incomplete (CNF-2);
 - once the committee is quorate, Scarab and the reference producers each announced an EB: none from a side that
-  forged an overflowing RB there fails, none from a side that forged none is incomplete. An announcement needs no
+  forged an overflowing RB there fails when every log of that side is whole, and is incomplete otherwise (the
+  announcement may be in what is missing); none from a side that forged none is incomplete. An announcement needs no
   measured overflow: an EB holds the transactions its RB could not, and none is forged without them (`forgedEb`,
-  a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:101-110`).
+  a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:101-110`);
+- no line of Scarab's log at an error severity, and no failure the live run saw (`observedFailures` of
+  `regimes.json`: the follower failing while the load ran, or ending otherwise than on SIGTERM); `--rejudge` keeps
+  those, so a run judged again never passes where it failed.
 """
 import hashlib
 import json
@@ -102,6 +108,13 @@ REFERENCE_RECORDS = {"start": "OpenedDB", "forging": "TraceStartLeadershipCheck"
 SCARAB_RECORDS = {"start": "started", "forging": "forgeStarted", "end": "shutdownSnapshot"}
 # the text a reference node writes to its log before its first record, which is not a record
 REFERENCE_PREAMBLE = ("cardano-config: ", "Node configuration: ")
+# the fields the verdict reads of each record it reads, with their types; every such record also needs a readable
+# `at`, by which it is ordered: one without them cannot be placed, and makes its producer's log incomplete
+REFERENCE_FIELDS = {REFERENCE_ANNOUNCED: {"ebSlot": int}, REFERENCE_EB: {"slot": int}, REFERENCE_FORGED: {"slot": int},
+                    **{kind: {"slot": int} for kind in FORGE_MODES}}
+SCARAB_FIELDS = {"forged": {"slot": int}, "nodeIsLeader": {"slot": int}, "leiosBlockAnnounced": {"ebSlot": int},
+                 "leiosBlockForged": {"slot": int}, "mempoolAdded": {"tx": str, "size": int, "bytes": int},
+                 "mempoolSynced": {"bytes": int}, **{kind: {"tx": str} for kind in SCARAB_REMOVALS}}
 # the announcements of every reference node, read while the load runs
 ANNOUNCED_COMMAND = f"grep -h '\"kind\":\"{REFERENCE_ANNOUNCED}\"' /work/node*.log || true"
 EXAMPLES = 3
@@ -191,11 +204,27 @@ def in_time_order(records):
     return [record for _, _, record in sorted(keyed, key=lambda k: k[:2])]
 
 
-def usability(present, lines, unparsed, truncated, seen, required):
-    """What can be read of a producer's log: whether it is there, its records, those that did not parse, whether it
-    ends cut short, and which of the `required` records ({role: kind}) it lacks."""
-    return {"present": present, "records": lines, "unparsed": len(unparsed), "unparsedExamples": unparsed[:EXAMPLES],
+def usability(present, lines, unparsed, truncated, seen, required, unplaced=(), read_error=None):
+    """What can be read of a producer's log: whether it is there, the error reading it raised, its records, those
+    that did not parse, those of a kind the verdict reads that lack a field it reads (`unplaced`, `kind: fields`),
+    whether it ends cut short, and which of the `required` records ({role: kind}) it lacks."""
+    return {"present": present, "readError": read_error, "records": lines, "unparsed": len(unparsed),
+            "unparsedExamples": unparsed[:EXAMPLES], "unplaced": len(unplaced), "unplacedExamples": list(unplaced)[:EXAMPLES],
             "truncated": truncated, "missing": sorted(role for role, kind in required.items() if kind not in seen)}
+
+
+def unreadable(error, required):
+    """The reading of a log that exists and could not be read (`error`, an `OSError`)."""
+    return {"forged": [], "announced": [], "adaptive": [], "errors": [],
+            "usability": usability(True, 0, [], False, set(), required, read_error=type(error).__name__)}
+
+
+def lacking(record, at, fields):
+    """The fields of `fields` ({name: type}) that `record` lacks or holds as another type, and `at` when its time
+    cannot be read."""
+    missing = [] if event_time(at) is not None else ["at"]
+    return missing + [f for f, kind in fields.items()
+                      if not isinstance(record.get(f), kind) or isinstance(record.get(f), bool)]
 
 
 def log_problems(usable):
@@ -203,9 +232,14 @@ def log_problems(usable):
     short, holds a record that does not parse, or lacks the producer's start, forging loop or end."""
     if not usable["present"]:
         return ["missing"]
+    if usable.get("readError"):
+        return [f"unreadable ({usable['readError']})"]
     problems = [] if usable["records"] else ["empty"]
     if usable["unparsed"]:
         problems.append(f"{usable['unparsed']} records that do not parse")
+    if usable.get("unplaced"):
+        problems.append(f"{usable['unplaced']} records lacking a field the verdict reads "
+                        f"({'; '.join(usable['unplacedExamples'])})")
     if usable["truncated"]:
         problems.append("cut short")
     problems += [f"no {role} record" for role in usable["missing"]]
@@ -229,13 +263,13 @@ def reference_log(text):
     adaptive-endorsement samples ({slot, scale, line}); and the log's `usability`. The records are read in the order
     of their times."""
     if text is None:
-        return {"forged": [], "announced": [], "adaptive": [],
+        return {"forged": [], "announced": [], "adaptive": [], "errors": [],
                 "usability": usability(False, 0, [], False, set(), REFERENCE_RECORDS)}
     lines = text.split("\n")
     truncated = bool(lines[-1])
     if not truncated:
         lines = lines[:-1]
-    records, unparsed = [], []
+    records, unparsed, unplaced, count = [], [], [], 0
     for line in lines:
         if not line.strip() or (not line.startswith("{") and line.startswith(REFERENCE_PREAMBLE)):
             continue
@@ -247,23 +281,31 @@ def reference_log(text):
         if not isinstance(data, dict):
             unparsed.append(line[:300])
             continue
+        count += 1
+        kind = data.get("kind")
+        fields = dict(REFERENCE_FIELDS.get(kind, {}))
+        if "mempoolSize" in data:
+            fields["mempoolSize"] = dict
+        gaps = lacking(data, obj.get("at"), fields) if fields else []
+        if not gaps and "mempoolSize" in data and not isinstance(data["mempoolSize"].get("bytes"), int):
+            gaps = ["mempoolSize.bytes"]
+        if gaps:
+            unplaced.append(f"{kind}: {', '.join(gaps)}")
+            continue
         records.append((obj.get("at"), (data, line.strip())))
     size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
     for data, line in in_time_order(records):
         kind = data.get("kind")
         seen.add(kind)
-        mempool = data.get("mempoolSize")
-        if isinstance(mempool, dict) and isinstance(mempool.get("bytes"), int):
-            size = mempool["bytes"]
+        if "mempoolSize" in data:
+            size = data["mempoolSize"]["bytes"]
         if kind in FORGE_MODES:
-            slot = _slot(data, "slot", "slotNo", "currentSlot")
-            if slot is not None:
-                modes[slot], selected[slot] = FORGE_MODES[kind], size
-        elif kind == REFERENCE_FORGED and isinstance(data.get("slot"), int):
+            modes[data["slot"]], selected[data["slot"]] = FORGE_MODES[kind], size
+        elif kind == REFERENCE_FORGED:
             forged.append({"slot": data["slot"], "block": data.get("block"), "mempoolBytes": None, "line": line})
-        elif kind == REFERENCE_EB and isinstance(data.get("slot"), int):
+        elif kind == REFERENCE_EB:
             ebs[data["slot"]] = data.get("numTxs")
-        elif kind == REFERENCE_ANNOUNCED and isinstance(data.get("ebSlot"), int):
+        elif kind == REFERENCE_ANNOUNCED:
             announced.append({"slot": data["ebSlot"], "ebHash": data.get("ebHash"), "rbHash": data.get("rbHash"),
                               "line": line})
         elif kind == REFERENCE_ADAPTIVE:
@@ -273,39 +315,48 @@ def reference_log(text):
         f["mode"], f["mempoolBytes"] = modes.get(f["slot"]), selected.get(f["slot"])
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
-    return {"forged": forged, "announced": announced, "adaptive": adaptive,
-            "usability": usability(True, len(records), unparsed, truncated, seen, REFERENCE_RECORDS)}
+    return {"forged": forged, "announced": announced, "adaptive": adaptive, "errors": [],
+            "usability": usability(True, count, unparsed, truncated, seen, REFERENCE_RECORDS, unplaced)}
 
 
-def scarab_log(events, other=(), cut=None, present=True):
+def scarab_log(events, other=(), cut=None, present=True, severities=None):
     """The same of Scarab's log (`util.read_final_log`: its events, its lines that are not, its last line when the
     log ends without a newline), read in the order of the events' times: its `forged` RBs, each with the least its
     pool held from its `nodeIsLeader` line for the slot to its `forged` line, between which it selected the block's
     transactions (none without that line), the pool rebuilt from `mempoolAdded` and `mempoolSynced` (the pool's whole
     size) and the removals of a transaction whose size an earlier `mempoolAdded` gave; its `leiosBlockAnnounced`
-    lines with the `leiosBlockForged` transactions of their EB; and the log's `usability`."""
-    size, sizes, leading, forged, ebs, announced, seen = None, {}, {}, [], {}, [], set()
-    for e in in_time_order([(e.get("at"), e) for e in events]):
+    lines with the `leiosBlockForged` transactions of their EB; with `severities` (`leios_follow.severities`), its
+    lines written at an error severity or above (`errors`); and the log's `usability`."""
+    placed, unplaced, seen = [], [], set()
+    for e in events:
         kind = e.get("event")
         seen.add(kind)
+        gaps = lacking(e, e.get("at"), SCARAB_FIELDS[kind]) if kind in SCARAB_FIELDS else []
+        if gaps:
+            unplaced.append(f"{kind}: {', '.join(gaps)}")
+        else:
+            placed.append((e.get("at"), e))
+    size, sizes, leading, forged, ebs, announced = None, {}, {}, [], {}, []
+    for e in in_time_order(placed):
+        kind = e.get("event")
         if kind == "mempoolAdded":
-            sizes[e.get("tx")] = e.get("size")
-            size = e.get("bytes", size)
+            sizes[e["tx"]] = e["size"]
+            size = e["bytes"]
         elif kind == "mempoolSynced":
-            size = e.get("bytes", size)
+            size = e["bytes"]
         elif kind in SCARAB_REMOVALS:
-            removed = sizes.pop(e.get("tx"), None)
+            removed = sizes.pop(e["tx"], None)
             if size is not None and isinstance(removed, int):
                 size -= removed
-        elif kind == "nodeIsLeader" and isinstance(e.get("slot"), int):
+        elif kind == "nodeIsLeader":
             leading[e["slot"]] = size
-        elif kind == "forged" and isinstance(e.get("slot"), int):
+        elif kind == "forged":
             forged.append({"slot": e["slot"], "block": e.get("hash"), "mempoolBytes": leading.pop(e["slot"], None),
                            "mode": None, "txs": len(e.get("txs") or ()), "bodySize": e.get("bodySize"),
                            "line": json.dumps(e)})
-        elif kind == "leiosBlockForged" and isinstance(e.get("slot"), int):
+        elif kind == "leiosBlockForged":
             ebs[e["slot"]] = e.get("numTxs")
-        elif kind == "leiosBlockAnnounced" and isinstance(e.get("ebSlot"), int):
+        elif kind == "leiosBlockAnnounced":
             announced.append({"slot": e["ebSlot"], "ebHash": e.get("ebHash"), "rbHash": e.get("rbHash"),
                               "line": json.dumps(e)})
         if kind in ("mempoolAdded", "mempoolSynced", *SCARAB_REMOVALS):
@@ -314,8 +365,9 @@ def scarab_log(events, other=(), cut=None, present=True):
     for a in announced:
         a["ebTxs"] = ebs.get(a["slot"])
     unparsed = [line[:300] for line in other]
-    return {"forged": forged, "announced": announced, "adaptive": [],
-            "usability": usability(present, len(events), unparsed, cut is not None, seen, SCARAB_RECORDS)}
+    errors = [json.dumps(e)[:600] for e in leios_follow.failing(events, severities)] if severities else []
+    return {"forged": forged, "announced": announced, "adaptive": [], "errors": errors,
+            "usability": usability(present, len(events), unparsed, cut is not None, seen, SCARAB_RECORDS, unplaced)}
 
 
 def overflowed(forging, rb_capacity, reference):
@@ -338,7 +390,10 @@ def judge(producers, regimes, epoch_length, rb_capacity, chain=None, expected=()
     other a reference node's) in the epoch regimes (`epoch_regimes`), with `chain` node 1's immutable chain
     ([{slot, announces}]) as a second witness of the announcements. Each producer of `expected` must have a log that
     `log_problems` finds nothing wrong with: a producer whose log is missing, empty, cut short or unreadable announced
-    nothing as far as its log shows, which shows nothing, so the run is incomplete.
+    nothing as far as its log shows, which shows nothing, so the run is incomplete. An announcement a log shows while
+    no quorum is possible fails the run whatever the other logs are; a side's announcing nothing once the committee is
+    quorate fails it only when every log of that side (`expected`, else the producers given) is whole, and is
+    incomplete otherwise. A line Scarab wrote at an error severity (`scarab_log`'s `errors`) fails the run.
 
     Returns {"verdict": "passed" | "incomplete" | "failed", "problems", "incomplete", "logs", "noQuorum", "quorate"};
     each window counts, per side and per producer, the RBs forged, those that overflowed and the EBs announced, with
@@ -349,11 +404,18 @@ def judge(producers, regimes, epoch_length, rb_capacity, chain=None, expected=()
                True: {"sides": {SCARAB: blank(), "reference": blank()}, "producers": {}, "epochs": set()}}
     problems, incomplete = [], []
     logs = {name: producers[name]["usability"] if name in producers else None for name in sorted(expected)}
+    unusable = set()
     for name, usable in logs.items():
         found = ["missing"] if usable is None else log_problems(usable)
         if found:
+            unusable.add(name)
             incomplete.append(f"the log of {name} cannot show what it forged ({', '.join(found)}): its silence shows "
                               f"nothing")
+    members = {side: [n for n in (sorted(expected) or sorted(producers)) if _side(n) == side]
+               for side in (SCARAB, "reference")}
+    for name, seen in sorted(producers.items()):
+        for line in seen.get("errors", [])[:EXAMPLES]:
+            problems.append(f"{name} logged a line at an error severity: {line}")
     for name, seen in sorted(producers.items()):
         reference = name != SCARAB
         for f in seen["forged"]:
@@ -392,7 +454,12 @@ def judge(producers, regimes, epoch_length, rb_capacity, chain=None, expected=()
             incomplete.append(f"{who} forged no ranking block that overflowed while no quorum was possible: their "
                               f"announcing none there shows nothing")
         if quorate[side]["announced"] == 0:
-            if quorate[side]["overflowed"]:
+            unread = sorted(set(members[side]) & unusable)
+            if quorate[side]["overflowed"] and unread:
+                incomplete.append(f"{who} forged {quorate[side]['overflowed']} ranking blocks that overflowed once the "
+                                  f"committee was quorate and showed no endorser block, but the logs of {unread} "
+                                  f"cannot be read whole: an announcement may be in what is missing")
+            elif quorate[side]["overflowed"]:
                 problems.append(f"{who} forged {quorate[side]['overflowed']} ranking blocks that overflowed once the "
                                 f"committee was quorate, and announced no endorser block")
             else:
@@ -458,18 +525,27 @@ def read_producers(root, nodes):
     producers = {}
     for n in nodes:
         path = root / f"node{n}.log"
-        producers[f"reference node {n}"] = reference_log(path.read_text(errors="replace") if path.exists() else None)
+        try:
+            producers[f"reference node {n}"] = reference_log(path.read_text(errors="replace") if path.exists()
+                                                              else None)
+        except OSError as error:
+            producers[f"reference node {n}"] = unreadable(error, REFERENCE_RECORDS)
     path = SINGLE_FOLLOWER.log(root)
-    events, other, cut = read_final_log(path) if path.exists() else ([], [], None)
-    producers[SCARAB] = scarab_log(events, other, cut, present=path.exists())
+    severities = lt.forging_severities(leios_follow.severities(leios_follow.EVENT_KINDS.read_text()))
+    try:
+        events, other, cut = read_final_log(path) if path.exists() else ([], [], None)
+        producers[SCARAB] = scarab_log(events, other, cut, present=path.exists(), severities=severities)
+    except OSError as error:
+        producers[SCARAB] = unreadable(error, SCARAB_RECORDS)
     return producers
 
 
-def judge_run(root, waves, cluster, chain):
+def judge_run(root, waves, cluster, chain, observed=()):
     """The verdict on the logs a finished run left in `root`, with the epoch regimes from `waves` ({label: {pools,
     txid, slot, epoch}}, the epochs of the registrations' blocks) and `cluster` (the run's `cluster` summary), and
     `chain` the blocks of node 1's immutable chain that announce an EB ([{slot, announces}], None when the run kept
-    none). Returns (verdict, regimes, adaptive samples)."""
+    none). `observed` are the failures the live run saw that its files do not hold (`observed_failures`): each fails
+    the verdict, whatever the logs show. Returns (verdict, regimes, adaptive samples)."""
     nodes = [n for n in range(1, cluster["pools"] + 1) if n != cluster["forger"]]
     producers = read_producers(root, nodes)
     last_slot = max([b["slot"] for b in chain or ()] + [f["slot"] for p in producers.values() for f in p["forged"]]
@@ -482,19 +558,35 @@ def judge_run(root, waves, cluster, chain):
     missing = [w["txid"] for w in waves.values() if w.get("slot") is None]
     if missing or "late" not in waves:
         verdict["problems"].append(f"registrations not on node 1's immutable chain: {missing or 'the late wave'}")
+    verdict["problems"] += list(observed)
+    if verdict["problems"]:
         verdict["verdict"] = "failed"
     return verdict, regimes, adaptive_summary(producers, regimes, cluster["epochLength"])
+
+
+def observed_failures(summary):
+    """The failures a run's `regimes.json` records the live run saw (`observedFailures`); for a run written before it
+    kept them, its verdict's `Scarab failed` problems and a Scarab exit other than SIGTERM's."""
+    if "observedFailures" in summary:
+        return list(summary["observedFailures"])
+    kept = [p for p in (summary.get("verdict") or {}).get("problems", []) if p.startswith("Scarab failed")]
+    stopped = summary.get("scarabStopped")
+    return kept + ([f"Scarab ended with {stopped}"] if "scarabStopped" in summary and stopped not in (0, 143) else [])
 
 
 def rejudge(args):
     """`--rejudge RUN_DIR`: judge again the logs a finished run left in RUN_DIR, with its `regimes.json`; no devnet
     runs. A run that kept no chain witness is judged from the logs alone."""
     root = pathlib.Path(args.rejudge)
-    summary = json.loads((root / "regimes.json").read_text())
+    try:
+        summary = json.loads((root / "regimes.json").read_text())
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"INCOMPLETE: leios-regimes: the run's regimes.json cannot be read: {error!r}")
     chain = (summary.get("chain") or {}).get("announcing")
-    verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain)
+    observed = observed_failures(summary)
+    verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain, observed)
     print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveSamples": adaptive,
-                      "chainWitness": chain is not None}), flush=True)
+                      "chainWitness": chain is not None, "observedFailures": observed}), flush=True)
     _exit_on(verdict)
 
 
@@ -754,17 +846,19 @@ def _drive(args, root, started, early, late):
                "securityParam": args.security_param, "dijkstraEpoch": args.dijkstra_epoch,
                "threshold": str(threshold), "leiosMinOfferLead": args.min_offer_lead,
                "rbCapacityBytes": capacity, "loadTxBytes": tx_bytes, "mempoolTargetBytes": target}
-    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain)
-    other = read_final_log(SINGLE_FOLLOWER.log(root))[1] if SINGLE_FOLLOWER.log(root).exists() else []
-    if failure:
-        verdict["problems"].append(f"Scarab failed: {failure}")
-        verdict["verdict"] = "failed"
+    observed = ([f"Scarab failed: {failure}"] if failure else []) + (
+        [f"Scarab ended with {status}"] if status not in (0, 143) else [])
+    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain, observed)
+    try:
+        other = read_final_log(SINGLE_FOLLOWER.log(root))[1] if SINGLE_FOLLOWER.log(root).exists() else []
+    except OSError:
+        other = []
     summary = {"image": image, "nodeRevision": revision, "scarabCapacityClass": class_digest(root),
                "scarabOwnBuild": not os.environ.get("SCARAB_FOLLOW_CLASSES"),
                "seconds": round(time.monotonic() - started), "verdict": verdict, "regimes": regimes,
                "waves": waves, "adaptiveEndorsements": written, "adaptiveSamples": adaptive_samples,
                "chain": {"lastSlot": max((b["slot"] for b in blocks), default=None), "announcing": chain},
-               "scarabStopped": status, "scarabUnparsed": other[:5],
+               "scarabStopped": status, "observedFailures": observed, "scarabUnparsed": other[:5],
                "loadSubmitted": submitted, "loadRejected": rejected, "cluster": cluster}
     (root / "regimes.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary), flush=True)
