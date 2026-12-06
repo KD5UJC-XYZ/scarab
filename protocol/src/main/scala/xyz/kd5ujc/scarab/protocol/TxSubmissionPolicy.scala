@@ -183,20 +183,27 @@ object TxSubmissionPolicy:
       unacked: Vector[Advertised[Bytes]],
       ids: Vector[Bytes]
   ): Either[Violation, Vector[Advertised[Bytes]]] =
+    // the reference's checks of the whole request first (`lookupTxIds`, a right fold that stops at the
+    // first refusal, `TxSubmission/Outbound.hs:242-261`, ouroboros-network 7732e7ec), so that the approved
+    // rule below never stands in for a refusal of the reference's
     ids.reverseIterator
-      .foldLeft[Either[Violation, (Set[Bytes], Vector[Advertised[Bytes]])]](
-        Right((Set.empty, unacked))
-      ) { (checked, id) =>
-        checked.flatMap { (seen, window) =>
+      .foldLeft[Either[Violation, Set[Bytes]]](Right(Set.empty)) { (checked, id) =>
+        checked.flatMap(seen =>
           if seen(id) then Left(Violation.DuplicateTxIds(id))
-          else if !window.exists(_.id == id) then Left(Violation.RequestedUnavailableTx)
-          else
-            window.indexWhere(a => a.id == id && !a.requested) match
-              case -1 => Left(Violation.AlreadyRequested(id))
-              case at => Right((seen + id, window.updated(at, Advertised(id, requested = true))))
-        }
+          else if !unacked.exists(_.id == id) then Left(Violation.RequestedUnavailableTx)
+          else Right(seen + id)
+        )
       }
-      .map(_._2)
+      .flatMap(_ =>
+        ids.reverseIterator.foldLeft[Either[Violation, Vector[Advertised[Bytes]]]](Right(unacked)) {
+          (checked, id) =>
+            checked.flatMap(window =>
+              window.indexWhere(a => a.id == id && !a.requested) match
+                case -1 => Left(Violation.AlreadyRequested(id))
+                case at => Right(window.updated(at, Advertised(id, requested = true)))
+            )
+        }
+      )
 
   /** The receiver's byte limit for a message in state `StTxs`: `largeByteLimit`
     * (`byteLimitsTxSubmission2`, ouroboros-network c45735a5
