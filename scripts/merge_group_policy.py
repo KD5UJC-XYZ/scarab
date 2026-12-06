@@ -281,4 +281,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except PolicyError as error:
+        policy.report_failure(error)

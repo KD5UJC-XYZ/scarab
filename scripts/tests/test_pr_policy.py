@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+from contextlib import redirect_stderr
 import copy
+from io import StringIO
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,6 +70,20 @@ class PrPolicyTests(unittest.TestCase):
             pr["title"] = title
             with self.subTest(title=title), self.assertRaises(policy.PolicyError):
                 self.evaluate(pr)
+
+    def test_policy_failure_is_literal_text_in_the_annotation_and_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            summary.write_text("Earlier step\n")
+            stderr = StringIO()
+            with mock.patch.dict("os.environ", {"SCARAB_REPORT_POLICY_FAILURE": "true",
+                                                "GITHUB_STEP_SUMMARY": str(summary)}), redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as failure:
+                    policy.report_failure("bad path </p>\n::warning::100%25")
+            self.assertEqual(failure.exception.code, 1)
+            self.assertEqual(stderr.getvalue(), "::error title=PR policy failed::bad path </p> ::warning::100%2525\n")
+            self.assertEqual(summary.read_text(), "Earlier step\n## PR policy failed\n\n"
+                             "<p>bad path &lt;/p&gt; ::warning::100%25</p>\n\n")
 
     def test_missing_or_mismatched_repository_and_commit_fail(self):
         for field, value in [("repo", None), ("sha", "a" * 7)]:
