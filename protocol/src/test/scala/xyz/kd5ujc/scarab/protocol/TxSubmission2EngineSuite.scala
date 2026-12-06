@@ -10,7 +10,6 @@ class TxSubmission2EngineSuite extends munit.FunSuite:
   private def rawItemProfile: TxSubmission2Engine.Codec[Bytes, Bytes] =
     TxSubmission2Engine
       .fromCodecs[Bytes, Bytes](
-        maxBatch = 4,
         maxOriginalBytes = 128,
         maxAdvertisedSize = 4096L,
         maxMessageBytes = {
@@ -52,9 +51,8 @@ class TxSubmission2EngineSuite extends munit.FunSuite:
     )
 
   test("generic profiles refuse nonpositive and out-of-range limits with typed errors"):
-    val invalidBatch = TxSubmission2Engine.fromCodecs[Bytes, Bytes](
-      maxBatch = 0,
-      maxOriginalBytes = 128,
+    val invalidOriginal = TxSubmission2Engine.fromCodecs[Bytes, Bytes](
+      maxOriginalBytes = 0,
       maxAdvertisedSize = 4096L,
       maxMessageBytes = {
         case State.Init | State.Idle  => 64
@@ -69,4 +67,4 @@ class TxSubmission2EngineSuite extends munit.FunSuite:
       advertisedSize = _ => Right(1L),
       bodyId = Right(_)
     )
-    assertEquals(invalidBatch, Left(ProtocolError.InvalidTxSubmission2Limits))
+    assertEquals(invalidOriginal, Left(ProtocolError.InvalidTxSubmission2Limits))

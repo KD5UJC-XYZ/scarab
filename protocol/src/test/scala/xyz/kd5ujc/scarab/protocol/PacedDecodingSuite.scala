@@ -96,17 +96,19 @@ class PacedDecodingSuite extends munit.FunSuite:
     val reader = new CountingReader
     val decoder = TxSubmission2.eraCodec(reader).incremental(TxSubmission2.State.Txs, Role.Client)
     val (one, _) = replyTxs(1)
-    val (nine, _) = replyTxs(8)
-    val messages = Vector(one, replyTxs(3)._1, nine, hex("820380"), hex("82039f8206d818"))
+    val (ten, _) = replyTxs(9)
+    val messages = Vector(one, replyTxs(3)._1, ten, hex("820380"), hex("82039f8206d818"))
     assertEquals(Paced.differences(decoder, messages, 1L), Vector.empty)
+    // ten transactions, as a TxSubmissionLogicV2 peer asks for, are read paced as whole: the
+    // reference's codec bounds a list by nothing but the state's byte limit (#338)
+    decoder.decodePrefix(ten) match
+      case DecodeResult.Decoded(TxSubmission2Engine.Message.ReplyTxs(txs), consumed) =>
+        assertEquals(txs.size, 10)
+        assertEquals(consumed, ten.size)
+      case other => fail(s"not the reply: $other")
     assertEquals(
-      decoder.decodePrefix(nine),
-      DecodeResult.Failed(ProtocolError.BatchLimitExceeded(8, 8))
-    )
-    // the ninth transaction is refused paced as whole, once eight are held
-    assertEquals(
-      Paced.resumed(decoder, nine, Paced.dribbled(nine, 3)).lastOption,
-      Some(DecodeResult.Failed(ProtocolError.BatchLimitExceeded(8, 8)))
+      Paced.resumed(decoder, ten, Paced.dribbled(ten, 3)).lastOption,
+      Some(decoder.decodePrefix(ten))
     )
   }
 

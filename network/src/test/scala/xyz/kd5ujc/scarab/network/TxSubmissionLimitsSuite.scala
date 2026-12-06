@@ -51,11 +51,11 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       TxSubmission2.decodePrefix(state, role, _)
     )
 
-  test("reference limits cover every active state; the local profile remains stricter"):
+  test("the reference's byte and time limits cover every active state"):
     assertEquals(TxSubmission2.maxMessageBytes(State.Init), 65535)
     assertEquals(TxSubmission2.maxMessageBytes(State.Idle), 65535)
     List(State.Txs, State.Ids(true), State.Ids(false)).foreach { state =>
-      assertEquals(TxSubmission2.maxMessageBytes(state), 524400)
+      assertEquals(TxSubmission2.maxMessageBytes(state), 2500000)
     }
     assertEquals(TxSubmission2.maxMessageBytes(State.Done), 0)
     assertEquals(TxSubmissionPolicy.timeLimit(State.Txs), Some(10.seconds))
@@ -201,7 +201,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       Right(Vector(false, true))
     )
 
-  test("the runtime rejects credit above10, even though each reply is limited to8"):
+  test("the runtime rejects credit above 10, across replies"):
     TestControl
       .executeEmbed(typed {
         linked(protocols = Set(4)).use { (client, server) =>
@@ -226,6 +226,50 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           assertEquals(
             ended,
             Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.Outstanding(10, 1)))
+          )
+        case other => fail(s"unexpected $other")
+      }
+
+  test("a TxSubmissionLogicV2 peer asking ten ids, then their ten bodies, is answered in full"):
+    // the live case of #338: the V2 inbound of ouroboros-network 7732e7ec asks up to ten of each
+    // (`Inbound/V2/Policy.hs:241-245`); the request for the bodies is written here as the
+    // reference's codec writes it, not by Scarab's encoder
+    def requestTxs(ids: Vector[Bytes]): Bytes =
+      Bytes
+        .fromHex("82029f" + ids.map(i => "82065820" + i.hex).mkString + "ff")
+        .fold(e => fail(e.toString), identity)
+    TestControl
+      .executeEmbed(typed {
+        linked(protocols = Set(4)).use { (client, server) =>
+          for
+            c <- client.channel(4)
+            s <- server.channel(4)
+            running <- typed(TxSubmissionClient.run(c, holding)).start
+            _ <- receive(s, State.Init, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 0, 10))
+            offered <- receive(s, State.Ids(true), Role.Client)
+            ids = offered match
+              case Message.ReplyIds(offers) => offers.map(_.transactionId)
+              case other                    => fail(s"not a reply of ids: $other")
+            _ <- s.send(requestTxs(ids))
+            bodies <- receive(s, State.Txs, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 10, 1))
+            more <- receive(s, State.Ids(true), Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(false, 0, 10))
+            ended <- running.joinWithNever
+          yield (ids, bodies, more, ended)
+        }
+      })
+      .map {
+        case Right((ids, Message.ReplyTxs(bodies), Message.ReplyIds(more), ended)) =>
+          assertEquals(ids, (0 until 10).toVector.map(id))
+          assertEquals(bodies, Vector.fill(10)(transaction))
+          assertEquals(more.map(_.transactionId), Vector(id(10)))
+          // the window of ten is the protocol's, still checked: one id outstanding and ten more
+          // asked for is past it
+          assertEquals(
+            ended,
+            Left(NetworkError.TxSubmission(TxSubmissionPolicy.Violation.Outstanding(1, 10)))
           )
         case other => fail(s"unexpected $other")
       }
@@ -299,7 +343,6 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   private val wide: TxSubmission2Engine.Codec[Bytes, Bytes] =
     TxSubmission2Engine
       .fromCodecs[Bytes, Bytes](
-        maxBatch = 65535,
         maxOriginalBytes = 2500000,
         maxAdvertisedSize = 0xffffffffL,
         maxMessageBytes = {
@@ -405,11 +448,11 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     assertEquals(TxSubmissionPolicy.replyWithin(Vector(2499996L)), 1)
     assertEquals(TxSubmissionPolicy.replyWithin(Vector(2499997L)), 0)
     assertEquals(TxSubmissionPolicy.replyWithin(Vector(1L, 2499996L, 1L)), 1)
-    // the largest reply the local profile builds: eight bodies of 65,536 bytes
-    assertEquals(TxSubmissionPolicy.replyWithin(Vector.fill(8)(65545L)), 8)
+    // the largest reply the window allows: ten bodies of 65,536 bytes
+    assertEquals(TxSubmissionPolicy.replyWithin(Vector.fill(10)(65545L)), 10)
     assertEquals(TxSubmission2.advertisedSize(TxSubmission2.MaxOriginalBytes), Right(65545L))
 
-  test("credit is checked before the reply batch cap; invalid numeric callers stay typed"):
+  test("credit is checked before any body is looked up; invalid numeric callers stay typed"):
     assertEquals(
       TxSubmissionPolicy.acknowledge(Vector.empty, true, 0, 65535),
       Left(TxSubmissionPolicy.Violation.Outstanding(0, 65535))
@@ -770,7 +813,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       })
       .map(result => assertEquals(result, Right(None)))
 
-  test("the Cardano server retains configured ID counts above the reply-list batch ceiling"):
+  test("the Cardano server retains configured ID counts"):
     typed {
       linked(protocols = Set(4)).use { (client, server) =>
         for

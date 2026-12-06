@@ -109,7 +109,6 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
   private val codec: TxSubmission2Engine.Codec[Bytes, Bytes] =
     TxSubmission2Engine
       .fromCodecs[Bytes, Bytes](
-        maxBatch = 65535,
         maxOriginalBytes = 2500000,
         maxAdvertisedSize = 0xffffffffL,
         maxMessageBytes = {
@@ -166,7 +165,7 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
           }
 
       def offers(ids: Vector[Bytes], requested: Int) =
-        if ids.size > requested then Left(ProtocolError.BatchLimitExceeded(ids.size, requested))
+        if ids.size > requested then Left(ProtocolError.InvalidRequestLimits)
         else if ids.distinct.size != ids.size then Left(ProtocolError.DuplicateOfferID)
         else Right(())
 
@@ -256,8 +255,7 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
   test("shared production TxSubmission2 engine replays exact pinned generic runtime cases"):
     assertEquals(
       TxSubmission2Runtime.validateServerSettings(
-        TxSubmission2Runtime.ServerSettings(maxTxToRequest = 0),
-        codec
+        TxSubmission2Runtime.ServerSettings(maxTxToRequest = 0)
       ),
       Left(ProtocolError.InvalidTxSubmission2Limits)
     )

@@ -4,9 +4,9 @@ package xyz.kd5ujc.scarab.protocol
 import xyz.kd5ujc.scarab.codec.Bytes
 import scala.concurrent.duration.*
 
-/** Reference request bounds, independent of the mempool and the wire's local eight-body profile.
-  * ouroboros-network 2fb69829, TxSubmission/Outbound.hs:107-173,185-208 and
-  * TxSubmission/Inbound/V2/Policy.hs:94; protocol TxSubmission2/Codec.hs:50-93.
+/** Reference request bounds, independent of the mempool. ouroboros-network 2fb69829,
+  * TxSubmission/Outbound.hs:107-173,185-208 and TxSubmission/Inbound/V2/Policy.hs:94; protocol
+  * TxSubmission2/Codec.hs:50-93.
   */
 object TxSubmissionPolicy:
   val MaxUnacknowledged = 10
@@ -143,9 +143,10 @@ object TxSubmissionPolicy:
   /** The receiver's byte limit for a message in state `StTxs`: `largeByteLimit`
     * (`byteLimitsTxSubmission2`, ouroboros-network c45735a5
     * `ouroboros-network/protocols/lib/Ouroboros/Network/Protocol/TxSubmission2/Codec.hs:47-58`;
-    * `ouroboros-network/api/lib/Ouroboros/Network/Protocol/Limits.hs:105-106`).
+    * `ouroboros-network/api/lib/Ouroboros/Network/Protocol/Limits.hs:105-106`), the codec's own
+    * ([[TxSubmission2.maxMessageBytes]]).
     */
-  val ReplyByteLimit: Long = 2500000L
+  val ReplyByteLimit: Long = TxSubmission2.MaxMessageBytes.toLong
 
   /** `MsgReplyTxs` around its transactions: the array of two, the tag, and the indefinite list's
     * start and break.
@@ -160,8 +161,7 @@ object TxSubmissionPolicy:
     * those of distinct ids of the unacknowledged window, so at most [[MaxUnacknowledged]] (10),
     * each at most `TxSubmission2.MaxOriginalBytes` (65,536) bytes, 65,545 encoded (a held
     * transaction is also no larger than the protocol's maximum transaction size): 655,454 bytes at
-    * most. The codec reads at most `TxSubmission2.MaxBatch` (8) ids in a request, which makes
-    * 524,364, within the local profile's own 524,400 for `StTxs` (`TxSubmission2.maxMessageBytes`).
+    * most.
     */
   def replyWithin(sizes: Vector[Long]): Int =
     sizes.scanLeft(ReplyFraming)(_ + _).drop(1).takeWhile(_ <= ReplyByteLimit).size

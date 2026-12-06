@@ -63,7 +63,6 @@ class UpstreamGenericCodecCoverageSuite extends munit.FunSuite:
 
   private val tx = TxSubmission2Engine
     .fromCodecs[Bytes, Bytes](
-      maxBatch = 65535,
       maxOriginalBytes = 2500000,
       maxAdvertisedSize = 0xffffffffL,
       maxMessageBytes = _ => 2500000,

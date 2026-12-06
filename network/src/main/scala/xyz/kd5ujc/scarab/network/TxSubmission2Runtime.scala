@@ -88,13 +88,10 @@ private[network] object TxSubmission2Runtime:
       maxUnacked: Int = TxSubmissionPolicy.MaxUnacknowledged
   )
 
-  def validateServerSettings(
-      settings: ServerSettings,
-      codec: Codec[?, ?]
-  ): Either[ProtocolError, Unit] =
+  def validateServerSettings(settings: ServerSettings): Either[ProtocolError, Unit] =
     if settings.idsPerRequest <= 0 || settings.idsPerRequest > 65535 ||
       settings.maxTxToRequest <= 0 || settings.maxTxToRequest > 65535 ||
-      settings.maxUnacked <= 0 || settings.maxUnacked > 65535 || codec.maxBatch <= 0
+      settings.maxUnacked <= 0 || settings.maxUnacked > 65535
     then Left(ProtocolError.InvalidTxSubmission2Limits)
     else Right(())
 
@@ -163,8 +160,10 @@ private[network] object TxSubmission2Runtime:
         .acknowledge(window.unacked, blocking, ack, request, outbound)
         .fold(error => illegal(error), F.pure)
         .flatMap { retained =>
-          val limit =
-            TxSubmissionPolicy.answered(outbound, retained.size, request).min(codec.maxBatch)
+          // at most the ids the request is answered with, however many
+          // (`take (fromIntegral reqNo) txs`, `TxSubmission/Outbound.hs:198, 226`,
+          // ouroboros-network 7732e7ec)
+          val limit = TxSubmissionPolicy.answered(outbound, retained.size, request)
           val fresh: F[Option[Vector[Held[I]]]] =
             if blocking then
               finish
@@ -242,7 +241,7 @@ private[network] object TxSubmission2Runtime:
     def fetch(wanted: Vector[I]): F[Unit] =
       if wanted.isEmpty then F.unit
       else
-        wanted.grouped(settings.maxTxToRequest.min(codec.maxBatch)).toVector.traverse_ { group =>
+        wanted.grouped(settings.maxTxToRequest).toVector.traverse_ { group =>
           send(State.Idle, TxSubmission2Engine.Message.RequestTxs(group)) *>
             receive(State.Txs).flatMap {
               case TxSubmission2Engine.Message.ReplyTxs(originals) =>
@@ -279,7 +278,7 @@ private[network] object TxSubmission2Runtime:
           case TxSubmission2Engine.Message.Done => F.unit
           case other                            => illegal(unexpected(other))
         }
-    validateServerSettings(settings, codec).fold(
+    validateServerSettings(settings).fold(
       error => illegal(error),
       _ =>
         receive(State.Init).flatMap {

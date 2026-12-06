@@ -8,9 +8,8 @@
 
 Networking mirrors ouroboros-network as [REF-6](../design-rules.md#ref-6) says.
 Every mini-protocol state's time limit is the pinned reference's (`timeLimits*`, cited per row), except
-the BlockFetch client's cumulative request time (the BlockFetch client rework, #430). The TxSubmission
-byte/item profile (the TxSubmission alignment, #477), the BlockFetch client's aggregate bounds (#430), the
-ChainSync intersection-list count (the ChainSync alignment) and the other local bounds that the matrix
+the BlockFetch client's cumulative request time (the BlockFetch client rework, #430). The BlockFetch
+client's aggregate bounds (#430), the ChainSync intersection-list count (the ChainSync alignment) and the other local bounds that the matrix
 lists remain explicit until they are aligned: each difference from the reference recorded here is
 alignment work, not a permitted deviation, unless ADR 0008 lists it as approved. The node already had ingress budgets, finite outbound queues, bounded codecs and
 state timers. G5 adds the missing SDU deadlines, checks completed-message byte limits and bounds
@@ -32,8 +31,8 @@ State names refer to wire agency, so KeepAlive `Client` is the server waiting fo
 | BlockFetch Idle/Busy | 65535bytes; Idle indefinite, Busy 60 s (`BlockFetch/Codec.hs:59-68`) | Same byte bound, Busy 60 s and server Idle indefinite |
 | BlockFetch Streaming | 2500000bytes per message,60s per reply | Same per-reply wire limit; no cumulative request deadline or aggregate byte/range-count cap. Full candidate fragments determine request sizes; the server streams any range it holds (ouroboros-consensus `82ecba32`, `MiniProtocol/BlockFetch/Server.hs`). |
 | TxSubmission Init/Idle | 65535bytes; indefinite (`TxSubmission2/Codec.hs:78-88`) | 65535bytes in codec and runtime channel; indefinite in both states |
-| TxSubmission blocking IDs | 2500000bytes; indefinite | Existing stricter 524400-byte/eight-item profile, left to the TxSubmission alignment (#477); indefinite wait |
-| TxSubmission nonblocking IDs / bodies | 2500000bytes;10s | Same 10 s policy table;524400-byte/eight-item local profile (#477). Current runtime server emits only blocking ID requests; body replies now use 10 s rather than 60 s |
+| TxSubmission blocking IDs | 2500000bytes; indefinite | Same: 2500000 bytes, no bound on a list's length but the byte limit (#338); indefinite wait |
+| TxSubmission nonblocking IDs / bodies | 2500000bytes;10s | Same: 2500000 bytes and 10 s, no bound on a list's length but the byte limit (#338). Current runtime server emits only blocking ID requests; body replies use 10 s |
 | TxSubmission retained inventory | Retained+requested IDs ≤configured maximum 10; no duplicate/unadvertised body IDs in one request | Same pure credit rule checked before mempool lookup or reply-batch truncation; server also refuses excess or duplicate offers before calling its sink |
 | KeepAlive Client/Server | 65535bytes; Client 97 s, Server 60 s | Same message/state bounds; existing 30 s ping interval is separate scheduling policy |
 | PeerSharing Idle/Busy | 5760bytes; Idle indefinite, Busy 60 s | Same; reply cardinality ≤request; published reply capped 10 by governor policy. The governor's logical3/10s budget is separate from the draining 60 s wire request |
