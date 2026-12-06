@@ -321,7 +321,9 @@ jobs:
   scripts:
     name: scripts (compile, unit tests, help)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The guards and unit tests take up to about nine minutes on a slow runner, and the regeneration of the reference
+    # inventories one to three more when a change touches them.
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -347,6 +349,12 @@ jobs:
       # guard runs, each in a group of the log, and the step fails if any failed.
       - name: Python guards (scripts/guards.json)
         run: python3 scripts/guards.py
+      # The re-pin inventories (docs/data/reference-inventory), regenerated from GitHub's archive of each pinned
+      # commit and compared with the checked-in lists, when the change touches an inventory, its scope, the reader,
+      # the generator or ReferenceBuild.scala: the `reference-inventory` guard checks the lists' decisions offline,
+      # and this that the lists are what upstream holds. HEAD^1 is the target branch on a pull request.
+      - name: Reference inventories as upstream holds them
+        run: python3 scripts/reference_inventory.py verify --changed-since HEAD^1
       - name: Install pinned changelog tool in an isolated environment
         run: |
           python3 -m venv "$RUNNER_TEMP/scarab-python-tests"
