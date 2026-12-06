@@ -87,7 +87,7 @@ object LeiosPrevalidation:
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
       parallelism: Int,
-      trace: LeiosKernelEvent[Nothing, Nothing] => F[Unit]
+      trace: LeiosKernelEvent[Nothing] => F[Unit]
   )
 
   /** What pre-validation reads: the selection's chain, the mempool's environment, the clock of a

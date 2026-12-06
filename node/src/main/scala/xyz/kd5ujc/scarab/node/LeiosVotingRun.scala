@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   AddVoteResult,
   CurrentRound,
-  EbClosureVerdict,
   Election,
   LeiosAnnounceState,
   LeiosNotVotedReason,
@@ -23,6 +22,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VoteRound,
   VoteTally,
   VoterElection,
+  ValidationOutcome,
   VotingKey,
   WhetherContinue
 }
@@ -31,13 +31,14 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
-/** What the voting thread traces (`TraceLeiosKernel`'s voting cases, `LeiosDemoTypes.hs:1661-1700`,
-  * ouroboros-consensus 2416493b), `I` and `U` the causes of a closure that does not apply and of
-  * one that cannot be read back ([[LeiosNotVotedReason]]).
+/** What the voting thread traces (`TraceLeiosVoting`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:152-166`, and the lines Scarab keeps beside it), `E` the
+  * ledger's verdict on an endorser block not to vote for ([[LeiosNotVotedReason.EbInvalid]]).
   */
-enum LeiosKernelEvent[+I, +U]:
-  /** The node holds no voting key, so it never votes (`runLeiosVoting`'s `[]` case,
-    * `LeiosVoting.hs:266-269` at 2416493b).
+enum LeiosKernelEvent[+E]:
+  /** The node holds no voting key, so it never votes (the node kernel starts no voter without keys,
+    * ouroboros-consensus a65b396b
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:842-845`).
     */
   case VotingDisabled
 
@@ -48,15 +49,20 @@ enum LeiosKernelEvent[+I, +U]:
     */
   case VoteScheduled(point: EbPoint, voteIn: FiniteDuration, deadlineIn: FiniteDuration)
 
-  /** No wall-clock onset for the endorser block's slot (`newVoteTimers`' `Left horizon`,
-    * `LeiosVoting.hs:185-190` at 2416493b): no longer told, rc-2026w49 names it `NoLeiosLedgerView`
-    * ([[LeiosNotVotedReason.NoLeiosLedgerView]]).
+  /** The node started validating the endorser block of its current vote round
+    * (`TraceLeiosEbValidating`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:154-156, 425`).
     */
-  case NoVoteOnset(point: EbPoint)
+  case EbValidating(point: EbPoint)
 
-  /** A closure checked valid: the transactions reapplied and those applied in full, and how long
-    * the check took (`TraceLeiosEbValidated`, `LeiosVoting.hs:360-372`,
-    * `LeiosDemoTypes.hs:1691-1702` at 2416493b, without the applied ones' summed measure, #54).
+  /** The node is about to apply the next transaction of the endorser block it validates
+    * (`TraceLeiosEbTxApplying`, `Voting.hs:160-162, 450-454` at a65b396b).
+    */
+  case EbTxApplying(point: EbPoint)
+
+  /** The node applied the transactions of an endorser block, and may vote for it: the transactions
+    * reapplied and those validated in full, and how long it took (`TraceLeiosEbValidated`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:157-159, 395`).
     */
   case EbValidated(point: EbPoint, reapplied: Int, applied: Int, duration: FiniteDuration)
 
@@ -76,7 +82,9 @@ enum LeiosKernelEvent[+I, +U]:
   /** None of a reply's transactions pre-validated, and why ([[LeiosPrevalidation.Skip]], #79). */
   case PrevalidationSkipped(point: EbPoint, reason: LeiosPrevalidation.Skip)
 
-  /** A vote of ours counted (`TraceLeiosVoted`, `LeiosVoting.hs:397` at 2416493b). */
+  /** A vote of ours added (`TraceLeiosVoted`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:163-164, 405`), with its seat's weight.
+    */
   case Voted(vote: Vote, weight: Weight)
 
   /** A vote counted, with the tally after it (`TraceLeiosVoteAcquired`, `LeiosVoting.hs:398-404` at
@@ -90,11 +98,9 @@ enum LeiosKernelEvent[+I, +U]:
   case Certified(rbHash: RbHash)
 
   /** No vote was cast for the endorser block, and why (`TraceLeiosNotVoted`, ouroboros-consensus
-    * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:408-410, 515-517`); a
-    * [[LeiosNotVotedReason.VoteRejected]] is the reference's `VoteNotAdded`, with the answer to the
-    * first vote, as none was added.
+    * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:165, 408-410, 514-517`).
     */
-  case NotVoted(point: EbPoint, reason: LeiosNotVotedReason[I, U])
+  case NotVoted(point: EbPoint, reason: LeiosNotVotedReason[E])
 
 /** What the node's voter reads and does (`VotingEnv`, ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/Voting.hs:137-150`): the wall clock, in picoseconds since the Unix
@@ -106,7 +112,7 @@ enum LeiosKernelEvent[+I, +U]:
   * go on before each transaction, none where the selection is no longer at that block
   * (`withForkerAt`, `:423-447`); and the vote state's `addVote` (`:490-503`).
   */
-trait LeiosVoterEnv[F[_], I, U]:
+trait LeiosVoterEnv[F[_], E]:
   def now: F[BigInt]
   def election(slot: Word64): F[Option[VoterElection]]
   def tipAnnouncement: F[Option[(EbPoint, RbHash)]]
@@ -116,7 +122,7 @@ trait LeiosVoterEnv[F[_], I, U]:
       point: EbPoint,
       announcing: RbHash,
       whetherContinue: F[WhetherContinue]
-  ): F[Option[EbClosureVerdict[I, U]]]
+  ): F[ValidationOutcome[E]]
   def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult]
 
 /** The node's Leios voting thread (`runLeiosVoting`, ouroboros-consensus a65b396b
@@ -149,11 +155,11 @@ object LeiosVotingRun:
     * ended before it can become current, as the reference's keeper tries `windowEnded` before
     * `currentRoundChanged`. The voter ([[voter]]) works on the current round.
     */
-  def run[F[_], I, U](
-      env: LeiosVoterEnv[F, I, U],
+  def run[F[_], E](
+      env: LeiosVoterEnv[F, E],
       keys: Vector[VotingKey],
       notifications: Resource[F, Queue[F, LeiosEbNotification]],
-      trace: LeiosKernelEvent[I, U] => F[Unit]
+      trace: LeiosKernelEvent[E] => F[Unit]
   )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     NonEmptyVector.fromVector(keys) match
       case None => trace(LeiosKernelEvent.VotingDisabled)
@@ -190,10 +196,10 @@ object LeiosVotingRun:
     * `:286-287, 318-330`). A round the voter concluded meanwhile is never written over: it is taken
     * first; and a round whose window closed never becomes current.
     */
-  private def keeper[F[_], I, U](
-      env: LeiosVoterEnv[F, I, U],
+  private def keeper[F[_], E](
+      env: LeiosVoterEnv[F, E],
       keys: Vector[VotingKey],
-      trace: LeiosKernelEvent[I, U] => F[Unit],
+      trace: LeiosKernelEvent[E] => F[Unit],
       acquired: Queue[F, LeiosEbNotification],
       timers: Supervisor[F],
       wakes: Queue[F, Unit],
@@ -317,9 +323,9 @@ object LeiosVotingRun:
     * unless the round is current no longer before. Each wait that the round's end races is looked
     * at again once it is over, as the reference's alternatives prefer the round's end.
     */
-  private def voter[F[_], I, U](
-      env: LeiosVoterEnv[F, I, U],
-      trace: LeiosKernelEvent[I, U] => F[Unit],
+  private def voter[F[_], E](
+      env: LeiosVoterEnv[F, E],
+      trace: LeiosKernelEvent[E] => F[Unit],
       current: SignallingRef[F, Option[CurrentRound]]
   )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     // `awaitCurrent` (`:361-365`)
@@ -332,7 +338,7 @@ object LeiosVotingRun:
     // `conclude` (`:414-417`): written whatever the variable holds by now
     def conclude(c: CurrentRound, voted: Boolean): F[Unit] =
       current.set(Some(c.copy(voted = Some(voted))))
-    def notVoted(c: CurrentRound, reason: LeiosNotVotedReason[I, U]): F[Unit] =
+    def notVoted(c: CurrentRound, reason: LeiosNotVotedReason[E]): F[Unit] =
       trace(LeiosKernelEvent.NotVoted(c.point, reason)) *> conclude(c, false)
     val onset = (c: CurrentRound) => c.election.view.onsetPicos
     // the age the node accepted the announcement at, once it does
@@ -345,20 +351,21 @@ object LeiosVotingRun:
         .last
     // `whetherContinue` (`:450-454`)
     def whetherContinue(c: CurrentRound): F[WhetherContinue] =
-      isCurrent(c).map(
-        if _ then WhetherContinue.ContinueValidating else WhetherContinue.StopValidating
+      isCurrent(c).ifM(
+        trace(LeiosKernelEvent.EbTxApplying(c.point)).as(WhetherContinue.ContinueValidating),
+        F.pure(WhetherContinue.StopValidating)
       )
     // `castVotes` (`:477-508`)
     def castVotes(c: CurrentRound): F[Unit] =
       (env.tipAnnouncement, env.announcements.get).flatMapN { (tip, ann) =>
-        if !tip.contains(c.key) then notVoted(c, LeiosNotVotedReason.ChainTipDoesNotAnnounce)
+        if !tip.contains(c.key) then notVoted(c, LeiosNotVotedReason.TipDoesNotAnnounce)
         else if ann.isEquivocated(c.announcing) then notVoted(c, LeiosNotVotedReason.Equivocated)
         else
           // the votes added traced; none added, a `VoteNotAdded` with the first answer (`:504-508`)
           cast(env, c).flatMap { answers =>
             if answers.exists((_, a) => added(a)) then
               answers.traverse_(answered(trace).tupled) *> conclude(c, true)
-            else notVoted(c, LeiosNotVotedReason.VoteRejected(answers.head._2))
+            else notVoted(c, LeiosNotVotedReason.VoteNotAdded(answers.head._2))
           }
       }
     // `voteIn` (`:372-406`)
@@ -381,14 +388,11 @@ object LeiosVotingRun:
       }
     // `validate` (`:423-447`), then the window (`:396-406`)
     def validated(c: CurrentRound): F[Unit] =
-      F.monotonic.flatMap { start =>
+      trace(LeiosKernelEvent.EbValidating(c.point)) *> F.monotonic.flatMap { start =>
         env.validate(c.point, c.announcing, whetherContinue(c)).flatMap {
-          case None | Some(EbClosureVerdict.Stopped) => F.unit
-          case Some(EbClosureVerdict.Unreadable(cause)) =>
-            notVoted(c, LeiosNotVotedReason.ClosureUnavailable(cause))
-          case Some(EbClosureVerdict.Invalid(cause)) =>
-            notVoted(c, LeiosNotVotedReason.EbTxsInvalid(cause))
-          case Some(EbClosureVerdict.Valid(reapplied, applied)) =>
+          case ValidationOutcome.NoLongerCurrent  => F.unit
+          case ValidationOutcome.NotValid(reason) => notVoted(c, reason)
+          case ValidationOutcome.Valid(reapplied, applied) =>
             F.monotonic.flatMap(end =>
               trace(LeiosKernelEvent.EbValidated(c.point, reapplied, applied, end - start))
             ) *> env.now.flatMap { now =>
@@ -405,7 +409,7 @@ object LeiosVotingRun:
   /** One vote per seat the node's keys hold in the round's election, each signed and added with its
     * election slot, committee and window (`castVotes`' `results`, `Voting.hs:490-503` at a65b396b).
     */
-  private def cast[F[_], I, U](env: LeiosVoterEnv[F, I, U], c: CurrentRound)(using
+  private def cast[F[_], E](env: LeiosVoterEnv[F, E], c: CurrentRound)(using
       F: Temporal[F],
       defect: Raise[F, LeiosVotingDefect]
   ): F[NonEmptyVector[(Vote, AddVoteResult)]] =
@@ -433,7 +437,7 @@ object LeiosVotingRun:
     * it brought the certificate (`TraceLeiosVoted`, `Voting.hs:405` at a65b396b); a vote not added
     * is not traced on its own (`:504-508`).
     */
-  private def answered[F[_], I, U](trace: LeiosKernelEvent[I, U] => F[Unit])(
+  private def answered[F[_], E](trace: LeiosKernelEvent[E] => F[Unit])(
       vote: Vote,
       answer: AddVoteResult
   )(using F: Temporal[F]): F[Unit] = answer match

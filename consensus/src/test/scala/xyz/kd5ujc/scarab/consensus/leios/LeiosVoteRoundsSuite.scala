@@ -141,7 +141,7 @@ class LeiosVoteRoundsSuite extends munit.FunSuite:
       kept.copy(floor = Word64.fromUnsigned(100)).endedReason(p, Some(announcing), accepted),
       LeiosNotVotedReason.TooLate
     )
-    assertEquals(kept.endedReason(p, None, accepted), LeiosNotVotedReason.ChainTipDoesNotAnnounce)
+    assertEquals(kept.endedReason(p, None, accepted), LeiosNotVotedReason.TipDoesNotAnnounce)
     assertEquals(kept.endedReason(p, Some(announcing), nothing), LeiosNotVotedReason.NotAccepted)
   }
 

@@ -28,31 +28,39 @@ object VotingKey:
     VerificationKey.derive(secret).map(VotingKey(secret, _))
 
 /** `NotVotedReason` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:168-198`):
-  * why the node did not vote for an endorser block. The reference renders the ledger's rejection as
-  * text; here it stays typed: `I` is the reason a closure does not apply, `U` why it cannot be read
-  * back.
+  * why the node did not vote for an endorser block, case for case and in the reference's order. The
+  * ledger's verdict on a block not to vote for stays typed: `E`.
   */
-enum LeiosNotVotedReason[+I, +U]:
-  /** The immutable tip has no Leios view of the election slot (`NoLeiosLedgerView`). */
+enum LeiosNotVotedReason[+E]:
+  /** The node has no ledger view of the election slot, or it has no Leios (`NoLeiosLedgerView`). */
   case NoLeiosLedgerView
 
   /** None of the node's keys holds a seat in the election (`NotOnCommittee`). */
   case NotOnCommittee
 
-  /** The node accepted no announcement of the block from a peer, or from its own forge
-    * (`NotAccepted`).
+  /** The node accepted no announcement of the block from a peer within L_hdr after the election
+    * slot began (`NotAccepted`).
     */
   case NotAccepted
 
-  /** The node accepted the announcement `age` after the election slot began, later than `L_hdr`
-    * (`AnnouncedLate`).
+  /** The node accepted the announcement of the block `age` after the election slot began, later
+    * than L_hdr (`AnnouncedLate`).
     */
   case AnnouncedLate(age: FiniteDuration)
 
-  /** The tip of the selection did not announce the block by the end of the window to vote
+  /** The tip of the node's selection did not announce the block by the end of the window to vote
     * (`TipDoesNotAnnounce`).
     */
-  case ChainTipDoesNotAnnounce
+  case TipDoesNotAnnounce
+
+  /** The node holds no body of the block after all (`BodyUnavailable`). */
+  case BodyUnavailable
+
+  /** The node does not hold all transactions of the block after all (`TxsUnavailable`). */
+  case TxsUnavailable
+
+  /** The block is not one to vote for (`EbInvalid`). */
+  case EbInvalid(cause: E)
 
   /** The node saw another announcement of the election (`Equivocated`). */
   case Equivocated
@@ -60,23 +68,28 @@ enum LeiosNotVotedReason[+I, +U]:
   /** The window to vote closed before the node was ready to (`TooLate`). */
   case TooLate
 
+  /** The node's vote state did not add the node's own vote, the answer to its first seat's
+    * (`VoteNotAdded`).
+    */
+  case VoteNotAdded(result: AddVoteResult)
+
   /** The node had already moved on to the election of slot `floor` or a later one, or had voted in
     * this block's election (`Superseded`).
     */
   case Superseded(floor: Word64)
 
-  /** The block is not one to vote for: its closure does not apply to the announcing block's ledger
-    * state (`EbInvalid`).
-    */
-  case EbTxsInvalid(cause: I)
-
-  /** The vote state added none of the votes cast, and the answer to the first (`VoteNotAdded`). */
-  case VoteRejected(answer: AddVoteResult)
-
-  /** The closure could not be read back after all, so nothing was validated (`BodyUnavailable`,
-    * `TxsUnavailable`).
-    */
-  case ClosureUnavailable(cause: U)
+/** `ValidationOutcome` (ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:652-658`): how validating the current round's endorser
+  * block ended: valid, with how many of its transactions were reapplied, as validated before, and
+  * how many validated in full (`ValidationSummary`,
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:91-97`); not valid, and why
+  * ([[LeiosNotVotedReason.BodyUnavailable]], [[LeiosNotVotedReason.TxsUnavailable]] or
+  * [[LeiosNotVotedReason.EbInvalid]]); or stopped, the round being current no longer.
+  */
+enum ValidationOutcome[+E]:
+  case Valid(reapplied: Int, validated: Int)
+  case NotValid(reason: LeiosNotVotedReason[E])
+  case NoLongerCurrent
 
 /** `EbClosureVerdict` (`LeiosVoting.hs:432-444`, ouroboros-consensus 2416493b): the outcome of
   * applying an endorser block's transactions to the announcing block's ledger state. A valid one

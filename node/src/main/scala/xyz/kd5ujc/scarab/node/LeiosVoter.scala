@@ -13,8 +13,10 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   EbClosureVerdict,
   LeiosAnnounceState,
   LeiosCertification,
+  LeiosNotVotedReason,
   LeiosVotingDefect,
   TipCommittee,
+  ValidationOutcome,
   VoteElection,
   VoterElection,
   WhetherContinue
@@ -82,7 +84,38 @@ final case class VotingTip(state: MirrorState, nes: NewEpochState[Dijkstra])
   * endorser-block store, its stored outputs, its mempool's environment and its vote state.
   */
 object LeiosVoter:
-  type Env[F[_]] = LeiosVoterEnv[F, Rejection | EbRefusal, LeiosClosureDefect]
+  /** The node's verdict on an endorser block not to vote for (`ValidateEndorserBlockError`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Block/SupportsLeios.hs:112-117`): a
+    * transaction the ledger refuses, a closure the re-builder refuses, or one that cannot be read.
+    */
+  type Invalid = Rejection | EbRefusal | LeiosClosureDefect
+
+  type Env[F[_]] = LeiosVoterEnv[F, Invalid]
+
+  /** `validate` 's outcome (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:
+    * 423-447`) of the closure check's verdict: no body held `BodyUnavailable` and no closure held
+    * `TxsUnavailable` (`?>=`, `:427-428`), a check stopped as asked `NoLongerCurrent` (`:445`), and
+    * any other refusal `EbInvalid` (`:446`).
+    */
+  def outcome(
+      verdict: EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]
+  ): ValidationOutcome[Invalid] =
+    verdict match
+      case EbClosureVerdict.Valid(reapplied, validated) =>
+        ValidationOutcome.Valid(reapplied, validated)
+      case EbClosureVerdict.Stopped => ValidationOutcome.NoLongerCurrent
+      case EbClosureVerdict.Invalid(cause) =>
+        ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(cause))
+      case EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(_)) =>
+        ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
+      case EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(_)) =>
+        ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable)
+      case EbClosureVerdict.Unreadable(
+            other @ (LeiosClosureDefect.TxUndecodable(_, _, _) |
+            LeiosClosureDefect.ReferencesUndecodable(_, _) |
+            LeiosClosureDefect.InvalidReferences(_) | LeiosClosureDefect.NotSupported(_))
+          ) =>
+        ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(other))
 
   /** The election of `slot` as the immutable tip `immutable` forecasts it, its committee seated by
     * `elections` (`seatedElection`, ouroboros-consensus a65b396b
@@ -197,7 +230,7 @@ object LeiosVoter:
       ],
       votes: LeiosVotes[F]
   )(using fault: Raise[F, LeiosVotingFault]): Env[F] =
-    new LeiosVoterEnv[F, Rejection | EbRefusal, LeiosClosureDefect]:
+    new LeiosVoterEnv[F, Invalid]:
       def now: F[BigInt] = Clock[F].realTimeInstant.map(LeiosNotifyHandling.picos)
       def election(slot: Word64): F[Option[VoterElection]] =
         LeiosVoter.election(immutable, elections)(slot)
@@ -210,11 +243,12 @@ object LeiosVoter:
           point: EbPoint,
           announcing: RbHash,
           whetherContinue: F[WhetherContinue]
-      ): F[Option[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]]] =
+      ): F[ValidationOutcome[Invalid]] =
         chains.get.flatMap(c =>
-          (c.tipRef.filter(_.hash == announcing.bytes), dijkstraOf(c.state)).tupled.traverse(
-            (_, nes) => check(point, VotingTip(c.state, nes), whetherContinue)
-          )
+          (c.tipRef.filter(_.hash == announcing.bytes), dijkstraOf(c.state)).tupled
+            .fold(Async[F].pure(ValidationOutcome.NoLongerCurrent: ValidationOutcome[Invalid]))(
+              (_, nes) => check(point, VotingTip(c.state, nes), whetherContinue).map(outcome)
+            )
         )
       def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult] =
         Clock[F].realTimeInstant.flatMap(received =>

@@ -81,7 +81,7 @@ object Election:
   def seated(
       keys: Vector[VotingKey],
       view: Option[VoterElection]
-  ): Either[LeiosNotVotedReason[Nothing, Nothing], Election] =
+  ): Either[LeiosNotVotedReason[Nothing], Election] =
     view match
       case None => Left(LeiosNotVotedReason.NoLeiosLedgerView)
       case Some(v) =>
@@ -150,11 +150,11 @@ final case class LeiosVoteRounds(rounds: SortedMap[EbPoint, VoteRound], floor: W
       point: EbPoint,
       announcing: Option[RbHash],
       accepted: RbHash => Boolean
-  ): LeiosNotVotedReason[Nothing, Nothing] =
+  ): LeiosNotVotedReason[Nothing] =
     if point.slot.toBigInt < floor.toBigInt then LeiosNotVotedReason.Superseded(floor)
     else
       announcing match
-        case None => LeiosNotVotedReason.ChainTipDoesNotAnnounce
+        case None => LeiosNotVotedReason.TipDoesNotAnnounce
         case Some(rb) =>
           if accepted(rb) then LeiosNotVotedReason.TooLate else LeiosNotVotedReason.NotAccepted
 
@@ -199,6 +199,6 @@ object LeiosVoteRounds:
       age: FiniteDuration,
       lHdr: FiniteDuration,
       equivocated: Boolean
-  ): Option[LeiosNotVotedReason[Nothing, Nothing]] =
+  ): Option[LeiosNotVotedReason[Nothing]] =
     if age > lHdr then Some(LeiosNotVotedReason.AnnouncedLate(age))
     else Option.when(equivocated)(LeiosNotVotedReason.Equivocated)

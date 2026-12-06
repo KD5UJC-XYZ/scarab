@@ -2550,10 +2550,7 @@ object Main extends IOApp:
                 math.max(1, VerificationCache.defaultParallelism / 2),
                 event =>
                   Log[IO].emit(
-                    event: LeiosKernelEvent[
-                      xyz.kd5ujc.scarab.node.mempool.Rejection | EbRefusal,
-                      xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-                    ]
+                    event: LeiosKernelEvent[LeiosVoter.Invalid]
                   )
               )
             ),

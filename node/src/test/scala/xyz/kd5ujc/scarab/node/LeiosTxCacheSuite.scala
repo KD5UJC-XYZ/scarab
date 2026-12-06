@@ -385,9 +385,9 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       cache: LeiosTxCache[IO],
       store: Option[UtxoReadView[IO]] = None,
       on: DijkstraState = state
-  ): IO[Vector[LeiosKernelEvent[Nothing, Nothing]]] =
+  ): IO[Vector[LeiosKernelEvent[Nothing]]] =
     Ref
-      .of[IO, Vector[LeiosKernelEvent[Nothing, Nothing]]](Vector.empty)
+      .of[IO, Vector[LeiosKernelEvent[Nothing]]](Vector.empty)
       .flatMap(events =>
         cache.insertUnapplied(closure.map(_._1)) *> LeiosPrevalidation
           .prevalidateOn[IO](
