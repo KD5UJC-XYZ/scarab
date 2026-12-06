@@ -57,24 +57,28 @@ object FlatRecording:
       p.productIterator
         .map(canonical)
         .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
-    case null                            => "N"
+    case null => "N"
     case xs: cats.data.NonEmptyVector[?] =>
-      // its elements' texts in order, each whole ([[whole]]), so that an element whose text leaves
-      // out a field its equality compares fails here as it would alone
-      val texts = xs.iterator.map(whole).toVector
       val eraSummaries = xs.iterator.collect { case e: Horizon.Era => e }.size
       if eraSummaries == xs.length then
-        // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: the
-        // texts joined, which no two of them can run together, a case class's text holding no
-        // ", " of its own
-        val text = texts.mkString("NonEmptyVector(", ", ", ")")
+        // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: their
+        // texts, each whole ([[whole]]), joined, which no two of them can run together, a case
+        // class's text holding no ", " of its own; no text leaf reads as one ([[horizonLike]])
+        val text = xs.iterator.map(whole).mkString("NonEmptyVector(", ", ", ")")
         if text != xs.toString then
           Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
         leaf(text)
       else
-        // any other, each element delimited by its length, so that no two run together
-        texts.map(leaf).mkString(s"V${texts.size}[", "", "]")
+        // any other, its elements' canonical texts in order, each delimiting itself
+        xs.iterator.map(canonical).mkString(s"V${xs.length}[", "", "]")
+    case text: String if horizonLike(text) =>
+      Assertions.fail(s"no canonical text: a text that reads as a horizon's era summaries")
     case other => leaf(guarded(other))
+
+  /** Whether `text` could be a past horizon's era summaries' leaf ([[canonical]]): a text leaf that
+    * is refused, so that no text has the cell of a horizon's era summaries.
+    */
+  private def horizonLike(text: String): Boolean = text.startsWith("NonEmptyVector(")
 
   /** The text of a leaf, which must tell apart what its equality tells apart: a value of a class
     * not known to (`faithful`) is refused, so that a field its equality compares and its text
