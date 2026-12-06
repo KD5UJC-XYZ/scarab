@@ -155,6 +155,16 @@
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
    "role": "Leios testnet release rc-2026w49 (#1573), the build of the respun public Leios testnet from 2026-12-04: the node (branch leios-main, Plutus 1.73) its Docker image reports; the image was re-cut at 2026-12-04 00:40Z from 2570ee81 plus the Plutus 1.73 build and the ledger's full PlutusV4 parameters.",
    "dependents": [
+    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PlutusReleases.scala"
+   ]
+  },
+  {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "Leios testnet release rc-2026w49 as re-tagged on 2026-12-04 (#1573): the node of the image the Leios devnet runs (digest 40f490ff), which pins cardano-ledger 7e72138b (ledger#6310) and ouroboros-consensus d6856cd1 in place of the re-cut 78843ec2's fa5547e6 and 34a515b8.",
+   "dependents": [
     "scripts/devnet/dijkstra.py"
    ]
   },
