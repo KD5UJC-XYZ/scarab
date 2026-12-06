@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript
 import xyz.kd5ujc.scarab.ledger.era.{
   GovStateParams,
   GovStateRecord,

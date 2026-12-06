@@ -161,7 +161,7 @@ object GenesisCostModels:
     * f649f975): `parseCostModels False [PlutusV1] =<< o .: "costModels"`, which an empty map
     * passes.
     */
-  def alonzoBase(genesis: Json): Either[CostModelProblem, Models] =
+  def alonzoBase(genesis: Json)(using ReferenceBuild): Either[CostModelProblem, Models] =
     for
       o <- genesis.asObject.toRight(CostModelProblem.NotObject(genesis))
       raw <- o("costModels").toRight(CostModelProblem.MissingField("costModels"))
@@ -171,7 +171,7 @@ object GenesisCostModels:
   /** The second of [[alonzo]]'s steps: `o .:? "extraConfig"`, after the genesis's other fields
     * (`Alonzo/Genesis.hs` line 232, cardano-ledger f649f975).
     */
-  def alonzoExtra(genesis: Json): Either[CostModelProblem, Option[Models]] =
+  def alonzoExtra(genesis: Json)(using ReferenceBuild): Either[CostModelProblem, Option[Models]] =
     genesis.asObject.toRight(CostModelProblem.NotObject(genesis)).flatMap(extraConfig)
 
   /** The last of [[alonzo]]'s steps: the PlutusV1 model `costModels` must hold, checked after

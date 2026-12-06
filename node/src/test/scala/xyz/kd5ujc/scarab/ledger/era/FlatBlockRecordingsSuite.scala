@@ -74,8 +74,8 @@ class FlatBlockRecordingsSuite extends munit.FunSuite:
     def key(n: Int) = BlsKey(Bytes(Vector.fill(96)(n.toByte)), Bytes(Vector.fill(48)(n.toByte)))
     val epoch = EpochNo.fromBigInt(5).fold(e => fail(s"$e"), identity)
     told("BLS key held")(
-      holding(PoolBlsKey.Leios(Some(BlsKeyState(key(1), epoch)))),
-      holding(PoolBlsKey.Leios(Some(BlsKeyState(key(2), epoch))))
+      holding(PoolBlsKey.Leios(Some(BlsKeyState(key(1).key, epoch)))),
+      holding(PoolBlsKey.Leios(Some(BlsKeyState(key(2).key, epoch))))
     )
   }
 
