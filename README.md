@@ -157,10 +157,10 @@ scenarios, the pinned `sbtw` launcher), `docs/`.
 
 | To | Read |
 |---|---|
-| **Run it** | [Running the node](docs/running.md) (every `follow` flag, networks, data directories) · [Configuration](docs/running/configuration.md) · [Nix](docs/nix.md) · [Performance](docs/performance.md) |
-| **Check it** | [Compatibility](docs/compatibility.md) · [Findings](docs/findings.md) · [Implementer notes](docs/implementer-notes.md) · [Leios](docs/leios.md) |
-| **Build on it** | [CONTRIBUTING](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Design rules](docs/design-rules.md) · [Code map](docs/codemap.md) · [Process](docs/process.md) · [Playbooks](docs/playbooks/README.md) · [Models](docs/models.md) · [Reference image](docs/reference-image.md) |
-| **Review it** | [SECURITY](SECURITY.md) · [Threat model](docs/security/threat-model.md) · [External review brief](docs/security/external-review.md) · [Decisions](docs/adr/README.md) · [Designs](docs/design/README.md) · [Licences](docs/licenses.md) |
+| **Run** | [Running the node](docs/running.md) (every `follow` flag, networks, data directories) · [Configuration](docs/running/configuration.md) · [Nix](docs/nix.md) · [Performance](docs/performance.md) |
+| **Check** | [Compatibility](docs/compatibility.md) · [Findings](docs/findings.md) · [Implementer notes](docs/implementer-notes.md) · [Leios](docs/leios.md) |
+| **Build** | [CONTRIBUTING](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Design rules](docs/design-rules.md) · [Code map](docs/codemap.md) · [Process](docs/process.md) · [Playbooks](docs/playbooks/README.md) · [Models](docs/models.md) · [Reference image](docs/reference-image.md) |
+| **Review** | [SECURITY](SECURITY.md) · [Threat model](docs/security/threat-model.md) · [External review brief](docs/security/external-review.md) · [Decisions](docs/adr/README.md) · [Designs](docs/design/README.md) · [Licences](docs/licenses.md) |
 
 ## Project
 
