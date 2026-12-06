@@ -230,10 +230,10 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   and every cited lineage revision must be a start of one of them. One that starts at the pins in force
   and leads elsewhere is pending, a re-pin prepared before it lands: only its form is checked, and it
   binds the moment the pins move to its new ones. Pins in force that no inventory reaches fail, as do pins
-  that moved since the change's base with no inventories leading from the base's pins to them (a release's
-  commit changed in the registry is a re-pin, and a rollback is a movement of its own), an inventory on no
-  path, an edit of an earlier re-pin's list, and the removal of an inventory that was binding at the base. A
-  build's baseline is a full commit the registry records, and never moves.
+  that moved since the change's base unless an inventory on the chain starts at the base's pins (a release's
+  commit changed in the registry is a re-pin), an inventory on no path, an edit of an earlier re-pin's list,
+  and the removal of an inventory that was binding at the base. A rollback, back to pins an established
+  inventory moved away from, is refused: rollbacks are not supported yet (#1664). A build's baseline is a full commit the registry records, and never moves.
 - **Where it runs.** The `reference-inventory` guard (`scripts/guards.json`, so `scripts/preflight` and
   CI's scripts job) reads the checked-in files and the change's base: no network, so it runs on every
   change. CI's scripts job also regenerates lists from upstream (`verify --changed-since HEAD^1`): the

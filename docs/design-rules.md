@@ -959,7 +959,9 @@ cites its upstream file and line at the pinned version, a revision registered in
   Moving a pin is checked too. `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value (or of
   a slot `docs/data/reference-inventory/scope.json` pins, such as the Plutus the Leios build links) that no re-pin
   inventory reaches from the value's baseline, and pins that moved since the change's base, in `ReferenceBuild.scala`,
-  the registry or the scope, with no inventories leading from the base's pins to them (a rollback included). An inventory compares the new pins with the old ones and
+  the registry or the scope, unless an inventory on the value's chain starts at the base's pins; a movement back to
+  pins that an established inventory moved away from (a rollback) is refused until rollbacks are supported
+  ([#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7448513239)). An inventory compares the new pins with the old ones and
   with every earlier revision of the value's line that Scarab's main sources cite; a slot's revision is the one the
   node's `cabal.project` pins wherever it pins that repository. In an inventory the pins in force depend on, the guard
   refuses any item without a decision: a unit of a watched file added, changed or removed; a test case added, changed
