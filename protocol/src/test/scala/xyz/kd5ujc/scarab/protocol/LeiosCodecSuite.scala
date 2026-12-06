@@ -343,8 +343,8 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     val shortHash = bs(0x82, 0x05, 0x58, 0x1f) ++ h.drop(1)
     val chunkedHash = bs(0x82, 0x05, 0x5f, 0x50) ++ h.take(16) ++ bs(0x50) ++ h.drop(16) ++ bs(0xff)
     // an indefinite point is a point, in a body's offer and a closure's alike (the reference's "an
-    // indefinite point", `Test/Consensus/Leios/LeiosNotify/Codec.hs:73-78`); one with a third
-    // item is refused once its two fields are read
+    // indefinite point", `Test/Consensus/Leios/LeiosNotify/Codec.hs:73-78`, ouroboros-consensus
+    // a65b396b); one with a third item is refused once its two fields are read
     assertEquals(
       decodePrefix(State.Busy, bs(0x82, 0x06) ++ indefinite).map(_._1),
       Right(Message.BlockTxsOffer(EbPoint(word64(5), EbHash.fromBytes(h))))
