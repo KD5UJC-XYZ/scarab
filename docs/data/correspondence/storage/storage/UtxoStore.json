@@ -47,7 +47,6 @@
   "def storage.UtxoStore.Coding.mayPayTo": null,
   "def storage.UtxoStore.advance": null,
   "def storage.UtxoStore.complete": null,
-  "def storage.UtxoStore.enteredDijkstra": null,
   "def storage.UtxoStore.materialize": null,
   "def storage.UtxoStore.materializeAddresses": null,
   "def storage.UtxoStore.materializePinned": null,

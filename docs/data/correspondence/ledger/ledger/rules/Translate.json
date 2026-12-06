@@ -11,7 +11,6 @@
   "def ledger.rules.Translate.maryToAlonzo": null,
   "def ledger.rules.Translate.next": null,
   "def ledger.rules.Translate.populateVRFKeyHashes": null,
-  "def ledger.rules.Translate.reencodedInDijkstra": null,
   "def ledger.rules.Translate.shelleyToAllegra": null,
   "def ledger.rules.Translate.upgradeTxOut": null,
   "def ledger.rules.Translate.upgradeUtxo": null,

@@ -138,7 +138,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       // block 33 takes the chain into Dijkstra, and only it
       val crossings = states.indices
         .drop(1)
-        .filter(i => MirrorRules.DijkstraCrossing.of(states(i - 1), states(i)).isDefined)
+        .filter(i => states(i - 1).era != Era.Dijkstra && states(i).era == Era.Dijkstra)
       assertEquals(crossings, IndexedSeq(33))
   }
   test(

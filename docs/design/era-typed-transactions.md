@@ -232,10 +232,10 @@ The persisted form stays exactly as it is: the store keeps no era, as the refere
   configuration, not the persisted chain-dependent state.
 - **A stored output is read into the era that reads it**, as `indexedUnpackM` does. Each era's `fromStored` returns an `Either`: it refuses an output of a later era (the reference's `anachrony`) and a shape the era
   cannot hold.
-- **The invariant this rests on:** an output whose encoding changes at a crossing is rewritten when the chain
-  crosses. Today that is Dijkstra's native reference scripts (`Translate.upgradeUtxo`,
-  `UtxoStore.enteredDijkstra`). A property test checks it over the recorded corpus: reading an output in
-  era N and translating it to the tip gives the same output as reading it at the tip.
+- **The invariant this rests on:** no output's encoding changes at a crossing, so a stored output is never
+  rewritten when the chain crosses. Dijkstra's native reference scripts keep their bytes too, since the Leios
+  build's rc-2026w49 (`Translate.upgradeTxOut`, #1691). A property test checks it over the recorded corpus:
+  reading an output in era N and translating it to the tip gives the same output as reading it at the tip.
 
 Any change to what is stored needs the owner's approval first.
 

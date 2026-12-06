@@ -30,14 +30,14 @@ the reference-only devnet evidence below does not satisfy that condition.
 
 ## Evidence
 
-- **Unit tests:** `DijkstraNotYetSuite`, `DijkstraCodecsSuite`, `DijkstraGenesisSuite`, `DijkstraTranslationSuite`, `DijkstraTxTranslationSuite`, `DijkstraRematchSuite`, `DijkstraCrossingSuite`, `DijkstraStoredOutputsSuite`, `DijkstraStateTranslationSuite`, `DijkstraRulesOracleSuite`, `DijkstraNativeScriptEvalSuite`, `DijkstraHeaderRulesSuite`, `DijkstraHeaderGateSuite`, and for the closure read of an endorser block fetched again in part, `LeiosStoreSuite` and `LeiosBackgroundSuite`.
+- **Unit tests:** `DijkstraNotYetSuite`, `DijkstraCodecsSuite`, `DijkstraGenesisSuite`, `DijkstraTranslationSuite`, `DijkstraTxTranslationSuite`, `DijkstraRematchSuite`, `DijkstraCrossingSuite`, `DijkstraStateTranslationSuite`, `DijkstraRulesOracleSuite`, `DijkstraNativeScriptEvalSuite`, `DijkstraHeaderRulesSuite`, `DijkstraHeaderGateSuite`, and for the closure read of an endorser block fetched again in part, `LeiosStoreSuite` and `LeiosBackgroundSuite`.
 - **Reference oracles** on the Leios build, each with its recorded cases:
   - `scripts/oracle/dijkstra-genesis` (`fixtures/reference/dijkstra-genesis`);
   - `scripts/oracle/dijkstra-translation` (`fixtures/reference/dijkstra-translation`);
   - `scripts/oracle/dijkstra-state-translation` (`fixtures/reference/dijkstra-state-translation`): the ledger's translation of the captured Conway state `fixtures/leios/state/conway-195`, equal byte for byte to `Translate.conwayToDijkstra`'s (`DijkstraStateTranslationSuite`); the consensus parts of the crossing are not compared;
   - `scripts/oracle/dijkstra-crossing` (`fixtures/reference/dijkstra-crossing`);
   - `scripts/oracle/dijkstra-rules` (`fixtures/reference/dijkstra-rules`): individual rules agree on the cases they complete. The era rules, ENTITIES among them, give every case the reference's verdict and bytes.
-- **Stored-output translation:** `DijkstraStoredOutputsSuite` checks the reference translation cases against both memory and RocksDB stores, including bytes, hashes, sizes, totals and spent outputs. The node crossing suite checks entry from earlier eras and that an invalid block never triggers the store pass.
+- **Stored-output translation:** the Leios build's `upgradeTxOut` keeps every output, a native reference script's original bytes included (#1691), so the node runs no pass over its stored outputs at the crossing. `DijkstraTxOutSuite`, `DijkstraTranslationSuite` and `DijkstraNativeScriptSuite` check the reference translation cases: the stored Conway output read at Dijkstra keeps its bytes and its script's hash.
 - **The Leios devnet chain `fixtures/dijkstra-devnet`** (Conway to Dijkstra, from the reference-only cluster of #791):
   - its blocks and headers decode;
   - its Conway blocks replay through the node's rules;

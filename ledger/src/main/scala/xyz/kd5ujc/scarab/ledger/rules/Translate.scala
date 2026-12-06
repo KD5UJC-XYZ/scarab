@@ -490,13 +490,11 @@ object Translate:
     * ([[upgradeTxOut]]). The w47 build (cardano-ledger 9df9f98c) encoded a native reference script
     * anew (`upgradeTimelock`, `Scripts.hs:436-444`); w49 keeps it (#1691). The consensus layer
     * applies the same `upgradeTxOut` to the outputs of the ledger tables (ouroboros-consensus
-    * 2416493b `Cardano/CanHardFork.hs:757-765`).
+    * 2416493b `Cardano/CanHardFork.hs:757-765`), which leaves the node's backing store as it is: no
+    * pass over the stored outputs at the crossing, as at the boundaries before Dijkstra, whose
+    * upgrades keep every output too.
     */
   def upgradeUtxo(utxo: xyz.kd5ujc.scarab.ledger.Utxo): xyz.kd5ujc.scarab.ledger.Utxo = utxo
-
-  /** Whether `upgradeTxOut` may change the output: it holds a native reference script. */
-  def reencodedInDijkstra(out: xyz.kd5ujc.scarab.ledger.TxOut): Boolean =
-    out.scriptRef.exists(_.native.isDefined)
 
   /** `upgradeTxOut` of one output (see [[upgradeUtxo]]): the same output, its bytes those the store
     * keeps for it, as `upgradeBabbageTxOut` carries each field of the compact output and the
