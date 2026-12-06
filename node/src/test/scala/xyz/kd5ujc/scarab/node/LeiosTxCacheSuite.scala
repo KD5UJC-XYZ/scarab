@@ -207,11 +207,11 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
     for
       (all, goOn) <- counting(Int.MaxValue)
-      whole <- cacheOf(r.stored, Vector.empty, parity).flatMap(check(r.stored, _, None, goOn))
+      whole <- cacheOf(r.stored, Vector.empty, protVer).flatMap(check(r.stored, _, None, goOn))
       wholeAsked <- all.get
       (asked, stop) <- counting(10)
       // the first three held already: reapplied, then seven validated in full before the stop
-      cache <- cacheOf(r.stored, r.stored.take(3).map(_._1), parity)
+      cache <- cacheOf(r.stored, r.stored.take(3).map(_._1), protVer)
       stopped <- check(r.stored, cache, None, stop)
       stoppedAsked <- asked.get
       held <- validated(cache, r.stored)
@@ -219,7 +219,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield
       assertEquals((whole, wholeAsked), (EbClosureVerdict.Valid(0, 323), 323))
       assertEquals((stopped, stoppedAsked), (EbClosureVerdict.Stopped, 11))
-      assertEquals(held.take(10), Vector.fill(10)(Some(Right(parity))))
+      assertEquals(held.take(10), Vector.fill(10)(Some(Right(protVer))))
       assertEquals(held.drop(10), Vector.fill(313)(None))
       // validating it again reapplies what the stopped check validated
       assertEquals(again, EbClosureVerdict.Valid(10, 313))
