@@ -352,7 +352,8 @@ object ConwayImp extends Assertions:
       datums: Vector[Node] = Vector.empty,
       integrity: Option[Bytes] = None,
       valid: Boolean = true,
-      ttl: Option[BigInt] = None
+      ttl: Option[BigInt] = None,
+      auxiliaryHash: Option[Bytes] = None
   ):
     def redeemerKey(p: Purpose): Node = p match
       case Purpose.Spending(in)   => B.arr(B.uint(0), B.uint(inputs.toVector.indexOf(in)))
@@ -384,6 +385,7 @@ object ConwayImp extends Assertions:
       Option.when(spec.withdrawals.nonEmpty)(
         5 -> B.cmap(spec.withdrawals.sortBy(_._1.hex).map((a, c) => B.bytes(a) -> B.uint(c))*)
       ),
+      spec.auxiliaryHash.map(h => 7 -> B.bytes(h)),
       spec.mint.map((policy, assets) => 9 -> B.cmap(B.bytes(policy) -> assets)),
       spec.integrity.map(h => 11 -> B.bytes(h)),
       Option.when(spec.collateral.nonEmpty)(13 -> set(spec.collateral)),
@@ -500,19 +502,25 @@ object ConwayImp extends Assertions:
       .updated(9, array(Vector(encoded(Value.UInt(BigInt(major))), encoded(Value.UInt(0)))))
 
   /** A block of `txs` at version `major`, its header as the Imp makes it and then as `modify`
-    * changes it, and its body's transactions as `body` changes them.
+    * changes it, and its body's transactions as `body` changes them; the auxiliary data of a
+    * transaction at its index in `auxiliary`, as its bytes.
     */
   def blockOf(
       major: Int,
       txs: Vector[Built],
-      modify: Vector[Bytes] => Vector[Bytes] = identity
+      modify: Vector[Bytes] => Vector[Bytes] = identity,
+      auxiliary: Map[Int, Bytes] = Map.empty
   ): Bytes =
+    val sorted = auxiliary.toVector.sortBy(_._1)
+    val auxiliaryMap = sorted.foldLeft(
+      Bytes.fromArray(Array((0xa0 + sorted.size).toByte))
+    )((m, e) => m ++ encoded(Value.UInt(BigInt(e._1))) ++ e._2)
     crafted(plain)(
       _ =>
         Vector(
           array(txs.map(_.body)),
           array(txs.map(_.wits)),
-          encoded(Value.Map(Vector.empty)),
+          auxiliaryMap,
           array(txs.zipWithIndex.collect {
             case (t, i) if !t.valid => encoded(Value.UInt(BigInt(i)))
           })
@@ -537,11 +545,15 @@ object ConwayImp extends Assertions:
       xyz.kd5ujc.scarab.ledger.era.ContextsAhead.none[Conway]
     )
 
-  /** [[program]] whose LEDGERS takes the contexts made `ahead` where they are its own (#1499). */
+  /** [[program]] whose LEDGERS takes the contexts made `ahead` where they are its own (#1499), its
+    * scripts decoded by `decoder`, its signatures checked by `verdicts`.
+    */
   def programAhead(raw: Bytes, state: LedgerState[Conway], params: PParams[Conway])(
       evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[Id],
       observing: Option[ConwayBlockRun.Observing],
-      ahead: xyz.kd5ujc.scarab.ledger.era.ContextsAhead[Conway]
+      ahead: xyz.kd5ujc.scarab.ledger.era.ContextsAhead[Conway],
+      decoder: xyz.kd5ujc.scarab.plutus.ScriptDecoder[Id] = ScarabEvaluator.defaultDecoder,
+      verdicts: flat.Verdicts = flat.Verdicts.Direct
   ): ConwayBlockRun.Body =
     ConwayBlockRun.program(
       globals,
@@ -551,8 +563,8 @@ object ConwayImp extends Assertions:
       horizon,
       ShelleyBbodyState[Conway](state, BlocksMade.empty),
       evaluator,
-      flat.Verdicts.Direct,
-      ScarabEvaluator.defaultDecoder,
+      verdicts,
+      decoder,
       slotToPosix,
       observing,
       ahead
