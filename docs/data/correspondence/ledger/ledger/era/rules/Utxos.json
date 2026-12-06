@@ -845,13 +845,16 @@
   },
   "type ledger.era.rules.PpupEvent": {
    "class": "Mirror",
-   "digest": "0f9665a55620db39",
+   "digest": "ef53963064160e90",
    "evidence": [
     "EraUtxosSuite",
     "BabbageUtxosSuite",
-    "AlonzoUtxosSuite"
+    "AlonzoUtxosSuite",
+    "ShelleyEraUtxoSuite",
+    "AllegraEraUtxoSuite",
+    "MaryEraUtxoSuite"
    ],
-   "note": "EraRuleEvent at PPUP as a match type; Conway's VoidEraRule is Nothing; Alonzo's and Babbage's Shelley PpupEvent, the event of its EraRule \"PPUP\" (Babbage/Era.hs:106)",
+   "note": "EraRuleEvent at PPUP as a match type; Conway's VoidEraRule is Nothing; Shelley's to Babbage's Shelley PpupEvent, the event of their EraRule \"PPUP\" (Shelley/Era.hs:215, Allegra/Era.hs:69, Mary/Era.hs:59, Babbage/Era.hs:106)",
    "structure": "differs",
    "upstream": [
     {
@@ -903,18 +906,51 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleEvent \"PPUP\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Era.hs",
+     "lines": [
+      215,
+      215
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"PPUP\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      69,
+      69
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"PPUP\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      59,
+      59
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"PPUP\" MaryEra"
     }
    ]
   },
   "type ledger.era.rules.PpupPredFailure": {
    "class": "Mirror",
-   "digest": "7b236e39cd521956",
+   "digest": "94c148bb6e3f3477",
    "evidence": [
     "EraUtxosSuite",
     "BabbageUtxosSuite",
-    "AlonzoUtxosSuite"
+    "AlonzoUtxosSuite",
+    "ShelleyEraUtxoSuite",
+    "AllegraEraUtxoSuite",
+    "MaryEraUtxoSuite"
    ],
-   "note": "EraRuleFailure at PPUP as a match type; Conway's VoidEraRule is Nothing; Alonzo's and Babbage's ShelleyPpupPredFailure (Alonzo/Rules/Ppup.hs:12, Babbage/Rules/Ppup.hs:12)",
+   "note": "EraRuleFailure at PPUP as a match type; Conway's VoidEraRule is Nothing; Shelley's own, and Allegra's, Mary's, Alonzo's and Babbage's ShelleyPpupPredFailure (Allegra/Rules/Ppup.hs:12, Mary/Rules/Ppup.hs:12, Alonzo/Rules/Ppup.hs:12, Babbage/Rules/Ppup.hs:12)",
    "structure": "differs",
    "upstream": [
     {
@@ -966,6 +1002,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"PPUP\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ppup.hs",
+     "lines": [
+      109,
+      109
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"PPUP\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ppup.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"PPUP\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ppup.hs",
+     "lines": [
+      12,
+      12
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"PPUP\" MaryEra"
     }
    ]
   },

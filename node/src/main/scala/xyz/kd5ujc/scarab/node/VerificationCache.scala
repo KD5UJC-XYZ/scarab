@@ -403,16 +403,10 @@ final class VerificationCache private (
       val b = p.envelope
       val key = HeaderKey(b.header.hash, config.slotsPerKesPeriod, config.maxKesEvolutions)
       val triples = (p match
-        case Prepared.Flat(_, txs) =>
-          txs
-            .flatMap(_.toOption)
-            .flatMap { tx =>
-              val id = tx.body.id
-              (tx.witnesses.vkeys ++ tx.witnesses.bootstrap.map(w => w.vkey -> w.signature)).map {
-                (vkey, signature) => WitnessKey(vkey, signature, id)
-              }
-            }
         // the checks the era's UTXOW asks for, exactly (`verifiedWitsAsked`)
+        case Prepared.Shelley(read) => asked(read.block.blockBody)
+        case Prepared.Allegra(read) => asked(read.block.blockBody)
+        case Prepared.Mary(read)    => asked(read.block.blockBody)
         case Prepared.Alonzo(read) =>
           read.block.fold(_ => Vector.empty[WitnessKey], b => asked(b.blockBody))
         case Prepared.Babbage(read) =>

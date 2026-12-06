@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TxOut,
   Utxo
 }
-import xyz.kd5ujc.scarab.ledger.rules.{PreConway, Sts, Tick, TickFailure}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, PreConway, Sts, Tick, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -44,7 +44,7 @@ import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.{
-  EarlierLedger,
+  PoolLedger,
   LocalSubmission,
   MempoolEnv,
   ConwayPoolLedger,
@@ -237,38 +237,10 @@ class ReferenceRefusalSuite extends FunSuite:
     case RefusalEra.Babbage => replayPreConway[Babbage](c, rc, rules)
     case RefusalEra.Conway  => replayConway(c, rc, rules)
 
-  /** The recorded state of a case of era `E`, with its UTxO, read in the layout of the corpus's
-    * build, and the environment of its genesis with the ledger following `rules`.
-    */
-  private def recorded[E <: EraTag](c: Corpus, rc: RefusalCase, rules: ReferenceBuild)(using
-      ShelleyBasedEra[E]
-  ): Either[ReplayProblem, Recorded[E]] =
-    for
-      setup <- RecordedLeiosSetup
-        .fromFiles(rules)(name => c.genesis.get(name).map(_.toArray))
-        .leftMap(ReplayProblem.Genesis(_))
-      state <- c.states.get(rc.state).toRight(ReplayProblem.NoFile(rc.state))
-      utxoBytes <- c.utxos.get(rc.utxo).toRight(ReplayProblem.NoFile(rc.utxo))
-      codecs <- stateCodecs(c.build).leftMap(ReplayProblem.Layout(_))
-      nes <- codecs
-        .newEpochState[E]
-        .decodeBytes(state, HaskellState.limits)
-        .leftMap(ReplayProblem.State(_))
-      utxo <- UtxoCodecs.utxo.decodeBytes(utxoBytes).leftMap(ReplayProblem.Utxo(_))
-    yield Recorded(
-      withUtxo(nes, utxo),
-      MempoolEnv(
-        setup.globals,
-        setup.geometry,
-        xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
-        xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder
-      )
-    )
-
   /** A pre-Conway case through Scarab's own path, as a Conway case goes: `LocalSubmission.unwrap`,
     * a mempool whose ledger is the reference's state ticked to the successor of the recorded tip
-    * (an [[EarlierLedger]], whose rule is the era's LEDGER), `MempoolState.add`, and
-    * `LocalSubmission.reasonItem` in the era's encoding.
+    * (the pool's ledger of the era, [[PoolLedger.of]], whose rule is the era's LEDGER on the era's
+    * types), `MempoolState.add`, and `LocalSubmission.reasonItem` in the era's encoding.
     */
   private def replayPreConway[E <: EraTag](c: Corpus, rc: RefusalCase, rules: ReferenceBuild)(using
       pre: PreConway[E]
@@ -281,7 +253,8 @@ class ReferenceRefusalSuite extends FunSuite:
         .fromBigInt(rc.tipSlot + 1)
         .leftMap(e => ReplayProblem.Tick(TickFailure.Vocab(e)))
       ticked <- Sts(Tick.sts[E])(env.rules, (), at.nes, slot).leftMap(ReplayProblem.Tick(_))
-      ledger = EarlierLedger(pre, ticked.es.ls, ticked.es.chainAccount, ticked.epoch.toBigInt)
+      of <- PoolLedger.of(EraNes.InEra(pre.era, ticked), rules).leftMap(ReplayProblem.Pool(_))
+      ledger <- of.leftMap(ReplayProblem.NoLedger(_))
       pool <- admitted(MempoolState.empty(Right(ledger), rc.tipSlot, None), rc, env, rc.era.wire)
     yield submitted(pool, rc, env, rc.era.wire)
 
@@ -468,7 +441,7 @@ object ReferenceRefusalSuite:
     given Decoder[Family] = Decoder.decodeString.emap(n => byName.get(n).toRight(s"family $n"))
 
   /** The reference's state with its UTxO, which UTxO-HD keeps out of `DebugNewEpochState`. */
-  private def withUtxo[E <: EraTag](
+  private[ntc] def withUtxo[E <: EraTag](
       nes: NewEpochState[E],
       utxo: Map[TxIn, TxOut]
   ): NewEpochState[E] =
@@ -478,6 +451,34 @@ object ReferenceRefusalSuite:
 
   /** A case's recorded state, with its UTxO, and the environment of the corpus genesis. */
   final case class Recorded[E <: EraTag](nes: NewEpochState[E], env: MempoolEnv)
+
+  /** The recorded state of a case of era `E`, with its UTxO, read in the layout of the corpus's
+    * build, and the environment of its genesis with the ledger following `rules`.
+    */
+  def recorded[E <: EraTag](c: Corpus, rc: RefusalCase, rules: ReferenceBuild)(using
+      ShelleyBasedEra[E]
+  ): Either[ReplayProblem, Recorded[E]] =
+    for
+      setup <- RecordedLeiosSetup
+        .fromFiles(rules)(name => c.genesis.get(name).map(_.toArray))
+        .leftMap(ReplayProblem.Genesis(_))
+      state <- c.states.get(rc.state).toRight(ReplayProblem.NoFile(rc.state))
+      utxoBytes <- c.utxos.get(rc.utxo).toRight(ReplayProblem.NoFile(rc.utxo))
+      codecs <- stateCodecs(c.build).leftMap(ReplayProblem.Layout(_))
+      nes <- codecs
+        .newEpochState[E]
+        .decodeBytes(state, HaskellState.limits)
+        .leftMap(ReplayProblem.State(_))
+      utxo <- UtxoCodecs.utxo.decodeBytes(utxoBytes).leftMap(ReplayProblem.Utxo(_))
+    yield Recorded(
+      withUtxo(nes, utxo),
+      MempoolEnv(
+        setup.globals,
+        setup.geometry,
+        xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
+        xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder
+      )
+    )
 
   enum Judgement:
     case Refused(reason: Bytes)
@@ -504,6 +505,8 @@ object ReferenceRefusalSuite:
     case Utxo(error: DecodeError)
     case Tick(failure: TickFailure)
     case Params(error: xyz.kd5ujc.scarab.ledger.era.PParamsError)
+    case Pool(failure: PoolLedger.Failure)
+    case NoLedger(why: xyz.kd5ujc.scarab.node.read.ConwayView.Unavailable)
     case Item
     case Transaction(error: LedgerDecodeError)
     case Before(index: Int, judgement: Judgement)
@@ -517,6 +520,8 @@ object ReferenceRefusalSuite:
       case Utxo(e)        => s"the reference's UTxO does not decode: ${e.render}"
       case Tick(f)        => s"the state does not tick to the next slot: ${f.show}"
       case Params(e)      => s"the parameters in force are not Conway's: $e"
+      case Pool(f)        => s"the pool has no ledger of the state: $f"
+      case NoLedger(why)  => s"the pool has no ledger of the state: $why"
       case Item           => "the case's item is not `[expected era index, #6.24(tx)]`"
       case Transaction(e) => s"Scarab does not decode the transaction: ${e.message}"
       case Before(i, j) =>

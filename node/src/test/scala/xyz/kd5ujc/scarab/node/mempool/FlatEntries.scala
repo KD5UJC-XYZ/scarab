@@ -9,7 +9,9 @@ import xyz.kd5ujc.scarab.ledger.Tx
 object FlatEntries:
   extension (entry: Entry)
     def tx: Tx = entry.held match
-      case Held.Flat(_, _, tx) => tx
+      case Held.InEarlier(held) =>
+        Tx.fromBlock(held.read.parts, held.read.protocolEra)
+          .fold(e => munit.Assertions.fail(s"the parts of a held transaction: $e"), identity)
       case Held.InConway(held) =>
         Tx.fromBlock(held.read.parts, xyz.kd5ujc.scarab.protocol.Era.Conway)
           .fold(e => munit.Assertions.fail(s"the parts of a held Conway transaction: $e"), identity)

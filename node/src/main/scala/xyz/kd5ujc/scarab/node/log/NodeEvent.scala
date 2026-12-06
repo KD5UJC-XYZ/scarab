@@ -74,6 +74,11 @@ enum NodeEvent:
     */
   case UnstableReferenceBuild(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
 
+  /** `--network`: the node reads the official files of `network` built into it, the set
+    * [[xyz.kd5ujc.scarab.node.OfficialNetwork]] pins (#1635).
+    */
+  case OfficialConfiguration(network: xyz.kd5ujc.scarab.node.OfficialNetwork)
+
   /** The configuration of a genesis directory (`--genesis-dir`) has top-level keys the node does
     * not read ([[NodeConfig.ignoredKeys]]), in the file's order.
     */
@@ -469,6 +474,15 @@ object NodeEvent:
       EventKind.UnstableReferenceBuild.line(
         "build" -> build.name.asJson,
         "experimentalHardForksEnabled" -> false.asJson
+      )
+    case OfficialConfiguration(network) =>
+      import xyz.kd5ujc.scarab.node.OfficialNetwork
+      EventKind.OfficialConfiguration.line(
+        "network" -> network.label.asJson,
+        "page" -> OfficialNetwork.page(network).toString.asJson,
+        "repository" -> OfficialNetwork.Repository.toString.asJson,
+        "revision" -> OfficialNetwork.Revision.asJson,
+        "retrieved" -> OfficialNetwork.Retrieved.toString.asJson
       )
     case ConfigKeysIgnored(keys) => EventKind.ConfigKeysIgnored.line("keys" -> keys.toList.asJson)
     case Listening(address)      => EventKind.Listening.line("address" -> address.asJson)

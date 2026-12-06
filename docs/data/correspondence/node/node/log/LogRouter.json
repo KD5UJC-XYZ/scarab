@@ -1,0 +1,30 @@
+{
+ "baseline": {
+  "class node.log.RotatingFile": null,
+  "class node.log.RotatingFile.Open": null,
+  "def node.log.FileCalls#move": null,
+  "def node.log.FileCalls#open": null,
+  "def node.log.LogRouter.reporting": null,
+  "def node.log.LogRouter.resource": null,
+  "def node.log.LogRouter.routed": null,
+  "def node.log.RotatingFile#settle": null,
+  "def node.log.RotatingFile#write": null,
+  "def node.log.RotatingFile.State#taken": null,
+  "def node.log.RotatingFile.resource": null,
+  "def node.log.SinkError#text": null,
+  "def node.log.SinkReport#text": null,
+  "def node.log.SinkReport.toStderr": null,
+  "enum node.log.SinkError": null,
+  "enum node.log.SinkReport": null,
+  "object node.log.FileCalls": null,
+  "object node.log.LogRouter": null,
+  "object node.log.RotatingFile": null,
+  "object node.log.RotatingFile.Released": null,
+  "object node.log.RotatingFile.Shut": null,
+  "object node.log.SinkReport": null,
+  "trait node.log.FileCalls": null,
+  "trait node.log.RotatingFile.State": null,
+  "val node.log.FileCalls.real": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala"
+}

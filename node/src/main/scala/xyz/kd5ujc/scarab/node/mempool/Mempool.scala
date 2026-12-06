@@ -281,9 +281,15 @@ object Mempool:
             _: LedgerFailure.PoolParamsLayout | _: LedgerFailure.NativeScriptUnread
           ) =>
         None
-      case _: Rejection.Malformed | _: Rejection.AlreadyHeld | _: Rejection.Limits |
-          _: Rejection.Full | _: Rejection.WrongEra | _: Rejection.NoLedger | _: Rejection.TooSlow |
-          _: Rejection.DijkstraRefused | _: Rejection.ConwayRefused =>
+      // no verdict on a transaction of an era from Shelley to Babbage, as on a Conway one
+      case Rejection.EarlierUnjudged(_, cause) =>
+        cause match
+          case EarlierUnjudged.Unavailable(_) | EarlierUnjudged.Projection(_) =>
+            Some(NetworkError.Unjudged(Protocols.TxSubmission2, cause))
+          case EarlierUnjudged.UtxoState(_) | EarlierUnjudged.GovStateRead(_) => None
+      case _: Rejection.Malformed | _: Rejection.AlreadyHeld | _: Rejection.Full |
+          _: Rejection.WrongEra | _: Rejection.NoLedger | _: Rejection.TooSlow |
+          _: Rejection.DijkstraRefused | _: Rejection.ConwayRefused | _: Rejection.EarlierRefused =>
         None
 
   /** The refusal of a validation that took `took` in the era of the pool's ledger, `ledger`, if the
@@ -510,7 +516,8 @@ object Mempool:
                     Left(
                       failure @ (Rejection.RulesDefect(_) | Rejection.InputDefect(_) | Rejection
                         .Ledger(_: LedgerFailure.Unavailable | _: LedgerFailure.Unverifiable) |
-                      Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _))
+                      Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
+                      Rejection.EarlierUnjudged(_, _))
                     )
                   ),
                   _

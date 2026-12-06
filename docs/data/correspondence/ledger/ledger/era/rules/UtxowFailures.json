@@ -2,12 +2,27 @@
  "entries": {
   "def ledger.era.rules.EmbedUtxoInUtxow#wrapEvent": {
    "class": "Mirror",
-   "digest": "f30c3365ce5b966c",
+   "digest": "9d9164343c7aa32e",
    "evidence": [
-    "EraUtxoSuite"
+    "EraUtxoSuite",
+    "ShelleyEraUtxowSuite",
+    "AllegraEraUtxowSuite",
+    "MaryEraUtxowSuite",
+    "AlonzoUtxowSuite"
    ],
-   "structure": "same",
+   "note": "UTXO's event is the era's (Event (EraRule \"UTXO\" era), the UtxoEvent family), which each instance's era reduces to the type its reference instance equates it with",
+   "structure": "differs",
    "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      337,
+      337
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "wrapEvent"
+    },
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Utxow.hs",
      "lines": [
@@ -57,6 +72,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "injectFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectUtxowFailure.allegraShelleyUtxo": {
+   "class": "Mirror",
+   "digest": "2c2e133b427fcc97",
+   "evidence": [
+    "AllegraEraUtxowSuite"
+   ],
+   "note": "a function of the build's injection of Shelley's UTXO failures (InjectShelleyUtxoFailure), which the reference's one build has as an instance",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      33,
+      34
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\" Shelley.ShelleyUtxoPredFailure AllegraEra"
     }
    ]
   },
@@ -127,10 +163,22 @@
    "class": "Mirror",
    "digest": "dc1636ae0e5c2b21",
    "evidence": [
-    "EraUtxoSuite"
+    "EraUtxoSuite",
+    "AlonzoUtxowSuite"
    ],
+   "note": "the bodies of the instances over the UTXO injection whose declarations leave them to this key: Alonzo's (alonzoUtxo, ShelleyInAlonzoUtxowPredFailure . Shelley.UtxoFailure . injectFailure) and Conway's (conwayUtxo, UtxoFailure . injectFailure), each the reference's composition",
    "structure": "same",
    "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
+     "lines": [
+      125,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\""
+    },
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Utxow.hs",
      "lines": [
@@ -140,6 +188,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "injectFailure = UtxoFailure . injectFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectUtxowFailure.maryShelleyUtxo": {
+   "class": "Mirror",
+   "digest": "29cd8a53ea132f3f",
+   "evidence": [
+    "MaryEraUtxowSuite"
+   ],
+   "note": "a function of the build's injection of Shelley's UTXO failures (InjectShelleyUtxoFailure), which the reference's one build has as an instance",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Utxow.hs",
+     "lines": [
+      21,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\" Shelley.ShelleyUtxoPredFailure MaryEra"
     }
    ]
   },
@@ -268,9 +337,29 @@
     }
    ]
   },
+  "given ledger.era.rules.EmbedUtxoInUtxow.allegra": {
+   "class": "Mirror",
+   "digest": "d8a341621408bc40",
+   "evidence": [
+    "AllegraEraUtxowSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      73,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXO era) (UTXOW era)"
+    }
+   ]
+  },
   "given ledger.era.rules.EmbedUtxoInUtxow.alonzo": {
    "class": "Mirror",
-   "digest": "6cbddec747a44629",
+   "digest": "a6706ef03b4bc636",
    "evidence": [
     "AlonzoUtxowSuite"
    ],
@@ -290,7 +379,7 @@
   },
   "given ledger.era.rules.EmbedUtxoInUtxow.babbage": {
    "class": "Mirror",
-   "digest": "103eb326ee717142",
+   "digest": "a011f80b773f29e6",
    "evidence": [
     "BabbageUtxowSuite"
    ],
@@ -310,7 +399,7 @@
   },
   "given ledger.era.rules.EmbedUtxoInUtxow.conway": {
    "class": "Mirror",
-   "digest": "a848f2ff75bf0fd4",
+   "digest": "b44ad40a2a2aa09c",
    "evidence": [
     "EraUtxoSuite"
    ],
@@ -330,7 +419,7 @@
   },
   "given ledger.era.rules.EmbedUtxoInUtxow.dijkstra": {
    "class": "Mirror",
-   "digest": "a885a1d63b07aee8",
+   "digest": "f3e2147960c5d582",
    "structure": "same",
    "upstream": [
     {
@@ -342,6 +431,67 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Embed (UTXO era) (UTXOW era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedUtxoInUtxow.mary": {
+   "class": "Mirror",
+   "digest": "47849593f6115f33",
+   "evidence": [
+    "MaryEraUtxowSuite"
+   ],
+   "note": "Allegra's instance, which Mary's UTXO and UTXOW take",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      73,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXO era) (UTXOW era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedUtxoInUtxow.shelley": {
+   "class": "Mirror",
+   "digest": "6a76a91e85fbfda2",
+   "evidence": [
+    "ShelleyEraUtxowSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      328,
+      337
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXO era) (UTXOW era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxowFailure.allegra": {
+   "class": "Mirror",
+   "digest": "0e485c06826885a4",
+   "evidence": [
+    "AllegraEraUtxowSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      28,
+      28
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\" Shelley.ShelleyUtxowPredFailure AllegraEra"
     }
    ]
   },
@@ -663,6 +813,27 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectUtxowFailure.given_allegraUtxo_F_using": {
+   "class": "Mirror",
+   "digest": "46dbdf40fb56682f",
+   "evidence": [
+    "AllegraEraUtxowSuite"
+   ],
+   "note": "the reference's instances for the failure types Allegra's UTXO injects (Allegra's UTXO and PPUP), each Shelley.UtxoFailure . injectFailure, as one instance over the UTXO injection; Shelley's, which differs by build, is allegraShelleyUtxo",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      30,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\""
+    }
+   ]
+  },
   "given ledger.era.rules.InjectUtxowFailure.given_babbageUtxo_F_using": {
    "class": "Mirror",
    "digest": "6a89010873ad7b5c",
@@ -699,6 +870,88 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"UTXOW\" DijkstraUtxoPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxowFailure.given_shelleyUtxo_F_using": {
+   "class": "Mirror",
+   "digest": "f024a5ee0447592f",
+   "evidence": [
+    "ShelleyEraUtxowSuite"
+   ],
+   "note": "the reference's instances for the failure types Shelley's UTXO injects (Shelley's UTXO, whose injection is the identity, and PPUP), each UtxoFailure . injectFailure, as one instance over the UTXO injection",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      138,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\""
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxowFailure.mary": {
+   "class": "Mirror",
+   "digest": "57494a5149193ecc",
+   "evidence": [
+    "MaryEraUtxowSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Utxow.hs",
+     "lines": [
+      16,
+      16
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\" Shelley.ShelleyUtxowPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxowFailure.maryUtxo": {
+   "class": "Mirror",
+   "digest": "aa2d719de78196c8",
+   "evidence": [
+    "MaryEraUtxowSuite"
+   ],
+   "note": "the reference's instances for the failure types Mary's UTXO (Allegra's) injects (Allegra's UTXO and PPUP), each Shelley.UtxoFailure . injectFailure, as one instance over the UTXO injection; Shelley's, which differs by build, is maryShelleyUtxo",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Utxow.hs",
+     "lines": [
+      18,
+      25
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\""
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectUtxowFailure.shelley": {
+   "class": "Mirror",
+   "digest": "3d24384d598a9004",
+   "evidence": [
+    "ShelleyEraUtxowSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      136,
+      136
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"UTXOW\" ShelleyUtxowPredFailure ShelleyEra"
     }
    ]
   },
@@ -748,13 +1001,16 @@
   },
   "type ledger.era.rules.MirSigners": {
    "class": "Mirror",
-   "digest": "53847e6bdf0d1b5b",
+   "digest": "de4d80b66bbf5fc8",
    "evidence": [
     "AlonzoUtxowSuite",
     "BabbageUtxowSuite",
-    "ConwayUtxowChecksSuite"
+    "ConwayUtxowChecksSuite",
+    "ShelleyEraUtxowSuite",
+    "AllegraEraUtxowSuite",
+    "MaryEraUtxowSuite"
    ],
-   "note": "the signers of the MIR quorum's failure by era, Nothing at Conway, where the reference's injection calls the failure impossible. Its observable behaviour is the reference's: the case is impossible at Conway in both, and the compiler enforces what the reference asserts with `error`, as absurdEraRule does for PPUP.; Alonzo's and Babbage's a set (Shelley/Rules/Utxow.hs:121)",
+   "note": "the signers of the MIR quorum's failure by era, Nothing at Conway, where the reference's injection calls the failure impossible. Its observable behaviour is the reference's: the case is impossible at Conway in both, and the compiler enforces what the reference asserts with `error`, as absurdEraRule does for PPUP.; Shelley's, Allegra's, Mary's, Alonzo's and Babbage's a set (Shelley/Rules/Utxow.hs:121)",
    "structure": "differs",
    "upstream": [
     {
@@ -791,13 +1047,16 @@
   },
   "type ledger.era.rules.UtxoEvent": {
    "class": "Mirror",
-   "digest": "da8a01bf205c4638",
+   "digest": "7a57813450ebb541",
    "evidence": [
     "AlonzoUtxoSuite",
     "BabbageUtxoSuite",
-    "EraUtxoSuite"
+    "EraUtxoSuite",
+    "ShelleyEraUtxoSuite",
+    "AllegraEraUtxoSuite",
+    "MaryEraUtxoSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule UTXO as a match type; Alonzo's and Babbage's, which have no EraRuleEvent instance at the pin, the Event of their UTXO",
+   "note": "the type family EraRuleEvent at the rule UTXO as a match type; Shelley's, Allegra's (which Mary's is), Alonzo's and Babbage's, which have no EraRuleEvent instance at the pin, the Event of their UTXO",
    "structure": "differs",
    "upstream": [
     {
@@ -839,18 +1098,41 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "Event (UTXO era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxo.hs",
+     "lines": [
+      288,
+      288
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Event (UTXO era)"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxo.hs",
+     "lines": [
+      309,
+      309
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Event (UTXO era)"
     }
    ]
   },
   "type ledger.era.rules.UtxowEvent": {
    "class": "Mirror",
-   "digest": "cf4dfcb4601c5579",
+   "digest": "d153349d671a6a3a",
    "evidence": [
     "AlonzoUtxowSuite",
     "BabbageUtxowSuite",
-    "EraUtxoSuite"
+    "EraUtxoSuite",
+    "ShelleyEraUtxowSuite",
+    "AllegraEraUtxowSuite",
+    "MaryEraUtxowSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule UTXOW as a match type; Alonzo's and Babbage's the Event of their rule, which has no EraRuleEvent instance at f649f975",
+   "note": "the type family EraRuleEvent at the rule UTXOW as a match type; Shelley's, Allegra's (which Mary's is), Alonzo's and Babbage's the Event of their rule, which has no EraRuleEvent instance at f649f975",
    "structure": "differs",
    "upstream": [
     {
@@ -892,18 +1174,41 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "type Event (UTXOW era) = Alonzo.AlonzoUtxowEvent era"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      361,
+      361
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type Event (UTXOW era) = ShelleyUtxowEvent era"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      65,
+      65
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type Event (UTXOW era) = Shelley.ShelleyUtxowEvent era"
     }
    ]
   },
   "type ledger.era.rules.UtxowPredFailure": {
    "class": "Mirror",
-   "digest": "9ec8f309c86f7ad6",
+   "digest": "0d0b09017d1a56f4",
    "evidence": [
     "AlonzoUtxowSuite",
     "BabbageUtxowSuite",
-    "EraUtxoSuite"
+    "EraUtxoSuite",
+    "ShelleyEraUtxowSuite",
+    "AllegraEraUtxowSuite",
+    "MaryEraUtxowSuite"
    ],
-   "note": "the type family EraRuleFailure at the rule UTXOW as a match type with the eras whose UTXOW is typed",
+   "note": "the type family EraRuleFailure at the rule UTXOW as a match type with the eras whose UTXOW is typed; Shelley's failure in Shelley, Allegra and Mary",
    "structure": "differs",
    "upstream": [
     {
@@ -955,6 +1260,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"UTXOW\" BabbageEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      134,
+      134
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"UTXOW\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Utxow.hs",
+     "lines": [
+      26,
+      26
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"UTXOW\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Utxow.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"UTXOW\" MaryEra"
     }
    ]
   }

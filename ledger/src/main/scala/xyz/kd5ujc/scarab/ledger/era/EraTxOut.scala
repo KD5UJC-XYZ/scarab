@@ -153,6 +153,39 @@ object StoredTxOut:
       xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut.fromStored(out)
     def storedValue(value: Value[Dijkstra]): xyz.kd5ujc.scarab.ledger.Value = value.stored
 
+/** `getMinCoinTxOut`, the member of `EraTxOut` (`Core.hs:398-399`, cardano-ledger f649f975), for
+  * the eras whose UTXO reaches it through the class: Shelley's, Allegra's and Mary's
+  * (`validateOutputTooSmallUTxO`, `Shelley/Rules/Utxo.hs:520-537`,
+  * `Allegra/Rules/Utxo.hs:260-278`). Apart from [[EraTxOut]] until every era's instance has the
+  * member (#85): Alonzo's and Babbage's are still functions ([[AlonzoTxOuts.getMinCoinTxOut]],
+  * [[BabbageTxOuts.babbageMinUTxOValue]]), which their predicates call.
+  */
+trait MinCoinTxOut[E <: EraTag]:
+  /** The least lovelace of the output `txOut` under the parameters `pp`. */
+  def getMinCoinTxOut(pp: PParams[E], txOut: TxOut[E]): Coin
+
+object MinCoinTxOut:
+  /** Shelley's: `ppMinUTxOValue`, whatever the output (`Shelley/TxOut.hs:94`, cardano-ledger
+    * f649f975).
+    */
+  given shelley: MinCoinTxOut[Shelley] with
+    def getMinCoinTxOut(pp: PParams[Shelley], txOut: TxOut[Shelley]): Coin =
+      xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxOut.getMinCoinTxOut(pp, txOut)
+
+  /** Allegra's: `ppMinUTxOValue`, whatever the output (`Allegra/TxOut.hs:31`, cardano-ledger
+    * f649f975).
+    */
+  given allegra: MinCoinTxOut[Allegra] with
+    def getMinCoinTxOut(pp: PParams[Allegra], txOut: TxOut[Allegra]): Coin =
+      xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut.getMinCoinTxOut(pp, txOut)
+
+  /** Mary's: `ppMinUTxOValue` scaled to the output's value (`Mary/TxOut.hs:33`, cardano-ledger
+    * f649f975).
+    */
+  given mary: MinCoinTxOut[Mary] with
+    def getMinCoinTxOut(pp: PParams[Mary], txOut: TxOut[Mary]): Coin =
+      xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut.getMinCoinTxOut(pp, txOut)
+
 /** The functions of Alonzo's outputs (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxOut.hs`,
   * cardano-ledger f649f975).
   */

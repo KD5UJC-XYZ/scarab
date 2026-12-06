@@ -1164,47 +1164,62 @@ object Targets:
       )
     )
 
-  /** Shelley's era decoders (#85) against the flat decoder at Shelley, the path the node runs for
-    * Shelley, at every layout: its body, its certificates in a body, its witness set, its auxiliary
-    * data, its transaction in its submitted and its block form, and its block body. The two give
-    * the same verdict, a refusal of the era's decoder is a decoder's, and an accepted value is the
-    * flat value field by field (`ShelleyTestKit`'s differences). The refusal's case is not
-    * compared: the era's update decoder names its own site (`ShelleyTxDifferentialSuite`). Each
-    * reads its input once in the flat decoder and once in the era's at each layout.
+  /** What the differential targets of Shelley's, Allegra's and Mary's era decoders (#85) share.
+    * Each holds an era's decoder to the flat decoder at that era, the path the node runs for it, at
+    * every layout: the two give the same verdict, a refusal of the era's decoder is a decoder's,
+    * and an accepted value is the flat value field by field (the era's test kit's differences). The
+    * refusal's case is not compared: the era's update decoder names its own site (the eras'
+    * differential suites). Each reads its input once in the flat decoder and once in the era's at
+    * each layout, within the allocation bound of those decoders (`perByte`).
     */
-  private val shelley: Vector[Target] =
+  private[fuzz] object EarlyEras:
     import xyz.kd5ujc.scarab.codec.Value
-    import xyz.kd5ujc.scarab.ledger.era.{DecodedBlock, EraTxError}
-    import xyz.kd5ujc.scarab.ledger.era.shelley.{
-      ShelleyTestKit,
-      ShelleyTx,
-      ShelleyTxAuxData,
-      ShelleyTxBody,
-      ShelleyTxWits
-    }
-    val layouts = StateLayout.values.toVector
-    val perByte = 2500L * (1 + layouts.length)
+    import xyz.kd5ujc.scarab.ledger.era.{DecodedBlock, EraTxError, ShelleyBlockBody, TxLevel}
+    import xyz.kd5ujc.scarab.ledger.era.Tx as LevelTx
+    import xyz.kd5ujc.scarab.ledger.state.EraTag
+
+    val layouts: Vector[StateLayout] = StateLayout.values.toVector
+    val perByte: Long = 2500L * (1 + layouts.length)
     def hexBytes(h: String): Bytes = Bytes.fromHex(h).fold(e => sys.error(e.toString), identity)
-    def tag(rule: String) = s"shelley:$rule"
+
     // the reference's body of one input, one output, a fee and a time to live, with key 4 added:
-    // a certificate list read as a body's (`ShelleyTxDifferentialSuite`)
-    val base = hexBytes(
+    // a certificate list read as a body's (`ShelleyTxDifferentialSuite`); Allegra's and Mary's
+    // bodies read the time to live as their validity interval's end
+    val base: Bytes = hexBytes(
       "a50081825820111111111111111111111111111111111111111111111111111111111111111100018182581d61" +
         "222222222222222222222222222222222222222222222222222222221a001e8480021a00030d40031903e804"
     )
-    def certLists: Vector[Array[Byte]] =
-      Corpus
-        .txBodies(Era.Shelley)
-        .flatMap(b =>
-          Cbor
-            .decode(Bytes.fromArray(b))
-            .toOption
-            .toVector
-            .flatMap(_.value match
-              case Value.Map(kvs) =>
-                kvs.collect { case (k, v) if k.value == Value.UInt(4) => v.original.toArray }
-              case _ => Vector.empty)
+
+    // the same body before and after its output's value: a value read as an output's
+    val beforeValue: Bytes = hexBytes(
+      "a40081825820111111111111111111111111111111111111111111111111111111111111111100018182581d61" +
+        "22222222222222222222222222222222222222222222222222222222"
+    )
+    val afterValue: Bytes = hexBytes("021a00030d40031903e8")
+    // `base` with key 9 in place of key 4: a mint read as a body's
+    val mintBase: Bytes = base.take(base.size - 1) ++ hexBytes("09")
+
+    /** The recorded blocks of `era` with transactions, and a few without (most of the era walk's
+      * are empty), and the reference's recorded block bodies after a recorded header.
+      */
+    def recordedBlockSeeds(era: Era, blockTag: Byte): Vector[Array[Byte]] =
+      val (full, empty) = Corpus
+        .recordedBlocks(era)
+        .partition(b =>
+          Block.decodeShelley(Bytes.fromArray(b)).toOption.exists {
+            case s: Block.Shelley => s.transactions.nonEmpty
+            case _                => false
+          }
         )
+      full ++ empty.take(10) ++ Corpus.referenceBlocks(era, blockTag)
+
+    /** The reference's rows of `era` and `kind` from the corpora the typed loader does not read. */
+    def cases(era: Era, kind: Corpus.CaseKind): Vector[Array[Byte]] =
+      Corpus.referenceCases(era, kind).map(_.bytes)
+
+    /** The certificate lists of `bodies`, and the recorded lists that unregister a credential. */
+    def certLists(bodies: Vector[Array[Byte]]): Vector[Array[Byte]] =
+      Corpus.bodyField(bodies, 4) ++ Corpus.recordedUnregistrations
 
     /** The verdicts both ways: alike, a refusal of the era's a decoder's, and an accepted value the
       * flat one. Whether the era's decoder accepted.
@@ -1227,20 +1242,92 @@ object Targets:
           e.isRight
         }
         .forall(identity)
+
     def target(name: String, seeds: () => Vector[Array[Byte]])(check: Bytes => Boolean): Target =
       Target(name, seeds, in => Probe.run(name, in, perByte = perByte)(seen(name, check(raw(in)))))
+
+    /** A block of `era` read by the era's block body reader against the flat block's transactions:
+      * alike, with the body's hash and size computed from the input's own segments apart from both
+      * decoders, its size the flat block's, and each transaction the flat one field by field.
+      */
+    def blockBody[E <: EraTag](name: String, era: Era)(
+        read: (DecodedBlock, StateLayout) => Either[EraTxError, ShelleyBlockBody[E]],
+        txDifferences: (LevelTx[TxLevel.Top, E], Tx, StateLayout) => Vector[String]
+    )(b: Bytes): Boolean =
+      DecodedBlock.decode(b) match
+        case Right(Right(d)) if d.block.era == era =>
+          val flat = d.block.transactions.traverse(Tx.fromBlock(_, era))
+          // the three segments after the header, from the input's own bytes (split as the
+          // reference reads a block, its detached records among them, by the production shape of
+          // a block, `DetachedRecords.Shapes.block`): the body's hash is the Blake2b-256 digest of
+          // their digests (`hashShelleySegWits`,
+          // `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:211-229`,
+          // cardano-ledger f649f975), and its size their bytes' length, computed here apart from
+          // both decoders
+          val segments = DetachedRecords
+            .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.block)(_ => ())(root =>
+              root.value match
+                case Value.Arr(Vector(_, block)) =>
+                  block.value match
+                    case Value.Arr(Vector(_, bodies, wits, aux)) =>
+                      Right(Vector(bodies, wits, aux).map(_.original))
+                    case _ => Left(())
+                case _ => Left(())
+            )
+            .toOption
+          alike(name)(flat, read(d, _)) { (body, txs, l) =>
+            val hash = segments.fold(Vector("the block's segments are not read"))(segs =>
+              Option
+                .when(
+                  body.hash.bytes != Blake2b.hash256.hash(
+                    segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
+                  )
+                )("the body's hash is not its segments'")
+                .toVector
+            )
+            val size = segments.fold(Vector.empty[String])(segs =>
+              Option
+                .when(body.size != segs.map(_.size.toLong).sum)(
+                  "the body's size is not its segments'"
+                )
+                .toVector
+            ) ++ Option
+              .when(body.size != d.block.bodySize)("the body's size is not the flat block's")
+              .toVector
+            val count = Option
+              .when(body.txs.size != txs.size)("the transactions' count differs")
+              .toVector
+            hash ++ size ++ count ++ body.txs.zip(txs).flatMap(txDifferences(_, _, l))
+          }
+        case _ => false
+
+  /** Shelley's era decoders (#85) against the flat decoder at Shelley ([[EarlyEras]]): its body,
+    * its certificates in a body, its witness set, its auxiliary data, its transaction in its
+    * submitted and its block form, and its block body.
+    */
+  private val shelley: Vector[Target] =
+    import EarlyEras.*
+    import xyz.kd5ujc.scarab.ledger.era.shelley.{
+      ShelleyTestKit,
+      ShelleyTx,
+      ShelleyTxAuxData,
+      ShelleyTxBody,
+      ShelleyTxWits
+    }
+    def tag(rule: String) = s"shelley:$rule"
     // A whole transaction is read twice, as submitted and as a block carries it: two targets
     // (`shelley-tx-whole` and `shelley-tx-whole-in-block`) share these seeds, so each pass has the
     // allocation bound of the decoders it runs (`perByte`)
     def wholeTxSeeds: Vector[Array[Byte]] =
       Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
+        cases(Era.Shelley, Corpus.CaseKind.Transaction) ++
         Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
     Vector(
       target(
         "shelley-tx-body",
         () =>
-          Corpus.txBodies(Era.Shelley) ++ Corpus.sampled(tag("transaction_body"), 60) ++
-            Corpus.tricky
+          Corpus.txBodies(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Body) ++
+            Corpus.sampled(tag("transaction_body"), 60) ++ Corpus.tricky
       )(b =>
         alike("shelley-tx-body")(TxBody.decode(b, Era.Shelley), ShelleyTxBody.decode(b, _))(
           ShelleyTestKit.bodyDifferences
@@ -1249,7 +1336,7 @@ object Targets:
       target(
         "shelley-tx-certs",
         () =>
-          certLists ++
+          certLists(Corpus.txBodies(Era.Shelley)) ++
             Corpus.sampled(tag("certificate"), 60).map(c => Array(0x81.toByte) ++ c) ++
             Corpus.tricky
       ) { b =>
@@ -1261,8 +1348,8 @@ object Targets:
       target(
         "shelley-tx-witnesses",
         () =>
-          Corpus.txWitnesses(Era.Shelley) ++ Corpus.sampled(tag("transaction_witness_set"), 60) ++
-            Corpus.tricky
+          Corpus.txWitnesses(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Witnesses) ++
+            Corpus.sampled(tag("transaction_witness_set"), 60) ++ Corpus.tricky
       )(b =>
         alike("shelley-tx-witnesses")(
           Witnesses.decode(b, Era.Shelley),
@@ -1271,7 +1358,9 @@ object Targets:
       ),
       target(
         "shelley-tx-aux",
-        () => Corpus.txAux(Era.Shelley) ++ Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
+        () =>
+          Corpus.txAux(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Auxiliary) ++
+            Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
       )(b =>
         // the production flat reader's verdict; once both accept, the flat readers' projection
         // must read it too and hold the era's fields (`auxDifferences` names its refusal)
@@ -1298,54 +1387,176 @@ object Targets:
       target(
         "shelley-block-body",
         () =>
-          Corpus.blocksOf(Era.Shelley) ++
+          Corpus.blocksOf(Era.Shelley) ++ recordedBlockSeeds(Era.Shelley, 0x02.toByte) ++
             Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, 0x02.toByte) ++ b) ++
             Corpus.tricky
-      )(b =>
-        DecodedBlock.decode(b) match
-          case Right(Right(d)) if d.block.era == Era.Shelley =>
-            val flat = d.block.transactions.traverse(Tx.fromBlock(_, Era.Shelley))
-            // the three segments after the header, from the input's own bytes: the body's hash is
-            // the Blake2b-256 digest of their digests (`hashShelleySegWits`,
-            // `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:211-229`,
-            // cardano-ledger f649f975), and its size their bytes' length, computed here apart from
-            // both decoders
-            val segments = Cbor
-              .decode(b)
-              .toOption
-              .flatMap(_.value match
-                case Value.Arr(Vector(_, block)) =>
-                  block.value match
-                    case Value.Arr(Vector(_, bodies, wits, aux)) =>
-                      Some(Vector(bodies, wits, aux).map(_.original))
-                    case _ => None
-                case _ => None)
-            alike("shelley-block-body")(flat, ShelleyTestKit.blockBody(d, _)) { (body, txs, l) =>
-              val hash = segments.fold(Vector("the block's segments are not read"))(segs =>
-                Option
-                  .when(
-                    body.hash.bytes != Blake2b.hash256.hash(
-                      segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
-                    )
-                  )("the body's hash is not its segments'")
-                  .toVector
-              )
-              val size = segments.fold(Vector.empty[String])(segs =>
-                Option
-                  .when(body.size != segs.map(_.size.toLong).sum)(
-                    "the body's size is not its segments'"
-                  )
-                  .toVector
-              ) ++ Option
-                .when(body.size != d.block.bodySize)("the body's size is not the flat block's")
-                .toVector
-              val count = Option
-                .when(body.txs.size != txs.size)("the transactions' count differs")
-                .toVector
-              hash ++ size ++ count ++
-                body.txs.zip(txs).flatMap(ShelleyTestKit.txDifferences(_, _, l))
-            }
-          case _ => false
+      )(
+        blockBody("shelley-block-body", Era.Shelley)(
+          ShelleyTestKit.blockBody,
+          ShelleyTestKit.txDifferences
+        )
+      )
+    )
+
+  /** The seeds of Allegra's and Mary's targets ([[allegra]], [[mary]]): the recorded transactions
+    * and blocks of the era, read whole, the reference CLI's seed, the reference's decoder corpora's
+    * rows and historical auxiliary data, and the era's CDDL samples.
+    */
+  private final class AllegraMarySeeds(era: Era, prefix: String, blockTag: Byte):
+    import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraMaryTestKit.referenceRows
+    private def tag(rule: String) = s"$prefix:$rule"
+    private def recorded: Vector[Array[Byte]] =
+      Corpus.transactionsOf(era) ++ Corpus.recordedTransactions(era)
+    // a witness set of every time-lock form: a signature, a start, an end, all, any and at least
+    // one of a signature (`AllegraMaryTxDifferentialSuite`'s crafted witness sets)
+    private val timelocks: Vector[Array[Byte]] =
+      val sig = "8200581c" + "22" * 28
+      val scripts = Vector(sig, "820401", "82051864", s"820181$sig", s"820281$sig", s"83030181$sig")
+      Vector(s"a10186${scripts.mkString}", s"a10181$sig")
+        .map(h => EarlyEras.hexBytes(h).toArray)
+    def bodies: Vector[Array[Byte]] =
+      Corpus.txBodies(era) ++ Corpus.transactionParts(recorded, 0) ++
+        referenceRows(era).bodies ++ EarlyEras.cases(era, Corpus.CaseKind.Body)
+    def body: Vector[Array[Byte]] =
+      bodies ++ Corpus.sampled(tag("transaction_body"), 60) ++ Corpus.tricky
+    def certs: Vector[Array[Byte]] =
+      EarlyEras.certLists(bodies) ++
+        Corpus.sampled(tag("certificate"), 60).map(c => Array(0x81.toByte) ++ c) ++ Corpus.tricky
+    def witnesses: Vector[Array[Byte]] =
+      Corpus.txWitnesses(era) ++ Corpus.transactionParts(recorded, 1) ++
+        referenceRows(era).witnesses ++ EarlyEras.cases(era, Corpus.CaseKind.Witnesses) ++
+        timelocks ++
+        Corpus.sampled(tag("transaction_witness_set"), 60) ++ Corpus.tricky
+    def aux: Vector[Array[Byte]] =
+      Corpus.txAux(era) ++ Corpus.auxiliaryData(era) ++
+        EarlyEras.cases(era, Corpus.CaseKind.Auxiliary) ++
+        Corpus.sampled(tag("auxiliary_data"), 60) ++ Corpus.tricky
+    // A whole transaction is read twice, as submitted and as a block carries it: two targets share
+    // these seeds, so each pass has the allocation bound of the decoders it runs (`perByte`)
+    def wholeTx: Vector[Array[Byte]] =
+      recorded ++ referenceRows(era).transactions ++
+        EarlyEras.cases(era, Corpus.CaseKind.Transaction) ++
+        Corpus.auxiliaryTransactions(era) ++ Corpus.sampled(tag("transaction"), 40) ++ Corpus.tricky
+    def blocks: Vector[Array[Byte]] =
+      Corpus.blocksOf(era) ++ EarlyEras.recordedBlockSeeds(era, blockTag) ++
+        Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, blockTag) ++ b) ++
+        Corpus.tricky
+
+  /** Allegra's era decoders (#85) against the flat decoder at Allegra ([[EarlyEras]]): its body,
+    * its certificates in a body, its witness set with its time-lock scripts, its auxiliary data
+    * with the native scripts of its array form, its transaction in its submitted and its block
+    * form, and its block body.
+    */
+  private val allegra: Vector[Target] =
+    import EarlyEras.*
+    import xyz.kd5ujc.scarab.ledger.era.allegra.{
+      AllegraMaryTestKit,
+      AllegraTx,
+      AllegraTxAuxData,
+      AllegraTxBody,
+      AllegraTxWits
+    }
+    val seeds = AllegraMarySeeds(Era.Allegra, "allegra", 0x03.toByte)
+    def body(name: String)(b: Bytes): Boolean =
+      alike(name)(TxBody.decode(b, Era.Allegra), AllegraTxBody.decode(b, _))(
+        AllegraMaryTestKit.allegraBodyDifferences
+      )
+    Vector(
+      target("allegra-tx-body", () => seeds.body)(body("allegra-tx-body")),
+      target("allegra-tx-certs", () => seeds.certs)(b => body("allegra-tx-certs")(base ++ b)),
+      target("allegra-tx-witnesses", () => seeds.witnesses)(b =>
+        alike("allegra-tx-witnesses")(
+          Witnesses.decode(b, Era.Allegra),
+          _ => AllegraTxWits.decode(b)
+        )((w, f, _) => AllegraMaryTestKit.allegraWitsDifferences(w, f))
+      ),
+      target("allegra-tx-aux", () => seeds.aux)(b =>
+        // the production flat reader's verdict; once both accept, the flat readers' projection
+        // must read it too and hold the era's fields (`allegraAuxDifferences` names its refusal)
+        alike("allegra-tx-aux")(
+          AllegraMaryTestKit.flatAuxVerdict(b, Era.Allegra),
+          _ => AllegraTxAuxData.decode(b)
+        )((a, _, _) => AllegraMaryTestKit.allegraAuxDifferences(a, b))
+      ),
+      target("allegra-tx-whole", () => seeds.wholeTx)(b =>
+        alike("allegra-tx-whole")(Tx.fromEnvelope(b, Era.Allegra), AllegraTx.fromEnvelope(b, _))(
+          AllegraMaryTestKit.allegraTxDifferences
+        )
+      ),
+      target("allegra-tx-whole-in-block", () => seeds.wholeTx)(b =>
+        Corpus
+          .asTransaction(b, Era.Allegra)
+          .exists(t =>
+            alike("allegra-tx-whole-in-block")(
+              Tx.fromBlock(t, Era.Allegra),
+              AllegraTx.decode(t, _)
+            )(AllegraMaryTestKit.allegraTxDifferences)
+          )
+      ),
+      target("allegra-block-body", () => seeds.blocks)(
+        blockBody("allegra-block-body", Era.Allegra)(
+          AllegraMaryTestKit.allegraBlockBody,
+          AllegraMaryTestKit.allegraTxDifferences
+        )
+      )
+    )
+
+  /** Mary's era decoders (#85) against the flat decoder at Mary ([[EarlyEras]]): those of
+    * [[allegra]], and its multi-asset value, in an output of a body, and its mint, in a body.
+    */
+  private val mary: Vector[Target] =
+    import EarlyEras.*
+    import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraMaryTestKit
+    import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTx, MaryTxAuxData, MaryTxBody, MaryTxWits}
+    val seeds = AllegraMarySeeds(Era.Mary, "mary", 0x04.toByte)
+    def body(name: String)(b: Bytes): Boolean =
+      alike(name)(TxBody.decode(b, Era.Mary), MaryTxBody.decode(b, _))(
+        AllegraMaryTestKit.maryBodyDifferences
+      )
+    Vector(
+      target("mary-tx-body", () => seeds.body)(body("mary-tx-body")),
+      target("mary-tx-certs", () => seeds.certs)(b => body("mary-tx-certs")(base ++ b)),
+      target(
+        "mary-tx-value",
+        () => Corpus.outputValues(seeds.bodies) ++ Corpus.sampled("mary:value", 60) ++ Corpus.tricky
+      )(b => body("mary-tx-value")(beforeValue ++ b ++ afterValue)),
+      target(
+        "mary-tx-mint",
+        () => Corpus.bodyField(seeds.bodies, 9) ++ Corpus.sampled("mary:mint", 60) ++ Corpus.tricky
+      )(b => body("mary-tx-mint")(mintBase ++ b)),
+      target("mary-tx-witnesses", () => seeds.witnesses)(b =>
+        alike("mary-tx-witnesses")(
+          Witnesses.decode(b, Era.Mary),
+          _ => MaryTxWits.decode(b)
+        )((w, f, _) => AllegraMaryTestKit.maryWitsDifferences(w, f))
+      ),
+      target("mary-tx-aux", () => seeds.aux)(b =>
+        // the production flat reader's verdict; once both accept, the flat readers' projection
+        // must read it too and hold the era's fields (`maryAuxDifferences` names its refusal)
+        alike("mary-tx-aux")(
+          AllegraMaryTestKit.flatAuxVerdict(b, Era.Mary),
+          _ => MaryTxAuxData.decode(b)
+        )((a, _, _) => AllegraMaryTestKit.maryAuxDifferences(a, b))
+      ),
+      target("mary-tx-whole", () => seeds.wholeTx)(b =>
+        alike("mary-tx-whole")(Tx.fromEnvelope(b, Era.Mary), MaryTx.fromEnvelope(b, _))(
+          AllegraMaryTestKit.maryTxDifferences
+        )
+      ),
+      target("mary-tx-whole-in-block", () => seeds.wholeTx)(b =>
+        Corpus
+          .asTransaction(b, Era.Mary)
+          .exists(t =>
+            alike("mary-tx-whole-in-block")(Tx.fromBlock(t, Era.Mary), MaryTx.decode(t, _))(
+              AllegraMaryTestKit.maryTxDifferences
+            )
+          )
+      ),
+      target("mary-block-body", () => seeds.blocks)(
+        blockBody("mary-block-body", Era.Mary)(
+          AllegraMaryTestKit.maryBlockBody,
+          AllegraMaryTestKit.maryTxDifferences
+        )
       )
     )
 
@@ -1373,6 +1584,51 @@ object Targets:
     )
     eras ++ byron
 
+  /** Whether every part of the body of `b`, a block of Shelley, Allegra or Mary, is read by its
+    * era's own decoder of it: each body, each witness set and each auxiliary data value of the
+    * segments the block decoder read, in the pool parameters' layout of the `block` target; none
+    * for a block of another era.
+    */
+  private def preAlonzoPartsRead(b: Block.Shelley): Option[Boolean] =
+    import xyz.kd5ujc.scarab.ledger.era.EraTxError
+    import xyz.kd5ujc.scarab.ledger.era.allegra.{AllegraTxAuxData, AllegraTxBody, AllegraTxWits}
+    import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTxAuxData, MaryTxBody, MaryTxWits}
+    import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyTxAuxData, ShelleyTxBody, ShelleyTxWits}
+    val layout = xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
+    def parts(
+        body: Bytes => Either[EraTxError, ?],
+        wits: Bytes => Either[EraTxError, ?],
+        aux: Bytes => Either[EraTxError, ?]
+    ): Boolean =
+      def items(segment: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
+        Cbor
+          .decode(segment)
+          .toOption
+          .fold(Vector.empty)(_.value match
+            case xyz.kd5ujc.scarab.codec.Value.Arr(xs) => xs
+            case _                                     => Vector.empty)
+      def values(segment: Bytes): Vector[xyz.kd5ujc.scarab.codec.Node] =
+        Cbor
+          .decode(segment)
+          .toOption
+          .fold(Vector.empty)(_.value match
+            case xyz.kd5ujc.scarab.codec.Value.Map(kvs) => kvs.map(_._2)
+            case _                                      => Vector.empty)
+      b.segments match
+        case Vector(bodies, witnesses, auxiliary) =>
+          items(bodies).forall(n => body(n.original).isRight) &&
+          items(witnesses).forall(n => wits(n.original).isRight) &&
+          values(auxiliary).forall(n => aux(n.original).isRight)
+        case _ => false
+    b.era match
+      case Era.Shelley =>
+        Some(parts(ShelleyTxBody.decode(_, layout), ShelleyTxWits.decode, ShelleyTxAuxData.decode))
+      case Era.Allegra =>
+        Some(parts(AllegraTxBody.decode(_, layout), AllegraTxWits.decode, AllegraTxAuxData.decode))
+      case Era.Mary =>
+        Some(parts(MaryTxBody.decode(_, layout), MaryTxWits.decode, MaryTxAuxData.decode))
+      case Era.Byron | Era.Alonzo | Era.Babbage | Era.Conway | Era.Dijkstra => None
+
   private val node: Vector[Target] =
     Vector(
       Target(
@@ -1385,10 +1641,28 @@ object Targets:
             Block.decodeShelley(b).toOption.collect { case block: Block.Shelley => block }
           val prepared = xyz.kd5ujc.scarab.node.NodeRules
             .decodeShelley(b, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
-          req(
-            prepared.map(_.envelope) == shelley,
-            "Shelley block decoding and preparation disagree"
-          )
+          // A Shelley, Allegra or Mary block is prepared by its era's reader, which reads every part
+          // of the body as the reference's block decoder does (#85, stage 5's switch): the block
+          // decoder's reading where each part (every body, every witness set, every auxiliary
+          // value, a dropped duplicate's among them) is read by the era's own decoder of it, and
+          // none where one is not, both refusing such a block. Every other block is prepared as the
+          // block decoder read it, or not at all where it refuses it.
+          shelley.flatMap(b => preAlonzoPartsRead(b)) match
+            case Some(true) =>
+              req(
+                prepared.map(_.envelope) == shelley,
+                "a Shelley-era block whose parts its era reads is not prepared as decoded"
+              )
+            case Some(false) =>
+              req(
+                prepared.isEmpty,
+                "a Shelley-era block a part of which its era refuses is prepared"
+              )
+            case None =>
+              req(
+                prepared.map(_.envelope) == shelley,
+                "Shelley block decoding and preparation disagree"
+              )
         }
       ),
       Target(
@@ -2241,6 +2515,28 @@ object Targets:
     lazy val format =
       given Ask[SyncIO, ConsensusMirrorEnv] = Ask.const(env)
       SnapshotV10.format[SyncIO](SnapshotCheck.Full, ReferenceLayout.Release11_1)
+    // The genesis and the format, more than 100 MB, are built on their first use: here, before the
+    // probe, so that the first input probed is not charged for them whatever ran before it (the
+    // corpus builds them too, but a guard may probe a target before it reads the corpus).
+    def check(in: Input): Unit =
+      val decoder = format
+      probe("native-snapshot-v10") { bytes =>
+        decoder.decode(bytes.toArray).unsafeRunSync().foreach { snapshot =>
+          hit("native-snapshot-v10")
+          val sidecar = SnapshotV10
+            .sidecarOf(bytes.toArray)
+            .fold(e => throw new Violation(e.message), identity)
+          req(
+            snapshot.anchor == sidecar.anchor,
+            "native snapshot anchor differs from its sidecar"
+          )
+          val encoded = Codec.encode(sidecar)(using SnapshotSidecar.codec)
+          req(
+            Codec.decode(encoded)(using SnapshotSidecar.codec) == Right(sidecar),
+            "native sidecar round trip drops state or gap metadata"
+          )
+        }
+      }(in)
     Vector(
       Target(
         "native-snapshot-v10",
@@ -2277,23 +2573,7 @@ object Targets:
           )
           seeds
         ,
-        probe("native-snapshot-v10") { bytes =>
-          format.decode(bytes.toArray).unsafeRunSync().foreach { snapshot =>
-            hit("native-snapshot-v10")
-            val sidecar = SnapshotV10
-              .sidecarOf(bytes.toArray)
-              .fold(e => throw new Violation(e.message), identity)
-            req(
-              snapshot.anchor == sidecar.anchor,
-              "native snapshot anchor differs from its sidecar"
-            )
-            val encoded = Codec.encode(sidecar)(using SnapshotSidecar.codec)
-            req(
-              Codec.decode(encoded)(using SnapshotSidecar.codec) == Right(sidecar),
-              "native sidecar round trip drops state or gap metadata"
-            )
-          }
-        }
+        check
       )
     )
 
@@ -2897,7 +3177,7 @@ object Targets:
     )
 
   val all: Vector[Target] =
-    network ++ node ++ dijkstra ++ shelley ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
+    network ++ node ++ dijkstra ++ shelley ++ allegra ++ mary ++ reencoded ++ ledgerPeers ++ mempackTxOut ++ snapshotMeta ++
       snapshotTables ++
       leiosState ++ sclsFraming ++
       Vector(

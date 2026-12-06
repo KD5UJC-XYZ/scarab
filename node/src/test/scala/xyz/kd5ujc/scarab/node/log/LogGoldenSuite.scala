@@ -264,6 +264,8 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- node(
           NodeEvent.UnstableReferenceBuild(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
         )
+        _ <- xyz.kd5ujc.scarab.node.OfficialNetwork.values.toList
+          .traverse_(n => node(NodeEvent.OfficialConfiguration(n)))
         _ <- node(
           NodeEvent.ConfigKeysIgnored(cats.data.NonEmptyList.of("MinNodeVersion", "TraceOptions"))
         )

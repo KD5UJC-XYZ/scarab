@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import io
 import json
 import sys
 import unittest
@@ -19,6 +20,40 @@ LOG = ("2026-10-29T23:30:55Z \x1b[31m==> X xyz.kd5ujc.scarab.node.PipelineBackpr
 class FlakyCase(unittest.TestCase):
     def test_munit_failures_are_read_once_each_without_colour(self):
         self.assertEqual(ft.failures(LOG), [("PipelineBackpressureSuite", "a failed prefetch is landed while draining")])
+
+    def test_terminal_controls_in_a_test_name_are_not_reported(self):
+        self.assertEqual(ft.failures(LOG.replace("prefetch", "prefetch\x1b[2J")), [])
+
+    def test_collect_reports_unknown_jobs_and_keeps_named_failures(self):
+        run_url = "https://github.com/KD5UJC-XYZ/scarab/actions/runs/1"
+        runs = [{"id": 1, "head_sha": "a", "status": "completed", "conclusion": "failure", "html_url": run_url},
+                {"id": 2, "head_sha": "a", "status": "completed", "conclusion": "success"}]
+        jobs = [{"id": i, "conclusion": "failure"} for i in (3, 4, 5, 6, 7)]
+        actions = f"repos/{ft.REPOSITORY}/actions"
+        test = "a failed prefetch is landed while draining"
+        spaced = test.replace("failed prefetch", "failed\u00a0prefetch")
+        gh = mock.Mock(side_effect=[
+            json.dumps([{"workflow_runs": runs}]), json.dumps({"jobs": jobs}),
+            ft.GhError(["api"], "gh: unknown flag: --allow-escape-sequences (HTTP 502)"),
+            "Could not create the Java Virtual Machine.",
+            LOG.replace(test, "  "), LOG.replace(test, f"\x1b[31m{spaced}\x1b[0m"),
+            ft.GhError(["api"], "unknown flag: --allow-escape-sequences\n\nUsage: gh api"),
+            LOG.replace("PipelineBackpressureSuite", "OtherSuite"),
+        ])
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as warnings:
+            flakes = ft.collect(26, gh)
+        self.assertEqual([(f.suite, f.test) for f in flakes],
+                         [("PipelineBackpressureSuite", spaced), ("OtherSuite", test)])
+        steps = ft.plan(flakes, [], lambda *_: False, {})
+        self.assertEqual([step.title for step in steps],
+                         [f'Flaky: PipelineBackpressureSuite "{spaced}"', f'Flaky: OtherSuite "{test}"'])
+        flagged = [mock.call(["api", "--allow-escape-sequences", f"{actions}/jobs/{job['id']}/logs"]) for job in jobs]
+        self.assertEqual(gh.call_args_list[2:], flagged + [mock.call(["api", f"{actions}/jobs/7/logs"])])
+        self.assertEqual(warnings.getvalue().splitlines(), [
+            f"unknown: {run_url}/job/3 (unreadable job log)",
+            f"unknown: {run_url}/job/4 (no MUnit failure found)",
+            f"unknown: {run_url}/job/5 (no MUnit failure found)",
+        ])
 
     def test_a_commit_that_failed_and_passed_is_flaky(self):
         runs = [{"id": 1, "head_sha": "a", "conclusion": "failure"}, {"id": 2, "head_sha": "a", "conclusion": "success"},

@@ -218,7 +218,10 @@
     "val ledger.era.TPraosBlockHeader#issuer",
     "val ledger.era.TPraosBlockHeader#protVer",
     "val ledger.era.TPraosBlockHeader#slot",
-    "val ledger.era.TPraosBlockHeader.alonzo"
+    "val ledger.era.TPraosBlockHeader.allegra",
+    "val ledger.era.TPraosBlockHeader.alonzo",
+    "val ledger.era.TPraosBlockHeader.mary",
+    "val ledger.era.TPraosBlockHeader.shelley"
    ],
    "reason": "the readers of Alonzo's and Babbage's blocks in the era's types (#85), as Conway's (ConwayBlock): the block decoder's reading of a block's bytes and the era block made from it once, the evidence that only a reader makes a body, the headers' fields in the classes' types (the TPraos and Praos headers as the ledger reads them, over the flat header the decoder read and the node's header checks read), the instances' values and why a block's contents are not one of the era's, by whose the failure is"
   }

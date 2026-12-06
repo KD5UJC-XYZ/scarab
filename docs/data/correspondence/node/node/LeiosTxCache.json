@@ -1,0 +1,30 @@
+{
+ "baseline": {
+  "class node.LeiosTxCache": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosTxCache.hs",
+    "lines": [
+     84,
+     123
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "newPureLeiosTxCache"
+   }
+  ],
+  "def node.LeiosTxCache#announced": null,
+  "def node.LeiosTxCache#evictOlderThan": null,
+  "def node.LeiosTxCache#insertAnnouncement": null,
+  "def node.LeiosTxCache#insertApplied": null,
+  "def node.LeiosTxCache#insertAppliedCounted": null,
+  "def node.LeiosTxCache#insertBody": null,
+  "def node.LeiosTxCache#insertUnapplied": null,
+  "def node.LeiosTxCache#lookup": null,
+  "def node.LeiosTxCache#snapshot": null,
+  "def node.LeiosTxCache.create": null,
+  "given node.LeiosTxCache.given_ReferencesTxsByHash_LeiosEb": null,
+  "object node.LeiosTxCache": null,
+  "type node.LeiosTxCache.Index": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosTxCache.scala"
+}

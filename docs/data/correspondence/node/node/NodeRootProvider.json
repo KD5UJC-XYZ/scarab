@@ -1,0 +1,19 @@
+{
+ "baseline": {
+  "class node.NodeRootProvider.LocalDnsEntry": null,
+  "class node.NodeRootProvider.LocalDnsKey": null,
+  "def node.NodeRootProvider.accessPoint": null,
+  "def node.NodeRootProvider.dynamic": null,
+  "def node.NodeRootProvider.localDnsEntries": null,
+  "def node.NodeRootProvider.localGroupsFromCache": null,
+  "def node.NodeRootProvider.resolveLedger": null,
+  "def node.NodeRootProvider.resolveLocalDns": null,
+  "def node.NodeRootProvider.resolveRoots": null,
+  "def node.NodeRootProvider.resolveService": null,
+  "enum node.LocalRootsTrace": null,
+  "object node.NodeRootProvider": null,
+  "type node.NodeRootProvider.Addr": null,
+  "val node.NodeRootProvider.ConfiguredTtl": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeRootProvider.scala"
+}

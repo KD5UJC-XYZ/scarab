@@ -44,28 +44,60 @@ object ConwayScriptedBlocks extends Assertions:
     def program(evaluator: ScriptEvaluator[Id]): ConwayBlockRun.Body =
       ConwayImp.program(raw, state, params)(evaluator, None)
 
+    /** The era run of it with an evaluator, a decoder, an observer, what was made ahead, the
+      * signatures' verdicts and the parameters `pp`.
+      */
+    def programWith(
+        evaluator: ScriptEvaluator[Id],
+        decoder: xyz.kd5ujc.scarab.plutus.ScriptDecoder[Id] = ScarabEvaluator.defaultDecoder,
+        observing: Option[ConwayBlockRun.Observing] = None,
+        ahead: xyz.kd5ujc.scarab.ledger.era.ContextsAhead[Conway] =
+          xyz.kd5ujc.scarab.ledger.era.ContextsAhead.none[Conway],
+        verdicts: flat.Verdicts = flat.Verdicts.Direct,
+        pp: PParams[Conway] = params
+    ): ConwayBlockRun.Body =
+      ConwayImp.programAhead(raw, state, pp)(evaluator, observing, ahead, decoder, verdicts)
+
   /** The `i` th transaction's own inputs: its funding (20 ada) at 0, its collateral (30 ada) at 1.
     */
-  private def funding(i: Int): TxIn = TxIn(Bytes(Vector.fill(31)(0x5a.toByte) :+ i.toByte), 0)
+  def funding(i: Int): TxIn = TxIn(Bytes(Vector.fill(31)(0x5a.toByte) :+ i.toByte), 0)
   private def collateral(i: Int): TxIn = funding(i).copy(index = 1)
 
+  /** The policy of `script`. */
+  def policyOf(script: Bytes): Bytes = B.scriptHash(tagOf(PlutusLanguage.V3), script)
+
+  /** `n` of the token of the policy of `script`, as an output holds them. */
+  def held(script: Bytes, n: Int): xyz.kd5ujc.scarab.codec.Node =
+    B.cmap(B.bytes(policyOf(script)) -> B.cmap(B.bytes(name) -> B.uint(n)))
+
+  /** The address every transaction pays to and is signed for. */
+  def payerAddress: Bytes = keyAddress(payer)
+
   /** The `i` th transaction, minting one token of `script` 's policy, its redeemer declaring
-    * `units`.
+    * `units`, as `change` changes it.
     */
-  private def transaction(i: Int, script: Bytes, units: ExUnits, ttl: Option[BigInt]): Built =
-    val policy = B.scriptHash(tagOf(PlutusLanguage.V3), script)
+  private def transaction(
+      i: Int,
+      script: Bytes,
+      units: ExUnits,
+      ttl: Option[BigInt],
+      change: Spec => Spec
+  ): Built =
+    val policy = policyOf(script)
     val assets = B.cmap(B.bytes(name) -> B.uint(1))
-    val spec = Spec(
-      inputs = SortedSet(funding(i)),
-      outputs = Vector(
-        Out(keyAddress(payer), 17000000, assets = Some(B.cmap(B.bytes(policy) -> assets)))
-      ),
-      fee = 3000000,
-      mint = Some(policy -> assets),
-      collateral = SortedSet(collateral(i)),
-      redeemers = Map(Purpose.Minting(policy) -> (B.uint(0), units)),
-      plutusScripts = Map(policy -> TestScript(PlutusLanguage.V3, script, B.uint(0), None)),
-      ttl = ttl
+    val spec = change(
+      Spec(
+        inputs = SortedSet(funding(i)),
+        outputs = Vector(
+          Out(keyAddress(payer), 17000000, assets = Some(B.cmap(B.bytes(policy) -> assets)))
+        ),
+        fee = 3000000,
+        mint = Some(policy -> assets),
+        collateral = SortedSet(collateral(i)),
+        redeemers = Map(Purpose.Minting(policy) -> (B.uint(0), units)),
+        plutusScripts = Map(policy -> TestScript(PlutusLanguage.V3, script, B.uint(0), None)),
+        ttl = ttl
+      )
     )
     val integrity = ScriptIntegrity
       .mkScriptIntegrity[Conway, TxLevel.Top](
@@ -80,15 +112,32 @@ object ConwayScriptedBlocks extends Assertions:
     * inputs.
     */
   def declaring(n: Int, script: Bytes, units: ExUnits, ttl: Option[BigInt] = None): Scripted =
+    shaped(n, script, units, ttl)((_, _, spec) => spec)
+
+  /** [[declaring]] with the `i` th transaction as `change` changes its spec, given the transactions
+    * before it, before its script integrity is hashed and it is signed, the auxiliary data of a
+    * transaction at its index in `auxiliary`; on the state of their inputs but those `unfunded`
+    * names.
+    */
+  def shaped(
+      n: Int,
+      script: Bytes,
+      units: ExUnits,
+      ttl: Option[BigInt] = None,
+      unfunded: Set[TxIn] = Set.empty,
+      auxiliary: Map[Int, Bytes] = Map.empty
+  )(change: (Int, Vector[Built], Spec) => Spec): Scripted =
     val funds = outputs((0 until n).flatMap { i =>
       Vector(
         funding(i) -> Out(keyAddress(payer), 20000000),
         collateral(i) -> Out(keyAddress(payer), 30000000)
-      )
+      ).filterNot((in, _) => unfunded(in))
     }*)
     val ls = Build.funded[Conway](Build.nes[Conway](0L, stored(major)), funds).es.ls
-    val txs = (0 until n).toVector.map(transaction(_, script, units, ttl))
-    Scripted(blockOf(major, txs), ls, txs.map(_.id))
+    val txs = (0 until n).foldLeft(Vector.empty[Built])((made, i) =>
+      made :+ transaction(i, script, units, ttl, change(i, made, _))
+    )
+    Scripted(blockOf(major, txs, auxiliary = auxiliary), ls, txs.map(_.id))
 
   /** The units `script` spends, as its one transaction's run reports. */
   def spent(script: Bytes): ExUnits =

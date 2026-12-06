@@ -11,6 +11,7 @@ import candidate_manifest as contract
 import candidate_oci
 import candidate_sbom
 import check_native_identity
+import licence_reviews
 
 # The fixture JAR holds synthetic bytes, not a library objdump can read: its ISA analysis is a gated one.
 SYNTHETIC_ISA = dict(instructions={'mulx': 1}, extensionFunctions=1, gatedRegion=1, ungatedEntries=[])
@@ -19,6 +20,12 @@ import release_identity
 
 
 LAUNCHER = candidate_oci.LAUNCHER.read_bytes()
+# The synthetic runtime as the scanner names it, and a synthetic register of reviewed licences in the source that names
+# it: of the two unlicensed scanner components, the runtime is reviewed and `os:synthetic` is new.
+RUNTIME = 'pkg:generic/example/runtime@21.0.11%2B10-LTS?package-id=0123&repository_url=https%3A%2F%2Fexample.org'
+REGISTER = dict(schemaVersion=1, entries=[dict(component='pkg:generic/example/runtime@21.0.11%2B10-LTS?repository_url=https%3A%2F%2Fexample.org',
+                                               licence='SYNTHETIC-LICENCE', obligations='Synthetic obligations.',
+                                               reviewedOn='2026-12-04', decidedBy='owner')])
 
 
 def application_layer(files):
@@ -43,7 +50,8 @@ def tar_bytes(files, directories=()):
     return output.getvalue()
 
 
-def make_candidate(root: Path, release=True) -> dict:
+def make_candidate(root: Path, release=True, register=True) -> dict:
+    """`register=False` is a candidate of a source from before the register, whose report has no `reviewed` list."""
     root.mkdir(parents=True, exist_ok=True)
     def put(path, raw):
         target = root / path
@@ -65,6 +73,8 @@ def make_candidate(root: Path, release=True) -> dict:
     portable_sha = hashlib.sha256(source['portable']).hexdigest()
     pins = f'    "Linux/amd64/libblst.so" -> "{portable_sha}",\n'
     source_files = {check_native_identity.PINS: pins.encode(), 'project/Dependencies.scala': b'    val jblst = "0.3.18"\n'}
+    if register:
+        source_files[licence_reviews.PATH] = json.dumps(REGISTER).encode()
     put('source.tar', tar_bytes(source_files))
     source_hashes = {k: hashlib.sha256(v).hexdigest() for k, v in source_files.items()}
     write('evidence/repro/source-manifest.json', dict(gitCommit=identity['gitCommit'], buildIdentity=identity, files=source_hashes))
@@ -112,7 +122,7 @@ def make_candidate(root: Path, release=True) -> dict:
                     entries=entries)
     write('evidence/assembly-coverage.json', coverage)
     write('evidence/jvm-resolution.json', {k: v for k, v in coverage.items() if k != 'entries'})
-    legal = put('evidence/legal/license.txt', b'SYNTHETIC LEGAL EVIDENCE')
+    legal = put('evidence/legal/usr/share/doc/synthetic/copyright', b'SYNTHETIC LEGAL EVIDENCE')
     image = dict(platform='linux/amd64', manifest={k: inspected['manifest'][k] for k in ['digest', 'mediaType']},
                  configDigest=inspected['configDigest'], baseImage='eclipse-temurin@sha256:' + '2' * 64,
                  reproducibility='build-once-from-verified-jar')
@@ -120,7 +130,7 @@ def make_candidate(root: Path, release=True) -> dict:
     scanner = dict(bomFormat='CycloneDX', specVersion='1.6', components=[dict(type='library', name='synthetic',
                    version='1', purl='pkg:deb/ubuntu/synthetic@1?arch=amd64', **{'bom-ref': 'os:synthetic'}),
                    dict(type='application', name='SYNTHETIC-JAVA', version='21.0.11+10-LTS',
-                        properties=[dict(name='syft:package:foundBy', value='java-jvm-cataloger')], **{'bom-ref': 'runtime:java'})])
+                        properties=[dict(name='syft:package:foundBy', value='java-jvm-cataloger')], **{'bom-ref': RUNTIME})])
     java_release = 'JAVA_RUNTIME_VERSION="21.0.11+10-LTS"\n'
     write('evidence/image-scan.cdx.json', scanner)
     write('evidence/image-inventory.json', dict(oci=inspected, baseImage=image['baseImage'], archiveSha256=contract.sha256(oci),
@@ -134,12 +144,16 @@ def make_candidate(root: Path, release=True) -> dict:
         put(name, b'SYNTHETIC VERIFIER, NOT EXECUTED')
     write('evidence/toolchain.json', dict(jdk=dict(buildIdentity=identity, jdkImage=repro['jdkImage']), baseImage=image['baseImage'], nativeLibrary=native_library,
                                          imageVerifier=[record(name) for name in verifier_files]))
-    write('evidence/licence-review.json', dict(status='review-required', unresolved=[]))
-    manifest = dict(schemaVersion=1, status='verified', assurance=dict(scope='inventory-hash-coverage-subject-binding',
-                    licenceReview=dict(status='review-required', unresolvedCount=0)), source=dict(buildIdentity=identity, archive=record('source.tar')),
-                    image=image, subjects=[], evidence=[])
-    jvm_bom, _ = candidate_sbom.jvm(jar, coverage, identity, contract.read_json(root / 'evidence/native/receipt.json'))
+    jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity, contract.read_json(root / 'evidence/native/receipt.json'))
     image_bom = candidate_sbom.image(scanner, image['manifest']['digest'], jar, jvm_bom, packages, java_release)
+    rows = licence_reviews.items(jvm_reviews, packages, image_bom)
+    unresolved, reviewed = licence_reviews.split(rows, REGISTER['entries']) if register else (rows, [])
+    write('evidence/licence-review.json', dict(status='review-required', unresolved=unresolved,
+                                               **(dict(reviewed=reviewed) if register else {})))
+    manifest = dict(schemaVersion=1, status='verified', assurance=dict(scope='inventory-hash-coverage-subject-binding',
+                    licenceReview=dict(status='review-required', unresolvedCount=len(unresolved))),
+                    source=dict(buildIdentity=identity, archive=record('source.tar')),
+                    image=image, subjects=[], evidence=[])
     for path, kind, bom_path, subject_kind, digest in [(jar, 'jar', 'sbom/jvm.cdx.json', 'jar', 'sha256:' + contract.sha256(jar)),
                                                      (oci, 'oci-archive', 'sbom/image.cdx.json', 'oci-manifest', image['manifest']['digest'])]:
         bom = jvm_bom if kind == 'jar' else image_bom

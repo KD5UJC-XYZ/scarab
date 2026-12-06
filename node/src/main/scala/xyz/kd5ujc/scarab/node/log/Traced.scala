@@ -224,6 +224,7 @@ object Traced:
       case xyz.kd5ujc.scarab.consensus.BlockNoVerdict.StateOutOfRange(_)   => "stateOutOfRange"
       case xyz.kd5ujc.scarab.consensus.BlockNoVerdict.ConwayRules(_)       => "defect"
       case xyz.kd5ujc.scarab.consensus.BlockNoVerdict.AlonzoRules(_)       => "defect"
+      case xyz.kd5ujc.scarab.consensus.BlockNoVerdict.ShelleyRules(_)      => "defect"
       case xyz.kd5ujc.scarab.consensus.BlockNoVerdict.Defect(_)            => "defect"
 
   given Traced[StorageEvent] =

@@ -229,6 +229,15 @@
     "object ledger.era.KeptFuturePParams"
    ],
    "reason": "the future parameters of Alonzo's and Babbage's governance state (sgsFuturePParams, Shelley/Governance.hs:68 at f649f975) kept with what PPUP did to them: none voted since the node's record was read, a timely update's prediction, or a timely vote whose winner holds a field outside the era's parameters, which only the node's record holds; the reference has no stored form to write them back into, so it has no counterpart; the record is written back from the kind, as the flat rule writes it on every timely update (Shelley/Rules/Ppup.hs:180-192 at f649f975), however little it changed the proposals (#85; LegacyProposalRecordSuite)"
+  },
+  {
+   "definitions": [
+    "class ledger.era.ShelleyGovStateRecord.ReadPParams",
+    "def ledger.era.ShelleyGovStateRecord.readPParams",
+    "val ledger.era.ShelleyGovStateRecord.ReadPParams#pp",
+    "val ledger.era.ShelleyGovStateRecord.ReadPParams#stored"
+   ],
+   "reason": "the parameters in force read into the era's by its record, kept with the node's record they were read from, so that the governance state's read takes them for that very record rather than read it again (#85); glue of the node's flat record, which the reference has none of"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyGovState.scala"

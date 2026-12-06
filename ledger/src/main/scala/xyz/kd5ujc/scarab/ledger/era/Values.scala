@@ -49,6 +49,16 @@ trait Val[V]:
     */
   def inject(c: Coin): V
 
+  /** `pointwise p v (inject c)` (`pointwise`, `Val.hs:73-75`, cardano-ledger f649f975): `p` of the
+    * lovelace of `v` and `c`, and of each quantity of `v` and 0, which `inject c` holds of every
+    * asset. The member is the reference's `pointwise` with an injected coin on the right, the one
+    * form the rules here compare by (Allegra's `validateOutputTooSmallUTxO`): there the reference's
+    * comparison of two maps has an empty map on the right, and is each entry of the left against
+    * zero (`pointWise`, `libs/cardano-data/src/Data/CanonicalMaps.hs:104,106`, cardano-ledger
+    * f649f975), so each quantity of `v` against 0.
+    */
+  def pointwiseInject(p: (BigInt, BigInt) => Boolean, v: V, c: Coin): Boolean
+
   /** `CompactForm t`, of the superclass `Compactible t` (`Val.hs:31`,
     * `libs/cardano-ledger-core/src/Cardano/Ledger/Compactible.hs:27-37`, cardano-ledger f649f975):
     * the value as an output keeps it.
@@ -116,6 +126,10 @@ object AdaValue:
     def modifyCoin(f: Coin => Coin, v: AdaValue): AdaValue = f(Coin(v)).value
     def isAdaOnly(v: AdaValue): Boolean = true
     def inject(c: Coin): AdaValue = c.value
+
+    /** `pointwise p (Coin x) (Coin y) = p x y` (`Val.hs:114`, cardano-ledger f649f975). */
+    def pointwiseInject(p: (BigInt, BigInt) => Boolean, v: AdaValue, c: Coin): Boolean =
+      p(v, c.value)
     def toCompact(v: AdaValue): Option[CompactCoin] = CompactCoin.fromCoin(Coin(v)).toOption
     def fromCompact(c: CompactCoin): AdaValue = c.toBigInt
     def size(v: AdaValue): BigInt = BigInt(1)
@@ -183,6 +197,14 @@ object MultiAssetValue:
       v.copy(coin = f(Coin(v.coin)).value)
     def isAdaOnly(v: MultiAssetValue): Boolean = v.assets.isEmpty
     def inject(c: Coin): MultiAssetValue = ofAda(c.value)
+
+    /** `pointwise p (MaryValue (Coin c) (MultiAsset x)) (MaryValue (Coin d) (MultiAsset y)) = p c d
+      * && pointWise (pointWise p) x y` (`Mary/Value.hs:222-223`, cardano-ledger f649f975) with `y`
+      * empty: each policy's map against the empty one, so each quantity against 0
+      * (`Data/CanonicalMaps.hs:104,106`, cardano-ledger f649f975).
+      */
+    def pointwiseInject(p: (BigInt, BigInt) => Boolean, v: MultiAssetValue, c: Coin): Boolean =
+      p(v.coin, c.value) && v.assets.valuesIterator.forall(_.valuesIterator.forall(p(_, 0)))
 
     // `instance Compactible MaryValue` (`Mary/Value.hs:402-406`, cardano-ledger f649f975)
     type Compact = CompactValue

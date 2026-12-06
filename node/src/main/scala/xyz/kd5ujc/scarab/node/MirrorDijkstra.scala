@@ -432,11 +432,7 @@ private[node] object MirrorDijkstra:
     EraBlock.Context(
       env.globals,
       env.config.forks.transition(env.config.geometry.k),
-      MirrorStep.afterVotingOf(state),
-      verdicts = env.config.verdicts,
-      evaluator = env.backend.evaluator,
-      decoder = env.backend.decoder,
-      clock = Some(env.clock)
+      MirrorStep.afterVotingOf(state)
     )
 
   /** The state BBODY runs on: the endorser block a block certifies applied to its parent, unticked

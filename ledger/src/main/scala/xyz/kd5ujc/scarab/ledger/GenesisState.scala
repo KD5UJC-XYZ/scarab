@@ -96,13 +96,8 @@ object GenesisState:
     (
       conway,
       GenesisSchema.updateQuorum(files.shelley),
-      // a `CoinPerWord`, a `Coin`, so an `Integer` (`Alonzo/Genesis.hs:118-128`,
-      // `Alonzo/PParams.hs:401-403`, cardano-ledger f649f975)
-      GenesisSchema.numberAt(GenesisFile.Alonzo, json.FromJson.integer)(
-        files.alonzo.hcursor.downField("lovelacePerUTxOWord"),
-        Vector("lovelacePerUTxOWord")
-      )
-    ).mapN { (conwayParams, quorum, perWord) =>
+      era.alonzo.AlonzoGenesis.upgrade(files.alonzo)
+    ).mapN { (conwayParams, quorum, alonzo) =>
       LedgerGlobals(
         genesis.maxLovelaceSupply.toBigInt,
         genesis.geometry.epochSize,
@@ -114,7 +109,7 @@ object GenesisState:
         startRewards = genesis.geometry.randomnessStabilisationWindow.toBigInt,
         firstEpoch = genesis.geometry.firstShelleyEpoch,
         conway = Some(conwayParams),
-        alonzoCoinsPerUTxOWord = perWord,
+        alonzo = alonzo,
         kes = genesis.kes
       )
     }

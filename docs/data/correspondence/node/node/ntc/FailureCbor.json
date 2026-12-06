@@ -1,0 +1,69 @@
+{
+ "baseline": {
+  "def node.ntc.FailureCbor.coin": null,
+  "def node.ntc.FailureCbor.credential": null,
+  "def node.ntc.FailureCbor.element": null,
+  "def node.ntc.FailureCbor.eraMismatch": null,
+  "def node.ntc.FailureCbor.exUnits": null,
+  "def node.ntc.FailureCbor.govActionId": null,
+  "def node.ntc.FailureCbor.group": null,
+  "def node.ntc.FailureCbor.hash": null,
+  "def node.ntc.FailureCbor.hashSet": null,
+  "def node.ntc.FailureCbor.int": null,
+  "def node.ntc.FailureCbor.list": null,
+  "def node.ntc.FailureCbor.map": null,
+  "def node.ntc.FailureCbor.maybe": null,
+  "def node.ntc.FailureCbor.maybeHash": null,
+  "def node.ntc.FailureCbor.pool": null,
+  "def node.ntc.FailureCbor.protVer": null,
+  "def node.ntc.FailureCbor.put": null,
+  "def node.ntc.FailureCbor.relayBytes": null,
+  "def node.ntc.FailureCbor.rewardAccount": null,
+  "def node.ntc.FailureCbor.set": null,
+  "def node.ntc.FailureCbor.small": null,
+  "def node.ntc.FailureCbor.swapped": null,
+  "def node.ntc.FailureCbor.txIn": null,
+  "def node.ntc.FailureCbor.txOut": null,
+  "def node.ntc.FailureCbor.validationTagMismatch": null,
+  "def node.ntc.FailureCbor.value": null,
+  "def node.ntc.FailureCbor.voter": null,
+  "def node.ntc.FailureCbor.votingProcedures": null,
+  "object node.ntc.FailureCbor": null,
+  "type node.ntc.FailureCbor.W": null,
+  "val node.ntc.FailureCbor.ConwayIndex": null
+ },
+ "entries": {
+  "def node.ntc.FailureCbor.addressSet": {
+   "class": "Mirror",
+   "digest": "55e8287911e5eb72",
+   "evidence": [
+    "LedgerFailureCborSuite"
+   ],
+   "note": "EncCBOR (Set Addr): the derived Ord Addr's order and equality, a bootstrap address written again by putAddr",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      167,
+      170
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Addr"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      278,
+      281
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "putAddr"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/FailureCbor.scala"
+}

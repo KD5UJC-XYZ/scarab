@@ -45,6 +45,7 @@ object TxKit:
         network = Network.Testnet,
         systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
         updateQuorum = xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(2L),
+        alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       ),
       EpochGeometry(
@@ -594,7 +595,7 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       u => sys.error(u.toString),
       {
         case conway: ConwayPoolLedger => conway
-        case other @ (_: FlatLedger | _: DijkstraLedger) =>
+        case other @ (_: EarlierPoolLedger[?] | _: DijkstraLedger) =>
           sys.error(s"not a Conway ledger: ${other.era}")
       }
     )
@@ -604,7 +605,7 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       case (Right(l), e) =>
         e.held match
           case Held.InConway(held) => l.reapply(held, ConwayPoolEnv.of(env, s.tipSlot + 1))
-          case other @ (Held.Flat(_, _, _) | Held.InDijkstra(_)) =>
+          case other @ (Held.InEarlier(_) | Held.InDijkstra(_)) =>
             sys.error(s"not a Conway transaction: ${other.era}")
       case (left, _) => left
     }

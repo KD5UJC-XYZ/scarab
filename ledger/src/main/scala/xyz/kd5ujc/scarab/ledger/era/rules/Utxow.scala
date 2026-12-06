@@ -21,19 +21,23 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test}
 import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
   Alonzo,
   Babbage,
   CertState,
   EraTag,
   Genesis,
   KeyHash,
+  Mary,
+  Shelley,
   UTxOState,
   Word64
 }
 
 // The predicates of UTXOW as the reference writes them, each generic in its era and asking for the
 // reference's classes (cardano-ledger f649f975, the `Rules/Utxow.hs` of each era), and the UTXOW
-// transitions of Alonzo, Babbage and Conway, each of which embeds the era's UTXO, as
+// transitions of Shelley (which Allegra and Mary run), Alonzo, Babbage and Conway, each of which
+// embeds the era's UTXO, as
 // `era/rules/Utxo.scala` writes UTXO's. A predicate reports the failure type of its era
 // (`UtxowFailures.scala`), and the rule injects it into its own.
 
@@ -244,6 +248,110 @@ object ShelleyUtxow:
               Test.failureUnless(valid, new ShelleyUtxowPredFailure.InvalidMetadata[E]())
             )
           )
+
+  /** `transitionRulesUTXOW` (`Shelley/Rules/Utxow.hs:270-326`, cardano-ledger f649f975; the same at
+    * 9df9f98c, `:281-337`), the UTXOW of Shelley, Allegra and Mary (`STS (UTXOW era)`, `:339-363`;
+    * Allegra's, which Mary's is, `Allegra/Rules/Utxow.hs:43-71`): every native script provided that
+    * does not hold, the missing then the extraneous scripts, the signatures, the witnesses needed,
+    * the auxiliary data and the MIR quorum, every failure recorded in that order and injected into
+    * the era's own (the identity, [[InjectUtxowFailure.shelley]]); then the era's UTXO as a
+    * sub-rule (`trans @(EraRule "UTXO" era)`, `utxoRule`: [[UtxoRule.shelleyEra]],
+    * [[UtxoRule.allegraEra]], [[UtxoRule.maryEra]]), its failures and events embedded in UTXOW's
+    * ([[EmbedUtxoInUtxow]]). The native scripts, the signatures and the auxiliary data run only
+    * when the policy validates the signal (`runTestOnSignal`). The scripts provided are the
+    * witnesses' (`getScriptsProvided`) and the scripts needed Shelley's form (`ScriptsNeeded era ~
+    * ShelleyScriptsNeeded era`, `needed`). Shelley's MultiSig and Allegra's and Mary's Timelock are
+    * evaluated by the era's `validateNativeScript` ([[EraTx]]). The reference's `ShelleyEraTxBody`
+    * constraint is read only for the MIR certificates (`getMirTxCert`), which `tc` gives here.
+    *
+    * The UTxO set the predicates read is the outputs of the body's inputs read from the store, all
+    * of what they read of it (`getScriptsNeeded` and `getWitsVKeyNeeded` read the spent outputs
+    * alone; `getScriptsProvided` reads none), where the reference reads the whole set
+    * (`utxosUtxo`). Under `ValidateNone` the predicates and all they alone read are skipped, the
+    * spent outputs unread and no key hashed, as the reference's lazy bindings leave them; UTXO runs
+    * either way. The node's signature checks are `verdicts` and its script decoder `decoder`. A
+    * signature check with no verdict and a script the decoder gives no verdict for are raised as
+    * the node's defects (`LedgerDefect`), as the flat rule raises them; UTXO raises its own.
+    */
+  def transitionRulesUTXOW[F[_]: Monad, E <: EraTag](
+      env: UtxoEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      e: EraUTxO[E],
+      c: EraCertState[E],
+      p: EraPParams[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      needed: ScriptsNeeded[E] =:= ShelleyScriptsNeeded[E],
+      signers: Set[Bytes] =:= MirSigners[E],
+      shelleyW: InjectUtxowFailure[ShelleyUtxowPredFailure[E], E],
+      embedUtxo: EmbedUtxoInUtxow[E],
+      utxoRule: UtxoRule[F, E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, UTxOState[E]],
+      judge: Judge[F, UtxowPredFailure[E]],
+      events: Tell[F, Chain[UtxowEvent[E]]],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, E]
+  ): F[Unit] =
+    val t = e.txOf
+    val top = t.bodyOf.top
+    val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using top)
+    val txBody = t.body[TxLevel.Top](tx)(using top)
+    // what only the predicates read: the hashes of the witnesses' keys, and (in `predicates`) the
+    // spent outputs and the scripts provided and needed, each computed only when the judgment checks
+    // predicates (`ValidateNone`, [[Sts.validating]]), as the reference's lazy bindings are; so is
+    // every predicate's condition: no signature is verified and no script decoded otherwise
+    lazy val witsKeyHashes =
+      EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)(using top))(using
+        t.witsOf
+      )
+    def test[A](t: => Test[A])(using inject: InjectUtxowFailure[A, E]): F[Unit] =
+      Sts.runTest[F, UtxowPredFailure[E]](t.leftMap(_.map(inject.injectFailure)))
+    def checked[A](t: => Either[LedgerDefect, Test[A]])(using InjectUtxowFailure[A, E]): F[Unit] =
+      Sts.validating[F, UtxowPredFailure[E]](Sts.lift[F, LedgerDefect, Test[A]](t).flatMap(test(_)))
+    def onSignal(fa: => F[Unit]): F[Unit] = context.validation match
+      case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.All       => fa
+      case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.NonStatic => Monad[F].unit
+    given Judge[F, UtxoPredFailure[E]] = judge.contramap(embedUtxo.wrapFailed)
+    given Tell[F, Chain[UtxoEvent[E]]] = new Tell[F, Chain[UtxoEvent[E]]]:
+      val functor: cats.Functor[F] = events.functor
+      def tell(l: Chain[UtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
+    def predicates: F[Unit] = for
+      utxoState <- state.get
+      utxo <- stored.readAt(utxoState.utxo.utxo, t.bodyOf.allInputs(txBody))
+      scriptsProvided = e.getScriptsProvided[TxLevel.Top](utxo, tx)(using e.txOf.bodyOf.top)
+      _ <- onSignal(
+        test(validateFailedNativeScripts[E, TxLevel.Top](scriptsProvided, tx)(using t, top))
+      )
+      scriptsNeeded = needed(
+        e.getScriptsNeeded[TxLevel.Top](utxo, txBody)(using e.txOf.bodyOf.top)
+      )
+      _ <- test(validateMissingScripts[E](scriptsNeeded.scriptHashes, scriptsProvided))
+      _ <- onSignal(checked(validateVerifiedWits[E, TxLevel.Top](tx, verdicts)(using t, top)))
+      _ <- test(
+        validateNeededWitnesses[E, TxLevel.Top](witsKeyHashes, env.certState, utxo, txBody)(using
+          e,
+          e.txOf.bodyOf.top
+        )
+      )
+      _ <- onSignal(
+        checked(validateMetadata[E, TxLevel.Top](decoder, env.pp, stAnnTx)(using t, top))
+      )
+      globals <- ask.ask
+      _ <- test(
+        validateMIRInsufficientGenesisSigs[E](
+          c.certDStateL.get(env.certState).genDelegs,
+          globals.quorum,
+          witsKeyHashes,
+          tx
+        )(using t, tc, signers)
+      )
+    yield ()
+    Sts.validating[F, UtxowPredFailure[E]](predicates) >>
+      judge.nest(utxoRule.utxoTransition(env, stAnnTx, context))
 
 /** Alonzo's predicates of UTXOW (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs`,
   * cardano-ledger f649f975).
@@ -475,9 +583,9 @@ object AlonzoUtxow:
       case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.All       => fa
       case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.NonStatic => Monad[F].unit
     given Judge[F, UtxoPredFailure[E]] = judge.contramap(embedUtxo.wrapFailed)
-    given Tell[F, Chain[AlonzoUtxoEvent[E]]] = new Tell[F, Chain[AlonzoUtxoEvent[E]]]:
+    given Tell[F, Chain[UtxoEvent[E]]] = new Tell[F, Chain[UtxoEvent[E]]]:
       val functor: cats.Functor[F] = events.functor
-      def tell(l: Chain[AlonzoUtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
+      def tell(l: Chain[UtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
     for
       utxoState <- state.get
       utxo <- stored.readAt(utxoState.utxo.utxo, t.bodyOf.allInputs(txBody))
@@ -796,9 +904,9 @@ object BabbageUtxow:
       case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.All       => fa
       case xyz.kd5ujc.scarab.ledger.TxEnv.Validation.NonStatic => Monad[F].unit
     given Judge[F, UtxoPredFailure[E]] = judge.contramap(embedUtxo.wrapFailed)
-    given Tell[F, Chain[AlonzoUtxoEvent[E]]] = new Tell[F, Chain[AlonzoUtxoEvent[E]]]:
+    given Tell[F, Chain[UtxoEvent[E]]] = new Tell[F, Chain[UtxoEvent[E]]]:
       val functor: cats.Functor[F] = events.functor
-      def tell(l: Chain[AlonzoUtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
+      def tell(l: Chain[UtxoEvent[E]]): F[Unit] = events.tell(l.map(embedUtxo.wrapEvent))
     for
       utxoState <- state.get
       utxo <- stored.readAt(utxoState.utxo.utxo, b.allInputs(txBody))
@@ -991,3 +1099,63 @@ object UtxowRule:
         judge: Judge[F, UtxowPredFailure[Babbage]],
         events: Tell[F, Chain[UtxowEvent[Babbage]]]
     ): F[Unit] = BabbageUtxow.utxowTransition[F](env, stAnnTx, context, verdicts, decoder)
+
+  /** The UTXOW of an era whose UTXOW is Shelley's ([[ShelleyUtxow.transitionRulesUTXOW]]) with the
+    * era's UTXO.
+    */
+  private def shelleyStyle[F[_]: Monad, E <: EraTag](using
+      e: EraUTxO[E],
+      c: EraCertState[E],
+      p: EraPParams[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      needed: ScriptsNeeded[E] =:= ShelleyScriptsNeeded[E],
+      signers: Set[Bytes] =:= MirSigners[E],
+      shelleyW: InjectUtxowFailure[ShelleyUtxowPredFailure[E], E],
+      embedUtxo: EmbedUtxoInUtxow[E],
+      utxoRule: UtxoRule[F, E],
+      ask: Ask[F, Globals],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, E]
+  ): UtxowRule[F, E] = new UtxowRule[F, E]:
+    override def utxowTransition(
+        env: UtxoEnv[E],
+        stAnnTx: StAnnTx[TxLevel.Top, E],
+        context: UtxoContext[E],
+        verdicts: Verdicts,
+        decoder: ScriptDecoder[Id]
+    )(using
+        state: Stateful[F, UTxOState[E]],
+        judge: Judge[F, UtxowPredFailure[E]],
+        events: Tell[F, Chain[UtxowEvent[E]]]
+    ): F[Unit] =
+      ShelleyUtxow.transitionRulesUTXOW[F, E](env, stAnnTx, context, verdicts, decoder)
+
+  /** `type instance EraRule "UTXOW" ShelleyEra = UTXOW ShelleyEra` (`Shelley/Era.hs:229`,
+    * cardano-ledger f649f975): Shelley's UTXOW with Shelley's UTXO.
+    */
+  given shelleyEra[F[_]: Monad](using
+      Ask[F, Globals],
+      UtxoRule[F, Shelley],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Shelley]
+  ): UtxowRule[F, Shelley] = shelleyStyle[F, Shelley]
+
+  /** `type instance EraRule "UTXOW" AllegraEra = UTXOW AllegraEra` (`Allegra/Era.hs:97`,
+    * cardano-ledger f649f975): Shelley's UTXOW with Allegra's UTXO.
+    */
+  given allegraEra[F[_]: Monad](using
+      Ask[F, Globals],
+      UtxoRule[F, Allegra],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Allegra]
+  ): UtxowRule[F, Allegra] = shelleyStyle[F, Allegra]
+
+  /** `type instance EraRule "UTXOW" MaryEra = Allegra.UTXOW MaryEra` (`Mary/Era.hs:73`,
+    * cardano-ledger f649f975): Shelley's UTXOW with Allegra's UTXO at Mary.
+    */
+  given maryEra[F[_]: Monad](using
+      Ask[F, Globals],
+      UtxoRule[F, Mary],
+      Raise[F, LedgerDefect],
+      StoredOutputs[F, Mary]
+  ): UtxowRule[F, Mary] = shelleyStyle[F, Mary]

@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "def node.CandidateSelection.compareTips": null,
+  "def node.CandidateSelection.compareViews": null,
+  "def node.CandidateSelection.project": null,
+  "def node.CandidateSelection.startup": null,
+  "object node.CandidateSelection": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/CandidateSelection.scala"
+}

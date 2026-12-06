@@ -1,0 +1,49 @@
+{
+ "entries": {
+  "def ledger.era.alonzo.AlonzoGenesis.price": {
+   "class": "Mirror",
+   "digest": "d7df1c8494b14058",
+   "note": "one component of FromJSON Prices",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/ExUnits.hs",
+     "lines": [
+      176,
+      181
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "FromJSON Prices"
+    }
+   ]
+  },
+  "def ledger.era.alonzo.AlonzoGenesis.upgrade": {
+   "class": "Mirror",
+   "digest": "1750c4ece70d3c8e",
+   "note": "the upgrade fields of FromJSON AlonzoGenesis read in its order, extraConfig and then the required PlutusV1 model last, so its first refusal is the instance's; the node's start runs GenesisSchema.alonzo first, whose refusal is the one an operator sees",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      222,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "FromJSON AlonzoGenesis"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.era.alonzo.AlonzoGenesis"
+   ],
+   "reason": "the module of the reading of the Alonzo genesis's upgrade, the translation context; the reference's is the AlonzoGenesis record's FromJSON instance"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/alonzo/AlonzoGenesis.scala"
+}

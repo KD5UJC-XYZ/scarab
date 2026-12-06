@@ -1,0 +1,51 @@
+{
+ "baseline": {
+  "class node.mempool.EraTx": null,
+  "def node.mempool.EraInjection#into": null,
+  "def node.mempool.EraInjection#revalidation": null,
+  "def node.mempool.EraInjection.Mismatch.of": null,
+  "def node.mempool.EraInjection.envelope": null,
+  "def node.mempool.EraInjection.of": null,
+  "def node.mempool.InEra#era": null,
+  "def node.mempool.InEra#id": null,
+  "def node.mempool.InEra#raw": null,
+  "enum node.mempool.EraInjection": null,
+  "enum node.mempool.EraInjection.Mismatch": null,
+  "enum node.mempool.EraInjection.Revalidation": null,
+  "enum node.mempool.InEra": null,
+  "object node.mempool.EraInjection": null,
+  "object node.mempool.EraInjection.Mismatch": null
+ },
+ "entries": {
+  "def node.mempool.EraInjection.intoDijkstra": {
+   "class": "Mirror",
+   "digest": "45f0bd7847334c54",
+   "evidence": [
+    "DijkstraRematchSuite"
+   ],
+   "note": "matchTx into Dijkstra: the transaction written in its era and read by Dijkstra's mempool decoder, its era the mismatch's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/InjectTxs.hs",
+     "lines": [
+      215,
+      247
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "808e400545729b1246ba4393c69326ec4a04a730",
+     "symbol": "matchTx"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.mempool.EraInjection.projected"
+   ],
+   "reason": "a transaction of the ledger's era read into the ledger's types and layout, the second reading the node keeps while the flat decoder reads submissions first (#85): no counterpart"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/EraInjection.scala"
+}

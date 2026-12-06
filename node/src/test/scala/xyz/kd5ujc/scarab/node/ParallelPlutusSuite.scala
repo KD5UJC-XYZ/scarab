@@ -12,10 +12,17 @@ import scala.concurrent.duration.*
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.{Failure, Success}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{PreparedBlockFixture, TestLedger, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{TestLedger, Verdicts}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayScriptedBlocks
+import xyz.kd5ujc.scarab.ledger.era.rules.ConwayBlockRun
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
 
+/** The node's bounded workers for the scripts of a block's body program ([[ParallelPlutus]], ADR
+  * 0018), on Conway's era run of blocks of one and three script transactions. A body past the
+  * block's units, never prepared at any number of workers, is `ConwayBbodySuite` 's (the flat
+  * body's own such check went with it, #85).
+  */
 class ParallelPlutusSuite extends FailsOnUncaught:
   /** How long a test latch may wait. Generous on purpose: the suite failed once on CI with the old
     * 10 s budget, where both the waiter and a worker timed out in a row (20.1 s of lateness with no
@@ -26,6 +33,22 @@ class ParallelPlutusSuite extends FailsOnUncaught:
 
   override def munitIOTimeout: Duration = 2.minutes
   private def workers(n: Int) = ParallelPlutus.Workers.from(n).fold(e => fail(e.toString), identity)
+
+  /** Conway blocks of one and of three script transactions ([[ConwayScriptedBlocks]]). */
+  private lazy val one = ConwayScriptedBlocks.honest(1, 2)
+  private lazy val three = ConwayScriptedBlocks.honest(3, 2)
+
+  /** Conway's era run on the block of `n` (one or three) script transactions, its scripts run by
+    * `evaluator` and its signatures checked by `verdicts`, under the parameters `pp`.
+    */
+  private def body(
+      evaluator: ScriptEvaluator[Id],
+      n: Int = 3,
+      verdicts: Verdicts = Verdicts.Direct,
+      pp: xyz.kd5ujc.scarab.ledger.era.PParams[xyz.kd5ujc.scarab.ledger.state.Conway] =
+        ConwayScriptedBlocks.params
+  ): ConwayBlockRun.Body =
+    (if n == 1 then one else three).programWith(evaluator, verdicts = verdicts, pp = pp)
 
   test("independent machines overlap within one node-wide bound across block callers") {
     val active = new AtomicInteger()
@@ -45,11 +68,11 @@ class ParallelPlutusSuite extends FailsOnUncaught:
         TestLedger.scripted(true).evaluate(request)
       finally { val _ = active.decrementAndGet() }
     // prepared, below the declared work the node prepares above too (#85)
-    val body = AlwaysPrepared(PreparedBlockFixture.body(evaluator))
+    val prepared = AlwaysPrepared(body(evaluator))
     for
       service <- ParallelPlutus.create[IO](workers(2))
       _ <- cats.effect.Resource
-        .make((service(body), service(body), service(body)).parTupled.start)(fiber =>
+        .make((service(prepared), service(prepared), service(prepared)).parTupled.start)(fiber =>
           IO(release.countDown()) *> fiber.cancel
         )
         .use { result =>
@@ -66,7 +89,7 @@ class ParallelPlutusSuite extends FailsOnUncaught:
             _ <- IO(release.countDown())
             values <- result.joinWithNever
             _ <- IO {
-              assertEquals(values._1, PreparedBlockFixture.body(TestLedger.scripted(true)).serial)
+              assertEquals(values._1, body(TestLedger.scripted(true)).serial)
               assertEquals(values._1, values._2)
               assertEquals(values._1, values._3)
               assertEquals(maximum.get(), 2)
@@ -94,11 +117,11 @@ class ParallelPlutusSuite extends FailsOnUncaught:
         )
         TestLedger.scripted(true).evaluate(request)
       finally { val _ = active.decrementAndGet() }
-    val body = PreparedBlockFixture.body(evaluator, PreparedBlockFixture.txs.take(1))
+    val program = body(evaluator, 1)
     for
       service <- ParallelPlutus.create[IO](workers(2))
       _ <- cats.effect.Resource
-        .make((service(body), service(body), service(body)).parTupled.start)(fiber =>
+        .make((service(program), service(program), service(program)).parTupled.start)(fiber =>
           IO(release.countDown()) *> fiber.cancel
         )
         .use { result =>
@@ -117,9 +140,7 @@ class ParallelPlutusSuite extends FailsOnUncaught:
             _ <- IO {
               assertEquals(
                 values._1,
-                PreparedBlockFixture
-                  .body(TestLedger.scripted(true), PreparedBlockFixture.txs.take(1))
-                  .serial
+                body(TestLedger.scripted(true), 1).serial
               )
               assertEquals(values._1, values._2)
               assertEquals(values._1, values._3)
@@ -159,21 +180,20 @@ class ParallelPlutusSuite extends FailsOnUncaught:
           while compute.state.tasks.nonEmpty || blocking.state.tasks.nonEmpty do
             blocking.tickAll()
             compute.tickAll()
-        val txs = if serial then PreparedBlockFixture.txs.take(1) else PreparedBlockFixture.txs
-        val fixture = PreparedBlockFixture.body(TestLedger.scripted(true), txs)
+        val fixture = body(TestLedger.scripted(true), if serial then 1 else 3)
         // prepared, below the declared work the node prepares above too (#85), but for one tx
-        val body = if serial then fixture else AlwaysPrepared(fixture)
+        val program = if serial then fixture else AlwaysPrepared(fixture)
         try
           val setup = (for
             service <- ParallelPlutus.create[IO](workers(2))
-            first <- Vector.fill(if serial then 2 else 1)(service(body)).parSequence.start
+            first <- Vector.fill(if serial then 2 else 1)(service(program)).parSequence.start
           yield (service, first)).unsafeToFuture()(using runtime)
           compute.tickAll()
           val (service, first) = completed(setup)
           assertEquals(submitted.get(), 2, "the original work must hold both permits")
           val cancelled = first.cancel.unsafeToFuture()(using runtime)
           compute.tickAll()
-          val contender = service(body).unsafeToFuture()(using runtime)
+          val contender = service(program).unsafeToFuture()(using runtime)
           compute.tickAll()
           assertEquals(
             submitted.get(),
@@ -184,7 +204,7 @@ class ParallelPlutusSuite extends FailsOnUncaught:
           assert(!contender.isCompleted, "the competing caller must still be waiting")
           finish()
           completed(cancelled)
-          assertEquals(completed(contender), body.serial)
+          assertEquals(completed(contender), program.serial)
           assertEquals(compute.state.lastReportedFailure, None)
           assertEquals(blocking.state.lastReportedFailure, None)
         finally
@@ -199,13 +219,16 @@ class ParallelPlutusSuite extends FailsOnUncaught:
     for
       serial <- ParallelPlutus.create[IO](workers(1))
       parallel <- ParallelPlutus.create[IO](workers(2))
-      a <- serial(PreparedBlockFixture.body(evaluator)).attempt
-      b <- parallel(AlwaysPrepared(PreparedBlockFixture.body(evaluator))).attempt
+      a <- serial(body(evaluator)).attempt
+      b <- parallel(AlwaysPrepared(body(evaluator))).attempt
       _ <- IO { assert(a.left.exists(_ eq defect)); assert(b.left.exists(_ eq defect)) }
     yield ()
   }
 
-  test("an earlier script refusal precedes a later captured preparation defect") {
+  // the era's LEDGERS goes on past a transaction's refusal to the later ones (as the reference's
+  // rules do), so the serial run reaches the later defect as well: the plan lands it after the
+  // refusal, never the refusal alone (the flat body stopped at the first refusal, #85)
+  test("an earlier script refusal does not hide a later captured preparation defect") {
     val defect = new IllegalStateException("later phase-1 defect")
     val verdicts = new Verdicts:
       export Verdicts.Direct.{opCert, praosVrf, tpraosVrf, keyHash, takePrepared}
@@ -214,7 +237,7 @@ class ParallelPlutusSuite extends FailsOnUncaught:
           signature: Bytes,
           message: Bytes
       ): Either[xyz.kd5ujc.scarab.ledger.ProviderDefect, Boolean] =
-        if message == PreparedBlockFixture.txs(1).body.id then throw defect
+        if message == three.ids(1) then throw defect
         else Verdicts.Direct.witness(key, signature, message)
     val failing: ScriptEvaluator[Id] = _ =>
       xyz.kd5ujc.scarab.plutus.EvalResult.Failure(
@@ -222,16 +245,17 @@ class ParallelPlutusSuite extends FailsOnUncaught:
         xyz.kd5ujc.scarab.plutus.ExUnits.zero,
         Vector.empty
       )
-    val refused = PreparedBlockFixture.body(failing, verdicts = verdicts)
-    val defective = PreparedBlockFixture.body(TestLedger.scripted(true), verdicts = verdicts)
+    val refused = body(failing, verdicts = verdicts)
+    val defective = body(TestLedger.scripted(true), verdicts = verdicts)
     for
       service <- ParallelPlutus.create[IO](workers(2))
       // prepared, below the declared work the node prepares above too (#85)
-      actual <- service(AlwaysPrepared(refused))
+      actual <- service(AlwaysPrepared(refused)).attempt
       reached <- service(AlwaysPrepared(defective)).attempt
       _ <- IO {
-        assertEquals(actual, refused.serial)
-        assert(reached.left.exists(_ eq defect))
+        assert(intercept[IllegalStateException](refused.serial) eq defect)
+        assert(actual.left.exists(_ eq defect), s"$actual")
+        assert(reached.left.exists(_ eq defect), s"$reached")
       }
     yield ()
   }
@@ -246,84 +270,16 @@ class ParallelPlutusSuite extends FailsOnUncaught:
           signature: Bytes,
           message: Bytes
       ): Either[xyz.kd5ujc.scarab.ledger.ProviderDefect, Boolean] =
-        if message == PreparedBlockFixture.txs(1).body.id && first.compareAndSet(true, false) then
-          throw defect
+        if message == three.ids(1) && first.compareAndSet(true, false) then throw defect
         else Verdicts.Direct.witness(key, signature, message)
-    val body = PreparedBlockFixture.body(TestLedger.scripted(true), verdicts = verdicts)
+    val program = body(TestLedger.scripted(true), verdicts = verdicts)
     for
       service <- ParallelPlutus.create[IO](workers(2))
       // prepared, below the declared work the node prepares above too (#85)
-      result <- service(AlwaysPrepared(body)).attempt
+      result <- service(AlwaysPrepared(program)).attempt
       _ <- IO {
         assert(result.left.exists(_ eq defect))
-        assert(body.serial.isInstanceOf[xyz.kd5ujc.scarab.ledger.rules.EraBlock.Outcome.Applied])
+        assert(program.serial.exists(_.isRight), s"${program.serial}")
       }
     yield ()
-  }
-
-  /** `evaluator`, counting the scripts it is asked to run. */
-  private final class CountingEvaluator(evaluator: ScriptEvaluator[Id]) extends ScriptEvaluator[Id]:
-    private val runs = new AtomicInteger(0)
-    def evaluate(
-        request: xyz.kd5ujc.scarab.plutus.EvalRequest
-    ): xyz.kd5ujc.scarab.plutus.EvalResult =
-      val _ = runs.incrementAndGet()
-      evaluator.evaluate(request)
-    def count: Int = runs.get
-
-  test(
-    "a flat body past the block's units is never prepared: at 1, 2, 4 and 8 workers the scripts the serial run evaluates, to its result"
-  ) {
-    import xyz.kd5ujc.scarab.ledger.rules.EraBlock
-    import xyz.kd5ujc.scarab.plutus.ExUnits
-    // the three transactions declare 10,000 memory units each: the block may hold one's
-    val limit = ExUnits(10000, 10000000)
-    // the flat body is Babbage's (the eras before Conway); Conway's era run past the units is
-    // `ConwayBbodySuite`'s
-    def bodyOf(
-        e: ScriptEvaluator[Id],
-        units: ExUnits
-    ): EraBlock.Body[xyz.kd5ujc.scarab.ledger.state.Babbage] =
-      PreparedBlockFixture.body(e, maxBlockExUnits = units)
-    // the scripts passing, as flagged, BBODY refuses the block after LEDGERS for its units; the
-    // scripts failing though flagged valid, LEDGERS stops at the first and no later script is run
-    val cases = Vector((true, 3), (false, 1))
-    cases.traverse_ { (passing, evaluated) =>
-      val what = s"scripts passing $passing"
-      val evaluator = TestLedger.scripted(passing)
-      // within the units, the body is prepared, every script a job
-      val within = bodyOf(evaluator, PreparedBlockFixture.params.maxBlockExUnits)
-      assert(within.preparable, what)
-      assertEquals(within.prepare.jobs.size, 3, what)
-      val over = bodyOf(evaluator, limit)
-      assert(!over.preparable && !over.worthwhile, what)
-      assertEquals(over.prepare.jobs, Vector.empty, what)
-      val serialRuns = CountingEvaluator(evaluator)
-      val serial = bodyOf(serialRuns, limit).serial
-      assertEquals(serialRuns.count, evaluated, what)
-      // its plan, prepared directly, has the serial run's outcome
-      assertEquals(bodyOf(evaluator, limit).prepare.resolve(Vector.empty), Right(serial), what)
-      if passing then
-        assertEquals(
-          serial,
-          EraBlock.Outcome.Refused(
-            xyz.kd5ujc.scarab.ledger.BlockFailure.BlockExUnitsTooBig(
-              ExUnits(30000, 30000000),
-              limit
-            )
-          ),
-          what
-        )
-      Vector(1, 2, 4, 8).traverse_ { n =>
-        val runs = CountingEvaluator(evaluator)
-        // not prepared even where every preparable body is
-        ParallelPlutus
-          .create[IO](workers(n))
-          .flatMap(_(AlwaysPrepared(bodyOf(runs, limit))))
-          .map { result =>
-            assertEquals(result, serial, s"$what at $n workers")
-            assertEquals(runs.count, serialRuns.count, s"$what at $n workers")
-          }
-      }
-    }
   }

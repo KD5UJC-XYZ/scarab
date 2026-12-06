@@ -71,9 +71,8 @@ object Phase2:
 
   /** An immutable block body program whose scripts the node can evaluate in bounded parallel
     * workers (ADR 0018): the serial rules ([[serial]]), the executable reference, or an ordered
-    * preparation ([[prepare]]) whose plan yields the same result. The flat rules' body
-    * (`EraBlock.Body`) and an era block run's (`ConwayBlockRun.Body`, `DijkstraBlockRun.Body`) are
-    * each one.
+    * preparation ([[prepare]]) whose plan yields the same result. An era block run's
+    * (`EraBlockRun.Body`, the runs of Alonzo to Conway, and `DijkstraBlockRun.Body`) is one.
     */
   trait Program[A]:
     def serial: A
@@ -134,16 +133,6 @@ object Phase2:
     def execute(job: Job): Completed
     def resolve(completed: Vector[Completed]): Either[Defect, A]
 
-  final class Completed private[Phase2] (
-      private[ledger] val job: Job,
-      private[ledger] val outcome: Either[Defect, Collected[Outcome]]
-  )
-
-  /** Only values cross the worker boundary. Raw defects are landed in order by the owner. */
-  private[ledger] def execute(job: Job, evaluator: ScriptEvaluator[Id]): Completed =
-    val outcome = Either.catchNonFatal(job.requests.map(run(_, evaluator))).leftMap(Defect(_))
-    new Completed(job, outcome)
-
   /** Only the ledger's preparation factory can install this capability: the recorder of one block's
     * jobs `J`, the flat rules' ([[Preparation]]) or an era block run's.
     */
@@ -168,14 +157,10 @@ object Phase2:
       outcome => Observation(tx, pp, slot, spent, references, clock, outcome)
     )
 
-  /** Instance-local builder behind a pure, block-local interface. It avoids a second ledger pass on
-    * the measured hot path; neither the capability nor the tentative state escapes the plan.
-    */
-  private[ledger] def capture[A](body: Preparation => A): (Either[Defect, A], Vector[Job]) =
-    captured[Job, A](body)
-
-  /** [[capture]] of the jobs `J` of any body program: the jobs recorded before a raw defect are
-    * kept beside it, so that the plan lands them in order before the defect.
+  /** The jobs `J` of a body program recorded as it runs, behind a pure, block-local interface: it
+    * avoids a second ledger pass on the measured hot path, and neither the capability nor the
+    * tentative state escapes the plan. The jobs recorded before a raw defect are kept beside it, so
+    * that the plan lands them in order before the defect.
     */
   @SuppressWarnings(Array("org.wartremover.warts.MutableDataStructures"))
   private[ledger] def captured[J, A](body: Recorder[J] => A): (Either[Defect, A], Vector[J]) =

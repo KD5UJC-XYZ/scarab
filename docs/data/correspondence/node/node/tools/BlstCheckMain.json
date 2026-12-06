@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.tools.BlstCheckMain.run": null,
+  "object node.tools.BlstCheckMain": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/BlstCheckMain.scala"
+}

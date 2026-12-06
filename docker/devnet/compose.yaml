@@ -1,0 +1,289 @@
+# SPDX-License-Identifier: Apache-2.0
+# A local Cardano devnet in which Scarab produces every block alone (#1630; docs/running/devnet-compose.md).
+#
+#   docker compose -f docker/devnet/compose.yaml up       Ctrl-C stops it
+#   docker exec scarab-devnet-cli-1 cardano-cli conway query tip
+#
+# The one-shot `genesis` service makes the network with the official cardano-node image's own generator
+# (`cardano-cli conway genesis create-testnet-data`, the call cardano-testnet 11.1.3 makes), with fresh keys, network
+# magic 42 and Conway from the start; `scarab` then forges every block with pool 1's keys and no peer; `cli` idles
+# for `docker exec ... cardano-cli`. Everything lives in the volume, mounted at /devnet in each container.
+#
+# Each `up` makes a new devnet and throws the previous one away. With `SCARAB_DEVNET_KEEP=1` the node resumes the
+# one in the volume instead, if that is within 3k/f = 180 slots (3 minutes) of its last block: later, no ledger view
+# reaches the current slot, and neither Scarab nor cardano-node forges on it again.
+# `docker compose -f docker/devnet/compose.yaml down -v` removes the volume.
+#
+# No variable is interpolated, so the file runs as it is published; another Scarab image (a local build) is named
+# by a second Compose file that sets `services.scarab.image` (docs/running/devnet-compose.md).
+name: scarab-devnet
+
+services:
+  genesis:
+    # ghcr.io/intersectmbo/cardano-node:11.1.3, the release of the default reference build (linux/amd64, linux/arm64)
+    image: ghcr.io/intersectmbo/cardano-node@sha256:c526d01a6d5c866a05109f0e79cca6a4c0e90fd359f846cc983a788f320bf570
+    entrypoint: ["/bin/bash", "/etc/scarab-devnet/genesis.sh"]
+    environment:
+      - SCARAB_DEVNET_KEEP
+    configs:
+      - source: genesis.sh
+        target: /etc/scarab-devnet/genesis.sh
+      - source: shelley.json
+        target: /etc/scarab-devnet/shelley.json
+      - source: alonzo.json
+        target: /etc/scarab-devnet/alonzo.json
+      - source: conway.json
+        target: /etc/scarab-devnet/conway.json
+      - source: dijkstra.json
+        target: /etc/scarab-devnet/dijkstra.json
+      - source: configuration.json
+        target: /etc/scarab-devnet/configuration.json
+      - source: topology.json
+        target: /etc/scarab-devnet/topology.json
+    volumes:
+      - devnet:/devnet
+
+  scarab:
+    # ghcr.io/kd5ujc-xyz/scarab:0.2.0-alpha.4 (linux/amd64); a release publishes this file pinned to its own image
+    image: ghcr.io/kd5ujc-xyz/scarab@sha256:1f4bcc4110401eec3b477d5cb3789aa00cb139bdf26288ff0eaeb3906026b19d
+    depends_on:
+      genesis:
+        condition: service_completed_successfully
+    command:
+      - follow
+      - --genesis-dir
+      - /devnet/env
+      - --topology
+      - /devnet/env/topology.json
+      - --db
+      - /devnet/db
+      - --listen
+      - 0.0.0.0:3001
+      - --local-socket
+      - /devnet/node.socket
+      - --forge
+      - --vrf-skey
+      - /devnet/keys/vrf.skey
+      - --kes-skey
+      - /devnet/keys/kes.skey
+      - --opcert
+      - /devnet/keys/opcert.cert
+    ports:
+      - "127.0.0.1:3001:3001"
+    # time for the node to write its snapshot when it stops
+    stop_grace_period: 120s
+    volumes:
+      - devnet:/devnet
+
+  cli:
+    image: ghcr.io/intersectmbo/cardano-node@sha256:c526d01a6d5c866a05109f0e79cca6a4c0e90fd359f846cc983a788f320bf570
+    depends_on:
+      genesis:
+        condition: service_completed_successfully
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    environment:
+      CARDANO_NODE_SOCKET_PATH: /devnet/node.socket
+      CARDANO_NODE_NETWORK_ID: "42"
+    working_dir: /devnet
+    volumes:
+      - devnet:/devnet
+
+volumes:
+  devnet: {}
+
+configs:
+  # Each dollar sign of the script is doubled: Compose interpolates the content of a config.
+  genesis.sh:
+    content: |
+      #!/bin/bash
+      # Makes the devnet in the volume at /devnet before the node starts, or leaves the one there (see the top of this file).
+      set -euo pipefail
+      umask 077
+      root=/devnet
+      env=$$root/env
+      spec=/etc/scarab-devnet
+      magic=42
+
+      say() {
+        printf 'scarab-devnet: %s\n' "$$*"
+      }
+
+      # What the newcomer needs, read from the devnet in the volume.
+      banner() {
+        local start addr hex funds kes_end
+        start=$$(jq -r .systemStart "$$env/shelley-genesis.json")
+        addr=$$(<"$$root/faucet/payment.addr")
+        hex=$$(cardano-cli address info --address "$$addr" | jq -r .base16)
+        funds=$$(jq -r --arg a "$$hex" '(.extraConfig.initialFunds.data // {})[$$a] // .initialFunds[$$a] // 0' \
+          "$$env/shelley-genesis.json")
+        # the operational certificate starts at KES period 0, so the key lasts slotsPerKESPeriod * maxKESEvolutions slots
+        kes_end=$$(jq -r '.slotsPerKESPeriod * .maxKESEvolutions * .slotLength' "$$env/shelley-genesis.json")
+        kes_end=$$(date -u -d "@$$(($$(date -u -d "$$start" +%s) + $${kes_end%.*}))" '+%Y-%m-%d %H:%M UTC')
+        cat <<EOF
+
+      Scarab devnet (single node), cardano-node 11.1.3 tools: magic $$magic, Conway from the start, slot 1 s,
+      epoch 600 slots, k 60, made for $$start
+        node-to-node  localhost:3001 (Scarab is the only node, and forges every block)
+        socket        /devnet/node.socket, in the volume; the cli container sets CARDANO_NODE_SOCKET_PATH and
+                      CARDANO_NODE_NETWORK_ID=$$magic
+        faucet        $$addr
+                      $$((funds / 1000000)) test ADA at genesis; keys in /devnet/faucet/ (payment.skey, payment.vkey,
+                      payment.addr)
+        cardano-cli   docker exec scarab-devnet-cli-1 cardano-cli conway query tip
+        KES key valid until about $$kes_end; make a new devnet after that.
+      These keys are for this local network only. The next 'up' makes a new devnet; with SCARAB_DEVNET_KEEP=1 it
+      resumes this one, if that is within 3 minutes (3k/f slots) of its last block.
+
+      EOF
+      }
+
+      # Whether the node runs: its socket takes a connection, or, while it starts and has no socket yet, its container
+      # has the service name on the Compose network. The name is probed with a connection to port 1, where nothing
+      # listens, so a container that runs refuses it (curl's status 7); a container that has stopped has no name
+      # there (status 6, or 28 when the lookup goes on to the host's resolver). No proxy is asked.
+      running() {
+        local status=0
+        socat -u OPEN:/dev/null "UNIX-CONNECT:$$root/node.socket" 2>/dev/null && return 0
+        curl -s -o /dev/null --noproxy '*' --connect-timeout 2 telnet://scarab:1 </dev/null || status=$$?
+        ((status == 7))
+      }
+
+      # A second `up` while the node runs must not remake the devnet under it.
+      if running; then
+        say "the node is running: the devnet is left as it is"
+        banner
+        exit 0
+      fi
+      # What the volume holds: no finished devnet, one of this file (an empty mark is one made before the marks named
+      # their file, when this was the only one), or one of the cluster's file, under a project name both share. That
+      # one is never remade from here: its pools may still run on it.
+      mark=none
+      if [[ -f $$root/made ]]; then
+        mark=$$(<"$$root/made")
+        mark=$${mark:-single}
+      fi
+      if [[ $$mark == cluster ]]; then
+        say "the volume holds a devnet of docker/devnet/cluster.yaml: run that file, or remove the volume with 'down -v'"
+        exit 2
+      fi
+      case $${SCARAB_DEVNET_KEEP:-} in
+        '' | 0) ;;
+        1)
+          if [[ $$mark == single ]]; then
+            say "SCARAB_DEVNET_KEEP=1: the node resumes the devnet in the volume"
+            banner
+            exit 0
+          fi
+          say "SCARAB_DEVNET_KEEP=1, but the volume holds no finished devnet: making one"
+          ;;
+        *)
+          say "SCARAB_DEVNET_KEEP must be 1, 0 or unset, not '$$SCARAB_DEVNET_KEEP'"
+          exit 2
+          ;;
+      esac
+
+      # A new devnet: whatever the volume holds goes first, its mark of a finished devnet before anything else.
+      rm -f "$$root/made"
+      shopt -s dotglob nullglob
+      old=("$$root"/*)
+      (($${#old[@]} == 0)) || rm -r -- "$${old[@]}"
+      # cardano-testnet 11.1.3 starts its networks 15 s ahead (startTimeOffsetSeconds)
+      start=$$(date -u -d "@$$(($$(date -u +%s) + 15))" +%Y-%m-%dT%H:%M:%SZ)
+      cardano-cli conway genesis create-testnet-data \
+        --spec-shelley "$$spec/shelley.json" --spec-alonzo "$$spec/alonzo.json" --spec-conway "$$spec/conway.json" \
+        --spec-dijkstra "$$spec/dijkstra.json" --testnet-magic "$$magic" --pools 1 --total-supply 100000020000000 \
+        --stake-delegators 3 --utxo-keys 3 --drep-keys 3 --start-time "$$start" --out-dir "$$env" >/dev/null
+      rm -f "$$env/byron.genesis.spec.json"
+      cp "$$spec/configuration.json" "$$env/configuration.yaml"
+      cp "$$spec/topology.json" "$$env/topology.json"
+      # the node's copies of pool 1's keys: it checks the VRF key's mode, and writes the evolved KES key back
+      mkdir "$$root/keys" "$$root/db" "$$root/faucet"
+      cp "$$env/pools-keys/pool1/vrf.skey" "$$env/pools-keys/pool1/kes.skey" "$$env/pools-keys/pool1/opcert.cert" \
+        "$$root/keys/"
+      cp "$$env/utxo-keys/utxo1/utxo.skey" "$$root/faucet/payment.skey"
+      cp "$$env/utxo-keys/utxo1/utxo.vkey" "$$root/faucet/payment.vkey"
+      cardano-cli address build --payment-verification-key-file "$$root/faucet/payment.vkey" --testnet-magic "$$magic" \
+        >"$$root/faucet/payment.addr"
+      # the Scarab image runs as uid 10001; the socket goes in /devnet itself
+      chown -R 10001:10001 "$$root"
+      chmod 0755 "$$root"
+      chmod 0400 "$$root/keys/vrf.skey" "$$root/keys/opcert.cert"
+      chmod 0600 "$$root/keys/kes.skey"
+      # last: a devnet without this file was not finished, and is never resumed; it names the file's variant, so a
+      # volume of the cluster's file is not resumed as a single node
+      echo single >"$$root/made"
+      say "made a new devnet"
+      banner
+  # The specification files cardano-testnet 11.1.3 hands create-testnet-data (`cardano-testnet create-env
+  # --num-pool-nodes 1 --testnet-magic 42 --slot-length 1 --active-slots-coeff 1.0 --epoch-length 600`, its
+  # genesis-input.<era>.json), but k: cardano-testnet sets 5; here k = epoch length * f / 10 = 60, as its own rule
+  # states (Configuration.hs). create-testnet-data sets the start time, so `systemStart` is replaced.
+  shelley.json:
+    content: |
+      {
+        "activeSlotsCoeff": 1,
+        "epochLength": 600,
+        "extraConfig": {
+          "initialFunds": {},
+          "stakeCredentials": {},
+          "stakePools": {}
+        },
+        "genDelegs": {},
+        "initialFunds": {},
+        "maxKESEvolutions": 60,
+        "maxLovelaceSupply": 100000020000000,
+        "networkId": "Testnet",
+        "networkMagic": 42,
+        "protocolParams": {
+          "a0": 0,
+          "decentralisationParam": 1,
+          "eMax": 18,
+          "extraEntropy": {
+            "tag": "NeutralNonce"
+          },
+          "keyDeposit": 400000,
+          "maxBlockBodySize": 65536,
+          "maxBlockHeaderSize": 1100,
+          "maxTxSize": 16384,
+          "minFeeA": 1,
+          "minFeeB": 0,
+          "minPoolCost": 0,
+          "minUTxOValue": 0,
+          "nOpt": 100,
+          "poolDeposit": 0,
+          "protocolVersion": {
+            "major": 10,
+            "minor": 0
+          },
+          "rho": 0.1,
+          "tau": 0.1
+        },
+        "securityParam": 60,
+        "slotLength": 1,
+        "slotsPerKESPeriod": 129600,
+        "staking": {
+          "pools": {},
+          "stake": {}
+        },
+        "systemStart": "2026-01-01T00:00:00Z",
+        "updateQuorum": 2
+      }
+  alonzo.json:
+    content: |
+      {"collateralPercentage":150,"costModels":{"PlutusV1":[205665,812,1,1,1000,571,0,1,1000,24177,4,1,1000,32,117366,10475,4,23000,100,23000,100,23000,100,23000,100,23000,100,23000,100,100,100,23000,100,19537,32,175354,32,46417,4,221973,511,0,1,89141,32,497525,14068,4,2,196500,453240,220,0,1,1,1000,28662,4,2,245000,216773,62,1,1060367,12586,1,208512,421,1,187000,1000,52998,1,80436,32,43249,32,1000,32,80556,1,57667,4,1000,10,197145,156,1,197145,156,1,204924,473,1,208896,511,1,52467,32,64832,32,65493,32,22558,32,16563,32,76511,32,196500,453240,220,0,1,1,69522,11687,0,1,60091,32,196500,453240,220,0,1,1,196500,453240,220,0,1,1,806990,30482,4,1927926,82523,4,265318,0,4,0,85931,32,205665,812,1,1,41182,32,212342,32,31220,32,32696,32,43357,32,32247,32,38314,32,57996947,18975,10]},"executionPrices":{"priceMemory":0.0577,"priceSteps":7.21e-05},"extraConfig":{"costModels":{"PlutusV1":[205665,812,1,1,1000,571,0,1,1000,24177,4,1,1000,32,117366,10475,4,23000,100,23000,100,23000,100,23000,100,23000,100,23000,100,100,100,23000,100,19537,32,175354,32,46417,4,221973,511,0,1,89141,32,497525,14068,4,2,196500,453240,220,0,1,1,1000,28662,4,2,245000,216773,62,1,1060367,12586,1,208512,421,1,187000,1000,52998,1,80436,32,43249,32,1000,32,80556,1,57667,4,1000,10,197145,156,1,197145,156,1,204924,473,1,208896,511,1,52467,32,64832,32,65493,32,22558,32,16563,32,76511,32,196500,453240,220,0,1,1,69522,11687,0,1,60091,32,196500,453240,220,0,1,1,196500,453240,220,0,1,1,806990,30482,4,1927926,82523,4,265318,0,4,0,85931,32,205665,812,1,1,41182,32,212342,32,31220,32,32696,32,43357,32,32247,32,38314,32,57996947,18975,10],"PlutusV2":[205665,812,1,1,1000,571,0,1,1000,24177,4,1,1000,32,117366,10475,4,23000,100,23000,100,23000,100,23000,100,23000,100,23000,100,100,100,23000,100,19537,32,175354,32,46417,4,221973,511,0,1,89141,32,497525,14068,4,2,196500,453240,220,0,1,1,1000,28662,4,2,245000,216773,62,1,1060367,12586,1,208512,421,1,187000,1000,52998,1,80436,32,43249,32,1000,32,80556,1,57667,4,1000,10,197145,156,1,197145,156,1,204924,473,1,208896,511,1,52467,32,64832,32,65493,32,22558,32,16563,32,76511,32,196500,453240,220,0,1,1,69522,11687,0,1,60091,32,196500,453240,220,0,1,1,196500,453240,220,0,1,1,1159724,392670,0,2,806990,30482,4,1927926,82523,4,265318,0,4,0,85931,32,205665,812,1,1,41182,32,212342,32,31220,32,32696,32,43357,32,32247,32,38314,32,35892428,10,9462713,1021,10,38887044,32947,10]}},"lovelacePerUTxOWord":34482,"maxBlockExUnits":{"memory":62000000,"steps":20000000000},"maxCollateralInputs":3,"maxTxExUnits":{"memory":140000000,"steps":10000000000},"maxValueSize":5000}
+  conway.json:
+    content: |
+      {"committee":{"members":{},"threshold":0},"committeeMaxTermLength":200,"committeeMinSize":0,"constitution":{"anchor":{"dataHash":"0000000000000000000000000000000000000000000000000000000000000000","url":""}},"dRepActivity":100,"dRepDeposit":1000000,"dRepVotingThresholds":{"committeeNoConfidence":0,"committeeNormal":0.5,"hardForkInitiation":0.5,"motionNoConfidence":0,"ppEconomicGroup":0.5,"ppGovGroup":0.5,"ppNetworkGroup":0.5,"ppTechnicalGroup":0.5,"treasuryWithdrawal":0.5,"updateToConstitution":0},"govActionDeposit":1000000,"govActionLifetime":1,"minFeeRefScriptCostPerByte":15,"plutusV3CostModel":[100788,420,1,1,1000,173,0,1,1000,59957,4,1,11183,32,201305,8356,4,16000,100,16000,100,16000,100,16000,100,16000,100,16000,100,100,100,16000,100,94375,32,132994,32,61462,4,72010,178,0,1,22151,32,91189,769,4,2,85848,123203,7305,-900,1716,960,57,85848,0,1,1,1000,42921,4,2,30623,28755,75,1,898148,27279,1,51775,558,1,39184,1000,60594,1,141895,32,83150,32,15299,32,76049,1,13169,4,22100,10,28999,74,1,28999,74,1,43285,552,1,44749,541,1,33852,32,68246,32,72362,32,7243,32,7391,32,11546,32,85848,123203,7305,-900,1716,960,57,85848,0,1,90434,519,0,1,74433,32,85848,123203,7305,-900,1716,960,57,85848,0,1,1,85848,123203,7305,-900,1716,960,57,85848,0,1,955506,213312,0,2,270652,22588,4,1457325,64566,4,20467,1,4,0,141992,32,100788,420,1,1,81663,32,59498,32,20142,32,24588,32,20744,32,25933,32,24623,32,43053543,10,53384111,14333,10,43574283,26308,10,16000,100,16000,100,962335,18,2780678,6,442008,1,52538055,3756,18,267929,18,76433006,8868,18,52948122,18,1995836,36,3227919,12,901022,1,166917843,4307,36,284546,36,158221314,26549,36,74698472,36,333849714,1,254006273,72,2174038,72,2261318,64571,4,207616,8310,4,1293828,28716,63,0,1,1006041,43623,251,0,1],"poolVotingThresholds":{"committeeNoConfidence":0.5,"committeeNormal":0.5,"hardForkInitiation":0.5,"motionNoConfidence":0.5,"ppSecurityGroup":0.5}}
+  dijkstra.json:
+    content: |
+      {"maxRefScriptSizePerBlock":1048576,"maxRefScriptSizePerTx":204800,"refScriptCostMultiplier":1.2,"refScriptCostStride":25600}
+  # The node configuration create-env writes, with every Test<Era>HardForkAtEpoch at 0 up to Conway and no genesis
+  # hashes; Scarab reads the hard-fork epochs and the genesis files from it.
+  configuration.json:
+    content: |
+      {"AlonzoGenesisFile":"alonzo-genesis.json","ByronGenesisFile":"byron-genesis.json","ConwayGenesisFile":"conway-genesis.json","DijkstraGenesisFile":"dijkstra-genesis.json","ExperimentalProtocolsEnabled":true,"LastKnownBlockVersion-Alt":0,"LastKnownBlockVersion-Major":9,"LastKnownBlockVersion-Minor":0,"MaxConcurrencyBulkSync":1,"MaxConcurrencyDeadline":2,"PBftSignatureThreshold":0.6,"PeerSharing":false,"Protocol":"Cardano","RequiresNetworkMagic":"RequiresMagic","ShelleyGenesisFile":"shelley-genesis.json","SocketPath":"db/node.socket","TestAllegraHardForkAtEpoch":0,"TestAlonzoHardForkAtEpoch":0,"TestBabbageHardForkAtEpoch":0,"TestConwayHardForkAtEpoch":0,"TestMaryHardForkAtEpoch":0,"TestShelleyHardForkAtEpoch":0,"TraceOptions":{}}
+  # The topology create-env writes for its one node: no peer.
+  topology.json:
+    content: |
+      {"bootstrapPeers":null,"localRoots":[{"accessPoints":[],"advertise":false,"behindFirewall":false,"diffusionMode":"InitiatorAndResponder","hotValency":0,"trustable":true,"warmValency":0}],"publicRoots":[{"accessPoints":[],"advertise":false}],"useLedgerAfterSlot":-1}

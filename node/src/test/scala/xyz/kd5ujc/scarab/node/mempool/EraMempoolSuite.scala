@@ -10,8 +10,10 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSu
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, TxEnv}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules, PreConway}
+import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
+import xyz.kd5ujc.scarab.node.mempool.EarlierPools.{entry, readOf}
 import xyz.kd5ujc.scarab.ledger.state.{
   FuturePParams,
   Allegra,
@@ -24,7 +26,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
-import xyz.kd5ujc.scarab.ledger.LedgerFailure
 
 import TestLedger.{out, txIn}
 import TxKit.{ada, alice, bob, bstr, head}
@@ -86,20 +87,22 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     */
   private val update: (Int, Vector[Byte]) = 6 -> (head(4, 2) ++ head(5, 0) ++ head(0, 5))
 
-  private def earlier[E <: EraTag](major: Int)(using pre: PreConway[E]): FlatLedger =
+  private def earlier[E <: EraTag](era: LedgerMempoolEra[E], major: Int)(using
+      pre: PreConway[E]
+  ): EarlierPoolLedger[E] =
     given ShelleyBasedEra[E] = pre.era
     val nes = NativeRules.stateIn[E](major, (1 to 2).toVector.map(i => txIn(i) -> funds))
-    EarlierLedger(pre, nes.es.ls, nes.es.chainAccount, nes.epoch.toBigInt)
+    EarlierPools.ledger(era, nes)
 
   private def funds = out(alice.address(), 100 * ada)
 
   /** A ledger of `era` with two outputs of 100 ada for alice, at txIn(1) and txIn(2). */
   private def ledger(era: Era): PoolLedger = era match
-    case Era.Shelley                           => earlier[Shelley](2)
-    case Era.Allegra                           => earlier[Allegra](3)
-    case Era.Mary                              => earlier[Mary](4)
-    case Era.Alonzo                            => earlier[Alonzo](5)
-    case Era.Babbage                           => earlier[Babbage](7)
+    case Era.Shelley                           => earlier[Shelley](LedgerMempoolEra.SShelley, 2)
+    case Era.Allegra                           => earlier[Allegra](LedgerMempoolEra.SAllegra, 3)
+    case Era.Mary                              => earlier[Mary](LedgerMempoolEra.SMary, 4)
+    case Era.Alonzo                            => earlier[Alonzo](LedgerMempoolEra.SAlonzo, 5)
+    case Era.Babbage                           => earlier[Babbage](LedgerMempoolEra.SBabbage, 7)
     case Era.Conway | Era.Byron | Era.Dijkstra => TxKit.ledger(2)
 
   private def pool(era: Era): MempoolState = MempoolState.empty(Right(ledger(era)), 1000, None)
@@ -263,9 +266,7 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("a held transaction that does not reach the new era leaves the pool with the mismatch") {
     // held in Babbage with an update proposal, which Conway's body has no field for
     val (_, parts) = payment(Era.Babbage, extra = Vector(update))
-    val tx =
-      xyz.kd5ujc.scarab.ledger.Tx.fromBlock(parts, Era.Babbage).fold(e => fail(e.message), identity)
-    val entry = Entry(Era.Babbage, parts, tx, 1L)
+    val entry = earlier[Babbage](LedgerMempoolEra.SBabbage, 7).entry(parts, 1L, translating, 1000)
     val state = pool(Era.Babbage).holding(Vector(entry), ticket = 2L)
     Vector(translating, redecoding).foreach { env =>
       val (after, dropped) = state.sync(Right(ledger(Era.Conway)), 1001, env)
@@ -403,19 +404,10 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val tx =
         xyz.kd5ujc.scarab.ledger.Tx.fromBlock(parts, era).fold(e => fail(e.message), identity)
       ledger(era) match
-        case l: FlatLedger =>
-          val txEnv = translating.txEnv(1000, l)
-          assert(
-            l.submit(tx, txEnv, translating.rules) match {
-              case Left(LedgerFailure.Rejected(_, _)) => true
-              case _                                  => false
-            },
-            s"$era: every check refuses it"
-          )
-          assert(
-            l.reapply(tx, txEnv, translating.rules).isRight,
-            s"$era: reapplyTx does not verify it"
-          )
+        // the era's LEDGER on the era's types: `applyTx` with every check, then the held
+        // transaction applied again as each build's consensus does
+        case l: EarlierPoolLedger[?] =>
+          Vector(translating, redecoding).foreach(env => reappliedEarlier(l, parts, env, era))
         // Conway's MEMPOOL on the era's types: `applyTx` with every check, then the held
         // transaction applied again as the build's consensus does
         case c: ConwayPoolLedger =>
@@ -432,10 +424,44 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  /** A transaction of `parts` that every check refuses (its signature over other bytes) is refused
+    * by `l` 's `applyTx`, and applied again once held as validated, without the static checks.
+    */
+  private def reappliedEarlier[E <: EraTag](
+      l: EarlierPoolLedger[E],
+      parts: Block.Transaction,
+      env: MempoolEnv,
+      era: Era
+  ): Unit =
+    val read = l.readOf(parts)
+    val judged = EarlierPoolEnv.of(env, 1001, l.era)
+    assert(
+      l.admit(read, judged, Source.Local) match {
+        case Left(Rejection.EarlierRefused(_, _)) => true
+        case _                                    => false
+      },
+      s"$era: every check refuses it"
+    )
+    assert(
+      l.reapply(EarlierPools.heldAsValidated(l)(read, judged), judged).isRight,
+      s"$era: reapplying does not verify it"
+    )
+
   /** The pointers of the stake credentials registered in the pool's ledger. */
   private def pointers(s: MempoolState): Set[xyz.kd5ujc.scarab.ledger.Ptr] = s.current match
-    case Right(l: EarlierLedger[e]) => l.pre.dState.get(l.ls).accounts.ptrs.keySet.toSet
-    case other                      => fail(s"not a ledger before Conway: $other")
+    case Right(l: EarlierPoolLedger[e]) => ptrs(l)
+    case other                          => fail(s"not a ledger before Conway: $other")
+
+  private def ptrs[E <: EraTag](l: EarlierPoolLedger[E]): Set[xyz.kd5ujc.scarab.ledger.Ptr] =
+    l.eraOf match
+      case LedgerMempoolEra.SShelley =>
+        PreConway[Shelley].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SAllegra =>
+        PreConway[Allegra].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SMary   => PreConway[Mary].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SAlonzo => PreConway[Alonzo].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SBabbage =>
+        PreConway[Babbage].dState.get(l.ls).accounts.ptrs.keySet.toSet
 
   shelleyBased.foreach { era =>
     test(
@@ -461,6 +487,229 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(synced.entries.map(_.ticket), Vector(1L, 2L), "the tickets keep their order")
     }
   }
+
+  // ---- the era pool against the flat one it replaced (#85, stage 5, slice 12)
+
+  /** A tip early in epoch 5, the epoch of the suite's states and of its update proposal. */
+  private val tip: BigInt = translating.geometry.firstSlot(5) + 9
+
+  /** `ledger(era)` 's flat judgment of the transactions `raws` in turn, from its ledger state, as
+    * the pool's ledger judged them before it ran the era rules ([[FlatPool]]): each answer, and the
+    * state after the admitted ones.
+    */
+  private def flatRun[E <: EraTag](
+      l: EarlierPoolLedger[E],
+      era: Era,
+      raws: Vector[Bytes],
+      validation: TxEnv.Validation
+  )(using PreConway[E]): Vector[Option[Any]] =
+    raws
+      .foldLeft((l.ls, Vector.empty[Option[Any]])) { case ((state, out), raw) =>
+        FlatPool.admit[E](raw, era, translating, l, l.account, state, tip, validation) match
+          case Right(after) => (after, out :+ Some(after))
+          case Left(_)      => (state, out :+ None)
+      }
+      ._2
+
+  shelleyBased.foreach { era =>
+    test(
+      s"$era: the era pool admits and revalidates as the flat one did, the ledger state equal after each"
+    ) {
+      // a payment with an update proposal (PPUP reads and writes the governance state, which the
+      // pool holds of the node's record and writes back), then one with a stake registration
+      val registration =
+        4 -> (head(4, 1) ++ head(4, 2) ++ head(0, 0) ++ head(4, 2) ++ head(0, 0) ++
+          bstr(Bytes(Vector.fill(28)(0x6b.toByte))))
+      val raws = Vector(
+        payment(era, i = 1, extra = Vector(update))._1,
+        payment(era, i = 2, extra = Vector(registration), paid = 97 * ada)._1
+      )
+      // judged in the state's epoch, as a pool's ledger ticked to the slot after its tip is: the
+      // update proposes for it, and the era's PPUP takes the slot's epoch (`epochFromSlot`) where
+      // the flat one took the state's
+      val start = MempoolState.empty(Right(ledger(era)), tip, None)
+      val (held, eraStates) = raws.foldLeft((start, Vector.empty[Option[Any]])) {
+        case ((s, out), raw) =>
+          s.add(Submission(era.index, raw), translating, Source.Local) match
+            case Right((next, _)) => (next, out :+ FlatPool.stateOf(next))
+            case Left(_)          => (s, out :+ None)
+      }
+      val flat = flatOf(era, raws, TxEnv.Validation.All)
+      assertEquals(eraStates.map(_.isDefined), flat.map(_.isDefined), s"$era: the verdicts")
+      assertEquals(eraStates, flat, s"$era: the ledger states")
+      assert(eraStates.forall(_.isDefined), s"$era: both admitted")
+      // revalidated on the same base, under each build: the flat pool reapplied without the static
+      // checks
+      Vector(translating, redecoding).foreach { env =>
+        val (synced, dropped) = held.sync(held.base, tip, env)
+        assertEquals(dropped, Vector.empty, s"$era: none dropped")
+        assertEquals(
+          FlatPool.stateOf(synced),
+          flatOf(era, raws, TxEnv.Validation.NonStatic).last,
+          s"$era: the state after revalidation"
+        )
+      }
+    }
+  }
+
+  test(
+    "a held transaction applied again at a later slot: Alonzo's validated again in full under the Leios build, as its reapplyValidatedTx does"
+  ) {
+    // held as validated at the slot after `tip` with a signature over other bytes, then applied
+    // again at the slot after `tip + 1`: 11.1's `reapplyTx` skips the static checks in every era;
+    // `reapplyValidatedTx` (11.2, Leios) does too under the same major version, but Alonzo's
+    // `internalReapplyValidatedTx` validates in full at another slot than the validation's
+    // (`Alonzo.hs:96-115`, cardano-ledger f649f975), so the witness check refuses it there; the
+    // flat pool reapplied every era without the static checks
+    shelleyBased.foreach { era =>
+      val (_, parts) = payment(era, forged = true)
+      val l = ledger(era) match
+        case e: EarlierPoolLedger[?] => e
+        case other                   => fail(s"not a ledger before Conway: $other")
+      val entry = l.entry(parts, 1L, translating, tip)
+      val held = MempoolState.empty(Right(l), tip, None).holding(Vector(entry), ticket = 2L)
+      val (_, keptByTranslating) = held.sync(Right(l), tip + 1, translating)
+      assertEquals(keptByTranslating, Vector.empty, s"$era under 11.1")
+      val (_, droppedByLeios) = held.sync(Right(l), tip + 1, redecoding)
+      era match
+        case Era.Alonzo =>
+          assert(
+            droppedByLeios.map(_._2) match {
+              case Vector(Rejection.EarlierRefused(_, _)) => true
+              case _                                      => false
+            },
+            s"$era under the Leios build: $droppedByLeios"
+          )
+        case _ => assertEquals(droppedByLeios, Vector.empty, s"$era under the Leios build")
+    }
+  }
+
+  /** A ledger of `era` as [[ledger]], its maximum transaction size `maxTxSize`. */
+  private def small[E <: EraTag](era: LedgerMempoolEra[E], major: Int, maxTxSize: BigInt)(using
+      pre: PreConway[E]
+  ): EarlierPoolLedger[E] =
+    given ShelleyBasedEra[E] = pre.era
+    val nes = NativeRules.stateUnder[E](
+      TestLedger.params(major).copy(maxTxSize = maxTxSize),
+      (1 to 2).toVector.map(i => txIn(i) -> funds)
+    )
+    EarlierPools.ledger(era, nes)
+
+  shelleyBased.foreach { era =>
+    test(
+      s"$era: a transaction over the maximum size is refused by the era's measure, as the flat pool refused it"
+    ) {
+      val (raw, _) = payment(era)
+      val l: PoolLedger = era match
+        case Era.Shelley => small[Shelley](LedgerMempoolEra.SShelley, 2, 50)
+        case Era.Allegra => small[Allegra](LedgerMempoolEra.SAllegra, 3, 50)
+        case Era.Mary    => small[Mary](LedgerMempoolEra.SMary, 4, 50)
+        case Era.Alonzo  => small[Alonzo](LedgerMempoolEra.SAlonzo, 5, 50)
+        case Era.Babbage => small[Babbage](LedgerMempoolEra.SBabbage, 7, 50)
+        case other       => fail(s"$other")
+      val refused = MempoolState
+        .empty(Right(l), tip, None)
+        .add(Submission(era.index, raw), translating, Source.Local)
+      val answered: String = refused match
+        case Left(r @ Rejection.EarlierRefused(_, _)) => reply(r, era)
+        case other                                    => fail(s"$era: $other")
+      val flat = l match
+        case e: EarlierPoolLedger[x] => flatMeasure(e, era, raw)
+        case other                   => fail(s"$other")
+      assertEquals(Some(answered), flat, s"$era: the flat pool's bytes")
+    }
+  }
+
+  private def flatMeasure[E <: EraTag](
+      l: EarlierPoolLedger[E],
+      era: Era,
+      raw: Bytes
+  ): Option[String] =
+    given PreConway[E] = l.eraOf match
+      case LedgerMempoolEra.SShelley => summon[PreConway[Shelley]]
+      case LedgerMempoolEra.SAllegra => summon[PreConway[Allegra]]
+      case LedgerMempoolEra.SMary    => summon[PreConway[Mary]]
+      case LedgerMempoolEra.SAlonzo  => summon[PreConway[Alonzo]]
+      case LedgerMempoolEra.SBabbage => summon[PreConway[Babbage]]
+    FlatPool.admit[E](raw, era, translating, l, l.account, l.ls, tip) match
+      case Left(Left(failures)) =>
+        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+          .applyTxError(era, failures.toList.toVector)
+          .fold(e => fail(e.message), _.map(_.hex))
+      case other => fail(s"$era: the flat pool did not refuse it: $other")
+
+  test(
+    "a Conway transaction kept across a rollback into Babbage keeps its ticket's reference-script charge, and the next submission waits"
+  ) {
+    // admitted in Conway spending an output with a reference script of `size` bytes (its second
+    // measure), then decoded again in Babbage across the rollback (11.2, Leios): the ticket keeps its
+    // measure (`Mempool/Impl/Common.hs:517-518`, ouroboros-consensus 808e4005), so the pool, whose
+    // Babbage capacity has no reference-script bytes, is over it there and the next submission waits
+    // for room (`Mempool/Update.hs:240-248`, ouroboros-consensus 2416493b)
+    val size = 1000
+    val (scriptOutput, _) = TxKit.tx(
+      Vector(txIn(1)),
+      Vector(bob.address() -> (99 * ada)),
+      ada,
+      Vector(alice),
+      referenceScript = Some(
+        xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2 -> Bytes(Vector.fill(size)(1.toByte))
+      )
+    )
+    val script = MempoolState.parse(scriptOutput).fold(r => fail(r.message), _._2.body.outputs.head)
+    val conway = TxKit.ledger(1)
+    val withScript = conway.withUtxo(conway.utxo.updated(txIn(50), script))
+    val (spend, id) =
+      TxKit.tx(Vector(txIn(50)), Vector(alice.address() -> (89 * ada)), 10 * ada, Vector(bob))
+    val (held, entry) = MempoolState
+      .empty(Right(withScript), tip, None)
+      .add(Submission(Era.Conway.index, spend), redecoding, Source.Local)
+      .fold(r => fail(r.message), identity)
+    assertEquals((entry.id, entry.refScriptBytes), (id, size.toLong))
+    given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
+    val babbage = EarlierPools.ledger(
+      LedgerMempoolEra.SBabbage,
+      NativeRules.stateIn[Babbage](
+        7,
+        Vector(txIn(50) -> script) ++ (2 to 3).toVector.map(i => txIn(i) -> funds)
+      )
+    )
+    val (rolledBack, dropped) = held.sync(Right(babbage), tip, redecoding)
+    assertEquals(dropped, Vector.empty, "the transaction applies in Babbage")
+    assertEquals(
+      rolledBack.entries.map(e => (e.era, e.ticket)),
+      Vector(Era.Babbage -> entry.ticket)
+    )
+    // `GetMeasures`: the ticket's charge, over a capacity of no reference-script bytes
+    val measured = LocalMonitor.snapshot(rolledBack)
+    assertEquals(measured.txs.map(_.measure.refScriptsBytes), Vector(size.toLong))
+    assertEquals(measured.capacity.refScriptsBytes, 0L)
+    assertEquals(rolledBack.used.refScriptsBytes, size.toLong)
+    // the next submission waits for room, in that component
+    val (next, _) = payment(Era.Babbage, i = 2)
+    rolledBack.add(Submission(Era.Babbage.index, next), redecoding, Source.Local) match
+      case Left(full: Rejection.Full) =>
+        assertEquals(full.dimension, xyz.kd5ujc.scarab.ledger.CapacityDimension.RefScriptBytes)
+      case other => fail(s"not waiting for room: $other")
+  }
+
+  /** The flat judgments of `raws` in turn on `ledger(era)` 's state. */
+  private def flatOf(
+      era: Era,
+      raws: Vector[Bytes],
+      validation: TxEnv.Validation
+  ): Vector[Option[Any]] =
+    era match
+      case Era.Shelley =>
+        flatRun(earlier[Shelley](LedgerMempoolEra.SShelley, 2), era, raws, validation)
+      case Era.Allegra =>
+        flatRun(earlier[Allegra](LedgerMempoolEra.SAllegra, 3), era, raws, validation)
+      case Era.Mary => flatRun(earlier[Mary](LedgerMempoolEra.SMary, 4), era, raws, validation)
+      case Era.Alonzo =>
+        flatRun(earlier[Alonzo](LedgerMempoolEra.SAlonzo, 5), era, raws, validation)
+      case Era.Babbage =>
+        flatRun(earlier[Babbage](LedgerMempoolEra.SBabbage, 7), era, raws, validation)
+      case Era.Byron | Era.Conway | Era.Dijkstra => fail(s"$era is not before Conway")
 
   // ---- a real hard fork, the two revalidations, and a peer's earlier-era transaction
 
@@ -516,9 +765,7 @@ class EraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     // held in Babbage with a signature over other bytes, as no admission would take it: only the
     // full validation of a re-decoded transaction checks the signature again
     val (_, parts) = payment(Era.Babbage, forged = true)
-    val tx =
-      xyz.kd5ujc.scarab.ledger.Tx.fromBlock(parts, Era.Babbage).fold(e => fail(e.message), identity)
-    val entry = Entry(Era.Babbage, parts, tx, 1L)
+    val entry = earlier[Babbage](LedgerMempoolEra.SBabbage, 7).entry(parts, 1L, translating, 1000)
     val state = pool(Era.Babbage).holding(Vector(entry), ticket = 2L)
     val (translated, kept) = state.sync(Right(ledger(Era.Conway)), 1000, translating)
     assertEquals(kept, Vector.empty, "11.1 reapplies it: the signature is a static check")

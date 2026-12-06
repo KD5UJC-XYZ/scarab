@@ -151,7 +151,7 @@
       "summary": "Ordered preparation, dependency batches, a shared bound and ordered verdict landing; serial reference kept",
       "evidence": {
         "suites": [
-          "PreparedBlockSuite",
+          "ConwayPreparedBlockSuite",
           "TxDependenciesSuite",
           "ParallelPlutusSuite"
         ],
@@ -751,13 +751,19 @@
       "id": "ledger-shelley-to-mary",
       "component": "Ledger: Shelley to Mary",
       "status": "implemented",
-      "summary": "Shelley to Mary ledger rules: UTXOW, UTXO, DELEGS, PPUP, MIR, rewards and epoch boundary",
+      "summary": "Shelley to Mary ledger rules: UTXOW, UTXO, DELEGS, PPUP, MIR, rewards and epoch boundary; the node applies Shelley, Allegra and Mary blocks with their era rules, every failure of a refused block accumulated",
       "evidence": {
         "suites": [
           "RewardsSuite",
           "PreConwayRulesSuite",
           "ValueConservationSuite",
-          "EpochGeometrySuite"
+          "EpochGeometrySuite",
+          "ShelleyEraBbodySuite",
+          "AllegraEraBbodySuite",
+          "MaryEraBbodySuite",
+          "ShelleyEraBlockSuite",
+          "ShelleySwitchSuite",
+          "SessionFailureSuite"
         ],
         "issues": [
           828,
@@ -1779,7 +1785,7 @@
       "id": "relay-and-mempool",
       "component": "Relay and mempool",
       "status": "implemented",
-      "summary": "Pure mempool state in every era from Shelley to Conway, TxSubmission2 in both roles over every Shelley-based era's transactions, and typed rejections",
+      "summary": "Pure mempool state in every era from Shelley to Conway, each era's transactions judged by its era rules on its types, TxSubmission2 in both roles over every Shelley-based era's transactions, and typed rejections",
       "evidence": {
         "suites": [
           "MempoolSuite",
@@ -1790,7 +1796,8 @@
           "EraMempoolSuite",
           "MempoolInterventionSuite",
           "TxSubmissionLimitsSuite",
-          "MempoolSyncSuite"
+          "MempoolSyncSuite",
+          "EarlierMempoolDifferentialSuite"
         ]
       },
       "page": "docs/compatibility/relay-and-mempool.md"

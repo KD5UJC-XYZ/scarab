@@ -69,6 +69,75 @@ class FloorsTest(unittest.TestCase):
                 self.assertEqual(check.main([str(log), "--cases", "10", "--seeds", "1"]), 1)
             self.assertIn("::error::sodium-ed25519: no differential line", out.getvalue())
 
+    def test_one_log_is_judged_as_before(self):
+        records = check.read_lines(GOOD)
+        self.assertEqual({t: (r["cases"], r["run"]) for t, r in check.combine([records]).items()},
+                         {t: (r["cases"], r["run"]) for t, r in records.items()})
+
+
+def shard(seed_cases, verify_run, prove_run):
+    """The log of one seed's shard of a run, `fuzz N k 1`: each target's line for that seed alone."""
+    return "\n".join([line("t-verify", seed_cases // 2, verify_run), line("t-prove", seed_cases // 4, prove_run)])
+
+
+class ShardsTest(unittest.TestCase):
+    """The fuzz gate's four shards, one seed each, judged as one run of the four seeds (#1656)."""
+
+    SHARDS = [shard(1000, {"accepted": 60, "refused": 440, "key2": 5}, {"accepted": 250}) for _ in range(4)]
+
+    def runs(self, texts):
+        return [check.read_lines(text) for text in texts]
+
+    def test_the_shards_summed_meet_the_floors_of_the_whole_run(self):
+        combined = check.combine(self.runs(self.SHARDS))
+        self.assertEqual(combined["t-verify"]["cases"], 2000)
+        self.assertEqual(combined["t-verify"]["run"], {"accepted": 240, "refused": 1760, "key2": 20})
+        self.assertEqual(check.shortfalls(combined, 1000, 4, FLOORS), [])
+
+    def test_one_shard_alone_falls_short_of_the_whole_run(self):
+        problems = check.shortfalls(check.combine(self.runs(self.SHARDS[:1])), 1000, 4, FLOORS)
+        self.assertIn("t-verify: 500 cases, fewer than 2000 (1000 // 2 * 4)", problems)
+
+    def test_a_kind_rare_in_each_shard_is_counted_over_all_of_them(self):
+        # 5 key2 per shard is under the 0.01 of 2000 that the whole run needs (20); the four shards make 20
+        self.assertEqual(check.shortfalls(check.combine(self.runs(self.SHARDS)), 1000, 4, FLOORS), [])
+        short = self.SHARDS[:3] + [shard(1000, {"accepted": 60, "refused": 440, "key2": 4}, {"accepted": 250})]
+        self.assertEqual(check.shortfalls(check.combine(self.runs(short)), 1000, 4, FLOORS),
+                         ["t-verify: 19 key2 in the random run, fewer than 20 (0.01 of 2000)"])
+
+    def test_a_target_missing_from_one_shard_is_missing(self):
+        texts = self.SHARDS[:3] + [line("t-verify", 500, {"accepted": 60, "refused": 440, "key2": 5})]
+        self.assertEqual(check.shortfalls(check.combine(self.runs(texts)), 1000, 4, FLOORS),
+                         ["t-prove: no differential line, so it did not run against the libsodium oracle"])
+
+    def test_main_reads_every_log_and_names_only_the_one_without_a_target(self):
+        # one seed's lines of the three production targets, for `--cases 10 --seeds 4`: summed over four logs they meet
+        # the floors (Ed25519 20 cases, 12 refused; VRF verify 4 cases, 4 refused; VRF prove any)
+        lines = {
+            "sodium-ed25519": line("sodium-ed25519", 5, {"accepted": 1, "refused": 3, "key2": 1, "key4": 1, "key8": 1}),
+            "sodium-vrf-verify": line("sodium-vrf-verify", 1, {"refused": 1}),
+            "sodium-vrf-prove": line("sodium-vrf-prove", 1, {"accepted": 1}),
+        }
+        with tempfile.TemporaryDirectory() as scratch:
+            logs = [Path(scratch) / f"fuzz-seed-{seed}.log" for seed in range(1, 5)]
+            for log in logs:
+                log.write_text("\n".join(lines.values()) + "\n")
+            logs[3].write_text("\n".join(v for k, v in lines.items() if k != "sodium-vrf-prove") + "\n")
+            arguments = [*map(str, logs), "--cases", "10", "--seeds", "4"]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(check.main(arguments), 1)
+            errors = [row for row in out.getvalue().splitlines() if row.startswith("::error::")]
+            self.assertEqual(errors, [
+                f"::error::{logs[3]}: no differential line for sodium-vrf-prove",
+                "::error::sodium-vrf-prove: no differential line, so it did not run against the libsodium oracle",
+            ])
+            logs[3].write_text("\n".join(lines.values()) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(check.main(arguments), 0)
+            self.assertIn("met their floors", out.getvalue())
+
+
+class FloorNamesTest(unittest.TestCase):
     def test_the_floors_name_the_three_targets(self):
         self.assertEqual(sorted(check.FLOORS), ["sodium-ed25519", "sodium-vrf-prove", "sodium-vrf-verify"])
 

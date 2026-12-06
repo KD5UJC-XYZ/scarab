@@ -46,6 +46,7 @@ jobs:
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           base=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}" --jq '.merge_base_commit.sha')
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          printf '%s\n' "$base" > "$RUNNER_TEMP/merge-base.txt"
           repo="$RUNNER_TEMP/changed-paths.git"
           git init -q --bare "$repo"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
@@ -78,7 +79,7 @@ jobs:
             done < "$RUNNER_TEMP/one-off-keys.txt"
           fi
       # The comments and reviews of the pull request, one JSON object per line with the fields scripts/pr_policy.py
-      # reads (the review the "Independent review" section links, and its stamp). A read that fails fails the job.
+      # reads (the reviews' stamps, and a review's commit). A read that fails fails the job.
       - name: Read the comments and reviews
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,7 +89,7 @@ jobs:
           gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
             --jq '.[] | {id, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/comments.jsonl"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
-            --jq '.[] | {id, state, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
+            --jq '.[] | {id, state, body, commit_id, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
       - name: Check the preflight waiver in GitHub's rendered PR body
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,4 +105,4 @@ jobs:
         run: |
           python3 scripts/pr_policy.py --files-nul "$RUNNER_TEMP/files.nul" --head-guard "$RUNNER_TEMP/head-guard.py" \
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
-            --reviews "$RUNNER_TEMP/reviews.jsonl"
+            --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt"

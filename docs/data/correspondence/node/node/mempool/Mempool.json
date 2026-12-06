@@ -1,0 +1,46 @@
+{
+ "baseline": {
+  "class node.mempool.LeiosTxIndex": null,
+  "class node.mempool.Mempool.Lines": null,
+  "class node.mempool.Mempool.Target": null,
+  "class node.mempool.Refused": null,
+  "def node.mempool.Mempool#add": null,
+  "def node.mempool.Mempool#awaitChange": null,
+  "def node.mempool.Mempool#contains": null,
+  "def node.mempool.Mempool#forBlock": null,
+  "def node.mempool.Mempool#leiosTxIndex": [
+   {
+    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/API.hs",
+    "lines": [
+     241,
+     244
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "getLeiosTxIndex"
+   }
+  ],
+  "def node.mempool.Mempool#lines": null,
+  "def node.mempool.Mempool#removeTxsEvenIfValid": null,
+  "def node.mempool.Mempool#sink": null,
+  "def node.mempool.Mempool#snapshot": null,
+  "def node.mempool.Mempool#source": null,
+  "def node.mempool.Mempool#submit": null,
+  "def node.mempool.Mempool#submitRead": null,
+  "def node.mempool.Mempool#sync": null,
+  "def node.mempool.Mempool#synchronise": null,
+  "def node.mempool.Mempool#withdraw": null,
+  "def node.mempool.Mempool.create": null,
+  "def node.mempool.Mempool.peerConnectionEnd": null,
+  "def node.mempool.Mempool.tooSlow": null,
+  "def node.mempool.MempoolEvents#emit": null,
+  "def node.mempool.MempoolEvents.none": null,
+  "enum node.mempool.DropCause": null,
+  "enum node.mempool.MempoolEvent": null,
+  "object node.mempool.Mempool": null,
+  "object node.mempool.MempoolEvents": null,
+  "trait node.mempool.Mempool": null,
+  "trait node.mempool.MempoolEvents": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/Mempool.scala"
+}

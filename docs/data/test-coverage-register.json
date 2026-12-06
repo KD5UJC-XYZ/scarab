@@ -665,19 +665,20 @@
     {
       "id": "reference-refusal-corpus",
       "classification": "native-parity",
-      "status": "open",
+      "status": "covered",
       "scope": "Transactions a pinned reference node refused over node-to-client LocalTxSubmission in all six Shelley-based eras, with the ledger state, UTxO and genesis each was judged against; the families each era must cover are declared in the manifest for the 11.1 build. Each corpus names the reference build that recorded it (none: 11.1) and is replayed under that build's rules; one Conway corpus is from the Leios testnet build (#826). Byron transaction-error coverage is not established.",
-      "assertion": "Replay every case through Scarab (LocalSubmission and MempoolState.add on the reference's ticked state, whose rule is MEMPOOL in Conway and the era's LEDGER from Shelley through Babbage, written by ConwayFailureCbor or PreConwayFailureCbor) and require the complete ApplyTxErr bytes, every accumulated failure in order; every required family per era must have a case.",
+      "assertion": "Replay every case through Scarab (LocalSubmission and MempoolState.add on the reference's ticked state, whose rule is MEMPOOL in Conway and the era's LEDGER from Shelley through Babbage, written by ConwayFailureCbor or, from Shelley through Babbage, by LedgerFailureCbor from the era rules' failures) and require the complete ApplyTxErr bytes, every accumulated failure in order; every required family per era must have a case.",
       "rationale": "First-failure comparisons cannot show check-order regressions or a missing accumulated failure, and replays of accepted chains never contain a refused transaction.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/401",
-      "resolution": "Covered when every recorded case compares equal and the complete required era/family scope is covered (#401). Every retained case now compares complete bytes, including both former #491 explicit-error text gaps. The recorded corpus does not cover every evaluation-error constructor (#796), and missing raw context refusals remain #434.",
+      "resolution": "ReferenceRefusalSuite requires complete byte equality for every recorded case, including both former #491 explicit-error text gaps, and a recorded 11.1 refusal for every era/family pair required by the manifest (#401). The recorded corpus does not cover every evaluation-error constructor (#796), and missing raw context refusals remain #434.",
       "evidence": [
         "fixtures/reference/refusals/manifest.json",
         "fixtures/reference/refusals/README.md",
         "scripts/devnet/refusalcorpus.py",
         "scripts/devnet/refusalcases.py",
-        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala"
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ReferenceRefusalSuite.scala",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/EarlierMempoolDifferentialSuite.scala"
       ],
       "candidateRequired": true
     },
@@ -1455,6 +1456,96 @@
       "candidateRequired": false
     },
     {
+      "id": "pre-alonzo-refusal-corpus-era-utxo",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The Shelley, Allegra and Mary cases of the reference refusal corpora (their families and bootstrap-attributes corpora, 8 per era), judged by the era-typed UTXO of each era (Shelley's utxoInductive, Allegra's utxoTransition, which Mary runs) with PPUP under it, under every reference build and both validation policies, and the same cases under 32 combinations of changed parameters, network and UTxO set. Not UTXOW, LEDGER or the block rules, and not wired into the node.",
+      "assertion": "Where every failure of the reference's refusal is of UTXO or PPUP, the era-typed rule's failures encode to the reference's refusal bytes exactly; on every case and every changed case the era-typed UTXO gives the flat UTXO's judgment: the same failures in order, or the same UTxO set and totals, deposits, fees, instant stake and governance state after.",
+      "rationale": "The era-typed UTXO of these eras replaces the flat one at the switch (#85 stage 5); the recorded refusals and the flat rule's judgments show it keeps the reference's failures and state changes before then.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "ShelleyEraUtxoSuite, AllegraEraUtxoSuite and MaryEraUtxoSuite (PreAlonzoUtxoSuite.scala) compare the refusal bytes of the three cases per era whose failures are UTXO's or PPUP's, and every case and changed case with the flat rule; predicates the corpora never fail are compared on crafted bodies.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoUtxoSuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-refusal-corpus-era-utxow",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The Shelley, Allegra and Mary cases of the reference refusal corpora (their families and bootstrap-attributes corpora, 8 per era), judged by Shelley's era-typed UTXOW (transitionRulesUTXOW) through each era's UtxowRule, with the era's UTXO and PPUP under it, under every reference build and both validation policies, the same cases under 16 combinations of changed witnesses, auxiliary data and certificates, and the transactions of the era in the era-walking captures (fixtures/eras, fixtures/chain-dep) on the node's state before their block. Not LEDGER or the block rules, and not wired into the node.",
+      "assertion": "Where every failure of the reference's refusal is of UTXOW, UTXO or PPUP, the era-typed rule's failures encode to the reference's refusal bytes exactly; on every case and every changed case the era-typed UTXOW gives the flat UTXOW's judgment: the same failures in order, or the same UTxO set and totals, deposits, fees, instant stake and governance state after; every captured transaction that is the first of its block is accepted, as the reference accepted it.",
+      "rationale": "The era-typed UTXOW of these eras replaces the flat one at the switch (#85 stage 5); the recorded refusals and the flat rule's judgments show it keeps the reference's failures and state changes before then.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "ShelleyEraUtxowSuite, AllegraEraUtxowSuite and MaryEraUtxowSuite (PreAlonzoUtxowSuite.scala) compare the refusal bytes of the four cases per era whose failures are UTXOW's, UTXO's or PPUP's, and every case and changed case with the flat rule; predicates the corpora never fail (the signatures, the scripts, the auxiliary data and the MIR quorum) are compared with the flat rule on crafted bodies.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoUtxowSuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md",
+        "fixtures/eras/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-era-ledger",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's LEDGER and LEDGERS (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/{Ledger,Ledgers}.hs) on the era types of Shelley, Allegra and Mary, running each era's DELEGS and UTXOW, by ShelleyEraLedgerSuite, AllegraEraLedgerSuite and MaryEraLedgerSuite: the Shelley, Allegra and Mary cases of the reference refusal corpora (8 per era) at LEDGER's root and as a LEDGERS of one, under every reference build and both validation policies; and every block of those eras in the era-walking captures (fixtures/eras, fixtures/chain-dep) whose state before it is of the era, its transactions applied in sequence and the era-typed state threaded from block to block; the oracle there is Scarab's flat replay of the captured blocks, not a recorded reference ledger state, and every captured block holds at most one transaction, so the threading within a block rests on the crafted two-transaction case. The era suites also inject anew each failure of the corpora's refusals of a type LEDGER injects (UTXOW's, UTXO's and PPUP's at Shelley, UTXOW's and PPUP's at Allegra and Mary, and DELEGS's, DELPL's, DELEG's and POOL's), each the reported failure. PreAlonzoLedgerInjectionSuite holds LEDGER's and LEDGERS's injections and embeddings to the wrapping the embeddings make. Nine injections have no recorded reference output and are Gaps in the correspondence map (#85 item 7247640540): the later builds' instances (AccountAlreadyRegistered at the three eras, and Allegra's UTXO failure into Allegra's and Mary's LEDGER), the corpora being recorded under 11.1; and Shelley's UTXO failure by the build's injection into Allegra's and Mary's LEDGER and LEDGERS, which no recorded refusal reaches. Not BBODY or the block run, and not wired into the node.",
+      "assertion": "Every recorded case is refused by the era-typed LEDGER with the failures of the flat LEDGER, whole and in order, and they encode, through LocalSubmission's ApplyTxErr writer, to the reference's complete refusal bytes; LEDGERS on each refuses with its first failure as the flat LEDGERS does; on every captured block each prefix of its transactions gives the flat LEDGERS's state, the whole block the node's state after it, and the empty blocks leave the state as it is, the era-typed state threaded from block to block; each failure of a recorded refusal injected anew into LEDGER is the reported failure.",
+      "rationale": "The era-typed LEDGER and LEDGERS of these eras replace the flat ones at the switch (#85 stage 5); the recorded refusals and captured blocks show they keep the reference's failures, their order and the state changes before then.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded cases and captures compare equal; ShelleyEraLedgerSuite, AllegraEraLedgerSuite and MaryEraLedgerSuite (PreAlonzoLedgerSuite.scala) compare them, and crafted cases (DELEGS's and the withdrawals' failures with UTXOW's, an account drained, one drained and deregistered in one transaction, a registration in the second transaction of a sequence at its pointer) with the flat rule; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoLedgerSuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md",
+        "fixtures/eras/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-era-bbody",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's BBODY (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs bbodyTransition) on the era types of Shelley, Allegra and Mary, run as the node would apply their blocks (ShelleyBlockRun, AllegraBlockRun, MaryBlockRun, each block read by the era's block reader), by ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite under every reference build: every block of those eras in the era-walking captures (fixtures/eras, fixtures/chain-dep) from genesis in sequence, the era's first block among them, the era-typed ledger state and blocks made threaded from block to block; the oracle there is the flat BBODY on the node's ticked state, not a recorded reference ledger state, and under 11.1 the node's state after each block, which since the switch (#85 stage 5) the node reaches by these era runs, so the comparison holds the node's composition (the governance record written back, the new-epoch state updated) to the flat BBODY, the UTxO set by its entries, not the stamps of its changes (ShelleyEraUtxoStoreSuite holds those through the store); crafted commitments (another declared body size, hash, or both) and a block counted for its issuer with no overlay slot; and the Shelley, Allegra and Mary cases of the reference refusal corpora (8 per era) each put in a block on its state. The corpora are recorded at LEDGER, the root of a submission: no recorded reference output reaches BBODY's own failures or their encoding. The node applies these eras' blocks by these runs since the switch.",
+      "assertion": "Every captured block gives the flat BBODY's verdict, ledger state and blocks made, and under 11.1 the node's state after it, or, where the flat rules stop on the same defect (a pool registered under 11.2, whose state layout this build does not implement), no verdict; a crafted size or hash is refused for it, both for both in the reference's order, as the flat BBODY refuses the block; every corpus case in a block is refused for LEDGERS's failures, whose LEDGER failures are the flat LEDGER's under each build and, under 11.1, encode through LocalSubmission's ApplyTxErr writer to the reference's complete refusal bytes.",
+      "rationale": "The era-typed BBODY and block runs of these eras replace the flat BBODY at the switch (#85 stage 5); the captured blocks and recorded refusals show they keep the flat rules' and the reference's verdicts and state changes, in the node's composition too.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the captures and recorded cases compare equal; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/PreAlonzoBbodySuite.scala",
+        "fixtures/reference/refusals/manifest.json",
+        "fixtures/reference/refusals/README.md",
+        "fixtures/eras/README.md",
+        "node/src/test/scala/xyz/kd5ujc/scarab/storage/ShelleyEraUtxoStoreSuite.scala"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-era-block-readers",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The block readers of Shelley, Allegra and Mary (ShelleyEraBlock), which read a body's segments in the order of cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5 eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs DecCBOR (Annotator (ShelleyBlockBody era)) and check the block's list length after its header and body (libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs decodeRecordNamed \"Block\"), by ShelleyEraBlockSuite: the reference's recorded block bodies of the three eras (fixtures/reference/recd-detached, fixtures/reference/era-decoders, fixtures/reference/bootstrap-chain-codes; 31 rows, each after a captured header of its era, 13 of them with the body hash and transaction ids the reference recorded); every captured block of the three eras (fixtures/eras, fixtures/chain-dep, the mainnet Shelley and Mary blocks of fixtures/mainnet, Preprod's first 24 Shelley blocks of fixtures/preprod) and byte mutants of them, against the block decoder and the era's body reader through it, and the node's one reading of them (Prepared.decode, through Block.decodeByEra) against the era readers, block for block and on byte mutants; and blocks crafted to be refused for two causes at once, each expected cause the era's part decoder's own or the block decoder's named failure. The whole block's CBOR is parsed before any of it is read, as for every era, and the TPraos header is read in the block decoder's order (#85 item 7259823157); no recorded reference refusal covers competing causes.",
+      "assertion": "Every recorded body is accepted, with the body hash and transaction ids the reference recorded where it recorded them; every captured block is read with the block decoder's envelope, header fields, transactions and hash; a mutant is refused exactly when the block decoder or the era's body reader refuses it, for the same cause but where the block decoder checks the block's length, the counts or the indices first; a block refused for two causes is refused for the first the reference's order meets (a body before a witness set before an auxiliary key before its value before the indices before the counts before the block's length), where the block decoder checks the length, counts and indices first; a block whose list lacks a segment is refused where the reference meets the end of the input (definite) or the break (indefinite), and one with an item after its four by the declared length against the record's (definite) or the excess item (indefinite); each crafted cause equals the one found apart from the reader by the reference's order; a block of a later era is of another era after its header; the node's reading of each captured block and mutant is the era reader's, or none where every reader refuses it.",
+      "rationale": "The node reads these eras' blocks with these readers since the switch (#85 stage 5); the reference's order decides which cause a refused block reports (#85 comment 7259823157, the Alonzo and Babbage precedent).",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded bodies and captures compare equal.",
+      "evidence": [
+        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyEraBlockSuite.scala",
+        "fixtures/reference/recd-detached/README.md",
+        "fixtures/reference/era-decoders/README.md",
+        "fixtures/reference/bootstrap-chain-codes/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "conway-submission-verdicts-era-rules",
       "classification": "native-parity",
       "status": "covered",
@@ -1628,6 +1719,25 @@
         "storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayPParamsStateSuite.scala",
         "fixtures/haskell-state/conway-4593/state",
         "fixtures/haskell-state/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "mary-alonzo-parameter-upgrade",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The translation of Mary's parameters into Alonzo (Translate.maryToAlonzo): the recorded Haskell Mary state mary-2308 against the reference's recorded Alonzo state alonzo-3013 of the same chain, with the cluster's Alonzo genesis.",
+      "assertion": "The Mary epoch's current parameters, upgraded with the Alonzo genesis, equal the previous parameters the reference recorded in the first Alonzo epoch, field for field, PlutusV1 the only cost model.",
+      "rationale": "The node keeps one flat parameter record while the reference upgrades its typed one; the reference's recorded state is the comparison.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "MaryAlonzoRecordedSuite translates the recorded Mary state and compares; MaryAlonzoTranslationSuite holds the mainnet and preprod genesis parameters unchanged by the step.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/storage/MaryAlonzoRecordedSuite.scala",
+        "fixtures/haskell-state/mary-2308/state",
+        "fixtures/haskell-state/alonzo-3013/state",
+        "fixtures/haskell-state/README.md",
+        "fixtures/eras/genesis/alonzo-genesis.json"
       ],
       "candidateRequired": false
     },
@@ -1904,6 +2014,58 @@
         "fixtures/reference/recd-detached/README.md",
         "fixtures/reference/tx-envelope/README.md",
         "fixtures/reference/refusals/README.md"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "pre-alonzo-era-delegs",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's certificate rules (DELEGS, DELPL, DELEG and POOL) on the era types of Shelley, Allegra and Mary (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/{Delegs,Delpl,Deleg,Pool}.hs), by ShelleyDelegsCorpusSuite, AllegraDelegsCorpusSuite and MaryDelegsCorpusSuite: the refusal corpora's cases of each era with certificates (shelley-, allegra- and mary-families), each on the reference's state ticked to its slot, and the certificates the era-walking captures' Shelley blocks hold, on the state before each block.",
+      "assertion": "A case refused by DELEG and POOL alone encodes, through LocalSubmission's ApplyTxErr writer, to the reference's complete refusal bytes; in a case other rules refuse too, DELEGS's failures are the reference's constructors and values in its order; every captured certificate is accepted by the era and flat rules alike and leaves the node's certificate state after its block.",
+      "rationale": "The era rules' injections and embeddings of POOL and DELEG into DELPL and DELEGS nest each failure as the reference does only if the bytes a client receives are the reference's; crafted cases compare only with the flat rule.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded cases and captures compare equal; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "fixtures/reference/refusals/shelley-families/cases/cases.jsonl",
+        "fixtures/reference/refusals/allegra-families/cases/cases.jsonl",
+        "fixtures/reference/refusals/mary-families/cases/cases.jsonl",
+        "fixtures/eras/README.md",
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyDelegsCorpus.scala"
+      ],
+      "candidateRequired": true
+    },
+    {
+      "id": "alonzo-babbage-era-delegs",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Shelley's certificate rules (DELEGS, DELPL, DELEG and POOL) on the era types of Alonzo and Babbage (cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/{Delegs,Delpl,Deleg,Pool}.hs, which both eras run), by AlonzoDelegsCorpusSuite and BabbageDelegsCorpusSuite: the refusal corpora's cases of each era with certificates, each on the reference's state ticked to its slot, and the certificates every captured state of the era makes.",
+      "assertion": "A case refused by DELEG and POOL alone encodes, through LocalSubmission's ApplyTxErr writer, to the reference's complete refusal bytes; in a case other rules refuse too, DELEGS's failures are the reference's constructors and values in its order; on the captured states the era and flat rules give the same judgment.",
+      "rationale": "The era rules' injections and embeddings of POOL and DELEG into DELPL and DELEGS nest each failure as the reference does only if the bytes a client receives are the reference's; crafted cases compare only with the flat rule.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered while the recorded cases compare equal; refresh only by recording new corpora with scripts/devnet/refusalcases.py.",
+      "evidence": [
+        "fixtures/reference/refusals/alonzo-families/cases/cases.jsonl",
+        "fixtures/reference/refusals/babbage-certificate-order/cases/cases.jsonl",
+        "fixtures/reference/refusals/README.md",
+        "node/src/test/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyDelegsCorpus.scala"
+      ],
+      "candidateRequired": true
+    },
+    {
+      "id": "pre-conway-refusal-encoding",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The refusals of the eras from Shelley to Babbage written from the era rules' failures (LedgerFailureCbor) where they differ from the flat encoder's: a wrong network's set of addresses (in Conway's encoder too), an Alonzo output of lovelace only with a bootstrap address, Babbage's mempool measure over its execution units and a value not conserved past 2^64 - 1, none of which a recording holds; and the integrity hash mismatch under Babbage's UTXOW, where the two encoders agree below protocol version 11 (PPViewHashesDontMatch, 4, which a recorded Babbage refusal holds, utxow-spend-redeemer-without-datum-wrong-hash of fixtures/reference/refusals/babbage-devnet) and version 11's ScriptIntegrityHashMismatch, 8, which no recording holds.",
+      "assertion": "Write each failure and require the bytes derived by hand from the reference's EncCBOR instances (cardano-ledger f649f975) and the consensus measure's nesting (ouroboros-consensus 82ecba32); where the flat encoder differs, require its other bytes, and for the integrity hash below version 11 the same bytes from both.",
+      "rationale": "The refusal corpus holds none of the cases where the encoders differ, nor version 11's integrity hash failure, so the corpus replay cannot show them.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered by the hand-derived bytes; a recorded refusal of each from the reference would replace them.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LedgerFailureCborSuite.scala"
       ],
       "candidateRequired": false
     }

@@ -7,7 +7,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayMempoolRun, UtxoStateDefect}
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The pool's Conway snapshot of a slot, which a Conway block takes its transactions from
   * ([[MempoolState.conwaySnapshot]], `getSnapshotFor`): the held Conway transactions applied again
@@ -60,7 +60,17 @@ class ConwaySnapshotSuite extends FunSuite:
     val conway = held(l3, pay(1)._1)
     val (raw, _) = pay(2)
     val parsed = MempoolState.parseParts(raw).fold(r => fail(r.message), identity)
-    val babbage = Entry(Era.Babbage, parsed.parts, parsed.tx, 2L)
+    given xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra[xyz.kd5ujc.scarab.ledger.state.Babbage] =
+      xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SBabbage
+    val babbage = EarlierPools.entry(
+      EarlierPools.ledger(
+        xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
+        xyz.kd5ujc.scarab.ledger.rules.NativeRules.stateIn[xyz.kd5ujc.scarab.ledger.state.Babbage](
+          7,
+          Vector.empty
+        )
+      )
+    )(parsed.parts, 2L, env, slot - 1)
     val (kept, withheld) =
       MempoolState.conwaySnapshot(Vector(babbage, conway), l3, ConwayPoolEnv.of(env, slot))
     assertEquals(ids(kept), Vector(conway.id))

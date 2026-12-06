@@ -88,6 +88,40 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
   /** The refusal of a flag its scripts contradict, UTXOS's `ValidationTagMismatch` of the flag
     * `flag` alone: an earlier era's, in the flat form, or Conway's.
     */
+  /** Babbage's single UTXOS `ValidationTagMismatch` claiming `flag`, under Babbage's UTXOW's own
+    * UTXO failure, of an era refusal before Conway.
+    */
+  private def earlierTagMismatch[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+      refusal: EarlierRefusal[E],
+      flag: Boolean
+  ): Boolean =
+    import era.rules.*
+    def utxos(u: AlonzoUtxoPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
+      u match
+        case AlonzoUtxoPredFailure.UtxosFailure(
+              AlonzoUtxosPredFailure.ValidationTagMismatch(claimed, _)
+            ) =>
+          claimed == era.IsPhase2Valid.of(flag)
+        case _ => false
+    def babbage(f: ShelleyLedgerPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
+      f match
+        case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+          babbageUtxow(w)
+        case _ => false
+    def babbageUtxow(
+        w: BabbageUtxowPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]
+    ): Boolean =
+      w match
+        case BabbageUtxowPredFailure.UtxoFailure(u) => babbageUtxo(u)
+        case _                                      => false
+    def babbageUtxo(u: BabbageUtxoPredFailure[xyz.kd5ujc.scarab.ledger.state.Babbage]): Boolean =
+      u match
+        case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(a) => utxos(a)
+        case _                                                        => false
+    refusal.era match
+      case LedgerMempoolEra.SBabbage => babbage(refusal.failures.head)
+      case _                         => false
+
   private def tagMismatch(flag: Boolean): PartialFunction[Any, Boolean] =
     case Left(
           Rejection.Ledger(
@@ -100,6 +134,8 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           )
         ) =>
       true
+    case Left(Rejection.EarlierRefused(_, refusal)) if refusal.failures.length == 1 =>
+      earlierTagMismatch(refusal, flag)
     case Left(Rejection.ConwayRefused(_, failures)) if failures.length == 1 =>
       failures.head match
         case era.rules.ConwayLedgerPredFailure.ConwayUtxowFailure(
@@ -308,6 +344,76 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     plutus -> Block.Transaction(body, witnesses, hex(j, "auxiliary"), plutus.tx.isValid)
 
   test(
+    "Babbage: a transaction over the maximum execution units is refused by the era's measure, nested as the reference nests it"
+  ) {
+    val (plutus, parts) = babbage
+    assert(!parts.isValid, "the case is a failing script")
+    given xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra[xyz.kd5ujc.scarab.ledger.state.Babbage] =
+      xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SBabbage
+    // the fixture does not record its collateral output: 10 ada at the signer's enterprise address,
+    // which pays the declared total collateral of 3 ada with the 7 ada it returns
+    import xyz.kd5ujc.scarab.ledger.given
+    val collateral = Map(
+      TxIn(
+        Bytes
+          .fromHex("3af629a5cd75f76d0cc21172e1193b85f199ca78e837c3965d77d7d6bc90206b")
+          .fold(e => fail(e.message), identity),
+        0
+      ) -> TxOut
+        .fromBytes(
+          Bytes
+            .fromHex("82581d60b114288c766cc00730c7fb00ff8b955b575ba9011c6d87d2e720ff421a00989680")
+            .fold(e => fail(e.message), identity)
+        )
+        .fold(e => fail(e.toString), identity)
+    )
+    val funds = plutus.spent ++ plutus.references ++ collateral
+    val nes =
+      Build.funded(
+        Build.nes[xyz.kd5ujc.scarab.ledger.state.Babbage](
+          5,
+          plutus.params.copy(maxTxExUnits = xyz.kd5ujc.scarab.plutus.ExUnits(1, 1))
+        ),
+        funds
+      )
+    val ledger = EarlierPools.ledger(
+      xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
+      nes
+    )
+    val pool = MempoolState.empty(Right(ledger), plutus.slot - 1, None)
+    val raw = EraInjection.envelope(parts, xyz.kd5ujc.scarab.protocol.Era.Babbage)
+    val submitted = Submission(xyz.kd5ujc.scarab.protocol.Era.Babbage.index, raw)
+    val reply = pool.add(submitted, mempoolEnv, Source.Local) match
+      case Left(r @ Rejection.EarlierRefused(_, _)) =>
+        LocalSubmission
+          .reasonItem(r, Some(xyz.kd5ujc.scarab.protocol.Era.Babbage))
+          .fold(e => fail(e.message), _.hex)
+      case other => fail(s"not refused by the measure: $other")
+    // `ExUnitsTooBigUTxO BabbageEra` (`Shelley/Ledger/Mempool.hs`, ouroboros-consensus 82ecba32):
+    // LEDGER's UTXOW 0, Babbage's UTXOW's Alonzo's 1, Alonzo's UTXOW's Shelley's 0, Shelley's UTXOW's
+    // UTXO 4, Babbage's UTXO's Alonzo's 1, Alonzo's UTXO 15; the flat pool wrote it under Babbage's
+    // UTXOW's own UTXO failure, 2, the mismatch the same
+    val era = "8182058182008201820082048201820f"
+    val flat = "81820581820082028201820f"
+    assert(reply.startsWith(era), reply)
+    val flatReply = FlatPool.admit[xyz.kd5ujc.scarab.ledger.state.Babbage](
+      raw,
+      xyz.kd5ujc.scarab.protocol.Era.Babbage,
+      mempoolEnv,
+      ledger,
+      ledger.account,
+      ledger.ls,
+      plutus.slot - 1
+    ) match
+      case Left(Left(failures)) =>
+        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+          .applyTxError(xyz.kd5ujc.scarab.protocol.Era.Babbage, failures.toChain.toVector)
+          .fold(e => fail(e.message), _.map(_.hex).getOrElse(fail("no flat bytes")))
+      case other => fail(s"the flat pool did not refuse it: $other")
+    assertEquals(flatReply, flat + reply.stripPrefix(era))
+  }
+
+  test(
     "Babbage: a remote transaction claiming valid whose script fails is held as invalid; a local one is refused"
   ) {
     val (plutus, parts) = babbage
@@ -334,11 +440,9 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     val funds = plutus.spent ++ plutus.references ++ collateral
     val nes =
       Build.funded(Build.nes[xyz.kd5ujc.scarab.ledger.state.Babbage](5, plutus.params), funds)
-    val ledger = EarlierLedger(
-      xyz.kd5ujc.scarab.ledger.rules.PreConway[xyz.kd5ujc.scarab.ledger.state.Babbage],
-      nes.es.ls,
-      nes.es.chainAccount,
-      nes.epoch.toBigInt
+    val ledger = EarlierPools.ledger(
+      xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
+      nes
     )
     val pool = MempoolState.empty(Right(ledger), plutus.slot - 1, None)
     val claimed = Submission(

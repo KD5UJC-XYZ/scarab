@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.RefStateful.apply": null,
+  "def node.RefStateful.reader": null,
+  "object node.RefStateful": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/RefStateful.scala"
+}

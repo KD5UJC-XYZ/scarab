@@ -1,0 +1,8 @@
+{
+ "baseline": {
+  "def node.assertions.SdkLine.declaration": null,
+  "def node.assertions.SdkLine.evaluation": null,
+  "object node.assertions.SdkLine": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/assertions/SdkLine.scala"
+}

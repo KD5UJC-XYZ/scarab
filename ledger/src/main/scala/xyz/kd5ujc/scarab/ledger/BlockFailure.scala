@@ -199,6 +199,37 @@ enum BlockFailure:
     */
   case BabbageBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.BabbageBlockRun.Refusal)
 
+  /** A field of a Shelley block the era's types refuse, one the era does not have or bytes they do
+    * not decode (`era.AlonzoBlockError.Era`, as the era's reader gives it,
+    * `era.ShelleyEraBlock.readShelley`); the node's own readings that disagree are no refusal
+    * (`ShelleyBlockDefect.Projection`).
+    */
+  case ShelleyEra(cause: xyz.kd5ujc.scarab.ledger.era.EraTxError)
+
+  /** A field of an Allegra block the era's types refuse, as [[ShelleyEra]] for Shelley's. */
+  case AllegraEra(cause: xyz.kd5ujc.scarab.ledger.era.EraTxError)
+
+  /** A field of a Mary block the era's types refuse, as [[ShelleyEra]] for Shelley's. */
+  case MaryEra(cause: xyz.kd5ujc.scarab.ledger.era.EraTxError)
+
+  /** Shelley's BBODY refused the block (`Shelley/Rules/Bbody.hs`, cardano-ledger f649f975), every
+    * failure accumulated in the reference's order
+    * ([[xyz.kd5ujc.scarab.ledger.era.rules.ShelleyBlockRun]] 's `Refusal`), as [[AlonzoBbody]] for
+    * Alonzo's: those of a run to the end of the block, or those recorded before a defect of this
+    * node stopped the run, the defect in the reason (#85).
+    */
+  case ShelleyBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.ShelleyBlockRun.Refusal)
+
+  /** Allegra's BBODY, which is Shelley's (`Allegra/Era.hs:45`, cardano-ledger f649f975), refused
+    * the block, as [[ShelleyBbody]] for Shelley's.
+    */
+  case AllegraBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.AllegraBlockRun.Refusal)
+
+  /** Mary's BBODY, which is Shelley's (`Mary/Era.hs:35`, cardano-ledger f649f975), refused the
+    * block, as [[ShelleyBbody]] for Shelley's.
+    */
+  case MaryBbody(refusal: xyz.kd5ujc.scarab.ledger.era.rules.MaryBlockRun.Refusal)
+
   /** Dijkstra's BBODY refused the block (`Dijkstra/Rules/Bbody.hs`, cardano-ledger 9df9f98c), its
     * failures in the reference's order.
     */
@@ -214,8 +245,8 @@ enum BlockFailure:
           _
         ) | LedgerEra(_, _) | ByronAfterShelley | ByronAfterTransition(_, _) | HeaderStructure(_) =>
       BlockRule.Structure
-    case Decode(_) | TxDecode(_, _) | DijkstraEra(_) | ConwayEra(_) | AlonzoEra(_) |
-        BabbageEra(_) =>
+    case Decode(_) | TxDecode(_, _) | DijkstraEra(_) | ConwayEra(_) | AlonzoEra(_) | BabbageEra(_) |
+        ShelleyEra(_) | AllegraEra(_) | MaryEra(_) =>
       BlockRule.Decode
     case NoByronGenesis | TransitionUndecided(_) | ShelleyBeforeTransition(_, _, _) | Byron(_) =>
       BlockRule.Byron
@@ -225,7 +256,8 @@ enum BlockFailure:
     case Unverifiable(r, _)   => r
     case Handover(_) | SupplyInvariant(_, _, _) | RefScriptsTooLarge(_) | BlockExUnitsTooBig(_, _) |
         Tx(_) | Tick(_) | Mirror(_) | NotYet(_) | LeiosCertificate(_) | DijkstraBbody(_) |
-        ConwayBbody(_) | AlonzoBbody(_) | BabbageBbody(_) =>
+        ConwayBbody(_) | AlonzoBbody(_) | BabbageBbody(_) | ShelleyBbody(_) | AllegraBbody(_) |
+        MaryBbody(_) =>
       BlockRule.Ledger
 
   /** The reason, as the log renders it (the text of the old `(rule, reason)` pair, unchanged). */
@@ -285,6 +317,27 @@ enum BlockFailure:
         case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
     case BabbageBbody(refusal) =>
       import xyz.kd5ujc.scarab.ledger.era.rules.BabbageBlockRun.Refusal
+      val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
+      refusal match
+        case Refusal.Failed(_)          => refused
+        case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
+    case ShelleyEra(cause) => s"a field of the Shelley block is outside its type: $cause"
+    case AllegraEra(cause) => s"a field of the Allegra block is outside its type: $cause"
+    case MaryEra(cause)    => s"a field of the Mary block is outside its type: $cause"
+    case ShelleyBbody(refusal) =>
+      import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyBlockRun.Refusal
+      val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
+      refusal match
+        case Refusal.Failed(_)          => refused
+        case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
+    case AllegraBbody(refusal) =>
+      import xyz.kd5ujc.scarab.ledger.era.rules.AllegraBlockRun.Refusal
+      val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
+      refusal match
+        case Refusal.Failed(_)          => refused
+        case Refusal.Stopped(_, defect) => BlockFailure.stoppedReason(refused, defect.toString)
+    case MaryBbody(refusal) =>
+      import xyz.kd5ujc.scarab.ledger.era.rules.MaryBlockRun.Refusal
       val refused = s"BBODY refused the block: ${refusal.failures.iterator.mkString("; ")}"
       refusal match
         case Refusal.Failed(_)          => refused

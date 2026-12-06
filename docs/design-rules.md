@@ -916,7 +916,7 @@ approval. If exact fidelity seems impossible, stop and ask the owner. The Deviat
 <a id="ref-6"></a>
 ### REF-6. Mirror the reference, and cite it at its pin
 
-Mirror by default. In the network, consensus, ledger, Plutus and UPLC, and storage code, structure follows the
+Mirror by default. In the network, consensus, ledger, Plutus and UPLC, storage and node code, structure follows the
 reference at its pin: state machines, decision functions, data types and module boundaries. Each mirrored definition
 cites its upstream file and line at the pinned version, a revision registered in `docs/data/reference-pins.json`.
 
@@ -946,7 +946,7 @@ cites its upstream file and line at the pinned version, a revision registered in
 - **Scope:** main.
 - **Exceptions:** none.
 - **Enforcement:** in the documents `scripts/check_docs.py` reads, it refuses a new citation of an upstream
-  version or revision that no registered pin covers (`UNREGISTERED_PIN`). In the five mirrored areas,
+  version or revision that no registered pin covers (`UNREGISTERED_PIN`). In the mirrored areas (the areas of the map),
   `scripts/check_correspondence.py` refuses a definition that is neither mapped to its counterpart at a registered
   pin nor listed as glue, a mapped definition whose code changed while its entry did not, and an evidence suite of
   a `differs` entry that no comparison contract against the reference (a corpus, an oracle or a running node, which
@@ -956,6 +956,27 @@ cites its upstream file and line at the pinned version, a revision registered in
   baseline that only shrinks ([#1026](https://github.com/KD5UJC-XYZ/scarab/issues/1026)), and so are the evidence
   suites that had no contract when the contract rule began
   ([#1263](https://github.com/KD5UJC-XYZ/scarab/issues/1263)). A citation in a comment is review only.
+  Moving a pin is checked too. `scripts/check_reference_inventory.py` refuses pins of a `ReferenceBuild` value (or of
+  a slot `docs/data/reference-inventory/scope.json` pins, such as the Plutus the Leios build links) that no re-pin
+  inventory reaches from the value's baseline, and pins that moved since the change's base, in `ReferenceBuild.scala`,
+  the registry or the scope, unless an inventory on the value's chain starts at the base's pins; a movement back to
+  pins that an established inventory moved away from (a rollback) is refused until rollbacks are supported
+  ([#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7448513239)). An inventory compares the new pins with the old ones and
+  with every earlier revision of the value's line that Scarab's main sources cite; a slot's revision is the one the
+  node's `cabal.project` pins wherever it pins that repository. In an inventory the pins in force depend on, the guard
+  refuses any item without a decision: a unit of a watched file added, changed or removed; a test case added, changed
+  or removed, and the whole test file whenever its code beyond the cases' registrations changed (a test file whose
+  registrations it cannot all follow to a literal name, and a non-Haskell test file, is one item); each
+  decided `mirrored` (the Scarab files and the suites that test them), `covered` (a test, by the suites that cover
+  it), `not-applicable` (a module rule of the scope with its reason class, or a reason for that item) or `gap` (its
+  issue). It also refuses a registered pin the main sources cite that no value's pins, line or inventory names, nor
+  the scope's other pins; a commit they cite by repository name that no registered pin starts with and the scope does
+  not decide; a cited revision of a value's line that no inventory on the value's binding path compares from; a
+  change to an earlier re-pin's list; and the removal of an inventory that was binding at the base. CI regenerates the latest and pending inventories from the pinned upstream
+  commits, and any other whose list a change touches, whenever a change touches an inventory, the scope, the registry,
+  the reader, the generator or `ReferenceBuild.scala`; a scheduled workflow keeps one issue listing the unclassified
+  changes on the upstream branches each value tracks ([the playbook](playbooks/add-a-reference-build.md#the-re-pin-inventory),
+  [#1664](https://github.com/KD5UJC-XYZ/scarab/issues/1664)).
 - **Why:** owner's decisions, 2026-10-27, 2026-11-14 and 2026-11-27 ([decisions register](decisions.md#reference-fidelity));
   [ADR 0001, amendment of 2026-11-14](adr/0001-haskell-node-as-reference.md#amendment-2026-11-14-what-mirroring-means);
   [ADR 0008](adr/0008-networking-mirrors-ouroboros-network.md).

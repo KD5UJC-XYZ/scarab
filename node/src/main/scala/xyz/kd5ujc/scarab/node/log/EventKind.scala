@@ -82,6 +82,9 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case UnstableReferenceBuild extends EventKind(Area.Node, Severity.Warning)
 
+  /** `--network`: the official set of files built into the node that it reads (#1635). */
+  case OfficialConfiguration extends EventKind(Area.Node, Severity.Notice)
+
   /** A genesis directory's configuration has top-level keys the node does not read. */
   case ConfigKeysIgnored extends EventKind(Area.Node, Severity.Warning)
   case Listening extends EventKind(Area.Node, Severity.Notice)

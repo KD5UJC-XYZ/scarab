@@ -105,13 +105,14 @@ contract, not by this provisioning controller.
 After identities are reviewed, run from a clean candidate checkout:
 
 ```sh
-python3 scripts/check_test_coverage.py
-python3 scripts/candidate_acceptance.py --output /tmp/scarab-candidate-unique-run
+python3 scripts/check_test_coverage.py --candidate && \
+  python3 scripts/candidate_acceptance.py --output /tmp/scarab-candidate-unique-run
 ```
 
-The first command checks ordinary fixture inventory. Do **not** invoke its `--candidate` promotion
-policy before provisioning: unresolved evidence remains open until a real successful receipt is
-reviewed. This avoids requiring a prior successful job in order to run the job.
+The coverage gate checks the inventory and requires every `candidateRequired` entry to be
+`covered` before provisioning begins. If an open entry needs an external receipt, run the
+controller separately to collect that evidence. Review the receipt and update the register
+before running candidate acceptance.
 
 Before sbt, the controller removes prior node/storage JUnit reports. On success, `receipt.json`
 records the actual source commit, input/case-manifest and artifact hashes, immutable runtime image ID, input inventory,

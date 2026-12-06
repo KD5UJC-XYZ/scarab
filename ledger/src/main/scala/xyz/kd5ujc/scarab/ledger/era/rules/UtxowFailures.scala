@@ -7,7 +7,16 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.TxIn
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley
+}
 
 // The failures and events of UTXOW as the reference declares them (cardano-ledger f649f975, the
 // `Rules/Utxow.hs` of Shelley, Alonzo, Babbage and Conway), each era's own type with the injections
@@ -22,13 +31,16 @@ private[rules] given hashOrder: Order[Bytes] = Order.fromOrdering
 
 /** The signers of `MIRInsufficientGenesisSigsUTXOW`, of the eras that have MIR certificates: the
   * hashes of the genesis delegates' keys that signed, `Set (KeyHash Witness)`
-  * (`Shelley/Rules/Utxow.hs:121`, cardano-ledger f649f975), possibly none, in Alonzo and Babbage.
-  * Conway has none, its case no value: the reference's injection into Conway calls it impossible
-  * (`shelleyToConwayUtxowPredFailure`, `Conway/Rules/Utxow.hs:303-316`, cardano-ledger f649f975),
-  * which this type makes so. Dijkstra has none either (`EraRule "MIR" DijkstraEra` is
-  * `VoidEraRule`, `Dijkstra/Era.hs:92-96`, cardano-ledger 9df9f98c).
+  * (`Shelley/Rules/Utxow.hs:121`, cardano-ledger f649f975), possibly none, in Shelley, Allegra,
+  * Mary, Alonzo and Babbage. Conway has none, its case no value: the reference's injection into
+  * Conway calls it impossible (`shelleyToConwayUtxowPredFailure`, `Conway/Rules/Utxow.hs:303-316`,
+  * cardano-ledger f649f975), which this type makes so. Dijkstra has none either (`EraRule "MIR"
+  * DijkstraEra` is `VoidEraRule`, `Dijkstra/Era.hs:92-96`, cardano-ledger 9df9f98c).
   */
 type MirSigners[E <: EraTag] = E match
+  case Shelley  => Set[Bytes]
+  case Allegra  => Set[Bytes]
+  case Mary     => Set[Bytes]
   case Alonzo   => Set[Bytes]
   case Babbage  => Set[Bytes]
   case Conway   => Nothing
@@ -132,12 +144,16 @@ object ConwayUtxowPredFailure:
   given [E <: EraTag]: CanEqual[ConwayUtxowPredFailure[E], ConwayUtxowPredFailure[E]] =
     CanEqual.derived
 
-/** `EraRuleFailure "UTXOW" era`: each era's own, Alonzo's (`Alonzo/Rules/Utxow.hs:118`,
-  * cardano-ledger f649f975), Babbage's (`Babbage/Rules/Utxow.hs:96`), Conway's
-  * (`Conway/Rules/Utxow.hs:114`) and Dijkstra's (`Dijkstra/Rules/Utxow.hs:145`, cardano-ledger
-  * 9df9f98c).
+/** `EraRuleFailure "UTXOW" era`: Shelley's (`Shelley/Rules/Utxow.hs:134`, cardano-ledger f649f975),
+  * which Allegra's and Mary's are (`Allegra/Rules/Utxow.hs:26`, `Mary/Rules/Utxow.hs:14`), and each
+  * later era's own, Alonzo's (`Alonzo/Rules/Utxow.hs:118`), Babbage's
+  * (`Babbage/Rules/Utxow.hs:96`), Conway's (`Conway/Rules/Utxow.hs:114`) and Dijkstra's
+  * (`Dijkstra/Rules/Utxow.hs:145`, cardano-ledger 9df9f98c).
   */
 type UtxowPredFailure[E <: EraTag] = E match
+  case Shelley  => ShelleyUtxowPredFailure[Shelley]
+  case Allegra  => ShelleyUtxowPredFailure[Allegra]
+  case Mary     => ShelleyUtxowPredFailure[Mary]
   case Alonzo   => AlonzoUtxowPredFailure[Alonzo]
   case Babbage  => BabbageUtxowPredFailure[Babbage]
   case Conway   => ConwayUtxowPredFailure[Conway]
@@ -145,12 +161,17 @@ type UtxowPredFailure[E <: EraTag] = E match
 
 /** `EraRuleEvent "UTXO" era`: Conway's is Alonzo's (`Conway/Rules/Utxo.hs:148`, cardano-ledger
   * f649f975), and so is Dijkstra's (`Dijkstra/Rules/Utxo.hs:175`, cardano-ledger 9df9f98c).
-  * Alonzo's and Babbage's UTXO have no such instance at f649f975; their event is Alonzo's all the
-  * same, the `Event` of their rule (`type Event (UTXO era) = AlonzoUtxoEvent era`,
-  * `Alonzo/Rules/Utxo.hs:607`; `type Event (UTXO era) = Alonzo.AlonzoUtxoEvent era`,
-  * `Babbage/Rules/Utxo.hs:522`, cardano-ledger f649f975).
+  * Shelley's, Allegra's, Mary's, Alonzo's and Babbage's UTXO have no such instance at f649f975;
+  * their event is the `Event` of their rule all the same: Shelley's own (`type Event (UTXO era) =
+  * UtxoEvent era`, `Shelley/Rules/Utxo.hs:288`), Allegra's, which Mary's UTXO is (`type Event (UTXO
+  * era) = AllegraUtxoEvent era`, `Allegra/Rules/Utxo.hs:309`), and Alonzo's (`type Event (UTXO era)
+  * =AlonzoUtxoEvent era`, `Alonzo/Rules/Utxo.hs:607`; `type Event (UTXO era)=
+  * Alonzo.AlonzoUtxoEvent era`, `Babbage/Rules/Utxo.hs:522`, cardano-ledger f649f975).
   */
 type UtxoEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyUtxoEvent[Shelley]
+  case Allegra  => AllegraUtxoEvent[Allegra]
+  case Mary     => AllegraUtxoEvent[Mary]
   case Alonzo   => AlonzoUtxoEvent[Alonzo]
   case Babbage  => AlonzoUtxoEvent[Babbage]
   case Conway   => AlonzoUtxoEvent[Conway]
@@ -166,10 +187,16 @@ enum AlonzoUtxowEvent[E <: EraTag]:
 
 /** `EraRuleEvent "UTXOW" era`: Conway's is Alonzo's (`Conway/Rules/Utxow.hs:116`, cardano-ledger
   * f649f975), and so is Dijkstra's (`Dijkstra/Rules/Utxow.hs:147`, cardano-ledger 9df9f98c).
-  * Alonzo's and Babbage's UTXOW have no such instance at f649f975; their event is Alonzo's all the
-  * same, the `Event` of their rule (`Alonzo/Rules/Utxow.hs:412`, `Babbage/Rules/Utxow.hs:423`).
+  * Shelley's, Allegra's, Mary's, Alonzo's and Babbage's UTXOW have no such instance at f649f975;
+  * their event is the `Event` of their rule all the same: Shelley's, which Allegra's and Mary's
+  * UTXOW is (`type Event (UTXOW era) = ShelleyUtxowEvent era`, `Shelley/Rules/Utxow.hs:361`,
+  * `Allegra/Rules/Utxow.hs:65`), and Alonzo's (`Alonzo/Rules/Utxow.hs:412`,
+  * `Babbage/Rules/Utxow.hs:423`).
   */
 type UtxowEvent[E <: EraTag] = E match
+  case Shelley  => ShelleyUtxowEvent[Shelley]
+  case Allegra  => ShelleyUtxowEvent[Allegra]
+  case Mary     => ShelleyUtxowEvent[Mary]
   case Alonzo   => AlonzoUtxowEvent[Alonzo]
   case Babbage  => AlonzoUtxowEvent[Babbage]
   case Conway   => AlonzoUtxowEvent[Conway]
@@ -185,6 +212,73 @@ trait InjectUtxowFailure[-F, E <: EraTag]:
   def injectFailure(failure: F): UtxowPredFailure[E]
 
 object InjectUtxowFailure:
+  /** `Shelley/Rules/Utxow.hs:136`, cardano-ledger f649f975: the identity. */
+  given shelley: InjectUtxowFailure[ShelleyUtxowPredFailure[Shelley], Shelley] with
+    def injectFailure(failure: ShelleyUtxowPredFailure[Shelley]): UtxowPredFailure[Shelley] =
+      failure
+
+  /** The failures of UTXO's predicates and of PPUP, each `UtxoFailure . injectFailure`
+    * (`Shelley/Rules/Utxow.hs:138-142`, cardano-ledger f649f975; Shelley's UTXO failure by
+    * `UtxoFailure` alone, its injection into UTXO's the identity, [[InjectUtxoFailure.shelley]]):
+    * one instance for each type Shelley's UTXO injects ([[InjectUtxoFailure]]), its injection into
+    * UTXO's then wrapped.
+    */
+  given shelleyUtxo[F](using
+      inject: InjectUtxoFailure[F, Shelley]
+  ): InjectUtxowFailure[F, Shelley] with
+    def injectFailure(failure: F): UtxowPredFailure[Shelley] =
+      ShelleyUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
+
+  /** `Allegra/Rules/Utxow.hs:28`, cardano-ledger f649f975: the identity. */
+  given allegra: InjectUtxowFailure[ShelleyUtxowPredFailure[Allegra], Allegra] with
+    def injectFailure(failure: ShelleyUtxowPredFailure[Allegra]): UtxowPredFailure[Allegra] =
+      failure
+
+  /** The failures of Allegra's UTXO predicates and of PPUP, each `Shelley.UtxoFailure .
+    * injectFailure` (`Allegra/Rules/Utxow.hs:30-37`, cardano-ledger f649f975; Allegra's own UTXO
+    * failure by `Shelley.UtxoFailure` alone): one instance for each type Allegra's UTXO injects
+    * ([[InjectUtxoFailure]]), its injection into UTXO's then wrapped. Shelley's UTXO failures are
+    * injected by the build's value (`UtxoContext`), so theirs is [[allegraShelleyUtxo]].
+    */
+  given allegraUtxo[F](using
+      inject: InjectUtxoFailure[F, Allegra]
+  ): InjectUtxowFailure[F, Allegra] with
+    def injectFailure(failure: F): UtxowPredFailure[Allegra] =
+      ShelleyUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
+
+  /** `Allegra/Rules/Utxow.hs:33-34`, cardano-ledger f649f975: Shelley's UTXO failures by the
+    * build's injection into UTXO's ([[AllegraUtxo.injectShelleyFailure]]), then wrapped.
+    */
+  def allegraShelleyUtxo(
+      inject: InjectShelleyUtxoFailure[Allegra]
+  ): InjectUtxowFailure[ShelleyUtxoPredFailure[Allegra], Allegra] =
+    new InjectUtxowFailure[ShelleyUtxoPredFailure[Allegra], Allegra]:
+      def injectFailure(failure: ShelleyUtxoPredFailure[Allegra]): UtxowPredFailure[Allegra] =
+        ShelleyUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
+
+  /** `Mary/Rules/Utxow.hs:16`, cardano-ledger f649f975: the identity. */
+  given mary: InjectUtxowFailure[ShelleyUtxowPredFailure[Mary], Mary] with
+    def injectFailure(failure: ShelleyUtxowPredFailure[Mary]): UtxowPredFailure[Mary] = failure
+
+  /** The failures of Allegra's UTXO predicates and of PPUP in Mary, each `Shelley.UtxoFailure .
+    * injectFailure` (`Mary/Rules/Utxow.hs:18-25`, cardano-ledger f649f975), as Allegra's
+    * ([[allegraUtxo]]). Shelley's UTXO failures are injected by the build's value, so theirs is
+    * [[maryShelleyUtxo]].
+    */
+  given maryUtxo[F](using inject: InjectUtxoFailure[F, Mary]): InjectUtxowFailure[F, Mary] with
+    def injectFailure(failure: F): UtxowPredFailure[Mary] =
+      ShelleyUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
+
+  /** `Mary/Rules/Utxow.hs:21-22`, cardano-ledger f649f975: Shelley's UTXO failures by the build's
+    * injection into UTXO's ([[MaryUtxo.injectShelleyFailure]]), then wrapped.
+    */
+  def maryShelleyUtxo(
+      inject: InjectShelleyUtxoFailure[Mary]
+  ): InjectUtxowFailure[ShelleyUtxoPredFailure[Mary], Mary] =
+    new InjectUtxowFailure[ShelleyUtxoPredFailure[Mary], Mary]:
+      def injectFailure(failure: ShelleyUtxoPredFailure[Mary]): UtxowPredFailure[Mary] =
+        ShelleyUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
+
   /** `Alonzo/Rules/Utxow.hs:120`, cardano-ledger f649f975: the identity. */
   given alonzo: InjectUtxowFailure[AlonzoUtxowPredFailure[Alonzo], Alonzo] with
     def injectFailure(failure: AlonzoUtxowPredFailure[Alonzo]): UtxowPredFailure[Alonzo] = failure
@@ -342,17 +436,42 @@ object InjectUtxowFailure:
     def injectFailure(failure: F): UtxowPredFailure[Dijkstra] =
       DijkstraUtxowPredFailure.UtxoFailure(inject.injectFailure(failure))
 
-/** `Embed (UTXO era) (UTXOW era)` (`Alonzo/Rules/Utxow.hs:416-428`, `Babbage/Rules/Utxow.hs:
-  * 427-439`, `Conway/Rules/Utxow.hs:201-213`, cardano-ledger f649f975): how UTXO's failures and
-  * events sit in UTXOW's (`wrapFailed`, `wrapEvent`).
+/** `Embed (UTXO era) (UTXOW era)` (`Shelley/Rules/Utxow.hs:328-337`, `Allegra/Rules/Utxow.hs:
+  * 73-81`, `Alonzo/Rules/Utxow.hs:416-428`, `Babbage/Rules/Utxow.hs:427-439`,
+  * `Conway/Rules/Utxow.hs:201-213`, cardano-ledger f649f975): how UTXO's failures and events sit in
+  * UTXOW's (`wrapFailed`, `wrapEvent`). UTXO's event is the era's (`Event (EraRule "UTXO" era)`,
+  * [[UtxoEvent]]): each instance is of one era, where the family is the type its reference instance
+  * equates it with (`Event (EraRule "UTXO" era) ~ UtxoEvent era` in Shelley's, `~ AlonzoUtxoEvent
+  * era` from Alonzo).
   */
 trait EmbedUtxoInUtxow[E <: EraTag]:
   def wrapFailed(failure: UtxoPredFailure[E]): UtxowPredFailure[E]
-
-  /** UTXO's event, Alonzo's in every era whose UTXO is typed (`EraRuleEvent "UTXO"`). */
-  def wrapEvent(event: AlonzoUtxoEvent[E]): UtxowEvent[E]
+  def wrapEvent(event: UtxoEvent[E]): UtxowEvent[E]
 
 object EmbedUtxoInUtxow:
+  /** Shelley's: `UtxoFailure`, and `UtxoEvent`. */
+  given shelley: EmbedUtxoInUtxow[Shelley] with
+    def wrapFailed(failure: UtxoPredFailure[Shelley]): UtxowPredFailure[Shelley] =
+      ShelleyUtxowPredFailure.UtxoFailure(failure)
+    def wrapEvent(event: UtxoEvent[Shelley]): UtxowEvent[Shelley] =
+      ShelleyUtxowEvent.UtxoEvent(event)
+
+  /** Allegra's: `Shelley.UtxoFailure`, and `Shelley.UtxoEvent`. */
+  given allegra: EmbedUtxoInUtxow[Allegra] with
+    def wrapFailed(failure: UtxoPredFailure[Allegra]): UtxowPredFailure[Allegra] =
+      ShelleyUtxowPredFailure.UtxoFailure(failure)
+    def wrapEvent(event: UtxoEvent[Allegra]): UtxowEvent[Allegra] =
+      ShelleyUtxowEvent.UtxoEvent(event)
+
+  /** Mary's, Allegra's instance (`Allegra/Rules/Utxow.hs:73-81`, cardano-ledger f649f975):
+    * `Shelley.UtxoFailure`, and `Shelley.UtxoEvent`.
+    */
+  given mary: EmbedUtxoInUtxow[Mary] with
+    def wrapFailed(failure: UtxoPredFailure[Mary]): UtxowPredFailure[Mary] =
+      ShelleyUtxowPredFailure.UtxoFailure(failure)
+    def wrapEvent(event: UtxoEvent[Mary]): UtxowEvent[Mary] =
+      ShelleyUtxowEvent.UtxoEvent(event)
+
   /** Alonzo's: `ShelleyInAlonzoUtxowPredFailure . Shelley.UtxoFailure`, and
     * `WrappedShelleyEraEvent . Shelley.UtxoEvent`.
     */
@@ -361,21 +480,21 @@ object EmbedUtxoInUtxow:
       AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
         ShelleyUtxowPredFailure.UtxoFailure(failure)
       )
-    def wrapEvent(event: AlonzoUtxoEvent[Alonzo]): UtxowEvent[Alonzo] =
+    def wrapEvent(event: UtxoEvent[Alonzo]): UtxowEvent[Alonzo] =
       AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(event))
 
   /** Babbage's: `UtxoFailure`, and `WrappedShelleyEraEvent . Shelley.UtxoEvent`. */
   given babbage: EmbedUtxoInUtxow[Babbage] with
     def wrapFailed(failure: UtxoPredFailure[Babbage]): UtxowPredFailure[Babbage] =
       BabbageUtxowPredFailure.UtxoFailure(failure)
-    def wrapEvent(event: AlonzoUtxoEvent[Babbage]): UtxowEvent[Babbage] =
+    def wrapEvent(event: UtxoEvent[Babbage]): UtxowEvent[Babbage] =
       AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(event))
 
   /** Conway's: `UtxoFailure`, and `WrappedShelleyEraEvent . UtxoEvent`. */
   given conway: EmbedUtxoInUtxow[Conway] with
     def wrapFailed(failure: UtxoPredFailure[Conway]): UtxowPredFailure[Conway] =
       ConwayUtxowPredFailure.UtxoFailure(failure)
-    def wrapEvent(event: AlonzoUtxoEvent[Conway]): UtxowEvent[Conway] =
+    def wrapEvent(event: UtxoEvent[Conway]): UtxowEvent[Conway] =
       AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(event))
 
   /** Dijkstra's (`Dijkstra/Rules/Utxow.hs:359-367`, cardano-ledger 9df9f98c): `UtxoFailure`, and
@@ -384,5 +503,5 @@ object EmbedUtxoInUtxow:
   given dijkstra: EmbedUtxoInUtxow[Dijkstra] with
     def wrapFailed(failure: UtxoPredFailure[Dijkstra]): UtxowPredFailure[Dijkstra] =
       DijkstraUtxowPredFailure.UtxoFailure(failure)
-    def wrapEvent(event: AlonzoUtxoEvent[Dijkstra]): UtxowEvent[Dijkstra] =
+    def wrapEvent(event: UtxoEvent[Dijkstra]): UtxowEvent[Dijkstra] =
       AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(event))

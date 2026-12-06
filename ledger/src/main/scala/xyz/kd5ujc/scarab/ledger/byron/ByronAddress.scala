@@ -83,6 +83,23 @@ final case class ByronAddress(
 ):
   def isRedeem: Boolean = addrType == ByronAddress.Redeem
 
+  /** The address encoded again as the reference encodes an `Address` (`encCBOR` of `Address`,
+    * `encodeCrcProtected`, `Cardano/Chain/Common/Address.hs`, cardano-ledger f649f975): every head
+    * and length minimal, the attributes in ascending key order with the values they carried.
+    */
+  def canonical: Bytes =
+    val body = ByronCbor.concat(
+      ByronCbor.of(0x83),
+      ByronCbor.bytes(root),
+      canonicalAttributes,
+      ByronCbor.uint(addrType)
+    )
+    ByronCbor.concat(
+      ByronCbor.of(0x82, 0xd8, 0x18),
+      ByronCbor.bytes(body),
+      ByronCbor.uint(ByronCbor.crc32(body))
+    )
+
   /** `bootstrapAddressAttrsSize` (`Cardano/Ledger/Address.hs:334`, cardano-ledger f649f975): the
     * derivation path and the attributes the ledger does not interpret, of which an output may carry
     * 64 bytes.
@@ -246,19 +263,7 @@ object ByronAddress:
   def reencoded(raw: Bytes): Either[LedgerDecodeError, Bytes] =
     val size = raw.size.max(1)
     val limits = Cbor.Limits(size, Int.MaxValue, size, size)
-    decode(raw, limits).map { address =>
-      val body = ByronCbor.concat(
-        ByronCbor.of(0x83),
-        ByronCbor.bytes(address.root),
-        address.canonicalAttributes,
-        ByronCbor.uint(address.addrType)
-      )
-      ByronCbor.concat(
-        ByronCbor.of(0x82, 0xd8, 0x18),
-        ByronCbor.bytes(body),
-        ByronCbor.uint(ByronCbor.crc32(body))
-      )
-    }
+    decode(raw, limits).map(_.canonical)
 
   /** The address that `key` spends (a 64-byte extended key for `VerKey`, 32 bytes for `Redeem`) on
     * a network: `networkMagic` is carried as attribute 2 on networks that require one. This is the

@@ -28,21 +28,35 @@ the linked source comparisons, fixtures and recorded runs.
 
 ## Quick start
 
-Follow the Cardano Preview testnet from genesis with Docker. In a new directory, fetch the network's configuration
-and start the node:
+Follow the Cardano Preview testnet from genesis with Docker. The network's official configuration is built into the
+node:
 
 ```sh
 mkdir scarab-preview && cd scarab-preview
-curl -fsSL --remote-name-all https://book.play.dev.cardano.org/environments/preview/{config,topology,peer-snapshot,checkpoints,byron-genesis,shelley-genesis,alonzo-genesis,conway-genesis}.json
-docker run -it --rm -v "$PWD:/data" --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g ghcr.io/kd5ujc-xyz/scarab:alpha \
-  follow --config /data/config.json --topology /data/topology.json --db /data/db
+docker run -it --rm --pull=always -v "$PWD:/data" --user "$(id -u):$(id -g)" -e SCARAB_HEAP_SIZE=3g \
+  ghcr.io/kd5ujc-xyz/scarab:alpha follow --network preview --db /data/db
 ```
 
-`alpha` is the latest alpha [release](https://github.com/KD5UJC-XYZ/scarab/releases). Ctrl-C stops the node, which
-writes a snapshot first and resumes from it on the next start. Preprod, mainnet, disk and memory:
-[running the node](docs/running.md) and [the tester's runbook](docs/running/tester-runbook.md).
-With Nix on x86-64 Linux, `nix run .#preview` in a Scarab checkout does all of this in one command
-([docs/nix.md](docs/nix.md)); to build from source, see [CONTRIBUTING.md](CONTRIBUTING.md#build-docker-or-the-nix-shell).
+`alpha` is the latest alpha [release](https://github.com/KD5UJC-XYZ/scarab/releases) (`--pull=always` fetches it
+again when it has moved). Ctrl-C stops the node, which writes a snapshot first and resumes from it on the next start.
+`--network` also takes `preprod` and `mainnet`; to use your own configuration files instead, see
+[configuration](docs/running/configuration.md). Disk and memory: [running the node](docs/running.md) and
+[the tester's runbook](docs/running/tester-runbook.md). With Nix on x86-64 Linux, `nix run .#preview` in a Scarab checkout does the same ([docs/nix.md](docs/nix.md)); to
+build from source, see [CONTRIBUTING.md](CONTRIBUTING.md#build-docker-or-the-nix-shell).
+
+### A local devnet
+
+A private network in which Scarab produces the blocks, with test funds, from the published images (Docker Compose
+2.34 or later):
+
+```sh
+docker compose -f oci://ghcr.io/kd5ujc-xyz/scarab-devnet:alpha up
+```
+
+The official `cardano-node` image's tools make a fresh genesis (network magic 42) and a funded faucet address, which
+the devnet prints when it starts; `cardano-cli` runs beside it (`docker exec scarab-devnet-cli-1 cardano-cli conway
+query tip`). `scarab-devnet:alpha-cluster` runs Scarab as one pool of three beside two `cardano-node` pools. Once the
+devnet has stopped, the next `up` starts a new chain; see [the devnet page](docs/running/devnet-compose.md).
 
 ## Features
 

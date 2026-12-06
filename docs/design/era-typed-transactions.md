@@ -4293,7 +4293,21 @@ Conway's rules on the classes follow as the rest of stage 2.
     field adopted or the size check refusing the wide header as it does. A winner whose value the era cannot hold and that passes the flat rule's size
     check is adopted by the flat tick into parameters the era cannot read, after which the node withholds
     every block (`AlonzoBlockDefect.Params`) where the flat rules would go on; the reference never holds
-    such a proposal. Nothing stored changes: the proposals are written back as their
+    such a proposal. A second route withholds a block without a vote: a store whose previous
+    parameter record holds a value too wide for the era's field (an `nOpt` of 65,536 in the snapshot
+    sidecar, whose record `FrozenProtocolParams.codec` reads into the flat `ProtocolParams` that
+    `MirrorStep.withParams` then installs) is refused by the era's read of the governance record
+    (`GovStateRead(Parameters(Previous, …))`) when a block's update proposal reaches PPUP, although no
+    BBODY rule reads that record, here or in the reference. It needs the wide value still in the previous
+    record at that block: an epoch transition first makes the current record the previous one
+    (`Upec`), which clears it. The era rules ran only Alonzo's and Babbage's blocks then; Shelley's,
+    Allegra's and Mary's joined the route at stage 5's switch (below). A block that
+    arrives is withheld with that typed cause and the node goes on; a stored volatile block refused so
+    when the chain is replayed at startup stops the start with that error (`SessionRefused`) before the
+    chain is adopted, and nothing is rolled back (`ChainStorageSuite`). Only a store an earlier build wrote
+    can hold such a value: the body decoder refuses one since #670, as the reference's does, and the
+    genesis readers narrow these fields; the operator replays from genesis or from an older snapshot. The
+    read stays typed and refusing, not widened. Nothing stored changes: the proposals are written back as their
     bytes. `LegacyProposalRecordSuite` holds both eras' reads, write-backs and votes to the flat rule's
     (PPUP's state change of a timely update that changes the proposals, re-proposes one, or proposes
     nothing, with and without a winner holding key 15, over a record whose earlier prediction differs from
@@ -4369,6 +4383,204 @@ Conway's rules on the classes follow as the rest of stage 2.
     applies them. The least coin is the flat path's on recorded and crafted outputs, a minimum below 27 among
     them; Alonzo's upgrade of Mary's record is the flat translation's, and the flat drop of key 15 is the era
     types' upgrade of a generated Mary update.
+- **The switch: the node applies Shelley, Allegra and Mary blocks with their era rules** (stage 5, plan slice 11;
+  `node/.../MirrorRules.scala`, `VerificationCache.scala`, `LedgerRules.scala`, `ScriptsAheadEras.scala`;
+  `ledger/.../Prepared.scala`, `Block.scala`, `ShelleyBlockDefect.scala`, `era/DecodedBlock.scala`,
+  `era/ShelleyBlock.scala`), as stage 4's switch (above) applies Alonzo's and Babbage's. Every Shelley-based era's
+  blocks now run on their era rules; the tick and epoch rules stay flat, and so do the flat rules themselves, which no
+  block runs any more (slice 13 removes them); these eras' mempool and local submission moved onto the era rules in
+  slice 12 (below). The forger
+  forges no block of these eras (its ledger is Conway's or Dijkstra's), so nothing of it changes.
+  - The block is read once, as its era's rules read it (`Prepared.Shelley`, `Allegra`, `Mary`): its bytes are parsed
+    once and read by the era their envelope names (`Block.decodeByEra`, as the reference's block decoder reads the
+    era's tag, then that era's block, `decodeDiskHfcBlock`, ouroboros-consensus 2416493b
+    `Ouroboros/Consensus/Cardano/Node.hs:174-196`): a block of these eras up to its segments, then by its era's reader
+    in the reference's order (`ShelleyEraBlock.shelleyOf`, `allegraOf`, `maryOf`, slice 10b's readers after the
+    parse), any other through the block decoder's reading as before (`DecodedBlock`). The verification cache reads
+    it so ahead of the rules, its witness checks those the era's UTXOW asks for (`verifiedWitsAsked`), and the
+    store's read set is the era transactions' (`AlonzoBlock.inputs`). A block these eras' readers refuse is not
+    prepared; the rules read it again. No block is prepared as `Prepared.Flat` any more: its one route left was an
+    Alonzo, Babbage or Conway reader giving a block back as of another era, which the dispatch on the era rules out
+    (a field their types refuse is in their reading), and the block decoder never gives a Byron or Dijkstra block as
+    `Block.Shelley`; slice 13a deleted the case with the flat block path.
+  - The run is slice 10's `ShelleyBbodyBlockRun` (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`) over the
+    generic `mkBbodyEnv`, `bbodyState` and `updateNewEpochState`, described once per era by
+    `MirrorRules.ShelleyBodyRun` (the run, TPraos's header evidence, the era's reader, the reading of the parameters
+    in force into the era's, and the routes of a refusal and of a field the era's types refuse), beside
+    `EraBodyRun`, which stays the description of the runs with phase 2 and is unchanged. The run is handed to the
+    node as a body program with no Plutus script (`MirrorRules.Scriptless`: serial, never prepared for the workers, ADR
+    0018), so the node runs it where it runs every era's body; the node's phase-2 counters are as they were. The era
+    rules' clock is the era history at the block's slot, unextended (`MirrorClock.forecast`), which for these eras
+    is the flat rules' (`MirrorClock.of`); Shelley's LEDGERS takes it as it is.
+  - Order of a refusal of a Shelley, Allegra or Mary block at block application (`MirrorRules.shelley`, after the
+    configured header checkpoints, which can refuse a block first): the era's reader reads the whole block before
+    it gives the block decoder's reading, so a block it refuses is refused for the reader's cause (`BlockFailure.Decode`, a field the era's types refuse as
+    `BlockFailure.ShelleyEra`, `AllegraEra`, `MaryEra`, a block of another era as `EraAnnounced`) before the checks
+    of its header, as the block decoder's refusal is; the node's readings that disagree are no verdict
+    (`ShelleyBlockDefect.Projection`). Alonzo's and Babbage's readers start from the block decoder's reading, so a
+    field their types refuse is refused after the checks. For these three eras three orders differ from the
+    reference's, each naming one cause where both refuse (P2, #85); the first two hold for Alonzo, Babbage and Conway
+    too, which share the checks before the body, while the Leios build's Dijkstra runs BBODY before its Praos2
+    header checks (`MirrorDijkstra`):
+    - the checks before the body refuse a declared body size or hash that differs from the body's
+      (`BlockFailure.BodyCommitment`) before BBODY runs, where the reference's BBODY records the size's and the
+      hash's failures and then LEDGERS's (`Shelley/Rules/Bbody.hs:218-236`, cardano-ledger f649f975);
+    - with header-first validation off, the header's TPraos checks run before BBODY, where the reference applies the
+      ledger first and validates the header after it (`applyHelper`, `Ledger/Extended.hs:189-204`,
+      ouroboros-consensus 82ecba32);
+    - a block delivered by BlockFetch (`BlockTransport.check`) or read back from the received log is decoded by the
+      flat block decoder first, so a block with two faults the era's reader would name in the reference's order can
+      be refused for the cause the flat decoder meets first.
+  - What a run comes to is placed as Alonzo's is: an admitted block is the mirror after it; a refusal of every
+    failure the run recorded (#829, as for Alonzo, Babbage and Conway), or of those
+    recorded before a later defect of this node, is a refused block (`BlockFailure.ShelleyBbody`, `AllegraBbody`,
+    `MaryBbody`), the peer that served it treated as for any invalid block. A defect with no failure before it
+    (`MirrorRules.shelleyDefect`, total): a verifier's failure, a quantity of the state out of range and the three
+    defects of a transaction's own bytes the flat rules refuse a block for keep the flat routes; a stored output the
+    era does not read, parameters that are not the era's, a governance record that does not read into the era's, a
+    layout the node's build does not implement (`LedgerFailure.LayoutNotYet`) and a pool's parameters in another
+    layout than the node's state of the pool (`LedgerFailure.PoolParamsLayout`, which only the node's own state can
+    hold), none of them a fault of the peer, withhold the block while the node follows its peers, with nobody blamed
+    and no stop (`ChainError.ShelleyBlock`, `BlockNoVerdict.ofShelley`, issue 567); on a restart's replay of the
+    stored tail the same typed error stops the start before the tail is adopted, as for the later eras. Before the
+    review fix of this switch the era route refused the block for the last two, its peer treated as for any invalid
+    block; the flat rules met neither on a supported node (the flat POOL builds a re-registration's parameters in the
+    pool state's layout, and the node's setup refuses a build whose layout is not implemented). These eras run no
+    Plutus script, so no case of the type is a script without a verdict.
+  - The script speculation (`ScriptsAheadEras`) no longer reads these eras' blocks (it checks the era before it
+    decodes a block), which hold no Plutus script: what
+    such a block creates would matter only to a later queued block with scripts on a tip of the same era, and a
+    tip of these eras speculates no block of another era.
+  - Evidence (raw run data is not published):
+    - `ShelleySwitchSuite`: a recorded block of each era, applied by `MirrorRules` on its state with an input of its
+      first transaction taken out, is refused by the era's BBODY, not as the flat rules refuse it; every recorded
+      block of the three eras is read into its era's types; the era runs' clock is the flat rules' on every
+      recorded block, each era's first among them; a block with one witness set too many is refused for the counts under its own header and
+      under another block's, where the block as recorded under another header is refused for the header.
+      `SessionFailureSuite` places each route; `ChainStorageSuite` keeps the restart routes of a stored block of
+      these eras; `VerifyAheadSuite` shows a bad witness of each era's block, Shelley to Babbage, asked once, when
+      the cache prepares it; `ShelleyEraBlockSuite` holds the node's reading (`Prepared.decode`) to the era readers
+      on every captured block and on byte mutants.
+    - Flat against era: slice 10b's suites (`ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`)
+      compare the era run and the flat BBODY on the node's ticked state, block by block over the era-walking
+      captures, and now also against the node's own state after each block, which the era runs reach, so the
+      node's composition (the governance record written back, the new-epoch state updated) is held to the flat
+      BBODY; that comparison reads the UTxO set's entries, not the stamps of its changes. `ShelleyEraUtxoStoreSuite`
+      holds the stamps: the capture applied over a UTxO store, written and trimmed after every block, leaves in the
+      store alone, after every block of the three eras, the set the in-memory replay holds, the store at the block's
+      number. Off the tree, the whole new-epoch state after the
+      era run equals the flat body's on every block of these eras in `fixtures/eras`, `fixtures/chain-dep` and
+      `fixtures/preprod` (611 blocks).
+    - Speed (the reading of the block and its body, flat against era, the median of nine alternating rounds a
+      block, serial, on a quiet host; off the tree): over 1,102 blocks of these eras (`fixtures/eras`,
+      `fixtures/chain-dep`, `fixtures/preprod` and a capture of a loaded devnet chain), 60 of them with 63
+      transactions, both paths asking the same witness checks. On the blocks with a transaction the reading and the
+      body together took 51.6 ms flat and 54.1 ms era (1.05; per block a median of 1.04, from 0.89 to 1.19), about
+      40 µs more a transaction; with the witness verdicts already held, as the verification cache holds them, 32.7 ms
+      and 35.3 ms (1.08). The body alone is 1.21 (1.31 with the verdicts held) and the reading 0.72: the flat rules
+      hash the key witnesses in the body, the era's types when they read the block. An empty block costs about
+      1.4 µs more, fixed per block (stage 4 measured about 2.5 µs on Alonzo's). The largest era-only costs in the
+      body (a profile with the verdicts held) are the instant stake's update, the reading of stored outputs into the
+      era's types and the reading of the parameters in force; none is changed here. No mainnet window of these eras
+      is replayed.
+    - The jump gate (`devnet.py e2e --oracle`, then `devnet.py oracle`; a reference cluster from Byron through every
+      boundary, the follower's ledger digests compared with db-analyser's at every epoch boundary): on the base, before
+      the switch, and on the switch, each passed. On the switch: every projected comparison (Shelley 12, Allegra 4,
+      Mary 4, Alonzo 8, Babbage 8, Conway 28) and same-point `DebugNewEpochState` and `GetUTxOWhole` matched byte for
+      byte, the node-to-client battery had no difference, and the oracle compared 16 epoch-boundary digests (epochs 2
+      to 17: the boundaries into Allegra, Mary and Alonzo among them) and matched all 16, one digest of a fork the
+      follower left excluded; the follower withheld and refused no block. `restart` (a cluster that starts in Conway,
+      so its stored tail holds no block of these eras; `ChainStorageSuite` holds those routes): stops 0.7 s and
+      0.6 s, no failure.
+- **The pool before Conway on the era rules** (stage 5, plan slice 12; `era/rules/LedgerMempoolRun.scala`,
+  `node/.../mempool/EarlierPool.scala`, `PoolLedger.scala`, `EraInjection.scala`, `MempoolState.scala`,
+  `LocalSubmission.scala`, `node/.../ntc/LedgerFailureCbor.scala`; cardano-ledger f649f975
+  `Shelley/API/Mempool.hs:81-473`, `Allegra.hs:37-47`, `Mary.hs:44-53`, `Alonzo.hs:77-115`, `Babbage.hs:59-69`;
+  ouroboros-consensus 82ecba32 `Shelley/Eras.hs:146-313`, `Shelley/Ledger/Mempool.hs:288-650`):
+  - `LedgerMempoolRun[E]` is `class ApplyTx` of the eras whose mempool rule is LEDGER, one sealed instance per
+    era, chosen by the closed witness `LedgerMempoolEra`: `mkStAnnTx` (the transaction itself to Mary, Alonzo's
+    annotation from Alonzo, Alonzo's through the epoch information extended from the slot, Babbage's as it is),
+    the era's LEDGER (Shelley's to Mary, Alonzo's for Alonzo and Babbage), `applyTxWithFullValidation`, 11.1's
+    `reapplyTx` and 11.2's and the Leios build's `reapplyValidatedTx` (every check again under another major
+    version, and, in Alonzo, at another slot than the validation's), the build selecting which, as Conway's
+    run does. LEDGER is judged at the root, every failure accumulated, the events discarded, from `mkMempoolEnv`
+    (no epoch, the least index). The governance state PPUP reads is held of the node's record and written back
+    after each transaction, as the block runs hold theirs.
+  - The node's pool holds a transaction of these eras in the era's types (`EarlierRead`, `EarlierAdmitted`):
+    read by the era's decoders in the ledger's layout after the flat read of a submission (a transaction the
+    era's decoders refuse where the flat ones read is no verdict, as for Conway), measured by the era's first
+    measure (the size to Mary, the size and the execution units from Alonzo), each failure the era's in the
+    reference's nesting, admitted as `applyShelleyBasedTx` admits it (a peer's Alonzo or Babbage transaction
+    with its flag `Phase2Valid`, again with `Phase2Invalid` when its scripts alone refuse it), and applied again
+    on a new tip as the build's consensus does. Its refusal is `Rejection.EarlierRefused`, the era witness with
+    LEDGER's failures; its defects are no verdict (`EarlierUnjudged`), which no peer is charged for.
+  - A transaction of another era is brought into the ledger's with no era comparison: under 11.1 by the era
+    types' translations through CBOR, step by step (`AllegraTx.translate` to `ConwayTx.translate`), the
+    mismatch naming the era last reached; under 11.2 and the Leios build by the ledger's era's decoders of the
+    transaction written in its era. A held transaction of an era before the ledger's is reapplied after its
+    translation under 11.1, and admitted again in full under the others.
+  - `LedgerFailureCbor` writes each era's `ApplyTxError` from the era failures, constructor by constructor, in
+    the hard-fork combinator's wrapper; a failure the reference has no constructor for (a context error of the
+    node's own, a certificate a purpose cannot name) has no reply, as before Conway the reference has no free
+    text to send instead.
+  - Against the flat pool and the reference: on each of the refusal corpus's 69 cases of Shelley (8), Allegra
+    (8), Mary (8), Alonzo (13) and Babbage (32), the era pool and the flat one (the era's first measure on the
+    flat transaction, then the flat LEDGER at the same environment, `FlatPool`) refuse alike, and the era's
+    refusal is the reference's recorded bytes, as the flat encoder's is (`EarlierMempoolDifferentialSuite`,
+    `ReferenceRefusalSuite`); the LEDGER suites of the five eras write every refusal both rules give on their
+    corpora at every build and policy with both encoders, alike wherever the flat one has bytes, and the corpora's recorded refusals with the
+    era's encoder, the reference's bytes; a payment with an update proposal (PPUP reads and writes the
+    governance state, held and written back) and one with a stake registration are admitted in each era with
+    the flat pool's ledger state after each, and revalidated under 11.1 and the Leios build with its state
+    after both (`EraMempoolSuite`); a peer's Babbage transaction whose script fails is held flagged invalid,
+    a local one refused (`MempoolInterventionSuite`). No corpus case of these eras holds transactions the
+    reference admitted before it, so the corpus compares refusals only. The LEDGER suites of the five eras
+    run the pool's own run (`applyTxWithValidation` at `mkMempoolEnv`, the annotation through the run's
+    clock, the governance state written back) on every case they hold, their recorded accepted transactions
+    and the forecast-horizon cases among them, at every build and policy: the era LEDGER's failures, as
+    printed and as written, or the flat rules' ledger state. The forecast-horizon corpus's Alonzo and
+    Babbage cases go through the pool with the clock of the cluster's era history, the reference's bytes
+    (`PastHorizonReferenceSuite`). Each era's measure refuses a transaction over the maximum size with the
+    flat pool's bytes (`EraMempoolSuite`), and Babbage's over the maximum execution units with the
+    reference's nesting (`MempoolInterventionSuite`).
+  - What differs from the flat pool, each the reference's, the bytes hand-derived from the instances
+    (`LedgerFailureCborSuite`) where no recording holds them:
+    - a wrong network's addresses, a `Set Addr`: in the derived `Ord Addr`'s order, a bootstrap address equal
+      by its root, attributes and type and written again (`putAddr`, `Address.hs:278-281`, cardano-ledger
+      f649f975), its two encodings one entry, where the flat encoder kept each address's bytes and sorted
+      them; Conway's encoder had the same defect, and writes the set so too;
+    - an Alonzo output of lovelace only with a bootstrap address, written with the address written again, as
+      the output holds it (`mkTxOutCompact`, `Alonzo/TxOut.hs:471-481`), an output with assets with the
+      bytes read;
+    - Babbage's measure over its execution units (`ExUnitsTooBigUTxO BabbageEra`, ouroboros-consensus
+      82ecba32 `Shelley/Ledger/Mempool.hs`), nested through Babbage's UTXOW, Alonzo's and Shelley's, where the
+      flat one wrote it under Babbage's own UTXO failure;
+    - an Alonzo V1 transaction with a spent input missing no longer lists the script context's translation
+      failure for it, which the reference filters out (`isNotBadTranslation`, `Alonzo/Rules/Utxos.hs:178-187`):
+      UTXOS's doing, not the encoder's, held by the rule's failures (`AlonzoUtxosSuite`);
+    - a coin, a value's quantities and a balance are `encodeInteger`'s, so a produced sum past 2^64 - 1 in a
+      value not conserved, which two outputs can make, is written whole where the flat writer kept its low
+      64 bits.
+
+    An integrity hash mismatch is Alonzo's under Babbage's UTXOW (`AlonzoInBabbageUtxowPredFailure`, 1;
+    `Babbage/Rules/Utxow.hs:385-391`): `PPViewHashesDontMatch`, 4, below protocol version 11, which every
+    Alonzo and Babbage ledger is and the flat encoder wrote too; the `ScriptIntegrityHashMismatch` of
+    version 11, 8, now has an encoding, which no submission of these eras reaches. A held Alonzo transaction
+    applied again at another slot than its validation's under 11.2 and the Leios build is validated in full
+    (`reapplyValidatedTx`), where the flat pool skipped the static checks. PPUP takes the epoch of the slot
+    judged (`epochFromSlot`), as the reference does, where the flat rule took the ledger state's: the pool's
+    ledger is the state ticked to the slot after the tip, whose NEWEPOCH advances one epoch at a time, so
+    after an epoch with no block the two differ, and the era's choice of voting period and its
+    `PPUpdateWrongEpoch` are the reference's.
+  - A Conway transaction held across a rollback into Babbage (11.2, Leios) keeps its ticket's measure, its
+    reference-script bytes among them (`Mempool/Impl/Common.hs:517-518`, ouroboros-consensus 808e4005), so
+    `GetMeasures` reports them and the next submission waits for room in that component, as the
+    reference's does (`EraMempoolSuite`).
+  - The flat rules, `PreConway` and `PreConwayFailureCbor` remain for the block path's comparisons until the
+    removals (slice 13); no path of the pool or of local submission calls the flat LEDGER, `PreConway` or the
+    flat encoder. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
+    as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
+    an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis

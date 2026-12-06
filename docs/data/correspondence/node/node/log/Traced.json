@@ -1,0 +1,40 @@
+{
+ "baseline": {
+  "class node.log.Traced.Scheduled": null,
+  "class node.log.Traced.Timed": null,
+  "def node.log.Traced#line": null,
+  "def node.log.Traced.anchor": null,
+  "def node.log.Traced.apply": null,
+  "def node.log.Traced.block": null,
+  "def node.log.Traced.chainHash": null,
+  "def node.log.Traced.kesInfo": null,
+  "def node.log.Traced.noVerdictKind": null,
+  "def node.log.Traced.point": null,
+  "def node.log.Traced.pointForDetails": null,
+  "def node.log.Traced.stackOf": null,
+  "given node.log.Traced.given_Traced_ClockTrace": null,
+  "given node.log.Traced.given_Traced_ConnectionEvent": null,
+  "given node.log.Traced.given_Traced_FollowerLine": null,
+  "given node.log.Traced.given_Traced_ForgeEvent": null,
+  "given node.log.Traced.given_Traced_ForgeTrace": null,
+  "given node.log.Traced.given_Traced_LeiosForgeTrace": null,
+  "given node.log.Traced.given_Traced_LeiosKernelEvent_Rejection_LeiosClosureDefect": null,
+  "given node.log.Traced.given_Traced_MempoolEvent": null,
+  "given node.log.Traced.given_Traced_StorageEvent": null,
+  "given node.log.Traced.given_Traced_xyz_kd5ujc_scarab_node_GenesisTrace": null,
+  "given node.log.Traced.withScheduling": null,
+  "given node.log.Traced.withTime": null,
+  "object node.log.Traced": null,
+  "trait node.log.Traced": null,
+  "type node.log.Traced.FollowerLine": null
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Traced.approvedDeviation"
+   ],
+   "reason": "Scarab-only: the field of the reconnecting line that names a loss which is the firing of an approved deviation (ADR 0008, amendment of 2026-11-14, AlreadyRequested), so that its firings can be counted; the reference does not make that refusal, so it has no such trace"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Traced.scala"
+}

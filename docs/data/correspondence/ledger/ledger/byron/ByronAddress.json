@@ -28,6 +28,28 @@
   "val ledger.byron.ByronCbor.BodyLimits": null
  },
  "entries": {
+  "def ledger.byron.ByronAddress#canonical": {
+   "class": "Mirror",
+   "digest": "49d79b1bfdf984b9",
+   "evidence": [
+    "LedgerFailureCborSuite",
+    "AlonzoTypesSuite"
+   ],
+   "note": "EncCBOR Address: encodeCrcProtected of the root, the attributes and the type, every head minimal",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Address.hs",
+     "lines": [
+      157,
+      159
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "encodeCrcProtected"
+    }
+   ]
+  },
   "given ledger.byron.ByronAddress.given_Ordering_ByronAddress": {
    "class": "Mirror",
    "digest": "4a90a69f3e16a9c9",

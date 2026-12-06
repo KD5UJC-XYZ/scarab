@@ -1231,6 +1231,44 @@ class DijkstraCertsSuite extends FunSuite:
     )
   }
 
+  test("POOL's injection at Dijkstra: each of Shelley's failures as Dijkstra's of its name") {
+    // `Dijkstra/Rules/Pool.hs:144-153` (cardano-ledger 9df9f98c): `shelleyToDijkstraPoolPredFailure`,
+    // field for field, and the event as it is
+    val vrf =
+      ok(xyz.kd5ujc.scarab.ledger.state.VRFVerKeyHash.fromBytes(Bytes(Vector.fill(32)(4.toByte))))
+    val e3 = EpochNo.fromUnsigned(3L)
+    val e5 = EpochNo.fromUnsigned(5L)
+    val e9 = EpochNo.fromUnsigned(9L)
+    val cases = Vector(
+      shelleyPool -> dijkstraPool,
+      ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL[Dijkstra](
+        Mismatch(e3, e5),
+        Mismatch(e3, e9)
+      ) -> DijkstraPoolPredFailure.StakePoolRetirementWrongEpochPOOL[Dijkstra](
+        Mismatch(e3, e5),
+        Mismatch(e3, e9)
+      ),
+      ShelleyPoolPredFailure.StakePoolCostTooLowPOOL[Dijkstra](Mismatch(Coin(1), Coin(2))) ->
+        DijkstraPoolPredFailure.StakePoolCostTooLowPOOL[Dijkstra](Mismatch(Coin(1), Coin(2))),
+      ShelleyPoolPredFailure.WrongNetworkPOOL[Dijkstra](
+        Mismatch(Network.Mainnet, Network.Testnet),
+        poolId
+      ) -> DijkstraPoolPredFailure.WrongNetworkPOOL[Dijkstra](
+        Mismatch(Network.Mainnet, Network.Testnet),
+        poolId
+      ),
+      ShelleyPoolPredFailure.PoolMedataHashTooBig[Dijkstra](poolId, 33) ->
+        DijkstraPoolPredFailure.PoolMedataHashTooBig[Dijkstra](poolId, 33),
+      ShelleyPoolPredFailure.VRFKeyHashAlreadyRegistered[Dijkstra](poolId, vrf) ->
+        DijkstraPoolPredFailure.VRFKeyHashAlreadyRegistered[Dijkstra](poolId, vrf)
+    )
+    cases.foreach((shelley, dijkstra) =>
+      assertEquals(InjectPool.dijkstra.injectFailure(shelley), dijkstra)
+    )
+    Vector(PoolEvent.RegisterPool[Dijkstra](poolId), PoolEvent.ReregisterPool[Dijkstra](poolId))
+      .foreach(e => assertEquals(InjectPool.dijkstra.injectEvent(e), e))
+  }
+
   test("each injection of the sub-transaction rules is the newtype after the top-level rule's") {
     val (_, cred) = registersAnAccount
     val already = AccountAlreadyRegistered[Dijkstra](cred)

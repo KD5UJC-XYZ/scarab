@@ -55,6 +55,10 @@ paths = [
   '''^fixtures/reference/refusals/genesis/ede55796f972a608728eac32bf6a39e3f87e87e7b9ec18a79657372b95b838b4-shelley-genesis\.json$''',
   '''^fixtures/reference/refusals/genesis/fb3803d294bc6f5d0f07bbdee88db55fb85e4b0e861b1b9dbe5f244d2b2c2cc9-shelley-genesis\.json$''',
   '''^fixtures/reference/wallet-queries/manifest\.json$''',
+  # The official mainnet Byron genesis built into the node for `follow --network` (#1635; provenance in NOTICE and
+  # OfficialNetwork.scala), the same bytes as fixtures/mainnet/genesis/byron-genesis.json: the public delegation and
+  # VSS certificate keys of its genesis stakeholders.
+  '''^node/src/main/resources/xyz/kd5ujc/scarab/node/networks/mainnet/byron-genesis\.json$''',
   # A public operational-certificate verification key used as an expected value: the file now, and
   # where it was before the package rename (the scan covers the whole history, so both paths stay).
   '''^node/src/test/scala/xyz/kd5ujc/scarab/node/forge/KeyFilesSuite\.scala$''',

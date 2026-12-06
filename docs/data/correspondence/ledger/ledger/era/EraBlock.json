@@ -530,6 +530,29 @@
     }
    ]
   },
+  "given ledger.era.EraBlockHeader.allegra": {
+   "class": "Mirror",
+   "digest": "80449b639b9d419b",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the TPraos header's instance at Allegra, the lenses getters, the protocol version left out as 9df9f98c splits it; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/TPraos/BlockHeader.hs",
+     "lines": [
+      478,
+      496
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockHeader (BHeader c) era"
+    }
+   ]
+  },
   "given ledger.era.EraBlockHeader.alonzo": {
    "class": "Mirror",
    "digest": "dcc9c8c4c83b1c2e",
@@ -616,6 +639,52 @@
     }
    ]
   },
+  "given ledger.era.EraBlockHeader.mary": {
+   "class": "Mirror",
+   "digest": "8f27d4c7c8e50311",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the TPraos header's instance at Mary, the lenses getters, the protocol version left out as 9df9f98c splits it; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/TPraos/BlockHeader.hs",
+     "lines": [
+      478,
+      496
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockHeader (BHeader c) era"
+    }
+   ]
+  },
+  "given ledger.era.EraBlockHeader.shelley": {
+   "class": "Mirror",
+   "digest": "b67e67a3f1a8961f",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the TPraos header's instance at Shelley, the lenses getters, the protocol version left out as 9df9f98c splits it; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/TPraos/BlockHeader.hs",
+     "lines": [
+      478,
+      496
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraBlockHeader (BHeader c) era"
+    }
+   ]
+  },
   "given ledger.era.LeiosEraBlockHeader.dijkstra": {
    "class": "Mirror",
    "digest": "57caef6d76eca8d1",
@@ -680,6 +749,29 @@
     }
    ]
   },
+  "given ledger.era.TPraosEraBlockHeader.allegra": {
+   "class": "Mirror",
+   "digest": "b7fb062a6ca7ee45",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the TPraos header's instance at Allegra; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/TPraos/BlockHeader.hs",
+     "lines": [
+      497,
+      497
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "TPraosEraBlockHeader (BHeader c) era"
+    }
+   ]
+  },
   "given ledger.era.TPraosEraBlockHeader.alonzo": {
    "class": "Mirror",
    "digest": "fff2a8d3ab804d75",
@@ -688,6 +780,52 @@
     "BabbageBbodySuite"
    ],
    "note": "the TPraos header's instance at Alonzo; AlonzoBbodySuite and BabbageBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch; their expectations are the reference's own only on the recorded blocks the reference accepted (the captures' and Preview's) and the V1-context and forecast-horizon cases' verdicts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/TPraos/BlockHeader.hs",
+     "lines": [
+      497,
+      497
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "TPraosEraBlockHeader (BHeader c) era"
+    }
+   ]
+  },
+  "given ledger.era.TPraosEraBlockHeader.mary": {
+   "class": "Mirror",
+   "digest": "ea4d602d65f7118e",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the TPraos header's instance at Mary; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/TPraos/BlockHeader.hs",
+     "lines": [
+      497,
+      497
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "TPraosEraBlockHeader (BHeader c) era"
+    }
+   ]
+  },
+  "given ledger.era.TPraosEraBlockHeader.shelley": {
+   "class": "Mirror",
+   "digest": "88e9b8cbd08ef92c",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "AllegraEraBbodySuite",
+    "MaryEraBbodySuite"
+   ],
+   "note": "the TPraos header's instance at Shelley; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
    "structure": "same",
    "upstream": [
     {

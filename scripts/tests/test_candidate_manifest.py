@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import candidate_manifest as contract
-from candidate_fixture import LAUNCHER, make_candidate
+from candidate_fixture import LAUNCHER, REGISTER, RUNTIME, make_candidate
 
 
 class CandidateManifestTest(unittest.TestCase):
@@ -106,6 +106,101 @@ class CandidateManifestTest(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, 'review boundary'):
             contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_reviewed_licence_items_are_split_and_only_new_ones_counted(self):
+        review = contract.read_json(self.root / 'evidence/licence-review.json')
+        # the reason as builders have always written it, so that retained reports still validate
+        reason = 'component licence interpretation requires review'
+        self.assertEqual(review['unresolved'], [dict(component='os:synthetic', reason=reason)])
+        self.assertEqual(review['reviewed'], [dict(component=RUNTIME, reason=reason, entry=REGISTER['entries'][0])])
+        self.assertEqual(self.manifest['assurance']['licenceReview'], dict(status='review-required', unresolvedCount=1))
+
+    def test_a_new_licence_item_cannot_be_listed_or_counted_as_reviewed(self):
+        def claimed(value):
+            item = value['unresolved'].pop()
+            value['reviewed'].append(dict(item, entry=dict(value['reviewed'][0]['entry'], component='os:synthetic@1')))
+        self.replace_evidence('licence-review', claimed)
+        self.manifest['assurance']['licenceReview']['unresolvedCount'] = 0
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+            contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_no_licence_review_row_can_be_left_out_added_or_changed(self):
+        changes = {'omitted': (lambda value: value['unresolved'].pop(), 0),
+                   'substituted': (lambda value: value['unresolved'][0].update(component='os:other'), 1),
+                   'duplicated': (lambda value: value['unresolved'].append(dict(value['unresolved'][0])), 2),
+                   'reason changed': (lambda value: value['unresolved'][0].update(reason='reviewed elsewhere'), 1),
+                   'field added': (lambda value: value['reviewed'][0].update(note='approved'), 1),
+                   'reviewed dropped': (lambda value: value.update(reviewed=[]), 1)}
+        for name, (change, count) in changes.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                self.root = Path(temporary)
+                self.manifest = make_candidate(self.root)
+                self.replace_evidence('licence-review', change)
+                self.manifest['assurance']['licenceReview']['unresolvedCount'] = count
+                self.save()
+                with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+                    contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_a_reviewed_item_must_carry_the_source_register_entry_it_matched(self):
+        for change in [lambda entry: entry.update(licence='MIT'), lambda entry: entry.pop('obligations')]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                self.root = Path(temporary)
+                self.manifest = make_candidate(self.root)
+                self.replace_evidence('licence-review', lambda value: change(value['reviewed'][0]['entry']))
+                with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+                    contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_an_item_the_register_names_cannot_stay_among_the_new_ones(self):
+        def unsplit(value):
+            value['unresolved'] += [{k: v for k, v in row.items() if k != 'entry'} for row in value['reviewed']]
+            value['reviewed'] = []
+        self.replace_evidence('licence-review', unsplit)
+        self.manifest['assurance']['licenceReview']['unresolvedCount'] = 2
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'reviewed licences its source records'):
+            contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_a_package_leaves_the_review_only_by_its_retained_copyright_file(self):
+        for name, change in {'another digest': lambda package: package.update(copyrightSha256='f' * 64),
+                             'no digest': lambda package: package.pop('copyrightSha256'),
+                             'another name': lambda package: package.update(name='other')}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                self.root = Path(temporary)
+                self.manifest = make_candidate(self.root)
+                self.replace_evidence('image-inventory', lambda value: change(value['os']['packages'][0]))
+                with self.assertRaisesRegex(ValueError, 'copyright evidence'):
+                    contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_the_count_is_of_the_new_licence_items(self):
+        self.manifest['assurance']['licenceReview']['unresolvedCount'] = 2
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'contradicts manifest'):
+            contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_the_report_must_be_an_object_with_its_list_of_new_items(self):
+        for name, report in {'array': [], 'null': None, 'no unresolved list': dict(status='review-required'),
+                             'reviewed not a list': dict(status='review-required', unresolved=[], reviewed={})}.items():
+            with self.subTest(name):
+                path = self.root / 'evidence/licence-review.json'
+                path.write_text(json.dumps(report))
+                next(e for e in self.manifest['evidence'] if e['kind'] == 'licence-review')['file'] = contract.file_record(self.root, path)
+                self.manifest['assurance']['licenceReview']['unresolvedCount'] = 0
+                self.save()
+                with self.assertRaisesRegex(ValueError, 'contradicts manifest'):
+                    contract.validate(self.root, launcher=LAUNCHER)
+
+    def test_a_candidate_of_a_source_from_before_the_register_still_validates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = make_candidate(root, register=False)
+            self.assertEqual(manifest['assurance']['licenceReview']['unresolvedCount'], 2)
+            review = contract.read_json(root / 'evidence/licence-review.json')
+            self.assertNotIn('reviewed', review)
+            # its rows in another order, as an earlier builder wrote them
+            self.root, self.manifest = root, manifest
+            self.replace_evidence('licence-review', lambda value: value['unresolved'].reverse())
+            self.assertEqual(contract.validate(root, launcher=LAUNCHER)['status'], 'verified')
 
     def test_boolean_is_not_an_integer_schema_version(self):
         self.manifest['schemaVersion'] = True

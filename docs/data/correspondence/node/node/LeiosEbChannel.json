@@ -1,0 +1,10 @@
+{
+ "baseline": {
+  "class node.LeiosEbChannel": null,
+  "def node.LeiosEbChannel#publish": null,
+  "def node.LeiosEbChannel#subscribe": null,
+  "def node.LeiosEbChannel.create": null,
+  "object node.LeiosEbChannel": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosEbChannel.scala"
+}

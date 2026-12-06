@@ -147,9 +147,8 @@ object ConwayTx:
     * bytes of the whole transaction are not kept (`Translation.hs:92-94`), so its list is written
     * anew. A pool's parameters are read in `layout` ([[ConwayTxBody.decode]]).
     *
-    * Nothing calls it yet: the reference's only consumer is the mempool's injection of a Babbage
-    * transaction into Conway (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
-    * `Cardano/CanHardFork.hs:182-224`).
+    * Its consumer, as the reference's, is the mempool's injection of a Babbage transaction into
+    * Conway (`hardForkInjectTxs`, ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`).
     */
   def translate(
       babbage: BabbageTx,

@@ -109,6 +109,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
       network = Network.Testnet,
       systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(geometry.systemStart),
       updateQuorum = Word64.fromUnsigned(2L),
+      alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
   val epochNonce: Nonce = Nonce.Hash(Blake2b.hash256.hash(Bytes(Vector(7))))

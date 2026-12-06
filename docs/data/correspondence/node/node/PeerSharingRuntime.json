@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.PeerSharingRuntime": null,
+  "def node.PeerSharingRuntime#changed": null,
+  "def node.PeerSharingRuntime#connected": null,
+  "def node.PeerSharingRuntime#inbound": null,
+  "def node.PeerSharingRuntime#maturing": null,
+  "def node.PeerSharingRuntime#publish": null,
+  "def node.PeerSharingRuntime#tracked": null,
+  "def node.PeerSharingRuntime.create": null,
+  "enum node.PeerSharingRuntime.Registration": null,
+  "object node.PeerSharingRuntime": null,
+  "val node.PeerSharingRuntime#source": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerSharingRuntime.scala"
+}

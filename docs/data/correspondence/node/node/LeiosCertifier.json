@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.LeiosCertifier.apply": null,
+  "object node.LeiosCertifier": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosCertifier.scala"
+}

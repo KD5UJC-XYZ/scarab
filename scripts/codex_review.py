@@ -25,14 +25,15 @@ change under review cannot supply any.
 The floor comes from the pull request's whole diff (`--pr-base`); `--base` sets the review's scope, which a second
 review narrows to the fix commits. The scope is resolved before the run, added to the brief as a `git diff` range,
 and recorded in the stamp for the reader as `from=<the commit it starts at>`, with `scope=full` when that is where
-the pull request's diff starts (its merge base) or `scope=fixes`; the policy judges only the stamp's model and effort.
+the pull request's diff starts (its merge base) or `scope=fixes`; `pr_policy.py` judges the stamp's model and effort
+and follows `head=`, `from=` and `scope=` from the pull request's head down to a review of the whole diff.
 The run is accepted only when the worktree is clean before it, Codex exits successfully with a completed turn and a
 final message and reports no reroute to another model, the session file Codex wrote records the model and effort in
 every turn, the read-only sandbox and the network, and the worktree's HEAD and status are unchanged after it. The
 output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
-head=... -->`), then a line for the reader and the review; it is posted as it is, as a comment or as the body of a
-pull request review, which the body's "Independent review" section links, and `pr_policy.py` reads the stamp from the
-first line of either. Links to files in the worktree become `path:line`,
+head=... from=... scope=... -->`), then a line for the reader and the review; it is posted as it is, as a comment or
+as the body of a pull request review, never in the description, and `pr_policy.py` reads the stamp from the first line
+of either. Links to files in the worktree become `path:line`,
 other absolute links plain text, and a review that still names a home directory is refused, since the review is
 public. The stamp records what the session file shows; it is evidence against a mistaken run, not a signature.
 

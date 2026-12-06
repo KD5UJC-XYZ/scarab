@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "def node.mempool.GenTx.prefix": null,
+  "enum node.mempool.GenTx.Refusal": null,
+  "object node.mempool.GenTx": null,
+  "val node.mempool.GenTx.reader": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/GenTx.scala"
+}

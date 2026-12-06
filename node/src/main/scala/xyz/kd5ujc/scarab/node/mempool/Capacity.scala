@@ -77,8 +77,8 @@ object Capacity:
     * made ([[DijkstraLedger.of]]).
     */
   def of(ledger: PoolLedger, capacityOverride: Option[Word32]): TxMeasure = ledger match
-    case flat: FlatLedger =>
-      blocks(Shape.of(flat.era).project(blockUnit(flat.params)), capacityOverride)
+    case earlier: EarlierPoolLedger[?] =>
+      blocks(Shape.of(earlier.era).project(blockUnit(earlier.params)), capacityOverride)
     case conway: ConwayPoolLedger =>
       blocks(Shape.of(conway.era).project(blockUnit(conway.params)), capacityOverride)
     case d: DijkstraLedger => blocks(dijkstraBlockUnit(d.params) + d.reservation, capacityOverride)
@@ -237,9 +237,11 @@ object Capacity:
     * kept through revalidation, as the reference keeps a ticket's measure.
     */
   def measure(entry: Entry): TxMeasure = entry.held match
-    case Held.Flat(_, _, tx) =>
-      val units = tx.witnesses.totalExUnits
-      TxMeasure(tx.size + PerTxOverhead, units.mem, units.steps, entry.refScriptBytes)
+    // a ticket keeps its reference-script charge: a Conway transaction held across a rollback into an
+    // earlier era keeps the measure it was admitted with (`Mempool/Impl/Common.hs:517-518`,
+    // ouroboros-consensus 808e4005)
+    case Held.InEarlier(held) =>
+      EarlierEras.measure(held.read).copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InConway(held)   => held.read.measure.copy(refScriptsBytes = entry.refScriptBytes)
     case Held.InDijkstra(held) => dijkstraMeasure(held.read.tx, entry.refScriptBytes)
 
@@ -259,25 +261,6 @@ object Capacity:
     NonEmptyList
       .fromList(tooBig.toList ++ tooMuch.toList)
       .toLeft(TxMeasure(tx.size + PerTxOverhead, units.mem, units.steps, 0L))
-
-  /** [[phase1]] in the measure of the ledger's era ([[Shape]]): from Shelley to Mary the size alone
-    * (`txInBlockSize`, `Shelley/Ledger/Mempool.hs:402-415`, ouroboros-consensus 82ecba32, the
-    * instances of lines 522-544), from Alonzo the size and the execution units (`txMeasureAlonzo`,
-    * lines 590-612, 668-677, 752-772).
-    */
-  def phase1(tx: Tx, ledger: FlatLedger): Either[NonEmptyList[PredicateFailure], TxMeasure] =
-    val params = ledger.params
-    Shape.of(ledger.era) match
-      case Shape.Bytes =>
-        Either.cond(
-          tx.size <= params.maxTxSize,
-          TxMeasure(tx.size + PerTxOverhead, BigInt(0), BigInt(0), 0L),
-          NonEmptyList.one(
-            PredicateFailure
-              .utxo(UtxoFailure.MaxTxSize(Mismatch(BigInt(tx.size), params.maxTxSize)))
-          )
-        )
-      case Shape.Alonzo | Shape.Conway => phase1(tx, params)
 
   /** Which components of the measure an era has, in the hard-fork combinator's measure
     * (`hardForkInjTxMeasurePhase1` and `hardForkInjTxMeasurePhase2`,

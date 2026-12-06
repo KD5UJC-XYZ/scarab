@@ -81,13 +81,15 @@ private object AlonzoScriptsTold:
           ShelleyBbodyEvent.LedgersEvent(ShelleyLedgersEvent.LedgerEvent(ledger))
         ) =>
       ledger match
-        case ShelleyLedgerEvent.UtxowEvent(
-              AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo))
-            ) =>
-          utxo match
-            case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Alonzo](utxos)
-            case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(ScriptsTold.Applied)
-            case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
+        case ShelleyLedgerEvent.UtxowEvent(utxow) =>
+          // UTXOW's event matched apart: a pattern nested in LEDGER's leaves the family of the
+          // earlier eras' cases unreduced (`UtxowEvent`)
+          utxow match
+            case AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo)) =>
+              utxo match
+                case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Alonzo](utxos)
+                case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(ScriptsTold.Applied)
+                case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
         case ShelleyLedgerEvent.DelegsEvent(_) => None
 
   def babbage(event: BbodyEvent[Babbage]): Option[ScriptsTold] = event match
@@ -95,13 +97,15 @@ private object AlonzoScriptsTold:
           ShelleyBbodyEvent.LedgersEvent(ShelleyLedgersEvent.LedgerEvent(ledger))
         ) =>
       ledger match
-        case ShelleyLedgerEvent.UtxowEvent(
-              AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo))
-            ) =>
-          utxo match
-            case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Babbage](utxos)
-            case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(ScriptsTold.Applied)
-            case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
+        case ShelleyLedgerEvent.UtxowEvent(utxow) =>
+          // UTXOW's event matched apart: a pattern nested in LEDGER's leaves the family of the
+          // earlier eras' cases unreduced (`UtxowEvent`)
+          utxow match
+            case AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo)) =>
+              utxo match
+                case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Babbage](utxos)
+                case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(ScriptsTold.Applied)
+                case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
         case ShelleyLedgerEvent.DelegsEvent(_) => None
 
 /** The node's phase-2 observations of a block Alonzo's era rules apply ([[AlonzoBlockRun]]), on

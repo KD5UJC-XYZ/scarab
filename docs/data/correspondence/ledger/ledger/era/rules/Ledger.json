@@ -174,7 +174,7 @@
   },
   "def ledger.era.rules.ConwayLedger.conwayLedgerTransition": {
    "class": "Mirror",
-   "digest": "18f1b2329f9d4d6e",
+   "digest": "59652e975c0af2e7",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
@@ -361,6 +361,39 @@
     }
    ]
   },
+  "def ledger.era.rules.ShelleyLedger.ledgerTransition": {
+   "class": "Mirror",
+   "digest": "96b5dc8c415c1e53",
+   "evidence": [
+    "ShelleyEraLedgerSuite",
+    "AllegraEraLedgerSuite",
+    "MaryEraLedgerSuite"
+   ],
+   "note": "generic in its era over the reference's classes, the LEDGER of Shelley, Allegra and Mary; the withdrawals' test, DELEGS (DELEGS.delegsTransition) on the certificate state drained and UTXOW (UtxowRule, EraRule \"UTXOW\") as sub-rules, their failures and events embedded; the state of LEDGER one capability, UTXOW given the certificate state before the transaction; the slot as a SlotNo for DELEGS, outside one the node's defect; the epoch the environment's or the slot's by Globals' geometry, as Conway's; the withdrawals' test evaluated only when predicates are checked (failOnNonEmptyMap under ValidateNone, Extended.hs:703-709), the drain always; the evidence Tx =:= StAnnTx, which only the three eras have, standing for EraRule \"LEDGER\" era ~ LEDGER era (:313)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      300,
+      339
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgerTransition"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      315,
+      354
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ledgerTransition"
+    }
+   ]
+  },
   "def ledger.era.rules.ShelleyLedger.testIncompleteAndMissingWithdrawals": {
    "class": "Mirror",
    "digest": "84fa77bf4f21905d",
@@ -405,7 +438,7 @@
   },
   "def ledger.era.rules.ShelleyLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "23883bcb603b9199",
+   "digest": "1ef64934183982bd",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
@@ -420,6 +453,39 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgersTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyLedgers.shelleyLedgersTransition": {
+   "class": "Mirror",
+   "digest": "83ac2195c8b2bb51",
+   "evidence": [
+    "ShelleyEraLedgerSuite",
+    "AllegraEraLedgerSuite",
+    "MaryEraLedgerSuite"
+   ],
+   "note": "over ledgersFold, named apart from ShelleyLedgers.ledgersTransition (Babbage's at Conway); each transaction annotated by the identity, the three eras' mkStAnnTx (Shelley/API/Mempool.hs:330, Allegra.hs:43, Mary.hs:49), the cache (); the epoch information and system start the reference reads for the annotation go unread; ledgersFold reads the stored outputs of each transaction's inputs for the annotation, which the identity does not use, so an output the era cannot read is raised there, before LEDGER, where UTXOW would raise the same defect; only on a store holding such an output, under FirstFailure, does the read raise before a refusal of the withdrawals LEDGER would have reported first",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      185,
+      211
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ledgersTransition"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      196,
+      222
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "ledgersTransition"
     }
    ]

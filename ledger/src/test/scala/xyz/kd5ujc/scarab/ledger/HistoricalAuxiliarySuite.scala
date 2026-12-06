@@ -148,7 +148,7 @@ class HistoricalAuxiliarySuite extends FunSuite:
       100,
       Bytes.empty
     )
-    val decoded = rules.EraBlock.decode(block)
+    val decoded = block.transactions.map(Tx.fromBlock(_, block.era))
     assert(decoded(0).isRight)
     assert(decoded(1).left.exists(_.isInstanceOf[LedgerDecodeError.Expected]))
   }

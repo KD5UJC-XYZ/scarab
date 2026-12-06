@@ -48,6 +48,27 @@
     }
    ]
   },
+  "def ledger.era.alonzo.AlonzoTx#withIsValid": {
+   "class": "Mirror",
+   "digest": "2ba1f8ca02b41b4a",
+   "evidence": [
+    "MempoolInterventionSuite"
+   ],
+   "note": "the lens's setter on a top-level transaction; its parts' memoised bytes, its size and its id unchanged",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs",
+     "lines": [
+      334,
+      339
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "isPhase2ValidAlonzoTxL"
+    }
+   ]
+  },
   "def ledger.era.alonzo.AlonzoTx.decode": {
    "class": "Mirror",
    "digest": "36a609ed1a4f1763",
@@ -123,7 +144,7 @@
   "def ledger.era.alonzo.AlonzoTx.translate": {
    "class": "Mirror",
    "digest": "77cec9dc5e157cbb",
-   "note": "each part's memoised bytes (AlonzoTx.throughCbor) read by Alonzo's decoder of the part at Alonzo's lowest version (translateEraThroughCBOR), in the reference's order, the first part refused named, the transaction Phase2Valid; the translation context (AlonzoGenesis) is not read, as the reference's is not. Unwired: its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs)",
+   "note": "each part's memoised bytes (AlonzoTx.throughCbor) read by Alonzo's decoder of the part at Alonzo's lowest version (translateEraThroughCBOR), in the reference's order, the first part refused named, the transaction Phase2Valid; the translation context (AlonzoGenesis) is not read, as the reference's is not. its consumer is the mempool's injection of an earlier era's transaction (hardForkInjectTxs), the pool's under 11.1 (EraInjection, EarlierEras.next)",
    "structure": "same",
    "upstream": [
     {

@@ -825,7 +825,7 @@ object ChainStorage:
                 // crypto provider that fails (Fatal.Unverifiable, as the exception ends the
                 // reference's linked thread), an evaluator that cannot judge a script, a storage
                 // error, a closure the store cannot give, a ledger state out of range, a governance
-                // record that does not hold Dijkstra's state or any other failure of the chain
+                // record that does not read into the era's or any other failure of the chain
                 // model stops the start, and nothing is rolled back.
                 case Left(e: ValidationError) =>
                   e.unverifiable match

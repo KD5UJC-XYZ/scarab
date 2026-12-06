@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "def node.GenesisEvents#emit": null,
+  "def node.GenesisEvents.none": null,
+  "enum node.GenesisTrace": null,
+  "enum node.GenesisTrace.Edge": null,
+  "object node.GenesisEvents": null,
+  "object node.GenesisTrace": null,
+  "trait node.GenesisEvents": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisTrace.scala"
+}

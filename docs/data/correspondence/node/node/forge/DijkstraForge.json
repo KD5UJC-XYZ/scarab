@@ -1,0 +1,35 @@
+{
+ "baseline": {
+  "class node.forge.DijkstraParent": null,
+  "class node.forge.DijkstraPartition": null,
+  "def node.forge.DijkstraForge.decide": [
+   {
+    "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+    "lines": [
+     324,
+     396
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "decideLeiosCertify"
+   }
+  ],
+  "def node.forge.DijkstraForge.decided": null,
+  "def node.forge.DijkstraForge.forged": null,
+  "def node.forge.DijkstraForge.partition": [
+   {
+    "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+    "lines": [
+     760,
+     869
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+    "symbol": "partitionMempool"
+   }
+  ],
+  "def node.forge.DijkstraParent#parity": null,
+  "object node.forge.DijkstraForge": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/DijkstraForge.scala"
+}

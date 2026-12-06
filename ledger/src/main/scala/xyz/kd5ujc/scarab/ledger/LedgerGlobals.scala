@@ -50,10 +50,12 @@ final case class ConwayParams(
   *   `systemStart` of `Globals`: the Shelley genesis's `systemStart` (`mkShelleyGlobals`,
   *   cardano-ledger 9df9f98c `Shelley/Genesis.hs:781,784`), from which the Plutus script contexts'
   *   times count; not the hard-fork combinator's ([[EpochGeometry.systemStart]]).
-  * @param alonzoCoinsPerUTxOWord
-  *   `lovelacePerUTxOWord` of the Alonzo genesis: the parameter the Mary to Alonzo translation
-  *   introduces (`upgradePParams`, `Alonzo/PParams.hs`), which the era-indexed parameters of the
-  *   eras before it do not carry.
+  * @param alonzo
+  *   The Alonzo genesis's upgrade of the parameters, the context of the translation from Mary
+  *   (`TranslationContext AlonzoEra`, cardano-ledger f649f975 `Alonzo/Translation.hs:49,64-65`;
+  *   [[era.alonzo.AlonzoGenesis.upgrade]]): what the parameters Alonzo introduces are when the
+  *   chain enters Alonzo, the PlutusV1 cost model the only cost model (`upgradePParams`,
+  *   `Alonzo/PParams.hs:599-633`). Every network names an Alonzo genesis, so it is always there.
   * @param dijkstra
   *   The Dijkstra genesis, the context of the translation from Conway (`TranslationContext
   *   DijkstraEra`, cardano-ledger 9df9f98c `Dijkstra/Translation.hs:51`), when the configuration
@@ -81,8 +83,10 @@ final case class LedgerGlobals(
     startRewards: BigInt = 0,
     firstEpoch: BigInt = 0,
     conway: Option[ConwayParams] = None,
-    alonzoCoinsPerUTxOWord: BigInt = 0,
     dijkstra: Option[xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis] = None,
     referenceBuild: ReferenceBuild = ReferenceBuild.Default,
+    alonzo: xyz.kd5ujc.scarab.ledger.era.alonzo.UpgradeAlonzoPParams[
+      xyz.kd5ujc.scarab.ledger.era.Identity
+    ],
     kes: KesParameters
 )

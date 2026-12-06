@@ -1,0 +1,7 @@
+{
+ "baseline": {
+  "def node.FetchedBlockIntegrity.check": null,
+  "object node.FetchedBlockIntegrity": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FetchedBlockIntegrity.scala"
+}

@@ -128,8 +128,9 @@ object ProposalsRecord:
           .modify(g => gs.flip(gs(g).copy(proposals = record.write(ps))))
       )
 
-/** Shelley's functions of LEDGER that Conway's runs (`Shelley/Rules/Ledger.hs`, cardano-ledger
-  * f649f975).
+/** Shelley's LEDGER (`Shelley/Rules/Ledger.hs`, cardano-ledger f649f975): its transition, the
+  * LEDGER of Shelley, Allegra and Mary, and the withdrawals' test, which Alonzo's, Babbage's and
+  * Conway's run too.
   */
 object ShelleyLedger:
   /** `testIncompleteAndMissingWithdrawals` (`Shelley/Rules/Ledger.hs:341-359`, cardano-ledger
@@ -167,6 +168,126 @@ object ShelleyLedger:
             inject.injectFailure(ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals(ms))
           )
         )
+    yield ()
+
+  /** `ledgerTransition` (`Shelley/Rules/Ledger.hs:300-339`, cardano-ledger f649f975; `:315-354` at
+    * 9df9f98c), the LEDGER of Shelley, Allegra and Mary (`Shelley/Era.hs:201`, `Allegra/Era.hs:55`,
+    * `Mary/Era.hs:45`), generic in its era over the reference's classes. The withdrawals' test on
+    * the accounts of the certificate state before the transaction
+    * (`testIncompleteAndMissingWithdrawals`, `:323`), then DELEGS on the certificates (`:324-330`),
+    * from that state with the withdrawn accounts drained (`drainAccounts`), as a sub-rule, its
+    * failures and events embedded ([[EmbedInShelleyLedger]]); then the era's UTXOW (`trans @(EraRule
+    * "UTXOW" era)`, `:332-338`, [[UtxowRule]]) with the certificate state before the transaction in
+    * its environment, neither drained nor changed by DELEGS, as its refunds and the genesis
+    * delegates of its MIR quorum come from it. Every sub-rule runs whatever was recorded before it.
+    * These eras have no phase 2, so every transaction runs all three, where Alonzo's LEDGER runs
+    * the first two only for a transaction whose scripts pass ([[AlonzoLedger.ledgerTransition]]).
+    *
+    * The epoch is the environment's, or the slot's by the geometry of `Globals`, as Conway's
+    * ([[ConwayLedger.conwayLedgerTransition]]). DELEGS's slot is the environment's as a `SlotNo`,
+    * the reference's `Word64`; one outside it is raised as the node's defect, before any rule runs.
+    * The withdrawals' test is a predicate (`failOnNonEmptyMap`), evaluated only when the judgment
+    * checks predicates (`Extended.hs:703-709`, cardano-ledger f649f975, [[Sts.validating]]); the
+    * drain is not.
+    *
+    * The annotated transaction is the transaction itself (`annotated`, `type StAnnTx l era = Tx l
+    * era` at the three eras, `Shelley/Tx.hs:204-206`), which no era from Alonzo has: the reference
+    * selects this transition by `EraRule "LEDGER" era ~ LEDGER era` (`:313`), and Alonzo's and
+    * Babbage's LEDGER is Alonzo's ([[AlonzoLedger.ledgerTransition]]), so neither can be judged
+    * here.
+    */
+  def ledgerTransition[F[_]: Monad, E <: EraTag](
+      env: LedgerEnv[E],
+      stAnnTx: StAnnTx[TxLevel.Top, E],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      t: EraTx[E],
+      annotated: Tx[TxLevel.Top, E] =:= StAnnTx[TxLevel.Top, E],
+      c: EraCertState[E],
+      a: ShelleyEraAccounts[E],
+      p: EraPParams[E],
+      rep: IsShelleyTxCert[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      embedDelpl: EmbedDelplInDelegs[E],
+      embedInDelpl: EmbedInDelpl[E],
+      pool: InjectPool[E],
+      utxow: UtxowRule[F, E],
+      injectShelley: InjectLedgerFailure[ShelleyLedgerPredFailure[E], E],
+      embed: EmbedInShelleyLedger[E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, LedgerState[E]],
+      judge: Judge[F, LedgerPredFailure[E]],
+      events: Tell[F, Chain[LedgerEvent[E]]],
+      defect: Raise[F, LedgerDefect]
+  ): F[Unit] =
+    val top = t.bodyOf.top
+    val tx = annotated.flip(stAnnTx)
+    val txBody = t.body[TxLevel.Top](tx)(using top)
+    val pp = env.ledgerPp
+    val certL = LedgerState.cert[E]
+    val utxoL = LedgerState.utxo[E]
+    val accountsL = c.certDStateL.andThen(
+      xyz.kd5ujc.scarab.ledger.state.DState.accounts[
+        xyz.kd5ujc.scarab.ledger.state.Accounts[E]
+      ]
+    )
+    val withdrawals = t.bodyOf.withdrawals[TxLevel.Top](txBody)(using top)
+    for
+      globals <- ask.ask[Globals]
+      slot <- vocabDefect[F, SlotNo](SlotNo.fromBigInt(env.ledgerSlotNo))
+      curEpochNo <- env.ledgerEpochNo.fold(
+        vocabDefect[F, EpochNo](EpochNo.fromBigInt(globals.epochOf(env.ledgerSlotNo)))
+      )(Monad[F].pure)
+      before <- state.get
+      certState = before.cert
+      _ <- Sts.validating[F, LedgerPredFailure[E]](
+        testIncompleteAndMissingWithdrawals[F, E](accountsL.get(certState), withdrawals)(using
+          Monad[F],
+          a,
+          injectShelley,
+          ask,
+          judge
+        )
+      )
+      _ <- state.modify(
+        certL.replace(accountsL.modify(EraAccounts.drainAccounts[E](withdrawals, _))(certState))
+      )
+      _ <- judge.nest(
+        DELEGS.delegsTransition[E, F](
+          DelegsEnv[E](slot, curEpochNo, env.ledgerIx, pp, tx, env.ledgerAccount),
+          t.bodyOf.certs[TxLevel.Top](txBody)(using top)
+        )(using
+          Monad[F],
+          rep,
+          p,
+          c,
+          a,
+          tc,
+          embedDelpl,
+          embedInDelpl,
+          pool,
+          ask,
+          state.focus(certL),
+          defect,
+          judge.contramap(embed.wrapDelegsFailed),
+          toldIn(events)(embed.wrapDelegsEvent)
+        )
+      )
+      _ <- judge.nest(
+        utxow.utxowTransition(
+          UtxoEnv[E](env.ledgerSlotNo, pp, certState),
+          stAnnTx,
+          context,
+          verdicts,
+          decoder
+        )(using
+          state.focus(utxoL),
+          judge.contramap(embed.wrapUtxowFailed),
+          toldIn(events)(embed.wrapUtxowEvent)
+        )
+      )
     yield ()
 
 /** Conway's LEDGER (`Conway/Rules/Ledger.hs`, cardano-ledger f649f975). */
@@ -264,7 +385,8 @@ object ConwayLedger:
     * the reference's `epochFromSlot` (`Slot.hs:66-69`, cardano-ledger f649f975) reads the epoch
     * information of its `Globals` and fails outside a bounded history: the two agree within the
     * history. UTXOW's arguments are UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]), its UTXO
-    * Conway's ([[UtxoRule.conway]]), made with the capabilities that UTXO alone reads.
+    * Conway's ([[UtxoRule.conway]], whose events are Alonzo's, `utxoEvent`), made with the
+    * capabilities that UTXO alone reads.
     */
   def conwayLedgerTransition[F[_]: Monad, E <: EraTag](
       env: LedgerEnv[E],
@@ -324,7 +446,8 @@ object ConwayLedger:
       defect: Raise[F, LedgerDefect],
       govDefect: Raise[F, GovDefect],
       proposals: Stateful[F, Proposals[E]],
-      stored: StoredOutputs[F, E]
+      stored: StoredOutputs[F, E],
+      utxoEvent: UtxoEvent[E] =:= AlonzoUtxoEvent[E]
   ): F[Unit] =
     given acc: ConwayEraAccounts[E] = c.accountsOf
     val top = t.bodyOf.top
@@ -506,7 +629,8 @@ object ConwayLedger:
             unavailable,
             deferral,
             stateDefect,
-            stored
+            stored,
+            utxoEvent
           ),
           state.focus(utxoL),
           judge.contramap(embed.wrapUtxowFailed),
@@ -517,9 +641,10 @@ object ConwayLedger:
       )
     yield ()
 
-/** LEDGERS, Conway's (`Conway/Era.hs:244`, cardano-ledger f649f975) and Dijkstra's
-  * ([[DijkstraLedgers]]): Babbage's `LEDGERS` both (`Babbage/Rules/Ledgers.hs`), Shelley's failures
-  * and events (`Shelley/Rules/Ledgers.hs`).
+/** LEDGERS: the fold every era's runs; Shelley's (`Shelley/Rules/Ledgers.hs`, cardano-ledger
+  * f649f975), the LEDGERS of Shelley, Allegra and Mary; and Conway's (`Conway/Era.hs:244`) and
+  * Dijkstra's ([[DijkstraLedgers]]), Babbage's `LEDGERS` both (`Babbage/Rules/Ledgers.hs`) with
+  * Shelley's failures and events.
   */
 object ShelleyLedgers:
   /** The fold of Babbage's `ledgersTransition` (`Babbage/Rules/Ledgers.hs:124-142`, cardano-ledger
@@ -640,7 +765,8 @@ object ShelleyLedgers:
       plutusContext: EraPlutusContext[E],
       annotated: AlonzoStAnnTx[E] =:= StAnnTx[TxLevel.Top, E],
       embedLedger: EmbedLedgerInLedgers[E],
-      stored: StoredOutputs[F, E]
+      stored: StoredOutputs[F, E],
+      utxoEvent: UtxoEvent[E] =:= AlonzoUtxoEvent[E]
   ): F[Unit] =
     given Judge[F, LedgerPredFailure[E]] = judge.contramap(embedLedger.wrapFailed)
     given Tell[F, Chain[LedgerEvent[E]]] = toldIn(events)(embedLedger.wrapEvent)
@@ -658,6 +784,51 @@ object ShelleyLedgers:
       )
     )((ledgerEnv, stAnnTx) =>
       ConwayLedger.conwayLedgerTransition[F, E](ledgerEnv, stAnnTx, utxoContext, verdicts, decoder)
+    )
+
+  /** Shelley's `ledgersTransition` (`Shelley/Rules/Ledgers.hs:185-211`, cardano-ledger f649f975;
+    * `:196-222` at 9df9f98c), the LEDGERS of Shelley, Allegra and Mary (`Shelley/Era.hs:203`,
+    * `Allegra/Era.hs:57`, `Mary/Era.hs:47`), over [[ledgersFold]]: each transaction annotated by
+    * the era's `mkStAnnTx`, the identity at the three eras (`Shelley/API/Mempool.hs:330`,
+    * `Allegra.hs:43`, `Mary.hs:49`), whose cache is `()` (`StAnnTxCache`, `mempty` at `:205`), and
+    * judged by Shelley's LEDGER ([[ShelleyLedger.ledgerTransition]]), its failures and events
+    * embedded ([[EmbedLedgerInLedgers]]). The epoch information and system start the reference
+    * reads for the annotation (`:199-200`) go unread, as the identity reads none. Named apart from
+    * [[ledgersTransition]], which is Babbage's at Conway.
+    */
+  def shelleyLedgersTransition[F[_]: Monad, E <: EraTag](
+      env: LedgersEnv[E],
+      txs: Vector[Tx[TxLevel.Top, E]],
+      context: UtxoContext[E],
+      verdicts: Verdicts,
+      decoder: ScriptDecoder[Id]
+  )(using
+      t: EraTx[E],
+      c: EraCertState[E],
+      a: ShelleyEraAccounts[E],
+      p: EraPParams[E],
+      rep: IsShelleyTxCert[E],
+      tc: ShelleyEraTxCertToBabbage[E],
+      embedDelpl: EmbedDelplInDelegs[E],
+      embedInDelpl: EmbedInDelpl[E],
+      pool: InjectPool[E],
+      annotated: Tx[TxLevel.Top, E] =:= StAnnTx[TxLevel.Top, E],
+      cache: StAnnTxCache[E] =:= Unit,
+      utxow: UtxowRule[F, E],
+      injectShelley: InjectLedgerFailure[ShelleyLedgerPredFailure[E], E],
+      embed: EmbedInShelleyLedger[E],
+      embedLedger: EmbedLedgerInLedgers[E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, LedgerState[E]],
+      judge: Judge[F, LedgersPredFailure[E]],
+      events: Tell[F, Chain[LedgersEvent[E]]],
+      defect: Raise[F, LedgerDefect],
+      stored: StoredOutputs[F, E]
+  ): F[Unit] =
+    given Judge[F, LedgerPredFailure[E]] = judge.contramap(embedLedger.wrapFailed)
+    given Tell[F, Chain[LedgerEvent[E]]] = toldIn(events)(embedLedger.wrapEvent)
+    ledgersFold[F, E](env, txs, cache.flip(()))((_, _, tx) => annotated(tx))((ledgerEnv, stAnnTx) =>
+      ShelleyLedger.ledgerTransition[F, E](ledgerEnv, stAnnTx, context, verdicts, decoder)
     )
 
 /** Alonzo's LEDGER (`Alonzo/Rules/Ledger.hs`, cardano-ledger f649f975), which Babbage's LEDGER runs

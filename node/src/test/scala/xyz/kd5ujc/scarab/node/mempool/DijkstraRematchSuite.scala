@@ -26,7 +26,7 @@ class DijkstraRematchSuite extends munit.FunSuite:
   test("the hard-fork mempool's re-decode as the reference, case by case") {
     all.foreach { c =>
       val expected = field(c.reference, "rematch")
-      EraInjection.Redecode.into(held(c), Era.Dijkstra) match
+      EraInjection.intoDijkstra(held(c)) match
         case Right(InEra.InDijkstra(read)) =>
           assert(bool(expected, "accepted"), s"${c.name}: carried, the reference refuses it")
           same(c.name, expected, read.tx, read.isValid == IsPhase2Valid.Phase2Valid, read.raw)
@@ -46,7 +46,7 @@ class DijkstraRematchSuite extends munit.FunSuite:
   test("a transaction marked invalid is refused, since Dijkstra's mempool form cannot say it") {
     val c = all.find(_.name == "flag/false").getOrElse(fail("no flag/false case"))
     val conway = held(c)
-    assertEquals(EraInjection.Redecode.into(conway, Era.Dijkstra).map(_.era), Left(Era.Conway))
+    assertEquals(EraInjection.intoDijkstra(conway).map(_.era), Left(Era.Conway))
     assertEquals(
       DijkstraRead.submitted(conway.raw).map(_.id),
       Left(EraTxError.Decode(LedgerDecodeError.InvalidFlagSubmitted))

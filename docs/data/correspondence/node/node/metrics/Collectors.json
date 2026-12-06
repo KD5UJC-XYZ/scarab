@@ -1,0 +1,28 @@
+{
+ "baseline": {
+  "class node.metrics.Collectors.Registry": null,
+  "class node.metrics.Jvm.Sample": null,
+  "def node.metrics.Collectors.Registry#add": null,
+  "def node.metrics.Collectors.Registry#scrape": null,
+  "def node.metrics.Collectors.Registry.create": null,
+  "def node.metrics.Collectors.chain": null,
+  "def node.metrics.Collectors.connections": null,
+  "def node.metrics.Collectors.forging": null,
+  "def node.metrics.Collectors.jvm": null,
+  "def node.metrics.Collectors.mempool": null,
+  "def node.metrics.Collectors.peerMetrics": null,
+  "def node.metrics.Collectors.pool": null,
+  "def node.metrics.Collectors.received": null,
+  "def node.metrics.Collectors.schedule": null,
+  "def node.metrics.Collectors.scheduling": null,
+  "def node.metrics.Collectors.scriptsAhead": null,
+  "def node.metrics.Collectors.txSubmissionServed": null,
+  "def node.metrics.Collectors.utxoReads": null,
+  "def node.metrics.Collectors.verifyAhead": null,
+  "def node.metrics.Jvm.sample": null,
+  "object node.metrics.Collectors": null,
+  "object node.metrics.Collectors.Registry": null,
+  "object node.metrics.Jvm": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Collectors.scala"
+}

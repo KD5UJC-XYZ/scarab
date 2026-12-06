@@ -29,6 +29,19 @@ Babbage call at `Alonzo/Rules/Utxow.hs:321,359` and `Babbage/Rules/Utxow.hs:302-
 Babbage with a case built from that definition: a quorum reached through a bootstrap witness whose
 root is a genesis delegate, and a short quorum that names that root.
 
+The node applies Shelley, Allegra and Mary blocks with their era rules (`ShelleyBlockRun`, `AllegraBlockRun`,
+`MaryBlockRun`, #85), as the reference applies them (`applyBlockEither` with `ValidateAll`, cardano-ledger
+f649f975 `Shelley/API/Validation.hs`): Shelley's BBODY, which Allegra's and Mary's are, on the era types, a refused
+block's failures every one the rules record (#829), each block read by its era's reader in the reference's order
+(`ShelleyEraBlock`). Their state equals the flat rules' on every block of these eras in the era-walking captures, the
+node's own state after each block among them (`ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`),
+and `ShelleySwitchSuite` fails if any of the three eras goes back to the flat rules. Some refusals of these eras'
+blocks still precede BBODY and name one cause, after any configured header checkpoint: a declared body size or hash that differs from the body's (not
+accumulated with LEDGERS's failures), with header-first validation off a TPraos header failure (the reference applies
+the ledger first), and a block delivered by BlockFetch or read back from the received log, which the flat block decoder
+reads first, so a block with two faults can be refused for that decoder's cause (#85). The mempool and local submission
+of these eras stay on the flat rules.
+
 ## Explicitly unchecked or unconfirmed
 
 devnet only: no Shelley to Mary mainnet blocks are replayed (Preview starts in Alonzo); the Allegra/Mary minimum-output test is lenient for values with assets exactly as the 11.1.3 reference is (it differs from the specification text); small comparison counts per era

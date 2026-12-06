@@ -96,11 +96,7 @@ object EraBodies:
           val ctx = EraBlock.Context(
             globals,
             config.forks.transition(geometry.k),
-            MirrorStep.afterVotingOf(resident),
-            verdicts = config.verdicts,
-            evaluator = backend.evaluator,
-            decoder = backend.decoder,
-            clock = Some(clock)
+            MirrorStep.afterVotingOf(resident)
           )
           val nes = MirrorStep.nesOf(resident).getOrElse(fail("no Shelley-based state"))
           val stamped = EraNes.mapUtxo(nes)(_.at(header.blockNo.toLong))

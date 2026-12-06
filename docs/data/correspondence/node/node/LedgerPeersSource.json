@@ -1,0 +1,23 @@
+{
+ "baseline": {
+  "class node.LedgerPeersWorker": null,
+  "class node.LedgerPools": null,
+  "class node.SkippedPool": null,
+  "class node.Versioned": null,
+  "def node.LedgerPeersSource#latestSlot": null,
+  "def node.LedgerPeersSource#pools": null,
+  "def node.LedgerPeersSource.fromChain": null,
+  "def node.LedgerPeersSource.none": null,
+  "def node.LedgerPeersSource.of": null,
+  "def node.LedgerPeersWorker#request": null,
+  "def node.LedgerPeersWorker.create": null,
+  "def node.Versioned#next": null,
+  "enum node.LedgerPeersTrace": null,
+  "object node.LedgerPeersSource": null,
+  "object node.LedgerPeersWorker": null,
+  "object node.LedgerPools": null,
+  "trait node.LedgerPeersSource": null,
+  "val node.LedgerPools.empty": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LedgerPeersSource.scala"
+}

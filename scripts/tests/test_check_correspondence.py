@@ -346,6 +346,148 @@ class GuardTest(unittest.TestCase):
         self.fixture.source(CODE + '\n  def sneaked(n: Int): Int = n\n')
         self.fixture.set_baseline('def net.KeepAlive.sneaked', None)
 
+    def add_area(self, name: str, root: str, source: str, code: str) -> None:
+        """A second area, `name`, over `root`, with one source."""
+        path = self.fixture.root / root / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code)
+        (self.fixture.root / guard.MAP / name).mkdir(parents=True, exist_ok=True)
+        (self.fixture.root / guard.MAP / name / guard.AREA_FILE).write_text(
+            guard.render({'area': name, 'roots': [root]}))
+
+    def test_a_new_area_takes_its_first_baseline_and_then_it_only_shrinks(self):
+        root = self.fixture.root
+        self.commit_base()
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.add_area('more', 'more/src/main/scala', 'xyz/kd5ujc/scarab/more/Forge.scala',
+                      'package xyz.kd5ujc.scarab.more\n\nobject Forge:\n  def forge(n: Int): Int = n\n')
+        self.assertEqual(self.fixture.run('--tidy')[0], 0)
+        status, out = self.fixture.run()
+        self.assertEqual(status, 1, out)
+        self.assertIn('more: a new area whose definitions are not all listed: run with --write-baseline', out)
+        status, out = self.fixture.run('--write-baseline')
+        self.assertEqual(status, 0, out)
+        more = root / guard.MAP / 'more/more/Forge.json'
+        self.assertEqual(json.loads(more.read_text())['baseline'],
+                         {'object more.Forge': None, 'def more.Forge.forge': None})
+        status, out = self.fixture.run()
+        self.assertEqual(status, 0, out)
+        self.assertIn('more: an area its base does not have: its first baseline is admitted, 2 definitions', out)
+        self.sneak()
+        status, out = self.fixture.run()
+        self.assertEqual(status, 1, out)
+        self.assertIn('  net: def net.KeepAlive.sneaked', out, 'an area its base has still only shrinks')
+        self.fixture.source(CODE)
+        body = self.fixture.document()
+        del body['baseline']['def net.KeepAlive.sneaked']
+        self.fixture.write(body)
+        git(root, 'add', '.')
+        git(root, 'commit', '-q', '-m', 'the new area')
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        (root / 'more/src/main/scala/xyz/kd5ujc/scarab/more/Forge.scala').write_text(
+            'package xyz.kd5ujc.scarab.more\n\nobject Forge:\n  def forge(n: Int): Int = n\n\n'
+            '  def sneaked(n: Int): Int = n\n')
+        body = json.loads(more.read_text())
+        body['baseline']['def more.Forge.sneaked'] = None
+        more.write_text(guard.render(body))
+        status, out = self.fixture.run('--write-baseline')
+        self.assertEqual(status, 1, out)
+        self.assertIn('  more: def more.Forge.sneaked', out, 'once its base has the area, its baseline only shrinks')
+
+    def test_a_renamed_area_or_a_root_its_base_held_admits_no_key(self):
+        root = self.fixture.root
+        self.commit_base()
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.sneak()
+        renamed = root / guard.MAP / 'renamed'
+        (root / guard.MAP / 'net').rename(renamed)
+        (renamed / guard.AREA_FILE).write_text(guard.render({'area': 'renamed', 'roots': ['net/src/main/scala']}))
+        (root / guard.BASELINE).write_text(guard.render(guard.baseline_document(['renamed'])))
+        for args in ((), ('--write-baseline',)):
+            with self.subTest(args=args):
+                status, out = self.fixture.run(*args)
+                self.assertEqual(status, 1, out)
+                self.assertIn('renamed: an area its base does not have, over net/src/main/scala, which its base\'s '
+                              'area net held (net/src/main/scala)', out)
+                self.assertIn('  renamed: def net.KeepAlive.sneaked', out)
+
+    def map_everything(self) -> None:
+        """Every definition of the fixture an entry or glue, and the baseline empty."""
+        keys = ('object net.KeepAlive', 'enum net.KeepAlive.State', 'def net.KeepAlive.transition')
+        self.fixture.area({key: self.fixture.entry(key) for key in keys},
+                          [{'definitions': ['def net.KeepAlive.helper'], 'reason': 'a helper'}])
+        status, out = self.fixture.run('--write-baseline')
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.baselined(), set())
+
+    def rename_area(self, name: str, roots: list[str]) -> None:
+        root = self.fixture.root
+        (root / guard.MAP / 'net').rename(root / guard.MAP / name)
+        (root / guard.MAP / name / guard.AREA_FILE).write_text(guard.render({'area': name, 'roots': roots}))
+        (root / guard.BASELINE).write_text(guard.render(guard.baseline_document([name])))
+
+    def test_a_renamed_area_is_refused_even_when_every_definition_is_mapped_or_glue(self):
+        self.map_everything()
+        self.commit_base()
+        git(self.fixture.root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.rename_area('renamed', ['net/src/main/scala'])
+        status, out = self.fixture.run()
+        self.assertEqual(status, 1, out)
+        self.assertIn('renamed: an area its base does not have, over net/src/main/scala, which its base\'s area net '
+                      'held (net/src/main/scala)', out)
+
+    def test_a_root_not_written_in_its_one_form_is_refused(self):
+        root = self.fixture.root
+        (root / 'alias').symlink_to(root / 'net', target_is_directory=True)
+        for spelling in ('net/src/main/scala/', 'net/src/../src/main/scala', './net/src/main/scala',
+                         'net//src/main/scala', 'alias/src/main/scala'):
+            with self.subTest(root=spelling):
+                (root / guard.MAP / 'net' / guard.AREA_FILE).write_text(
+                    guard.render({'area': 'net', 'roots': [spelling]}))
+                status, out = self.fixture.run()
+                self.assertEqual(status, 1, out)
+                self.assertIn(f'net: root {spelling} is not written in its one form', out)
+
+    def test_a_renamed_area_over_another_spelling_of_its_root_admits_no_reviewed_key(self):
+        root = self.fixture.root
+        key = 'enum net.KeepAlive.State'
+        self.fixture.area({key: self.fixture.entry(key)}, [])
+        self.assertEqual(self.fixture.run('--write-baseline')[0], 0)
+        self.commit_base()
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.rename_area('renamed', ['net/src/../src/main/scala'])
+        body = json.loads((root / guard.MAP / 'renamed/net/KeepAlive.json').read_text())
+        del body['entries']
+        body['baseline'][key] = None
+        (root / guard.MAP / 'renamed/net/KeepAlive.json').write_text(guard.render(body))
+        status, out = self.fixture.run()
+        self.assertEqual(status, 1, out)
+        self.assertIn('renamed: root net/src/../src/main/scala is not written in its one form', out)
+        self.assertIn('which its base\'s area net held (net/src/main/scala)', out)
+
+    def test_a_module_moved_under_a_new_area_keeps_its_reviewed_entries(self):
+        root = self.fixture.root
+        key = 'enum net.KeepAlive.State'
+        self.fixture.area({key: self.fixture.entry(key)}, [])
+        self.assertEqual(self.fixture.run('--write-baseline')[0], 0)
+        self.commit_base()
+        git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+        (root / 'net').rename(root / 'moved')
+        for path in sorted((root / guard.MAP / 'net').rglob('*'), reverse=True):
+            path.unlink() if path.is_file() else path.rmdir()
+        (root / guard.MAP / 'net').rmdir()
+        (root / guard.MAP / 'moved').mkdir()
+        (root / guard.MAP / 'moved' / guard.AREA_FILE).write_text(
+            guard.render({'area': 'moved', 'roots': ['moved/src/main/scala']}))
+        (root / guard.BASELINE).write_text(guard.render(guard.baseline_document(['moved'])))
+        for args in ((), ('--write-baseline',)):
+            with self.subTest(args=args):
+                status, out = self.fixture.run(*args)
+                self.assertEqual(status, 1, out)
+                self.assertIn(f'moved: {key} is an entry of its base\'s area net: a new area\'s first baseline takes '
+                              'no definition its base reviewed', out)
+        self.assertFalse((root / guard.MAP / 'moved/net/KeepAlive.json').exists(), 'nothing is written')
+
     def test_writing_the_baseline_checks_its_growth_first(self):
         self.commit_base()
         git(self.fixture.root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')

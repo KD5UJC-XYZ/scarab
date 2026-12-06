@@ -2,13 +2,15 @@
 import copy
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_test_coverage import (fixture_inventory, read_json, validate_inventory, validate_provenance,
+from check_ci_parity import read_yaml
+from check_test_coverage import (COMPONENTS, INVENTORY, REGISTER, ROOT, fixture_inventory, read_json, validate_inventory, validate_provenance,
                                  validate_register)
 
 
@@ -88,14 +90,18 @@ class FixtureCoverageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonregular"):
             fixture_inventory(self.root)
 
-    def test_coverage_register_does_not_authorize_unresolved_candidate_gaps(self):
+    def candidate_register(self):
         row = {"id": "native-join", "classification": "native-parity", "status": "open",
                "scope": "paired native snapshots", "assertion": "nonempty exact keys and values",
                "rationale": "zero comparisons must not pass", "owner": "storage maintainer",
                "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/294",
                "resolution": "negative controls and native paired comparison pass",
                "evidence": ["fixtures/native/README.md"], "candidateRequired": True}
-        register = {"schemaVersion": 1, "entries": [row]}
+        return {"schemaVersion": 1, "entries": [row]}
+
+    def test_coverage_register_does_not_authorize_unresolved_candidate_gaps(self):
+        register = self.candidate_register()
+        row = register["entries"][0]
         self.assertEqual(validate_register(self.root, register), 1)
         with self.assertRaisesRegex(ValueError, "unresolved required coverage"):
             validate_register(self.root, register, candidate=True)
@@ -104,6 +110,56 @@ class FixtureCoverageTest(unittest.TestCase):
         register["entries"].append(copy.deepcopy(row))
         with self.assertRaisesRegex(ValueError, "duplicate coverage ID"):
             validate_register(self.root, register)
+
+    def test_candidate_and_publication_workflows_block_an_unresolved_required_entry(self):
+        data = self.root / "docs/data"
+        data.mkdir(parents=True)
+        (self.root / COMPONENTS).write_text(json.dumps({"components": []}))
+        (self.root / INVENTORY).write_text(json.dumps(self.pinned))
+        (self.root / REGISTER).write_text(json.dumps(self.candidate_register()))
+        command = "python3 scripts/check_test_coverage.py --candidate"
+        for workflow, job in (("candidate-acceptance", "acceptance"), ("release-publication", "exact-cut-controls"),
+                              ("release-candidate", "candidate")):
+            with self.subTest(workflow=workflow):
+                path = ROOT / ".github/workflows" / f"{workflow}.yml"
+                jobs = read_yaml(path.read_text())["jobs"]
+                steps = jobs[job]["steps"]
+                gates = [step for step in steps if step.get("run") == command]
+                self.assertEqual(len(gates), 1, f"{job} must run the candidate coverage check once")
+                gate = gates[0]
+                if workflow == "release-candidate":
+                    self.assertEqual(gate.get("if"), "inputs.release-tag != ''")
+                else:
+                    self.assertNotIn("if", gate)
+                self.assertNotIn("continue-on-error", gate)
+                gate_index = steps.index(gate)
+                if workflow == "candidate-acceptance":
+                    provisions = [i for i, step in enumerate(steps)
+                                  if step.get("run", "").startswith("python3 scripts/candidate_acceptance.py ")]
+                    self.assertEqual(len(provisions), 1)
+                    self.assertLess(gate_index, provisions[0])
+                    provision = steps[provisions[0]]["id"]
+                    [upload] = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+                    self.assertEqual(upload.get("if"), f"always() && steps.{provision}.outcome != '' && "
+                                                       f"steps.{provision}.outcome != 'skipped'")
+                    self.assertEqual(upload["with"]["if-no-files-found"], "error")
+                else:
+                    checkouts = [i for i, step in enumerate(steps)
+                                 if step.get("uses", "").startswith("actions/checkout@")]
+                    self.assertEqual(len(checkouts), 1)
+                    checkout = steps[checkouts[0]]
+                    self.assertLess(checkouts[0], gate_index)
+                    if workflow == "release-publication":
+                        self.assertEqual(checkout["with"]["ref"], "${{ inputs.source }}")
+                        self.assertIn(job, jobs["stage"]["needs"])
+                        self.assertEqual(jobs["candidate"]["with"]["release-tag"], "${{ inputs.tag }}")
+                    else:
+                        self.assertEqual(checkout["with"]["ref"], "${{ inputs.expected-commit }}")
+                        self.assertEqual(gate_index, checkouts[0] + 1)
+                result = subprocess.run([*gate["run"].split(), "--root", str(self.root)], cwd=ROOT,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("candidate has unresolved required coverage: native-join", result.stderr)
 
     def test_a_bounded_entry_names_its_issue_and_is_not_candidate_coverage(self):
         row = {"id": "membership", "classification": "sampling-limit", "status": "bounded",

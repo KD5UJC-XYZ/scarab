@@ -35,8 +35,10 @@ enum BoundedRatio(val lower: Rational, val upper: Rational):
   private def MaxDecimals: Int = 19
 
   def bound(r: Rational): Option[Rational] =
-    val inWord = (n: BigInt) => n >= 0 && n <= Word64.max.toBigInt
-    Option.when(inWord(r.numerator) && inWord(r.denominator) && lower <= r && r <= upper)(r)
+    Option.when(
+      BoundedRatio.inWord(r.numerator) && BoundedRatio.inWord(r.denominator) && lower <= r &&
+        r <= upper
+    )(r)
 
   /** `fromRationalEither` (`BaseTypes.hs:460-462`, cardano-ledger f649f975). */
   def fromRational(r: Rational): Either[NumberError, Rational] =
@@ -64,3 +66,13 @@ enum BoundedRatio(val lower: Rational, val upper: Rational):
     json.asObject match
       case Some(obj) => FromJson.rational(obj).flatMap(fromRational)
       case None      => FromJson.scientific(json).flatMap(fromScientific)
+
+object BoundedRatio:
+  /** `maxBound :: Word64` as an `Integer`, made once rather than for each comparison (#85). */
+  private val WordMax: BigInt = Word64.max.toBigInt
+
+  /** `n` within `Word64`, `0 <= n <= maxBound`, compared with the bounds as
+    * `fromRationalBoundedRatio` compares each component (`BaseTypes.hs:348-360`, cardano-ledger
+    * f649f975).
+    */
+  private def inWord(n: BigInt): Boolean = n >= 0 && n <= WordMax

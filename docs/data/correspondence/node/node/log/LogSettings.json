@@ -1,0 +1,27 @@
+{
+ "baseline": {
+  "class node.log.FileSink": null,
+  "class node.log.LogSettings": null,
+  "def node.log.LogSettings#sampling": null,
+  "def node.log.LogSettings#sinks": null,
+  "def node.log.LogSettings#threshold": null,
+  "def node.log.LogSettings.bytes": null,
+  "def node.log.LogSettings.defaultThreshold": null,
+  "def node.log.LogSettings.parse": null,
+  "def node.log.Scope#show": null,
+  "def node.log.Scope.of": null,
+  "def node.log.Scope.parse": null,
+  "enum node.log.Format": null,
+  "enum node.log.Scope": null,
+  "enum node.log.Sink": null,
+  "object node.log.LogSettings": null,
+  "object node.log.Scope": null,
+  "val node.log.LogSettings.DefaultFileBytes": null,
+  "val node.log.LogSettings.DefaultFileKeep": null,
+  "val node.log.LogSettings.RepeatedFlags": null,
+  "val node.log.LogSettings.Usage": null,
+  "val node.log.LogSettings.ValueFlags": null,
+  "val node.log.LogSettings.default": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala"
+}

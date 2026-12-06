@@ -260,6 +260,83 @@
     }
    ]
   },
+  "def ledger.era.rules.InjectLedgerFailure.allegraAccountAlreadyRegistered": {
+   "class": "Gap",
+   "digest": "217bce4b7c109491",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      17,
+      18
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.AccountAlreadyRegistered AllegraEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      17,
+      18
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.AccountAlreadyRegistered AllegraEra"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgerFailure.allegraAllegraUtxo": {
+   "class": "Gap",
+   "digest": "7d041c8dac9d43f7",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it (no caller injects Allegra's UTXO failure at LEDGER): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      28,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" AllegraUtxoPredFailure AllegraEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      28,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" AllegraUtxoPredFailure AllegraEra"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgerFailure.allegraShelleyUtxo": {
+   "class": "Gap",
+   "digest": "1b2dd6a5c260b997",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as UTXOW's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      21,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyUtxoPredFailure AllegraEra"
+    }
+   ]
+  },
   "def ledger.era.rules.InjectLedgerFailure.alonzoAccountAlreadyRegistered": {
    "class": "Mirror",
    "digest": "99804a72e81c5e53",
@@ -438,6 +515,112 @@
     }
    ]
   },
+  "def ledger.era.rules.InjectLedgerFailure.maryAccountAlreadyRegistered": {
+   "class": "Gap",
+   "digest": "e09cb759c07afec4",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      22,
+      23
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.AccountAlreadyRegistered MaryEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      22,
+      23
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.AccountAlreadyRegistered MaryEra"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgerFailure.maryAllegraUtxo": {
+   "class": "Gap",
+   "digest": "dac2cb3c7f828248",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; no recorded reference output covers it (no caller injects Allegra's UTXO failure at LEDGER): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      28,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" Allegra.AllegraUtxoPredFailure MaryEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      28,
+      29
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" Allegra.AllegraUtxoPredFailure MaryEra"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgerFailure.maryShelleyUtxo": {
+   "class": "Gap",
+   "digest": "ff21bacfb61b70fb",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as UTXOW's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      21,
+      22
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyUtxoPredFailure MaryEra"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgerFailure.shelleyAccountAlreadyRegistered": {
+   "class": "Gap",
+   "digest": "a521a67620da0cc3",
+   "note": "a function of the build: the instance of 29a7d656 and 9df9f98c (the same lines at both), none under the 11.1 line, whose f649f975 has no such instance; DELEG's injection its StakeKeyAlreadyRegisteredDELEG, the same tag and bytes; no recorded reference output covers it yet (the refusal corpora were recorded under 11.1): a Gap until a refusal recorded under those builds reaches it (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      152,
+      153
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "InjectRuleFailure \"LEDGER\" AccountAlreadyRegistered ShelleyEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      152,
+      153
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" AccountAlreadyRegistered ShelleyEra"
+    }
+   ]
+  },
   "def ledger.era.rules.InjectLedgersFailure#injectFailure": {
    "class": "Mirror",
    "digest": "250731894f30028d",
@@ -455,6 +638,25 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "injectFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgersFailure.allegraShelleyUtxo": {
+   "class": "Gap",
+   "digest": "7d040c6789b8e73b",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as LEDGER's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      23,
+      24
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyUtxoPredFailure AllegraEra"
     }
    ]
   },
@@ -538,6 +740,25 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "injectFailure = Shelley.LedgerFailure . injectFailure"
+    }
+   ]
+  },
+  "def ledger.era.rules.InjectLedgersFailure.maryShelleyUtxo": {
+   "class": "Gap",
+   "digest": "112a72185116594d",
+   "note": "a function of the build's injection of Shelley's UTXO failures into UTXO's, as LEDGER's is; a Gap: no recorded refusal reaches it, as the era's UTXO reports Allegra's failure and the rules never inject Shelley's form at LEDGER or LEDGERS (PreAlonzoLedgerInjectionSuite holds it only to the wrapping the source writes)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7247640540",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      23,
+      24
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyUtxoPredFailure MaryEra"
     }
    ]
   },
@@ -706,6 +927,48 @@
     }
    ]
   },
+  "given ledger.era.rules.EmbedInShelleyLedger.allegra": {
+   "class": "Mirror",
+   "digest": "174eb15be1505b83",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite",
+    "AllegraEraLedgerSuite"
+   ],
+   "note": "Shelley's two embeddings of LEDGER's sub-rules, DELEGS's (Embed (DELEGS era) (LEDGER era)) and UTXOW's (Embed (UTXOW era) (LEDGER era)), as one instance",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      361,
+      370
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (DELEGS era) (LEDGER era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      372,
+      380
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXOW era) (LEDGER era)"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      55,
+      55
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"LEDGER\" AllegraEra"
+    }
+   ]
+  },
   "given ledger.era.rules.EmbedInShelleyLedger.alonzo": {
    "class": "Mirror",
    "digest": "d405c12a43f50d8f",
@@ -765,6 +1028,111 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "Embed (UTXOW era) (LEDGER era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedInShelleyLedger.mary": {
+   "class": "Mirror",
+   "digest": "438fb2cb262cf83b",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite",
+    "MaryEraLedgerSuite"
+   ],
+   "note": "Shelley's two embeddings of LEDGER's sub-rules, DELEGS's (Embed (DELEGS era) (LEDGER era)) and UTXOW's (Embed (UTXOW era) (LEDGER era)), as one instance",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      361,
+      370
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (DELEGS era) (LEDGER era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      372,
+      380
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXOW era) (LEDGER era)"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      45,
+      45
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"LEDGER\" MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedInShelleyLedger.shelley": {
+   "class": "Mirror",
+   "digest": "9013159871a60377",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite",
+    "ShelleyEraLedgerSuite"
+   ],
+   "note": "Shelley's two embeddings of LEDGER's sub-rules, DELEGS's (Embed (DELEGS era) (LEDGER era)) and UTXOW's (Embed (UTXOW era) (LEDGER era)), as one instance",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      361,
+      370
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (DELEGS era) (LEDGER era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      372,
+      380
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (UTXOW era) (LEDGER era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedLedgerInLedgers.allegra": {
+   "class": "Mirror",
+   "digest": "b7d835a74c4e8275",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite",
+    "AllegraEraLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      213,
+      222
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (LEDGER era) (LEDGERS era)"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Era.hs",
+     "lines": [
+      57,
+      57
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"LEDGERS\" AllegraEra"
     }
    ]
   },
@@ -847,6 +1215,139 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "Embed (LEDGER era) (Conway.LEDGERS era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedLedgerInLedgers.mary": {
+   "class": "Mirror",
+   "digest": "d99c3570c2dc79e6",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite",
+    "MaryEraLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      213,
+      222
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (LEDGER era) (LEDGERS era)"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Era.hs",
+     "lines": [
+      47,
+      47
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRule \"LEDGERS\" MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.EmbedLedgerInLedgers.shelley": {
+   "class": "Mirror",
+   "digest": "785a79327f8d04a1",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite",
+    "ShelleyEraLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      213,
+      222
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Embed (LEDGER era) (LEDGERS era)"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.allegra": {
+   "class": "Mirror",
+   "digest": "aa2daca04397a522",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      16,
+      16
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyLedgerPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.allegraDelegs": {
+   "class": "Mirror",
+   "digest": "3365456e99aef054",
+   "evidence": [
+    "AllegraEraLedgerSuite"
+   ],
+   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      27,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\""
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.allegraPpup": {
+   "class": "Mirror",
+   "digest": "a7c352ed690c88bb",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      24,
+      25
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyPpupPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.allegraUtxow": {
+   "class": "Mirror",
+   "digest": "7f953636fbee9d21",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      18,
+      19
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyUtxowPredFailure AllegraEra"
     }
    ]
   },
@@ -1297,6 +1798,309 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"LEDGER\" DijkstraUtxowPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.mary": {
+   "class": "Mirror",
+   "digest": "74b7f11c04a6a074",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      16,
+      16
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyLedgerPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.maryDelegs": {
+   "class": "Mirror",
+   "digest": "49ef2a1174a1b12a",
+   "evidence": [
+    "MaryEraLedgerSuite"
+   ],
+   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      27,
+      37
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\""
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.maryPpup": {
+   "class": "Mirror",
+   "digest": "cad7eceb169b495d",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      24,
+      25
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyPpupPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.maryUtxow": {
+   "class": "Mirror",
+   "digest": "6391d63b2c410557",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      18,
+      19
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyUtxowPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.shelley": {
+   "class": "Mirror",
+   "digest": "4cc08ab428e98a55",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      147,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\" ShelleyLedgerPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.shelleyDelegs": {
+   "class": "Mirror",
+   "digest": "1ae5696acaeb080d",
+   "evidence": [
+    "ShelleyEraLedgerSuite"
+   ],
+   "note": "the reference's instances of DELEGS's failure and those below it, DelegsFailure . injectFailure, as one over DELEGS's injection; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      158,
+      168
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\""
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.shelleyUtxow": {
+   "class": "Mirror",
+   "digest": "de9166849d237df1",
+   "evidence": [
+    "ShelleyEraLedgerSuite"
+   ],
+   "note": "the reference's instances of UTXOW's, UTXO's and PPUP's failures, UtxowFailure . injectFailure, as one over UTXOW's injection, whose instances at Shelley are those three types; held to the recorded refusals: each failure the corpora's refusals hold, of a type it injects, injected anew is the reported failure, whose encoding is the reference's bytes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      149,
+      156
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGER\""
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegra": {
+   "class": "Mirror",
+   "digest": "6599fd6ed9a3bc1d",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      15,
+      15
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyLedgersPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraDeleg": {
+   "class": "Mirror",
+   "digest": "2f5fd240598bec26",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      38,
+      39
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyDelegPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraDelegs": {
+   "class": "Mirror",
+   "digest": "27c807ffe53c6505",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      29,
+      30
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyDelegsPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraDelpl": {
+   "class": "Mirror",
+   "digest": "9611895d9bde9e5f",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      32,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyDelplPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraLedger": {
+   "class": "Mirror",
+   "digest": "830cd3647f949335",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      17,
+      18
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyLedgerPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraPool": {
+   "class": "Mirror",
+   "digest": "1ded2fa0e3619b12",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      35,
+      36
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyPoolPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraPpup": {
+   "class": "Mirror",
+   "digest": "c192c2d8b6fb3918",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      26,
+      27
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyPpupPredFailure AllegraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.allegraUtxow": {
+   "class": "Mirror",
+   "digest": "1ff6b0bb0010bad3",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      20,
+      21
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyUtxowPredFailure AllegraEra"
     }
    ]
   },
@@ -2341,6 +3145,346 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectLedgersFailure.mary": {
+   "class": "Mirror",
+   "digest": "f88cf20e11c8990f",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      15,
+      15
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyLedgersPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryDeleg": {
+   "class": "Mirror",
+   "digest": "2cfd3c8825d9a122",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      38,
+      39
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyDelegPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryDelegs": {
+   "class": "Mirror",
+   "digest": "8ba7aa4eb91ce1b2",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      29,
+      30
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyDelegsPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryDelpl": {
+   "class": "Mirror",
+   "digest": "452b156151cc5797",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      32,
+      33
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyDelplPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryLedger": {
+   "class": "Mirror",
+   "digest": "029b537ca4e4a4f1",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      17,
+      18
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyLedgerPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryPool": {
+   "class": "Mirror",
+   "digest": "38cf645af3868c78",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      35,
+      36
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyPoolPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryPpup": {
+   "class": "Mirror",
+   "digest": "8f32dfc82e6547ad",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      26,
+      27
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyPpupPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.maryUtxow": {
+   "class": "Mirror",
+   "digest": "acd9cdd9687cf587",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      20,
+      21
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" Shelley.ShelleyUtxowPredFailure MaryEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelley": {
+   "class": "Mirror",
+   "digest": "3a5f600980264b3d",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      101,
+      101
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyLedgersPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyDeleg": {
+   "class": "Mirror",
+   "digest": "b513cd932af8143f",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      124,
+      125
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyDelegPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyDelegs": {
+   "class": "Mirror",
+   "digest": "7c769a78d2cfc3b5",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      115,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyDelegsPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyDelpl": {
+   "class": "Mirror",
+   "digest": "5fde3ee74eadce1a",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      118,
+      119
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyDelplPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyLedger": {
+   "class": "Mirror",
+   "digest": "33d6b5c34ce4506d",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      103,
+      104
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyLedgerPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyPool": {
+   "class": "Mirror",
+   "digest": "553715bf7833dce2",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      121,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyPoolPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyPpup": {
+   "class": "Mirror",
+   "digest": "08c89657a0885ec1",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      112,
+      113
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyPpupPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyUtxo": {
+   "class": "Mirror",
+   "digest": "ec2e8c6d7341b1e3",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      109,
+      110
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyUtxoPredFailure ShelleyEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgersFailure.shelleyUtxow": {
+   "class": "Mirror",
+   "digest": "464edd887702fca9",
+   "evidence": [
+    "PreAlonzoLedgerInjectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      106,
+      107
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InjectRuleFailure \"LEDGERS\" ShelleyUtxowPredFailure ShelleyEra"
+    }
+   ]
+  },
   "trait ledger.era.rules.EmbedInLedger": {
    "class": "Mirror",
    "digest": "65b20825218b1f07",
@@ -2482,7 +3626,7 @@
   },
   "type ledger.era.rules.DelegsPredFailure": {
    "class": "Mirror",
-   "digest": "f81b05dacfcf26bb",
+   "digest": "c8349cddc90ad083",
    "evidence": [
     "AlonzoDelegsSuite",
     "BabbageDelegsCorpusSuite",
@@ -2490,7 +3634,7 @@
     "ConwayLedgerChecksSuite",
     "DijkstraLedgerSuite"
    ],
-   "note": "the failure of DELEGS by era: Alonzo's and Babbage's Shelley's; Nothing at Conway and at Dijkstra, where the reference's injections call it impossible (error)",
+   "note": "the failure of DELEGS by era: Alonzo's and Babbage's Shelley's; Nothing at Conway and at Dijkstra, where the reference's injections call it impossible (error); Shelley, Allegra and Mary: their cases are shown only by the type equalities of ShelleyDelegsSuite, AllegraDelegsSuite and MaryDelegsSuite (PreAlonzoDelegsInjections), which compare with no recording; their corpus suites run DELEGS at Shelley's types directly",
    "structure": "differs",
    "upstream": [
     {
@@ -2542,19 +3686,52 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"DELEGS\" AlonzoEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Delegs.hs",
+     "lines": [
+      87,
+      87
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEGS\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Delegs.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEGS\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Delegs.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"DELEGS\" MaryEra"
     }
    ]
   },
   "type ledger.era.rules.LedgerEvent": {
    "class": "Mirror",
-   "digest": "9f91dd81c79bb498",
+   "digest": "d084a81b33abfd7a",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
     "ConwayLedgerChecksSuite",
-    "DijkstraLedgerSuite"
+    "DijkstraLedgerSuite",
+    "ShelleyEraLedgerSuite",
+    "AllegraEraLedgerSuite",
+    "MaryEraLedgerSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule LEDGER as a match type, with Alonzo's and Babbage's cases the Event of their rule, which has no EraRuleEvent instance at the pin, Conway's and Dijkstra's",
+   "note": "the type family EraRuleEvent at the rule LEDGER as a match type, with Shelley's, Allegra's and Mary's cases, Alonzo's and Babbage's the Event of their rule, which has no EraRuleEvent instance at the pin, Conway's and Dijkstra's",
    "structure": "differs",
    "upstream": [
     {
@@ -2606,19 +3783,52 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "type Event (LEDGER era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      170,
+      170
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleEvent \"LEDGER\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      39,
+      39
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleEvent \"LEDGER\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      39,
+      39
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleEvent \"LEDGER\" MaryEra"
     }
    ]
   },
   "type ledger.era.rules.LedgerPredFailure": {
    "class": "Mirror",
-   "digest": "e1899e7f7e68d882",
+   "digest": "4e4983096cf00391",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
     "ConwayLedgerChecksSuite",
-    "DijkstraLedgerSuite"
+    "DijkstraLedgerSuite",
+    "ShelleyEraLedgerSuite",
+    "AllegraEraLedgerSuite",
+    "MaryEraLedgerSuite"
    ],
-   "note": "the type family EraRuleFailure at the rule LEDGER as a match type, with Alonzo's, Babbage's, Conway's and Dijkstra's cases",
+   "note": "the type family EraRuleFailure at the rule LEDGER as a match type, with Shelley's, Allegra's, Mary's, Alonzo's, Babbage's, Conway's and Dijkstra's cases",
    "structure": "differs",
    "upstream": [
     {
@@ -2670,19 +3880,52 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"LEDGER\" BabbageEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledger.hs",
+     "lines": [
+      145,
+      145
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"LEDGER\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledger.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"LEDGER\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledger.hs",
+     "lines": [
+      14,
+      14
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"LEDGER\" MaryEra"
     }
    ]
   },
   "type ledger.era.rules.LedgersEvent": {
    "class": "Mirror",
-   "digest": "9a823622de66b9f0",
+   "digest": "b718eb214a397a36",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
     "ConwayLedgerChecksSuite",
-    "DijkstraLedgerSuite"
+    "DijkstraLedgerSuite",
+    "ShelleyEraLedgerSuite",
+    "AllegraEraLedgerSuite",
+    "MaryEraLedgerSuite"
    ],
-   "note": "the type family EraRuleEvent at the rule LEDGERS as a match type, Conway's Shelley's, with Alonzo's and Babbage's cases the Event of their rule, which has no EraRuleEvent instance at the pin, Conway's and Dijkstra's",
+   "note": "the type family EraRuleEvent at the rule LEDGERS as a match type, Shelley's, Conway's and Dijkstra's Shelley's, with Allegra's, Mary's (Shelley's LEDGERS, which has no EraRuleEvent instance at those eras), Alonzo's and Babbage's the Event of their rule",
    "structure": "differs",
    "upstream": [
     {
@@ -2734,19 +3977,42 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "type Event (LEDGERS era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      99,
+      99
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleEvent \"LEDGERS\" ShelleyEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      181,
+      181
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "type Event (LEDGERS era)"
     }
    ]
   },
   "type ledger.era.rules.LedgersPredFailure": {
    "class": "Mirror",
-   "digest": "bd687592eddac185",
+   "digest": "85308896bb3fc402",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
     "ConwayLedgerChecksSuite",
-    "DijkstraLedgerSuite"
+    "DijkstraLedgerSuite",
+    "ShelleyEraLedgerSuite",
+    "AllegraEraLedgerSuite",
+    "MaryEraLedgerSuite"
    ],
-   "note": "the type family EraRuleFailure at the rule LEDGERS as a match type, Conway's Shelley's, Dijkstra's Conway's own of the Leios build, with Alonzo's, Babbage's, Conway's and Dijkstra's cases",
+   "note": "the type family EraRuleFailure at the rule LEDGERS as a match type, Shelley's for every era to Conway, Dijkstra's Conway's own of the Leios build, with Shelley's, Allegra's, Mary's, Alonzo's, Babbage's, Conway's and Dijkstra's cases",
    "structure": "differs",
    "upstream": [
     {
@@ -2798,6 +4064,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"LEDGERS\" BabbageEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Ledgers.hs",
+     "lines": [
+      97,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"LEDGERS\" ShelleyEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/Rules/Ledgers.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"LEDGERS\" AllegraEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Rules/Ledgers.hs",
+     "lines": [
+      13,
+      13
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraRuleFailure \"LEDGERS\" MaryEra"
     }
    ]
   }

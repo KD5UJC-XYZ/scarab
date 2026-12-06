@@ -55,13 +55,15 @@ object ScriptsTold:
           ShelleyBbodyEvent.LedgersEvent(ShelleyLedgersEvent.LedgerEvent(ledger))
         ) =>
       ledger match
-        case ConwayLedgerEvent.UtxowEvent(
-              AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo))
-            ) =>
-          utxo match
-            case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Conway](utxos)
-            case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(Applied)
-            case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
+        case ConwayLedgerEvent.UtxowEvent(utxow) =>
+          // UTXOW's event matched apart: a pattern nested in LEDGER's leaves the family of the
+          // earlier eras' cases unreduced (`UtxowEvent`)
+          utxow match
+            case AlonzoUtxowEvent.WrappedShelleyEraEvent(ShelleyUtxowEvent.UtxoEvent(utxo)) =>
+              utxo match
+                case AlonzoUtxoEvent.UtxosEvent(utxos)   => ofUtxos[Conway](utxos)
+                case AlonzoUtxoEvent.TotalDeposits(_, _) => Some(Applied)
+                case AlonzoUtxoEvent.TxUTxODiff(_, _)    => None
         case ConwayLedgerEvent.CertsEvent(_) | ConwayLedgerEvent.GovEvent(_) => None
 
   /** The node's phase-2 counters ([[PlutusStats]]) of the scripts `told`, in BBODY's order, from
@@ -87,11 +89,11 @@ object ScriptsTold:
 
 /** The node's phase-2 observations of a block an era's rules apply ([[EraBlockRun]]): Scarab's own,
   * which the reference has none of, and which the flat rules make from their evaluations
-  * (`TxChecks.phase2`, `EraBlock.Plan`). Generic in the era over the reference's classes of its
-  * transactions (`eraTx`), outputs, Plutus contexts, parameters and scripts; what the classes do
-  * not give is the era's own, glue as the rest: the parameters as the node records them
-  * ([[storedParams]]), a redeemer's key in the node's flat form ([[pointer]]), the reference inputs
-  * a body reads ([[referenceInputs]]) and the outputs a transaction flagged invalid makes
+  * (`TxChecks.phase2`). Generic in the era over the reference's classes of its transactions
+  * (`eraTx`), outputs, Plutus contexts, parameters and scripts; what the classes do not give is the
+  * era's own, glue as the rest: the parameters as the node records them ([[storedParams]]), a
+  * redeemer's key in the node's flat form ([[pointer]]), the reference inputs a body reads
+  * ([[referenceInputs]]) and the outputs a transaction flagged invalid makes
   * ([[collateralCreated]]). Conway's is [[ConwayPhase2]].
   */
 abstract class EraPhase2[E <: EraTag](val eraTx: AlonzoEraTx[E])(using

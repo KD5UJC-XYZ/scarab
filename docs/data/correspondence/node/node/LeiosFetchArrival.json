@@ -1,0 +1,23 @@
+{
+ "baseline": {
+  "class node.LeiosFetchArrival": null,
+  "class node.LeiosFetchArrival.Pulled": null,
+  "class node.LeiosMempoolPull.Found": null,
+  "def node.LeiosFetchArrival#block": null,
+  "def node.LeiosFetchArrival#blockTxs": null,
+  "def node.LeiosFetchArrival#forgedBlock": null,
+  "def node.LeiosFetchArrival#forgedTxs": null,
+  "def node.LeiosFetchArrival.Pulled#writes": null,
+  "def node.LeiosFetchArrival.duplicateTxHashes": null,
+  "def node.LeiosFetchArrival.pulled": null,
+  "def node.LeiosFetchArrival.txSet": null,
+  "def node.LeiosMempoolPull#apply": null,
+  "def node.LeiosMempoolPull.none": null,
+  "def node.LeiosMempoolPull.of": null,
+  "object node.LeiosFetchArrival": null,
+  "object node.LeiosMempoolPull": null,
+  "trait node.LeiosMempoolPull": null,
+  "val node.LeiosFetchArrival.WriterQueueDepth": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchArrival.scala"
+}

@@ -1,0 +1,16 @@
+{
+ "baseline": {
+  "class node.ParallelPlutus": null,
+  "class node.ParallelPlutus.InvalidWorkers": null,
+  "def node.ParallelPlutus#apply": null,
+  "def node.ParallelPlutus.Workers.default": null,
+  "def node.ParallelPlutus.Workers.from": null,
+  "def node.ParallelPlutus.Workers.value": null,
+  "def node.ParallelPlutus.create": null,
+  "object node.ParallelPlutus": null,
+  "object node.ParallelPlutus.Workers": null,
+  "type node.ParallelPlutus.Workers": null,
+  "val node.ParallelPlutus.Workers.sequential": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ParallelPlutus.scala"
+}

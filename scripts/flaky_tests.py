@@ -8,6 +8,7 @@
 
 A commit is flaky when a CI run on it failed and another run, or another attempt of the same run, passed. For each
 failed run of such a commit, the failing tests are the `==> X <suite>.<test>` lines of MUnit in its failed jobs' logs.
+An unreadable log or a failed job without a named MUnit failure is reported as unknown with its job URL.
 Each test gets one open issue titled `Flaky: <Suite> "<test>"`, labelled `bug`, `area:` the module whose tests hold
 the suite, `priority:P2` and `status:backlog`, in `reference-parity`; an issue that already exists for the suite (an
 open issue whose title names the suite and says "flak") gets a comment with the run instead, once per run. A failure
@@ -23,6 +24,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -47,20 +49,40 @@ class Flake:
     run_at: str = ""
 
 
+class GhError(RuntimeError):
+    def __init__(self, args: Sequence[str], stderr: str):
+        super().__init__(f"gh {' '.join(args[:2])}: {stderr.strip()}")
+        self.diagnostic = stderr.partition("\n")[0]
+
+
 def gh(args: Sequence[str]) -> str:
     done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
     if done.returncode != 0:
-        raise RuntimeError(f"gh {' '.join(args[:2])}: {done.stderr.strip()}")
+        raise GhError(args, done.stderr)
     return done.stdout
+
+
+def job_log(job_id: int, run: Run) -> str:
+    endpoint = f"repos/{REPOSITORY}/actions/jobs/{job_id}/logs"
+    try:
+        return run(["api", "--allow-escape-sequences", endpoint])
+    except GhError as error:
+        # Older clients reject the flag before downloading anything and accept coloured logs by default.
+        if error.diagnostic != "unknown flag: --allow-escape-sequences":
+            raise
+        return run(["api", endpoint])
 
 
 def failures(log: str) -> list[tuple[str, str]]:
     """The (suite, test) pairs MUnit reports as failed in a job log."""
     found = []
-    for line in ANSI.sub("", log).splitlines():
-        match = FAILURE.search(line)
-        if match and (match.group(2), match.group(3).strip()) not in found:
-            found.append((match.group(2), match.group(3).strip()))
+    for line in log.splitlines():
+        match = FAILURE.search(ANSI.sub("", line))
+        if match:
+            test = match.group(3).strip()
+            pair = (match.group(2), test)
+            if test and all(c.isprintable() or unicodedata.category(c) == "Zs" for c in test) and pair not in found:
+                found.append(pair)
     return found
 
 
@@ -150,7 +172,15 @@ def collect(hours: int, run: Run) -> list[Flake]:
         attempt = 1 if r.get("first_attempt") == "failure" and r.get("conclusion") == "success" else r.get("run_attempt", 1)
         jobs = json.loads(run(["api", f"repos/{REPOSITORY}/actions/runs/{r['id']}/attempts/{attempt}/jobs"]))["jobs"]
         for job in (j for j in jobs if j.get("conclusion") == "failure"):
-            for suite, test in failures(run(["api", f"repos/{REPOSITORY}/actions/jobs/{job['id']}/logs"])):
+            job_url = f"{r['html_url']}/job/{job['id']}"
+            try:
+                named = failures(job_log(job["id"], run))
+            except (GhError, UnicodeDecodeError):
+                print(f"unknown: {job_url} (unreadable job log)", file=sys.stderr)
+                continue
+            if not named:
+                print(f"unknown: {job_url} (no MUnit failure found)", file=sys.stderr)
+            for suite, test in named:
                 flakes.append(Flake(suite, test, r["html_url"], r["head_sha"], r.get("updated_at", "")))
     return flakes
 

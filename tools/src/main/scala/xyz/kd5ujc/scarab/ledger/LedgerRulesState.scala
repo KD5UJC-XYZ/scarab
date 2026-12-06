@@ -191,6 +191,8 @@ object LedgerRulesState:
         (),
         FixtureError.Unsupported(s"a slot of ${era.slotLengthMillis} ms")
       )
+    // the context of the translation into Alonzo is the rule tests' stand-in: a Conway judgment
+    // never translates from Mary
     yield Globals(
       LedgerGlobals(
         maxSupply = MaxSupply,
@@ -199,6 +201,7 @@ object LedgerRulesState:
         network = network,
         systemStart = SystemStart(Instant.EPOCH),
         stabilityWindow = window,
+        alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       ),
       EpochGeometry(

@@ -107,32 +107,33 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
       ("era history", identity, slot => clock.posix(slot).map(_ + 1000))
     )
 
-  /** A collection kept for `inputs` with `posix`, held for the rules. */
-  private def holding: ScriptsAhead.Results =
-    val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
-    val kept = Phase2.Kept.of(inputs, posix).getOrElse(fail("the fixture does not collect"))
-    assertEquals(results.collected(block(1), Vector(ScriptsAhead.Collection.Flat(kept))), 1)
-    results
+  /** A collection kept for `inputs` with `posix`, offered to the rules for any transaction
+    * (`Phase2.Ahead`): the key is the rules' own comparison (`Phase2.collected`). The node keeps
+    * the contexts of Alonzo's, Babbage's and Conway's transactions ahead (below); the flat rules'
+    * collections it no longer makes (#85), but the flat rules still take one where it is their own.
+    */
+  private final class Held(val kept: Phase2.Kept) extends Phase2.Ahead:
+    def flat(asked: Phase2.Inputs[?]): Option[Phase2.Kept] = Some(kept)
 
-  /** Whether `got` is the collection `results` keeps for the fixture's transaction, its requests
-    * the very objects kept: the collection was taken.
+  private def holding: Held =
+    Held(Phase2.Kept.of(inputs, posix).getOrElse(fail("the fixture does not collect")))
+
+  /** Whether `got` is the collection `held` keeps, its requests the very objects kept: the
+    * collection was taken.
     */
   private def taken(
-      results: ScriptsAhead.Results,
+      held: Held,
       got: Phase2.Collected[Vector[(xyz.kd5ujc.scarab.ledger.Redeemer, EvalRequest)]]
   ): Boolean =
-    results.flat
-      .flat(inputs)
-      .exists(kept =>
-        got.toOption.exists(rs =>
-          rs.sizeIs == kept.requests.size && rs.zip(kept.requests).forall((a, b) => a._2 eq b._2)
-        )
-      )
+    got.toOption.exists(rs =>
+      rs.sizeIs == held.kept.requests.size &&
+        rs.zip(held.kept.requests).forall((a, b) => a._2 eq b._2)
+    )
 
   test("a kept collection is taken for its own inputs and clock, its requests themselves") {
     val results = holding
     val again = inputs.copy(tx = tx.copy(), spent = inputs.spent.map(identity))
-    val got = collectedOf(again, posix, results.flat)
+    val got = collectedOf(again, posix, results)
     assertEquals(got, inputs.collect(posix))
     assert(taken(results, got))
   }
@@ -141,7 +142,7 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
     test(s"a kept collection is not taken where its $part differs") {
       val results = holding
       val other = change(inputs)
-      val got = collectedOf(other, clocked, results.flat)
+      val got = collectedOf(other, clocked, results)
       // the rules' own collection, which this change makes another
       assertEquals(got, other.collect(clocked))
       // a part the collection reads here gives another collection; the key is finer than what
@@ -157,7 +158,7 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
     val results = holding
     val apart: Phase2.Posix =
       slot => if slot == BigInt(5000) then clock.posix(slot) else clock.posix(slot).map(_ + 1)
-    val got = collectedOf(inputs, apart, results.flat)
+    val got = collectedOf(inputs, apart, results)
     assertEquals(got, inputs.collect(apart))
     assert(taken(results, got))
   }
@@ -168,7 +169,7 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
       val chosen = picked.toVector.sorted.map(changes(_))
       val other = chosen.foldLeft(inputs)((i, c) => c._2(i))
       val clocked = chosen.find(_._1 == "era history").fold(posix)(_._3)
-      val got = collectedOf(other, clocked, results.flat)
+      val got = collectedOf(other, clocked, results)
       (got == other.collect(clocked)) :| "the rules' own collection" &&
       (taken(results, got) == chosen.isEmpty) :| "taken only where nothing changed"
     }

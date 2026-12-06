@@ -1,0 +1,304 @@
+{
+ "baseline": {
+  "class node.mempool.ConwayPoolLedger": null,
+  "class node.mempool.DijkstraLedger": null,
+  "class node.mempool.DijkstraState": null,
+  "class node.mempool.DijkstraState.Readable": null,
+  "def node.mempool.ConwayPoolLedger#admit": null,
+  "def node.mempool.ConwayPoolLedger#era": null,
+  "def node.mempool.ConwayPoolLedger#params": null,
+  "def node.mempool.ConwayPoolLedger#phase1": null,
+  "def node.mempool.ConwayPoolLedger#phase2": null,
+  "def node.mempool.ConwayPoolLedger#read": null,
+  "def node.mempool.ConwayPoolLedger#reapplied": null,
+  "def node.mempool.ConwayPoolLedger#reapply": [
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     325,
+     338
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+    "symbol": "reapplyShelleyTx"
+   },
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     349,
+     362
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "808e400545729b1246ba4393c69326ec4a04a730",
+    "symbol": "reapplyShelleyTx"
+   },
+   {
+    "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+    "lines": [
+     372,
+     385
+    ],
+    "repository": "IntersectMBO/ouroboros-consensus",
+    "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+    "symbol": "reapplyShelleyTx"
+   }
+  ],
+  "def node.mempool.ConwayPoolLedger#reapplyTranslated": null,
+  "def node.mempool.ConwayPoolLedger#utxo": null,
+  "def node.mempool.ConwayPoolLedger#withUtxo": null,
+  "def node.mempool.ConwayPoolLedger.isIncorrectClaimedFlag": null,
+  "def node.mempool.ConwayPoolLedger.of": null,
+  "def node.mempool.DijkstraLedger#admit": null,
+  "def node.mempool.DijkstraLedger#era": null,
+  "def node.mempool.DijkstraLedger#phase1": null,
+  "def node.mempool.DijkstraLedger#phase2": null,
+  "def node.mempool.DijkstraLedger#reapply": null,
+  "def node.mempool.DijkstraLedger#utxo": null,
+  "def node.mempool.DijkstraLedger#withUtxo": null,
+  "def node.mempool.DijkstraLedger.of": null,
+  "def node.mempool.DijkstraLedger.readSet": null,
+  "def node.mempool.DijkstraState#admit": null,
+  "def node.mempool.DijkstraState#applyFull": null,
+  "def node.mempool.DijkstraState#applyIntervening": null,
+  "def node.mempool.DijkstraState#phase1": null,
+  "def node.mempool.DijkstraState#phase2": null,
+  "def node.mempool.DijkstraState#protocolMajor": null,
+  "def node.mempool.DijkstraState#reapply": [
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+    "lines": [
+     420,
+     440
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "reapplyValidatedTx"
+   },
+   {
+    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Mempool.hs",
+    "lines": [
+     298,
+     323
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "defaultReapplyValidatedTx"
+   }
+  ],
+  "def node.mempool.DijkstraState#reapplyIntervening": null,
+  "def node.mempool.DijkstraState#utxo": null,
+  "def node.mempool.DijkstraState#withUtxo": null,
+  "def node.mempool.DijkstraState.isIncorrectClaimedFlag": null,
+  "def node.mempool.DijkstraState.of": null,
+  "def node.mempool.DijkstraState.readSet": null,
+  "def node.mempool.DijkstraState.refScriptsSize": [
+   {
+    "file": "eras/conway/impl/src/Cardano/Ledger/Conway/UTxO.hs",
+    "lines": [
+     161,
+     170
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+    "symbol": "txNonDistinctRefScriptsSize"
+   }
+  ],
+  "def node.mempool.PoolLedger#epoch": null,
+  "def node.mempool.PoolLedger#era": null,
+  "def node.mempool.PoolLedger#params": null,
+  "def node.mempool.PoolLedger#utxo": null,
+  "def node.mempool.PoolLedger#withUtxo": null,
+  "def node.mempool.PoolLedger.Failure#stop": null,
+  "def node.mempool.PoolLedger.at": null,
+  "def node.mempool.PoolLedger.of": null,
+  "def node.mempool.PoolLedger.ticked": null,
+  "enum node.mempool.PoolLedger.Failure": null,
+  "object node.mempool.ConwayPoolLedger": null,
+  "object node.mempool.DijkstraLedger": null,
+  "object node.mempool.DijkstraState": null,
+  "object node.mempool.PoolLedger": null,
+  "trait node.mempool.PoolLedger": null
+ },
+ "entries": {
+  "class node.mempool.EarlierPoolLedger": {
+   "class": "Mirror",
+   "digest": "056022335c81a7fd",
+   "evidence": [
+    "ReferenceRefusalSuite"
+   ],
+   "note": "the pool's ledger before Conway as a record of what the era's ApplyTx reads of the ticked ledger state (TickedShelleyLedgerState's new-epoch state): its ledger state, chain account and epoch (mkMempoolState, mkMempoolEnv), with the parameters read into the era's once and the state's layout; the reference keeps the ticked state whole and reads them in applyShelleyTx and reapplyShelleyTx. Its private helpers are applyShelleyTx's body: applyTxWithFullValidation at mkMempoolEnv of the slot, the ledger after it written back, LEDGER's failures the era's ApplyTxError. The operations of LedgerSupportsMempool are its members' entries (admit, reapply, phase1)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Ledger.hs",
+     "lines": [
+      532,
+      543
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "TickedShelleyLedgerState"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      288,
+      323
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "applyShelleyTx"
+    }
+   ]
+  },
+  "def node.mempool.EarlierPoolLedger#admit": {
+   "class": "Mirror",
+   "digest": "d7e2380f3428b864",
+   "evidence": [
+    "EraMempoolSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "MempoolInterventionSuite"
+   ],
+   "note": "applyShelleyTx through the era's applyShelleyBasedTx: as received to Mary, applyAlonzoBasedTx's flag correction from Alonzo",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      288,
+      323
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "applyShelleyTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Eras.hs",
+     "lines": [
+      222,
+      273
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "applyAlonzoBasedTx"
+    }
+   ]
+  },
+  "def node.mempool.EarlierPoolLedger#phase1": {
+   "class": "Mirror",
+   "digest": "cdf030085779f708",
+   "evidence": [
+    "EraMempoolSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite",
+    "MempoolInterventionSuite"
+   ],
+   "note": "txMeasurePhase1 of the era's TxLimits instance",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      522,
+      544
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txMeasurePhase1"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      668,
+      677
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txMeasurePhase1"
+    }
+   ]
+  },
+  "def node.mempool.EarlierPoolLedger#reapply": {
+   "class": "Mirror",
+   "digest": "4835d44c56d272a9",
+   "evidence": [
+    "EraMempoolSuite",
+    "EarlierMempoolDifferentialSuite",
+    "ReferenceRefusalSuite"
+   ],
+   "note": "reapplyShelleyTx of the build: SL.reapplyTx under 11.1 (82ecba32), SL.reapplyValidatedTx under 11.2 (808e4005) and the Leios build (d91b3557), each at mkMempoolEnv of the slot (LedgerMempoolRun.reapply)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      325,
+      348
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "reapplyTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      349,
+      372
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "808e400545729b1246ba4393c69326ec4a04a730",
+     "symbol": "reapplyValidatedTx"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      372,
+      395
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "reapplyValidatedTx"
+    }
+   ]
+  },
+  "def node.mempool.EarlierPoolLedger#reapplyTranslated": {
+   "class": "Mirror",
+   "digest": "7f7a3ac5c550e7e7",
+   "evidence": [
+    "EraMempoolSuite"
+   ],
+   "note": "a held transaction translated across a boundary, reapplied as 11.1's reapplyShelleyTx reapplies it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      325,
+      348
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "reapplyShelleyTx"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.mempool.EarlierPoolLedger#era",
+    "def node.mempool.EarlierPoolLedger#heldOfEra",
+    "def node.mempool.EarlierPoolLedger#ofEra",
+    "def node.mempool.EarlierPoolLedger#params",
+    "def node.mempool.EarlierPoolLedger#read",
+    "def node.mempool.EarlierPoolLedger#utxo",
+    "def node.mempool.EarlierPoolLedger#withUtxo",
+    "def node.mempool.EarlierPoolLedger.of",
+    "object node.mempool.EarlierPoolLedger"
+   ],
+   "reason": "the pool ledger's plumbing before Conway (#85): its era and parameters in the node's record, the UTxO handle the store completes, the read of a flat-read transaction into the era's types in the ledger's layout, the type evidence that a read or held transaction is of the ledger's era, and the constructor that reads the parameters into the era's: the reference's GenTx is already the era's, so none has a counterpart"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/PoolLedger.scala"
+}

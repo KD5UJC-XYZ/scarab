@@ -70,7 +70,7 @@ operations per second (`opsPerSecond`); exit code 0 when all pass. It runs on th
 ```sh
 java --sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
   -cp "$(cat node/target/runtime-classpath.txt)" xyz.kd5ujc.scarab.node.Main follow \
-  (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> | --topology <topology.json>) [options]
+  (--network preview|preprod|mainnet | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> | --topology <topology.json>)) [options]
 ```
 
 (Inside the JDK image with the checkout mounted, or on a host with JDK 25: a developer's path, with JVM options on its
@@ -106,4 +106,5 @@ Each topic of this guide has a page of its own; the section names below are the 
 | [Fuzzing the decoders](running/fuzzing.md) | Fuzzing the decoders (roadmap K3) |
 | [Timing of the secret paths](running/secret-timing.md) | What it measures (and does not cover); The nightly check; What a result means, and what to do; Running it by hand |
 | [Capture and the devnet scenarios](running/devnet.md) | `capture`: recording blocks; Devnet scenarios (`scripts/devnet.py`) |
+| [A local devnet with Docker Compose](running/devnet-compose.md) | From a release; From a checkout; What they run; Using it; Stopping, keeping and removing; The network; Your own build of Scarab; The check; When the reference is re-pinned |
 | [Conformance reports for node-diversity-conformance](running/conformance.md) | Running a scenario locally; Names and the reports repository; Publishing on demand (and setting up the reports repository and its key); Moving to a newer corpus |

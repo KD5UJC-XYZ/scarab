@@ -1,0 +1,12 @@
+{
+ "baseline": {
+  "def node.ntc.MirrorAnswers.epochState": null,
+  "def node.ntc.MirrorAnswers.newEpochState": null,
+  "def node.ntc.MirrorRefusal.unanswered": null,
+  "enum node.ntc.MirrorRefusal": null,
+  "given node.ntc.MirrorRefusal.given_Show_MirrorRefusal": null,
+  "object node.ntc.MirrorAnswers": null,
+  "object node.ntc.MirrorRefusal": null
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/MirrorAnswers.scala"
+}

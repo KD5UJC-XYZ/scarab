@@ -1,0 +1,372 @@
+{
+ "baseline": {
+  "class node.mempool.Capacity.EndorserBlockReferencesOverWire": null,
+  "def node.mempool.Capacity.-": null,
+  "def node.mempool.Capacity.Shape#project": null,
+  "def node.mempool.Capacity.Shape.of": null,
+  "def node.mempool.Capacity.component": null,
+  "def node.mempool.Capacity.dijkstraMeasure": null,
+  "def node.mempool.Capacity.exceeded": null,
+  "def node.mempool.Capacity.fits": null,
+  "def node.mempool.Capacity.measure": null,
+  "def node.mempool.Capacity.phase1": null,
+  "enum node.mempool.Capacity.Shape": null,
+  "object node.mempool.Capacity": null,
+  "object node.mempool.Capacity.Shape": null
+ },
+ "entries": {
+  "def node.mempool.Capacity.blockUnit": {
+   "class": "Deviation",
+   "digest": "89d60012c9a700ee",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "blockCapacityConwayMeasure of the 11.1 build: the body size less fixedBlockBodyOverhead (txsMaxBytes) and the block's execution units (blockCapacityAlonzoMeasure), and the reference-script bytes of a block, Conway's ppMaxRefScriptSizePerBlockG, the constant 1 MiB (RefScripts.MaxRefScriptSizePerBlock). The structure differs at one boundary: the reference subtracts in Word32, so a body size under 1,024 bytes wraps to nearly 2^32, where Scarab clamps at 0, within #845's approved exact capacity by the owner's decision of 2026-12-05 (the record); no network's parameters reach it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      688,
+      702
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "blockCapacityConwayMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      577,
+      588
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "blockCapacityAlonzoMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      390,
+      400
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txsMaxBytes"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/PParams.hs",
+     "lines": [
+      982,
+      982
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ppMaxRefScriptSizePerBlockG"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.dijkstraBlockUnit": {
+   "class": "Deviation",
+   "digest": "a180c852e9729d04",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "blockCapacityTxMeasure of Dijkstra in the Leios build, Conway's blockCapacityConwayMeasure: the body size less fixedBlockBodyOverhead, the block's execution units, and the reference-script bytes of a block, which Dijkstra reads from its parameters (ppMaxRefScriptSizePerBlockG). The structure differs as blockUnit's does: under 1,024 bytes of body Scarab clamps at 0 where the reference's Word32 subtraction wraps, within #845's approved exact capacity (the owner's decision of 2026-12-05, the record)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      995,
+      1001
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "blockCapacityTxMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      763,
+      777
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "blockCapacityConwayMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      645,
+      656
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "blockCapacityAlonzoMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      437,
+      447
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "txsMaxBytes"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      1195,
+      1195
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ppMaxRefScriptSizePerBlockG"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.endorserBlockCapacity": {
+   "class": "Gap",
+   "digest": "40bd7ddb0e0f5cf8",
+   "note": "leiosEndorserBlockCapacity with guardLeiosWireLimit, as the reference has them: the closure from maxEndorserBlockTxsSize, maxEndorserBlockExUnits and maxRefScriptSizePerEndorserBlock, the references from maxEndorserBlockReferencesSize less the widest head of a body (leiosReferencesCapacity), and parameters the wire cannot carry a typed failure that stops the node where the reference calls error. The forger takes it as Dijkstra's ebCapacityTxMeasure, which in the Leios build (d91b3557) is zero unless leiosQuorumPossible: the seats of the epoch's committee that hold a voting key weigh at least leiosQuorumStakeThreshold. Scarab has no such guard, so it forges an endorser block no committee can certify (the line of #1573; #1663 adds the guard)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      1010,
+      1012
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "ebCapacityTxMeasure"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      891,
+      899
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "leiosQuorumPossible"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      903,
+      930
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "leiosEndorserBlockCapacity"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      941,
+      956
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "guardLeiosWireLimit"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.endorserBlockReservation": {
+   "class": "Gap",
+   "digest": "3afaf1d552295b21",
+   "note": "mempoolEbReservation of ebCapacityTxMeasure under Dijkstra: the closure part of the endorser-block capacity, unscaled. The reference's capacity, and so its reservation, is zero while leiosQuorumPossible fails; Scarab's is the whole closure, so the pool keeps room for an endorser block that no committee can certify: endorserBlockCapacity's Gap",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      1013,
+      1014
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "mempoolEbReservation"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      1010,
+      1012
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "ebCapacityTxMeasure"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.of": {
+   "class": "Deviation",
+   "digest": "6a45d779861a6d7e",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "both overloads: computeMempoolCapacity of Conway's parameters, and of the pool ledger's era in the measure the hard-fork combinator injects it into (Shape: bytes alone to Mary, execution units from Alonzo, reference-script bytes from Conway); under Dijkstra the Leios build's, one ranking block (dijkstraBlockUnit) plus the endorser-block reservation the DijkstraLedger holds (endorserBlockReservation, whose Gap it carries). The structure differs where the reference works in Word32: its count rounds down where rounding up would overflow and its capacity's bytes wrap, while Scarab's are exact, the approved deviation of #845. It also counts one unit where a unit holds no transaction bytes and the reference, given an override, divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-6747479546",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
+     "lines": [
+      56,
+      79
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "computeMempoolCapacity"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
+     "lines": [
+      69,
+      95
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "computeMempoolCapacity"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/CanHardFork.hs",
+     "lines": [
+      226,
+      251
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "hardForkInjTxMeasurePhase1"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/CanHardFork.hs",
+     "lines": [
+      253,
+      278
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "hardForkInjTxMeasurePhase2"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.ofDijkstra": {
+   "class": "Deviation",
+   "digest": "3639d8b58e3d0b28",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
+   "note": "computeMempoolCapacity under Dijkstra in the Leios build: the unit one ranking block (dijkstraBlockUnit) plus one endorser block's reservation (endorserBlockReservation, whose Gap it carries), the override counted in units of their bytes together. The structure differs as of's does: exact where the reference works in Word32 (#845), and one unit where a unit holds no transaction bytes and the reference divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-6747479546",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
+     "lines": [
+      69,
+      95
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "computeMempoolCapacity"
+    }
+   ]
+  },
+  "val node.mempool.Capacity.DefaultBlocks": {
+   "class": "Mirror",
+   "digest": "a6f506dfe569c2cd",
+   "evidence": [
+    "MempoolMeasureSuite",
+    "LocalMonitorSuite"
+   ],
+   "note": "the count computeMempoolCapacity takes without an override (NoMempoolCapacityBytesOverride -> 2): blocks at 82ecba32, units of a ranking block and an endorser block's reservation at d91b3557",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
+     "lines": [
+      62,
+      69
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "computeMempoolCapacity"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
+     "lines": [
+      76,
+      85
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "computeMempoolCapacity"
+    }
+   ]
+  },
+  "val node.mempool.Capacity.FixedBlockBodyOverhead": {
+   "class": "Mirror",
+   "digest": "c7a8f0f36bc3148d",
+   "evidence": [
+    "MempoolMeasureSuite"
+   ],
+   "note": "fixedBlockBodyOverhead, 1,024 bytes, at the consensus of the 11.1 build and of the Leios build",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      176,
+      177
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "fixedBlockBodyOverhead"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      211,
+      212
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "fixedBlockBodyOverhead"
+    }
+   ]
+  },
+  "val node.mempool.Capacity.PerTxOverhead": {
+   "class": "Mirror",
+   "digest": "67d22b6a13bb949a",
+   "evidence": [
+    "MempoolMeasureSuite"
+   ],
+   "note": "perTxOverhead, 4 bytes, at the consensus of the 11.1 build and of the Leios build",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      180,
+      181
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "perTxOverhead"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      215,
+      216
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "symbol": "perTxOverhead"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/Capacity.scala"
+}

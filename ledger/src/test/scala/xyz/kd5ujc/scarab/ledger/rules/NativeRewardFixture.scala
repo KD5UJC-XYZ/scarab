@@ -36,6 +36,7 @@ object NativeRewardFixture extends Assertions:
         active,
         network,
         systemStart = xyz.kd5ujc.scarab.ledger.SystemStart(java.time.Instant.EPOCH),
+        alonzo = xyz.kd5ujc.scarab.ledger.TestLedger.alonzoUpgrade,
         kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
       ),
       EpochGeometry(

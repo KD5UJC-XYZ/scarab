@@ -1,0 +1,41 @@
+{
+ "baseline": {
+  "def node.ntc.ConwayFailureCbor.NoReferenceEncoding#message": null,
+  "def node.ntc.ConwayFailureCbor.applyTxError": null,
+  "def node.ntc.ConwayFailureCbor.certs": null,
+  "def node.ntc.ConwayFailureCbor.described": null,
+  "def node.ntc.ConwayFailureCbor.gov": null,
+  "def node.ntc.ConwayFailureCbor.ledger": null,
+  "def node.ntc.ConwayFailureCbor.utxo": null,
+  "def node.ntc.ConwayFailureCbor.utxos": null,
+  "def node.ntc.ConwayFailureCbor.utxow": null,
+  "enum node.ntc.ConwayFailureCbor.NoReferenceEncoding": null,
+  "object node.ntc.ConwayFailureCbor": null,
+  "type node.ntc.ConwayFailureCbor.Unencodable": null
+ },
+ "entries": {
+  "val node.ntc.ConwayFailureCbor.addrOrder": {
+   "class": "Mirror",
+   "digest": "9454a745059af9e0",
+   "evidence": [
+    "ConwayFailureCborSuite",
+    "LedgerFailureCborSuite"
+   ],
+   "note": "the derived Ord Addr of Shelley addresses: network, payment credential, stake reference",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      167,
+      170
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Addr"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/ConwayFailureCbor.scala"
+}

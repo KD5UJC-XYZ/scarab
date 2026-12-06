@@ -146,9 +146,8 @@ object AllegraTx:
     * cardano-ledger f649f975). The one read refused is the translation's refusal. Each part keeps
     * its bytes, so the id is Shelley's. A pool's parameters are read in `layout`.
     *
-    * Nothing calls it yet: the reference's only consumer is the mempool's injection of an earlier
-    * era's transaction (`hardForkInjectTxs`, ouroboros-consensus 82ecba329
-    * `Cardano/CanHardFork.hs:182-224`).
+    * Its consumer, as the reference's, is the mempool's injection of an earlier era's transaction
+    * (`hardForkInjectTxs`, ouroboros-consensus 82ecba329 `Cardano/CanHardFork.hs:182-224`).
     */
   def translate(
       shelley: xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx,
