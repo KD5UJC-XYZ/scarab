@@ -132,6 +132,21 @@ def pool_configuration(config):
     return {**config, "TraceOptions": POOL_TRACE_OPTIONS}
 
 
+TX_INBOUND = "TxSubmission.TxInbound"
+
+
+def with_tx_submission_logic(config, logic):
+    """`config` (create-env's configuration, parsed) with `TxSubmissionLogicVersion` set to `logic` ("V1" or "V2"),
+    read by cardano-node 11.1.3 (`PartialNodeConfiguration`), and the inbound side's traces at `Debug`, among them
+    `TraceTxSubmissionCollected` with the number of bodies each reply carried (ouroboros-network c45735a5
+    `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs` 19-23). The node's default options are written out,
+    as a non-empty `TraceOptions` replaces them; a configuration that already sets trace options is refused."""
+    if config.get("TraceOptions"):
+        raise ValueError(f"the reference configuration already sets TraceOptions: {sorted(config['TraceOptions'])}")
+    return {**config, "TxSubmissionLogicVersion": f"TxSubmissionLogic{logic}",
+            "TraceOptions": {**DEFAULT_TRACE_OPTIONS, TX_INBOUND: {"severity": "Debug"}}}
+
+
 def single_hash(text):
     """The one block hash in `text`, or None when it holds none or more than one."""
     found = set(HASH.findall(text))
