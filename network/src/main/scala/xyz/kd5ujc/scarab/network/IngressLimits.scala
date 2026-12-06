@@ -57,8 +57,8 @@ object IngressLimits:
     * outstanding, `leiosNotifyPipelineDepth` of them, each of `maxLeiosNotifyReplyBytes`
     * (ouroboros-consensus a65b396b
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:267-277`),
-    * and `leiosFetchProtocolLimits`, `maxLeiosFetchIngressBytes`, the bytes of five closures of 12 MB
-    * (`Network/NodeToNode/LeiosFetch.hs:181-184`, `Network/LeiosFetch.hs:39-40`), each with the
+    * and `leiosFetchProtocolLimits`, `maxLeiosFetchIngressBytes`, the bytes of five closures of 12
+    * MB (`Network/NodeToNode/LeiosFetch.hs:181-184`, `Network/LeiosFetch.hs:39-40`), each with the
     * margin added.
     */
   val LeiosNotifyBytes: Long =
