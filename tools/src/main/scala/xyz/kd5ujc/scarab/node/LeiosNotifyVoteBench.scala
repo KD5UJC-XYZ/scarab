@@ -143,8 +143,9 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                 Resource.pure(acquired),
                 IO.pure(None),
-                // every slot begins now, so nothing is too old to relay
-                _ => IO.realTimeInstant.map(LeiosNotifyHandling.picos)
+                // every slot begins now, so nothing is too old to relay, and no vote is due
+                _ => IO.realTimeInstant.map(LeiosNotifyHandling.picos),
+                _ => IO.pure(Some(BigInt(10).pow(30)))
               )
               server <- Fibers
                 .scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(

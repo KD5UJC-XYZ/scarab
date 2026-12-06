@@ -214,7 +214,14 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     (Queue.unbounded[IO, LeiosEbNotification], Queue.unbounded[IO, Vote]).flatMapN(
       (acquired, voted) =>
         LeiosNotifyRelay
-          .server(central, Resource.pure(acquired), Resource.pure(voted), immutable.get, onset)
+          .server(
+            central,
+            Resource.pure(acquired),
+            Resource.pure(voted),
+            immutable.get,
+            onset,
+            deadline
+          )
           .flatTap(_.pump.background)
           .allocated
           .flatMap((replies, release) =>
@@ -323,12 +330,19 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unused
     def promoteToImmutable(points: Vector[EbPoint])(using Raise[IO, LeiosStoreError]) = unused
 
-  private val schedules: Vector[Vector[Step]] =
+  private def generated(gen: Gen[Vector[Step]], from: Long): Vector[Vector[Step]] =
     (0 until Schedules).toVector.map(n =>
-      scheduleGen
-        .apply(Gen.Parameters.default.withSize(Steps), Seed(n.toLong))
+      gen
+        .apply(Gen.Parameters.default.withSize(Steps), Seed(from + n))
         .getOrElse(fail(s"schedule $n was not generated"))
     )
+
+  private val schedules: Vector[Vector[Step]] = generated(scheduleGen(Requests.Ample), 0)
+
+  /** Schedules whose peers hold few requests, so that the servers drop announcements, offers and
+    * votes for want of one.
+    */
+  private val scarce: Vector[Vector[Step]] = generated(scheduleGen(Requests.Scarce), 1000)
 
   test("every reply the servers send passes an rc-2026w49 client's checks, over seeded schedules") {
     schedules.traverse(run(RelayRule.Node)).map { results =>
@@ -337,6 +351,19 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       // the schedules exercise what they are for: offers and votes reach the peers
       assert(results.map(_.offers).sum > 0, "no schedule offered anything")
       assert(results.map(_.votes).sum > 0, "no schedule relayed a vote")
+    }
+  }
+
+  test(
+    "a peer holding few requests is sent what it can take, nothing an rc-2026w49 client refuses"
+  ) {
+    // an announcement dropped for want of a request leaves its offers and votes unsent too: none
+    // reaches the peer without its announcement (`ExnLeiosBlockOfferWithoutAnnouncement`,
+    // `ExnLeiosVoteWithoutAnnouncement`)
+    scarce.traverse(run(RelayRule.Node)).map { results =>
+      val violations = results.zipWithIndex.flatMap((j, n) => j.violations.map(n -> _))
+      assertEquals(violations.take(5), Vector.empty)
+      assert(results.map(_.offers).sum > 0, "no schedule offered anything")
     }
   }
 
@@ -365,6 +392,12 @@ object LeiosNotifyRelayPropertySuite:
   /** The steps of each schedule. */
   val Steps: Int = 60
 
+  /** How many requests a downstream peer holds: plenty, as a client keeps its pipeline full, or
+    * few.
+    */
+  enum Requests:
+    case Ample, Scarce
+
   /** How the announcement of a roll-forward is relayed: by the node's ChainSync handling, or by
     * rc-2026w47's rule, which relays it whatever its age.
     */
@@ -376,6 +409,10 @@ object LeiosNotifyRelayPropertySuite:
 
   /** The onset of a slot, one second each from the Unix epoch, in picoseconds. */
   val onset: BigInt => IO[BigInt] = slot => IO.pure(slot * Picos)
+
+  /** The end of a slot's vote window, as the immutable tip places it ([[WindowUntil]]). */
+  val deadline: Word64 => IO[Option[BigInt]] = slot =>
+    IO.pure(Some((slot.toBigInt + WindowUntil) * Picos))
 
   /** The most bytes an endorser block may have, the bound a client holds an offer to. */
   val MaxEbBodySize: BigInt = 512000
@@ -424,7 +461,7 @@ object LeiosNotifyRelayPropertySuite:
     case Drain
 
   /** A schedule: its steps, built with the clock they will run at, from slot `Start`. */
-  val scheduleGen: Gen[Vector[Step]] =
+  def scheduleGen(requests: Requests): Gen[Vector[Step]] =
     final case class Built(
         now: BigInt,
         next: Int,
@@ -494,24 +531,47 @@ object LeiosNotifyRelayPropertySuite:
               )
           )
         ),
+        // a vote counted, or cast, late: after its window opened, at any time since, as a vote whose
+        // verification was slow, or the node's own cast late
+        1 -> some(b.announced.filter(a => b.now >= a.slot + WindowFrom)).flatMap(
+          _.fold(Gen.const(b))(a =>
+            Gen
+              .choose(0, 40)
+              .map(seat =>
+                if b.seats.contains(a.slot -> seat) then b
+                else b.copy(seats = b.seats + (a.slot -> seat)).and(Step.Voted(a.id, seat))
+              )
+          )
+        ),
         // a vote is cast 3 L_hdr after its slot began: the clock moved into the window
         2 -> Gen.choose(3, 12).map(b.advanced),
-        3 -> Gen
-          .zip(Gen.oneOf(Peers), Gen.choose(1, 8))
+        (requests match
+          case Requests.Ample  => 3
+          case Requests.Scarce => 2
+        ) -> Gen
+          .zip(
+            Gen.oneOf(Peers),
+            requests match
+              case Requests.Ample  => Gen.choose(1, 8)
+              case Requests.Scarce => Gen.choose(1, 2)
+          )
           .map((p, n) => b.and(Step.Requests(p, n))),
         1 -> Gen
           .zip(Gen.oneOf(Peers), Gen.choose(LagFloor, LagCeiling))
           .map((p, lag) => b.and(Step.Reconnect(p, lag))),
         1 -> Gen.choose(b.now - 3000, b.now).map(s => b.and(Step.ImmutableTip(s)))
       )
+    val initial = requests match
+      case Requests.Ample  => 8
+      case Requests.Scarce => 2
     Gen.sized(n =>
       (1 to n)
         .foldLeft(
           Gen.const(
             Built(BigInt(Start.toSeconds), 1, Vector.empty, Set.empty, Vector.empty)
               // every peer holds requests from the start, as a client keeps them outstanding
-              .and(Step.Requests(0, 8))
-              .and(Step.Requests(1, 8))
+              .and(Step.Requests(0, initial))
+              .and(Step.Requests(1, initial))
           )
         )((acc, _) => acc.flatMap(step))
         .map(_.steps)

@@ -216,12 +216,17 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       )
     )
     val credited = LeiosNotifyOutgoing.empty.copy(credits = 2)
-    assertEquals(credited.voting(vote), credited)
+    assertEquals(credited.voting(vote, ShouldRelay.DoRelay), credited)
     val sent = credited.announcing(first).getOrElse(fail("no credit"))
-    assertEquals(sent.voting(vote).messages.toList.lastOption, Some(Reply.Votes(Vector(vote))))
+    assertEquals(
+      sent.voting(vote, ShouldRelay.DoRelay).messages.toList.lastOption,
+      Some(Reply.Votes(Vector(vote)))
+    )
+    // nor past its deadline (`recordVote`, a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:349-364`)
+    assertEquals(sent.voting(vote, ShouldRelay.DoNotRelay), sent)
     // nor for a block announced to the peer but pruned since
     val pruned = sent.prunedTo(Some(w64(first.fields.point.slot.toBigInt + 1)))
-    assertEquals(pruned.voting(vote), pruned)
+    assertEquals(pruned.voting(vote, ShouldRelay.DoRelay), pruned)
   }
 
   test("a wake left by a reply already taken does not hide a reply queued after it") {
@@ -340,7 +345,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         acquired.notifications.subscribe,
         LeiosVotesSuite.noVotes,
         IO.pure(tip),
-        LeiosNotifyRelaySuite.justBegun
+        LeiosNotifyRelaySuite.justBegun,
+        LeiosNotifyRelaySuite.neverDue
       )
       .flatTap(replies => replies.pump.background)
 
@@ -573,7 +579,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             acquired.notifications.subscribe,
             Resource.pure(voted),
             IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun
+            LeiosNotifyRelaySuite.justBegun,
+            LeiosNotifyRelaySuite.neverDue
           )
           .use { b =>
             for
@@ -624,7 +631,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             Resource.pure(notified),
             Resource.pure(voted),
             IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun
+            LeiosNotifyRelaySuite.justBegun,
+            LeiosNotifyRelaySuite.neverDue
           )
           .use { b =>
             for
@@ -673,7 +681,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             Resource.pure(notified),
             Resource.pure(voted),
             IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun
+            LeiosNotifyRelaySuite.justBegun,
+            LeiosNotifyRelaySuite.neverDue
           )
           .use { b =>
             credited(b, credits + 1) *>
@@ -760,7 +769,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
             acquired.notifications.subscribe,
             LeiosVotesSuite.noVotes,
             IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun
+            LeiosNotifyRelaySuite.justBegun,
+            LeiosNotifyRelaySuite.neverDue
           )
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:
@@ -848,3 +858,9 @@ object LeiosNotifyRelaySuite:
     * announcement and offer is as young as it can be, and relayed ([[ShouldRelay.ofAge]]).
     */
   val justBegun: BigInt => IO[BigInt] = _ => IO.realTimeInstant.map(LeiosNotifyHandling.picos)
+
+  /** The deadline of every vote: none passes before the year 10,000, so every vote is relayed by
+    * its time.
+    */
+  val neverDue: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 => IO[Option[BigInt]] =
+    _ => IO.pure(Some(BigInt(10).pow(30)))

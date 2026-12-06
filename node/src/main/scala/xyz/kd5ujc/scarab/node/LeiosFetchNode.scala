@@ -45,6 +45,7 @@ final class LeiosFetchNode[F[_]] private (
     central: LeiosChainSync.Central[F],
     onset: BigInt => F[Option[FiniteDuration]],
     slotOnset: BigInt => F[BigInt],
+    voteDeadline: Word64 => F[Option[BigInt]],
     fatal: LeiosStoreError => F[Unit],
     notifications: Resource[F, Queue[F, LeiosEbNotification]],
     immutableTip: F[Option[Word64]]
@@ -205,10 +206,11 @@ final class LeiosFetchNode[F[_]] private (
   /** The replies of one run of the LeiosNotify server (`hLeiosNotifyServer`, `NodeToNode.hs`
     * 769-936 at ouroboros-consensus 2416493b; [[LeiosNotifyRelay.server]]): the announcements the
     * node relays, the offers of what its store acquires while the announcement at their point is
-    * relayed, and the votes of `votes`, the vote state's subscription ([[LeiosVotes.subscribe]]).
+    * relayed, and the votes of `votes`, the vote state's subscription ([[LeiosVotes.subscribe]]),
+    * until their deadline.
     */
   def notifier(votes: Resource[F, Queue[F, Vote]]): Resource[F, LeiosNotifyServer.Replies[F]] =
-    LeiosNotifyRelay.server(central, notifications, votes, immutableTip, slotOnset)
+    LeiosNotifyRelay.server(central, notifications, votes, immutableTip, slotOnset, voteDeadline)
 
   /** `processAnnouncementCentrally` of an announcement that is not a peer's ChainSync roll-forward,
     * such as one the node forged (`ForgedLocally`, `LeiosDemoLogic.hs` 1784-1853 and 2399-2425):
@@ -288,10 +290,11 @@ object LeiosFetchNode:
     * places a slot on the wall clock since the system start, and `slotOnset` in picoseconds since
     * the Unix epoch, which the age of an announcement is read from. Its LeiosNotify servers
     * ([[notifier]]) offer from `notifications`, the store's, pruned to the slot of the immutable
-    * tip `immutableTipNow` reads. A body's transactions are pulled from the node's mempool through
-    * `pull` ([[LeiosMempoolPull]]), as the reference's fetch clients pull them
-    * (`Ouroboros/Consensus/Network/NodeToNode.hs` 950-952 at 2416493b), and its handlers keep the
-    * node's transaction cache `txCache` ([[LeiosTxCache]]).
+    * tip `immutableTipNow` reads, and relay a vote until the end of its election slot's vote
+    * window, `voteDeadline`, in picoseconds since the Unix epoch. A body's transactions are pulled
+    * from the node's mempool through `pull` ([[LeiosMempoolPull]]), as the reference's fetch
+    * clients pull them (`Ouroboros/Consensus/Network/NodeToNode.hs` 950-952 at 2416493b), and its
+    * handlers keep the node's transaction cache `txCache` ([[LeiosTxCache]]).
     */
   def create[F[_]: Async](
       store: LeiosStore[F],
@@ -302,6 +305,7 @@ object LeiosFetchNode:
       defect: Throwable => F[Unit],
       onset: BigInt => F[Option[FiniteDuration]],
       slotOnset: BigInt => F[BigInt],
+      voteDeadline: Word64 => F[Option[BigInt]],
       notifications: Resource[F, Queue[F, LeiosEbNotification]],
       immutableTipNow: F[Option[Word64]],
       pull: LeiosMempoolPull[F],
@@ -331,6 +335,7 @@ object LeiosFetchNode:
         central,
         onset,
         slotOnset,
+        voteDeadline,
         fatal,
         notifications,
         immutableTipNow

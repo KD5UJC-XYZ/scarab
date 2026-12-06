@@ -178,6 +178,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 IO.raiseError,
                 _ => IO.pure(None),
                 LeiosNotifyRelaySuite.justBegun,
+                LeiosNotifyRelaySuite.neverDue,
                 acquired.notifications.subscribe,
                 IO.pure(None),
                 LeiosMempoolPull.none[IO],

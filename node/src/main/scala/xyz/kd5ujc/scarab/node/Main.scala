@@ -2408,6 +2408,35 @@ object Main extends IOApp:
       // the same onset in picoseconds since the Unix epoch, which an announcement's age is read from
       slotOnset = (slot: BigInt) =>
         headers.slotClock.geometry.map(g => LeiosNotifyHandling.picos(g.slotStart(slot)))
+      // the end of an election slot's vote window, in picoseconds since the Unix epoch, as the
+      // immutable tip places it (`voteUntil` of `leiosVoteWindow`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:434-447`), which the
+      // LeiosNotify servers relay a vote until; none where that tip has no Leios view of the slot
+      voteDeadline = (slot: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =>
+        chain.ref.get.map(c =>
+          headers.rules.slotOnset(c.anchor.state, c.anchor.block, slot.toBigInt) match
+            case xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known(onsetPicos) =>
+              headers.rules.leiosViews
+                .flatMap(views =>
+                  LeiosVoteElections
+                    .ofView(views(c.anchor.state, c.anchor.block, slot.toBigInt))
+                    .toOption
+                )
+                .flatMap {
+                  case xyz.kd5ujc.scarab.consensus.leios.VoteElection.Leios(_, periods) =>
+                    Some(
+                      xyz.kd5ujc.scarab.consensus.leios.VoteWindow
+                        .of(periods, onsetPicos)
+                        .untilPicos
+                    )
+                  case xyz.kd5ujc.scarab.consensus.leios.VoteElection.WithoutLeios |
+                      xyz.kd5ujc.scarab.consensus.leios.VoteElection.OutsideHorizon =>
+                    None
+                }
+            case xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Unknown(_) |
+                xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Invalid(_) =>
+              None
+        )
       // the immutable tip's slot (`getImmTipSlot`, `NodeKernel.hs:1206-1215` at
       // ouroboros-consensus 2416493b), which the LeiosNotify servers prune what they announced to
       immutableTipSlot = chain.ref.get.map(
@@ -2439,6 +2468,7 @@ object Main extends IOApp:
             cause => fatalSink(Fatal.Defect(cause)),
             onset,
             slotOnset,
+            voteDeadline,
             blockPool.leios.notifications.subscribe,
             immutableTipSlot,
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),

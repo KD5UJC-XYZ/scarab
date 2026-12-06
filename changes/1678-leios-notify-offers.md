@@ -9,3 +9,5 @@
 - The announcement of a header the node's ChainSync accepts, or its forge builds, is relayed only while at most
   `maxAnnouncementAgeSend` old, as one received over LeiosNotify already was and as rc-2026w49 relays on every
   path. Before, a node catching up relayed old announcements, which an rc-2026w49 peer answers by disconnecting.
+- A vote is relayed over LeiosNotify only until the end of its window, as rc-2026w49's relay log keeps it, so a vote
+  the node counts or casts late is not sent to a peer that would disconnect the node for it.

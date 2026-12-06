@@ -119,6 +119,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               IO.raiseError,
               _ => IO.pure(None),
               slotOnset,
+              LeiosNotifyRelaySuite.neverDue,
               acquired.notifications.subscribe,
               IO.pure(None),
               LeiosMempoolPull.none[IO],
