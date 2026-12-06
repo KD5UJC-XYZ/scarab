@@ -143,7 +143,10 @@ object LeiosNotifyPipelined:
       LeiosNotify.encode(message).fold(e => illegal(ProtocolError.Leios(e)), channel.send)
     // through the capability of the fiber that receives, so a reply's refusal is that fiber's
     def receive(state: LeiosNotify.State)(using Raise[F, NetworkError]): F[LeiosNotify.Message] =
-      channel.recv(LeiosNotify.SmallByteLimit)(LeiosNotify.incremental(state))
+      // `byteLimitsLeiosNotify` of the state received in, Busy or Quit
+      channel.recv(LeiosNotify.byteLimit(state).getOrElse(LeiosNotify.SmallByteLimit))(
+        LeiosNotify.incremental(state)
+      )
     // the fibers that read ahead end with the conversation
     Supervisor[F](await = false).use { supervisor =>
       (

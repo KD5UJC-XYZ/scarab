@@ -13,11 +13,10 @@ import LeiosWire.*
   * `network/node-to-node/leios-fetch/messages.cddl` (cardano-blueprint `0460c5a6`) draws the same
   * messages.
   *
-  * A message is a definite list (`decodeListLen`) whose length and key are checked together before
-  * any field is read (`:279-282, 350-388` at 2416493b). The build of rc-2026w49 reads the frame
-  * with `decodeRecordSum` (ouroboros-consensus a65b396b `MiniProtocol/LeiosFetch/Type.hs:282-285`),
-  * which also takes an indefinite list and checks its length after the fields: a difference only a
-  * non-reference sender meets, since every encoder writes the definite list. The current wire form:
+  * A message is read as rc-2026w49 reads it, with `decodeRecordSum` (ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:282-285`): a list, definite or indefinite,
+  * whose key is matched with the state, then its fields read, then its length checked or its break
+  * read; every encoder writes the definite list. The current wire form:
   *
   *   - `MsgLeiosBlock` is `[2, #6.24(bytes .cbor eb_references)]`, the endorser block's bytes
   *     inside tag 24, sent as they are and read as they came, at most [[MaxEbBytes]] of them

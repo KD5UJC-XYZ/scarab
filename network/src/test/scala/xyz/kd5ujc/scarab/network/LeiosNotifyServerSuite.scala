@@ -225,7 +225,7 @@ class LeiosNotifyServerSuite extends FailsOnUncaught:
     typed(for
       queued <- Queue.unbounded[IO, Reply]
       replies <- scripted(queued)
-      _ <- queued.offer(Reply.Votes(Vector(vote)))
+      _ <- queued.offer(Reply.Vote(vote))
       outcome <- conversing(replies)(c =>
         send(c, LeiosNotify.Message.RequestNext) *> receive(c, LeiosNotify.State.Busy) <*
           send(c, LeiosNotify.Message.Quit) <* receive(c, LeiosNotify.State.Quit)

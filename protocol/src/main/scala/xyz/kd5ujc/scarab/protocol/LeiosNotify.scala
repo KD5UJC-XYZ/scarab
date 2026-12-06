@@ -12,10 +12,12 @@ import LeiosWord.Word32
   * runs it, the Leios reference (#711): `codecLeiosNotify` of ouroboros-consensus `2416493b`
   * (`LeiosDemoOnlyTestNotify.hs:259-396`). The Blueprint's
   * `network/node-to-node/leios-notify/messages.cddl` (cardano-blueprint `fe4cceb9`) draws the same
-  * messages. A message is a definite list whose length, key and state are matched before any field;
-  * a point is `enforceSize 2` of a `Word64` slot and a 32-byte hash; `MsgLeiosVotes` is a definite
-  * list of any number of votes, each `enforceSize 3` of a 32-byte hash, a `Word16` seat and a
-  * 48-byte signature.
+  * messages. A message is read as rc-2026w49 reads it (`codecLeiosNotify`, ouroboros-consensus
+  * a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:240-363`): a list, definite or
+  * indefinite, whose key is matched with the state, then its fields read, then its length or break
+  * checked (`decodeRecordSum`); a point is `enforceSize 2` of a `Word64` slot and a 32-byte hash;
+  * `MsgLeiosVotes` is a list of 1 to [[MaxVotesPerMessage]] votes, each `enforceSize 3` of a
+  * 32-byte hash, a `Word16` seat and a 48-byte signature.
   *
   * Agency: the client in `Idle`, the server in `Busy` and `Quit`.
   */
@@ -39,16 +41,30 @@ object LeiosNotify:
       */
     def read(header: HfcHeader): Either[DomainError, Unit]
 
-  /** `byteLimitsLeiosNotify` (`LeiosDemoOnlyTestNotify.hs:241-247`): `smallByteLimit`, 65,535 bytes
-    * (ouroboros-network `2f1c154f` `Protocol/Limits.hs:131-132`), in Idle, Busy and Quit; Done has
-    * no receiver. The receiving driver applies it; the decoder has no other bound.
+  /** `byteLimitsLeiosNotify` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:203-210`): `smallByteLimit`, 65,535
+    * bytes (ouroboros-network 7732e7ec `Protocol/Limits.hs`), in Idle and Quit, and
+    * [[MaxReplyBytes]] in Busy, the state a reply is received in; Done has no receiver. The
+    * receiving driver applies it.
     */
   def byteLimit(state: State): Option[Int] = state match
-    case State.Done => None
-    case _          => Some(SmallByteLimit)
+    case State.Idle | State.Quit => Some(SmallByteLimit)
+    case State.Busy              => Some(MaxReplyBytes)
+    case State.Done              => None
 
-  /** `smallByteLimit`: the limit of every state that has a receiver. */
+  /** `smallByteLimit`: the limit of Idle and Quit. */
   val SmallByteLimit: Int = 65535
+
+  /** `maxLeiosNotifyReplyBytes` (`Type.hs:193-201` at a65b396b): the most bytes one reply may take,
+    * 1.5 KiB, which a `MsgLeiosVotes` of [[MaxVotesPerMessage]] votes and an announcing header of
+    * the ledger's largest fit in.
+    */
+  val MaxReplyBytes: Int = 1536
+
+  /** `maxLeiosVotesPerMessage` (`Type.hs:187-191` at a65b396b): the most votes one `MsgLeiosVotes`
+    * may carry.
+    */
+  val MaxVotesPerMessage: Int = 16
 
   enum Message:
     /** `[0]`, the server's closing reply to `Quit`. */

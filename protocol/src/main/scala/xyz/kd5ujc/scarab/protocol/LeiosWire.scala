@@ -74,6 +74,11 @@ enum LeiosWireError:
     */
   case NoTransactions
 
+  /** `MsgLeiosVotes` carries no vote (`decodeLeiosNotify`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:349-353`).
+    */
+  case NoVotes
+
   /** Window `window` is at or above `limit`, the number of windows `maxTxsPerEb` transactions need.
     */
   case BitmapWindowOutOfRange(tag: Int, window: Int, limit: Int)

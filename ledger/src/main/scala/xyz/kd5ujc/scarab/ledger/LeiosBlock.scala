@@ -498,16 +498,64 @@ object LeiosBlock:
     */
   def decode(raw: Bytes): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlock)
 
-  /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read as [[decode]]
-    * reads it, its body's contents not decoded; none for a block of another era's tag.
+  /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read alone, its
+    * body not read at all, as a chain database's follower reads a stored block's header from the
+    * header's own bytes (`GetHeader`, by the header's offset and size in the block,
+    * `BinaryBlockInfo`): so a block whose body does not decode still has its header. None for a
+    * block of another era's tag. Bytes whose envelope or header is not as a block's are read whole
+    * as [[decode]] reads them, for its refusal.
     */
   def dijkstraHeader(raw: Bytes): Either[ChainError, Option[LeiosHeader]] =
+    headerBytes(raw) match
+      case Some(Left(()))     => Right(None)
+      case Some(Right(bytes)) => LeiosHeader.decode(bytes).map(Some(_))
+      case None =>
+        for
+          root <- CborRead.decode(raw, limits).leftMap(fail)
+          outer <- CborRead.enforceSize(root, 2, DecodeField.LeiosBlock).leftMap(fail)
+          tag <- uint(outer(0))
+          read <-
+            if tag == HfcHeader.DijkstraBlockTag then header(root).map(Some(_)) else Right(None)
+        yield read
+
+  /** The bytes of the header of a stored block, `[tag, [header, body]]` (the inner record definite
+    * of any length or indefinite), found by the heads before it, the header item read alone:
+    * another era's tag on the left; none where a head is not as a block's or the header item does
+    * not read.
+    */
+  private def headerBytes(raw: Bytes): Option[Either[Unit, Bytes]] =
+    // a head's major type, its argument and its length, a definite one only
+    def head(at: Int): Option[(Int, BigInt, Int)] =
+      raw.lift(at).map(_ & 0xff).flatMap { first =>
+        val ai = first & 31
+        val width = if ai < 24 then 0 else if ai <= 27 then 1 << (ai - 24) else -1
+        Option.when(width >= 0 && at + 1 + width <= raw.size) {
+          val argument =
+            if ai < 24 then BigInt(ai)
+            else BigInt(1, raw.slice(at + 1, at + 1 + width).toArray)
+          (first >>> 5, argument, 1 + width)
+        }
+      }
     for
-      root <- CborRead.decode(raw, limits).leftMap(fail)
-      outer <- CborRead.enforceSize(root, 2, DecodeField.LeiosBlock).leftMap(fail)
-      tag <- uint(outer(0))
+      (outer, two, outerLength) <- head(0)
+      if outer == 4 && two == 2
+      (major, tag, tagLength) <- head(outerLength)
+      if major == 0
       read <-
-        if tag == HfcHeader.DijkstraBlockTag then header(root).map(Some(_)) else Right(None)
+        if tag != BigInt(HfcHeader.DijkstraBlockTag) then Some(Left(()))
+        else
+          // the block's record, `[header, body]`, of a definite length or an indefinite one; the
+          // header is read at its place whatever length the record declares, as the follower reads
+          // it by its offset in the block (`BinaryBlockInfo`), and a record of another length
+          // fails only the block's decoding
+          val at = outerLength + tagLength
+          val innerLength =
+            if raw.lift(at).exists(b => (b & 0xff) == 0x9f) then Some(1)
+            else head(at).collect { case (4, parts, length) if parts >= 1 => length }
+          for
+            length <- innerLength
+            node <- Cbor.decodePrefix(raw.drop(at + length), limits).toOption
+          yield Right(node.original)
     yield read
 
   /** A block that certifies an endorser block, with the endorser block's transactions, `txs`, as

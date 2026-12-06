@@ -21,23 +21,31 @@ private[protocol] object LeiosNotifyDecoder:
   private def malformed(index: Int, fault: CborFault): LeiosWireError =
     LeiosWireError.BadVote(index, BlsError.MalformedCbor(fault))
 
-  /** `decodeLeiosVote` (`LeiosDemoTypes.hs:1379-1390`, ouroboros-consensus 2416493b): `enforceSize
-    * 3`, the announcing ranking block hash (`decodeRbHash`, 32 bytes, `Leios/Types.hs:127-133`),
+  /** `decodeLeiosVote` (ouroboros-consensus a65b396b
+    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs:281-284`):
+    * `decodeRecordNamed` of three fields ([[LeiosStream.record]], in a definite or an indefinite
+    * list, its length or break checked after them), the announcing ranking block hash (32 bytes),
     * the seat a `Word16` of any head width, and the signature `decodeFixedSized` (48 bytes,
     * decompressed, on the curve, the identity included, its subgroup left to verification:
     * [[Signature.decoded]], cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
-    * BLS12381/Internal.hs:509-517`).
+    * BLS12381/Internal.hs:509-517`). `raw` is the vote's whole item as it came.
     */
   private def vote(index: Int): Decoder[(Vote, Bytes)] =
     for
       start <- position
-      _ <- enforceSize(3, malformed(index, CborFault.NotAnArray))
-      hash <- bytes(malformed(index, CborFault.FieldNotBytes(0)))
-      rbHash <- StateT.liftF[Result, Cursor, RbHash](
-        RbHash.fromBytes(hash).toRight(malformed(index, CborFault.HashNotThirtyTwoBytes(hash.size)))
+      fields <- record(3, malformed(index, CborFault.NotAnArray))(
+        for
+          hash <- bytes(malformed(index, CborFault.FieldNotBytes(0)))
+          rbHash <- StateT.liftF[Result, Cursor, RbHash](
+            RbHash
+              .fromBytes(hash)
+              .toRight(malformed(index, CborFault.HashNotThirtyTwoBytes(hash.size)))
+          )
+          seat <- unsigned(0, Word16.Max, malformed(index, CborFault.SeatAbove16Bits))
+          signature <- bytes(malformed(index, CborFault.FieldNotBytes(2)))
+        yield (rbHash, seat, signature)
       )
-      seat <- unsigned(0, Word16.Max, malformed(index, CborFault.SeatAbove16Bits))
-      signature <- bytes(malformed(index, CborFault.FieldNotBytes(2)))
+      (rbHash, seat, signature) = fields
       end <- position
       raw <- StateT.inspect[Result, Cursor, Bytes](_.input.slice(start, end))
       decoded <- StateT.liftF[Result, Cursor, Vote](
@@ -52,28 +60,41 @@ private[protocol] object LeiosNotifyDecoder:
   enum Checkpoint:
     case Frame
 
-    /** The `size` votes of `MsgLeiosVotes`, after the votes `read`. */
-    case Votes(size: BigInt, read: Entries[(Vote, Bytes)])
+    /** The votes of `MsgLeiosVotes`, `size` of them or an indefinite list, after the votes `read`,
+      * in a message framed `framing`.
+      */
+    case Votes(framing: Framing, size: Option[BigInt], read: Entries[(Vote, Bytes)])
+
+    /** `message` of key `key`, its fields read: its frame closed next ([[LeiosStream.closed]]). */
+    case Close(framing: Framing, key: Int, expected: Int, message: Message)
 
   /** A message read from its start, before any step. */
   val start: (Checkpoint, Int) = (Checkpoint.Frame, 0)
 
-  /** `decodeVotes`: `decodeListLen`, a definite list, of any count, then `replicateM` of the votes,
-    * each read in a step of its own, so that a vote is decoded, its signature checked in the
-    * subgroup, once however the message is cut into parts.
+  /** The votes of `MsgLeiosVotes`: `decodeListUpTo "MsgLeiosVotes" maxLeiosVotesPerMessage`
+    * (ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:349-353`;
+    * `Ouroboros/Consensus/Util/CBOR.hs:340-365`), a list definite or indefinite of at most
+    * [[LeiosNotify.MaxVotesPerMessage]], a definite one longer refused before its first vote, then
+    * each vote read in a step of its own, so that a vote is decoded, its signature checked in the
+    * subgroup, once however the message is cut into parts; a list of none refused (`NoVotes`).
     */
-  private val votesHead: Decoder[Either[Checkpoint, Message]] =
-    definite(4, LeiosWireError.BadField(7, LeiosField.Votes))
-      .map(n => Left(Checkpoint.Votes(n, Entries.none)))
+  private def votesHead(framing: Framing): Decoder[Either[Checkpoint, Message]] =
+    collectionHead(7, LeiosField.Votes, 4, LeiosNotify.MaxVotesPerMessage)
+      .map(n => Left(Checkpoint.Votes(framing, n, Entries.none)))
 
   private def votesStep(
-      size: BigInt,
+      framing: Framing,
+      size: Option[BigInt],
       read: Entries[(Vote, Bytes)]
   ): Decoder[Either[Checkpoint, Message]] =
-    if BigInt(read.count) >= size then
-      val vs = read.inOrder
-      pure(Right(Message.Votes(vs.map(_._1), vs.map(_._2))))
-    else vote(read.count).map(v => Left(Checkpoint.Votes(size, read.added(v))))
+    collectionStep(7, LeiosField.Votes, LeiosNotify.MaxVotesPerMessage, size, read)((index, _) =>
+      vote(index)
+    ).flatMap {
+      case Left(entries)           => pure(Left(Checkpoint.Votes(framing, size, entries)))
+      case Right(vs) if vs.isEmpty => fail(LeiosWireError.NoVotes)
+      case Right(vs) =>
+        pure(Left(Checkpoint.Close(framing, 7, 2, Message.Votes(vs.map(_._1), vs.map(_._2)))))
+    }
 
   /** The announcing header, `Header blk` read by the node-to-node decoder of its era: the hard-fork
     * envelope `[era, payload]` of one of the eras ([[HfcHeader.decode]]), then the header inside it
@@ -115,9 +136,11 @@ private[protocol] object LeiosNotifyDecoder:
       raw <- StateT.inspect[Result, Cursor, Bytes](_.input.slice(start, end))
     yield raw
 
-  /** `decode` of `codecLeiosNotify` (`:279-283, 353-396`): `decodeListLen`, a definite list only,
-    * and `decodeWord`, then the length, the key and the state are matched together before any field
-    * is read.
+  /** `decode` of `codecLeiosNotify` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:250-255, 324-363`): `decodeRecordSum`,
+    * the outer list definite or indefinite and `decodeWord`, then the key matched with the state
+    * and the message's fields read, and only then its length checked, or the break of an indefinite
+    * list read ([[LeiosStream.closed]]).
     */
   def decode(state: State, input: Bytes)(using
       LeiosNotify.AnnouncementReader
@@ -147,8 +170,10 @@ private[protocol] object LeiosNotifyDecoder:
       stage: Checkpoint
   ): Decoder[Either[Checkpoint, Message]] =
     stage match
-      case Checkpoint.Frame             => frame(state, announced)
-      case Checkpoint.Votes(size, read) => votesStep(size, read)
+      case Checkpoint.Frame                => frame(state, announced)
+      case Checkpoint.Votes(f, size, read) => votesStep(f, size, read)
+      case Checkpoint.Close(f, key, expected, message) =>
+        closed(f, key, expected).as(Right(message))
 
   /** The frame of the message of `state` at the cursor, with every field but the votes, an
     * announcement read by `announced`.
@@ -158,31 +183,25 @@ private[protocol] object LeiosNotifyDecoder:
       announced: => Decoder[Message]
   ): Decoder[Either[Checkpoint, Message]] =
     for
-      size <- definite(4, LeiosWireError.NotAnArray)
+      f <- framing
       key <- unsigned(0, Word64.Max, LeiosWireError.BadField(-1, LeiosField.Word64))
+      closing = (k: Int, expected: Int, m: Message) =>
+        Left(Checkpoint.Close(f, k, expected, m)): Either[Checkpoint, Message]
       message <- (state, key) match
-        case (State.Quit, k) if k == 0 => fields(0, size, 1)(pure(Right(Message.Done)))
-        case (State.Idle, k) if k == 1 => fields(1, size, 1)(pure(Right(Message.Quit)))
-        case (State.Busy, k) if k == 2 => fields(2, size, 1)(pure(Right(Message.Canceled)))
-        case (State.Idle, k) if k == 3 => fields(3, size, 1)(pure(Right(Message.RequestNext)))
-        case (State.Busy, k) if k == 4 => fields(4, size, 2)(announced.map(Right(_)))
+        case (State.Quit, k) if k == 0 => pure(closing(0, 1, Message.Done))
+        case (State.Idle, k) if k == 1 => pure(closing(1, 1, Message.Quit))
+        case (State.Busy, k) if k == 2 => pure(closing(2, 1, Message.Canceled))
+        case (State.Idle, k) if k == 3 => pure(closing(3, 1, Message.RequestNext))
+        case (State.Busy, k) if k == 4 => announced.map(closing(4, 2, _))
         case (State.Busy, k) if k == 5 =>
-          fields(5, size, 3)(
-            for
-              p <- point(5)
-              ebSize <- unsigned(0, Word32.Max, LeiosWireError.BadField(5, LeiosField.Word32))
-                .flatMap(n => StateT.liftF(Word32.from(n)))
-            yield Right(Message.BlockOffer(p, ebSize))
-          )
+          for
+            p <- point(5)
+            ebSize <- unsigned(0, Word32.Max, LeiosWireError.BadField(5, LeiosField.Word32))
+              .flatMap(n => StateT.liftF(Word32.from(n)))
+          yield closing(5, 3, Message.BlockOffer(p, ebSize))
         case (State.Busy, k) if k == 6 =>
-          fields(6, size, 2)(point(6).map(p => Right(Message.BlockTxsOffer(p))))
-        case (State.Busy, k) if k == 7 => fields(7, size, 2)(votesHead)
+          point(6).map(p => closing(6, 2, Message.BlockTxsOffer(p)))
+        case (State.Busy, k) if k == 7 => votesHead(f)
         case (_, k) if k <= 7          => fail(LeiosWireError.NotAdmitted(k.toInt))
         case (_, k)                    => fail(LeiosWireError.UnknownTag(k))
     yield message
-
-  /** The fields of message `key` when the list has the `expected` length, key included. */
-  private def fields[A](key: Int, size: BigInt, expected: Int)(
-      body: Decoder[A]
-  ): Decoder[A] =
-    check(size == expected, LeiosWireError.WrongArity(key, expected - 1, size - 1)) *> body

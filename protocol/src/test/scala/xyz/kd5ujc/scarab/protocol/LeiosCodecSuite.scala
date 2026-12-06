@@ -154,24 +154,75 @@ class LeiosCodecSuite extends ScalaCheckSuite:
       case other                                        => fail(other.toString)
   }
 
-  test("LeiosNotify: votes are a definite list of any length, as the build reads them") {
+  test(
+    "LeiosNotify: votes are a list of 1 to 16, definite or indefinite, as rc-2026w49 reads them"
+  ) {
     import LeiosNotify.*
-    // `decodeVotes`: `decodeListLen` and `replicateM` (`LeiosDemoOnlyTestNotify.hs:384-388`,
-    // ouroboros-consensus 2416493b): no bound on the count, an indefinite list refused
+    // `decodeListUpTo "MsgLeiosVotes" maxLeiosVotesPerMessage`, then non-empty (ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:349-353`;
+    // `Ouroboros/Consensus/Util/CBOR.hs:340-365`)
     def votes(n: Int): Vector[Bytes] = (1 to n).map(i => vote(i, i).encode).toVector
+    val sixteen = votes(16)
     val seventeen = votes(17)
-    val definite = bs(0x82, 0x07, 0x91) ++ seventeen.reduce(_ ++ _)
-    decodePrefix(State.Busy, definite) match
-      case Right((Message.Votes(_, raw), _)) => assertEquals(raw, seventeen)
-      case other                             => fail(other.toString)
+    def raw(input: Bytes) = decodePrefix(State.Busy, input).map {
+      case (Message.Votes(_, raw), _) => raw
+      case (other, _)                 => fail(other.toString)
+    }
+    // sixteen, definite or indefinite
+    assertEquals(raw(bs(0x82, 0x07, 0x90) ++ sixteen.reduce(_ ++ _)), Right(sixteen))
+    assertEquals(raw(bs(0x82, 0x07, 0x9f) ++ sixteen.reduce(_ ++ _) ++ bs(0xff)), Right(sixteen))
+    // seventeen: a definite list refused on its length, before its first vote; an indefinite one
+    // on reaching the seventeenth
     assertEquals(
-      decodePrefix(State.Busy, bs(0x82, 0x07, 0x80)).map(_._1),
-      Right(Message.Votes(Vector.empty, Vector.empty))
+      decodePrefix(State.Busy, bs(0x82, 0x07, 0x91)),
+      Left(LeiosWireError.TooMany(7, LeiosField.Votes, 16, 17))
     )
     assertEquals(
-      decodePrefix(State.Busy, bs(0x82, 0x07, 0x9f) ++ seventeen.head ++ bs(0xff)),
-      Left(LeiosWireError.BadField(7, LeiosField.Votes))
+      decodePrefix(State.Busy, bs(0x82, 0x07, 0x9f) ++ seventeen.reduce(_ ++ _) ++ bs(0xff)),
+      Left(LeiosWireError.TooMany(7, LeiosField.Votes, 16, 17))
     )
+    // none
+    assertEquals(decodePrefix(State.Busy, bs(0x82, 0x07, 0x80)), Left(LeiosWireError.NoVotes))
+    assertEquals(decodePrefix(State.Busy, bs(0x82, 0x07, 0x9f, 0xff)), Left(LeiosWireError.NoVotes))
+  }
+
+  test("LeiosNotify: a frame is read as decodeRecordSum reads it, its length after its fields") {
+    import LeiosNotify.*
+    // ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:250-255`;
+    // cardano-ledger cf400247 `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs:116-140`
+    val one = vote(1, 1).encode
+    // an indefinite frame closed by its break
+    assertEquals(decodePrefix(State.Idle, bs(0x9f, 0x03, 0xff)), Right((Message.RequestNext, 3)))
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x9f, 0x07, 0x81) ++ one ++ bs(0xff)).map(_._2),
+      Right(one.size + 4)
+    )
+    // one with a term past its fields: refused at that term
+    assertEquals(
+      decodePrefix(State.Idle, bs(0x9f, 0x03, 0x00, 0xff)),
+      Left(LeiosWireError.ExcessTerms(3))
+    )
+    // its break not arrived yet: more is needed
+    assertEquals(decodePrefix(State.Idle, bs(0x9f, 0x03)), Left(LeiosWireError.Incomplete))
+    // a definite frame's wrong length is refused after its fields, so a field's own refusal comes
+    // first
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x83, 0x07, 0x81) ++ one),
+      Left(LeiosWireError.WrongArity(7, 1, 2))
+    )
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x83, 0x07, 0x80)),
+      Left(LeiosWireError.NoVotes)
+    )
+  }
+
+  test("LeiosNotify: a reply is bounded at 1,536 bytes in Busy, 65,535 in Idle and Quit") {
+    // `byteLimitsLeiosNotify` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:193-210`)
+    assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Busy), Some(1536))
+    assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Idle), Some(65535))
+    assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Quit), Some(65535))
+    assertEquals(LeiosNotify.byteLimit(LeiosNotify.State.Done), None)
   }
 
   test("LeiosNotify: a vote's hash is checked before reading its seat or signature") {
@@ -219,15 +270,26 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     val withIdentity =
       bs(0x83, 0x58, 0x20) ++ v.announcingRbHash.bytes ++ bs(0x01, 0x58, 0x30) ++ identity
     assert(decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ withIdentity).isRight)
-    // an indefinite vote, a hash of 31 bytes, a seat over 16 bits are refused
+    // an indefinite vote is a vote, `decodeRecordNamed` reading its three fields and then its
+    // break (ouroboros-consensus a65b396b `Leios/Types.hs:281-284`; the reference's "an indefinite
+    // vote", `Test/Consensus/Leios/LeiosNotify/Codec.hs:79-81`), its raw bytes the whole item
     val indefinite = bs(0x9f) ++ wide.drop(1) ++ bs(0xff)
+    decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ indefinite) match
+      case Right((Message.Votes(Vector(decoded), Vector(raw)), _)) =>
+        assertEquals(decoded, v)
+        assertEquals(raw, indefinite)
+      case other => fail(other.toString)
+    // an indefinite vote with a fourth item, a definite one of two holding three fields, a hash of
+    // 31 bytes, a seat over 16 bits are refused
+    val extra = bs(0x9f) ++ wide.drop(1) ++ bs(0x00, 0xff)
+    val shortList = bs(0x82) ++ wide.drop(1)
     val shortHash =
       bs(0x83, 0x58, 0x1f) ++ v.announcingRbHash.bytes.drop(1) ++ bs(0x01, 0x58, 0x30) ++
         v.signature.bytes
     val wideSeat =
       bs(0x83, 0x58, 0x20) ++ v.announcingRbHash.bytes ++ bs(0x1a, 0, 1, 0, 0, 0x58, 0x30) ++
         v.signature.bytes
-    Vector(indefinite, shortHash, wideSeat).foreach { bad =>
+    Vector(extra, shortList, shortHash, wideSeat).foreach { bad =>
       decodePrefix(State.Busy, bs(0x82, 0x07, 0x81) ++ bad) match
         case Left(LeiosWireError.BadVote(0, _)) => ()
         case other                              => fail(s"${bad.hex}: $other")
@@ -270,8 +332,8 @@ class LeiosCodecSuite extends ScalaCheckSuite:
   test("LeiosNotify: a point as `decodeLeiosPoint` reads it, in both messages that carry one") {
     import LeiosNotify.*
     val h = Bytes.wrap(Array.fill[Byte](32)(3))
-    // `enforceSize 2`, a `Word64` slot of any width, a 32-byte hash (`LeiosDemoTypes.hs:208-211`,
-    // ouroboros-consensus 2416493b)
+    // `decodeRecordNamed` of two fields, a `Word64` slot of any width and a 32-byte hash
+    // (ouroboros-consensus a65b396b `Leios/Types.hs:232-235`)
     val wideSlot = bs(0x82, 0x1b, 0, 0, 0, 0, 0, 0, 0, 5, 0x58, 0x20) ++ h
     assertEquals(
       decodePrefix(State.Busy, bs(0x82, 0x06) ++ wideSlot).map(_._1),
@@ -280,8 +342,19 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     val indefinite = bs(0x9f, 0x05, 0x58, 0x20) ++ h ++ bs(0xff)
     val shortHash = bs(0x82, 0x05, 0x58, 0x1f) ++ h.drop(1)
     val chunkedHash = bs(0x82, 0x05, 0x5f, 0x50) ++ h.take(16) ++ bs(0x50) ++ h.drop(16) ++ bs(0xff)
+    // an indefinite point is a point, in a body's offer and a closure's alike (the reference's "an
+    // indefinite point", `Test/Consensus/Leios/LeiosNotify/Codec.hs:73-78`); one with a third
+    // item is refused once its two fields are read
     assertEquals(
-      decodePrefix(State.Busy, bs(0x82, 0x06) ++ indefinite),
+      decodePrefix(State.Busy, bs(0x82, 0x06) ++ indefinite).map(_._1),
+      Right(Message.BlockTxsOffer(EbPoint(word64(5), EbHash.fromBytes(h))))
+    )
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x83, 0x05) ++ indefinite ++ bs(0x09)).map(_._1),
+      Right(Message.BlockOffer(EbPoint(word64(5), EbHash.fromBytes(h)), word32(9)))
+    )
+    assertEquals(
+      decodePrefix(State.Busy, bs(0x82, 0x06, 0x9f, 0x05, 0x58, 0x20) ++ h ++ bs(0x00, 0xff)),
       Left(LeiosWireError.BadField(6, LeiosField.Point))
     )
     Vector(shortHash, chunkedHash).foreach { bad =>
@@ -628,18 +701,20 @@ class LeiosCodecSuite extends ScalaCheckSuite:
     assertEquals(ok(encode(Message.BlockTxs(Vector(Bytes.empty)))), message(Some(1), 1))
   }
 
-  test("LeiosFetch: the form of Blueprint fe4cceb9 and an indefinite message are refused") {
+  test("LeiosFetch: the form of Blueprint fe4cceb9 is refused, an indefinite message read") {
     import LeiosFetch.*
     val pt = ok(encode(Message.BlockRequest(p0))).drop(2)
-    // [4, point, bitmaps, [tx]]: a list of four where the build's decoder matches two (`:364`)
+    // [4, point, bitmaps, [tx]]: its fields read as the key's, the point refused as a list of
+    // transactions (`decodeRecordSum` reads the fields before the length, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:282-285`)
     assertEquals(
       decodePrefix(State.BlockTxs, bs(0x84, 0x04) ++ pt ++ bs(0xa1, 0x00, 0x07, 0x81, 0xa0)),
-      Left(LeiosWireError.WrongArity(4, 1, 3))
+      Left(LeiosWireError.BadTransaction(0))
     )
-    // `decodeListLen` reads a definite list only (`:280`)
+    // an indefinite frame is read, its empty transactions refused as a definite one's are
     assertEquals(
       decodePrefix(State.BlockTxs, bs(0x9f, 0x04, 0x80, 0xff)),
-      Left(LeiosWireError.NotAnArray)
+      Left(LeiosWireError.NoTransactions)
     )
   }
 

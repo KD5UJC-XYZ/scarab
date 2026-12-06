@@ -64,11 +64,22 @@ class LeiosVersionTableSuite extends munit.FunSuite:
     val four = Term.Arr(fields)
     val five = Term.Arr(fields :+ Term.Bool(false))
     assertEquals(decodeData(Suite.LeiosNodeToNode, 16, four), Right(Data(164)))
-    assertEquals(decodeData(Suite.LeiosNodeToNode, 16, five), Left(ProtocolError.NtNDataArity))
+    // `decodePerasSupportOptional` (ouroboros-network 7732e7ec
+    // `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:229-237`)
+    assertEquals(
+      decodeData(Suite.LeiosNodeToNode, 16, five).left.map(_.message),
+      Left("invalid encoding for perasSupport given the version NodeToNodeV_16: [TBool False]")
+    )
     assertEquals(decodeData(Suite.LeiosNodeToNode, 17, five), Right(Data(164)))
-    assertEquals(decodeData(Suite.LeiosNodeToNode, 17, four), Left(ProtocolError.NtNDataArity))
+    assertEquals(
+      decodeData(Suite.LeiosNodeToNode, 17, four),
+      Left(ProtocolError.NtNPerasEncoding(17, Vector.empty))
+    )
     assertEquals(decodeData(Suite.NodeToNode, 16, five), Right(Data(164)))
-    assertEquals(decodeData(Suite.NodeToNode, 16, four), Left(ProtocolError.NtNDataArity))
+    assertEquals(
+      decodeData(Suite.NodeToNode, 16, four),
+      Left(ProtocolError.NtNPerasEncoding(16, Vector.empty))
+    )
   }
 
   test("a w49 relay offering 14 to 17 answers our proposal with 17, Peras off") {

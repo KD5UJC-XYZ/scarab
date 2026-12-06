@@ -69,8 +69,8 @@ object LeiosNotifyClient:
     def send(m: LeiosNotify.Message): F[Unit] =
       LeiosNotify.encode(m).fold(e => illegal(ProtocolError.Leios(e)), channel.send)
     def receive(state: LeiosNotify.State): F[Observed[LeiosNotify.Message]] =
-      // `byteLimitsLeiosNotify`: the limit of Busy and Quit, the states received in
-      channel.recv(LeiosNotify.SmallByteLimit)(
+      // `byteLimitsLeiosNotify`: the limit of the state received in, Busy or Quit
+      channel.recv(LeiosNotify.byteLimit(state).getOrElse(LeiosNotify.SmallByteLimit))(
         LeiosDecode.restarting(bytes =>
           LeiosDecode.result(LeiosNotify.decodePrefix(state, bytes), bytes)
         )

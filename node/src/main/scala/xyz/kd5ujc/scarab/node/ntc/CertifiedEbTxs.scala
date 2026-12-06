@@ -40,9 +40,11 @@ private[node] object CertifiedEbTxs:
     * the block before it announced, `announced`, which `closure` gives in their order
     * ([[LeiosBlock.withEndorserBlockTxs]]); any other block as stored, not decoded. In the
     * reference's order: no announcement, then the block that does not decode, then the endorser
-    * block the store does not hold, then a transaction that does not decode. A block whose envelope
-    * or header does not decode, which a stored block's cannot, is sent as stored, as a block of any
-    * other era is.
+    * block the store does not hold, then a transaction that does not decode. Whether a block
+    * certifies is read from its header alone ([[LeiosBlock.dijkstraHeader]]), as the reference's
+    * follower gives the header beside the stored block, so a certifying block whose body does not
+    * decode is `Undecodable`; one whose envelope or header does not decode, which a stored block's
+    * cannot, is sent as stored, as a block of any other era is.
     */
   def prepared[F[_]: Monad](closure: EbHash => F[Option[Vector[Bytes]]])(
       announced: Option[EbPoint],

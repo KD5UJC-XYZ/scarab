@@ -39,13 +39,17 @@ object LeiosNotifyServer:
 
   /** A reply to a held request (`Message ... StBusy StIdle` but `MsgCanceled`, which only the
     * server's quit makes): an endorser block's announcement, by the header that announces it, an
-    * offer of its body at its size, an offer of its closure, or votes.
+    * offer of its body at its size, an offer of its closure, or a vote, which goes alone in its
+    * `MsgLeiosVotes`, as rc-2026w49's server sends each (`NotifyVote v -> MsgLeiosVotes (v :| [])`,
+    * ouroboros-consensus a65b396b `ouroboros-consensus-diffusion/src/
+    * ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:218-220`),
+    * so it never holds more than a peer takes.
     */
   enum Reply:
     case Announcement(header: HfcHeader)
     case BlockOffer(point: EbPoint, ebSize: Word32)
     case BlockTxsOffer(point: EbPoint)
-    case Votes(votes: Vector[Vote])
+    case Vote(vote: xyz.kd5ujc.scarab.crypto.bls.Vote)
 
   /** One run's replies (`hLeiosNotifyServer`, `NodeToNode.hs` 769-936 at 2416493b): `requested`
     * counts a request (`incr`), `next` takes the queue's next reply, waiting for one (`next`),
@@ -114,7 +118,8 @@ object LeiosNotifyServer:
           .fold(illegal, h => F.pure(LeiosNotify.Message.BlockAnnouncement(h)))
       case Reply.BlockOffer(point, size) => F.pure(LeiosNotify.Message.BlockOffer(point, size))
       case Reply.BlockTxsOffer(point)    => F.pure(LeiosNotify.Message.BlockTxsOffer(point))
-      case Reply.Votes(votes) => F.pure(LeiosNotify.Message.Votes(votes, votes.map(_.encode)))
+      case Reply.Vote(vote) =>
+        F.pure(LeiosNotify.Message.Votes(Vector(vote), Vector(vote.encode)))
     (Deferred[F, Unit], Queue.unbounded[F, Unit], SignallingRef.of[F, Long](0L)).flatMapN {
       (quit, held, answered) =>
         val reply: F[LeiosNotify.Message] = answer(quit, replies).flatMap {

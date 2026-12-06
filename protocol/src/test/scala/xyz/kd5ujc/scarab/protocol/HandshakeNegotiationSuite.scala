@@ -122,14 +122,14 @@ class HandshakeNegotiationSuite extends munit.FunSuite:
         )
     }
     // a peer's version-16 data without the fifth element, and version-14 data with it, are refused
-    assert(decodeData(ntn, 16, right(dataTerm(ntn, 14, Data(164)))) match {
-      case Left(ProtocolError.NtNDataArity) => true
-      case _                                => false
-    })
-    assert(decodeData(ntn, 15, right(dataTerm(ntn, 16, Data(164)))) match {
-      case Left(ProtocolError.NtNDataArity) => true
-      case _                                => false
-    })
+    assertEquals(
+      decodeData(ntn, 16, right(dataTerm(ntn, 14, Data(164)))),
+      Left(ProtocolError.NtNPerasEncoding(16, Vector.empty))
+    )
+    assertEquals(
+      decodeData(ntn, 15, right(dataTerm(ntn, 16, Data(164)))),
+      Left(ProtocolError.NtNPerasEncoding(15, Vector(Term.Bool(false))))
+    )
   }
 
   test("a server that does not offer the highest version of the client picks the next one down") {

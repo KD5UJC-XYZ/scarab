@@ -24,6 +24,82 @@
   "val protocol.LeiosStream.peek": null,
   "val protocol.LeiosStream.position": null
  },
+ "entries": {
+  "def protocol.LeiosStream.closed": {
+   "class": "Mirror",
+   "digest": "5cd3cb8a60725bd4",
+   "note": "the end of decodeRecordSum once the fields are read: a definite length matched (matchSize), else the break of an indefinite list (Excess terms in array)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      116,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeRecordSum"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      125,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeListLikeT"
+    }
+   ]
+  },
+  "def protocol.LeiosStream.record": {
+   "class": "Mirror",
+   "digest": "9dc186937b237468",
+   "note": "a record of size fields in a definite or indefinite list, the fields read first, then matchSize or the break",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      100,
+      114
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeRecordNamed"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      125,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeListLikeT"
+    }
+   ]
+  },
+  "val protocol.LeiosStream.framing": {
+   "class": "Mirror",
+   "digest": "0736c32958da10fd",
+   "note": "the head of a message's outer list, its length or none for an indefinite list, read before the fields (decodeListLenOrIndef)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
+     "lines": [
+      125,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "symbol": "decodeListLikeT"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
@@ -38,6 +114,12 @@
     "object protocol.LeiosStream.Entries"
    ],
    "reason": "the LeiosFetch codec read in steps, so that a message the driver receives in parts is read once and refused at the first token the codec refuses, as cborg's incremental decoder reads the reference's single Decoder: the checkpoints between steps and the one a message starts from, the runner that resumes from a checkpoint, and a counted collection's head and its next entry with the entries read so far (the bound checks of the reference's decodeBitmaps and of its transaction list); cborg's incremental decoding is the runtime's, with no definition to map (#54)"
+  },
+  {
+   "definitions": [
+    "enum protocol.LeiosStream.Framing"
+   ],
+   "reason": "the length decodeListLenOrIndef gives, Just a definite length or Nothing for an indefinite list, as a type of its own that framing reads and closed matches"
   }
  ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/LeiosStream.scala"

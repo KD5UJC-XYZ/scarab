@@ -105,6 +105,35 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
       case other => fail(other.toString)
   }
 
+  test("a stored certifying block whose body does not decode is Undecodable, not sent as stored") {
+    // the header read alone, as the follower's `GetHeader` reads it, so the block is known to
+    // certify, then the stored block decoded (`inlineCertifiedEbTxs`'s `decodeStored`,
+    // ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs:221-235`)
+    val point = decoded(certifying).header.point
+    val truncated = certifying.take(certifying.size - 1)
+    CertifiedEbTxs.prepared[Id](closure)(Some(eb), truncated) match
+      case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
+      case other                                      => fail(other.toString)
+    // the block's record of an indefinite length, `[8, [_ header, body]]`, its body cut short
+    assertEquals(certifying.take(3), Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x82.toByte)))
+    val indefinite = Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x9f.toByte)) ++
+      certifying.drop(3).take(certifying.size - 4)
+    CertifiedEbTxs.prepared[Id](closure)(Some(eb), indefinite) match
+      case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
+      case other                                      => fail(other.toString)
+    // a record that declares three items, `[8, [header, body, ...]]`, its header intact: the
+    // header is read at its place, the block is known to certify, and it does not decode
+    val threeItems = Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x83.toByte)) ++ certifying.drop(3)
+    CertifiedEbTxs.prepared[Id](closure)(Some(eb), threeItems) match
+      case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
+      case other                                      => fail(other.toString)
+    // a block that announces without certifying is still sent as stored, not decoded
+    assertEquals(
+      CertifiedEbTxs.prepared[Id](closure)(Some(eb), announcing.take(announcing.size - 1)),
+      Right(CertifiedEbTxs.Sent.AsStored)
+    )
+  }
+
   private def raw(bytes: Bytes): RawNtNBlock =
     RawNtNBlock.from(bytes).fold(e => fail(e.message), identity)
 
