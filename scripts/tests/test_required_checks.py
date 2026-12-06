@@ -5,12 +5,15 @@ to `main` and on every merge group: a required name that no job reports leaves a
 Only the trigger and condition forms below are read; any other form is refused rather than judged, so a new form
 comes here with the events it holds on.
 
-- A pull request trigger (`pull_request` or `pull_request_target`) may filter `branches`, which must admit `main`,
-  and `types`, which must keep `opened`, `synchronize` and `reopened`; nothing else (no `paths`, `paths-ignore` or
-  `branches-ignore`). The merge group trigger is exactly `types: [checks_requested]`.
+- A pull request trigger (`pull_request` or `pull_request_target`) may filter `branches`, plain names among which
+  `main` is one (a pattern that negates, `!main`, is not read), and `types`, which must keep `opened`, `synchronize`
+  and `reopened`; nothing else (no `paths`, `paths-ignore` or `branches-ignore`). The merge group trigger is exactly
+  `types: [checks_requested]`.
 - A job's condition is one of `CONDITIONS`, and so is that of every job it needs, down the chain: a needed job left
   out of an event either leaves the required job pending or makes its `always()` summary fail there. A condition
-  that reads no event (a needed job's output) holds on both events as far as this test is concerned.
+  that reads no event (a needed job's output) holds on both events as far as this test is concerned, but only on a
+  job the required one needs: the required job itself runs on no condition, on `always()` or on the events alone,
+  since one that a needed job's output can turn off would leave its check skipped.
 """
 import copy
 from pathlib import Path
@@ -33,6 +36,8 @@ CONDITIONS = {
     "github.event_name == 'pull_request' || github.event_name == 'merge_group'": set(EVENTS),
     "needs.detect.outputs.run == 'true'": set(EVENTS),
 }
+# the conditions a required job itself may have: none reads what a needed job produced
+REQUIRED_CONDITIONS = {condition for condition in CONDITIONS if not str(condition).startswith("needs.")}
 
 
 def workflows():
@@ -55,7 +60,11 @@ def trigger_problems(file, workflow):
         if not isinstance(spec, dict) or set(spec) - {"branches", "types"}:
             problems.append(f"{file}: {event} has a filter other than branches and types")
             continue
-        if "branches" in spec and "main" not in spec["branches"]:
+        branches = spec.get("branches")
+        if branches is not None and (not isinstance(branches, list)
+                                     or any(not isinstance(b, str) or b.startswith("!") for b in branches)):
+            problems.append(f"{file}: {event} has a branch pattern that negates, which this test does not read")
+        elif branches is not None and "main" not in branches:
             problems.append(f"{file}: {event} leaves out main")
         if "types" in spec and not PULL_REQUEST_TYPES <= set(spec["types"]):
             problems.append(f"{file}: {event} leaves out opened, synchronize or reopened")
@@ -97,6 +106,10 @@ def problems(found):
             out.append(f"{name!r} is the name of {len(jobs)} jobs, not one")
             continue
         (file, job_id, workflow), = jobs
+        condition = workflow["jobs"][job_id].get("if")
+        if condition in CONDITIONS and condition not in REQUIRED_CONDITIONS:
+            out.append(f"{file}: job {job_id}, a required check, runs on {condition!r}: what a needed job produced "
+                       "can skip it; give it always() and judge the output inside")
         out += trigger_problems(file, workflow) + job_problems(file, workflow, job_id)
     return out
 
@@ -134,6 +147,10 @@ class RequiredChecksTests(unittest.TestCase):
             ("security.yml", set_in("on", "pull_request", {"paths": ["scripts/**"]}), "other than branches"),
             ("ci.yml", set_in("on", "pull_request", "branches-ignore", ["main"]), "other than branches"),
             ("ci.yml", set_in("on", "pull_request", "branches", ["dev"]), "leaves out main"),
+            ("ci.yml", set_in("on", "pull_request", "branches", ["main", "!main"]), "negates"),
+            ("fuzz-gate.yml", set_in("on", "pull_request", "branches", ["!release/*", "main"]), "negates"),
+            ("fuzz-gate.yml", set_in("jobs", "gate", "if", "needs.detect.outputs.run == 'true'"),
+             "can skip it"),
             ("ci.yml", set_in("on", "pull_request", "types", ["opened", "reopened"]), "synchronize"),
             ("pr-policy.yml", set_in("on", "pull_request_target", "types", ["opened", "edited"]), "synchronize"),
             ("security.yml", delete("on", "pull_request"), "does not run on pull requests"),
