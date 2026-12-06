@@ -53,7 +53,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, NtNHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
-/** A Dijkstra block forged as the forger forges it under `--reference-build leios-rc-2026w47`, on
+/** A Dijkstra block forged as the forger forges it under `--reference-build leios-rc-2026w49`, on
   * the public Leios testnet's ledger state at slot 2,168,639
   * (`fixtures/leios/state/testnet-2168639`, block 97,273), and checked as a peer's block is
   * checked. The pool is a test pool of throwaway keys: its stake is that of the testnet's ten

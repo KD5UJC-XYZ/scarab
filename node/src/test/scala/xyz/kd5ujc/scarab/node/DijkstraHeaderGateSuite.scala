@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
 /** The canonical header gate ([[HeaderCheck.forNodeChain]], the gate every peer session of the node
-  * runs) on the public Leios testnet's headers under `--reference-build leios-rc-2026w47`, built
+  * runs) on the public Leios testnet's headers under `--reference-build leios-rc-2026w49`, built
   * from the testnet's configuration by [[NodeSetup]] with nothing overridden (its maximum major
   * version is the configured 12, #54): from the chain's genesis, whose state is Dijkstra's with
   * Praos2's chain-dependent state, its first headers

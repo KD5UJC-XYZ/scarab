@@ -3140,7 +3140,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     recorded counter.
   - On the node's running path: the next bullet (D8c).
 - **Dijkstra blocks applied by the node** (D8c; `node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorDijkstra.scala`, through `MirrorRules`; the rules' run,
-  `era/rules/DijkstraBlockRun.scala`): under `--reference-build leios-rc-2026w47` a Dijkstra block is applied on the era
+  `era/rules/DijkstraBlockRun.scala`): under `--reference-build leios-rc-2026w49` a Dijkstra block is applied on the era
   types in the order of `Forker.applyBlock` (ouroboros-consensus 2416493b `Storage/LedgerDB/Forker.hs:624-687`); the
   release builds keep refusing it (`BlockFailure.NotYet(DijkstraNotYet.Rules)`), and `follow` now runs the Leios build.
   - The order: the block in the era's types (`DijkstraBlock.decode`), its header and body hash against the announced
@@ -3160,7 +3160,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     checkpoints included, with
     the ledger view of the state ticked before BBODY (`applyHelper`, `Ledger/Extended.hs:297-311`; `protocolLedgerView`,
     `currentForecast`), and the state's cumulative transaction bytes gaining the closure's and the block's
-    (`Layout.afterBytes`, the Leios layout's existing field). The proposals are read from the state's record before the
+    (the Leios layout's field until rc-2026w47; rc-2026w49's state has none, so the field after a block is
+    `Layout.afterBlock`, #1573). The proposals are read from the state's record before the
     closure and BBODY and written back after each.
   - The header gate and the block path share Praos2's configuration, the chain-dependent state's translation and the
     tip (`Praos2Headers.config`, `translated`, `chainDep`, `tipOf`), and report differently where the reference's two

@@ -27,7 +27,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayUtxowPredFailure,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment}
 import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
   Coin,
@@ -668,7 +668,9 @@ class ConwayMempoolRunSuite extends FunSuite:
     val s0 = kitCases.find(_.label == "unelected-vote").getOrElse(fail("no vote"))
     // under every build, applied (`applyTx`) and applied again (`reapply`, held as validated in the
     // same state, so without the static checks, which none of these failures is)
-    def refusals(major: Int): Vector[(String, List[ConwayLedgerPredFailure[Conway]])] =
+    def refusals(
+        major: Int
+    ): Vector[(String, ReferenceBuild, List[ConwayLedgerPredFailure[Conway]])] =
       for
         build <- ReferenceBuild.values.toVector
         s = s0.atVersion(major).under(build)
@@ -678,13 +680,24 @@ class ConwayMempoolRunSuite extends FunSuite:
             .map(_.map(_._1)),
           "reapply" -> ConwayMempoolRun.reapply(s.judging, s.env, s.ledger.ls, held(s))
         )
-      yield s"${s.label} under ${build.name}, $how" -> (outcome match
-        case Right(Left(ConwayApplyTxError(fs))) => fs.toChain.toList
-        case other => fail(s"${s.label} under ${build.name}, $how: $other"))
-    def refusedAs(major: Int)(expected: List[ConwayLedgerPredFailure[Conway]]): Unit =
+      yield (
+        s"${s.label} under ${build.name}, $how",
+        build,
+        outcome match
+          case Right(Left(ConwayApplyTxError(fs))) => fs.toChain.toList
+          case other => fail(s"${s.label} under ${build.name}, $how: $other")
+      )
+    // the failures in the order of the build's `small-steps` ([[Judgment.FailureOrder]]): the
+    // release builds' inverted list, or the Leios build's list in the order the failures are
+    // emitted (`Extended.hs:717-738`, cardano-ledger cf400247)
+    def refusedAs(major: Int)(
+        expected: Judgment.FailureOrder => List[ConwayLedgerPredFailure[Conway]]
+    ): Unit =
       val all = refusals(major)
       assertEquals(all.size, ReferenceBuild.values.size * 2)
-      all.foreach((what, fs) => assertEquals(fs, expected, what))
+      all.foreach((what, build, fs) =>
+        assertEquals(fs, expected(Judgment.FailureOrder.of(build)), what)
+      )
     val unknown = ConwayLedgerPredFailure.ConwayGovFailure[Conway](
       ConwayGovPredFailure.VotersDoNotExist(
         NonEmptyList.one(xyz.kd5ujc.scarab.ledger.Voter.CommitteeHot(hot.credential))
@@ -696,29 +709,29 @@ class ConwayMempoolRunSuite extends FunSuite:
     // before those already there (`libs/small-steps/src/Control/State/Transition/Extended.hs:708`
     // (f649f975)) and each failure of a sub-rule, in that rule's list, before those already there
     // (`:721`), and is not reversed after (`:598-608`): GOV's one failure, through LEDGER's list,
-    // comes before MEMPOOL's own
+    // comes before MEMPOOL's own. The Leios build's list is in the order emitted: MEMPOOL's own
+    // failure, then LEDGER's (`Conway/Rules/Mempool.hs:128-143`, cardano-ledger cf400247)
+    val unelectedByMempool = ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](
+      MempoolProblem.UnelectedCommittee(Vector(hot.credential))
+    )
     Vector(9, 10).foreach(major =>
-      refusedAs(major)(
-        List(
-          unknown,
-          ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](
-            MempoolProblem.UnelectedCommittee(Vector(hot.credential))
-          )
-        )
-      )
+      refusedAs(major) {
+        case Judgment.FailureOrder.Inverted => List(unknown, unelectedByMempool)
+        case Judgment.FailureOrder.Emitted  => List(unelectedByMempool, unknown)
+      }
     )
     // from 11 MEMPOOL does not check it: GOV refuses the unelected voter (`Gov.hs:478-481` (f649f975)) before
     // the unknown one (`:604`), so GOV's list holds the unknown voter first; LEDGER's, which takes
     // GOV's failures one by one before its own, the unelected voter first; and MEMPOOL's, which
-    // takes LEDGER's so, the unknown voter first
-    refusedAs(11)(
-      List(
-        unknown,
-        ConwayLedgerPredFailure.ConwayGovFailure[Conway](
-          ConwayGovPredFailure.UnelectedCommitteeVoters(NonEmptyList.one(hot.credential))
-        )
-      )
+    // takes LEDGER's so, the unknown voter first. The Leios build's list is in the order emitted:
+    // the unelected voter first (`Gov.hs:481`, `:604`, cardano-ledger cf400247)
+    val unelectedByGov = ConwayLedgerPredFailure.ConwayGovFailure[Conway](
+      ConwayGovPredFailure.UnelectedCommitteeVoters(NonEmptyList.one(hot.credential))
     )
+    refusedAs(11) {
+      case Judgment.FailureOrder.Inverted => List(unknown, unelectedByGov)
+      case Judgment.FailureOrder.Emitted  => List(unelectedByGov, unknown)
+    }
 
   // ---- the annotation, made where LEDGER first reads it
 

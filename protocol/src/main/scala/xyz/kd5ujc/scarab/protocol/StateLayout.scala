@@ -14,9 +14,11 @@ enum StateLayout derives CanEqual:
     */
   case Node11_1
 
-  /** The Leios build (cardano-ledger 9df9f98c, ouroboros-consensus 2416493b): an `ExtLedgerState`
-    * of three parts, the third the Peras state (`Ledger/Extended.hs:420-442`), and era states that
-    * differ from 11.1's in every Shelley-based era. Its Dijkstra state is read and written.
+  /** The Leios build at rc-2026w49 (cardano-ledger fa5547e6, ouroboros-consensus 34a515b8): an
+    * `ExtLedgerState` of three parts, the third the Peras state (`Ledger/Extended.hs:410-433`), and
+    * era states that differ from 11.1's in every Shelley-based era. Its Dijkstra state is read and
+    * written. It is not the layout of rc-2026w47 and earlier (cardano-ledger 9df9f98c), which no
+    * build reads since the re-pin (#1573).
     */
   case Leios
 

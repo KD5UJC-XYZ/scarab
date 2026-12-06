@@ -61,7 +61,8 @@ final case class DijkstraGenesis(
   /** `upgradeDijkstraPParams` (`PParams.hs:593-665`, cardano-ledger 9df9f98c) of Conway's
     * parameters: every Conway field kept, the PlutusV4 model laid over the cost models
     * (`hkdAlignWith` of both present, `updateCostModels`), and each field Dijkstra adds the genesis
-    * value.
+    * value. The flat parameters keep the old name of `refInputsCostPerMultiAssetByte`,
+    * `refInputsCostPerMultiAssetPolicy`, which the state codecs name it by.
     */
   def upgrade(p: ProtocolParams): ProtocolParams =
     p.copy(
@@ -88,7 +89,6 @@ final case class DijkstraGenesis(
       perasTargetCommitteeSize = perasTargetCommitteeSize,
       perasBootstrapRound = perasBootstrapRound,
       perasQuorumThresholdSafetyMargin = perasQuorumThresholdSafetyMargin,
-      // the flat parameters keep the old name, which the state codecs name it by
       refInputsCostPerMultiAssetPolicy = refInputsCostPerMultiAssetByte,
       refInputsCostPerDatumByte = refInputsCostPerDatumByte
     )

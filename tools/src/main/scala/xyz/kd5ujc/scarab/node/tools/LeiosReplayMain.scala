@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
   * states (#54, gate G1): from a reference ledger state, the node's own block application to the
   * slot of a later one, and the state it reaches exported and compared byte for byte with the
   * reference's. No peer, no follower. Everything is the shipped path under
-  * `--reference-build leios-rc-2026w47`:
+  * `--reference-build leios-rc-2026w49`:
   *
   *   1. the reference node's ImmutableDB up to the end state's slot, and its LeiosDB, into a fresh
   *      database, as `import-haskell-db` stores them ([[HaskellImport]]);

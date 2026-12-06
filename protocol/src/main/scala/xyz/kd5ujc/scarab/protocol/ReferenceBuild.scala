@@ -67,30 +67,26 @@ enum ReferenceBuild(
       )
 
   /** The build of the public Leios testnet, named by the release it is pinned at,
-    * `leios-<release tag>`: release rc-2026w47, cardano-node
-    * b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13 (branch leios-prototype), with cardano-ledger
-    * 9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c (its binary package included) and ouroboros-consensus
-    * d91b355756945df073f0acce83e24c021e7b0d88. Unstable. Its `state` layout is read and written in
-    * every Shelley-based era, Dijkstra among them ([[StateLayout.Leios]]); its rules are not run
-    * ([[ReferenceBuildNotYet.Rules]]). The testnet releases weekly: each re-pin gives this value
-    * the new release's name and pins, and moves the name it had into [[renamed]] when the layout is
-    * the same (the owner's decision of 2026-11-23, #1365; the playbook's re-pin steps). It is being
-    * re-pinned to the rc-2026w49 respin with a new layout (#1573, approved 2026-12-03); until w49 is
-    * tagged its rules follow rc-2026w48's revisions: cardano-node
-    * 8a33f46f1a21b82190ddd90c566f47f668e03faf (branch leios-main-compat), cardano-ledger
-    * 2db0397616435f9d91462243b5fc52424fdf50db, ouroboros-consensus
-    * e22007791db81d97296717c2ca8d66bccecf9f09 and ouroboros-network
-    * a89cba684889a27c04f352c135a9f3932d075244.
+    * `leios-<release tag>`: release rc-2026w49 as re-tagged on 2026-12-04, the build the respun
+    * testnet runs, cardano-node 2d43d1c55d653dcdea665f638d24bc5a5349391a (branch leios-main, plutus
+    * 1.73.0.0), with cardano-ledger 7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f (its binary package
+    * included; the re-cut's fa5547e6 and ledger#6310, POOLUPDATE after SNAP) and
+    * ouroboros-consensus d6856cd1ef9bf303cd73798f5aff6032f555c5d6. Unstable. Its `state` layout is
+    * read and written in every Shelley-based era, Dijkstra among them ([[StateLayout.Leios]]). The
+    * testnet releases weekly: each re-pin gives this value the new release's name and pins, and
+    * moves the name it had into [[renamed]] when the layout is the same (the owner's decision of
+    * 2026-11-23, #1365; the playbook's re-pin steps). The re-pin from rc-2026w47 changed the layout
+    * (#1573, approved 2026-12-03), so no former name is read: a file recorded under one is refused.
     */
   case Leios
       extends ReferenceBuild(
-        "leios-rc-2026w47",
+        "leios-rc-2026w49",
         ReferenceBuild.Stability.Unstable,
         ReferenceBuild.Pins(
-          "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13",
-          "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-          "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-          "d91b355756945df073f0acce83e24c021e7b0d88"
+          "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+          "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+          "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+          "d6856cd1ef9bf303cd73798f5aff6032f555c5d6"
         )
       )
 
@@ -145,10 +141,11 @@ object ReferenceBuild:
     * A former name is listed only while its layout is the value's (`ReferenceBuildSuite` checks
     * it): a release that changes the layout leaves its predecessor's name out, so files of that
     * name are unknown and the node imports or replays rather than reading them in another layout
-    * (#1369 records the layout in the file instead). The Leios build's names: `leios-b004fe0c`
-    * (rc-2026w44, the name until 2026-11-23).
+    * (#1369 records the layout in the file instead). The Leios build's former names
+    * (`leios-b004fe0c`, rc-2026w44, until 2026-11-23; `leios-rc-2026w47`, until 2026-12-04) are of
+    * the layout before rc-2026w49's, so none is listed.
     */
-  val renamed: Map[String, ReferenceBuild] = Map("leios-b004fe0c" -> Leios)
+  val renamed: Map[String, ReferenceBuild] = Map.empty
 
   /** The build a file records by `text`: a current name, or one in [[renamed]]. */
   def recorded(text: String): Either[UnknownReferenceBuild, ReferenceBuild] =

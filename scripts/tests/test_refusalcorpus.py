@@ -68,37 +68,51 @@ class RecordedCorpus(unittest.TestCase):
         for _, meta in self.corpora():
             self.assertIn(meta["era"], manifest["coverage"])
 
+    # The corpora recorded under a name no build reads, with that name (`ReferenceRefusalSuite.Retired`): the Leios
+    # build's former name of rc-2026w44, whose layout rc-2026w49 changed (#1573).
+    RETIRED = {"conway-bootstrap-attributes-leios-b004fe0c": "leios-b004fe0c"}
+
     def test_each_corpus_was_recorded_by_the_node_of_its_build(self):
         """A corpus without `referenceBuild` (one recorded before corpora named their build, #826) is 11.1's, and
-        its provenance says so; `ReferenceRefusalSuite` reads it the same way. Every build has a corpus."""
+        its provenance says so; `ReferenceRefusalSuite` reads it the same way. A retired corpus names a build that
+        is neither current nor a former name read as one. Every build but the Leios build has a corpus: its own was
+        recorded under a former name, and is recorded again under rc-2026w49 (#1573)."""
         builds = set()
+        retired = {}
         for directory, meta in self.corpora():
             build = meta.get("referenceBuild", refusalcorpus.DEFAULT_BUILD)
+            if directory.name in self.RETIRED:
+                retired[directory.name] = build
+                self.assertNotIn(build, refusalcorpus.BUILDS, directory.name)
+                self.assertNotIn(build, refusalcorpus.RENAMED, directory.name)
+                continue
             current = refusalcorpus.current(build)
             self.assertIn(current, refusalcorpus.BUILDS, directory.name)
             node = meta["provenance"]["reference"]
             self.assertTrue(refusalcorpus.is_build(build, node["node"], node["revision"]), directory.name)
             builds.add(current)
-        self.assertEqual(builds, set(refusalcorpus.BUILDS))
+        self.assertEqual(retired, self.RETIRED)
+        # every build but the Leios build has a corpus; the Leios build's, recorded again at its one revision, may be
+        # there or not yet (#1573)
+        self.assertLessEqual(set(refusalcorpus.BUILDS) - {refusalcorpus.LEIOS}, builds)
+        self.assertLessEqual(builds, set(refusalcorpus.BUILDS))
 
 
 class Builds(unittest.TestCase):
     ELEVEN = ("cardano-node 11.1.3 - linux-x86_64 - ghc-9.6", "938cba990357ae7c4b7f95c8f75dd9d31174bbeb")
     LEIOS = ("cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6", "2d43d1c55d653dcdea665f638d24bc5a5349391a")
-    LEIOS_W44 = ("cardano-node 11.2.0.164 - linux-x86_64 - ghc-9.6", "b004fe0c50913dcdaa827a98e68a43d0ccce152a")
 
     def test_the_release_line_by_version_and_the_leios_build_by_commit(self):
         self.assertTrue(refusalcorpus.is_build("11.1", *self.ELEVEN))
         self.assertFalse(refusalcorpus.is_build("11.1", *self.LEIOS))
-        self.assertTrue(refusalcorpus.is_build("leios-rc-2026w47", *self.LEIOS))
-        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w47", *self.ELEVEN))
-        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w47", self.LEIOS[0], "2d43d1c5" + "0" * 32))
-        # a corpus recorded under the Leios build's former name was recorded by that name's node
-        self.assertTrue(refusalcorpus.is_build("leios-b004fe0c", *self.LEIOS_W44))
-        self.assertFalse(refusalcorpus.is_build("leios-b004fe0c", *self.LEIOS))
+        self.assertTrue(refusalcorpus.is_build("leios-rc-2026w49", *self.LEIOS))
+        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w49", *self.ELEVEN))
+        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w49", self.LEIOS[0], "2d43d1c5" + "0" * 32))
+        # no former name is read since rc-2026w49 changed the layout (#1573)
+        self.assertEqual(refusalcorpus.RENAMED, {})
 
     def test_the_leios_cluster_files_are_its_genesis_and_config_json(self):
-        files = refusalcorpus.BUILDS["leios-rc-2026w47"]["files"]
+        files = refusalcorpus.BUILDS["leios-rc-2026w49"]["files"]
         self.assertIn("dijkstra-genesis.json", files)
         self.assertIn("config.json", files)
         self.assertEqual(refusalcorpus.BUILDS["11.1"]["files"], refusalcorpus.GENESIS)

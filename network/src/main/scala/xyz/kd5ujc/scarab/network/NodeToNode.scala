@@ -232,6 +232,10 @@ final class WarmConnection[F[_], P, A] private[network] (
         case Nil => None
         case finishes =>
           Some(finishes.sequence.map(_.sequence_))
+      // the build's rule for a request past the window, at the negotiated version
+      outbound = NtnVersion
+        .known(version)
+        .fold(TxSubmissionPolicy.OutboundVersion.V1)(settings.bundle.versions.txOutbound)
       running <- (transactions, results.transactions).tupled.traverse { (source, result) =>
         TxSubmissionClient.backgroundFinishing(
           mux,
@@ -240,10 +244,7 @@ final class WarmConnection[F[_], P, A] private[network] (
           completed = Some(outcome => result.complete(outcome.as(noInitiatorResult))),
           termination = Some(applications.awaitTermination(ProtocolResults.Temperature.Hot)),
           served = served,
-          // the build's rule for a request past the window, at the negotiated version
-          outbound = NtnVersion
-            .known(version)
-            .fold(TxSubmissionPolicy.OutboundVersion.V1)(settings.bundle.versions.txOutbound)
+          outbound = outbound
         )
       }
       chainSyncChannel <- Resource.eval(mux.channel(Protocols.ChainSync, role))

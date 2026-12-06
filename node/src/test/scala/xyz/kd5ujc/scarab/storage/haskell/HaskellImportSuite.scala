@@ -575,7 +575,7 @@ class HaskellImportSuite extends CatsEffectSuite:
       .map(hex => Bytes.fromHex(hex).fold(e => fail(e.message), identity))
 
   test(
-    "under leios-rc-2026w47 a chain into Dijkstra is stored whole, its Dijkstra blocks checked and kept as they are"
+    "under leios-rc-2026w49 a chain into Dijkstra is stored whole, its Dijkstra blocks checked and kept as they are"
   ) {
     val items = dijkstraRaw.map { raw =>
       val h = Block

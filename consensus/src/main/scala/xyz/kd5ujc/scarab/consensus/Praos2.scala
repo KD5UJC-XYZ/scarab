@@ -127,8 +127,8 @@ object Praos2:
     given Eq[AnnouncedBy] = Eq.fromUniversalEquals
     given Show[AnnouncedBy] = Show.fromToString
 
-  /** What the next header may certify: the announcement of the last applied header, or why there
-    * is none (`Strict.Either WhyNotCertifiable LeiosAnnouncement`, `praosStateLeiosAnnouncement`,
+  /** What the next header may certify: the announcement of the last applied header, or why there is
+    * none (`Strict.Either WhyNotCertifiable LeiosAnnouncement`, `praosStateLeiosAnnouncement`,
     * PolyPraos.hs:346-347, ouroboros-consensus e22007791db8).
     */
   enum Certifiable derives CanEqual:

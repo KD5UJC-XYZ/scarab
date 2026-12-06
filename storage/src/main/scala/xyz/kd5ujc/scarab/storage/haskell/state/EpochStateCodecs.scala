@@ -32,7 +32,10 @@ private[state] final case class NewEpochStateLeios[E <: EraTag](
 )
 
 /** `LedgerState` of the layouts read so far: the two fields they write, in their order. */
-private[state] final case class LedgerStateFields[E <: EraTag](cert: CertState[E], utxo: UTxOState[E])
+private[state] final case class LedgerStateFields[E <: EraTag](
+    cert: CertState[E],
+    utxo: UTxOState[E]
+)
 
 /** The encoding version an era's state is written at: the lowest protocol version of the era
   * (`eraProtVerLow`, which `toEraCBOR` uses, `Core/Era.hs:233`, cardano-ledger f649f975). A Conway
@@ -195,8 +198,8 @@ trait EpochStateCodecs extends RewardCodecs:
       )
     )
 
-  /** `EbAnnouncement` (`State/Leios.hs`, cardano-ledger 2db03976): `[announcement, slot,
-    * announcing header hash, applied]`.
+  /** `EbAnnouncement` (`State/Leios.hs`, cardano-ledger 2db03976): `[announcement, slot, announcing
+    * header hash, applied]`.
     */
   given ebAnnouncementState: Codec[EbAnnouncement] =
     Record.of[EbAnnouncement]((ebReferencesAnnouncement, slotNo, hash32, Codec.bool))
