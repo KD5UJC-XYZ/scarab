@@ -59,12 +59,44 @@ object FlatRecording:
         .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
     case null  => "N"
     case other =>
-      // a value whose text is `Object.toString` 's, its class and identity hash, is no content: two
-      // runs would differ, and equal values too
+      // a leaf's text must tell apart what its equality tells apart: a value of a class not known
+      // to (`faithful`) is refused, so that a field its equality compares and its text leaves out
+      // cannot pass unseen; a value whose text is `Object.toString` 's is no content at all
+      if !faithful(other) then
+        Assertions.fail(
+          s"no canonical text known to be whole: an instance of ${other.getClass.getName}"
+        )
       val text = other.toString
       if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
       then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
       leaf(text)
+
+  /** The classes of a leaf whose text is known to hold every field its equality compares, each
+    * checked by a pair of values unequal in one such field (`FlatRecordingSuite`): the JVM's
+    * scalars and strings, an enumeration's case and a case with no fields (its name), and the
+    * node's leaves listed here.
+    */
+  val faithfulLeaves: Set[Class[?]] = Set(
+    classOf[xyz.kd5ujc.scarab.codec.Bytes],
+    classOf[xyz.kd5ujc.scarab.codec.Rational],
+    // its elements' text in order (a past horizon's era summaries, each a case class's whole text)
+    classOf[cats.data.NonEmptyVector[?]]
+  )
+
+  /** The classes of a leaf whose text is no content, by design: a script failure's cause, whose
+    * term the cells leave out (the README of `fixtures/pre-conway-flat-rules` says so), as the flat
+    * comparison compared a cause without its term; its equality is identity.
+    */
+  val contentFreeLeaves: Set[Class[?]] = Set(classOf[xyz.kd5ujc.scarab.uplc.cek.Cause])
+
+  private def faithful(a: Any): Boolean = a match
+    case _: String | _: Boolean | _: Int | _: Long | _: Short | _: Byte | _: Char | _: BigInt |
+        _: java.math.BigInteger =>
+      true
+    case _: java.lang.Enum[?]              => true
+    case p: Product if p.productArity == 0 => true
+    case other =>
+      faithfulLeaves.contains(other.getClass) || contentFreeLeaves.contains(other.getClass)
 
   /** A text that delimits itself: its length, `:` and the text. */
   private def leaf(text: String): String = s"${text.length}:$text"
@@ -135,6 +167,12 @@ trait FlatRecorded extends munit.FunSuite:
 
   private val current = scala.util.DynamicVariable[Option[String]](None)
   private val registered = java.util.concurrent.ConcurrentLinkedQueue[String]()
+  private val titles = java.util.concurrent.ConcurrentLinkedQueue[String]()
+
+  /** The titles of the suite's recorded tests, in the order registered: each must pass run alone in
+    * a suite of its own (`RecordedTestsAloneSuite`).
+    */
+  final def recordedTitles: Vector[String] = titles.asScala.toVector
   private val judgments =
     java.util.concurrent.ConcurrentLinkedQueue[(String, String, Vector[String])]()
 
@@ -157,6 +195,7 @@ trait FlatRecorded extends munit.FunSuite:
     // that judges nothing could pass on the other's rows
     if registered.contains(name) then fail(s"$name: a recorded test's tag registered twice")
     val _ = registered.add(name)
+    val _ = titles.add(title)
     test(title) {
       current.withValue(Some(name)) {
         val _ = body

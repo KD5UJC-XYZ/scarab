@@ -106,3 +106,38 @@ class FlatRecordingSuite extends munit.FunSuite:
     val _ = Tagged("a", "b")
     intercept[munit.FailException](Tagged("a", "b", "a"))
   }
+
+  // every leaf class the cells take as text has a pair of values unequal in one field its equality
+  // compares, whose cells differ; a class not in the list is refused (the cases above and below)
+  test("each leaf class known to be whole tells apart values unequal in one compared field") {
+    val witnesses: Map[Class[?], (Any, Any)] = Map(
+      classOf[Bytes] -> (Bytes(Vector(1, 2).map(_.toByte)), Bytes(Vector(1, 3).map(_.toByte))),
+      classOf[xyz.kd5ujc.scarab.codec.Rational] ->
+        (xyz.kd5ujc.scarab.codec.Rational(1, 3), xyz.kd5ujc.scarab.codec.Rational(1, 4)),
+      classOf[cats.data.NonEmptyVector[?]] ->
+        (cats.data.NonEmptyVector.of(fee(1), empty), cats.data.NonEmptyVector.of(fee(2), empty))
+    )
+    assertEquals(witnesses.keySet, FlatRecording.faithfulLeaves)
+    witnesses.foreach((c, pair) => differ(c.getName)(pair._1, pair._2))
+  }
+
+  test("a leaf of a class not known to be whole fails the recording") {
+    // equal by its fields, which its text leaves out (`FlatRecordingSuite.Partial`)
+    intercept[munit.FailException](FlatRecording.cell(List(FlatRecordingSuite.Partial(1, 2))))
+  }
+
+  test("a script failure's cause is content-free by design, its term left out of the cell") {
+    val a = xyz.kd5ujc.scarab.uplc.cek.Cause(xyz.kd5ujc.scarab.uplc.Term.error)
+    val b = xyz.kd5ujc.scarab.uplc.cek.Cause(xyz.kd5ujc.scarab.uplc.Term.error)
+    assertEquals(FlatRecording.contentFreeLeaves, Set[Class[?]](a.getClass))
+    assertEquals(FlatRecording.cell(a), FlatRecording.cell(b))
+  }
+
+object FlatRecordingSuite:
+  /** A class equal by two fields whose text shows one. */
+  final class Partial(val shown: Int, val hidden: Int):
+    override def equals(that: Any): Boolean = that match
+      case o: Partial => shown == o.shown && hidden == o.hidden
+      case _          => false
+    override def hashCode: Int = (shown, hidden).##
+    override def toString: String = s"Partial($shown)"
