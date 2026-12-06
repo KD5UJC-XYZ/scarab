@@ -845,6 +845,9 @@ object LogSamples:
       LeiosKernelEvent.Voted(vote, tally.weight),
       LeiosKernelEvent.VoteAcquired(vote, tally),
       LeiosKernelEvent.Certified(rbHash(7)),
+      LeiosKernelEvent.AdaptiveEb(
+        xyz.kd5ujc.scarab.node.LeiosAdaptiveEndorsements.Sample(point, true, false, 0.8)
+      ),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NoLeiosLedgerView),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotOnCommittee),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotAccepted),

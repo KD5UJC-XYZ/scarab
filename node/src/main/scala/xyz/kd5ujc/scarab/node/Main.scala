@@ -1683,7 +1683,8 @@ object Main extends IOApp:
       leiosClaims: fs2.concurrent.SignallingRef[
         IO,
         xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
-      ]
+      ],
+      caughtUp: Ref[IO, Boolean]
   )
 
   /** The connections: the manager, the inbound governor, the outbound network and the listener. */
@@ -2070,7 +2071,8 @@ object Main extends IOApp:
           opened.state.geometry(genesis.geometry),
           supply.leios,
           supply.leiosFetch,
-          supply.leiosVotes
+          supply.leiosVotes,
+          supply.caughtUp.get
         )
         ended <- ran(run, instruments, rules, chain, supply, connections, services, opened.received)
       yield ended
@@ -2631,6 +2633,10 @@ object Main extends IOApp:
         IO,
         xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
       ](xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
+      // whether the GSM's state is CaughtUp, which the adaptive endorsements read
+      // (`(== GSM.CaughtUp) <$> readTVar varGsmState`, ouroboros-consensus d6856cd1
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:690`)
+      caughtUp <- Ref.of[IO, Boolean](false)
     yield Supply(
       blockPool,
       genesisRuntime,
@@ -2639,7 +2645,8 @@ object Main extends IOApp:
       leiosVotes,
       leiosElections,
       voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
-      leiosClaims
+      leiosClaims,
+      caughtUp
     )
 
   /** The node's connections: the manager, the inbound governor, the outbound peer network and the
@@ -2894,11 +2901,16 @@ object Main extends IOApp:
             (phase, event) =>
               blockPool.fetchCoordinator.transitionGenesis(
                 genesisGovernor.traverse_(_.setPhase(phase))
-              ) *> measured.gsm(phase) *> logged(NodeEvent.GsmTransition(phase, event)),
+              ) *> supply.caughtUp
+                .set(phase == xyz.kd5ujc.scarab.network.selection.Gsm.Phase.CaughtUp) *>
+                measured.gsm(phase) *>
+                logged(NodeEvent.GsmTransition(phase, event)),
             phase =>
               blockPool.fetchCoordinator.transitionGenesis(
                 genesisGovernor.traverse_(_.setPhase(phase))
-              ) *> measured.gsm(phase),
+              ) *> supply.caughtUp
+                .set(phase == xyz.kd5ujc.scarab.network.selection.Gsm.Phase.CaughtUp) *>
+                measured.gsm(phase),
             mode =>
               blockPool.fetchCoordinator.setMode(mode) *>
                 measured.fetchMode(mode) *> logged(NodeEvent.FetchModeChanged(mode)),
@@ -2949,6 +2961,48 @@ object Main extends IOApp:
   /** The services beside the peer network: the node-to-client server, the forger with `--forge`,
     * the stall watchdog and the memory report.
     */
+  /** What the adaptive-endorsement controller reads ([[LeiosAdaptiveEndorsements.Env]]): whether
+    * the GSM's state is CaughtUp; what a state's tip announced (`getCertifiableLeiosAnnouncement`,
+    * its chain-dependent state's announcement, [[LeiosCertification.announcement]]); whether a
+    * block in a slot could certify it, as header validation decides it on the state ticked to the
+    * slot (`leiosAnnouncementToCertify`, ouroboros-consensus d6856cd1
+    * `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:178-184`): an announcement of the slot's
+    * epoch (the tick across a boundary leaves none, `Praos2.State.newEpoch`) whose certification
+    * gap of the state's parameters has elapsed by the slot (`minCertificationSlot`, a gap that
+    * cannot be computed counting as not certifiable, as the reference's `either (const False)`);
+    * and whether the vote state holds the announcing block's certificate (`getCertificate`).
+    */
+  private def adaptiveEnv(
+      geometry: xyz.kd5ujc.scarab.ledger.EpochGeometry,
+      votes: LeiosVotes[IO],
+      caught: IO[Boolean]
+  ): LeiosAdaptiveEndorsements.Env[IO, MirrorState] =
+    new LeiosAdaptiveEndorsements.Env[IO, MirrorState]:
+      def caughtUp: IO[Boolean] = caught
+      def announced(state: MirrorState): Option[xyz.kd5ujc.scarab.protocol.EbPoint] =
+        xyz.kd5ujc.scarab.consensus.leios.LeiosCertification.announcement(state.protocol.dep)
+      def certifiable(state: MirrorState, slot: BigInt): Boolean =
+        (
+          announced(state),
+          xyz.kd5ujc.scarab.consensus.state.MirrorStep
+            .nesOf(state)
+            .flatMap(MirrorDijkstra.inDijkstra)
+        ).tupled
+          .exists { (point, nes) =>
+            val pp = xyz.kd5ujc.scarab.ledger.rules.EraLedger.curPParams(nes.es.ls.utxo.gov)
+            geometry.epochOf(slot) == geometry.epochOf(point.slot.toBigInt) &&
+            xyz.kd5ujc.scarab.consensus.leios.LeiosVoting
+              .minCertificationGap(
+                BigInt(geometry.slotLengthMillis),
+                pp.leiosAnnouncementPeriodLength,
+                pp.leiosVotePeriodLength,
+                pp.leiosDiffusionPeriodLength
+              )
+              .exists(gap => slot >= point.slot.toBigInt + gap)
+          }
+      def reached(announcer: xyz.kd5ujc.scarab.crypto.bls.RbHash): IO[Boolean] =
+        votes.certificate(announcer).map(_.isDefined)
+
   private def served(
       run: Startup,
       instruments: Instruments,
@@ -2957,7 +3011,8 @@ object Main extends IOApp:
       geometry: xyz.kd5ujc.scarab.ledger.EpochGeometry,
       leiosStore: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
-      leiosVotes: Option[LeiosVotes[IO]]
+      leiosVotes: Option[LeiosVotes[IO]],
+      caughtUp: IO[Boolean]
   )(using
       Log[IO],
       Metrics[IO],
@@ -3029,7 +3084,17 @@ object Main extends IOApp:
           )
         }
       )
+    // adaptive endorsements (`readEbCapacityScale`, ouroboros-consensus d6856cd1
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:678-692`):
+    // configured in the Leios build, a controller follows the selection and moves the share of the
+    // endorser-block capacity the forger forges with; else the forger forges at the whole capacity
+    val adaptive = (setup.config.settings.leios.adaptiveEndorsements, leiosVotes).tupled
     for
+      adaptiveScale <- adaptive.traverse(_ =>
+        Ref.of[IO, xyz.kd5ujc.scarab.node.mempool.EbCapacityScale](
+          xyz.kd5ujc.scarab.node.mempool.EbCapacityScale.full
+        )
+      )
       // the credentials were read at start-up, before the sockets ([[follow]]), also for a node
       // started as non-producing, as the reference reads them (`Run.hs` 195-201)
       forging <- (options.forge, credentials).tupled.traverse { (files, pool) =>
@@ -3101,6 +3166,7 @@ object Main extends IOApp:
                 ),
                 dijkstraSnapshots = Some(dijkstraSnapshots),
                 onForgedEb = leiosFetch.map(_.onForged),
+                ebCapacityScale = adaptiveScale.map(_.get),
                 certifying = memoized
               )
             }
@@ -3119,8 +3185,27 @@ object Main extends IOApp:
       // the chain we start from is progress made: the watchdog counts from here
       _ <- ref.get.flatMap(c => c.tipRef.traverse_(t => watchdog.extended(t.blockNo)))
     yield
+      // the adaptive-endorsement controller, forked with the node kernel whether or not it forges
+      // (`forkLinkedThread registry "NodeKernel.leiosAdaptiveEndorsements"`, `NodeKernel.hs:682-692`
+      // at ouroboros-consensus d6856cd1)
+      val adapting = (adaptive, adaptiveScale).tupled.fold(Resource.unit[IO]) {
+        case ((config, votes), scale) =>
+          LeiosAdaptiveEndorsements
+            .run[IO, MirrorState](
+              config,
+              adaptiveEnv(geometry, votes, caughtUp),
+              follower.committedChain.discrete.map(LeiosAdaptiveEndorsements.Tip.of),
+              scale,
+              sample =>
+                Log[IO].emit(
+                  LeiosKernelEvent.AdaptiveEb(sample): LeiosKernelEvent[LeiosVoter.Invalid]
+                )
+            )
+            .background
+            .void
+      }
       // The process owns the forger loop; SIGHUP is installed with the live network below.
-      val production = forging.fold(Resource.unit[IO])(f =>
+      val production = adapting *> forging.fold(Resource.unit[IO])(f =>
         f.run.flatMap(_.fold(fatalSink, _ => IO.unit)).background.void
       )
       val watching =

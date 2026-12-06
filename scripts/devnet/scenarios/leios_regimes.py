@@ -362,7 +362,8 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None):
     pool held from its `nodeIsLeader` line for the slot to its `forged` line, between which it selected the block's
     transactions (none without that line), the pool rebuilt from `mempoolAdded` and `mempoolSynced` (the pool's whole
     size) and the removals of a transaction whose size an earlier `mempoolAdded` gave; its `leiosBlockAnnounced`
-    lines with the `leiosBlockForged` transactions of their EB; with `severities` (`leios_follow.severities`), its
+    lines with the `leiosBlockForged` transactions of their EB; its adaptive-endorsement samples (`leiosAdaptiveEb`,
+    {slot, scale, line}, as the reference's); with `severities` (`leios_follow.severities`), its
     lines written at an error severity or above (`errors`); and the log's `usability`."""
     placed, unplaced, seen = [], [], set()
     for e in events:
@@ -373,10 +374,12 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None):
             unplaced.append(f"{kind}: {', '.join(gaps)}")
         else:
             placed.append((e.get("at"), e))
-    size, sizes, leading, forged, ebs, announced = None, {}, {}, [], {}, []
+    size, sizes, leading, forged, ebs, announced, adaptive = None, {}, {}, [], {}, [], []
     for e in in_time_order(placed):
         kind = e.get("event")
-        if kind == "mempoolAdded":
+        if kind == "leiosAdaptiveEb":
+            adaptive.append({"slot": e.get("ebSlot"), "scale": e.get("ebCapacityScale"), "line": json.dumps(e)})
+        elif kind == "mempoolAdded":
             sizes[e["tx"]] = e["size"]
             size = e["bytes"]
         elif kind == "mempoolSynced":
@@ -403,7 +406,7 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None):
         a["ebTxs"] = ebs.get(a["slot"])
     unparsed = [line[:300] for line in other]
     errors = [json.dumps(e)[:600] for e in leios_follow.failing(events, severities)] if severities else []
-    return {"forged": forged, "announced": announced, "adaptive": [], "errors": errors,
+    return {"forged": forged, "announced": announced, "adaptive": adaptive, "errors": errors,
             "usability": usability(present, len(events), unparsed, cut is not None, seen, SCARAB_RECORDS, unplaced)}
 
 
@@ -572,11 +575,10 @@ def diffusion(producers, regimes, epoch_length, chain, references, unusable):
 
 
 def adaptive_summary(producers, regimes, epoch_length):
-    """Per reference node and window, the adaptive-endorsement samples and the least capacity scale they show."""
+    """Per producer (the reference nodes and Scarab) and window, the adaptive-endorsement samples and the least
+    capacity scale they show."""
     out = {}
     for name, seen in sorted(producers.items()):
-        if name == SCARAB:
-            continue
         for sample in seen["adaptive"]:
             row = regime_of(sample["slot"], epoch_length, regimes) if isinstance(sample["slot"], int) else None
             window = "unplaced" if row is None else "quorate" if row["quorumPossible"] else "noQuorum"

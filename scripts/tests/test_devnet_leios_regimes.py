@@ -253,6 +253,17 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(summary["reference node 1"]["noQuorum"]["leastScale"], 0.64)
         self.assertEqual(summary["reference node 1"]["quorate"]["samples"], 1)
 
+    def test_scarab_s_adaptive_samples_are_read_and_summarised_as_the_reference_s(self):
+        samples = [{"event": "leiosAdaptiveEb", "ebSlot": 1700, "ebHash": "e1", "missedQuorum": True,
+                    "certifiable": True, "ebCapacityScale": 0.8},
+                   {"event": "leiosAdaptiveEb", "ebSlot": 3300, "ebHash": "e2", "missedQuorum": False,
+                    "certifiable": True, "ebCapacityScale": 0.82}]
+        seen = lr.scarab_log(scarab_events(samples))
+        self.assertEqual([(a["slot"], a["scale"]) for a in seen["adaptive"]], [(1700, 0.8), (3300, 0.82)])
+        summary = lr.adaptive_summary({lr.SCARAB: seen}, REGIMES, EPOCH)
+        self.assertEqual(summary[lr.SCARAB]["noQuorum"]["leastScale"], 0.8)
+        self.assertEqual(summary[lr.SCARAB]["quorate"]["samples"], 1)
+
 
 class UsabilityTest(unittest.TestCase):
     """A producer's silence is evidence only when its log can be read whole (#1667 review)."""

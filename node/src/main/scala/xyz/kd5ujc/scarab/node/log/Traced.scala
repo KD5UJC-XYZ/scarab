@@ -845,6 +845,14 @@ object Traced:
       )
     case LeiosKernelEvent.Certified(rbHash) =>
       EventKind.LeiosCertified.line("rbHash" -> rbHash.bytes.hex.asJson)
+    case LeiosKernelEvent.AdaptiveEb(sample) =>
+      EventKind.LeiosAdaptiveEb.line(
+        "ebHash" -> sample.point.hash.bytes.hex.asJson,
+        "ebSlot" -> sample.point.slot.toBigInt.asJson,
+        "missedQuorum" -> (sample.certifiable && !sample.quorumReached).asJson,
+        "certifiable" -> sample.certifiable.asJson,
+        "ebCapacityScale" -> sample.capacityScale.asJson
+      )
     case LeiosKernelEvent.NotVoted(point, reason) => notVoted(point, notVotedReason(reason))
 
   /** `show` of a `NotVotedReason` (ouroboros-consensus a65b396b

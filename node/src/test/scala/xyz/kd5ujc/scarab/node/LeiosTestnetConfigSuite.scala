@@ -59,7 +59,10 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(settings.dijkstraHardForkEpoch, Some(BigInt(0)))
     assertEquals(settings.leios.egressBudgetMbps, 250.0)
     assertEquals(settings.leios.database, LeiosDbBackend.SQLite)
-    assertEquals(settings.leios.adaptiveEndorsements, Some(LeiosAdaptiveSettings()))
+    assertEquals(
+      settings.leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config.default)
+    )
     assertEquals(settings.ledgerDb.backend, LedgerDbBackend.V2InMemory)
     assertEquals(
       settings.ledgerDb.queryBatchSize,
@@ -71,12 +74,10 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(interval, Some(BigInt(4320)))
     assertEquals(settings.ledgerDb.snapshots.minimumDelaySeconds, BigInt(300))
     assertEquals(settings.ledgerDb.snapshots.maximumDelaySeconds, BigInt(1080))
-    for key <- List(
-        "EgressBudgetMbps",
-        "LeiosAdaptiveEndorsements",
-        "LedgerDB"
-      )
+    for key <- List("EgressBudgetMbps", "LedgerDB")
     do assert(settings.unsupported.contains(s"$key: recognised but unused"))
+    // the Leios build runs the adaptive endorsements its keys configure
+    assert(!settings.unsupported.contains("LeiosAdaptiveEndorsements: recognised but unused"))
     // its offer lead is no key of the node's, as rc-2026w49's reads none (cardano-node 78843ec2)
     assert(config.ignoredKeys.contains("LeiosMinOfferLead"))
     // its SQLite backend is where the Leios build's node opens the endorser-block store

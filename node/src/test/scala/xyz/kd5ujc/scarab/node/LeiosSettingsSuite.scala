@@ -206,8 +206,7 @@ class LeiosSettingsSuite extends FunSuite:
     do
       for config <- List(
           s"""{"ExperimentalHardForksEnabled":true,"TestDijkstraHardForkAtEpoch":$value}""",
-          s"""{"LedgerDB":{"QueryBatchSize":$value}}""",
-          s"""{"LeiosAdaptiveEndorsements":{"AliveWindow":$value}}"""
+          s"""{"LedgerDB":{"QueryBatchSize":$value}}"""
         )
       do
         assert(
@@ -231,21 +230,29 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
-  test("adaptive presence enables defaults and disabled settings still parse every field") {
+  test("adaptive presence enables w49's defaults, and disabled settings still parse every field") {
+    // `FromJSON LeiosAdaptiveEndorsements`, cardano-node 2d43d1c5
+    // `cardano-node/src/Cardano/Node/Configuration/Leios.hs:30-38`
     assertEquals(
       read("""{"LeiosAdaptiveEndorsements":{}}""").leios.adaptiveEndorsements,
-      Some(LeiosAdaptiveSettings())
+      Some(LeiosAdaptiveEndorsements.Config.default)
     )
     assertEquals(
       read(
-        """{"LeiosAdaptiveEndorsements":{"Enabled":false,"AliveWindow":-9223372036854775808}}"""
+        """{"LeiosAdaptiveEndorsements":{"Enabled":false,"Decrease":0.5}}"""
       ).leios.adaptiveEndorsements,
       None
     )
+    // rc-2026w44's keys are no keys of w49's: read as any other key the reference does not know
+    assertEquals(
+      read(
+        """{"LeiosAdaptiveEndorsements":{"GainP":2,"AliveWindow":20}}"""
+      ).leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config.default)
+    )
     for (key, value) <- List(
-        "GainP" -> "\"2\"",
-        "AliveWindow" -> "9223372036854775808",
-        "AliveWindow" -> "0.5",
+        "Decrease" -> "\"x\"",
+        "MinScale" -> "true",
         "Enabled" -> "0"
       )
     do
@@ -271,9 +278,9 @@ class LeiosSettingsSuite extends FunSuite:
       )
     assertEquals(
       read(
-        """{"LeiosAdaptiveEndorsements":{"AliveWindow":4294967296}}"""
-      ).leios.adaptiveEndorsements.map(_.aliveWindow),
-      Some(4294967296L)
+        """{"LeiosAdaptiveEndorsements":{"Decrease":0.5,"Increase":0.05,"MinScale":0.2}}"""
+      ).leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config(0.5, 0.05, 0.2))
     )
   }
 

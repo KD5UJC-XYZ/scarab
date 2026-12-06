@@ -97,6 +97,13 @@ enum LeiosKernelEvent[+E]:
     */
   case Certified(rbHash: RbHash)
 
+  /** One sample of the adaptive-endorsement controller (`TraceLeiosAdaptiveEb`, ouroboros-consensus
+    * d6856cd1 `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:95-104`; cardano-node 2d43d1c5
+    * `cardano-node/src/Cardano/Node/Tracing/Tracers/LeiosKernel.hs:188-195`,
+    * [[LeiosAdaptiveEndorsements]]).
+    */
+  case AdaptiveEb(sample: LeiosAdaptiveEndorsements.Sample)
+
   /** No vote was cast for the endorser block, and why (`TraceLeiosNotVoted`, ouroboros-consensus
     * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:165, 408-410, 514-517`).
     */
