@@ -2,10 +2,12 @@
 name: CI
 
 on:
+  # The land/** integration branches gather the work of one effort before it reaches main (#1683): their pull requests
+  # and pushes run the same checks, so an integration branch cannot go red unseen.
   pull_request:
-    branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
+    branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod, 'land/**']
   push:
-    branches: [main]
+    branches: [main, 'land/**']
   # A run started by hand runs the jobs below, among them the frozen release identity controls, which for now run
   # only so.
   workflow_dispatch:
