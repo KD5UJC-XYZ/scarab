@@ -228,8 +228,8 @@
 {"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves All#0","r":"A:0c80ca8ebcc3bdb7:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury All#0","r":"A:167c0eec5ee4e332:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong All#0","r":"A:401ac5923d3f01a3:d89474d88bde9a4f:c60d4658b9221326"}
-{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada All#0","r":"A:5d74dd24dae46f68:38f59f32bcc5911b:01d30f84b315618b"}
-{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked All#0","r":"A:ee8945baba05ea35:6bd3c14d29e8cd03:01d30f84b315618b"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada All#0","r":"A:5d74dd24dae46f68:108443a97b73a038:01d30f84b315618b"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked All#0","r":"A:ee8945baba05ea35:44237f943cb50703:01d30f84b315618b"}
 {"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing All#0","r":"A:009300cedd8cd68e:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered All#0","r":"A:0af7c8c8f8d54dea:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation All#0","r":"A:c9c08bafa4ddb131:d89474d88bde9a4f:c60d4658b9221326"}
@@ -242,13 +242,13 @@
 {"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch All#0","r":"A:13e5bef64108e8a7:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness All#0","r":"A:93e237de7e00fe61:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance All#0","r":"A:11305c0b17becc8c:d89474d88bde9a4f:c60d4658b9221326"}
-{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral All#0","r":"A:a62b46449cf5abe2:4987d4bfc20cd74e:01d30f84b315618b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral All#0","r":"A:a62b46449cf5abe2:edf106893954ed0b:01d30f84b315618b"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs All#0","r":"A:861b6d97b0a7e5e1:d89474d88bde9a4f:c60d4658b9221326"}
-{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong All#0","r":"A:57853a014ea75b0c:f088909cf916538c:01d30f84b315618b"}
-{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true All#0","r":"R:49b273afca178004"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong All#0","r":"A:57853a014ea75b0c:511a372465e542d8:01d30f84b315618b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true All#0","r":"R:e2ee5696ee7ce9f5"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false All#0","r":"R:f23bfd87292a6d13"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script All#0","r":"A:7f1fef1d3ba5c13e:d89474d88bde9a4f:c60d4658b9221326"}
-{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash All#0","r":"A:577279a4c591d75d:c6594615e4d2a351:01d30f84b315618b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash All#0","r":"A:577279a4c591d75d:ff68fcb3c50b5892:01d30f84b315618b"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer All#0","r":"R:91137f6e24135115"}
 {"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum All#0","r":"A:bb93c66653b722e7:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved All#0","r":"A:efbe5638f853b213:d89474d88bde9a4f:c60d4658b9221326"}
@@ -258,10 +258,10 @@
 {"case":"utxos-change-state|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big with a deregistration All#0","r":"A:0df07adeafef316d:d89474d88bde9a4f:c60d4658b9221326"}
 {"case":"utxos-ppup-failure|babbage-pv8-v1-refinput-plain with an update All#0","r":"R:908371dfc635dee0"}
 {"case":"utxos-ppup-runs|babbage-pv8-v1-plain with an update All#0","r":"R:72286acd0928b233"}
-{"case":"utxos-ppup-runs|babbage-pv8-v1-plain with an update All#1","r":"A:c25da3321ecce232:db10971a4f5d1c6b:01d30f84b315618b"}
+{"case":"utxos-ppup-runs|babbage-pv8-v1-plain with an update All#1","r":"A:c25da3321ecce232:8746e396a32cba69:01d30f84b315618b"}
 {"case":"utxos-ppup-runs|babbage-pv8-v1-plain with an update All#2","r":"R:6e56948a2ef40168"}
-{"case":"utxos-transaction-flagged|babbage-pv8-v1-plain-invalid-tag with an update All#0","r":"A:feb6fd47588d051a:4f2b0952df7d17f2:1294703418d795b0"}
-{"case":"utxos-update-whose|babbage-pv8-v1-plain with an update All#0","r":"A:56822a3a5c7245ff:e2f27cdd1d69f163:01d30f84b315618b"}
+{"case":"utxos-transaction-flagged|babbage-pv8-v1-plain-invalid-tag with an update All#0","r":"A:feb6fd47588d051a:e18f49f35b991ad3:1294703418d795b0"}
+{"case":"utxos-update-whose|babbage-pv8-v1-plain with an update All#0","r":"A:56822a3a5c7245ff:ff3f03f14f85bb1a:01d30f84b315618b"}
 {"case":"utxos-update-whose|babbage-pv8-v1-plain with an update NonStatic#0","r":"A:56822a3a5c7245ff:bd02ba2915190c4f:c60d4658b9221326"}
 {"case":"v1-context-submissions-2|babbage-pv7-v1-input-inline-datum NonStatic#0","r":"R:51a110115f104734"}
 {"case":"v1-context-submissions-2|babbage-pv7-v1-input-refscript NonStatic#0","r":"R:7eb58a7a88653ea2"}
@@ -290,9 +290,9 @@
 {"case":"v1-context-submissions|babbage-pv7-v1-output-byron All#0","r":"R:f774b876da65e1dd"}
 {"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum All#0","r":"R:05375997381610f9"}
 {"case":"v1-context-submissions|babbage-pv7-v1-output-refscript All#0","r":"R:c5db9b487726f804"}
-{"case":"v1-context-submissions|babbage-pv7-v1-plain All#0","r":"A:fb8270555d68161b:621cc292f9231d8d:01d30f84b315618b"}
-{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag All#0","r":"R:c0ed7ed863af7fd2"}
-{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag All#0","r":"A:450cfca2ac25912d:dedef4b22642a3a5:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain All#0","r":"A:fb8270555d68161b:07f30e47b8f38794:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag All#0","r":"R:05fa00685d566971"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag All#0","r":"A:450cfca2ac25912d:1e23f166a74a48a8:1294703418d795b0"}
 {"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag All#0","r":"R:f23bfd87292a6d13"}
 {"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain All#0","r":"R:738a1b760a4537f5"}
 {"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag All#0","r":"R:738a1b760a4537f5"}
@@ -301,9 +301,9 @@
 {"case":"v1-context-submissions|babbage-pv8-v1-output-byron All#0","r":"R:f774b876da65e1dd"}
 {"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum All#0","r":"R:05375997381610f9"}
 {"case":"v1-context-submissions|babbage-pv8-v1-output-refscript All#0","r":"R:c5db9b487726f804"}
-{"case":"v1-context-submissions|babbage-pv8-v1-plain All#0","r":"A:fde2ef4a68d403e4:bfabe4d39b41fa14:01d30f84b315618b"}
-{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag All#0","r":"R:ec4c816e34d26286"}
-{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag All#0","r":"A:feb6fd47588d051a:5b7c4f9d7e1923f9:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain All#0","r":"A:fde2ef4a68d403e4:3f5704e605dccce2:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag All#0","r":"R:cbe78741e723525e"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag All#0","r":"A:feb6fd47588d051a:a324a42e0d6e1d0a:1294703418d795b0"}
 {"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag All#0","r":"R:f23bfd87292a6d13"}
 {"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain All#0","r":"R:d7dc3f89301e0274"}
 {"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag All#0","r":"R:d7dc3f89301e0274"}
