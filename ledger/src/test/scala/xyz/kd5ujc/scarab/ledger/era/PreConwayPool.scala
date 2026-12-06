@@ -115,8 +115,11 @@ object PreConwayPool:
       )
     )
 
-  /** What the era's LEDGER is judged with under `ctx`: the rules' globals, the network, the system
-    * start and era history of its clock, its evaluator, verifiers and decoder.
+  /** What the era's LEDGER is judged with under `ctx`: the rules' globals, the network, its
+    * evaluator, verifiers and decoder, the system start its clock gives at slot 0, and one era with
+    * no end over the test geometry ([[ConwayTestKit.contextOf]]). A bounded clock's horizon is not
+    * kept, as the node's pool keeps a forecast's (`EarlierPool`): a test of the horizon judges by
+    * the pool itself (`PastHorizonReferenceSuite`).
     */
   def judging(ctx: TxEnv): LedgerMempoolRun.Judging =
     val context = ConwayTestKit.contextOf(ctx)
@@ -211,7 +214,9 @@ object PreConwayPool:
   /** The parts of the flat test transaction `tx`: its body encoded ([[BabbageTestKit.body]]), the
     * key witnesses of `signers` over that body's id in place of its own, the bootstrap witnesses
     * `bootstrap` makes of that id in place of its own, and its scripts, datums and redeemers. Its
-    * native scripts must keep their encoding.
+    * native scripts must keep their encoding. A field these eras' forms cannot carry (a Plutus V3
+    * or V4 script, votes, proposals, a donation or the treasury's amount) fails the test, rather
+    * than leaving a different transaction for the decoder.
     */
   def parts(
       tx: FlatTx,
@@ -223,6 +228,14 @@ object PreConwayPool:
     val id = Blake2b.hash256.hash(body)
     val w = tx.witnesses
     if w.bootstrap.nonEmpty then fail("a bootstrap witness is made of the encoded body's id here")
+    val carried = Set(ScriptKind.Native, ScriptKind.PlutusV1, ScriptKind.PlutusV2)
+    w.scripts
+      .find(s => !carried.contains(s.kind))
+      .foreach(s => fail(s"a ${s.kind} script has no form before Conway"))
+    val b = tx.body
+    if b.votes.nonEmpty || b.proposals.nonEmpty || b.donation != 0 ||
+      b.currentTreasury.nonEmpty
+    then fail("a governance field has no form before Conway")
     def plutus(kind: ScriptKind) =
       w.scripts.filter(_.kind == kind).map(_.plutus.getOrElse(fail(s"a $kind script's bytes")))
     val wits = BabbageTestKit.witnessSet(

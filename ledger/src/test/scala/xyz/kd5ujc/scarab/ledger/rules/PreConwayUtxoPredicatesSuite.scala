@@ -507,7 +507,12 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       assertEquals(next.utxo.utxo.size, 0)
       assertEquals(next.fees.value, read[BigInt]("collateralCoin"))
       assertEquals(stake(next.instantStake), stake(empty.instantStake))
-      assertEquals(flatBody.raw, raw)
+      // the era's decoder kept the four encodings as they arrived: the body it read hashes to the
+      // original bytes' hash
+      assertEquals(
+        t.bodyOf.id[era.TxLevel.Top](body)(using t.bodyOf.top),
+        xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(raw)
+      )
     }
 
   /** Babbage's collateral return, as its decoder read it, if the body has one. */
