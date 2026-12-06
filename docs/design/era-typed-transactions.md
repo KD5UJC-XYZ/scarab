@@ -744,7 +744,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     under the reference's MEMPOOL, LEDGER and UTXOW, encode to the reference's refusal byte for byte. Three
     such cases are left out by name, `tx-too-large`, `tx-too-large-spent-inputs` and `utxo-mint-units-too-big`:
     the mempool's measure refuses them before the ledger, so their recorded refusal is the measure's, not a
-    refusal of UTXO whole. The suite asserts that the measure (`Capacity.phase1`) refuses these three cases and
+    refusal of UTXO whole. The suite asserts that the measure (`ConwayPoolLedger.phase1`) refuses these three cases and
     no other, so a case it comes to refuse fails the suite instead of leaving the comparison. Some cases are
     admitted under a policy, and UTXOS refuses some. The predicates' comparisons above keep their expected
     values, each failure injected into Conway's and put in the flat form.
