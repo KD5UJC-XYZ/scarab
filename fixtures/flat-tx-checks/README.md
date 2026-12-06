@@ -8,9 +8,10 @@ Before Scarab deleted the flat predicates of `TxChecks` (`auxiliaryChecks`, `scr
 `failedNativeScripts`, `neededWitnesses`, `minUTxO` and the others its era rules no longer call), the suites that
 compared an era predicate with one of them ran once more, and each recorded, for every case it judged both ways,
 what the era predicate gave after asserting that the flat check gave the same. The era predicates that stay must
-keep giving it. The recorder is the suites at `d4279a383` (the flat checks still present; run them with the system
+keep giving it. The recorder is the suites at `c72e414a4` (the flat checks still present; run them with the system
 property `scarab.record.flat.checks` or the environment variable `SCARAB_RECORD_FLAT_CHECKS` set to a directory):
-recorded twice, each in a JVM of its own, to the same bytes, both runs passing whole. A recording is written only
+recorded twice there, each in a one-shot sbt run, to these bytes, both runs passing whole. (They were first recorded,
+twice and to the same bytes, at the same suites before the branch was rebased.) A recording is written only
 when every recorded test of it passed its body, its comparisons with the flat checks among them, and a recorded
 test that judges nothing fails.
 
@@ -19,7 +20,8 @@ One file per suite, one line per judgment:
 - `case`: the test's tag, `|`, the case, `#` and the place of the judgment among that test's judgments of the
   same case;
 - `r`: the cell, the digest of the era value's canonical text (`FlatRecording.canonical`, as
-  `fixtures/pre-conway-flat-rules` describes it), in the era's own types.
+  `fixtures/pre-conway-flat-rules` describes it), in the era's own types; no cell holds a `NonEmptyVector`, so
+  that encoding's later changes do not reach them.
 
 What each file holds:
 
