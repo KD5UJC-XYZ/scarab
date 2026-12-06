@@ -64,7 +64,8 @@ class LeiosDashboardTest(unittest.TestCase):
             if name == "w49-voting":
                 data["links"] = [{"url": "/d/cardano-leios-voting/?${__url_time_range}&${instance:queryparam}&var-rbHash=.%2B"}]
                 data["panels"].append({"id": 22, "type": "timeseries", "title": "Accepted votes per seat",
-                    "targets": [{"expr": 'rate({kind="LeiosVoteAcquired",instance=~"$instance"}[$__rate_interval])'}]})
+                    "datasource": dashboard.PROM,
+                    "targets": [{"datasource": {"uid": "loki", "type": "loki"}, "expr": 'rate({kind="LeiosVoteAcquired",instance=~"$instance"}[$__rate_interval])'}]})
                 data["panels"].append({"id": 23, "type": "timeseries", "title": "Per-EB peak tally over time",
                     "description": "A peak. The dashed line is the certification threshold.", "targets": []})
             return data
@@ -72,7 +73,9 @@ class LeiosDashboardTest(unittest.TestCase):
         with patch.object(dashboard, "inputs", side_effect=voting_inputs):
             model = dashboard.build()
         row = next(row for row in model["panels"] if row["title"] == "w49-voting")
-        rate = row["panels"][-2]["targets"][0]["expr"]
+        votes = row["panels"][-2]
+        self.assertEqual(votes["datasource"], votes["targets"][0]["datasource"])
+        rate = votes["targets"][0]["expr"]
         self.assertIn('instance="$tallyInstance"', rate)
         self.assertNotIn('$instance', rate)
         self.assertIn('[$__auto]', rate)

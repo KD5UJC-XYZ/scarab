@@ -165,6 +165,9 @@ def build(directory=None):
         for group, p in children:
             if topic == "forging" and group:
                 p["title"] = group + " · " + p["title"]
+            if topic == "voting" and p["title"] == "Accepted votes per seat":
+                # Grafana dispatches a non-mixed panel through its panel-level datasource.
+                p["datasource"] = p["targets"][0]["datasource"]
             if topic == "voting" and p["title"] in {"Best EB tally in flight (rolling)", "Per-EB peak tally over time"}:
                 # Grafana field thresholds are fixed numbers. Display the measured quorum in the description.
                 p["description"] = p["description"].split("The dashed line")[0] + (
