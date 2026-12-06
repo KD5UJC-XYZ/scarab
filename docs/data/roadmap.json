@@ -1271,7 +1271,7 @@
       "issues": [
         1037
       ],
-      "notes": "Further metric and tracing coverage: the unexported `served_*` counters and per-block `utxoSize`/`delegMapSize`, other useful series listed in running.md \"Metrics\", and deeper tracing-schema alignment. These are explicit coverage gaps beyond #47's original endpoint/algebra/names acceptance; preserve the documented differences in meaning from the reference."
+      "notes": "Further metric and tracing coverage: the unexported `served_*` counters and per-block `utxoSize`/`delegMapSize`, other useful series listed in running.md \"Metrics\", and deeper tracing-schema alignment. These are explicit coverage gaps beyond #47's original endpoint/algebra/names acceptance; preserve the documented differences in meaning from the reference. Track native Leios measurement gaps against the [operator dashboard inputs](../ops/monitoring/leios/README.md#what-an-empty-panel-means), including forged resource totals, confirmed bytes, announcement and fetch-decision traces, and runtime-specific instrumentation."
     },
     {
       "id": "K1",
