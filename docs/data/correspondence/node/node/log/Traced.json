@@ -28,5 +28,13 @@
   "trait node.log.Traced": null,
   "type node.log.Traced.FollowerLine": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Traced.approvedDeviation"
+   ],
+   "reason": "Scarab-only: the field of the reconnecting line that names a loss which is the firing of an approved deviation (ADR 0008, amendment of 2026-11-14, AlreadyRequested), so that its firings can be counted; the reference does not make that refusal, so it has no such trace"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Traced.scala"
 }
