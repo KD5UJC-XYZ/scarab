@@ -47,7 +47,8 @@ this is the order of work.
    pull request), and post it the same way. The check requires a review of the final head: after later commits, run
    the review of the commits since the last reviewed head (`--base` that head) and post it, while that head is still
    an ancestor of the new one and the merge base is unchanged; if either fails (an amend or force-push of a reviewed
-   commit, a rebase, a merge of the target into the branch, a retarget), run a review of the whole diff.
+   commit, a rebase, a merge of the target into the branch, a retarget), run a review of the whole diff. A rebase that
+   left every commit's patch as it was needs none: the review of the earlier head carries over.
 
 A contributor who is not an agent asks a maintainer or another contributor for the review, who submits it as a
 GitHub review of the pull request (`gh pr review`, or the review form on the pull request's page), and steps 5 to 8

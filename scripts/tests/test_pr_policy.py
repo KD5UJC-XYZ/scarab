@@ -493,6 +493,22 @@ class StampTests(unittest.TestCase):
             self.check(1, [full_b, fixes_from_b], merge_base="f" * 40)
         self.assertEqual(self.check(1, [full_b, fixes_from_b, comment(13, stamped("high", start="f" * 40))],
                                     merge_base="f" * 40), 1)
+        # Unless the commits from the new merge base are the reviewed ones with only the base changed: then the
+        # review carries over (scripts/patch_series.py reads the series; test_patch_series.py runs it on real git).
+        pr = self.pr(1, None, AFTER_CUTOFF)
+        same, other = ["1" * 64, "2" * 64], ["1" * 64, "3" * 64]
+        evidence = ([full_b, fixes_from_b], [])
+        self.assertEqual(policy.carry_ranges(pr, ["scripts/x.py"], evidence, "f" * 40),
+                         sorted([(REVIEW_BASE, self.EARLIER), (REVIEW_BASE, self.HEAD), ("f" * 40, self.EARLIER),
+                                 ("f" * 40, self.HEAD)]))
+        # the carried commit may be one the head's chain reaches: the rebased B, with a review of fixes after it
+        self.assertEqual(policy.check_body(pr, ["scripts/x.py"], evidence, "f" * 40,
+                                           {(REVIEW_BASE, self.EARLIER): same, ("f" * 40, self.EARLIER): same}), 1)
+        self.assertEqual(policy.check_body(pr, ["scripts/x.py"], evidence, "f" * 40,
+                                           {(REVIEW_BASE, self.HEAD): same, ("f" * 40, self.HEAD): same}), 1)
+        with self.assertRaisesRegex(policy.PolicyError, "does not carry over"):
+            policy.check_body(pr, ["scripts/x.py"], evidence, "f" * 40,
+                              {(REVIEW_BASE, self.HEAD): same, ("f" * 40, self.HEAD): other})
 
     def test_any_valid_chain_passes_whatever_else_is_posted(self):
         # A below-floor or narrower duplicate at the same head, a cycle, or a malformed stamp does not hide a valid one.

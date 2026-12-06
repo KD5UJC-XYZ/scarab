@@ -21,8 +21,10 @@ the dispositions, stays. Given its comments (`--comments`) and reviews (`--revie
 `id`, `body`, `user` (`id`, `type`) and, for a review, `state`, the section also shows who reviewed it: it links a
 comment or a submitted review whose first line is the stamp of `scripts/codex_review.py`, or a submitted review by a
 person other than the author (by account id). Every stamp it links names a model `codex_review.MODELS` accepts at an
-effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). An
-older pull request keeps the rule of the paragraph above. A bot's pull request (a release
+effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). A
+rebase that leaves every commit's patch as it was carries the review of the earlier head over (`check_posted_review`):
+`--print-carry-ranges` prints the ranges of commits to compare, `scripts/patch_series.py` reads their patch series in
+the workflow, and `--patch-series` hands them back. An older pull request keeps the rule of the paragraph above. A bot's pull request (a release
 proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
 (`promote_main.py`) calls `evaluate` only, never the body checks.
 
@@ -275,7 +277,7 @@ def inline_review(text):
     return len(visible_prose(text)) >= INLINE_REVIEW_WORDS
 
 
-def check_review(pr, level=None, files=(), evidence=None, merge_base=None):
+def check_review(pr, level=None, files=(), evidence=None, merge_base=None, series=None):
     """A pull request that is not a draft records the independent review of its final diff in its "Independent
     review" section, as `rendered_section` reads it: a link GitHub renders (`link_targets`: its destination, with
     reference definitions read from the whole body), outside code spans, to a comment or a review of that pull request
@@ -287,7 +289,7 @@ def check_review(pr, level=None, files=(), evidence=None, merge_base=None):
     if pr.get("draft") is True:
         return
     if posted_review_required(pr):
-        check_posted_review(pr, level, files, evidence, merge_base)
+        check_posted_review(pr, level, files, evidence, merge_base, series)
         return
     text, link = rendered_section(pr.get("body"), REVIEW), review_link(pr)
     linked = [] if text is None or link is None else [
@@ -343,17 +345,24 @@ FULL_SHA = re.compile(r"[0-9a-f]{40}")
 SCOPES = ("full", "fixes")
 
 
-def check_posted_review(pr, level, files, evidence, merge_base):
+def check_posted_review(pr, level, files, evidence, merge_base, series=None):
     """The independent review of a pull request held to `posted_review_required`: posted on it, as comments or pull
     request reviews (`evidence`), never in its description, and covering its final head. The description has no
     "Independent review" section. The review passes when a review submitted by a person other than the author
     (`person_review`) names the final head as its commit (`commit_id`), or when the stamps of `codex_review.py` the
-    author posted (comments, and the author's submitted reviews) form a chain: one names the pull request's head
-    (`head=`), each review of the fix commits (`scope=fixes`) starts at the head another stamp names (`from=`), down to
-    a review of the whole diff (`scope=full`) whose `from=` is the pull request's merge base (`merge_base`). Every
-    commit is named in full; a stamp without `scope` and both commits, or below the floor
+    author posted (comments, and the author's submitted reviews; `posted_stamps`) form a chain: one names the pull
+    request's head (`head=`), each review of the fix commits (`scope=fixes`) starts at the head another stamp names
+    (`from=`), down to a review of the whole diff (`scope=full`) whose `from=` is the pull request's merge base
+    (`merge_base`). Every commit is named in full; a stamp without `scope` and both commits, or below the floor
     (`codex_review.stamp_problem`), is not part of any chain, and any chain that reaches a whole-diff review passes. A
-    commit after the last reviewed head, a rebase included, leaves the head uncovered."""
+    commit after the last reviewed head leaves the head uncovered.
+
+    A rebase carries a review over (`carried`): a commit of the chain is also covered when the commits from the merge
+    base to it have the same patch series (`series`, from `scripts/patch_series.py`: each commit's patch, in order)
+    as the commits from the root of an earlier chain to its reviewed head. Only the base differs then, as `git
+    range-diff` would pair every commit unchanged; a changed hunk, a conflict resolved, a commit added, dropped or
+    reordered, or a series that was not read (missing, incomplete, empty) carries nothing. The new side is always the
+    commits from this pull request's merge base, so a review of a narrower range carries no more than it reviewed."""
     require(rendered_section(pr.get("body"), REVIEW) is None,
             'the independent review is posted on the pull request as comments or pull request reviews, never written '
             'or linked in its description: remove the "## Independent review" section (CONTRIBUTING.md, '
@@ -367,6 +376,34 @@ def check_posted_review(pr, level, files, evidence, merge_base):
         return
     require(isinstance(merge_base, str) and FULL_SHA.fullmatch(merge_base),
             "the merge base of the pull request was not read (--merge-base), so its review cannot be checked")
+    stamps, notes = posted_stamps(pr, level, files, evidence)
+    nodes, roots = chain(stamps, head)
+    if merge_base in roots:
+        return
+    for at in nodes:
+        for where, fields in stamps.get(at, []):
+            if fields["scope"] == "full" and fields["from"] != merge_base:
+                notes.append(f"{where} reviews the whole diff from {fields['from'][:9]}, not from the merge base "
+                             f"{merge_base[:9]}")
+    if any(carried(stamps, merge_base, at, series or {}, notes) for at in sorted(nodes)):
+        return
+    reviewed = ", ".join(sorted(h[:9] for h in stamps)) or "none"
+    raise PolicyError(
+        f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
+        f"{merge_base[:9]}: post a Codex review of the head (scripts/codex_review.py; after commits since a "
+        "reviewed head that is still an ancestor, with the merge base unchanged, --base that head; otherwise a "
+        "review of the whole diff). A rebase that left every commit's patch as it was carries the earlier head's "
+        "review over; one that changed a hunk, or added or dropped a commit, does not "
+        f"(CONTRIBUTING.md, \"Independent review\"). Reviewed heads: {reviewed}"
+        + ("; " + "; ".join(notes) if notes else ""))
+
+
+def posted_stamps(pr, level, files, evidence):
+    """The stamps of `codex_review.py` that the pull request's author posted, in comments and in the author's
+    submitted reviews, keyed by the head each names, and notes on the stamps left out: one without `scope=full` or
+    `scope=fixes` and full commits in `head=` and `from=`, or below the floor (`codex_review.stamp_problem`)."""
+    comments, reviews = evidence
+    author = (pr.get("user") or {}).get("id")
     stamps, notes = {}, []
     for kind, group in (("comment", comments), ("review", reviews)):
         for item in group:
@@ -391,27 +428,96 @@ def check_posted_review(pr, level, files, evidence, merge_base):
                 notes.append(f"{where}: {problem}")
                 continue
             stamps.setdefault(fields["head"], []).append((where, fields))
+    return stamps, notes
 
-    def covered(sha, seen):
-        for where, fields in stamps.get(sha, []):
+
+def chain(stamps, head):
+    """The commits the reviews of fix commits lead to from `head` (`head` among them), and the commits the reviews of
+    the whole diff among them start from (their `from=`, the roots), read with a work list, never recursively."""
+    nodes, roots, todo = {head}, set(), [head]
+    while todo:
+        for _, fields in stamps.get(todo.pop(), []):
             if fields["scope"] == "full":
-                if fields["from"] == merge_base:
-                    return True
-                notes.append(f"{where} reviews the whole diff from {fields['from'][:9]}, not from the merge base "
-                             f"{merge_base[:9]}")
-            elif fields["from"] not in seen and covered(fields["from"], seen | {fields["from"]}):
-                return True
-        return False
+                roots.add(fields["from"])
+            elif fields["from"] not in nodes:
+                nodes.add(fields["from"])
+                todo.append(fields["from"])
+    return nodes, roots
 
-    if not covered(head, {head}):
-        reviewed = ", ".join(sorted(h[:9] for h in stamps)) or "none"
-        raise PolicyError(
-            f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
-            f"{merge_base[:9]}: post a Codex review of the head (scripts/codex_review.py; after commits since a "
-            "reviewed head that is still an ancestor, with the merge base unchanged, --base that head; otherwise a "
-            "review of the whole diff) "
-            f"(CONTRIBUTING.md, \"Independent review\"). Reviewed heads: {reviewed}"
-            + ("; " + "; ".join(notes) if notes else ""))
+
+def reviewed_ranges(stamps):
+    """Each reviewed head with the root of a chain under it: the ranges of commits a chain of reviews covered."""
+    return {(root, at) for at in stamps for root in chain(stamps, at)[1]}
+
+
+def carried(stamps, merge_base, at, series, notes):
+    """Whether an earlier chain's review carries over to `at`: the commits from `merge_base` to `at` have a patch
+    series (`series`, keyed by base and tip; a list, or None when it was not read) equal, element by element and in
+    length, to that of the commits from a chain's root to its reviewed head. Every comparison that was made or could
+    not be made goes into `notes`."""
+    ranges = sorted(reviewed_ranges(stamps))
+    if not ranges:
+        return False
+    new = series.get((merge_base, at))
+    if not new:
+        notes.append(f"the patch series from the merge base {merge_base[:9]} to {at[:9]} was not read, so no review "
+                     "carries over to it")
+        return False
+    for root, reviewed in ranges:
+        old = series.get((root, reviewed))
+        if old and old == new:
+            return True
+        notes.append(f"the review of {reviewed[:9]} does not carry over to {at[:9]}: " + (
+            f"the patch series from {root[:9]} to {reviewed[:9]} was not read" if not old else
+            f"the commits from {root[:9]} to {reviewed[:9]} are not those from {merge_base[:9]} to {at[:9]} "
+            "with only the base changed"))
+    return False
+
+
+def carry_ranges(pr, files, evidence, merge_base):
+    """The ranges whose patch series `check_posted_review` compares, for the workflow to read with
+    `scripts/patch_series.py`: none when the final head is covered without them, or when what they would be read
+    from is missing or malformed (the check itself then says what is wrong); otherwise each reviewed range
+    (`reviewed_ranges`) and the commits from the merge base to each commit of the head's chain."""
+    head = (pr.get("head") or {}).get("sha")
+    level = level_of(pr.get("body") or "")
+    if (evidence is None or level is None or not isinstance(head, str) or not FULL_SHA.fullmatch(head)
+            or not isinstance(merge_base, str) or not FULL_SHA.fullmatch(merge_base)):
+        return []
+    try:
+        stamps, _ = posted_stamps(pr, level, files, evidence)
+    except codex_review.ReviewError:
+        return []
+    nodes, roots = chain(stamps, head)
+    if merge_base in roots:
+        return []
+    old = reviewed_ranges(stamps)
+    return sorted(old | {(merge_base, at) for at in nodes}) if old else []
+
+
+SERIES_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def patch_series(text):
+    """The patch series `scripts/patch_series.py` wrote, keyed by base and tip: a list of patch ids, or None for an
+    incomplete range; and a note for each line that is not a record, which then counts as not read."""
+    found, notes = {}, []
+    for number, line in enumerate((text or "").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            record = None
+        if not (isinstance(record, dict) and all(isinstance(record.get(k), str) and FULL_SHA.fullmatch(record[k])
+                                                 for k in ("base", "tip"))):
+            notes.append(f"the patch series, line {number}, is not a record")
+            continue
+        ids = record.get("series")
+        complete = (isinstance(ids, list) and ids and "incomplete" not in record
+                    and all(isinstance(i, str) and SERIES_ID.fullmatch(i) for i in ids))
+        found[(record["base"], record["tip"])] = list(ids) if complete else None
+    return found, notes
 
 def person_review(review, author):
     """Whether `review` is a submitted GitHub review by a person other than the pull request's `author` (account
@@ -653,10 +759,11 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
-def check_body(pr, files=(), evidence=None, merge_base=None):
+def check_body(pr, files=(), evidence=None, merge_base=None, series=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
     passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
-    the pull request's comments and reviews, and `merge_base` the merge base of its base and head, for `check_review`."""
+    the pull request's comments and reviews, `merge_base` the merge base of its base and head, and `series` the patch
+    series read for a rebase (`patch_series`), for `check_review`."""
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
     if promotion(pr):
@@ -673,7 +780,7 @@ def check_body(pr, files=(), evidence=None, merge_base=None):
         found = sections(body)
         check_deviations(found.get(DEVIATIONS))
         check_gaps(found.get(GAPS))
-    check_review(pr, level, files, evidence, merge_base)
+    check_review(pr, level, files, evidence, merge_base, series)
     return level
 
 
@@ -750,6 +857,11 @@ def main():
     parser.add_argument("--comments", type=Path, help="the pull request's comments, one JSON object per line")
     parser.add_argument("--reviews", type=Path, help="the pull request's reviews, one JSON object per line")
     parser.add_argument("--merge-base", type=Path, help="a file holding the merge base of the pull request's base and head")
+    parser.add_argument("--patch-series", type=Path,
+                        help="the patch series scripts/patch_series.py read for the ranges --print-carry-ranges named")
+    parser.add_argument("--print-carry-ranges", action="store_true",
+                        help="print the ranges whose patch series the review check compares, one '<base> <tip>' a "
+                             "line, and stop")
     parser.add_argument("--print-one-off-keys", type=Path, metavar="GUARD",
                         help="print the pull requests ONE_OFF_PATHS names in GUARD, one per line, and stop")
     args = parser.parse_args()
@@ -766,6 +878,18 @@ def main():
         print(json.dumps(check_merge_group(event, args.repository, args.repository_id, args.mode), sort_keys=True))
         return
     pr = event.get("pull_request", {})
+    if args.print_carry_ranges:
+        files = changed_paths(args.files_nul.read_bytes()) if args.files_nul and args.files_nul.is_file() else []
+        merge_base = (args.merge_base.read_text(encoding="utf-8").strip()
+                      if args.merge_base and args.merge_base.is_file() else None)
+        try:
+            evidence = None if args.comments is None or args.reviews is None else (
+                review_evidence(args.comments), review_evidence(args.reviews))
+        except PolicyError:
+            evidence = None
+        for base, tip in carry_ranges(pr if isinstance(pr, dict) else {}, files, evidence, merge_base):
+            print(base, tip)
+        return
     result = evaluate(pr, args.repository, args.repository_id, args.mode)
     files = changed_paths(args.files_nul.read_bytes()) if args.files_nul else []
     check_file_list(pr, files)
@@ -777,8 +901,14 @@ def main():
     merge_base = args.merge_base.read_text(encoding="utf-8").strip() if args.merge_base else None
     evidence = None if args.comments is None or args.reviews is None else (
         review_evidence(args.comments), review_evidence(args.reviews))
-    print(json.dumps(dict(result, level=check_body(pr, files, evidence, merge_base), storageFormatChange=storage,
-                          oneOffPullRequests=one_off), sort_keys=True))
+    series, series_notes = (patch_series(args.patch_series.read_text(encoding="utf-8"))
+                            if args.patch_series is not None and args.patch_series.is_file() else ({}, []))
+    try:
+        level = check_body(pr, files, evidence, merge_base, series)
+    except PolicyError as error:
+        raise PolicyError("; ".join([str(error)] + series_notes)) from error
+    print(json.dumps(dict(result, level=level, storageFormatChange=storage, oneOffPullRequests=one_off),
+                     sort_keys=True))
 
 
 if __name__ == "__main__":

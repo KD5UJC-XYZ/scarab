@@ -220,7 +220,13 @@ the whole diff (`scope=full`) whose `from=` is the pull request's merge base; an
 GitHub review counts only for the commit it names. A commit after the last reviewed head leaves the head uncovered
 until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted, which holds
 while that head is still an ancestor of the new one and the merge base is unchanged; otherwise (an amended or
-force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
+force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. One
+exception: a rebase that leaves the pull request's commits as they were, with only the base changed, carries the
+review of the earlier head over. The check compares each commit's patch from the new merge base to the head with
+those from the reviewed chain's merge base to the reviewed head, in order (`scripts/patch_series.py`: what `git
+range-diff` would pair unchanged; white space, context and binary content count, line numbers do not); a changed hunk,
+a conflict resolved, a commit added, dropped or reordered, or a merge commit needs a review again, of the commits since
+the reviewed head or of the whole diff. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
 stamp of the chain names a model the script accepts
 (`MODELS`, the pinned one first, so that a change of the pin does not refuse the stamps already posted) at an effort no
 lower than the floor for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a

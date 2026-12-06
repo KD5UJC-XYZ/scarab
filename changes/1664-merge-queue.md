@@ -8,3 +8,8 @@
   group leaves out.
 - The required checks no longer name "portable Linux amd64 native byte comparison", which no job has reported since
   #651.
+- A rebase that leaves every commit's patch as it was no longer needs a new review: the PR policy compares the patch
+  series of the reviewed commits with that of the commits from the new merge base (`scripts/patch_series.py`, run by
+  the workflow on a blob-less clone of the whole history) and carries the earlier head's review over when they are the
+  same, in order. A changed hunk, a resolved conflict, a white-space change, or a commit added, dropped or reordered
+  still needs a review.

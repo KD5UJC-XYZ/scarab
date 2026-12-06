@@ -39,4 +39,5 @@
 6. Verify the checks for the PR's target, then `gh pr ready <number>`.
 7. If the target advances, apply [rebase validation](../../CONTRIBUTING.md#rebase-validation)
    and update the evidence in the PR. The independent review covers the final head: a moved merge base (a rebase,
-   or the target merged in) needs a review of the whole diff again.
+   or the target merged in) needs a review of the whole diff again, unless the rebase left every commit's patch as it
+   was, which carries the review over ([CONTRIBUTING.md](../../CONTRIBUTING.md#independent-review)).
