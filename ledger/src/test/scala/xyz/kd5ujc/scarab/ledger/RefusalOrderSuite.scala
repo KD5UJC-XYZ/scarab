@@ -20,13 +20,12 @@ import xyz.kd5ujc.scarab.ledger.state.{CommitteeState, Conway, Empty, ShelleyBas
 class RefusalOrderSuite extends FunSuite:
   private def filled(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
 
-  /** The transaction of the flat test body `body`, encoded, with the key witnesses `vkeys` in their
-    * order, as an era's decoder reads it.
+  /** The transaction of the flat test body `body`, encoded with a time to live (which Shelley's
+    * body must have), with the key witnesses `vkeys` in their order, as an era's decoder reads it.
     */
   private def parts(body: TxBody, vkeys: Vector[(Bytes, Bytes)]): EraTxChecks.Read =
     EraTxChecks.Read.Parts(
       Block.Transaction(
-        // a time to live, which Shelley's body must have
         era.babbage.BabbageTestKit.body(body.copy(ttl = Some(BigInt(100))), legacy = true),
         era.babbage.BabbageTestKit.witnessSet(vkeys),
         None,

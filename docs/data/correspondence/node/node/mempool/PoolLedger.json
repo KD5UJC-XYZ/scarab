@@ -151,6 +151,24 @@
     }
    ]
   },
+  "def node.mempool.ConwayPoolLedger.phase1": {
+   "class": "Mirror",
+   "digest": "b29f86d1d4b9ffb8",
+   "note": "Conway's first measure phase under the parameters in force: the size at most maxTxSize and the execution units at most maxTxExUnits, both accumulated, size first, each UTXO's failure under LEDGER's UTXOW",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      590,
+      612
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txMeasureAlonzo"
+    }
+   ]
+  },
   "def node.mempool.EarlierPoolLedger#admit": {
    "class": "Mirror",
    "digest": "d7e2380f3428b864",

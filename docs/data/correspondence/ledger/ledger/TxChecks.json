@@ -1,73 +1,15 @@
 {
  "baseline": {
-  "class ledger.TxChecks.Collateral": null,
-  "def ledger.TxChecks.auxiliaryChecks": null,
-  "def ledger.TxChecks.bootstrapOutputs": null,
   "def ledger.TxChecks.checkedPhase2": null,
-  "def ledger.TxChecks.collateral": null,
-  "def ledger.TxChecks.collateralInputs": null,
-  "def ledger.TxChecks.datumChecks": null,
-  "def ledger.TxChecks.failedNativeScripts": [
-   {
-    "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
-    "lines": [
-     366,
-     377
-    ],
-    "repository": "IntersectMBO/cardano-ledger",
-    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-    "symbol": "validateFailedNativeScripts"
-   }
-  ],
-  "def ledger.TxChecks.integrityCheck": null,
-  "def ledger.TxChecks.maxOutputValueSize": null,
-  "def ledger.TxChecks.minUTxO": null,
-  "def ledger.TxChecks.neededWitnesses": null,
   "def ledger.TxChecks.phase2": null,
-  "def ledger.TxChecks.plutusFieldsDefect": null,
-  "def ledger.TxChecks.providedKeyHashes": null,
   "def ledger.TxChecks.providedScripts": null,
-  "def ledger.TxChecks.scriptsWellFormed": null,
-  "def ledger.TxChecks.supplementalDatumHashes": null,
-  "def ledger.TxChecks.verifiedWits": null,
   "object ledger.RefScripts": null,
   "object ledger.TxChecks": null,
-  "object ledger.TxChecks.Collateral": null,
   "type ledger.TxChecks.Env": null,
-  "type ledger.TxChecks.Pointer": null,
   "val ledger.RefScripts.MaxRefScriptSizePerBlock": null,
-  "val ledger.RefScripts.MaxRefScriptSizePerTx": null,
-  "val ledger.TxChecks.Collateral.none": null
+  "val ledger.RefScripts.MaxRefScriptSizePerTx": null
  },
  "entries": {
-  "def ledger.TxChecks.redeemerChecks": {
-   "class": "Mirror",
-   "digest": "4c7f9d731cbcb081",
-   "note": "the redeemers needed are TxChecks.redeemersNeeded; the extra redeemers in the order of the redeemers' map keys, then the missing purposes in the order of the scripts needed, duplicates kept",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
-     "lines": [
-      239,
-      262
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "hasExactSetOfRedeemers"
-    },
-    {
-     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
-     "lines": [
-      378,
-      383
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "extSymmetricDifference"
-    }
-   ]
-  },
   "def ledger.TxChecks.redeemersNeeded": {
    "class": "Mirror",
    "digest": "4b08c7f9fafdac24",

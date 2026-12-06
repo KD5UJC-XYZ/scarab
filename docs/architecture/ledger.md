@@ -243,7 +243,7 @@ forger.
   script may use in each (language, protocol major), transcribed from plutus-ledger-api
   (`Common/Versions.hs`). `ScarabEvaluator` rejects a script that uses another builtin as a decode
   failure; `ScriptDecoder[F]` (same interpreter, shared cache) is the pure check the phase-1 rule
-  `TxChecks.scriptsWellFormed` uses from Babbage on for witness-set and output scripts.
+  `BabbageUtxow.validateScriptsWellFormed` uses from Babbage on for witness-set and output scripts.
 - **Cost models**: per language from the protocol parameters in force. The genesis cost model is a
   map of named integers whose canonical order is the sorted name order, not the file order; the Conway
   genesis adds PlutusV3. A redeemer's declared units are its budget, the transaction total is bounded by
