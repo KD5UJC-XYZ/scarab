@@ -204,3 +204,46 @@ class SpendingDatumSuite extends FunSuite:
           assert(!r.accepted); eraRefusal(r, era.conway.ConwayTestKit.ledgersFailures(failures))
     }
   }
+
+  // ---- Alonzo's and Babbage's UTXOW, which the reference's Conway cases cannot reach
+
+  test(
+    "Alonzo's and Babbage's UTXOW refuse a missing required datum, of a V1 or V2 script, either flag"
+  ) {
+    // a spent output locked by a Plutus script, the script a witness, its datum hash not among the
+    // witness datums: `MissingRequiredDatums` of that hash, no datum received
+    val datum = Bytes(Vector(0x01.toByte))
+    val hash = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(datum)
+    val spent = TestLedger.txIn(3)
+    for
+      (at, kind) <- Vector(
+        xyz.kd5ujc.scarab.protocol.Era.Alonzo -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1,
+        xyz.kd5ujc.scarab.protocol.Era.Babbage -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1,
+        xyz.kd5ujc.scarab.protocol.Era.Babbage -> xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2
+      )
+      valid <- Vector(true, false)
+    do
+      val script = xyz.kd5ujc.scarab.ledger.Script.plutus(kind, Bytes(Vector.fill(10)(7.toByte)))
+      val address =
+        xyz.kd5ujc.scarab.ledger.Address
+          .decode(Bytes(0x70.toByte +: script.hash.value))
+          .fold(e => fail(e.toString), identity)
+      val locked = xyz.kd5ujc.scarab.ledger
+        .TxOut(address, xyz.kd5ujc.scarab.ledger.Value.coin(50000000))
+        .copy(datum = xyz.kd5ujc.scarab.ledger.Datum.Hash(hash))
+      val tx = TestLedger.tx(
+        era.babbage.BabbageTestKit.flatBody(Vector(spent), Vector.empty, 0),
+        Vector.empty,
+        xyz.kd5ujc.scarab.ledger.Witnesses(Vector.empty, scripts = Vector(script)),
+        isValid = valid
+      )
+      val parts = era.PreConwayPool.parts(
+        tx,
+        Vector.empty,
+        legacyOutputs = at == xyz.kd5ujc.scarab.protocol.Era.Alonzo
+      )
+      era.EraTxChecks.datums(at, era.EraTxChecks.Read.Parts(parts), Map(spent -> locked)) match
+        case Vector(era.rules.AlonzoUtxowPredFailure.MissingRequiredDatums(missing, received)) =>
+          assertEquals((missing.toSortedSet.toSet, received), (Set(hash), Set.empty[Bytes]))
+        case other => fail(s"$at, $kind, valid $valid: not the missing datum: $other")
+  }

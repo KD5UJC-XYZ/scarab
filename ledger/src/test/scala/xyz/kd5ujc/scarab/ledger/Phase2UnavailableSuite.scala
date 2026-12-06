@@ -52,7 +52,8 @@ class Phase2UnavailableSuite extends FunSuite:
         era.EraTxChecks.eraAt(major),
         era.EraTxChecks.Read.Parts(parts),
         c.params,
-        decoder
+        decoder,
+        c.spent ++ c.references
       )
       .getOrElse(fail(s"no well-formedness check at $major"))
 
