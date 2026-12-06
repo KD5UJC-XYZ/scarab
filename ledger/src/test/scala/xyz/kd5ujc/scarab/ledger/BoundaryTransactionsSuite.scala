@@ -74,12 +74,13 @@ class BoundaryTransactionsSuite extends FunSuite:
     }
   }
 
-  private def malformed(c: PlutusCase): LedgerFailure = LedgerFailure.Rejected(
-    c.tx.body.id,
-    PredicateFailure.utxow(
-      UtxowFailure.MalformedScriptWitnesses(c.tx.witnesses.scripts.map(_.hash).toSet)
+  /** The witness scripts of `c`, malformed, as Babbage's UTXOW reports them. */
+  private def malformed(c: PlutusCase): era.rules.BabbageUtxowPredFailure[?] =
+    era.rules.BabbageUtxowPredFailure.MalformedScriptWitnesses(
+      cats.data.NonEmptySet
+        .fromSet(scala.collection.immutable.SortedSet.from(c.tx.witnesses.scripts.map(_.hash)))
+        .getOrElse(fail("no witness script"))
     )
-  )
 
   /** The refusal of a case, as Conway's era LEDGER gives it (alone, or in a block's LEDGERS): its
     * failures in the reference's order, the malformed scripts' at decoding and otherwise the
@@ -149,15 +150,28 @@ class BoundaryTransactionsSuite extends FunSuite:
         c.tx.witnesses.scripts.flatMap(_.plutus),
         Vector(bytes(field[String](r.boundary, "script")))
       )
-      val phase1 = TxChecks
-        .scriptsWellFormed(c.params, c.tx, TestLedger.env)(using
-          TestLedger.usualEra((c.params).protocolMajor.toInt)
+      // the era's UTXOW of the case's version, Conway's, whose `validateScriptsWellFormed` reads
+      // the witness scripts
+      val phase1 = era.EraTxChecks
+        .wellFormed(
+          era.EraTxChecks.eraAt(c.params.protocolMajor.toInt),
+          era.EraTxChecks.Read.Parts(
+            Block.Transaction(
+              c.tx.body.raw,
+              c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
+              c.tx.auxiliary,
+              c.tx.isValid
+            )
+          ),
+          c.params,
+          TestLedger.env.decoder,
+          c.spent ++ c.references
         )
-        .flatMap(TestLedger.verdict(c.tx.body.id, _))
+        .getOrElse(fail("no well-formedness check"))
       r.stage match
-        case Stage.Decode => assertEquals(phase1, Left(malformed(c)))
+        case Stage.Decode => assertEquals(phase1, Right(Vector(malformed(c))))
         case stage =>
-          assertEquals(phase1, Right(()))
+          assertEquals(phase1, Right(Vector.empty))
           val outcome = Phase2.evaluate(
             c.tx,
             c.params,
