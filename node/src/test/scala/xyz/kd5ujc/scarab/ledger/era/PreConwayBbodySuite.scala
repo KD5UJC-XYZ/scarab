@@ -46,16 +46,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyBbodyState,
   UtxoContext
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  EraBlock,
-  EraNes,
-  Globals,
-  Judgment,
-  PreConway,
-  RuleT,
-  contramap,
-  focus
-}
+import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes, Globals, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -112,8 +103,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     counts: Map[String, Int],
     sizeField: Int,
     preview: Vector[String]
-)(using sbe: ShelleyBasedEra[E], pre: PreConway[E])
-    extends FailsOnUncaught,
+)(using
+    sbe: ShelleyBasedEra[E],
+    govIs: xyz.kd5ujc.scarab.ledger.state.GovState[E] =:=
+      xyz.kd5ujc.scarab.ledger.state.ShelleyGovState
+) extends FailsOnUncaught,
       FlatBlockRecorded:
   protected def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
@@ -545,7 +539,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         .es[E]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
         .andThen(LedgerState.utxo[E])
-        .andThen(pre.gov)
+        .andThen(ShelleyStateLenses.gov[E])
         .modify(g =>
           g.copy(
             curProposals = g.curProposals ++ legacy,
@@ -569,7 +563,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         .es[E]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
         .andThen(LedgerState.utxo[E])
-        .andThen(pre.gov)
+        .andThen(ShelleyStateLenses.gov[E])
         .modify(g =>
           g.copy(curProposals =
             g.curProposals ++ winning.zipWithIndex.map((u, i) => delegate(i) -> u)
@@ -585,7 +579,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
     assert(
       adopted.exists(ls =>
-        pre.gov.get(ls.utxo).futurePParams.nextParams.exists(_.minUTxOValue == 99)
+        ShelleyStateLenses.gov[E].get(ls.utxo).futurePParams.nextParams.exists(_.minUTxOValue == 99)
       ),
       "no recorded block voted the outside key's update"
     )
@@ -626,7 +620,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         .es[E]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
         .andThen(LedgerState.utxo[E])
-        .andThen(pre.gov)
+        .andThen(ShelleyStateLenses.gov[E])
         .modify(g =>
           g.copy(
             curProposals = g.curProposals ++ Vector
@@ -642,11 +636,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         c.copy(what = s"${c.what}, its proposals held before", ticked = injected, globals = quorate)
       ).fold(fs => fail(s"${c.what}: refused $fs"), _._1)
       assertEquals(
-        pre.gov.get(after.utxo).curProposals,
-        pre.gov.get(injected.es.ls.utxo).curProposals,
+        ShelleyStateLenses.gov[E].get(after.utxo).curProposals,
+        ShelleyStateLenses.gov[E].get(injected.es.ls.utxo).curProposals,
         s"${c.what}: the proposals as they were"
       )
-      pre.gov.get(after.utxo).futurePParams
+      ShelleyStateLenses.gov[E].get(after.utxo).futurePParams
     }
     assert(
       predicted.exists(_.nextParams.exists(p => p.minFeeA == 1 && p.minUTxOValue == 99)),
@@ -803,7 +797,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     // both BBODYs admit the block whatever its header's version
     assert(judged(obsolete).isRight, "major 12 through BBODY")
     val ls = template.ticked.es.ls
-    val pp = pre.curPParams.get(ls.utxo)
+    val pp = ShelleyStateLenses.curPParams[E].get(ls.utxo)
     val header = obsolete.flat.header
     val setup = ok("setup")(
       NodeSetup.fromDirectory(ReferenceBuild.Release11_1)(Path.of("fixtures/eras", "genesis"))
@@ -1654,7 +1648,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       .es[E]
       .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
       .andThen(LedgerState.utxo[E])
-      .andThen(pre.curPParams)
+      .andThen(ShelleyStateLenses.curPParams[E])
       .modify(f)(nes)
 
   recordedTest(

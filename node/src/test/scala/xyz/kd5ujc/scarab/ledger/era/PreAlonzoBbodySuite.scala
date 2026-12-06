@@ -39,16 +39,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyRuleDefect,
   ShelleyUtxowPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  EraBlock,
-  EraLedger,
-  EraNes,
-  Globals,
-  Handover,
-  PreConway,
-  Sts,
-  Tick
-}
+import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraLedger, EraNes, Globals, Handover, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   EpochNo,
@@ -122,7 +113,6 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     counts: Map[String, (Int, Int, Int)]
 )(using
     sbe: ShelleyBasedEra[E],
-    pre: PreConway[E],
     pool: PreConwayPool.Of[E],
     record: ShelleyGovStateRecord[E],
     govOf: StateGovState[E] =:= StoredShelleyGovState,
@@ -552,7 +542,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       .es[E]
       .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
       .andThen(LedgerState.utxo[E])
-      .andThen(pre.curPParams)
+      .andThen(ShelleyStateLenses.curPParams[E])
       .modify(f)(nes)
 
   recordedTest(

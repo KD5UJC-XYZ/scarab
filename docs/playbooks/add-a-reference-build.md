@@ -5,7 +5,7 @@
 network runs and that Scarab mirrors ([#826](https://github.com/KD5UJC-XYZ/scarab/issues/826)): the
 layout of the reference's database that Scarab reads and writes, which snapshot V10 records with the
 state bytes, and the ledger and consensus rules (two rules so far,
-`UtxoTests.injectedBootAddrAttrsTooBig`, #832, and `HardFork.populateVRFKeyHashes`; the rest from #826 step c).
+each era's `injectShelleyFailure` in `era/rules/Utxo.scala`, #832, and `HardFork.populateVRFKeyHashes`; the rest from #826 step c).
 One binary of the reference is
 one layout and one rule set, and the value is the binary. A value other than the network's build is
 like running another binary: the node would follow other rules than its peers. Operators are trusted
@@ -92,7 +92,7 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
 4. **The rules.** The value also selects the ledger and consensus rules. `NodeSetup` sets it on
    `LedgerGlobals.referenceBuild`, the ledger hands it to each transaction's rules as
    `TxEnv.referenceBuild`, the Conway epoch boundary reads it from `LedgerGlobals` for HARDFORK, and a
-   rule that differs between builds matches on it exhaustively (`UtxoTests.injectedBootAddrAttrsTooBig`,
+   rule that differs between builds matches on it exhaustively (each era's `injectShelleyFailure`,
    #832; `HardFork.populateVRFKeyHashes`), as does the admission of a restored or imported ledger
    state (`StateAdmission.admit`, whose arm says whether that build's rules would carry a state no
    chain of it reaches to another state than the reference's): give the new value its arm in each.
