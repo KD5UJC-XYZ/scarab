@@ -458,6 +458,19 @@
    ]
   },
   {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "Leios testnet reference: the consensus (branch leios-main) of the first image of release rc-2026w49 (cardano-node 2570ee81), whose sources the re-cut build's 34a515b8 keeps: the consensus Scarab mirrors for the build `leios-rc-2026w49` (#1573).",
+   "dependents": [
+    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteCheck.scala",
+    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoting.scala",
+    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteRounds.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala"
+   ]
+  },
+  {
    "name": "cardano-blueprint",
    "repository": "cardano-scaling/cardano-blueprint",
    "revision": "fe4cceb94622d4205b23eb11ccf9e8b43a3af5d5",

@@ -9,7 +9,7 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, IsPhase2Valid, Tx, TxLevel}
@@ -269,7 +269,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               (_: Vector[WitnessCheck]) => IO.unit,
               p,
               state,
-              envOf(s)
+              envOf(s),
+              IO.pure(WhetherContinue.ContinueValidating)
             )
           )
       val garbled = Vector(LeiosTxHash.fromBytes(tx.id) -> hex("8200"))
@@ -277,9 +278,12 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         (valid, missing, undecodable) =>
           assertEquals(valid, EbClosureVerdict.Valid(0, 1))
           assertEquals(missing, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
+          // a transaction that does not decode: no block to vote for (`EbInvalid` of
+          // `InvalidEndorserBlock`, ouroboros-consensus a65b396b
+          // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:196-198`)
           undecodable match
-            case EbClosureVerdict.Unreadable(LeiosClosureDefect.TxUndecodable(eb, txh, _)) =>
-              assertEquals((eb, txh), (p.hash, garbled.head._1))
+            case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(txh, _)) =>
+              assertEquals(txh, garbled.head._1)
             case other => fail(s"not undecodable: $other")
       }
     }
@@ -352,7 +356,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (_: Vector[WitnessCheck]) => IO.unit,
           p,
           state.withUtxo(stripped),
-          envOf(s)
+          envOf(s),
+          IO.pure(WhetherContinue.ContinueValidating)
         )
         fresh <- LeiosTxCache.create[IO]
         without <- LeiosClosureCheck.validateEbClosure[IO](
@@ -363,7 +368,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           (_: Vector[WitnessCheck]) => IO.unit,
           p,
           state.withUtxo(stripped),
-          envOf(s)
+          envOf(s),
+          IO.pure(WhetherContinue.ContinueValidating)
         )
       yield
         assertEquals(withStore, EbClosureVerdict.Valid(0, 1))
@@ -372,6 +378,46 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           refused(without),
           (tx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
         )
+    }
+  }
+
+  // ---- the walk that asks whether to go on (ouroboros-consensus a65b396b
+  // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:226-258`) ------
+
+  /** The walk over `items`, summing them and refusing a negative one with its index, asked whether
+    * to go on by a counter that stops it at the `stopAt` th ask: how it ended and the asks.
+    */
+  private def walked(items: Vector[Int], stopAt: Int): (Int, LeiosClosureCheck.Walked[Int, Int]) =
+    type S[A] = cats.data.State[Int, A]
+    val ask: S[WhetherContinue] = cats.data.State(asked =>
+      (
+        asked + 1,
+        if asked < stopAt then WhetherContinue.ContinueValidating
+        else WhetherContinue.StopValidating
+      )
+    )
+    LeiosClosureCheck
+      .walk[S, Int, Int, Int](items, 0, ask)((sum, x, i) =>
+        cats.data.State.pure(Either.cond(x >= 0, sum + x, i))
+      )
+      .run(0)
+      .value
+
+  test("the walk asks before each transaction, not after the last, and stops where it is told") {
+    import LeiosClosureCheck.Walked
+    assertEquals(walked(Vector(1, 2, 3), Int.MaxValue), (3, Walked.Through(6)))
+    assertEquals(walked(Vector(1, 2, 3), 2), (3, Walked.Stopped(3, 2)))
+    assertEquals(walked(Vector(1, 2, 3), 0), (1, Walked.Stopped(0, 0)))
+    assertEquals(walked(Vector(1, -1, 3), Int.MaxValue), (2, Walked.Refused(1)))
+    assertEquals(walked(Vector.empty, 0), (0, Walked.Through(0)))
+  }
+
+  test("the walk over a long closure runs on a small stack") {
+    xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack {
+      assertEquals(
+        walked(Vector.fill(200000)(1), Int.MaxValue),
+        (200000, LeiosClosureCheck.Walked.Through(200000))
+      )
     }
   }
 
@@ -539,17 +585,60 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
-  test("the voter casts its vote on the closure with the parameter change") {
-    import xyz.kd5ujc.scarab.consensus.leios.{
-      AddVoteResult,
-      LeiosVoting,
-      LeiosVotingDefect,
-      LeiosVotingEnv,
-      SelectionView,
-      TipCommittee,
-      VotingKey
+  test("a body or closure the store lacks is unavailable; one that does not decode, EbInvalid") {
+    // the voter's `validate` (ouroboros-consensus a65b396b
+    // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
+    // closure, else `TxsUnavailable`; then `decodeEndorserBlock`, whose `DecoderError` is
+    // `InvalidEndorserBlock` (`ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
+    // Shelley/Leios.hs:116-130, 196-198`), so `EbInvalid`
+    val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(hex("ab" * 32)))
+    val txHash = LeiosTxHash.fromBytes(hex("cd" * 32))
+    val garbled = Vector(txHash -> hex("8200"))
+    // without a body the closure is not looked up at all
+    def lookup(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
+      (_: EbHash) =>
+        if refs.isEmpty then IO.raiseError(new AssertionError("closure looked up"))
+        else IO.pure(closure)
+    def check(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
+      LeiosTxCache
+        .create[IO]
+        .flatMap(cache =>
+          LeiosClosureCheck.validateEbClosure[IO](
+            _ => IO.pure(refs),
+            lookup(refs, closure),
+            None,
+            cache,
+            (_: Vector[WitnessCheck]) => IO.unit,
+            p,
+            proposalState,
+            proposalEnv,
+            IO.pure(WhetherContinue.ContinueValidating)
+          )
+        )
+    (
+      check(None, Some(garbled)),
+      check(Some(hex("ff")), None),
+      check(Some(hex("ff")), Some(garbled)),
+      check(Some(EbReferencesOf(garbled)), Some(garbled))
+    ).tupled.map { (noBody, noTxs, badBody, badTx) =>
+      assertEquals(
+        noBody,
+        EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(p.hash))
+      )
+      // the closure looked up before the body is decoded
+      assertEquals(noTxs, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
+      badBody match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(_)) => ()
+        case other => fail(s"not an undecodable body: $other")
+      badTx match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(h, _)) => assertEquals(h, txHash)
+        case other => fail(s"not an undecodable transaction: $other")
     }
-    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Vote, Weight}
+  }
+
+  test("the voter casts its vote on the closure with the parameter change") {
+    import xyz.kd5ujc.scarab.consensus.leios.{AcceptedVote, AddVoteResult, TipCommittee, VoteWindow}
+    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, SeatId, Vote, Weight}
     import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
     // a throwaway key made here, the committee's one seat
     val k = key(4711)
@@ -561,48 +650,29 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
     val announcing: RbHash = rbHash(47)
     val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(rbHash(48).bytes))
-    val fixed = org.scalacheck.rng.Seed(47L)
-    val praos = xyz.kd5ujc.scarab.consensus.state.StateGen.praosState
-      .pureApply(org.scalacheck.Gen.Parameters.default, fixed)
-      .copy(lastSlot =
-        xyz.kd5ujc.scarab.ledger.state.WithOrigin.At(SlotNo.fromUnsigned(proposalSlot.toLong))
-      )
-    val announced = xyz.kd5ujc.scarab.consensus.state.StateGen.announcedBy
-      .pureApply(org.scalacheck.Gen.Parameters.default, fixed)
-    val chainDep = xyz.kd5ujc.scarab.consensus.state.ChainDepState.Praos2(
-      xyz.kd5ujc.scarab.consensus.Praos2.State(
-        praos,
-        Some(announced.copy(announcement = announced.announcement.copy(hash = p.hash)))
-      )
-    )
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      env = new LeiosVotingEnv[IO, DijkstraState, Rejection | EbRefusal, LeiosClosureDefect]:
-        def now: IO[scala.concurrent.duration.FiniteDuration] =
-          IO.pure(scala.concurrent.duration.Duration.Zero)
-        def selection: IO[Option[SelectionView[DijkstraState]]] =
-          IO.pure(Some(SelectionView(chainDep, Some(announcing), Some(committee), proposalState)))
-        def validateClosure(point: EbPoint, ledger: DijkstraState) =
-          IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
-        def addVote(vote: Vote, election: Word64): IO[AddVoteResult] =
-          Handle
-            .allow[LeiosVotesDefect](votes.add(vote))
-            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
-      voted <- Handle
-        .allow[LeiosVotingDefect](
-          LeiosVoting.vote(
-            env,
-            Vector(right(VotingKey.of(k._1))),
-            p,
-            scala.concurrent.duration.Duration(1, "s")
+      // the closure applies to the announcing state, so the voter signs and adds its seat's vote
+      // (`castVotes`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:490-503`)
+      verdict = LeiosClosureCheck.applyClosure(
+        Vector(entry(proposalTx)),
+        proposalState,
+        proposalEnv
+      )
+      vote = right(Vote.sign(k._1, right(SeatId.fromInt(0)), announcing))
+      answer <- Handle
+        .allow[LeiosVotesDefect](
+          votes.accepted(
+            AcceptedVote(vote, p.slot, committee, VoteWindow(BigInt(0), BigInt(10).pow(30))),
+            LeiosVotes.Verified.unread(vote),
+            BigInt(0),
+            IO.pure(true)
           )
         )
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
       cert <- votes.certificate(announcing)
     yield
-      voted match
-        case Right(answers) =>
-          assert(answers.forall(_._2.isInstanceOf[AddVoteResult.Added]), s"$answers")
-        case Left(reason) => fail(s"no vote: $reason")
+      assertEquals(verdict, EbClosureVerdict.Valid(0, 1))
+      assert(answer.isInstanceOf[AddVoteResult.Added], s"$answer")
       assert(cert.isDefined, "the one seat's vote makes the certificate")
   }

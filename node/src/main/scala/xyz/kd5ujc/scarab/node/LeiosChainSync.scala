@@ -154,12 +154,17 @@ object LeiosChainSync:
       * point in the store (`writeEbPoint`).
       */
     private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
+      // its age read once the header is validated (`validHeaderAnnouncement`, ouroboros-consensus
+      // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/
+      // Validation.hs:355-377`): one clock reading gives the relay decision's age and the time it
+      // is accepted at
       (onset(header.slot), slotOnset(header.slot), Clock[F].realTimeInstant).flatMapN(
         (at, slotAt, now) =>
           processCentrally(shared, central, store, fatal)(
             ShouldRelay.ofAge(LeiosNotifyHandling.age(slotAt, now)),
             anc,
-            at
+            at,
+            LeiosNotifyHandling.picos(now)
           )
       )
 
@@ -177,7 +182,7 @@ object LeiosChainSync:
       central: Central[F],
       store: LeiosStore[F],
       fatal: LeiosStoreError => F[Unit]
-  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration])(using
+  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration], acceptedAt: BigInt)(using
       F: Async[F]
   ): F[Unit] =
     val fields = anc.fields
@@ -196,11 +201,16 @@ object LeiosChainSync:
         )
         .rescue(e => F.pure(e.asLeft[Unit]))
         .flatMap(_.fold(fatal, F.pure))
+    // accepted at `acceptedAt`, the time its age was read at (`announcementAge`, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:
+    // 335-346, 355-377`): a LeiosNotify announcement's before its header is validated, one over
+    // ChainSync once it is
     LeiosCentral.announced(
       central,
       relay,
       anc,
-      recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+      shared.accepted(anc, acceptedAt) *> recordAnnounced *> shared.txCache.announced(anc) *>
+        writePoint
     )
 
   /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers

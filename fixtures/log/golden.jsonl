@@ -276,24 +276,33 @@
 {"event":"leiosAggregationFailed","at":"2026-10-16T12:00:00Z","rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","reason":"AggregateIsInfinity(Signature)"}
 {"event":"leiosKernelMsg","at":"2026-10-16T12:00:00Z","message":"runLeiosVoting: disabled because no topLevelConfigVotingKeys"}
 {"event":"leiosVoteScheduled","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"voteIn":3,"deadlineIn":7}
+{"event":"leiosEbValidating","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200}
+{"event":"leiosEbTxApplying","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200}
 {"event":"leiosEbValidated","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reapplied":300,"applied":23,"duration":1.5}
 {"event":"leiosTxsPrevalidated","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"offered":323,"independent":296,"validated":290,"duration":0.7}
 {"event":"leiosPrevalidationSkipped","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"noDijkstraTip","detail":null}
 {"event":"leiosPrevalidationSkipped","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"otherEpoch","detail":"tip epoch 143, block epoch 144"}
 {"event":"leiosPrevalidationSkipped","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"tick","detail":"NoDijkstraGenesis"}
 {"event":"leiosPrevalidationSkipped","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"store","detail":"database utxo is already owned by a follower or offline command"}
-{"event":"leiosKernelMsg","at":"2026-10-16T12:00:00Z","message":"newVoteTimers: no wall-clock onset for 4200@abababababababababababababababababababababababababababababababab"}
 {"event":"leiosVoted","at":"2026-10-16T12:00:00Z","rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","seat":2,"weight":"1/3"}
 {"event":"leiosVoteAcquired","at":"2026-10-16T12:00:00Z","connection":null,"rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","seat":2,"weight":"1/3","tally":"2/3","threshold":"3/4"}
 {"event":"leiosCertified","at":"2026-10-16T12:00:00Z","rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"voteRejected: AlreadyKnown"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"chainTipDoesNotAnnounce"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"tooLate"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"notOnCommittee"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"ebTxsInvalid: era 6 is not the ledger's, Dijkstra"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"voteRejected: all 2 votes rejected"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"closureUnavailable: LeiosClosureMissing abababababababababababababababababababababababababababababababab"}
-{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"closureUnavailable: LeiosClosureTxUndecodable abababababababababababababababababababababababababababababababab abababababababababababababababababababababababababababababababab Decode(Empty(auxiliary data))"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"NoLeiosLedgerView"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"NotOnCommittee"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"NotAccepted"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"AnnouncedLate 1.5s"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"TipDoesNotAnnounce"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"BodyUnavailable"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"TxsUnavailable"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"EbInvalid (InvalidEndorserBlock (era 6 is not the ledger's, Dijkstra))"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"EbInvalid (InvalidEndorserBlock (the endorser block does not decode: Empty(auxiliary data)))"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"EbInvalid (InvalidEndorserBlock (LeiosClosureTxUndecodable abababababababababababababababababababababababababababababababab abababababababababababababababababababababababababababababababab Decode(Empty(auxiliary data))))"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"EbInvalid NotSupportedValidateEndorserBlock"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"Equivocated"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"TooLate"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"VoteNotAdded AlreadyKnown"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"VoteNotAdded (VoteInvalid SeatHasNoKey)"}
+{"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"Superseded (SlotNo 4201)"}
 {"event":"traceGDDEvent","at":"2026-10-16T12:00:00Z","kind":"TraceGDDDebugInfo","losingPeers":[{"connectionId":"[::1]:40123 [2001:db8::7]:6000"}],"loeHead":{"kind":"Anchor","slot":4200,"headerHash":"abababababababababababababababababababababababababababababababab"},"sgen":36000}
 {"event":"traceGDDEvent","at":"2026-10-16T12:00:00Z","kind":"TraceGDDDebugInfo","losingPeers":[],"loeHead":{"kind":"AnchorGenesis"},"sgen":36000}
 {"event":"traceGDDEvent","at":"2026-10-16T12:00:00Z","kind":"TraceGDDDisconnected","peers":[{"connectionId":"[::1]:40123 [2001:db8::7]:6000"},{"connectionId":"10.0.0.2:3001 192.0.2.7:3001"}]}

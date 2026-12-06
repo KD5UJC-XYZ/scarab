@@ -3,22 +3,27 @@ package xyz.kd5ujc.scarab.node
 
 import cats.Order
 import cats.data.NonEmptyVector
-import cats.effect.{Async, Deferred, Ref, Resource}
+import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.{AtomicCell, Queue}
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
+import fs2.concurrent.SignallingRef
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AcceptedAnnouncement,
+  AnnouncingHeader,
   ElId,
   IsBigLedgerPeer,
+  LeiosAnnounceState,
   LeiosFetchLogic,
   LeiosFetchRequest,
   LeiosOrders,
   LeiosOutstanding,
   PeerOffer
 }
+import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
   LeiosFetchPipelined,
@@ -148,17 +153,39 @@ object LeiosRequestsToSend:
 /** The fetch logic's state shared by the node and its peers' mini-protocols: the decision's state
   * (`getLeiosOutstanding`, an `MVar` there, held here so a step may run effects while it holds it),
   * the signal that wakes the decision loop (`getLeiosReady`, an `MVar ()` that is put with
-  * `tryPutMVar`), every live peer's vars (`getLeiosPeersVars`), and the node's transaction cache
-  * (`getLeiosTxCache`, [[LeiosTxCache]]), which the same handlers and the voting thread update.
+  * `tryPutMVar`), every live peer's vars (`getLeiosPeersVars`), the node's transaction cache
+  * (`getLeiosTxCache`, [[LeiosTxCache]]), which the same handlers and the voting thread update, and
+  * the announcements the node accepted, with when, which the voter reads (`AnnounceState`,
+  * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:71-201`).
   */
 final class LeiosFetchShared[F[_], P] private (
     val outstanding: AtomicCell[F, LeiosOutstanding[P]],
     val ready: Queue[F, Unit],
     val peers: Ref[F, SortedMap[P, LeiosPeerVars[F]]],
-    val txCache: LeiosTxCache[F]
+    val txCache: LeiosTxCache[F],
+    val announcements: SignallingRef[F, LeiosAnnounceState]
 )(using F: Async[F]):
   /** `tryPutMVar readyVar ()`: wake the decision loop, unless it is woken already. */
   def wake: F[Unit] = ready.tryOffer(()).void
+
+  /** The announcement `anc`, new to the node, accepted as validated at `validatedAt`, in
+    * picoseconds since the Unix epoch (`onValidAnnouncement`'s write, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:122-126`, whose `announcementAge` is the distance
+    * from its election slot's onset to its validation).
+    */
+  def accepted(anc: AnnouncingHeader, validatedAt: BigInt): F[Unit] =
+    RbHash
+      .fromBytes(anc.headerHash)
+      .traverse_(rbHash =>
+        announcements.update(
+          _.accept(AcceptedAnnouncement(anc.fields.election, rbHash, validatedAt))
+        )
+      )
+
+  /** The time a validation of an announcement is stamped with, before the central state is asked:
+    * the wall clock in picoseconds since the Unix epoch.
+    */
+  def validatedNow: F[BigInt] = Clock[F].realTimeInstant.map(LeiosNotifyHandling.picos)
 
   /** `bracketLeiosPeer` (`Ouroboros/Consensus/Network/NodeToNode.hs` 1812-1870 at 2416493b): the
     * peer's vars for the life of `use`, created by whichever of its mini-protocols comes first and
@@ -190,8 +217,9 @@ object LeiosFetchShared:
     (
       AtomicCell[F].of(initial),
       Queue.bounded[F, Unit](1),
-      Ref.of[F, SortedMap[P, LeiosPeerVars[F]]](SortedMap.empty)
-    ).mapN(new LeiosFetchShared(_, _, _, txCache))
+      Ref.of[F, SortedMap[P, LeiosPeerVars[F]]](SortedMap.empty),
+      SignallingRef[F, LeiosAnnounceState](LeiosAnnounceState.empty)
+    ).mapN(new LeiosFetchShared(_, _, _, txCache, _))
 
   /** [[create]] with an empty transaction cache of its own. */
   def create[F[_]: Async, P: Order](initial: LeiosOutstanding[P]): F[LeiosFetchShared[F, P]] =

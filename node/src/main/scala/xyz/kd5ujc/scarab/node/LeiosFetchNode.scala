@@ -31,7 +31,7 @@ import xyz.kd5ujc.scarab.node.forge.{ForgedLeiosEb, OnForgedLeiosEb}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEbNotification, LeiosStore, LeiosStoreError}
 import cats.effect.std.Queue
-import xyz.kd5ujc.scarab.crypto.bls.Vote
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 
 /** The Leios build's endorser-block fetch of a node: the fetch logic's state shared by its peers,
   * what is done with their answers, and its store, which the LeiosFetch server answers from. The
@@ -56,6 +56,14 @@ final class LeiosFetchNode[F[_]] private (
     */
   def chainSync(vars: LeiosPeerVars[F]): LeiosChainSync[F] =
     LeiosChainSync(shared, vars, central, store, onset, slotOnset, fatal)
+
+  /** `hasAnnouncement` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/AnnounceState.hs:152-159`): whether the node accepted the
+    * announcement of the announcing block `rbHash` in an election of `slot`, from any peer or its
+    * own forge.
+    */
+  def hasAnnouncement(slot: Word64, rbHash: RbHash): F[Boolean] =
+    central.get.map(_.selfPeer.hasAnnouncement(slot, rbHash.bytes))
 
   /** `use` inside `connection`'s bracket, with the ChainSync client's Leios handling of it. */
   def chainSyncOf[A](connection: Long)(use: LeiosChainSync[F] => F[A]): F[A] =
@@ -180,13 +188,19 @@ final class LeiosFetchNode[F[_]] private (
     */
   private def announcedLocally(anc: AnnouncingHeader)(using Raise[F, LeiosStoreError]): F[Unit] =
     val fields = anc.fields
-    relayedNow(anc).flatMap(relay =>
-      announcedCentrally(
-        anc,
-        relay,
-        shared.outstanding.update(_.markBodyImminent(fields.ebHash, fields.election.slot)) *>
-          shared.txCache.announced(anc) *>
-          store.writeEbPoint(fields.point, Word32.wrap(fields.ebBodySize.toLong)).void
+    // accepted as a peer's is, stamped before the central state (`onForgedEb`, ouroboros-consensus
+    // a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:672-676`)
+    shared.validatedNow.flatMap(at =>
+      relayedNow(anc).flatMap(relay =>
+        announcedCentrally(
+          anc,
+          relay,
+          shared.accepted(anc, at) *>
+            shared.outstanding.update(_.markBodyImminent(fields.ebHash, fields.election.slot)) *>
+            shared.txCache.announced(anc) *>
+            store.writeEbPoint(fields.point, Word32.wrap(fields.ebBodySize.toLong)).void
+        )
       )
     )
 

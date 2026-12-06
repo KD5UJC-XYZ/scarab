@@ -69,6 +69,26 @@ trait LeiosImmutableTip:
   def slotOnset(slot: Word64): HeaderRules.TimeForecast
   def election(slot: Word64): Either[LeiosVoteElections.Defect, VoteElection[Praos2.LedgerView]]
 
+object LeiosImmutableTip:
+  /** The immutable tip `anchor` at its block `tip`, as `rules` read it: its out-of-context check of
+    * an announcing header `check` ([[NodeHeaderRules.announcementRules]]) and its Leios ledger
+    * views `views` ([[NodeHeaderRules.leiosViews]]), the two of a build with Praos2.
+    */
+  def of[S](
+      rules: NodeHeaderRules[S],
+      check: (S, Option[xyz.kd5ujc.scarab.consensus.BlockRef], LeiosHeader) => AnnouncementCheck,
+      views: (S, Option[xyz.kd5ujc.scarab.consensus.BlockRef], BigInt) => Either[
+        Praos2Headers.Unforecast,
+        Option[Praos2.LedgerView]
+      ]
+  )(anchor: S, tip: Option[xyz.kd5ujc.scarab.consensus.BlockRef]): LeiosImmutableTip =
+    new LeiosImmutableTip:
+      val slot = tip.map(b => Word64.clamped(b.slot))
+      def onset(header: LeiosHeader) = rules.slotOnset(anchor, tip, header.slot)
+      def validate(header: LeiosHeader) = check(anchor, tip, header)
+      def slotOnset(at: Word64) = rules.slotOnset(anchor, tip, at.toBigInt)
+      def election(at: Word64) = LeiosVoteElections.ofView(views(anchor, tip, at.toBigInt))
+
 /** What a LeiosNotify client tells of what it received, as the reference traces it: a peer's
   * announcement new from that peer and processed, the central state may have counted it already,
   * with whether its age lets it be relayed, and each offer (`TraceLeiosPeer`, `NodeToNode.hs`
@@ -197,7 +217,12 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .onAnnouncement[F, Validated](
           validity(imm, _),
           (a, v) =>
-            LeiosChainSync.processCentrally(shared, central, store, fatal)(v.relay, a, v.onset) *>
+            LeiosChainSync.processCentrally(shared, central, store, fatal)(
+              v.relay,
+              a,
+              v.onset,
+              v.acceptedAt
+            ) *>
               events(LeiosNotifyEvent.Announced(connection, a.fields.point, v.relay, v.age)),
           st.announcements,
           anc
@@ -250,7 +275,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Stale)) =>
                     F.pure(AnnouncementVerdict.Ignore)
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
-                    F.pure(AnnouncementVerdict.Process(Validated(relay, at, age)))
+                    F.pure(
+                      AnnouncementVerdict.Process(
+                        Validated(relay, at, age, LeiosNotifyHandling.picos(now))
+                      )
+                    )
                   // our own immutable tip unread: no verdict, and nothing against the peer
                   case AnnouncementCheck.Unreadable(error) =>
                     PeerError.LeiosAnnouncementUndecided(header.point, error).raise
@@ -383,9 +412,15 @@ private[node] final class LeiosNotifyHandling[F[_]](
 
 private[node] object LeiosNotifyHandling:
   /** What an announcement's validation found: whether to relay it, its slot's onset since the
-    * system start, if known, and its age.
+    * system start, if known, its age, and the wall-clock time in picoseconds the age was read at,
+    * which the node's acceptance of it keeps.
     */
-  final case class Validated(relay: ShouldRelay, onset: Option[FiniteDuration], age: FiniteDuration)
+  final case class Validated(
+      relay: ShouldRelay,
+      onset: Option[FiniteDuration],
+      age: FiniteDuration,
+      acceptedAt: BigInt
+  )
 
   /** `maxAnnouncementAgeSend` (`LeiosDemoLogic.hs` 2318-2328 at ouroboros-consensus 2416493b): an
     * announcement older than this is not relayed.

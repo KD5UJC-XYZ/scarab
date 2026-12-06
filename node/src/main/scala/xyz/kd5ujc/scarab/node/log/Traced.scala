@@ -21,8 +21,8 @@ import xyz.kd5ujc.scarab.node.forge.{
   LeiosForgeTrace
 }
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
-import xyz.kd5ujc.scarab.node.LeiosKernelEvent
-import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason}
+import xyz.kd5ujc.scarab.node.{LeiosKernelEvent, LeiosVoter}
+import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason, VoteInvalid}
 import xyz.kd5ujc.scarab.crypto.bls.Weight
 import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
 import xyz.kd5ujc.scarab.protocol.EbPoint
@@ -773,20 +773,16 @@ object Traced:
         "rbHash" -> rbHash.hex.asJson
       )
 
-  /** The voting thread's lines (`TraceLeiosKernel`'s `ToJSON`, `LeiosDemoTypes.hs:1975-2090`,
-    * ouroboros-consensus 2416493b): hashes in hex (`prettyRbHash`, `prettyEbHash`), durations in
-    * seconds, a vote by its block's hash and its seat and a weight as a rational, as the node's
-    * LeiosNotify client's lines write them, and the reason a vote was not cast as the reference
-    * words it (`notVotedReasonText`, `:2177-2184`), each refusal in Scarab's rendering of it.
+  /** The voting thread's lines (`TraceLeiosVoting`'s `LogFormatting`, ouroboros-consensus a65b396b
+    * `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:24-48`, and the lines Scarab keeps beside
+    * it): hashes in hex, durations in seconds, a vote by its block's hash and its seat and a weight
+    * as a rational, as the node's LeiosNotify client's lines write them, and the reason a vote was
+    * not cast as the reference renders it, `showT reason` ([[notVotedReason]]).
     */
-  given Traced[LeiosKernelEvent[Rejection | EbRefusal, LeiosClosureDefect]] =
+  given Traced[LeiosKernelEvent[LeiosVoter.Invalid]] =
     case LeiosKernelEvent.VotingDisabled =>
       EventKind.LeiosKernelMsg.line(
         "message" -> "runLeiosVoting: disabled because no topLevelConfigVotingKeys".asJson
-      )
-    case LeiosKernelEvent.NoVoteOnset(point) =>
-      EventKind.LeiosKernelMsg.line(
-        "message" -> s"newVoteTimers: no wall-clock onset for ${leiosPoint(point)}".asJson
       )
     case LeiosKernelEvent.VoteScheduled(point, voteIn, deadlineIn) =>
       EventKind.LeiosVoteScheduled.line(
@@ -794,6 +790,16 @@ object Traced:
         "ebSlot" -> point.slot.toBigInt.asJson,
         "voteIn" -> durationSeconds(voteIn).asJson,
         "deadlineIn" -> durationSeconds(deadlineIn).asJson
+      )
+    case LeiosKernelEvent.EbValidating(point) =>
+      EventKind.LeiosEbValidating.line(
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "ebSlot" -> point.slot.toBigInt.asJson
+      )
+    case LeiosKernelEvent.EbTxApplying(point) =>
+      EventKind.LeiosEbTxApplying.line(
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "ebSlot" -> point.slot.toBigInt.asJson
       )
     case LeiosKernelEvent.EbValidated(point, reapplied, applied, duration) =>
       EventKind.LeiosEbValidated.line(
@@ -843,24 +849,40 @@ object Traced:
       )
     case LeiosKernelEvent.Certified(rbHash) =>
       EventKind.LeiosCertified.line("rbHash" -> rbHash.bytes.hex.asJson)
-    case LeiosKernelEvent.SeatNotVoted(point, _, answer) =>
-      notVoted(point, s"voteRejected: ${addVoteResult(answer)}")
-    case LeiosKernelEvent.NotVoted(point, reason) =>
-      notVoted(
-        point,
-        reason match
-          case LeiosNotVotedReason.ChainTipDoesNotAnnounce => "chainTipDoesNotAnnounce"
-          case LeiosNotVotedReason.TooLate                 => "tooLate"
-          case LeiosNotVotedReason.NotOnCommittee          => "notOnCommittee"
-          case LeiosNotVotedReason.EbTxsInvalid(cause) =>
-            cause match
-              case r: Rejection => s"ebTxsInvalid: ${r.message}"
-              case e: EbRefusal => s"ebInvalid: ${e.message}"
-          case LeiosNotVotedReason.VoteRejected(answers) =>
-            s"voteRejected: all ${answers.length} votes rejected"
-          case LeiosNotVotedReason.ClosureUnavailable(cause) =>
-            s"closureUnavailable: ${closureError(cause)}"
-      )
+    case LeiosKernelEvent.NotVoted(point, reason) => notVoted(point, notVotedReason(reason))
+
+  /** `show` of a `NotVotedReason` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:168-198`, derived), as the reference's `NotVoted` line
+    * writes it (`"reason" .= showT reason`,
+    * `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:45-46`): a slot as `SlotNo n` (`Show via
+    * Quiet`), an age as a `NominalDiffTime` in seconds, and the ledger's verdict
+    * `InvalidEndorserBlock` of Scarab's rendering of it.
+    */
+  private[log] def notVotedReason(reason: LeiosNotVotedReason[LeiosVoter.Invalid]): String =
+    reason match
+      case LeiosNotVotedReason.NoLeiosLedgerView  => "NoLeiosLedgerView"
+      case LeiosNotVotedReason.NotOnCommittee     => "NotOnCommittee"
+      case LeiosNotVotedReason.NotAccepted        => "NotAccepted"
+      case LeiosNotVotedReason.AnnouncedLate(age) => s"AnnouncedLate ${nominalDiffTime(age)}"
+      case LeiosNotVotedReason.TipDoesNotAnnounce => "TipDoesNotAnnounce"
+      case LeiosNotVotedReason.BodyUnavailable    => "BodyUnavailable"
+      case LeiosNotVotedReason.TxsUnavailable     => "TxsUnavailable"
+      case LeiosNotVotedReason.EbInvalid(cause) =>
+        cause match
+          case r: Rejection => s"EbInvalid (InvalidEndorserBlock (${r.message}))"
+          case e: EbRefusal => s"EbInvalid (InvalidEndorserBlock (${e.message}))"
+          case LeiosClosureDefect.NotSupported(_) => "EbInvalid NotSupportedValidateEndorserBlock"
+          case d: LeiosClosureDefect => s"EbInvalid (InvalidEndorserBlock (${closureError(d)}))"
+      case LeiosNotVotedReason.Equivocated          => "Equivocated"
+      case LeiosNotVotedReason.TooLate              => "TooLate"
+      case LeiosNotVotedReason.VoteNotAdded(result) => s"VoteNotAdded ${addVoteResult(result)}"
+      case LeiosNotVotedReason.Superseded(floor)    => s"Superseded (SlotNo ${floor.toBigInt})"
+
+  /** `show` of a `NominalDiffTime`: its seconds to the picosecond, trailing zeros dropped, and `s`
+    * (`showFixed True`).
+    */
+  private def nominalDiffTime(d: scala.concurrent.duration.FiniteDuration): String =
+    s"${BigDecimal(d.toNanos, 9).underlying.stripTrailingZeros.toPlainString}s"
 
   private def notVoted(point: EbPoint, reason: String): Line =
     EventKind.LeiosNotVoted.line(
@@ -879,15 +901,23 @@ object Traced:
   private def durationSeconds(d: scala.concurrent.duration.FiniteDuration): BigDecimal =
     BigDecimal(BigDecimal(d.toNanos, 9).underlying.stripTrailingZeros)
 
-  /** `show` of an `AddVoteResult` that counted nothing. */
+  /** `showsPrec 11` of an `AddVoteResult` that added nothing (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/VoteState.hs:199-214`, derived; `InvalidVoteReason`,
+    * `MiniProtocol/LeiosNotify/Client/State.hs:394-404`), as `VoteNotAdded` shows it; Scarab's own
+    * two answers of the rc-2026w47 vote state by their names.
+    */
   private def addVoteResult(answer: AddVoteResult): String = answer match
-    case AddVoteResult.NoCommittee     => "NoCommittee"
-    case AddVoteResult.Invalid(reason) => s"VoteInvalid $reason"
-    case AddVoteResult.AlreadyKnown    => "AlreadyKnown"
-    case AddVoteResult.NotVotable      => "NotVotable"
-    case AddVoteResult.ArrivedTooLate  => "ArrivedTooLate"
-    case AddVoteResult.NotAnnounced    => "NotAnnounced"
-    case AddVoteResult.Added(tally, _) => s"Added $tally"
+    case AddVoteResult.NoCommittee    => "NoCommittee"
+    case AddVoteResult.AlreadyKnown   => "AlreadyKnown"
+    case AddVoteResult.NotVotable     => "NotVotable"
+    case AddVoteResult.ArrivedTooLate => "ArrivedTooLate"
+    case AddVoteResult.NotAnnounced   => "NotAnnounced"
+    case AddVoteResult.Invalid(reason) =>
+      reason match
+        case VoteInvalid.SignerNotInCommittee => "(VoteInvalid SeatNotResolvable)"
+        case VoteInvalid.SignerHasNoKey       => "(VoteInvalid SeatHasNoKey)"
+        case VoteInvalid.InvalidSignature     => "(VoteInvalid (BadSignature))"
+    case AddVoteResult.Added(tally, _) => s"(Added $tally)"
 
   /** `show` of a `LeiosClosureError`. */
   private def closureError(defect: LeiosClosureDefect): String = defect match
