@@ -59,13 +59,21 @@ object FlatRecording:
         .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
     case null                            => "N"
     case xs: cats.data.NonEmptyVector[?] =>
-      // its text, as the recordings were made with: its elements' texts in order, each of which
-      // must be whole ([[whole]]), so that an element whose text leaves out a field its equality
-      // compares fails here as it would alone
-      val text = xs.iterator.map(whole).mkString("NonEmptyVector(", ", ", ")")
-      if text != xs.toString then
-        Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
-      leaf(text)
+      // its elements' texts in order, each whole ([[whole]]), so that an element whose text leaves
+      // out a field its equality compares fails here as it would alone
+      val texts = xs.iterator.map(whole).toVector
+      val eraSummaries = xs.iterator.collect { case e: Horizon.Era => e }.size
+      if eraSummaries == xs.length then
+        // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: the
+        // texts joined, which no two of them can run together, a case class's text holding no
+        // ", " of its own
+        val text = texts.mkString("NonEmptyVector(", ", ", ")")
+        if text != xs.toString then
+          Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
+        leaf(text)
+      else
+        // any other, each element delimited by its length, so that no two run together
+        texts.map(leaf).mkString(s"V${texts.size}[", "", "]")
     case other => leaf(guarded(other))
 
   /** The text of a leaf, which must tell apart what its equality tells apart: a value of a class

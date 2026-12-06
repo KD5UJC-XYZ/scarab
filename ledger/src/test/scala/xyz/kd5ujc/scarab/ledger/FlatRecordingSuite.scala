@@ -117,10 +117,14 @@ class FlatRecordingSuite extends munit.FunSuite:
     )
     assertEquals(witnesses.keySet, FlatRecording.faithfulLeaves)
     witnesses.foreach((c, pair) => differ(c.getName)(pair._1, pair._2))
-    // a NonEmptyVector, by its elements
+    // a NonEmptyVector, by its elements, each delimited
     differ("NonEmptyVector")(
       cats.data.NonEmptyVector.of(fee(1), empty),
       cats.data.NonEmptyVector.of(fee(2), empty)
+    )
+    differ("NonEmptyVector of texts")(
+      cats.data.NonEmptyVector.of("a, b", "c"),
+      cats.data.NonEmptyVector.of("a", "b, c")
     )
   }
 
