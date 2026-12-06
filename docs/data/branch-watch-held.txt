@@ -1,0 +1,4 @@
+# Branches kept unlanded on purpose, which scripts/branch_watch.py lists apart from the work no one has accounted for.
+# One line each: the branch, the issue that accounts for it (#<n> or the issue's URL), and the reason.
+#
+#   wip/example-branch #1234 kept as the record of the approach #1234 set aside

@@ -17,6 +17,8 @@ REPO = 'o/r'
 NOW = '2026-12-05T12:00:00+00:00'
 OLD = '2026-12-01T00:00:00+00:00'
 NEW = '2026-12-05T11:00:00+00:00'
+LATER = '2026-12-02T00:00:00+00:00'
+NEWER = '2026-12-03T00:00:00+00:00'
 
 
 class Fixture:
@@ -48,9 +50,9 @@ class Fixture:
     def branch(self, name: str, start: str) -> None:
         self.git('switch', '-q', '-C', name, start)
 
-    def pick(self, onto: str, sha: str) -> None:
+    def pick(self, onto: str, sha: str, date: str = OLD) -> None:
         self.git('switch', '-q', onto)
-        self.git('cherry-pick', sha)
+        self.git('cherry-pick', sha, date=date)
 
     def push(self) -> None:
         self.git('push', '-q', '--all', 'origin')
@@ -109,7 +111,10 @@ class BranchWatchTest(unittest.TestCase):
         f.commit('l', 'l')
         f.branch('feat/via-land', base)
         self.via = f.commit('v', 'v')
-        f.pick('land/x', self.via)
+        f.pick('land/x', self.via, date=LATER)
+        # made from the integration branch, after it moved past main
+        f.branch('feat/on-land', 'land/x')
+        f.commit('w', 'w', date=NEWER)
         f.branch('feat/unlanded', base)
         self.unlanded = f.commit('u', 'u')
         f.branch('feat/young', base)
@@ -170,7 +175,10 @@ class BranchWatchTest(unittest.TestCase):
             'feat/ancestor': 'landed', 'feat/picked': 'landed', 'feat/via-land': 'landed',
             'feat/unlanded': 'listed', 'feat/young': 'young', 'feat/stack-base': 'carried', 'feat/open': 'carried',
             'feat/squashed': 'merged', 'feat/rebased': 'carried', 'feat/rebased-copy': 'carried',
-            'feat/marked': 'carried', 'feat/marked-copy': 'carried', 'feat/moved': 'listed', 'land/x': 'listed'})
+            'feat/marked': 'carried', 'feat/marked-copy': 'carried', 'feat/moved': 'listed', 'land/x': 'listed',
+            'feat/on-land': 'listed'})
+        self.assertEqual(records['feat/on-land']['base'], 'land/x')
+        self.assertEqual(records['feat/unlanded']['base'], 'main')
         self.assertNotIn('main', records)
         self.assertTrue(records['land/x']['integration'])
         self.assertEqual(records['feat/marked']['pullRequests'], [6])
@@ -194,14 +202,55 @@ class BranchWatchTest(unittest.TestCase):
         summary = root.parent / 'summary.md'
         code, out = self.run_watch(root, Gh(self.fixture), '--summary', str(summary))
         self.assertEqual(code, 0)
-        self.assertIn('3 branches listed', out)
+        self.assertIn('4 branches listed', out)
         body = summary.read_text()
         self.assertTrue(body.startswith(watch.MARKER))
         self.assertIn('`feat/unlanded`', body)
         self.assertIn('### Integration branches', body)
         self.assertNotIn('`feat/young`', body)
-        self.assertEqual(watch.report([], REPO, watch.datetime.fromisoformat(NOW), watch.timedelta(hours=24))
-                         .count('None.'), 1)
+        self.assertNotIn('### Held', body)
+        # newest first, and a branch made from an integration branch says so
+        self.assertLess(body.index('`feat/on-land`'), body.index('`feat/unlanded`'))
+        self.assertIn('**`land/x`** (integration) |', body.split('`feat/on-land`')[1].splitlines()[0])
+        self.assertEqual(watch.report([], REPO, watch.datetime.fromisoformat(NOW), watch.timedelta(hours=24), {})
+                         .count('None.'), 2)
+
+    def hold(self, root, text):
+        (root / watch.HELD).parent.mkdir(parents=True, exist_ok=True)
+        (root / watch.HELD).write_text(text)
+
+    def test_a_held_branch_is_listed_apart_with_its_issue_and_reason(self):
+        root = self.fixture.clone()
+        self.hold(root, '# kept\nfeat/unlanded #1573 the record of the first approach\n'
+                        'feat/gone https://github.com/o/r/issues/7 removed since\n'
+                        'feat/open #3 carried now\n')
+        summary = root.parent / 'held.md'
+        code, out = self.run_watch(root, Gh(self.fixture), '--summary', str(summary))
+        self.assertEqual(code, 0, out)
+        self.assertIn('3 branches listed of 15, 1 held', out)
+        body = summary.read_text()
+        accounted, kept = body.split('### Held')
+        self.assertNotIn('`feat/unlanded`', accounted)
+        self.assertIn('| #1573 | the record of the first approach |', kept)
+        self.assertIn('`feat/gone` (gone: the line can go)', kept)
+        self.assertIn('`feat/open` (not listed now: the line can go)', kept)
+
+    def test_a_held_line_without_a_branch_an_issue_and_a_reason_is_refused(self):
+        root = self.fixture.clone()
+        for text in ('feat/unlanded #1573\n', 'feat/unlanded the reason alone\n', 'feat/unlanded 1573 no hash\n',
+                     'feat/unlanded https://example.com/issues/1 elsewhere\n',
+                     'feat/a #1 one\nfeat/a #2 twice\n'):
+            self.hold(root, text)
+            gh = Gh(self.fixture)
+            code, out = self.run_watch(root, gh, '--apply')
+            self.assertEqual(code, watch.REFUSED, text)
+            self.assertIn('refused:', out)
+            self.assertEqual(gh.calls, [], 'a refused list reads and writes nothing')
+
+    def test_the_checked_in_held_list_is_well_formed(self):
+        text = (Path(__file__).resolve().parents[2] / watch.HELD).read_text()
+        for name, entry in watch.held_list(text).items():
+            self.assertEqual(entry.branch, name)
 
     def assert_incomplete(self, root, gh, *args):
         summary = root.parent / 'incomplete.md'
@@ -274,7 +323,7 @@ class BranchWatchTest(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.fixture.origin), 'update-ref', 'refs/pull/10/head', 'land/x'], check=True)
         # with every pull request merged, the stack's base and the branch rebased into a copy hold work no base
         # has: they are deleted with the two listed ones, and the integration branch is carried by #10
-        for name in ('feat/unlanded', 'feat/moved', 'feat/stack-base', 'feat/rebased'):
+        for name in ('feat/unlanded', 'feat/moved', 'feat/stack-base', 'feat/rebased', 'feat/on-land'):
             subprocess.run(['git', '-C', str(self.fixture.origin), 'update-ref', '-d', f'refs/heads/{name}'],
                            check=True)
         gh = Gh(self.fixture, issues=[issue])

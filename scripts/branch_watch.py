@@ -20,6 +20,13 @@ branch of the repository is listed when, at the time of the run,
 An integration branch is listed the same way against `main`, `dev` and `release/*`. A branch whose pull request
 merged by squash and was then given more commits is listed again, as it holds work that did not land.
 
+A branch kept unlanded on purpose is named in `HELD` (`docs/data/branch-watch-held.txt`), one line each: the branch,
+the issue that accounts for it (`#<n>` or the issue's URL) and the reason, in that order; a line without all three,
+or a branch named twice, is refused (exit 2). The issue lists a held branch apart, with its reason and issue, and a
+held line whose branch is gone or not listed any more (landed, carried or young), so that the open section shows only the branches no one
+has accounted for, newest first, each with its nearest base (the base whose merge base with it is the newest), a
+`land/*` base marked.
+
 The watch never reports an absence it cannot prove (CNF-2): when the clone is shallow, the fetched branches differ
 from the remote's, `main` is missing, a page of the pull request listing cannot be read or the listing does not hold
 exactly the pull requests whose `refs/pull/<n>/head` the remote advertises, or a pull request's head cannot be
@@ -55,6 +62,9 @@ INTEGRATION = 'land/*'
 REQUIRED_BASE = 'main'
 PER_PAGE = 100
 INCOMPLETE = 3
+REFUSED = 2
+HELD = 'docs/data/branch-watch-held.txt'
+HELD_LINE = re.compile(r'^(\S+)\s+(#[1-9][0-9]*|https://github\.com/[\w.-]+/[\w.-]+/issues/[1-9][0-9]*)\s+(\S.*)$')
 TRACKING = 'refs/branch-watch'
 CARRIES = re.compile(r'^\s*Carries:(.*)$', re.M)
 CARRIED = re.compile(r'`([^`\s]+)`\s+at\s+([0-9a-f]{7,40})\b')
@@ -64,6 +74,32 @@ Gh = Callable[[list[str], 'str | None'], str]
 
 class Incomplete(Exception):
     """The evidence the watch needs could not be read whole."""
+
+
+class HeldError(Exception):
+    """A line of the held list that does not name a branch, an issue and a reason, or a branch named twice."""
+
+
+@dataclass(frozen=True)
+class Held:
+    branch: str
+    issue: str
+    reason: str
+
+
+def held_list(text: str) -> dict[str, Held]:
+    """The held branches: each line not empty and not a comment is `<branch> <issue> <reason>`."""
+    out: dict[str, Held] = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        match = HELD_LINE.match(line.strip())
+        if match is None:
+            raise HeldError(f'{HELD}:{number}: not `<branch> <issue> <reason>`: {line.strip()}')
+        if match[1] in out:
+            raise HeldError(f'{HELD}:{number}: {match[1]} is held twice')
+        out[match[1]] = Held(match[1], match[2], match[3])
+    return out
 
 
 @dataclass(frozen=True)
@@ -91,11 +127,12 @@ class Branch:
     unlanded: list[str] = field(default_factory=list)
     status: str = 'landed'
     by: list[int] = field(default_factory=list)
+    base: str | None = None
 
     def record(self) -> dict:
         return {'branch': self.name, 'tip': self.tip, 'committed': self.committed.isoformat(),
                 'integration': self.integration, 'unlanded': len(self.unlanded), 'status': self.status,
-                'pullRequests': self.by}
+                'pullRequests': self.by, 'base': self.base}
 
 
 class Git:
@@ -110,6 +147,15 @@ class Git:
 
     def ok(self, *args: str) -> bool:
         return subprocess.run(['git', '-C', str(self.root), *args], capture_output=True, check=False).returncode == 0
+
+    def found(self, *args: str) -> str | None:
+        """The output, or None where git answers 1 with nothing (`merge-base` of unrelated histories)."""
+        done = subprocess.run(['git', '-C', str(self.root), *args], capture_output=True, text=True, check=False)
+        if done.returncode == 1 and not done.stderr.strip():
+            return None
+        if done.returncode != 0:
+            raise Incomplete(f'git {args[0]} failed: {done.stderr.strip()[:300]}')
+        return done.stdout
 
 
 def gh(arguments: list[str], text: str | None = None) -> str:
@@ -158,7 +204,8 @@ def remote_heads(git: Git, prefix: str) -> dict[str, str]:
             for line in git('ls-remote', git.remote, f'{prefix}*').splitlines() if '\t' in line}
 
 
-def collect(git: Git, run: Gh, repository: str, now: datetime, min_age: timedelta, fetch: bool) -> list[Branch]:
+def collect(git: Git, run: Gh, repository: str, now: datetime, min_age: timedelta, fetch: bool,
+            held: dict[str, Held]) -> list[Branch]:
     if git('rev-parse', '--is-shallow-repository').strip() != 'false':
         raise Incomplete('the clone is shallow: its history cannot show where commits landed')
     advertised = remote_heads(git, 'refs/heads/')
@@ -201,8 +248,20 @@ def collect(git: Git, run: Gh, repository: str, now: datetime, min_age: timedelt
         branch.unlanded = sorted(unlanded or [])
         if branch.unlanded:
             classify(git, branch, ref, open_prs, [p for p in prs if p.merged], now, min_age)
+        if branch.status == 'listed':
+            branch.base = nearest(git, ref, against)
+            if name in held:
+                branch.status = 'held'
         out.append(branch)
     return out
+
+
+def nearest(git: Git, ref: str, bases: list[str]) -> str:
+    """The base whose merge base with `ref` was committed last: the branch the work was most likely made from."""
+    def when(base: str) -> int:
+        fork = git.found('merge-base', f'{TRACKING}/heads/{base}', ref)
+        return int(git('log', '-1', '--format=%ct', fork.strip()).strip()) if fork else -1
+    return max(bases, key=lambda b: (when(b), b))
 
 
 def classify(git: Git, branch: Branch, ref: str, open_prs: list[Pull], merged: list[Pull], now: datetime,
@@ -226,23 +285,45 @@ def classify(git: Git, branch: Branch, ref: str, open_prs: list[Pull], merged: l
         branch.status = 'listed'
 
 
-def report(branches: list[Branch], repository: str, now: datetime, min_age: timedelta) -> str:
+def report(branches: list[Branch], repository: str, now: datetime, min_age: timedelta,
+           held: dict[str, Held]) -> str:
+    def newest(rows: list[Branch]) -> list[Branch]:
+        return sorted(rows, key=lambda b: (b.committed, b.name), reverse=True)
+
+    def base(b: Branch) -> str:
+        return f'**`{b.base}`** (integration)' if b.base and fnmatch.fnmatch(b.base, INTEGRATION) else f'`{b.base}`'
+
+    def link(b: Branch) -> str:
+        return f'[`{b.name}`](https://github.com/{repository}/tree/{b.name})'
+
     listed = [b for b in branches if b.status == 'listed']
     lines = [MARKER, '',
              f'Remote branches with commits in no base branch that no pull request carries, their tips older than '
              f'{int(min_age.total_seconds() // 3600)} hours, as of {now.strftime("%Y-%m-%d %H:%M")} UTC '
              f'(`scripts/branch_watch.py`; its docstring says what lands a commit and what carries a branch). Each '
-             f'is work to land through a pull request, to name in one (`Carries:`), or to delete.', '']
-    for title, rows in (('Branches', [b for b in listed if not b.integration]),
+             f'is work to land through a pull request, to name in one (`Carries:`), to hold in `{HELD}` with its '
+             f'issue and reason, or to delete.', '']
+    for title, rows in (('Not accounted for', [b for b in listed if not b.integration]),
                         ('Integration branches (against main, dev and release)', [b for b in listed if b.integration])):
+        lines += [f'### {title}', '']
         if not rows:
+            lines += ['None.', '']
             continue
-        lines += [f'### {title}', '', '| Branch | Tip | Committed | Commits not landed |', '|---|---|---|---|']
-        lines += [f'| [`{b.name}`](https://github.com/{repository}/tree/{b.name}) | {b.tip[:9]} | '
-                  f'{b.committed.strftime("%Y-%m-%d")} | {len(b.unlanded)} |' for b in rows]
+        lines += ['| Branch | Tip | Committed | Commits not landed | Nearest base |', '|---|---|---|---|---|']
+        lines += [f'| {link(b)} | {b.tip[:9]} | {b.committed.strftime("%Y-%m-%d")} | {len(b.unlanded)} | {base(b)} |'
+                  for b in newest(rows)]
         lines.append('')
-    if not listed:
-        lines += ['None.', '']
+    kept = [b for b in branches if b.status == 'held']
+    names = {b.name for b in branches}
+    stale = [h for name, h in sorted(held.items()) if name not in {b.name for b in kept}]
+    if kept or stale:
+        lines += [f'### Held (`{HELD}`)', '', '| Branch | Committed | Commits not landed | Issue | Reason |',
+                  '|---|---|---|---|---|']
+        lines += [f'| {link(b)} | {b.committed.strftime("%Y-%m-%d")} | {len(b.unlanded)} | {held[b.name].issue} | '
+                  f'{held[b.name].reason} |' for b in newest(kept)]
+        lines += [f'| `{h.branch}` ({"gone" if h.branch not in names else "not listed now"}: the line can go) | | | '
+                  f'{h.issue} | {h.reason} |' for h in stale]
+        lines.append('')
     young = sum(1 for b in branches if b.status == 'young')
     carried = sum(1 for b in branches if b.status == 'carried')
     lines.append(f'Not listed: {carried} carried by an open pull request, {young} younger than the threshold.')
@@ -289,20 +370,26 @@ def main(argv: list[str] | None = None, run: Gh = gh, root: Path | None = None) 
     now = datetime.fromisoformat(args.now) if args.now else datetime.now(timezone.utc)
     min_age = timedelta(hours=args.min_age_hours)
     git = Git(root or Path.cwd(), args.remote)
+    held_file = (root or Path.cwd()) / HELD
     try:
-        branches = collect(git, run, args.repository, now, min_age, not args.no_fetch)
+        held = held_list(held_file.read_text() if held_file.exists() else '')
+    except HeldError as e:
+        print(f'refused: {e}')
+        return REFUSED
+    try:
+        branches = collect(git, run, args.repository, now, min_age, not args.no_fetch, held)
     except Incomplete as e:
         print(f'incomplete: {e}')
         if args.summary:
             Path(args.summary).write_text(f'Branch watch incomplete: {e}\n')
         return INCOMPLETE
-    body = report(branches, args.repository, now, min_age)
+    body = report(branches, args.repository, now, min_age, held)
     count = sum(1 for b in branches if b.status == 'listed')
     if args.output:
         Path(args.output).write_text(json.dumps([b.record() for b in branches], indent=1) + '\n')
     if args.summary:
         Path(args.summary).write_text(body)
-    print(f'{count} branches listed of {len(branches)}')
+    print(f'{count} branches listed of {len(branches)}, {sum(1 for b in branches if b.status == "held")} held')
     if args.apply:
         try:
             print(apply_issue(run, args.repository, body, count))

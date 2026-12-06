@@ -142,9 +142,10 @@ report".
 Finished work does not stay on a branch out of sight: the nightly [branch watch](../.github/workflows/branch-watch.yml)
 (`python3 scripts/branch_watch.py`, whose docstring has the rules) keeps one issue listing every remote branch with
 commits in no base branch (`main`, `dev`, `release/*`, or a `land/*` integration branch that a pull request targets)
-that no pull request carries, its tip older than a day. Such a branch is landed through a pull request, named in one
-whose head carries it under other commits (a description line ``Carries: `<branch>` at <tip>``), or deleted. A run
-that cannot read its evidence whole fails and leaves the issue as it is.
+that no pull request carries, its tip older than a day, newest first. Such a branch is landed through a pull request,
+named in one whose head carries it under other commits (a description line ``Carries: `<branch>` at <tip>``), held
+on purpose by a line of `docs/data/branch-watch-held.txt` with its issue and reason (the issue lists it apart), or
+deleted. A run that cannot read its evidence whole fails and leaves the issue as it is.
 
 ### Triage and health check
 
