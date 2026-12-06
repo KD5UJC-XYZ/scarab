@@ -146,14 +146,15 @@ class HandshakeSuite extends munit.FunSuite:
       case Left(ProtocolError.NtCHasNoNtNFeatures) => true
       case _                                       => false
     })
+    // a magic past 32 bits before a peer sharing out of bound: the magic's refusal
+    val magicFirst = "83010e841b0000000100000000f502f4" -> "networkMagic out of bound: 4294967296"
     val invalid = Vector(
       "83010e8402f502f4" -> "peerSharing is out of bound: 2",
       "83010e84020000f4" ->
         "unexpected encoding when decoding NodeToNodeVersionData: TList [TInt 2,TInt 0,TInt 0,TBool False]",
       "83010e9f02f500f4ff" ->
         "unexpected encoding when decoding NodeToNodeVersionData: TListI [TInt 2,TBool True,TInt 0,TBool False]",
-      // a magic past 32 bits before a peer sharing out of bound: the magic's refusal
-      "83010e841b0000000100000000f502f4" -> "networkMagic out of bound: 4294967296"
+      magicFirst
     )
     invalid.foreach((hex, text) =>
       read(hex) match
