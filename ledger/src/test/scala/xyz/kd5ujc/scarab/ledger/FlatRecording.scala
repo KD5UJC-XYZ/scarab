@@ -147,11 +147,15 @@ trait FlatRecorded extends munit.FunSuite:
   }
 
   /** A test named `title` whose judgments are held to the recording's rows of `name`, a short tag
-    * of the test's own that its title's wording does not change.
+    * of the test's own that its title's wording does not change; a tag registered twice fails the
+    * suite's construction.
     */
   protected def recordedTest(name: String, title: String)(body: => Any)(using
       munit.Location
   ): Unit =
+    // a tag is one test's: two tests of one tag would read each other's judgments, so that one
+    // that judges nothing could pass on the other's rows
+    if registered.contains(name) then fail(s"$name: a recorded test's tag registered twice")
     val _ = registered.add(name)
     test(title) {
       current.withValue(Some(name)) {

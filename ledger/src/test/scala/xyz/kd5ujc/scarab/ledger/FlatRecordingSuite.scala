@@ -95,3 +95,14 @@ class FlatRecordingSuite extends munit.FunSuite:
     final class Opaque
     intercept[munit.FailException](FlatRecording.cell(List(new Opaque)))
   }
+
+  /** A recorded suite of the tags `tags`, whose recording is never read. */
+  private final class Tagged(tags: String*) extends FlatRecorded:
+    protected def recordingDir: java.nio.file.Path = java.nio.file.Path.of("fixtures")
+    protected def recordingName: String = "no-recording.jsonl"
+    tags.foreach(t => recordedTest(t, s"test $t")(()))
+
+  test("a recorded test's tag registered twice fails the suite at registration") {
+    val _ = Tagged("a", "b")
+    intercept[munit.FailException](Tagged("a", "b", "a"))
+  }
