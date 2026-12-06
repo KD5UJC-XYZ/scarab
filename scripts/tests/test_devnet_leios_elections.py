@@ -117,7 +117,15 @@ class JudgeTest(unittest.TestCase):
             s = scarab([{"event": "leiosNotVoted", "ebSlot": 100, "ebHash": "eb-rbB", "reason": reason}])
             v = le.judge(producers(s=s), EXPECTED)
             self.assertEqual(v["verdict"], "failed", reason)
-            self.assertIn("signed a second vote in the election of slot 100", v["problems"][0])
+            self.assertIn("scarab's voter signed a second vote in the election of slot 100", v["problems"][0])
+
+    def test_a_reference_node_signing_a_second_vote_fails(self):
+        n1 = node1([ref_line("LeiosNotVoted", ebSlot=100, ebHash="eb-rbB", reason="VoteNotAdded AlreadyKnown")])
+        v = le.judge(producers(n1=n1), EXPECTED)
+        self.assertEqual(v["verdict"], "failed")
+        self.assertIn("reference node 1's voter signed a second vote in the election of slot 100", v["problems"][0])
+        other = node1([ref_line("LeiosNotVoted", ebSlot=100, ebHash="eb-rbB", reason="Superseded (SlotNo 101)")])
+        self.assertEqual(le.judge(producers(n1=other), EXPECTED)["verdict"], "passed")
 
     def test_another_reason_not_to_vote_is_no_second_vote(self):
         s = scarab([{"event": "leiosNotVoted", "ebSlot": 100, "ebHash": "eb-rbB", "reason": "Superseded (SlotNo 101)"}])

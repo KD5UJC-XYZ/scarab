@@ -20,12 +20,15 @@ EB's slot, the announcing RB's hash and the seat, `voterId`), the votes it acqui
 of the relay: RB hash and seat), and its announcements (`LeiosBlockAnnounced`: EB slot and RB hash); Scarab's votes
 (`leiosVoted`: RB hash and seat), the votes it acquired (`leiosVoteAcquired`), its announcements
 (`leiosBlockAnnounced`), and its vote not added because its seat had voted in the election already
-(`leiosNotVoted` with `VoteNotAdded AlreadyKnown`, or the rc-2026w47 voter's `voteRejected: AlreadyKnown`): a second
-vote Scarab's voter signed, which its vote state refused. Each vote is placed in the election of its RB's slot, read
-from the announcements and the reference nodes' own votes. The verdict:
+(`leiosNotVoted` with `VoteNotAdded AlreadyKnown`, or the rc-2026w47 voter's `voteRejected: AlreadyKnown`), and a
+reference node's (`LeiosNotVoted` with `VoteNotAdded AlreadyKnown`): a second vote a producer's voter signed, which its
+vote state refused. A node's vote state keeps the first vote of a seat in an election (`hasSeenVote`, a65b396b
+`Leios/VoteState.hs:152-167`), so one node's relay records show at most one vote of a seat there; a double vote shows
+in two nodes' records, or in a producer's own lines. Each vote is placed in the election of its RB's slot, read from
+the announcements and the reference nodes' own votes. The verdict:
 
 - **failed** when a seat voted for two RBs in one election (any producer's evidence: its own vote, or a peer's
-  relay), or Scarab's voter signed a second vote in an election;
+  relay), or a producer's voter signed a second vote in an election;
 - **incomplete** (CNF-2) when a log is missing, empty, cut short, holds a record that does not parse or lacks a
   field the judge reads, or lacks its producer's start or orderly end; when a vote's RB has no known slot (its
   announcement is not in any log); when no election had two blocks that were voted for; or when Scarab voted in
@@ -46,8 +49,10 @@ SCARAB = "scarab"
 REFERENCE_VOTED = "LeiosVoted"
 REFERENCE_ACQUIRED = "LeiosVoteAcquired"
 REFERENCE_ANNOUNCED = "LeiosBlockAnnounced"
+REFERENCE_NOT_VOTED = "LeiosNotVoted"
 REFERENCE_FIELDS = {REFERENCE_VOTED: {"ebSlot": int, "vote": dict}, REFERENCE_ACQUIRED: {"vote": dict},
-                    REFERENCE_ANNOUNCED: {"ebSlot": int, "rbHash": str}}
+                    REFERENCE_ANNOUNCED: {"ebSlot": int, "rbHash": str},
+                    REFERENCE_NOT_VOTED: {"ebSlot": int, "reason": str}}
 VOTE_FIELDS = {"rbHash": str, "voterId": int}
 SCARAB_FIELDS = {"leiosVoted": {"rbHash": str, "seat": int}, "leiosVoteAcquired": {"rbHash": str, "seat": int},
                  "leiosBlockAnnounced": {"ebSlot": int, "rbHash": str},
@@ -92,7 +97,8 @@ def reference_log(text):
         if kind not in REFERENCE_FIELDS:
             continue
         gaps = lacking(data, obj.get("at"), REFERENCE_FIELDS[kind])
-        vote, vote_gaps = _vote(data) if kind != REFERENCE_ANNOUNCED and not gaps else (None, [])
+        with_vote = kind in (REFERENCE_VOTED, REFERENCE_ACQUIRED)
+        vote, vote_gaps = _vote(data) if with_vote and not gaps else (None, [])
         if gaps or vote_gaps:
             unplaced.append(f"{kind}: {', '.join(gaps + [f'vote.{g}' for g in vote_gaps])}")
             continue
@@ -100,8 +106,10 @@ def reference_log(text):
             out["voted"].append({"rbHash": vote[0], "seat": vote[1], "slot": data["ebSlot"]})
         elif kind == REFERENCE_ACQUIRED:
             out["acquired"].append({"rbHash": vote[0], "seat": vote[1]})
-        else:
+        elif kind == REFERENCE_ANNOUNCED:
             out["announced"].append({"rbHash": data["rbHash"], "slot": data["ebSlot"]})
+        elif data["reason"] in SECOND_VOTE_REASONS:
+            out["secondVotes"].append({"slot": data["ebSlot"], "reason": data["reason"]})
     return {**out, "usability": usability(True, count, unparsed, truncated, seen, REFERENCE_RECORDS, unplaced)}
 
 
@@ -168,9 +176,10 @@ def judge(producers, expected=()):
     for (seat, slot), rbs in sorted(double.items()):
         problems.append(f"seat {seat} voted twice in the election of slot {slot}: "
                         + "; ".join(f"{rb[:16]} (seen by {sorted(seen_by[(seat, slot, rb)])})" for rb in rbs))
+    for name, p in producers.items():
+        for s in p["secondVotes"]:
+            problems.append(f"{name}'s voter signed a second vote in the election of slot {s['slot']} ({s['reason']})")
     scarab = producers.get(SCARAB, {"secondVotes": [], "voted": []})
-    for s in scarab["secondVotes"]:
-        problems.append(f"Scarab's voter signed a second vote in the election of slot {s['slot']} ({s['reason']})")
     # the elections with two blocks, and those of them voted in
     blocks = defaultdict(set)
     for rb, at in slots.items():
