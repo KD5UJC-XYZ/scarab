@@ -506,7 +506,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
 
   test("two failures of one rule are reported last recorded first (`Judgment.flatten`)") {
     // Shelley's UTXO records the bad input before the value it does not conserve
-    // (`Shelley/Rules/Utxo.hs:381-397`, cardano-ledger f649f975); the reference prepends each
+    // (`Shelley/Rules/Utxo.hs:375-387`, cardano-ledger f649f975); the reference prepends each
     // failure and reverses a sub-rule's list at each level (`Extended.hs:708,720-722`): UTXO's,
     // two levels below LEDGER, come out the later first
     import shelleyCase.given
@@ -1437,9 +1437,16 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       tx(proposal(versionUpdate(7, word32Max + 1)), Vector.empty),
       Vector.empty
     )
-    era.babbage.BabbageTx.decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1) match
-      case Left(refused) => assertEquals(refused, refused)
-      case Right(read)   => fail(s"the era's decoder read it: $read")
+    assertEquals(
+      era.babbage.BabbageTx
+        .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .map(_ => ()),
+      Left(
+        era.EraTxError.Decode(
+          LedgerDecodeError.NumberOutOfRange(DecodeField.Minor, word32Max + 1, 0, word32Max)
+        )
+      )
+    )
     assertEquals(
       UpdateChecks.canFollow(params(7), versionUpdate(7, word32Max + 1)),
       Left(UpdateChecks.Refusal.Unreadable)
