@@ -16,3 +16,9 @@
   11) 0 (NumTxIdsToAck 10)`, for example). A window passed is counted, as the reference counts it, on the ids
   unacknowledged before the request's acknowledgement, and a request for bodies is checked from its last id to its first,
   so a request with both an unknown and a repeated id is refused for whichever comes last.
+
+### Added (logging, #338)
+- **`reconnecting` says when a lost connection is the firing of an approved deviation.** Its new `approvedDeviation`
+  field (`record`, `rule`, `txId`) is present only then; today for a body asked for again under the same advertisement
+  (`AlreadyRequested`, ADR 0008), whose `reason` is the reference's `ProtocolErrorRequestedUnavailableTx`. Counting these
+  lines checks that no honest peer is refused.
