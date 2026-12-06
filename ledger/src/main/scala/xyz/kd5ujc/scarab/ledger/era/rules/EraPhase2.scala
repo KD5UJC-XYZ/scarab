@@ -89,11 +89,11 @@ object ScriptsTold:
 
 /** The node's phase-2 observations of a block an era's rules apply ([[EraBlockRun]]): Scarab's own,
   * which the reference has none of, and which the flat rules make from their evaluations
-  * (`TxChecks.phase2`, `EraBlock.Plan`). Generic in the era over the reference's classes of its
-  * transactions (`eraTx`), outputs, Plutus contexts, parameters and scripts; what the classes do
-  * not give is the era's own, glue as the rest: the parameters as the node records them
-  * ([[storedParams]]), a redeemer's key in the node's flat form ([[pointer]]), the reference inputs
-  * a body reads ([[referenceInputs]]) and the outputs a transaction flagged invalid makes
+  * (`TxChecks.phase2`). Generic in the era over the reference's classes of its transactions
+  * (`eraTx`), outputs, Plutus contexts, parameters and scripts; what the classes do not give is the
+  * era's own, glue as the rest: the parameters as the node records them ([[storedParams]]), a
+  * redeemer's key in the node's flat form ([[pointer]]), the reference inputs a body reads
+  * ([[referenceInputs]]) and the outputs a transaction flagged invalid makes
   * ([[collateralCreated]]). Conway's is [[ConwayPhase2]].
   */
 abstract class EraPhase2[E <: EraTag](val eraTx: AlonzoEraTx[E])(using

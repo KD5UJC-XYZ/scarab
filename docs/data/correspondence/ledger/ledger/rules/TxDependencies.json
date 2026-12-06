@@ -1,6 +1,5 @@
 {
  "baseline": {
-  "def ledger.rules.TxDependencies.batches": null,
   "def ledger.rules.TxDependencies.levels": null,
   "object ledger.rules.TxDependencies": null
  },

@@ -51,6 +51,16 @@ object TestLedger:
 
   def key(): Key = Key(KeyPairGenerator.getInstance("Ed25519").generateKeyPair())
 
+  /** The key whose 32-byte seed is `seed` repeated: the same key on every run, for a test whose
+    * expected values are recorded.
+    */
+  def key(seed: Byte): Key =
+    val fixed = new java.security.SecureRandom:
+      override def nextBytes(bytes: Array[Byte]): Unit = java.util.Arrays.fill(bytes, seed)
+    val generator = KeyPairGenerator.getInstance("Ed25519")
+    generator.initialize(java.security.spec.NamedParameterSpec.ED25519, fixed)
+    Key(generator.generateKeyPair())
+
   /** A Conway parameter update of fields given by key and their encoded values, read by the Conway
     * decoder; a field it refuses fails the test.
     */

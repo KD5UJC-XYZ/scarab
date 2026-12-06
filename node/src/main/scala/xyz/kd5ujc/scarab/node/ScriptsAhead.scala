@@ -11,11 +11,9 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
 import scala.collection.immutable.{SortedSet, TreeMap}
 import xyz.kd5ujc.scarab.codec.{Bytes, Tree}
-import xyz.kd5ujc.scarab.ledger.{Header, Phase2, ProtocolParams, Tx, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.{Header, Tx, TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.era.{ContextInputs, ContextsAhead, KeptContexts, PlutusWithContext}
-import xyz.kd5ujc.scarab.ledger.rules.StAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
-import xyz.kd5ujc.scarab.ledger.TranslationError
 import xyz.kd5ujc.scarab.network.Fibers
 import xyz.kd5ujc.scarab.plutus.{
   EvalFailure,
@@ -494,22 +492,19 @@ object ScriptsAhead:
     val empty: Collected = Collected(Vector.empty, Vector.empty, 0)
 
   /** A transaction's scripts collected ahead of the rules, which the rules take only where it is
-    * their own collection: the flat rules' (`Phase2.Kept`) or the contexts of a transaction of
-    * Alonzo, Babbage or Conway, `era` (`KeptContexts`), found by the transaction's id.
+    * their own collection: the contexts of a transaction of Alonzo, Babbage or Conway, `era`
+    * (`KeptContexts`), found by the transaction's id.
     */
   enum Collection:
-    case Flat(kept: Phase2.Kept)
     case Contexts[E <: EraTag](era: ShelleyBasedEra[E], kept: KeptContexts[E])
 
     def txId: Bytes = this match
-      case Flat(kept)        => kept.inputs.tx.body.id
       case Contexts(_, kept) => kept.inputs.txId
 
-    /** The requests the collection's scripts are evaluated with: the flat rules' as collected, and
-      * an era's as its scripts give them (`PlutusWithContext.evalRequest`, one request a script).
+    /** The requests the collection's scripts are evaluated with, as its scripts give them
+      * (`PlutusWithContext.evalRequest`, one request a script).
       */
     def requests: Vector[EvalRequest] = this match
-      case Flat(kept)        => kept.requests.map(_._2)
       case Contexts(_, kept) => kept.scripts.toVector.map(PlutusWithContext.evalRequest)
 
   /** The contexts `kept` of era `a` as contexts of era `b`, where `a` and `b` are the same era:
@@ -1038,31 +1033,18 @@ object ScriptsAhead:
     def evaluator(underlying: ScriptEvaluator[Id]): ScriptEvaluator[Id] =
       request => lookup(request).getOrElse(underlying.evaluate(request))
 
-    /** The collections kept for the flat rules' transactions (`Phase2.Ahead`): the one kept for the
-      * transaction of `inputs`, by its id, which the rules take only where it is their own
-      * collection (`Phase2.collected`); each lookup counted ([[Collections]]).
-      */
-    val flat: Phase2.Ahead = new Phase2.Ahead:
-      def flat(inputs: Phase2.Inputs[?]): Option[Phase2.Kept] =
-        looked(state.get.collection(inputs.tx.body.id) {
-          case Collection.Flat(kept) => Some(kept)
-          case _                     => None
-        })
-
-    /** The contexts kept for the transactions of era `era` (`ContextsAhead`), as [[flat]] for the
-      * flat rules: by the transaction's id, of that era, taken only where they are the rules' own
-      * collection (`ContextInputs.collected`).
+    /** The contexts kept for the transactions of era `era` (`ContextsAhead`): by the transaction's
+      * id, of that era, taken only where they are the rules' own collection
+      * (`ContextInputs.collected`); each lookup counted ([[Collections]]).
       */
     def contexts[E <: EraTag](era: ShelleyBasedEra[E]): ContextsAhead[E] = new ContextsAhead[E]:
       def contexts(inputs: ContextInputs[E]): Option[KeptContexts[E]] =
-        looked(state.get.collection(inputs.txId) {
-          case Collection.Contexts(e, kept) => ScriptsAhead.sameEra(e, era)(kept)
-          case _                            => None
+        looked(state.get.collection(inputs.txId) { case Collection.Contexts(e, kept) =>
+          ScriptsAhead.sameEra(e, era)(kept)
         })
 
     /** What the rules take from this ([[MirrorRules.Ahead]]). */
     val ahead: MirrorRules.Ahead = MirrorRules.Ahead(
-      flat,
       contexts(ShelleyBasedEra.SAlonzo),
       contexts(ShelleyBasedEra.SBabbage),
       contexts(ShelleyBasedEra.SConway)
@@ -1126,10 +1108,6 @@ object ScriptsAhead:
     def collectionWeight(collection: Collection): Long =
       val per = 256L * collection.requests.size
       collection match
-        case Collection.Flat(kept) =>
-          val in = kept.inputs
-          per + 4L * in.tx.size +
-            (in.spent.valuesIterator ++ in.references.valuesIterator).map(4L * _.raw.size + 256).sum
         case Collection.Contexts(_, kept) =>
           per + 4L * kept.inputs.txSize +
             kept.inputs.outputBytes.iterator.map(4L * _ + 256).sum
@@ -1210,36 +1188,6 @@ object ScriptsAhead:
             case _               => 48L
           go(tree.children(d).foldLeft(rest)((s, c) => c :: s), total + own)
       go(List(root), 0L)
-
-  /** The requests of the transactions with redeemers `txs` of a block of an era `E` before Conway,
-    * each collected as the rules collect it (`Phase2.collect`, through the transaction annotated
-    * with the outputs it reads, `StAnnTx`) with the parameters `pp` and the slot to time
-    * translation `posix`, from the outputs `outputs` gives; a transaction an input or reference
-    * input of which it does not give, or whose collection fails, is skipped.
-    */
-  def flat[E <: EraTag](
-      txs: Vector[Tx],
-      pp: ProtocolParams,
-      posix: BigInt => Either[TranslationError, BigInt],
-      outputs: TxIn => Option[TxOut]
-  )(using era: ShelleyBasedEra[E]): Collected =
-    txs.foldLeft(Collected.empty) { (acc, tx) =>
-      (tx.body.inputs ++ tx.body.referenceInputs).traverse(in => outputs(in).map(in -> _)) match
-        case None => acc.copy(skipped = acc.skipped + 1)
-        case Some(read) =>
-          val ann = StAnnTx(tx, Utxo.fromMap(read.toMap))
-          val inputs =
-            Phase2.Inputs(era, tx, pp, ann.scripts, ann.spentByInput, ann.referencedByInput)
-          Phase2.Kept
-            .of(inputs, posix)
-            .fold(acc.copy(skipped = acc.skipped + 1)) { kept =>
-              val collection = Collection.Flat(kept)
-              acc.copy(
-                requests = acc.requests ++ collection.requests,
-                collections = acc.collections :+ collection
-              )
-            }
-    }
 
   /** The outputs a decoded transaction creates as the UTxO set holds them: a valid one's outputs,
     * an invalid one's collateral return, after its outputs' indices.

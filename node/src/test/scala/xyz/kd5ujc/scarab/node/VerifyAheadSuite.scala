@@ -768,12 +768,6 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** The witness checks of a block, as the rules ask for them. */
   private def checks(p: Prepared): Vector[(Bytes, Bytes, Bytes)] = p match
-    case Prepared.Flat(_, txs) =>
-      txs.flatMap(_.toOption).flatMap { tx =>
-        (tx.witnesses.vkeys ++ tx.witnesses.bootstrap.map(w => w.vkey -> w.signature)).map {
-          (k, s) => (k, s, tx.body.id)
-        }
-      }
     case Prepared.Shelley(read) => asked(read.block.blockBody)
     case Prepared.Allegra(read) => asked(read.block.blockBody)
     case Prepared.Mary(read)    => asked(read.block.blockBody)
@@ -897,7 +891,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           case p @ (Prepared.Shelley(_) | Prepared.Allegra(_) | Prepared.Mary(_) |
               Prepared.Alonzo(_) | Prepared.Babbage(_)) =>
             checks(p).headOption.map(i -> _)
-          case Prepared.Flat(_, _) | Prepared.Conway(_) => None
+          case Prepared.Conway(_) => None
         }
     )
     assert(

@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   Horizon,
   LedgerFailure,
-  PlutusStats,
   PredicateFailure,
   ProtocolParams,
   TestLedger,
@@ -70,29 +69,32 @@ import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.RefusalEra
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
+import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 
 /** Shelley's BBODY (`bbodyTransition`, `Shelley/Rules/Bbody.hs:207-238`, cardano-ledger f649f975)
   * for Shelley, Allegra and Mary on the era types, run as the node applies their blocks
   * (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`, each block read by the era's block
-  * reader, `ShelleyEraBlock`), held to the flat BBODY the node applied them with before stage 5's
-  * switch (`EraBlock.body`, `rules.ShelleyBbody`), under each of the three reference builds:
+  * reader, `ShelleyEraBlock`), held to what the flat BBODY the node applied them with before stage
+  * 5's switch (`EraBlock.body`, `rules.ShelleyBbody`, since deleted) gave, as it was recorded
+  * before its deletion (`fixtures/pre-conway-flat-blocks`, [[FlatBlockRecordings]]), under each of
+  * the three reference builds:
   *
   *   - the era-walking captures (`fixtures/eras`, `fixtures/chain-dep`): every block of the era
-  *     from genesis, in sequence, the era's first block among them. The oracle is the flat BBODY on
-  *     the node's ticked state: no ledger state of the reference is recorded for these chains. The
-  *     node itself replays the chain (`MirrorSteps`, the node's rules), which since the switch
-  *     apply these blocks by the era runs (#85), so under 11.1 the comparison with the node's state
-  *     after each block holds the node's whole composition (BBODY's state stamped with the block's
-  *     number, the governance record written back, the new-epoch state updated) to the flat BBODY,
-  *     block for block. The era-typed state is threaded from block to block (each block's typed
-  *     ledger state and blocks made, in the node's state after it, ticked to the next block by the
-  *     node's tick), restarting from the node's state at the era's first block (Shelley's built
-  *     from the final Byron UTxO as the node builds it) and after a block with no verdict; each
-  *     block gives the flat BBODY's verdict and state, and, under 11.1, the build the node replayed
-  *     the chain under, the node's state after it. Under 11.2, whose state layout this build does
-  *     not implement, a block that registers a pool has no verdict either way (`LayoutNotYet`; one
-  *     Shelley block per chain); under Leios a block's pool parameters are read in the Leios
-  *     layout, as the node under that build reads them;
+  *     from genesis, in sequence, the era's first block among them. The oracle is the recorded flat
+  *     BBODY on the node's ticked state: no ledger state of the reference is recorded for these
+  *     chains. The node itself replays the chain (`MirrorSteps`, the node's rules), which since the
+  *     switch apply these blocks by the era runs (#85), so under 11.1 the comparison with the
+  *     node's state after each block holds the node's whole composition (BBODY's state stamped with
+  *     the block's number, the governance record written back, the new-epoch state updated) to the
+  *     flat BBODY, block for block. The era-typed state is threaded from block to block (each
+  *     block's typed ledger state and blocks made, in the node's state after it, ticked to the next
+  *     block by the node's tick), restarting from the node's state at the era's first block
+  *     (Shelley's built from the final Byron UTxO as the node builds it) and after a block with no
+  *     verdict; each block gives the flat BBODY's verdict and state, and, under 11.1, the build the
+  *     node replayed the chain under, the node's state after it. Under 11.2, whose state layout
+  *     this build does not implement, a block that registers a pool has no verdict either way
+  *     (`LayoutNotYet`; one Shelley block per chain); under Leios a block's pool parameters are
+  *     read in the Leios layout, as the node under that build reads them;
   *   - refusals crafted from a captured block's header: another declared body size, hash, or both
   *     (both recorded, the size's first, `:222-224`, the reference reporting the last recorded
   *     first), each as the flat BBODY refuses it; and the block counted for its issuer where the
@@ -125,8 +127,11 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     bbodyOf: BbodyPredFailure[E] =:= ShelleyBbodyPredFailure[E],
     ledgersOf: LedgersPredFailure[E] =:= ShelleyLedgersPredFailure[E],
     ledgerOf: LedgerPredFailure[E] =:= ShelleyLedgerPredFailure[E]
-) extends FailsOnUncaught:
+) extends FailsOnUncaught,
+      FlatBlockRecorded:
   import PreAlonzoUtxoSuite.{mismatch, rewardAccount}
+
+  protected def recordingName: String = s"pre-alonzo-bbody-${eraName.toLowerCase}.jsonl"
 
   protected def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
@@ -243,37 +248,13 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
           case r.Refusal.Stopped(_, defect) => Norm.Halted(fs, defect)
       case Right(Right(applied)) => Norm.Applied(applied.state.ls, applied.state.blocksMade)
 
-  /** The flat BBODY as the node applies the block (`EraBlock.body`, every check validated). */
-  private def flatNode(c: Case): Either[BlockFailure, NewEpochState[E]] =
-    val ctx = EraBlock.Context(
-      c.globals,
-      c.transition,
-      0L,
-      evaluator = ScarabEvaluator.default,
-      decoder = ScarabEvaluator.defaultDecoder
-    )
-    EraBlock.body(ctx)(
-      c.ticked,
-      c.flat.header,
-      c.flat,
-      EraBlock.decode(c.flat),
-      PlutusStats.zero
-    ) match
-      case EraBlock.Outcome.Refused(failure) => Left(failure)
-      case EraBlock.Outcome.Applied(nes: EraNes.InEra[e], _) =>
-        NewEpochState
-          .retype(nes.era, sbe)(nes.nes)
-          .fold(fail(s"${c.what}: the flat rules left the era"))(Right(_))
-      case other => fail(s"${c.what}: the flat rules' $other")
-
   /** A failure in the form the suite compares. */
   private enum Compared derives CanEqual:
     case Block(failure: BlockFailure)
     case Ledgers
 
-  private def flatCompared(f: BlockFailure): Compared = f match
-    case BlockFailure.Tx(_) => Compared.Ledgers
-    case other              => Compared.Block(other)
+  /** A failure as the recordings hold it: its compared form as text, with no space. */
+  private def comparedCell(c: Compared): String = c.toString.replace(" ", "")
 
   private def eraCompared(f: ShelleyBbodyPredFailure[E]): Compared = f match
     case ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY(_) |
@@ -281,16 +262,15 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       Compared.Block(BlockFailure.BodyCommitment)
     case ShelleyBbodyPredFailure.LedgersFailure(_) => Compared.Ledgers
 
-  /** The era run and the flat BBODY on `c`: the same verdict, and the same ledger state and blocks
-    * made after an admitted block (also compared with `node`, the node's state after it, where
-    * given). The era run's result.
+  /** The era run on `c`, held to what the flat BBODY gave on it before it was deleted
+    * (`fixtures/pre-conway-flat-blocks`, [[FlatBlockRecordings]]): the same verdict, and the same
+    * ledger state and blocks made after an admitted block (also compared with `node`, the node's
+    * state after it, where given). The era run's result.
     */
   private def judged(c: Case, node: Option[NewEpochState[E]] = None): Norm =
     val era = eraRun(c)
-    (era, flatNode(c)) match
-      case (Norm.Applied(ls, made), Right(flat)) =>
-        assertEquals(ls, flat.es.ls, s"${c.what}: the ledger state")
-        assertEquals(made, flat.bcur, s"${c.what}: the blocks made")
+    era match
+      case Norm.Applied(ls, made) =>
         node.foreach { n =>
           val nls = n.es.ls
           assertEquals(ls.utxo.utxo.utxo.toMap, nls.utxo.utxo.utxo.toMap, s"${c.what}: the UTxO")
@@ -301,18 +281,21 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
           )
           assertEquals(made, n.bcur, s"${c.what}: the node's blocks made")
         }
-      case (Norm.Refused(fs), Left(f)) =>
-        // the reference reports the last recorded failure first: the flat rules' one failure is
-        // the first the era run recorded, its last
-        assertEquals(fs.map(eraCompared).lastOption, Some(flatCompared(f)), s"${c.what}: refused")
-      // a defect of the rules below BBODY with no failure before it: no verdict, where the flat
-      // rules refuse the block for the same defect
-      case (Norm.Stopped(ShelleyRuleDefect.Ledger(cause: LedgerFailure)), Left(f)) =>
-        assertEquals(f, BlockFailure.Tx(cause), s"${c.what}: the stop")
-      // the failures recorded before such a defect: the block refused on them
-      case (Norm.Halted(fs, ShelleyRuleDefect.Ledger(_)), Left(f)) =>
-        assertEquals(fs.map(eraCompared).lastOption, Some(flatCompared(f)), s"${c.what}: halted")
-      case (e, f) => fail(s"${c.what}: the era run's $e, the flat rules' $f")
+      case _ => ()
+    // the reference reports the last recorded failure first: the flat rules' one failure was the
+    // first the era run recorded, its last; a defect of the rules below BBODY, with no failure
+    // before it or after some, stopped the run where the flat rules refused the block for it
+    val cell = era match
+      case Norm.Applied(ls, made) =>
+        s"A:${FlatBlockRecordings.state(ls)}:${FlatBlockRecordings.made(made)}"
+      case Norm.Refused(fs) => s"R:${comparedCell(eraCompared(fs.last))}"
+      case Norm.Stopped(ShelleyRuleDefect.Ledger(cause: LedgerFailure)) =>
+        s"S:${FlatRecordings.digest(Bytes.fromArray(cause.toString.getBytes("UTF-8")))}"
+      case Norm.Halted(fs, ShelleyRuleDefect.Ledger(cause: LedgerFailure)) =>
+        s"H:${comparedCell(eraCompared(fs.last))}:" +
+          FlatRecordings.digest(Bytes.fromArray(cause.toString.getBytes("UTF-8")))
+      case other => fail(s"${c.what}: the era run's $other")
+    recordedAs(s"${c.what} (${c.globals.ledger.referenceBuild})", Vector(cell))
     era
 
   // ---- the era-walking captures
@@ -382,9 +365,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     val ctx = EraBlock.Context(
       globals,
       transition,
-      MirrorStep.afterVotingOf(block.before),
-      evaluator = ScarabEvaluator.default,
-      decoder = ScarabEvaluator.defaultDecoder
+      MirrorStep.afterVotingOf(block.before)
     )
     val stampedNes = EraNes.mapUtxo(from)(_.at(block.flat.header.blockNo.toLong))
     // the pool parameters read in the build's layout, as the node under the build reads them;
@@ -420,7 +401,10 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       )
     }
 
-  test(s"$eraName: the captures' blocks from genesis in sequence, as the flat BBODY and the node") {
+  recordedTest(
+    "chains",
+    s"$eraName: the captures' blocks from genesis in sequence, as the flat BBODY and the node"
+  ) {
     builds.foreach { build =>
       chains.foreach { chain =>
         val globals =
@@ -521,7 +505,8 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     val (chain, block) = template
     nodeCase(chain, block, build).copy(what = s"template ($build)")
 
-  test(
+  recordedTest(
+    "commitment",
     s"$eraName: another declared body size, hash or both, refused as the flat BBODY refuses it"
   ) {
     builds.foreach { build =>
@@ -570,7 +555,10 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       .andThen(pre.curPParams)
       .modify(f)(nes)
 
-  test(s"$eraName: a block counted for its issuer where no slot is the overlay schedule's") {
+  recordedTest(
+    "overlay",
+    s"$eraName: a block counted for its issuer where no slot is the overlay schedule's"
+  ) {
     builds.foreach { build =>
       val base = templateCase(build)
       val c = base.copy(
@@ -669,7 +657,8 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       }
     }
 
-  test(
+  recordedTest(
+    "corpus",
     s"$eraName: the refusal corpora's cases in a block, refused for LEDGERS's failures, the reference's bytes"
   ) {
     builds.foreach { build =>

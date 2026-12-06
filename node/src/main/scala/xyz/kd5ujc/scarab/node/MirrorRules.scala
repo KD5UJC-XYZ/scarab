@@ -399,12 +399,10 @@ final class MirrorRules[F[_]: Monad](
 object MirrorRules:
 
   /** What the node made ahead of the rules for its blocks' scripts (#1499, [[ScriptsAhead]]): the
-    * collections of the flat rules' transactions and the contexts of Alonzo's, Babbage's and
-    * Conway's, which the rules take only where one is their own collection (`Phase2.collected`,
-    * `ContextInputs.collected`).
+    * contexts of Alonzo's, Babbage's and Conway's transactions, which the rules take only where one
+    * is their own collection (`ContextInputs.collected`).
     */
   final case class Ahead(
-      flat: Phase2.Ahead,
       alonzo: ContextsAhead[Alonzo],
       babbage: ContextsAhead[Babbage],
       conway: ContextsAhead[Conway]
@@ -413,7 +411,6 @@ object MirrorRules:
   object Ahead:
     /** Nothing made ahead. */
     val none: Ahead = Ahead(
-      Phase2.Ahead.none,
       ContextsAhead.none[Alonzo],
       ContextsAhead.none[Babbage],
       ContextsAhead.none[Conway]
@@ -423,7 +420,7 @@ object MirrorRules:
     * of each transaction whose scripts the rules evaluate or could not collect: of Alonzo's,
     * Babbage's and Conway's era runs' observations, made from the era's transaction
     * (`EraPhase2.Observation`, #85). Each is given, so that an observer of one is an observer of
-    * the others. The blocks the flat rules still apply hold no Plutus script.
+    * the others.
     */
   final case class Phase2Observer(
       alonzo: EraPhase2.Observation[Alonzo] => Unit,
@@ -779,30 +776,18 @@ object MirrorRules:
   ): Ready =
     val geometry = config.geometry
     val placement = Placement(geometry, byronParams, config.forks)
-    // the context of the tick and the header checks: no observer, as they run no script
-    def context(clock: PosixClock): EraBlock.Context =
-      EraBlock.Context(
-        Globals(globals, geometry),
-        config.forks.transition(geometry.k),
-        MirrorStep.afterVotingOf(state),
-        verdicts = config.verdicts,
-        evaluator = backend.evaluator,
-        observer = None,
-        decoder = backend.decoder,
-        clock = Some(clock),
-        ahead = ahead.flat
-      )
+    // what the tick reads beyond the state
+    val ofEra = EraBlock.Context(
+      Globals(globals, geometry),
+      config.forks.transition(geometry.k),
+      MirrorStep.afterVotingOf(state)
+    )
     val front = Front(state, pre, announced, config, globals, placement)
     // the clock of the era rules' run, its epoch information as consensus gives it: Alonzo's
     // LEDGERS extends it from the block's slot itself (`AlonzoBlockRun`); Shelley's, Allegra's and
     // Mary's take it as it is (`ShelleyLedgers`)
     def forecast: PosixClock.Forecast =
       MirrorClock.forecast(globals.systemStart, state, placement, announced.era, announced.slot)
-    // the clock the tick and the header checks are given, the flat rules' (`MirrorClock.of`)
-    def ofEra: EraBlock.Context =
-      context(
-        MirrorClock.of(globals.systemStart, state, placement, announced.era, announced.slot)
-      )
     announced.era match
       case Era.Shelley =>
         shelleyBased(
@@ -868,7 +853,7 @@ object MirrorRules:
           front,
           raw,
           clock,
-          context(clock),
+          ofEra,
           backend,
           phase2Observer,
           prepared.collect { case Prepared.Conway(read) => read },

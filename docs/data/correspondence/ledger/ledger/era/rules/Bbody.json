@@ -359,7 +359,7 @@
   },
   "def ledger.era.rules.ShelleyBbody.incrBlocks": {
    "class": "Mirror",
-   "digest": "32df67be24f393e1",
+   "digest": "72d1fafc9fc632e8",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite",
@@ -387,6 +387,28 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "incrBlocks"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyBbody.isOverlaySlot": {
+   "class": "Mirror",
+   "digest": "808c7fcad9dd22ca",
+   "evidence": [
+    "ShelleyBbodySuite",
+    "DijkstraBbodySuite"
+   ],
+   "note": "the slot's offset into its epoch, its step the ceiling of the offset times d, compared with the next slot's; d read as the exact rational of its UnitInterval",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Slot.hs",
+     "lines": [
+      117,
+      130
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "isOverlaySlot"
     }
    ]
   },

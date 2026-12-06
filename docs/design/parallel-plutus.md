@@ -18,8 +18,9 @@ flowchart LR
 
 `MirrorRules.applyBlock` and the bodies' serial runs remain pure serial references. The effectful mirror
 uses the same header validation and HFC tick, then hands an immutable body (`ConwayBlockRun.Body` for
-a Conway block, `DijkstraBlockRun.Body` for a Leios-build Dijkstra one, `EraBlock.Body` for a block of
-an era before Conway) to `ParallelPlutus`. With one worker, fewer than two redeemer-bearing transactions, transactions
+a Conway block, `DijkstraBlockRun.Body` for a Leios-build Dijkstra one, and the same era run's body,
+`EraBlockRun.Body`, for an Alonzo or Babbage block; Shelley's, Allegra's and Mary's runs have no phase 2)
+to `ParallelPlutus`. With one worker, fewer than two redeemer-bearing transactions, transactions
 that declare more execution units than the block may hold, or redeemers that declare fewer CPU steps
 than preparing needs to pay ([below](#where-preparing-pays)), it calls the serial body directly.
 Otherwise `Body.prepare` runs the same BBODY/LEDGERS rules once, suppressing only VM execution and
@@ -31,7 +32,7 @@ BBODY checks the block's execution units only after LEDGERS (`validateExUnits`,
 `Alonzo/Rules/Bbody.hs:212`, cardano-ledger f649f975), and the workers run every recorded job before
 the first verdict lands, while the serial rules reach no script after the first refused transaction.
 So the body runs BBODY's own check of the units first, the one its era's BBODY runs
-(`ShelleyBbody.exUnitsExceeded` before Conway, `AlonzoBbody.validateExUnits` in Conway's era run), and a body past
+(`AlonzoBbody.validateExUnits`, in the era runs of Alonzo to Conway), and a body past
 them is not `worthwhile`, and its plan, prepared directly, has no job and the serial run's result
 (#85). What the workers can evaluate ahead stays within the units an admissible block declares.
 
@@ -40,7 +41,7 @@ spent/reference outputs, parameters, era clock and immutable evaluator requests.
 using the transaction's advertised validity flag: normal spends/outputs when true; collateral
 consumption/return when false. Certificate and governance rules are unchanged. The only information
 deferred is the phase-2 verdict and its counters; those counters are not read by later ledger rules.
-The tentative result is private to `EraBlock.Plan`. No caller can manufacture a completed value or
+The tentative result is private to each era run's plan (`EraBlockRun.Plan`, `DijkstraBlockRun.Plan`). No caller can manufacture a completed value or
 obtain its tentative state.
 
 The graph includes every transaction, so non-script transactions transmit paths. Producer/consumer
@@ -54,14 +55,21 @@ application and certificates are never executed concurrently.
 Within each job every script runs in collection order; all failures, budgets and logs are retained
 ([I4 result aggregation](script-results.md)). One shared semaphore
 bounds jobs across concurrent validations. Non-interruptible `blocking` holds each permit until its
-machine returns, including cancellation. Joined fibers return `Phase2.Completed` values and hold no
-`Raise`. The owner resolves them by transaction order, calls observers only for reached transactions,
-and returns the original typed refusal, unavailability or raw defect. Later failures cannot overtake
-earlier refusals. Missing completions are evaluated locally rather than accepted as a success,
-and a completion is its plan's own type, so one another plan executed with its own evaluator does
-not type-check in this plan's resolution. Preparation retains an original raw defect alongside its recorded prefix. Earlier script refusals
-still win; when that prefix passes, the original defect lands without a retry. A transient defect
-cannot disappear because a second execution happened to succeed.
+machine returns, including cancellation. Joined fibers return the plan's own completed values (each
+plan's `Completed`) and hold no `Raise`. The owner resolves them by transaction order, calls observers
+only for reached transactions, and returns the original typed refusal, unavailability or raw defect.
+A later speculative evaluator defect cannot overtake an earlier script refusal: a job the serial run
+would not reach is never landed. A phase-1 defect is another matter: the rules go on past a refused
+transaction to the later ones (LEDGERS folds over every transaction, as the reference's does), so a
+later transaction's phase-1 defect is reached again when the plan replays the rules serially after a
+mismatch, and it lands after the refusal, as the serial run's own result. Missing completions are
+evaluated locally rather than accepted as a success, and a completion is its plan's own type, so one
+another plan executed with its own evaluator does not type-check in this plan's resolution.
+Preparation retains an original raw defect alongside its recorded prefix; when every job of that prefix
+agrees with its flag, the original defect lands without a retry, so a transient defect cannot disappear
+because a second execution happened to succeed. When a job disagrees with its flag, the plan replays
+the rules serially with the landed results (`replay`), and the replay's own result stands: a one-shot
+phase-1 defect the preparation met can then disappear if the replay does not meet it again.
 
 On success only phase-2 counters need reconstruction; the already-checked integrity counter comes
 from preparation. On any refusal the entire tentative state is discarded. There is no state
@@ -148,9 +156,9 @@ workers run every recorded job before the first verdict lands, and after a verdi
 the serial run reaches no later script (`whenFailureFree`, over the whole judgment), so a prepared block
 can evaluate scripts the serial run does not; the rule bounds that work by the units an admissible block
 declares. It does not stop the jobs after an early failure: that would need the scheduler to land each
-batch before running the next, which `ParallelPlutus` does not. Conway's era run (`ConwayBlockRun.Body`)
-and the flat rules' body of the eras before Conway (`EraBlock.Body`) follow the same rule (#85):
-neither prepares a body past the block's execution units.
+batch before running the next, which `ParallelPlutus` does not. The era runs of Alonzo to Conway
+(`EraBlockRun.Body`) follow the same rule (#85), as the flat rules' body of the eras before Conway did
+until it was deleted: none prepares a body past the block's execution units.
 
 The era run's preparation runs BBODY's `AlonzoBbody.validateExUnits`, and a body past the units has
 no job. After a verdict that is not its flag's the serial run reaches no later script
@@ -418,7 +426,8 @@ the reference node applies transactions concurrently.
 
 ## Regression controls and recorded-data contract
 
-`PreparedBlockSuite` compares complete BBODY states, counters and ordered observations, including
+`ConwayPreparedBlockSuite` compares complete BBODY states, counters and ordered observations of Conway's
+era run (the flat body's `PreparedBlockSuite` until it was deleted, #85), including
 producer-dependent spends, invalid-tag collateral, validity mismatches, unavailability, raw defects,
 later ordinary refusals and absent completions, and that another plan's completions do not
 type-check. `TxDependenciesSuite` covers transitive

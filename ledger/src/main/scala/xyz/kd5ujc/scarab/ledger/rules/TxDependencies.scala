@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
-import xyz.kd5ujc.scarab.ledger.{Phase2, Tx, TxIn}
+import xyz.kd5ujc.scarab.ledger.{Tx, TxIn}
 
 /** UTxO read/write dependencies in block order. Reference inputs are reads, not consumes (CIP-31);
   * invalid transactions consume collateral and may create a collateral return (CIP-40). Non-script
@@ -59,9 +59,6 @@ object TxDependencies:
           )
       }
       .depths
-
-  def batches(txs: Vector[Tx], jobs: Vector[Phase2.Job]): Vector[Vector[Phase2.Job]] =
-    scheduled(txs.map(Footprint.of), jobs)(_.index)
 
   /** `jobs`, each at the place `index` gives it among the block's transactions of `footprints`, in
     * batches of one level, in level order, each in the jobs' order.

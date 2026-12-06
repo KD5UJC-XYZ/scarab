@@ -85,6 +85,14 @@ object ShelleyBbody:
       new ShelleyBbodyPredFailure.InvalidBodyHashBBODY[E](Mismatch(actualHash, hashInBlockHeader))
     )
 
+  /** `isOverlaySlot` (`Slot.hs:117-130`, cardano-ledger f649f975): the slot is reserved for the
+    * overlay schedule of decentralisation `d`, `firstSlot` being the first slot of its epoch.
+    */
+  def isOverlaySlot(firstSlot: BigInt, d: xyz.kd5ujc.scarab.codec.Rational, slot: BigInt): Boolean =
+    val s = slot - firstSlot
+    (xyz.kd5ujc.scarab.codec
+      .Rational(s) * d).ceil < (xyz.kd5ujc.scarab.codec.Rational(s + 1) * d).ceil
+
   /** `incrBlocks` (`Shelley/BlockBody/Internal.hs:296-314`, cardano-ledger 9df9f98c; `:295-313` at
     * f649f975, `Slot.hs` the same at both): the block counted for its issuer, taken as a pool
     * (`coerceKeyRole`), unless its slot is of the overlay schedule (`isOverlaySlot`,
@@ -97,8 +105,7 @@ object ShelleyBbody:
       blocksMade: BlocksMade
   )(using h: EraBlockHeader[H, E]): BlocksMade =
     val bhSlot = h.slotNoBlockHeader(block).toBigInt
-    val isOverlay =
-      xyz.kd5ujc.scarab.ledger.rules.ShelleyBbody.isOverlaySlot(firstSlot, d.rational, bhSlot)
+    val isOverlay = isOverlaySlot(firstSlot, d.rational, bhSlot)
     if isOverlay then blocksMade
     else
       val hkAsStakePool = h.blockIssuerBlockHeader(block).coerceKeyRole[StakePool]
