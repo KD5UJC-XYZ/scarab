@@ -9,7 +9,6 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Certificate,
   Credential as FlatCredential,
-  LedgerFailure,
   PosixClock,
   PredicateFailure,
   Ptr,
@@ -179,14 +178,10 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     case ShelleyLedgerPredFailure.UtxowFailure(w) => LSeen.Utxow(wseenOf(j)(w))
     case other                                    => LSeen.Other(flatLOf(j)(other))
 
-  private def flatLSeenOf(f: PredicateFailure): LSeen = f match
-    case PredicateFailure.Utxow(_) => LSeen.Utxow(flatWSeenOf(f))
-    case other                     => LSeen.Other(other)
-
   private def ledgerOf(f: ShelleyLedgersPredFailure[Alonzo]): Rec = f match
     case ShelleyLedgersPredFailure.LedgerFailure(l) => l
 
-  // ---- one judgment both ways
+  // ---- one judgment
 
   private enum Outcome:
     case Refused(failures: List[LSeen])
@@ -248,38 +243,6 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       case Right(Right(after)) =>
         accepted(j, after)
 
-  private def flatCtx(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): TxEnv =
-    j.ctx.copy(validation = validation, referenceBuild = build)
-
-  private def flatOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    PreConwayLedgerRun.flatLedger[Alonzo](
-      j.globals,
-      flatCtx(j, validation, build),
-      j.account,
-      startOf(j),
-      j.flat
-    ) match
-      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatLSeenOf))
-      case RuleT.Outcome.Passed(after, _) =>
-        Outcome.Accepted(
-          after.state,
-          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
-        )
-      case other => fail(s"${j.name}: flat defect $other")
-
-  /** Two accepted outcomes, compared field by field, then whole. */
-  private def sameState(what: String, e: Outcome, f: Outcome): Unit = (e, f) match
-    case (Outcome.Accepted(es, ec), Outcome.Accepted(fs, fc)) =>
-      assertEquals(es.utxo.utxo.utxo.toMap, fs.utxo.utxo.utxo.toMap, s"$what: UTxO")
-      assertEquals(es.utxo.deposited, fs.utxo.deposited, s"$what: deposits")
-      assertEquals(es.utxo.fees, fs.utxo.fees, s"$what: fees")
-      assertEquals(es.utxo.instantStake, fs.utxo.instantStake, s"$what: instant stake")
-      assertEquals(es.utxo.gov, fs.utxo.gov, s"$what: governance state")
-      assertEquals(es.cert, fs.cert, s"$what: certificate state")
-      assertEquals(es, fs, s"$what: ledger state")
-      assertEquals(ec, fc, s"$what: counters")
-    case _ => assertEquals(e, f, what)
-
   /** The era LEDGER's judgment of `j` under `build` and `validation` as the recording holds it: the
     * failures whole and their encoding, or the state after, the events and the counters.
     */
@@ -314,11 +277,9 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       ps.toList.map((p, h) => (AlonzoRecorded.storedPurpose(j)(p), h))
     case _ => Nil
 
-  /** LEDGER both ways under `build` and `validation`, compared whole. */
+  /** LEDGER under `build` and `validation`, compared whole. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
     val era = eraOutcome(j, validation, build)
-    sameState(s"${j.name} ($validation, $build)", era, flatOutcome(j, validation, build))
-    sameBytes(j, validation, build)
     sameRun(j, validation, build)
     recordedAs(s"${j.name} ${build.name} $validation", Vector(eraCell(j, validation, build)))
     era
@@ -326,7 +287,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
     * case's state at `mkMempoolEnv` of its slot, its annotation through the run's own clock and its
     * governance state written back into the node's record, under `build` and `validation`: the era
-    * LEDGER's failures, or the flat rules' ledger state.
+    * LEDGER's failures, or its ledger state.
     */
   private def sameRun(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
     val run = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo.run
@@ -349,7 +310,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       j.typed,
       validation
     )
-    (outcome, eraLedger(j, validation, build), flatOutcome(j, validation, build)) match
+    (outcome, eraLedger(j, validation, build), eraOutcome(j, validation, build)) match
       // the failures as printed and as written: a script's failure holds the context it ran with,
       // which compares by identity
       case (Right(Left(refused)), Right(Left(failures)), _) =>
@@ -366,45 +327,13 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
         assertEquals(after, state, what)
       case other => fail(s"$what: $other")
 
-  /** Where both refuse, the era encoder's refusal (`LedgerFailureCbor`) is the flat encoder's
-    * (`PreConwayFailureCbor`), byte for byte, the flat one where it has an encoding (#85, the
-    * pool's switch to the era rules).
-    */
-  private def sameBytes(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
-    (
-      eraLedger(j, validation, build),
-      PreConwayLedgerRun.flatLedger[Alonzo](
-        j.globals,
-        flatCtx(j, validation, build),
-        j.account,
-        startOf(j),
-        j.flat
-      )
-    ) match
-      case (Right(Left(eraFailures)), RuleT.Outcome.Refused(flatFailures)) =>
-        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
-          .applyTxError(ProtocolEra.Alonzo, flatFailures.toList.toVector) match
-          case Right(Some(flat)) =>
-            assertEquals(
-              xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
-                .applyTxError(
-                  xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo,
-                  eraFailures
-                )
-                .map(_.hex),
-              Right(flat.hex),
-              s"${j.name} ($validation, $build): the era's bytes"
-            )
-          case _ => ()
-      case _ => ()
-
   private def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
     for
       build <- builds
       validation <- policies
     yield (build, validation) -> same(j, validation, build)
 
-  /** LEDGER both ways under every build and both policies; the outcome under 11.1 and `All`. */
+  /** LEDGER under every build and both policies; the outcome under 11.1 and `All`. */
   private def everyWay(j: Judged): Outcome = everyOutcome(j).head._2
 
   private def eraFailures(j: Judged): NonEmptyChain[Rec] =
@@ -434,36 +363,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       }
     case Outcome.Accepted(_, _) => Nil
 
-  // ---- LEDGERS both ways, to the first failure
-
-  /** The clock Alonzo's LEDGERS annotates through: UTXO's context's epoch information extended
-    * linearly from the slot, as the flat path's clock of an Alonzo block is (`MirrorClock`).
-    */
-  private def ledgersClock(j: Judged): PosixClock =
-    val (start, h) = forecastOf(j)
-    PosixClock.Extended(j.slot, PosixClock.Forecast(start, h))
-
-  private def flatSeq(
-      j: Judged,
-      txs: Vector[xyz.kd5ujc.scarab.ledger.Tx],
-      validation: TxEnv.Validation,
-      build: ReferenceBuild
-  ): Outcome =
-    PreConwayLedgerRun.flatLedgers[Alonzo](
-      j.globals,
-      flatCtx(j, validation, build).copy(clock = Some(ledgersClock(j))),
-      j.account,
-      startOf(j),
-      txs
-    ) match
-      case Left(LedgerFailure.Rejected(_, failures)) =>
-        Outcome.Refused(failures.toList.map(flatLSeenOf))
-      case Left(other) => fail(s"${j.name}: flat defect $other")
-      case Right(after) =>
-        Outcome.Accepted(
-          after.state,
-          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
-        )
+  // ---- LEDGERS, to the first failure
 
   /** The case of the transaction of `txs` the era's LEDGERS refuses, with the UTxO set it was
     * judged on, the state the transactions before it left: the first whose prefix is refused.
@@ -513,8 +413,8 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
           )
         )
 
-  /** LEDGERS both ways on `txs` (of `j` 's state), to the first failure, under every build and both
-    * policies; the outcome under 11.1 and `All`.
+  /** LEDGERS on `txs` (of `j` 's state), to the first failure, under every build and both policies;
+    * the outcome under 11.1 and `All`.
     */
   private def sameSeq(
       j: Judged,
@@ -525,11 +425,6 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       validation <- policies
     yield
       val era = eraSeq(j, txs, validation, build, RuleT.Policy.FirstFailure)
-      sameState(
-        s"${j.name} LEDGERS ($validation, $build)",
-        era,
-        flatSeq(j, txs.map(_._1), validation, build)
-      )
       recordedAs(
         s"${j.name} LEDGERS of ${txs.size} ${build.name} $validation",
         Vector(
@@ -554,7 +449,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   recordedTest(
     "v1-context-submissions",
-    "the V1-context submissions: the flat LEDGER and LEDGERS, and the reference's verdict"
+    "the V1-context submissions: the recorded LEDGER and LEDGERS, and the reference's verdict"
   ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c)), single(v1Judged(c))))
     assertEquals(outcomes.size, 10)
@@ -567,7 +462,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   recordedTest(
     "refusal-corpora-alonzo",
-    "the refusal corpora's Alonzo cases: the flat LEDGER and LEDGERS, and every one the reference's bytes"
+    "the refusal corpora's Alonzo cases: the recorded LEDGER and LEDGERS, and every one the reference's bytes"
   ) {
     val outcomes = refusals.map(r => (r, everyWay(r.judged), single(r.judged)))
     assertEquals(outcomes.size, 13)
@@ -649,7 +544,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   recordedTest(
     "pre-conway-utxo",
-    "the pre-Conway UTXO corpus's Alonzo bodies: the flat LEDGER and LEDGERS"
+    "the pre-Conway UTXO corpus's Alonzo bodies: the recorded LEDGER and LEDGERS"
   ) {
     assertEquals(measured.size, 15)
     measured.foreach { m =>

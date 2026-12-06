@@ -29,8 +29,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   contramap,
   ShelleyLedger as FlatLedger,
   ShelleyLedgerEnv,
-  ShelleyLedgers as FlatLedgers,
-  Sts,
   focus
 }
 import xyz.kd5ujc.scarab.ledger.state.{ChainAccountState, EraTag, LedgerState}
@@ -98,23 +96,6 @@ object PreConwayLedgerRun:
       .sts[E]
       .transition[G[E]](ShelleyLedgerEnv(ctx, account), tx)
       .judge(RuleT.Policy.Accumulate, globals, Counted(state, PlutusStats.zero))
-
-  /** The flat LEDGERS (`rules.ShelleyLedgers`) on `txs`: the first failure of the first refused
-    * transaction, raised as its refusal, or the state after.
-    */
-  def flatLedgers[E <: EraTag](
-      globals: Globals,
-      ctx: TxEnv,
-      account: ChainAccountState,
-      state: LedgerState[E],
-      txs: Vector[FlatTx]
-  )(using PreConway[E]): Either[LedgerFailure, Counted[LedgerState[E]]] =
-    Sts(FlatLedgers.sts[E])(
-      globals,
-      ShelleyLedgerEnv(ctx, account),
-      Counted(state, PlutusStats.zero),
-      txs
-    )
 
   // ---- an always-true native script, for crafted transactions with no key witness
 
