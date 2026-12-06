@@ -560,7 +560,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "no certificate, or no closure, or no announcement: the block certifies nothing and takes the pool's transaction"
+    "no certificate, or no announcement: the block certifies nothing and takes the pool's transaction; " +
+      "without the closure it certifies, with no transaction and no endorser block (#1573)"
   ) {
     for
       a <- announcing
@@ -584,18 +585,43 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         certifier(closureOf(endorsing), fewer),
         mempool
       )
+      // rc-2026w49 certifies without the closure (`getLeiosCertToForge`, ouroboros-consensus
+      // a65b396b `NodeKernel.hs:1061-1084`), and the block then carries nothing else
+      // (`certifying` 's `Nothing`, `NodeKernel/Forge.hs:420-431, 484-485`)
+      bare <- partitioned(
+        after,
+        parentOf(after, tip, slot),
+        slot,
+        noClosure,
+        certifier(Map.empty, all),
+        mempool
+      )
+      certificate <- all.certificate(RbHash.fromBytes(forged.header.hash).get)
     yield
-      assertEquals(noCert, CertifyDecision.NoCertificate(point))
-      assertEquals(noClosure, CertifyDecision.ClosureNotDownloaded(point))
+      assertEquals(
+        noCert,
+        CertifyDecision.NoCertificate(point, RbHash.fromBytes(forged.header.hash).get)
+      )
+      assertEquals(
+        noClosure,
+        CertifyDecision.CertifyWithoutClosure(certificate.getOrElse(fail("no certificate")), point)
+      )
       assertEquals(nothing, CertifyDecision.NothingAnnounced)
       assertEquals(
         DijkstraForge.decided(slot, noCert),
-        Vector(LeiosForgeTrace.NoCertificate(point))
+        Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, forged.header.hash))
       )
       assertEquals(
         DijkstraForge.decided(slot, noClosure),
-        Vector(LeiosForgeTrace.NotDownloaded(point))
+        Vector(LeiosForgeTrace.BlockCertified(slot, point))
       )
+      bare.body match
+        case BlockBuilder.Assembly.InDijkstra(body, endorsing) =>
+          assertEquals(body.leiosCertificate, certificate)
+          assertEquals(body.transactions, Vector.empty)
+          assertEquals(endorsing, None)
+        case other => fail(s"not a Dijkstra body: $other")
+      assertEquals(bare.withheld, Map.empty)
       split.body match
         case BlockBuilder.Assembly.InDijkstra(body, endorsing) =>
           assertEquals(body.leiosCertificate, None)
@@ -604,13 +630,14 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         case other => fail(s"not a Dijkstra body: $other")
   }
 
-  // the reference's forge certifies only an endorser block whose closure its store's reader gives
-  // (`decideLeiosCertify`, `NodeKernel/Forge.hs:344-360` at ouroboros-consensus 2416493b), which
-  // gives none while the volatile partition holds the body and not its whole closure (`Missing`,
-  // `Impl/SQLite.hs:226-239`), even though the immutable partition holds it whole
+  // the reference's forge takes the transactions of the endorser block it certifies only on a
+  // closure its store's reader gives (`certifying`, ouroboros-consensus a65b396b
+  // `NodeKernel/Forge.hs:477-492`), which gives none while the volatile partition holds the body
+  // and not its whole closure (`Missing`, `Impl/SQLite.hs:226-239` at 2416493b), even though the
+  // immutable partition holds it whole
   test(
     "an endorser block held whole only in the immutable partition, its body fetched again alone: " +
-      "the block certifies nothing, as the closure is not downloaded"
+      "the block certifies without the closure, as the closure is not downloaded"
   ) {
     StorageTestKit.tempDir.use { dir =>
       LeiosStoreLocks
@@ -658,7 +685,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               CertifyDecision.Certify(certificate, point),
               "held only immutably"
             )
-            assertEquals(refetched, CertifyDecision.ClosureNotDownloaded(point))
+            assertEquals(refetched, CertifyDecision.CertifyWithoutClosure(certificate, point))
             assert(held.isRight, held.toString)
             assertEquals(applied, held)
         }

@@ -40,7 +40,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   CertifyDecision,
   LeiosCertification
 }
-import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
@@ -214,8 +213,9 @@ enum DiscardReason:
   /** The slot is not led under the inputs in force: it is published as any slot not led is. */
   case NotLed
 
-  /** The block was built without a certificate the node holds at the onset: it is forged again, and
-    * certifies, as the reference's forge at the slot does.
+  /** The block was built without a certificate the node holds at the onset, or certifying without
+    * the closure the node holds at the onset: it is forged again, and certifies as the forge at the
+    * slot decides.
     */
   case Certificate
 
@@ -1186,21 +1186,22 @@ final class Forger[F[_]: Async, S](
           case Right(_) | Left(_) => F.pure(Some(DiscardReason.BlockContext))
     }
 
-  /** Whether a block built early without a certificate, only because the closure or the certificate
-    * was missing then, would certify now: the store holds the closure and the vote state a
-    * certificate for the parent. The reference decides at the slot (`decideLeiosCertify`,
-    * `NodeKernel/Forge.hs:324-396` at ouroboros-consensus 2416493b), so such a block is forged
-    * again.
+  /** Whether a block built early would be another block now: built without a certificate, the vote
+    * state holds one for the parent now; built certifying without the closure, the store holds the
+    * closure now. The forge decides at the slot ([[DijkstraForge.decide]]), so such a block is
+    * forged again.
     */
   private def certifiesNow(prepared: Prepared[S])(using Handle[F, NodeError]): F[Boolean] =
-    prepared.certifiable.fold(F.pure(false)) { (point, tip) =>
-      tip
-        .flatMap(xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes)
-        .fold(F.pure(false))(rbHash =>
-          (certifying.closureHeld(point.hash), certifying.certificate(rbHash))
-            .mapN(_ && _.isDefined)
-        )
-    }
+    prepared.certify match
+      case Some(CertifyDecision.NoCertificate(_, announcing)) =>
+        certifying.certificate(announcing).map(_.isDefined)
+      case Some(CertifyDecision.CertifyWithoutClosure(_, point)) =>
+        certifying.closureHeld(point.hash)
+      case Some(
+            CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
+            CertifyDecision.Certify(_, _)
+          ) | None =>
+        F.pure(false)
 
   /** The Debug line of an attempt that does not count. */
   private def discarded(slot: BigInt, why: DiscardReason, a: Attempted[F, S]): F[Held[F]] =
@@ -2299,19 +2300,7 @@ object Forger:
       inputs: EpochInputs,
       generation: Long,
       certify: Option[CertifyDecision] = None
-  ):
-    /** The endorser block and announcing block this block, built early, did not certify only
-      * because the closure or the certificate was missing then: what a forge at the slot's onset
-      * may find present ([[Forger.holds]]).
-      */
-    def certifiable: Option[(EbPoint, Option[Bytes])] = certify.flatMap {
-      case CertifyDecision.ClosureNotDownloaded(point) =>
-        Some(point -> context.base.tipRef.map(_.hash))
-      case CertifyDecision.NoCertificate(point) => Some(point -> context.base.tipRef.map(_.hash))
-      case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-          CertifyDecision.Certify(_, _) =>
-        None
-    }
+  )
 
   /** What an attempt came to before its block is handed over; an attempt that ended carries the
     * generation of the credentials in force when it began.

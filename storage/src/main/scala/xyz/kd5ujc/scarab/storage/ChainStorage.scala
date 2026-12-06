@@ -781,7 +781,10 @@ object ChainStorage:
           _.flatMap(raw => Block.decode(raw, byronEpochSlots).toOption).fold(
             Map.empty[Bytes, LeiosForestBlock]
           )(block =>
-            Map(block.header.hash -> LeiosForestBlock(block.header.prevHash, leiosOf(block)))
+            Map(
+              block.header.hash ->
+                LeiosForestBlock(block.header.slot, block.header.prevHash, leiosOf(block))
+            )
           )
         )
     val after = anchor.fold(recovered.volatile) { a =>
@@ -807,7 +810,10 @@ object ChainStorage:
             // original header before its metadata can become the resumed public chain.
             val actual = BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary)
             val grownForest =
-              forest.updated(header.hash, LeiosForestBlock(header.prevHash, leiosOf(block)))
+              forest.updated(
+                header.hash,
+                LeiosForestBlock(header.slot, header.prevHash, leiosOf(block))
+              )
             if actual != ref then F.pure(done)
             // a ranking block certifying an endorser block not acquired is parked, not replayed
             else if LeiosCertGate.unacquired(acquired, grownForest.get)(header.hash) then

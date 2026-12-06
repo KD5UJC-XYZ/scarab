@@ -124,6 +124,10 @@ object DijkstraForge:
     *     [[DijkstraSnapshots.certifyingFor]], kept by `Forger.warming`, #1380); the closure is
     *     applied and the pool revalidated here only when the view does not hold for the slot, the
     *     application then taken from the warm's ([[LeiosCertifying.memoized]]).
+    *   - with one whose closure the node does not hold, no transaction and no endorser block: the
+    *     pool is not read (`certifying` 's `Nothing`, ouroboros-consensus a65b396b
+    *     `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:420-431,
+    *     484-485`, whose prepared transactions are then none, `:160-161`).
     *
     * The body carries the certificate and no transaction when it certifies (`mkBody`,
     * `Shelley/Ledger/Forge.hs:152-160`; [[BlockBuilder.Assembly.dijkstra]]), and announces the
@@ -163,8 +167,16 @@ object DijkstraForge:
             snapshot.withheld,
             decision
           )
+      case CertifyDecision.CertifyWithoutClosure(certificate, _) =>
+        Monad[F].pure(
+          DijkstraPartition(
+            BlockBuilder.Assembly.dijkstra(Vector.empty, Some(certificate)),
+            Map.empty,
+            decision
+          )
+        )
       case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-          CertifyDecision.ClosureNotDownloaded(_) | CertifyDecision.NoCertificate(_) =>
+          CertifyDecision.NoCertificate(_, _) =>
         snapshots
           .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
           .map { snapshot =>
@@ -177,14 +189,17 @@ object DijkstraForge:
             )
           }
 
-  /** The lines `decideLeiosCertify` traces of `decision` for the block of `slot`
-    * (`NodeKernel/Forge.hs:356-383`, ouroboros-consensus 2416493b): the two kernel messages and
-    * `TraceLeiosBlockCertified`.
+  /** The lines the forge traces of `decision` for the block of `slot`: no certificate
+    * (`TraceForgeNoLeiosCert`, ouroboros-consensus a65b396b `NodeKernel.hs:1081`), and a block that
+    * certifies, with its closure or without (`TraceLeiosBlockCertified`, `NodeKernel/Forge.hs:383`
+    * at 2416493b).
     */
   def decided(slot: BigInt, decision: CertifyDecision): Vector[LeiosForgeTrace] = decision match
-    case CertifyDecision.ClosureNotDownloaded(point) => Vector(LeiosForgeTrace.NotDownloaded(point))
-    case CertifyDecision.NoCertificate(point)        => Vector(LeiosForgeTrace.NoCertificate(point))
+    case CertifyDecision.NoCertificate(point, announcing) =>
+      Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
     case CertifyDecision.Certify(_, point) => Vector(LeiosForgeTrace.BlockCertified(slot, point))
+    case CertifyDecision.CertifyWithoutClosure(_, point) =>
+      Vector(LeiosForgeTrace.BlockCertified(slot, point))
     case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) => Vector.empty
 
   /** The lines `forgeShelleyBlock` traces of the block `rbHash` forged in `slot` with `body`

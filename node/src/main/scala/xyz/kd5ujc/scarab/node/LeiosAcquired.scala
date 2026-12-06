@@ -59,9 +59,12 @@ private[node] final class LeiosAcquired[F[_]] private (
   /** The next completion of the store, waiting for one. */
   def next: F[EbPoint] = completions.take
 
-  /** `point`'s endorser block is acquired: true if it was not before (`insertAcquiredLeiosEb`). */
+  /** `point` 's endorser block is acquired: true if it was recorded, not older than the pruning
+    * (`insertAcquiredEb`, `isAcquiredEb`; the runner reprocesses then, ouroboros-consensus a65b396b
+    * `Storage/ChainDB/Impl/Background.hs:186-196`).
+    */
   def acquired(point: EbPoint): F[Boolean] =
-    state.modify(held => held.inserted(point).fold((held, false))((novel, next) => (next, novel)))
+    state.modify(held => held.inserted(point).fold((held, false))(next => (next, true)))
 
   /** `pruneAcquiredLeiosEbs` at the immutable tip's slot, which [[immutableSlots]] then reports. */
   def pruned(immutableSlot: BigInt): F[Unit] =
