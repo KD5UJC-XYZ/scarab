@@ -321,7 +321,9 @@ jobs:
   scripts:
     name: scripts (compile, unit tests, help)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The guards and unit tests take up to about nine minutes on a slow runner, and the regeneration of the reference
+    # inventories one to three more when a change touches them.
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
