@@ -12,40 +12,85 @@ object TxSubmissionPolicy:
   val MaxUnacknowledged = 10
   val ShortWait: FiniteDuration = 10.seconds
 
+  /** Why a TxSubmission2 peer is refused. The refusals of the side that offers transactions are the
+    * reference's `TxSubmissionProtocolError`, one case per constructor with its fields
+    * (`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs:46-55`, ouroboros-network
+    * 4646039f; `:43-50` at c45735a5, which has no `ProtocolErrorDuplicateTxIds`), and [[message]]
+    * presents each as the reference's node does: the constructor's `show`, which its peer-state
+    * traces write as the reason of the failure (`PeerStatusChangeFailure`,
+    * `Tracing/PeerSelection/PeerStateActions.hs:28-31`, ouroboros-network 4646039f).
+    */
   enum Violation:
-    case Counts(acknowledged: Int, requested: Int)
-    case Acknowledgement(acknowledged: Int, outstanding: Int)
-    case Outstanding(retained: Int, requested: Int)
-    case EmptyRequest
-    case BlockingWithOutstanding(retained: Int)
-    case NonBlockingWithoutOutstanding
-    case DuplicateBody(id: Bytes)
-    case UnadvertisedBody(id: Bytes)
+    /** `ProtocolErrorAckedTooManyTxids`: more ids acknowledged than are unacknowledged. */
+    case AckedTooManyTxids
+
+    /** `ProtocolErrorRequestedNothing`: a blocking request for no ids, or a non-blocking one that
+      * neither acknowledges nor asks for any.
+      */
+    case RequestedNothing
+
+    /** `ProtocolErrorRequestedTooManyTxids reqNo unackedNo maxUnacked`: the ids `requested` with
+      * the `unacknowledged` held before the request's acknowledgement would pass the window.
+      */
+    case RequestedTooManyTxids(requested: Int, unacknowledged: Int, maxUnacknowledged: Int)
+
+    /** `ProtocolErrorRequestBlocking`: a blocking request while ids stay unacknowledged. */
+    case RequestBlocking
+
+    /** `ProtocolErrorRequestNonBlocking`: a non-blocking request that leaves no id unacknowledged.
+      */
+    case RequestNonBlocking
+
+    /** `ProtocolErrorRequestedUnavailableTx`: a body asked for whose id is not unacknowledged. */
+    case RequestedUnavailableTx
+
+    /** `ProtocolErrorDuplicateTxIds txid`: one request names `id` twice. */
+    case DuplicateTxIds(id: Bytes)
+
+    /** A body asked for again under the same advertisement: an approved deviation, which the
+      * reference does not refuse ([[bodies]]). It is presented as the reference's constructor for a
+      * transaction that is not available "because it was previously requested"
+      * (`ProtocolErrorRequestedUnavailableTx`'s `displayException`, `Outbound.hs:77-79` at
+      * ouroboros-network 4646039f).
+      */
     case AlreadyRequested(id: Bytes)
+
+    /** Counts that are not 16-bit words: no message carries them (the codec reads `Word16`), so
+      * only a caller of [[acknowledge]] can pass them.
+      */
+    case Counts(acknowledged: Int, requested: Int)
     case ExcessOffers(received: Int, requested: Int)
     case DuplicateOffer
 
     def message: String = this match
-      case Counts(a, r)               => s"counts outside uint16: acknowledged $a, requested $r"
-      case Acknowledgement(a, n)      => s"acknowledged $a with $n outstanding"
-      case Outstanding(n, r)          => s"$n retained plus $r requested exceeds $MaxUnacknowledged"
-      case EmptyRequest               => "requested and acknowledged nothing"
-      case BlockingWithOutstanding(n) => s"blocking request with $n outstanding"
-      case NonBlockingWithoutOutstanding => "non-blocking request without outstanding ids"
-      case DuplicateBody(id)             => s"duplicate body request ${id.hex}"
-      case UnadvertisedBody(id)          => s"unadvertised body request ${id.hex}"
-      case AlreadyRequested(id) => s"body request ${id.hex} beyond its outstanding advertisements"
-      case ExcessOffers(n, r)   => s"received $n offers after requesting $r"
-      case DuplicateOffer       => "duplicate offered transaction id"
+      case AckedTooManyTxids => "ProtocolErrorAckedTooManyTxids"
+      case RequestedNothing  => "ProtocolErrorRequestedNothing"
+      // `NumTxIdsToReq` and `NumTxIdsToAck` show through `Quiet`, with no field name
+      // (`TxSubmission2/Type.hs:140-152`, ouroboros-network c45735a5 and 4646039f)
+      case RequestedTooManyTxids(r, n, m) =>
+        s"ProtocolErrorRequestedTooManyTxids (NumTxIdsToReq $r) $n (NumTxIdsToAck $m)"
+      case RequestBlocking        => "ProtocolErrorRequestBlocking"
+      case RequestNonBlocking     => "ProtocolErrorRequestNonBlocking"
+      case RequestedUnavailableTx => "ProtocolErrorRequestedUnavailableTx"
+      // the reference shows the hard-fork combinator's id; here its hash, in hex (#796)
+      case DuplicateTxIds(id)  => s"ProtocolErrorDuplicateTxIds ${id.hex}"
+      case AlreadyRequested(_) => "ProtocolErrorRequestedUnavailableTx"
+      case Counts(a, r)        => s"counts outside uint16: acknowledged $a, requested $r"
+      case ExcessOffers(n, r)  => s"received $n offers after requesting $r"
+      case DuplicateOffer      => "duplicate offered transaction id"
 
   /** One advertisement of the unacknowledged window, oldest first: the id offered and whether a
     * `MsgRequestTxs` has asked for it.
     */
   final case class Advertised[I](id: I, requested: Boolean = false)
 
-  /** Check the peer's requested credit before looking up any transactions. Even an empty mempool
-    * does not permit a request larger than the finite outstanding window. Acknowledgement drops the
-    * oldest `ack` advertisements, and with them whether they were asked for.
+  /** Check the peer's requested credit before looking up any transactions, as the reference's
+    * `recvMsgRequestTxIds` does, in its order (`Outbound.hs:106-172` at ouroboros-network 4646039f,
+    * the same at c45735a5, 98-164): an acknowledgement past the unacknowledged ids, then a window
+    * passed (counted on the ids unacknowledged before the acknowledgement less those it
+    * acknowledges), then the blocking style. Even an empty mempool does not permit a request larger
+    * than the window. Acknowledgement drops the oldest `ack` advertisements, and with them whether
+    * they were asked for.
     */
   def acknowledge[A](
       unacked: Vector[A],
@@ -56,35 +101,43 @@ object TxSubmissionPolicy:
     val retained = unacked.drop(ack)
     if ack < 0 || ack > 65535 || request < 0 || request > 65535 then
       Left(Violation.Counts(ack, request))
-    else if ack > unacked.size then Left(Violation.Acknowledgement(ack, unacked.size))
-    else if retained.size + request > MaxUnacknowledged then
-      Left(Violation.Outstanding(retained.size, request))
-    else if request == 0 && (blocking || ack == 0) then Left(Violation.EmptyRequest)
-    else if blocking && retained.nonEmpty then
-      Left(Violation.BlockingWithOutstanding(retained.size))
-    else if !blocking && retained.isEmpty then Left(Violation.NonBlockingWithoutOutstanding)
+    else if ack > unacked.size then Left(Violation.AckedTooManyTxids)
+    else if unacked.size - ack + request > MaxUnacknowledged then
+      Left(Violation.RequestedTooManyTxids(request, unacked.size, MaxUnacknowledged))
+    else if blocking then
+      if request == 0 then Left(Violation.RequestedNothing)
+      else if retained.nonEmpty then Left(Violation.RequestBlocking)
+      else Right(retained)
+    else if request == 0 && ack == 0 then Left(Violation.RequestedNothing)
+    else if retained.isEmpty then Left(Violation.RequestNonBlocking)
     else Right(retained)
 
   /** A `MsgRequestTxs` may name only ids that are outstanding and were not already asked for
     * (network specification, `network-spec/miniprotocols.tex` 1392-1393 at ouroboros-network
-    * c45735a5), each once (1396-1398 at 2fb69829). An id offered more than once in the window is
-    * outstanding once per advertisement: a request takes the oldest advertisement of the id not yet
-    * asked for, and asking for an id whose advertisements have all been asked for is
-    * [[Violation.AlreadyRequested]]. So the bodies served between acknowledgements are at most the
-    * advertisements of the window.
+    * c45735a5), each once (1396-1398 at 2fb69829). The ids are checked as the reference's
+    * `recvMsgRequestTxs` checks them (`Outbound.hs:179-209` at ouroboros-network 4646039f): from
+    * the last to the first (`foldr`), each first against those already checked
+    * ([[Violation.DuplicateTxIds]]), then against the window
+    * ([[Violation.RequestedUnavailableTx]]), and the first failure, from the end, is the refusal.
     *
-    * A duplicate id is refused ([[Violation.DuplicateBody]]) and the connection ends, as
-    * `ProtocolErrorDuplicateTxIds` of ouroboros-network `3e6802b18` (PR #5435, in 2fb69829,
-    * `TxSubmission/Outbound.hs:185-209`) and the network specification's `MsgRequestTxs` ("MUST NOT
-    * contain duplicates") require. ouroboros-network c45735a5, which cardano-node 11.1.3 links,
-    * sends the transaction, while it is still in the mempool, once for each time the request names
-    * it (`TxSubmission/Outbound.hs:171-193`). An approved deviation (`docs/decisions.md`, #956,
-    * 2026-11-14): no 11.1.3 peer names an id twice, as its requests are maps from id to size.
+    * An id offered more than once in the window is outstanding once per advertisement: a request
+    * takes the oldest advertisement of the id not yet asked for, and asking for an id whose
+    * advertisements have all been asked for is [[Violation.AlreadyRequested]], where the reference
+    * would look it up. So the bodies served between acknowledgements are at most the advertisements
+    * of the window. An approved deviation (ADR 0008, amendment of 2026-11-14, requests for
+    * transaction bodies): the reference's receivers ask for an id again only after it was
+    * advertised again, V1 when it is no longer in its own unacknowledged sequence (`Inbound/V1.hs`
+    * 365-375), V2 when an advertisement puts it back among those available (`Inbound/V2/State.hs`
+    * 1040-1043, 1446-1453; the duplicate is expected, 370-375), at ouroboros-network c45735a5.
     *
-    * The reference's receivers ask for an id again only after it was advertised again: V1 when it
-    * is no longer in its own unacknowledged sequence (`Inbound/V1.hs` 365-375), V2 when an
-    * advertisement puts it back among those available (`Inbound/V2/State.hs` 1040-1043, 1446-1453;
-    * the duplicate is expected, 370-375), at ouroboros-network c45735a5.
+    * A duplicate id is refused and the connection ends, as `ProtocolErrorDuplicateTxIds` of
+    * ouroboros-network `3e6802b18` (PR #5435, in 2fb69829 and 4646039f) and the network
+    * specification's `MsgRequestTxs` ("MUST NOT contain duplicates") require. ouroboros-network
+    * c45735a5, which cardano-node 11.1.3 links, sends the transaction, while it is still in the
+    * mempool, once for each time the request names it, and refuses a request with any id outside
+    * the window whatever its place (`TxSubmission/Outbound.hs:171-193`). An approved deviation
+    * (`docs/decisions.md`, #956, 2026-11-14): no 11.1.3 peer names an id twice, as its requests are
+    * maps from id to size.
     *
     * @return
     *   The window with the advertisements asked for marked.
@@ -93,13 +146,13 @@ object TxSubmissionPolicy:
       unacked: Vector[Advertised[Bytes]],
       ids: Vector[Bytes]
   ): Either[Violation, Vector[Advertised[Bytes]]] =
-    ids
+    ids.reverseIterator
       .foldLeft[Either[Violation, (Set[Bytes], Vector[Advertised[Bytes]])]](
         Right((Set.empty, unacked))
       ) { (checked, id) =>
         checked.flatMap { (seen, window) =>
-          if seen(id) then Left(Violation.DuplicateBody(id))
-          else if !window.exists(_.id == id) then Left(Violation.UnadvertisedBody(id))
+          if seen(id) then Left(Violation.DuplicateTxIds(id))
+          else if !window.exists(_.id == id) then Left(Violation.RequestedUnavailableTx)
           else
             window.indexWhere(a => a.id == id && !a.requested) match
               case -1 => Left(Violation.AlreadyRequested(id))
