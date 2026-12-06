@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraTxBody,
   EraUtxoRun,
   PParams,
+  PreConwayFailures,
   PreConwayPool,
   ShelleyGovStateRecord,
   TxLevel,
@@ -195,6 +196,32 @@ class TxOutsBoundSuite extends FunSuite:
         .map(_.toNonEmptyList.toList: List[ShelleyUtxoPredFailure[Shelley]]),
       Some(
         List(ShelleyUtxoPredFailure.OutputTooSmallUTxO[Shelley](NonEmptyList.one(shelleyOuts.last)))
+      )
+    )
+    // each era's LEDGER at version 4 chooses the outputs it checks: Mary's UTXO checks those
+    // `txouts` creates, Shelley's every output of the body. The input holds what every output of
+    // the body holds, which both eras' `produced` counts; the parameters ask no fee and admit the
+    // transaction's size, and the slot is before the time to live, which Mary's bound excludes
+    val free = pp.copy(minFeeA = 0, minFeeB = 0, maxTxSize = 100_000_000)
+    def judged[E <: EraTag](using o: PreConwayPool.Of[E], era: ShelleyBasedEra[E]) =
+      PreConwayPool
+        .judge[E](
+          Build.funded(
+            Build.nes[E](5, free),
+            Map(spent -> TestLedger.out(owner.baseAddress(staking), 65536 * BigInt(2_000_000) + 1))
+          ),
+          free,
+          PreConwayPool.partsOf[E](flat, Vector(owner)),
+          TestLedger.env.copy(slot = 999)
+        )
+        .fold(identity, _ => Vector.empty)
+    assertEquals(judged[Mary], Vector.empty)
+    assertEquals(
+      judged[Shelley],
+      Vector(
+        PreConwayFailures[Shelley].utxo(
+          ShelleyUtxoPredFailure.OutputTooSmallUTxO[Shelley](NonEmptyList.one(shelleyOuts.last))
+        )
       )
     )
   }
