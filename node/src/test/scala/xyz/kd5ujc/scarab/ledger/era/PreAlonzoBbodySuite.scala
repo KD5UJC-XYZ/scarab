@@ -70,6 +70,7 @@ import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.RefusalEra
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
+import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 
 /** Shelley's BBODY (`bbodyTransition`, `Shelley/Rules/Bbody.hs:207-238`, cardano-ledger f649f975)
   * for Shelley, Allegra and Mary on the era types, run as the node applies their blocks
@@ -125,8 +126,11 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     bbodyOf: BbodyPredFailure[E] =:= ShelleyBbodyPredFailure[E],
     ledgersOf: LedgersPredFailure[E] =:= ShelleyLedgersPredFailure[E],
     ledgerOf: LedgerPredFailure[E] =:= ShelleyLedgerPredFailure[E]
-) extends FailsOnUncaught:
+) extends FailsOnUncaught,
+      FlatBlockRecorded:
   import PreAlonzoUtxoSuite.{mismatch, rewardAccount}
+
+  protected def recordingName: String = s"pre-alonzo-bbody-${eraName.toLowerCase}.jsonl"
 
   protected def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
@@ -271,6 +275,9 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     case Block(failure: BlockFailure)
     case Ledgers
 
+  /** A failure as the recordings hold it: its compared form as text, with no space. */
+  private def comparedCell(c: Compared): String = c.toString.replace(" ", "")
+
   private def flatCompared(f: BlockFailure): Compared = f match
     case BlockFailure.Tx(_) => Compared.Ledgers
     case other              => Compared.Block(other)
@@ -313,6 +320,17 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       case (Norm.Halted(fs, ShelleyRuleDefect.Ledger(_)), Left(f)) =>
         assertEquals(fs.map(eraCompared).lastOption, Some(flatCompared(f)), s"${c.what}: halted")
       case (e, f) => fail(s"${c.what}: the era run's $e, the flat rules' $f")
+    val cell = era match
+      case Norm.Applied(ls, made) =>
+        s"A:${FlatBlockRecordings.state(ls)}:${FlatBlockRecordings.made(made)}"
+      case Norm.Refused(fs) => s"R:${comparedCell(eraCompared(fs.last))}"
+      case Norm.Stopped(ShelleyRuleDefect.Ledger(cause: LedgerFailure)) =>
+        s"S:${FlatRecordings.digest(Bytes.fromArray(cause.toString.getBytes("UTF-8")))}"
+      case Norm.Halted(fs, ShelleyRuleDefect.Ledger(cause: LedgerFailure)) =>
+        s"H:${comparedCell(eraCompared(fs.last))}:" +
+          FlatRecordings.digest(Bytes.fromArray(cause.toString.getBytes("UTF-8")))
+      case other => fail(s"${c.what}: the era run's $other")
+    recordedAs(s"${c.what} (${c.globals.ledger.referenceBuild})", Vector(cell))
     era
 
   // ---- the era-walking captures
@@ -420,7 +438,10 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       )
     }
 
-  test(s"$eraName: the captures' blocks from genesis in sequence, as the flat BBODY and the node") {
+  recordedTest(
+    "chains",
+    s"$eraName: the captures' blocks from genesis in sequence, as the flat BBODY and the node"
+  ) {
     builds.foreach { build =>
       chains.foreach { chain =>
         val globals =
@@ -521,7 +542,8 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     val (chain, block) = template
     nodeCase(chain, block, build).copy(what = s"template ($build)")
 
-  test(
+  recordedTest(
+    "commitment",
     s"$eraName: another declared body size, hash or both, refused as the flat BBODY refuses it"
   ) {
     builds.foreach { build =>
@@ -570,7 +592,10 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       .andThen(pre.curPParams)
       .modify(f)(nes)
 
-  test(s"$eraName: a block counted for its issuer where no slot is the overlay schedule's") {
+  recordedTest(
+    "overlay",
+    s"$eraName: a block counted for its issuer where no slot is the overlay schedule's"
+  ) {
     builds.foreach { build =>
       val base = templateCase(build)
       val c = base.copy(
@@ -669,7 +694,8 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       }
     }
 
-  test(
+  recordedTest(
+    "corpus",
     s"$eraName: the refusal corpora's cases in a block, refused for LEDGERS's failures, the reference's bytes"
   ) {
     builds.foreach { build =>

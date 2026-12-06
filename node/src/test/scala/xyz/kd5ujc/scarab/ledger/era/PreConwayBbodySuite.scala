@@ -9,6 +9,7 @@ import monocle.Lens
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
+import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   Block as FlatBlock,
@@ -116,8 +117,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     sizeField: Int,
     preview: Vector[String]
 )(using sbe: ShelleyBasedEra[E], pre: PreConway[E])
-    extends FailsOnUncaught:
+    extends FailsOnUncaught,
+      FlatBlockRecorded:
   protected def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
+
+  protected def recordingName: String = s"pre-conway-bbody-${name.toLowerCase}.jsonl"
 
   private val builds = Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
   private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
@@ -307,6 +311,12 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       */
     case Stopped(cause: xyz.kd5ujc.scarab.ledger.LedgerFailure)
 
+  /** A failure as the recordings hold it: its compared form as text, with no space. */
+  private def comparedCell(c: Compared): String = c match
+    case Compared.Stopped(cause) =>
+      "S" + FlatRecordings.digest(Bytes.fromArray(cause.toString.getBytes("UTF-8")))
+    case other => other.toString.replace(" ", "")
+
   private def flatCompared(f: BlockFailure): Compared = f match
     case BlockFailure.Tx(_) => Compared.Ledgers
     case other              => Compared.Block(other)
@@ -415,9 +425,11 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         // the first the era run recorded, its last
         assertEquals(e.lastOption, Some(flatCompared(f)), s"${c.what}: the first failure")
       case _ => fail(s"${c.what}: the era run's $era, the flat rules' $flat")
+    val stopped = era.left.exists(_.exists(_.isInstanceOf[Compared.Stopped]))
     // the era's BBODY against the flat BBODY under each policy, where the run reached a verdict
-    policies.filter(_ => !era.left.exists(_.exists(_.isInstanceOf[Compared.Stopped]))).foreach {
-      validation =>
+    val bbodyCells = policies.map { validation =>
+      if stopped then "-"
+      else
         val what = s"${c.what} ($validation)"
         val e = eraBbody(
           c.globals,
@@ -427,15 +439,37 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           bbodyStateOf(c),
           txEnvOf(c, validation)
         )
-        (e, flatBbody(c, validation)) match
-          case (Norm.Applied(ls, made, _), Right((fls, fmade))) =>
-            assertEquals(ls, fls, s"$what: the BBODY state")
-            assertEquals(made, fmade, s"$what: the blocks made")
-          case (Norm.Refused(fs), Left(f)) =>
-            assertEquals(fs.map(eraCompared).lastOption, Some(flatCompared(f)), what)
-            assertEquals(Norm.Refused(fs), serial, s"$what: BBODY and the block run")
-          case (other, flatOther) =>
-            fail(s"$what: the era BBODY's $other, the flat BBODY's $flatOther")
+        e match
+          case Norm.Applied(ls, made, _) =>
+            s"A:${FlatBlockRecordings.state(ls)}:${FlatBlockRecordings.made(made)}"
+          case Norm.Refused(fs) => s"R:${comparedCell(fs.map(eraCompared).last)}"
+          case other            => fail(s"$what: the era BBODY's $other")
+    }
+    val nodeCell = era match
+      case Right((ls, made, plutus)) =>
+        s"A:${FlatBlockRecordings.state(ls)}:${FlatBlockRecordings.made(made)}:" +
+          FlatBlockRecordings.plutus(plutus)
+      case Left(fs) => s"R:${comparedCell(fs.last)}"
+    recordedAs(s"${c.what} (${c.globals.ledger.referenceBuild})", nodeCell +: bbodyCells)
+    policies.filter(_ => !stopped).foreach { validation =>
+      val what = s"${c.what} ($validation)"
+      val e = eraBbody(
+        c.globals,
+        envOf(c),
+        block,
+        contextOf(c.globals, c.start, c.horizon, validation, c.globals.ledger.referenceBuild),
+        bbodyStateOf(c),
+        txEnvOf(c, validation)
+      )
+      (e, flatBbody(c, validation)) match
+        case (Norm.Applied(ls, made, _), Right((fls, fmade))) =>
+          assertEquals(ls, fls, s"$what: the BBODY state")
+          assertEquals(made, fmade, s"$what: the blocks made")
+        case (Norm.Refused(fs), Left(f)) =>
+          assertEquals(fs.map(eraCompared).lastOption, Some(flatCompared(f)), what)
+          assertEquals(Norm.Refused(fs), serial, s"$what: BBODY and the block run")
+        case (other, flatOther) =>
+          fail(s"$what: the era BBODY's $other, the flat BBODY's $flatOther")
     }
     era
 
@@ -508,7 +542,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
           )
 
   Vector("fixtures/eras", "fixtures/chain-dep").foreach { dir =>
-    test(s"$name's blocks of $dir: the era run gives the flat rules' verdict, state and counters") {
+    recordedTest(
+      s"chain-$dir",
+      s"$name's blocks of $dir: the era run gives the flat rules' verdict, state and counters"
+    ) {
       builds.foreach { build =>
         val cases = recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), build)
         assertEquals(cases.size, counts(dir), s"$build: blocks of the era")
@@ -544,7 +581,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       )
     )
 
-  test(s"$name: legacy stored proposals in the record, the era run gives the flat rules' verdict") {
+  recordedTest(
+    "legacy-proposals",
+    s"$name: legacy stored proposals in the record, the era run gives the flat rules' verdict"
+  ) {
     val unread = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(0 -> hex("01"), 17 -> hex("6161")))
     val indefinite =
       xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(20 -> hex("9f1a000f42401a3b9aca00ff")))
@@ -619,7 +659,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     * cardano-ledger f649f975), as the flat rule does: the era run gives the flat rules' verdict,
     * state and counters, its record predicting the winner's fee and field (#85).
     */
-  test(s"$name: a timely update that changes no proposal votes, the era run as the flat rules") {
+  recordedTest(
+    "timely-update",
+    s"$name: a timely update that changes no proposal votes, the era run as the flat rules"
+  ) {
     val winning = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(0 -> hex("01"), 15 -> hex("1863")))
     val raised = Word64.fromUnsigned(4L)
     val timely = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
@@ -761,7 +804,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       globals = Globals(c.globals.ledger.copy(referenceBuild = build), c.globals.geometry)
     )
 
-  test(s"$name: another declared body hash, size or both, refused as the flat rules refuse it") {
+  recordedTest(
+    "commitment",
+    s"$name: another declared body hash, size or both, refused as the flat rules refuse it"
+  ) {
     builds.foreach { build =>
       val base = atBuild(template, build)
       val otherHash = encoded(Value.ByteString(Bytes(Vector.fill(32)(7.toByte))))
@@ -809,7 +855,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
   }
 
-  test(
+  recordedTest(
+    "envelope",
     s"$name: the header's protocol version and the body's size past the limit are the envelope's, not BBODY's"
   ) {
     val obsolete = craftedCase("major 12")((fs, _) => withMajor(fs, 12))
@@ -881,7 +928,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     )
     Case(what, block, nes, globals, _ => None, start, horizon, StateLayout.Node11_1)
 
-  test(s"$name: blocks of the accepted V1-context submissions, their scripts run and counted") {
+  recordedTest(
+    "v1-accepted",
+    s"$name: blocks of the accepted V1-context submissions, their scripts run and counted"
+  ) {
     val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
     assert(built.nonEmpty)
     built.foreach { c =>
@@ -998,7 +1048,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
 
   // `--plutus-cases` (#85): a transaction the era run observes is written as the case the flat
   // rules' observation of it writes, byte for byte
-  test(s"$name: the case file of an observed transaction is the flat rules' observation's") {
+  recordedTest(
+    "case-files",
+    s"$name: the case file of an observed transaction is the flat rules' observation's"
+  ) {
     val built = accepted.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
     assert(built.nonEmpty)
     built.foreach { c =>
@@ -1050,6 +1103,12 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       }
       assertEquals(era.size, 1, s"${c.what}: era cases")
       assertEquals(era, flat, s"${c.what}: the case files")
+      recordedAs(
+        s"${c.what} case files",
+        era.toVector
+          .sortBy(_._1)
+          .map((f, text) => s"$f:${FlatRecordings.digest(Bytes.fromArray(text.getBytes("UTF-8")))}")
+      )
     }
   }
 
@@ -1095,7 +1154,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       o: EraPhase2.Observation[E]
   ): Unit
 
-  test(
+  recordedTest(
+    "two-scripts",
     s"$name: a block of two script transactions, prepared: its batches, observations, counters and state the serial run's"
   ) {
     // the first two accepted submissions flagged valid, on the first's state with the second's
@@ -1203,7 +1263,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val (redeemerArg, datumArg) = ConwayImp.argsOf(ConwayImp.Example.AlwaysSucceedsWithDatum)
     val datum = B.uint(datumArg.getOrElse(fail("a spending script's datum")))
     val redeemer = B.uint(redeemerArg)
-    val key = TestLedger.key()
+    // a key of its own, the same on every run: the state after the block is recorded
+    val key = TestLedger.key(0x5c.toByte)
     val views = v1Views(nes.es.ls)
     val ada = BigInt(1000000)
     val fee = ada
@@ -1356,7 +1417,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     )
     Dependent(Build.funded(nes, utxo.toMap), globals, slot, clock, epochInfo, txs, spent, resolved)
 
-  test(
+  recordedTest(
+    "dependent-scripts",
     s"$name: a block of two script transactions, the later spending what the earlier makes, prepared in two batches as the serial run goes"
   ) {
     dependences.foreach { dependence =>
@@ -1482,7 +1544,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
   }
 
-  test(s"$name: a built block whose inputs the state does not hold, refused by LEDGERS both ways") {
+  recordedTest(
+    "missing-inputs",
+    s"$name: a built block whose inputs the state does not hold, refused by LEDGERS both ways"
+  ) {
     val (what, nes, globals, slot, tx, clock, epochInfo) = accepted.head
     val empty = NewEpochState
       .es[E]
@@ -1542,7 +1607,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       ctx: TxEnv
   ): Vector[AlonzoBbodyPredFailure[E]]
 
-  test(
+  recordedTest(
+    "horizon",
     s"$name: blocks of the forecast-horizon cases, the run's scripts' slots translated as its LEDGERS annotates them"
   ) {
     val built = horizonCases.map((w, n, g, s, t, c, h) => builtCase(w, n, g, s, t, c, h))
@@ -1590,7 +1656,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       .andThen(pre.curPParams)
       .modify(f)(nes)
 
-  test(s"$name: a built block's units past maxBlockExUnits, refused as the flat rules refuse it") {
+  recordedTest(
+    "units",
+    s"$name: a built block's units past maxBlockExUnits, refused as the flat rules refuse it"
+  ) {
     builds.foreach { build =>
       val (what, nes, globals, slot, tx, clock, epochInfo) = accepted.head
       val lowered = withParams(nes)(_.copy(maxBlockExUnits = ExUnits(1, 1)))
@@ -1625,7 +1694,10 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
   }
 
-  test(s"$name: a body past maxBlockBodySize, admitted by both BBODYs (the envelope's check)") {
+  recordedTest(
+    "body-size",
+    s"$name: a body past maxBlockBodySize, admitted by both BBODYs (the envelope's check)"
+  ) {
     val small = template.copy(
       what = "maxBlockBodySize below the body",
       ticked =
@@ -1637,7 +1709,8 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   // ---- Preview from Origin -------------------------------------------------------------------
 
   preview.foreach { file =>
-    test(
+    recordedTest(
+      s"preview-$file",
       s"$name: Preview's $file from genesis, the era run gives the flat rules' verdict and state"
     ) {
       builds.foreach { build =>

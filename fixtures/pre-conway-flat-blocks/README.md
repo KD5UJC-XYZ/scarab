@@ -1,0 +1,38 @@
+# Block judgments of Shelley to Babbage as the flat block path gave them
+
+Status: Current — the expected values of `ShelleyEraBbodySuite`, `AllegraEraBbodySuite`, `MaryEraBbodySuite`,
+`AlonzoBbodySuite` and `BabbageBbodySuite` (node, `PreAlonzoBbodySuite` and `PreConwayBbodySuite`; #85). Licence:
+Apache-2.0, this project's (see `NOTICE`).
+
+Before Scarab deleted its flat block path (`EraBlock.body` and the flat `ShelleyBbody`, which the node applied the
+blocks of Shelley to Babbage with before stage 5's switch), the suites that held the era runs of those eras to it ran
+once more, and each recorded, for every block it judged, what the era side gave after asserting that the flat side
+gave the same. The era side that stays must keep giving it. Recorded on main `a16ec4388` with this change's
+recording suites (`FlatBlockRecordings`), run twice to the same bytes.
+
+One file per suite, `pre-alonzo-bbody-<era>.jsonl` and `pre-conway-bbody-<era>.jsonl`, one line per judgment:
+
+- `case`: the test's tag, `|`, the case (its block and the reference build it was judged under), `#` and the
+  place of the judgment among that test's judgments of the same case (a test that judges one case twice, on
+  another state, records both).
+- `r`: the cells, separated by spaces. `PreAlonzoBbodySuite`'s one cell is the block run's verdict as the
+  node applied the block. `PreConwayBbodySuite`'s first is that verdict; then BBODY's own under the validation
+  `All`, then `NonStatic` (`-` where the run stopped before a verdict); its `case-files` test records instead
+  the `--plutus-cases` files the run's observations wrote, each `name:digest`, in name order.
+
+A cell is:
+
+- `A:<state>:<made>` for an admitted block (and `:<counters>` in `PreConwayBbodySuite`'s first cell): the digest
+  of the ledger state after it, the digest of the blocks made, and the phase-2 counters
+  `succeeded/failed/scripts/integrityChecked`;
+- `R:<failure>` for a refused block: the failure the flat rules gave, which is the era run's last recorded
+  failure, in the form the suite compares (`Ledgers` for one of LEDGERS's, else the block failure);
+- for a run stopped by a defect of the rules below BBODY before any failure, where the flat rules refused the
+  block for that defect: `S:<digest>` in `PreAlonzoBbodySuite`, `R:S<digest>` in `PreConwayBbodySuite`, the
+  digest of the defect's text; and `H:<failure>:<digest>` for such a defect after failures.
+
+A digest is the first 16 hex digits of the SHA-256 of the bytes it names. The ledger state's bytes are the
+Haskell state's encoding of the ledger state in the 11.1 layout at protocol version 9, then the node's UTxO set
+as text, every field its equality compares (each change with its block number, each output in the Haskell
+state's encoding and as the bytes it was read from, the stake, the counts and stamps). The blocks made are each
+pool's key hash and count, in order.
