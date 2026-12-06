@@ -51,7 +51,8 @@ The slot of no return (`getTheSlotOfNoReturn`, cardano-ledger f649f975 `Slot.hs:
 The script-context translator takes the ledger era through UTXOS and `Phase2` (#883): Alonzo's
 Byron-output omission, Babbage's refusal, its V1 reference-field restrictions and each era's validity
 interval are selected by era (`Alonzo/Plutus/TxInfo.hs:130-149,252-263`, `Babbage/TxInfo.hs:119-154,319-370`,
-cardano-ledger f649f975). `ScriptContextEraSuite` exercises UTXOS at mismatched versions;
+cardano-ledger f649f975). The era is the type of the rules that translate; `ScriptContextV1EraSuite`,
+`AlonzoPlutusContextSuite` and `BabbagePlutusContextSuite` hold each era's choices, and
 `ScriptContextUsualVersionSuite` preserves complete CBOR bytes at each usual version.
 
 Protocol-parameter updates and the decentralisation view follow the era, whatever its protocol

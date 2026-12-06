@@ -238,7 +238,8 @@ forger.
   minting, certifying, rewarding, voting and proposing, in the ledger's orders. Alonzo and Babbage
   reuse a duplicate certificate's first pointer; Conway and Dijkstra use its own position. The
   bootstrap-phase and protocol-11 checks, and the version handed to the evaluator, remain version
-  tests (`ScriptContextEraSuite`, `ScriptContextUsualVersionSuite`; #883).
+  tests (`ScriptContextUsualVersionSuite`; #883); the era is the type of the rules that translate,
+  each era's own suites holding its choices (`ScriptContextV1EraSuite`, `BabbagePlutusContextSuite`).
 - **Availability** (`Availability.scala` in `uplc`): the builtins, UPLC program versions and decoder bounds a
   script may use in each (language, protocol major), transcribed from plutus-ledger-api
   (`Common/Versions.hs`). `ScarabEvaluator` rejects a script that uses another builtin as a decode
