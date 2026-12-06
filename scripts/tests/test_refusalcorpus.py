@@ -84,7 +84,7 @@ class RecordedCorpus(unittest.TestCase):
 
 class Builds(unittest.TestCase):
     ELEVEN = ("cardano-node 11.1.3 - linux-x86_64 - ghc-9.6", "938cba990357ae7c4b7f95c8f75dd9d31174bbeb")
-    LEIOS = ("cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6", "78843ec2cf0b43fd323387224c60df66acc636c5")
+    LEIOS = ("cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6", "2d43d1c55d653dcdea665f638d24bc5a5349391a")
     LEIOS_W44 = ("cardano-node 11.2.0.164 - linux-x86_64 - ghc-9.6", "b004fe0c50913dcdaa827a98e68a43d0ccce152a")
 
     def test_the_release_line_by_version_and_the_leios_build_by_commit(self):
@@ -92,7 +92,7 @@ class Builds(unittest.TestCase):
         self.assertFalse(refusalcorpus.is_build("11.1", *self.LEIOS))
         self.assertTrue(refusalcorpus.is_build("leios-rc-2026w47", *self.LEIOS))
         self.assertFalse(refusalcorpus.is_build("leios-rc-2026w47", *self.ELEVEN))
-        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w47", self.LEIOS[0], "78843ec2" + "0" * 32))
+        self.assertFalse(refusalcorpus.is_build("leios-rc-2026w47", self.LEIOS[0], "2d43d1c5" + "0" * 32))
         # a corpus recorded under the Leios build's former name was recorded by that name's node
         self.assertTrue(refusalcorpus.is_build("leios-b004fe0c", *self.LEIOS_W44))
         self.assertFalse(refusalcorpus.is_build("leios-b004fe0c", *self.LEIOS))
