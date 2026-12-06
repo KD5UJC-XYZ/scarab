@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVotingDefect,
   TipCommittee,
   ValidationOutcome,
+  VoteTally,
   VoterElection,
   VotingKey,
   WhetherContinue
@@ -339,7 +340,14 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
                 if w.now > until(t) then (vs, rs :+ AddVoteResult.ArrivedTooLate)
                 else if !n.accepted.contains(t) then (vs, rs :+ AddVoteResult.NotAnnounced)
                 else if vs.contains(seat -> slotOf(t)) then (vs, rs :+ AddVoteResult.AlreadyKnown)
-                else (vs.updated(seat -> slotOf(t), t), rs :+ AddVoteResult.Added(null, None))
+                else
+                  (
+                    vs.updated(seat -> slotOf(t), t),
+                    rs :+ AddVoteResult.Added(
+                      VoteTally(Weight.zero, Weight.zero, Weight.zero),
+                      None
+                    )
+                  )
             }
             Some(
               if results.exists { case AddVoteResult.Added(_, _) => true; case _ => false } then
