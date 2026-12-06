@@ -97,7 +97,8 @@ object PreConwayPool:
     TestLedger.globals.copy(ledger =
       TestLedger.globals.ledger.copy(
         network = Network.of(BigInt(ctx.network)).getOrElse(fail(s"network ${ctx.network}")),
-        updateQuorum = ctx.updateQuorum
+        updateQuorum = ctx.updateQuorum,
+        referenceBuild = ctx.referenceBuild
       )
     )
 
