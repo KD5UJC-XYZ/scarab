@@ -319,6 +319,11 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
       TxSubmissionPolicy.bodies(served, Vector(a, Bytes(Vector.fill(32)(3.toByte)))),
       Left(Violation.RequestedUnavailableTx)
     )
+    // the unknown id first: the right fold reaches the served `a` first, which must not stand in for it
+    assertEquals(
+      TxSubmissionPolicy.bodies(served, Vector(Bytes(Vector.fill(32)(3.toByte)), a)),
+      Left(Violation.RequestedUnavailableTx)
+    )
     // a request the reference accepts: the approved rule refuses the body asked for again
     assertEquals(TxSubmissionPolicy.bodies(served, Vector(a)), Left(Violation.AlreadyRequested(a)))
     assertEquals(
