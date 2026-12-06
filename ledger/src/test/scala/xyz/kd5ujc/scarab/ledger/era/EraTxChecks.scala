@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import cats.Id
 import munit.Assertions.fail
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   LedgerDefect,
@@ -80,6 +80,64 @@ object EraTxChecks:
   private def conway(r: Read): ConwayTx = r match
     case Read.Parts(p)    => read("Conway's decoder")(ConwayTx.decode(p, layout))
     case Read.Envelope(b) => read("Conway's decoder")(ConwayTx.fromEnvelope(b, layout))
+
+  private def node(v: CborValue): Node = Node(v, Bytes.empty)
+
+  /** The map `bytes` encodes with the entries of the keys `fields` names replaced by theirs, or
+    * removed where none.
+    */
+  private def withFields(bytes: Bytes, fields: Seq[(Int, Option[CborValue])]): Bytes =
+    val keys = fields.map(_._1).toSet
+    val entries = read("a map")(Cbor.decode(bytes)).value match
+      case CborValue.Map(kvs) =>
+        kvs.filterNot((k, _) =>
+          k.value match
+            case CborValue.UInt(n) => keys.contains(n.toInt)
+            case _                 => false
+        ) ++ fields.flatMap((k, v) => v.map(x => (node(CborValue.UInt(BigInt(k))), node(x))))
+      case other => fail(s"not a map: $other")
+    read("the map")(Cbor.encode(CborValue.Map(entries)))
+
+  /** `parts` with the body's fields `fields` replaced, added or removed. */
+  def withBody(parts: Block.Transaction, fields: (Int, Option[CborValue])*): Block.Transaction =
+    parts.copy(body = withFields(parts.body, fields))
+
+  /** `parts` with the witness set's fields `fields` replaced, added or removed. */
+  def withWitnesses(
+      parts: Block.Transaction,
+      fields: (Int, Option[CborValue])*
+  ): Block.Transaction =
+    parts.copy(witnesses = withFields(parts.witnesses, fields))
+
+  /** The witness set's key of the Plutus scripts of `kind`. */
+  def witnessKey(kind: xyz.kd5ujc.scarab.ledger.ScriptKind): Int = kind match
+    case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1 => 3
+    case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2 => 6
+    case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV3 => 7
+    case other => fail(s"not a Plutus script of Conway: $other")
+
+  /** The array of the scripts' bytes `binaries`. */
+  def scriptList(binaries: Bytes*): CborValue =
+    CborValue.Arr(binaries.toVector.map(b => node(CborValue.ByteString(b))))
+
+  /** An output in the map form at the address `address`, of two ada, with the reference script of
+    * the language `language` (1 to 3 for Plutus V1 to V3) whose binary is `binary`.
+    */
+  def outputWithScript(address: Bytes, language: Int, binary: Bytes): CborValue =
+    val script = read("a script")(
+      Cbor.encode(
+        CborValue.Arr(
+          Vector(node(CborValue.UInt(BigInt(language))), node(CborValue.ByteString(binary)))
+        )
+      )
+    )
+    CborValue.Map(
+      Vector(
+        node(CborValue.UInt(0)) -> node(CborValue.ByteString(address)),
+        node(CborValue.UInt(1)) -> node(CborValue.UInt(2000000)),
+        node(CborValue.UInt(3)) -> node(CborValue.Tag(24, node(CborValue.ByteString(script))))
+      )
+    )
 
   /** Whether `era`'s decoder reads the transaction `r`: its refusal, or none. */
   def decoded(era: Era, r: Read): Either[EraTxError, Unit] =

@@ -48,24 +48,62 @@ class FlatEndingSuite extends FunSuite:
 
   private def params(protocol: Int) = c.params.copy(protocolMajor = BigInt(protocol))
 
-  private def env =
-    TxEnv(
-      c.slot,
-      189,
-      0,
-      evaluator = xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
-      decoder = xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder
+  /** The case's transaction as its era's decoder reads it, its Plutus witness scripts `witnesses`
+    * alone.
+    */
+  private def withScripts(witnesses: Script*): Block.Transaction =
+    era.EraTxChecks.withWitnesses(
+      Block.Transaction(
+        c.tx.body.raw,
+        c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
+        c.tx.auxiliary,
+        c.tx.isValid
+      ),
+      Vector(ScriptKind.PlutusV1, ScriptKind.PlutusV2, ScriptKind.PlutusV3).map(kind =>
+        era.EraTxChecks.witnessKey(kind) -> Option
+          .when(witnesses.exists(_.kind == kind))(
+            era.EraTxChecks.scriptList(
+              witnesses.filter(_.kind == kind).map(_.plutus.getOrElse(fail("no script bytes")))*
+            )
+          )
+      )*
     )
 
-  /** The verdict of the phase-1 script checks (`MalformedScriptWitnesses`,
-    * `MalformedReferenceScripts`) as the node reports it.
+  /** The phase-1 script checks of the era of `protocol` (`validateScriptsWellFormed`:
+    * `MalformedScriptWitnesses`, `MalformedReferenceScripts`) on `parts`, which that era's UTXOW
+    * runs.
     */
-  private def wellFormed(protocol: Int, tx: Tx): Either[LedgerFailure, Unit] =
-    TestLedger.verdict(
-      tx.body.id,
+  private def wellFormed(protocol: Int, parts: Block.Transaction) =
+    era.EraTxChecks
+      .wellFormed(
+        era.EraTxChecks.eraAt(protocol),
+        era.EraTxChecks.Read.Parts(parts),
+        params(protocol),
+        ScarabEvaluator.defaultDecoder,
+        c.spent ++ c.references
+      )
+      .getOrElse(fail(s"no well-formedness check at $protocol"))
+
+  /** The one failure of the witness script of the hash `h`, malformed. */
+  private def witnessMalformed(
+      h: Bytes
+  ): Either[LedgerDefect, Vector[era.rules.BabbageUtxowPredFailure[?]]] =
+    Right(
       Vector(
-        TxChecks.scriptsWellFormed(params(protocol), tx, env)(using
-          TestLedger.usualEra((params(protocol)).protocolMajor.toInt)
+        era.rules.BabbageUtxowPredFailure.MalformedScriptWitnesses[state.Babbage](
+          cats.data.NonEmptySet.fromSetUnsafe(scala.collection.immutable.SortedSet(h))
+        )
+      )
+    )
+
+  /** The one failure of the reference script of the hash `h`, malformed. */
+  private def referenceMalformed(
+      h: Bytes
+  ): Either[LedgerDefect, Vector[era.rules.BabbageUtxowPredFailure[?]]] =
+    Right(
+      Vector(
+        era.rules.BabbageUtxowPredFailure.MalformedReferenceScripts[state.Babbage](
+          cats.data.NonEmptySet.fromSetUnsafe(scala.collection.immutable.SortedSet(h))
         )
       )
     )
@@ -81,30 +119,29 @@ class FlatEndingSuite extends FunSuite:
   test("Babbage phase 1: a byte after the filler makes a witness or reference script malformed") {
     val bad = Script.plutus(ScriptKind.PlutusV2, trailing)
     for protocol <- Vector(7, 8) do
-      val witnessed = c.tx.copy(witnesses = c.tx.witnesses.copy(scripts = Vector(bad)))
       assertEquals(
-        wellFormed(protocol, witnessed),
-        Left(
-          LedgerFailure.Rejected(
-            witnessed.body.id,
-            PredicateFailure.utxow(UtxowFailure.MalformedScriptWitnesses(Set(bad.hash)))
-          )
-        ),
+        wellFormed(protocol, withScripts(bad)),
+        witnessMalformed(bad.hash),
         s"protocol $protocol"
       )
-      val output = c.tx.body.outputs.headOption.getOrElse(fail("fixture has no output"))
-      val referenced = c.tx.copy(
-        witnesses = c.tx.witnesses.copy(scripts = Vector.empty),
-        body = c.tx.body.copy(outputs = Vector(output.copy(scriptRef = Some(bad))))
+      // the script as the only output's reference script, no Plutus witness
+      val address = c.tx.body.outputs.headOption.getOrElse(fail("fixture has no output")).address
+      val referenced = era.EraTxChecks.withBody(
+        withScripts(),
+        1 -> Some(
+          xyz.kd5ujc.scarab.codec.Value.Arr(
+            Vector(
+              xyz.kd5ujc.scarab.codec.Node(
+                era.EraTxChecks.outputWithScript(address.raw, 2, trailing),
+                Bytes.empty
+              )
+            )
+          )
+        )
       )
       assertEquals(
         wellFormed(protocol, referenced),
-        Left(
-          LedgerFailure.Rejected(
-            referenced.body.id,
-            PredicateFailure.utxow(UtxowFailure.MalformedReferenceScripts(Set(bad.hash)))
-          )
-        ),
+        referenceMalformed(bad.hash),
         s"protocol $protocol"
       )
   }
@@ -112,19 +149,9 @@ class FlatEndingSuite extends FunSuite:
   test("Babbage phase 1: a byte after the CBOR item is a V2 remainder, a V3 refusal") {
     for protocol <- Vector(7, 8) do
       val kept = Script.plutus(ScriptKind.PlutusV2, remainder)
-      val tx = c.tx.copy(witnesses = c.tx.witnesses.copy(scripts = Vector(kept)))
-      assertEquals(wellFormed(protocol, tx), Right(()))
+      assertEquals(wellFormed(protocol, withScripts(kept)), Right(Vector.empty))
     val v3 = Script.plutus(ScriptKind.PlutusV3, remainder)
-    val tx = c.tx.copy(witnesses = c.tx.witnesses.copy(scripts = Vector(v3)))
-    assertEquals(
-      wellFormed(9, tx),
-      Left(
-        LedgerFailure.Rejected(
-          tx.body.id,
-          PredicateFailure.utxow(UtxowFailure.MalformedScriptWitnesses(Set(v3.hash)))
-        )
-      )
-    )
+    assertEquals(wellFormed(9, withScripts(v3)), witnessMalformed(v3.hash))
   }
 
   test("Alonzo phase 2: a byte after the filler fails a V1 script; a remainder does not") {
