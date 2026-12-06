@@ -12,11 +12,10 @@ name: PR policy
 # GitHub-rendered HTML are read as data to check a claimed local gate waiver against the triggering event. Bodies
 # stay in files and never enter the shell.
 #
-# In the merge queue (`merge_group`) the job reports the same check on the queue's commit and checks the event only
-# (scripts/pr_policy.py, "A merge group" says why): the event names no pull request, and where this check is required
-# the queue admits a pull request only once it passed on the pull request's head. The workflow file is the queue
-# commit's; the policy is checked out from the target branch, as on a pull request, and nothing of the queue's
-# commit is run.
+# In the merge queue (`merge_group`) the job reports the same check on the queue's commit: every pull request the
+# commit holds passes the policy again as it stands (scripts/merge_group_policy.py), since evidence can go after it
+# was queued without any event that runs this check. The workflow file is the queue commit's; the policy is checked
+# out from the target branch, as on a pull request, and nothing of the queue's commit is run.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited, ready_for_review]
@@ -35,7 +34,7 @@ jobs:
   metadata:
     name: PR title and promotion source
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out trusted default-branch policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,8 +158,11 @@ jobs:
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
             --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt" \
             --patch-series "$RUNNER_TEMP/patch-series.jsonl"
+      # Every pull request the group's commit holds passes the policy again, read anew from the API and git
+      # (scripts/merge_group_policy.py); a read that fails fails the group.
       - name: Validate the merge group
         if: github.event_name == 'merge_group'
         env:
+          GH_TOKEN: ${{ github.token }}
           SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
-        run: python3 scripts/pr_policy.py
+        run: python3 scripts/merge_group_policy.py --git-dir "$RUNNER_TEMP/merge-group.git"

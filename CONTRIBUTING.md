@@ -346,10 +346,14 @@ together do not both land. One whose group fails leaves the queue: fix or rebase
 workflow that reports a required check (`CHECKS` in `scripts/promotion_rules.py`) runs on `merge_group`, compares
 a group with its `base_sha` where it reads a diff, and always reports; `scripts/tests/test_required_checks.py`
 refuses a required name that no job reports, or that a merge group leaves out. On a merge group, the PR policy check
-checks the event's form only, so it must be one of the queue's required checks: the queue then admits a pull request
-only once that check passed on the pull request's own event (`scripts/pr_policy.py`, "A merge group"). The queue
-needs the squash merge method, one commit for each pull request: the scripts job, which may not read the event,
-compares the commit with its first parent.
+(`scripts/merge_group_policy.py`) finds the pull requests the group's commit holds from the queue's entries, checks
+that each entry's commit is its pull request's head as it stands, squashed, and runs the policy again on each of them
+as it stands: a review deleted or a head pushed after queuing fails the group, and so does anything it cannot read.
+The queue needs two settings for that: the squash merge method, one commit for each pull request (the policy binds
+each entry to its head through it, and the scripts job, which may not read the event, compares the commit with its
+first parent); and "Only merge non-failing pull requests", so that every entry of a group passes its own checks: with
+the other setting, a group merges when its last entry passes, and a later entry that changes only documentation can
+pass where an earlier one fails the checks its own change selects.
 
 Only the owner can waive an outstanding local gate, by explicitly confirming the particular case in
 the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,

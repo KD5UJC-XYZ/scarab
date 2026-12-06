@@ -1137,8 +1137,8 @@ def merge_group(**fields):
 
 
 class MergeGroupTests(unittest.TestCase):
-    """The merge queue's event is checked for its form, and reports the check the queue requires; the checks of a pull
-    request stay with the pull request's own event, which the queue requires before it admits one."""
+    """The merge queue's event is read for its form here; scripts/merge_group_policy.py checks every pull request of the
+    group again (test_merge_group_policy.py)."""
 
     def run_policy(self, event, mode=None):
         script = Path(__file__).resolve().parents[1] / "pr_policy.py"
@@ -1150,14 +1150,16 @@ class MergeGroupTests(unittest.TestCase):
                 env["SCARAB_PROMOTION_POLICY"] = mode
             return subprocess.run([sys.executable, str(script)], capture_output=True, text=True, env=env)
 
-    def test_a_well_formed_merge_group_passes_without_a_pull_request(self):
-        for mode in (None, "dev-only-main"):
+    def test_a_well_formed_merge_group_is_read_and_left_to_the_group_policy(self):
+        for mode in ("transition", "dev-only-main"):
             with self.subTest(mode=mode):
-                run = self.run_policy(merge_group(), mode)
-                self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual(json.loads(run.stdout)["mergeGroup"],
+                self.assertEqual(policy.check_merge_group(merge_group(), "example/scarab", 42, mode)["mergeGroup"],
                                  {"base": "main", "baseSha": GROUP_BASE, "headSha": GROUP_HEAD,
                                   "head": f"gh-readonly-queue/main/pr-8-{GROUP_BASE}"})
+        # this program never passes a merge group: scripts/merge_group_policy.py checks its pull requests
+        run = self.run_policy(merge_group())
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("scripts/merge_group_policy.py checks it", run.stderr)
         release = merge_group(base_ref="refs/heads/release/beta", head_ref="refs/heads/gh-readonly-queue/release/beta/x")
         self.assertEqual(policy.check_merge_group(release, "example/scarab", 42, "transition")["mergeGroup"]["base"],
                          "release/beta")
@@ -1189,8 +1191,8 @@ class MergeGroupTests(unittest.TestCase):
         for event, message in [(foreign, "event repository identity differs"),
                                ({"repository": {"id": 42}}, "missing pull-request number"),
                                ({"repository": {"id": 42}, "pull_request": {}}, "missing pull-request number"),
-                               (dict(merge_group(), pull_request=pull_request()), "not both"),
-                               (merge_group(head_sha="9" * 39), "no full commit in head_sha")]:
+                               (dict(merge_group(), pull_request=pull_request()), "merge_group_policy.py checks it"),
+                               (merge_group(head_sha="9" * 39), "merge_group_policy.py checks it")]:
             with self.subTest(message=message):
                 run = self.run_policy(event)
                 self.assertNotEqual(run.returncode, 0)
@@ -1215,7 +1217,8 @@ class MergeGroupTests(unittest.TestCase):
             with self.subTest(step=step["name"]):
                 if step["name"] == "Validate the merge group":
                     self.assertEqual(step["if"], "github.event_name == 'merge_group'")
-                    self.assertEqual(step["run"], "python3 scripts/pr_policy.py")
+                    self.assertEqual(step["run"],
+                                     'python3 scripts/merge_group_policy.py --git-dir "$RUNNER_TEMP/merge-group.git"')
                 else:
                     self.assertEqual(step["if"], "github.event_name == 'pull_request_target'")
                     self.assertTrue(reads_pull_request or "GITHUB_EVENT_PATH" in step["run"]

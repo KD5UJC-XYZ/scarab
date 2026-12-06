@@ -53,17 +53,11 @@ one may be reopened, so its entry may stay. A pull request
 that leaves the guard alone, and a promotion of `dev`, are not checked for this, so an entry that outlives its pull
 request never blocks other work. `--print-one-off-keys` prints the numbers the workflow asks the API for.
 
-A merge group (the merge queue's `merge_group` event, `check_merge_group`) is checked for its form only: the
-repository, the target branch, the queue's branch under `gh-readonly-queue/<target>/` and the full commits. The run
-reports the check the queue requires on its commit; it does not repeat the checks above, for these reasons. Where
-this check is a required check of the target (`CHECKS` in `promotion_rules.py`), the queue admits a pull request only
-once it passed on the pull request's head, on the pull request's own event. The event carries no pull request: no
-title, body, level, comments, reviews or changed paths, and GitHub's documentation states no way to name the pull
-requests of a group from it, so those checks could only fail there for what the event lacks, never for anything
-queuing changed. What changes after a pull request is queued is not seen there: an edit of its body runs this check
-again on the pull request's own event, but whether the queue then drops it is GitHub's, and a deleted or edited
-comment or review runs nothing. A re-check of each queued pull request at merge time is a gap of its own (#1664). An
-event that is neither a pull request nor a merge group fails.
+A merge group (the merge queue's `merge_group` event) carries no pull request, so this program refuses it:
+`scripts/merge_group_policy.py` checks it, by the event's form (`check_merge_group`: the repository, the target
+branch, the queue's branch under `gh-readonly-queue/<target>/` and the full commits) and then by the checks above on
+every pull request the group's commit holds, read anew. An event that is neither a pull request nor a merge group
+fails.
 """
 import argparse
 import ast
@@ -817,7 +811,7 @@ QUEUE_PREFIX = "refs/heads/gh-readonly-queue/"
 def check_merge_group(event, repository, repository_id, mode):
     """The form of a merge group event (`merge_group`): the repository the runner trusts, the target branch
     (`base_ref`, `refs/heads/<branch>`), the queue's branch for it (`head_ref`, under `gh-readonly-queue/<branch>/`) and
-    the full commits of both sides; the checks of a pull request are not repeated (the module's "A merge group")."""
+    the full commits of both sides. `scripts/merge_group_policy.py` then checks the group's pull requests."""
     require(mode in MODES, "unknown promotion policy mode")
     require(isinstance(repository, str) and REPOSITORY.fullmatch(repository), "invalid repository identity")
     require(type(repository_id) is int and repository_id > 0, "repository ID must be a positive integer")
@@ -877,9 +871,8 @@ def main():
     require(isinstance(event, dict) and isinstance(event.get("repository"), dict)
             and event["repository"].get("id") == args.repository_id,
             "event repository identity differs from the trusted runner")
-    if "merge_group" in event:
-        print(json.dumps(check_merge_group(event, args.repository, args.repository_id, args.mode), sort_keys=True))
-        return
+    require("merge_group" not in event, "a merge group carries no pull request: scripts/merge_group_policy.py checks "
+            "it, every pull request of the group read anew")
     pr = event.get("pull_request", {})
     if args.print_carry_ranges:
         files = changed_paths(args.files_nul.read_bytes()) if args.files_nul and args.files_nul.is_file() else []
