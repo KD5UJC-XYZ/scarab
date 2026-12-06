@@ -1,8 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
+import cats.data.NonEmptySet
 import munit.FunSuite
-import xyz.kd5ujc.scarab.ledger.*
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, Tx as FlatTx, TxIn}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraTxWits,
+  EraUTxO,
+  PreConwayPool,
+  StoredTxOut,
+  Tx,
+  TxLevel,
+  UTxOs
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxow
+import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Empty, EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The key witnesses a transaction needs include those of its collateral inputs, whether or not it
   * has redeemers, in every era that has collateral (Alonzo on): `getShelleyWitsVKeyNeededNoGov`
@@ -10,7 +28,9 @@ import xyz.kd5ujc.scarab.ledger.*
   * `spendableInputsTxBodyF` input, which is the inputs and the collateral inputs
   * (`Alonzo/TxBody.hs` `allInputsTxBodyF`, `Babbage/TxBody.hs` `babbageSpendableInputsTxBodyF`,
   * `Conway/TxBody.hs` `spendableInputsTxBodyF`), and `getAlonzoWitsVKeyNeeded` /
-  * `getConwayWitsVKeyNeeded` add only more keys. These tests call the production UTXOW checks.
+  * `getConwayWitsVKeyNeeded` add only more keys. These tests call each era's UTXOW predicate
+  * (`validateNeededWitnesses`, `Shelley/Rules/Utxow.hs:409-423`) on the transaction its decoder
+  * read.
   */
 class CollateralWitnessSuite extends FunSuite:
   private val alice = TestLedger.key()
@@ -19,14 +39,12 @@ class CollateralWitnessSuite extends FunSuite:
   private val fee = BigInt(200)
   private val input = TestLedger.txIn(0)
   private val collateral = TestLedger.txIn(1)
-  private val utxo = Utxo.fromMap(
-    Map(
-      input -> TestLedger.out(alice.address(), funds),
-      collateral -> TestLedger.out(bob.address(), funds)
-    )
+  private val stored = Map(
+    input -> TestLedger.out(alice.address(), funds),
+    collateral -> TestLedger.out(bob.address(), funds)
   )
 
-  private def transaction(signers: Vector[TestLedger.Key], coll: Vector[TxIn]): Tx =
+  private def transaction(coll: Vector[TxIn]): FlatTx =
     TestLedger.tx(
       TestLedger.body(
         "collateral-witness",
@@ -35,40 +53,58 @@ class CollateralWitnessSuite extends FunSuite:
         fee,
         collateral = coll
       ),
-      signers
+      Vector.empty
     )
 
-  private def check(major: Int, tx: Tx) =
-    val pp = TestLedger.params(major)
-    TestLedger.verdict(
-      tx.body.id,
-      Utxow.checks(UtxoEnv(TestLedger.env, pp, ()), Map.empty, StAnnTx(tx, utxo), Test.pass)(using
-        TestLedger.usualEra(major)
+  /** `validateNeededWitnesses` of the era `E` on the transaction spending `input` with the
+    * collateral `coll`, signed by `signers`, read by the era's decoder: the failure, if any.
+    */
+  private def check[E <: EraTag](
+      decode: Block.Transaction => Either[?, Tx[TxLevel.Top, E]],
+      signers: Vector[TestLedger.Key],
+      coll: Vector[TxIn]
+  )(using
+      u: EraUTxO[E],
+      era: ShelleyBasedEra[E],
+      s: StoredTxOut[E]
+  ): Option[List[MissingVKeyWitnessesUTXOW[E]]] =
+    val tx = decode(PreConwayPool.parts(transaction(coll), signers))
+      .fold(e => fail(s"the era's decoder: $e"), identity)
+    val utxo = UTxOs.fromStored[E](stored).fold(e => fail(s"$e"), identity)
+    Test
+      .failures(
+        ShelleyUtxow.validateNeededWitnesses[E, TxLevel.Top](
+          EraTxWits
+            .keyHashWitnessesTxWits[E](u.txOf.wits[TxLevel.Top](tx)(using u.txOf.bodyOf.top))(using
+              u.txOf.witsOf
+            ),
+          Empty.certState[E],
+          utxo,
+          u.txOf.body[TxLevel.Top](tx)(using u.txOf.bodyOf.top)
+        )(using u, u.txOf.bodyOf.top)
       )
-    )
+      .map(_.toNonEmptyList.toList)
 
-  for major <- Vector(5, 6, 7, 8, 9, 10, 11) do
-    test(s"protocol $major: a collateral input's key must sign, with no redeemers") {
-      val tx = transaction(Vector(alice), Vector(collateral))
-      assert(tx.witnesses.redeemers.isEmpty)
-      assertEquals(
-        check(major, tx),
-        Left(
-          LedgerFailure.Rejected(
-            tx.body.id,
-            PredicateFailure.utxow(UtxowFailure.MissingVKeyWitnesses(Set(bob.hash)))
-          )
-        )
-      )
+  private def missing[E <: EraTag](key: Bytes): Option[List[MissingVKeyWitnessesUTXOW[E]]] =
+    Some(List(MissingVKeyWitnessesUTXOW[E](NonEmptySet.one(key)(using cats.Order.fromOrdering))))
+
+  private def eraCases[E <: EraTag](
+      name: String,
+      decode: Block.Transaction => Either[?, Tx[TxLevel.Top, E]]
+  )(using EraUTxO[E], ShelleyBasedEra[E], StoredTxOut[E]): Unit =
+    test(s"$name: a collateral input's key must sign, with no redeemers") {
+      assert(transaction(Vector(collateral)).witnesses.redeemers.isEmpty)
+      assertEquals(check[E](decode, Vector(alice), Vector(collateral)), missing[E](bob.hash))
     }
 
-    test(s"protocol $major: signing the collateral input's key satisfies the witnesses") {
-      assertEquals(
-        check(major, transaction(Vector(alice, bob), Vector(collateral))),
-        Right(())
-      )
+    test(s"$name: signing the collateral input's key satisfies the witnesses") {
+      assertEquals(check[E](decode, Vector(alice, bob), Vector(collateral)), None)
     }
 
-    test(s"protocol $major: a transaction without collateral needs only its inputs' keys") {
-      assertEquals(check(major, transaction(Vector(alice), Vector.empty)), Right(()))
+    test(s"$name: a transaction without collateral needs only its inputs' keys") {
+      assertEquals(check[E](decode, Vector(alice), Vector.empty), None)
     }
+
+  eraCases[Alonzo]("Alonzo", AlonzoTx.decode(_, StateLayout.Node11_1))
+  eraCases[Babbage]("Babbage", BabbageTx.decode(_, StateLayout.Node11_1))
+  eraCases[Conway]("Conway", ConwayTx.decode(_, StateLayout.Node11_1))
