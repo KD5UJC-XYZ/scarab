@@ -91,20 +91,24 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
       marks: Vector[(Bytes, Boolean)],
       txids: List[Bytes]
   ): Either[Violation, Vector[(Bytes, Boolean)]] =
+    // the reference's verdict on the whole request first; the approved rule only on one it accepts
     txids
-      .foldRight[Either[Violation, (Set[Bytes], Vector[(Bytes, Boolean)])]](
-        Right((Set.empty, marks))
-      ) {
+      .foldRight[Either[Violation, Set[Bytes]]](Right(Set.empty)) {
         case (_, failed @ Left(_)) => failed
-        case (txid, Right((seen, window))) =>
+        case (txid, Right(seen)) =>
           if seen(txid) then Left(Violation.DuplicateTxIds(txid))
-          else if !window.exists(_._1 == txid) then Left(Violation.RequestedUnavailableTx)
-          else
+          else if !marks.exists(_._1 == txid) then Left(Violation.RequestedUnavailableTx)
+          else Right(seen + txid)
+      }
+      .flatMap(_ =>
+        txids.foldRight[Either[Violation, Vector[(Bytes, Boolean)]]](Right(marks)) {
+          case (_, failed @ Left(_)) => failed
+          case (txid, Right(window)) =>
             window.indexWhere((t, asked) => t == txid && !asked) match
               case -1 => Left(Violation.AlreadyRequested(txid))
-              case at => Right((seen + txid, window.updated(at, (txid, true))))
-      }
-      .map(_._2)
+              case at => Right(window.updated(at, (txid, true)))
+        }
+      )
 
   /** The reference's constructor of a refusal of Scarab's, where it has one. */
   private def asReference(violation: Violation): Option[Refusal] = violation match
@@ -225,12 +229,15 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
         // Scarab gives the reference's verdict and reason, but under the approved rule
         val exact = scarab.left.toOption == expected.left.toOption &&
           scarab.toOption.map(_.map(a => (a.id, a.requested))) == expected.toOption
-        // and differs from the reference only by a body asked for again
-        val narrow = scarab.left.toOption.flatMap(asReference) == reference ||
-          scarab.left.toOption.exists {
-            case Violation.AlreadyRequested(_) => true
-            case _                             => false
-          }
+        // and differs from the reference only by a body asked for again, on a request the reference
+        // accepts: a refusal of the reference's is Scarab's, with its reason
+        val narrow =
+          if reference.nonEmpty then scarab.left.toOption.flatMap(asReference) == reference
+          else
+            scarab.isRight || scarab.left.toOption.exists {
+              case Violation.AlreadyRequested(_) => true
+              case _                             => false
+            }
         // against c45735a5, also by D1: a refusal there is one here, and a refusal here that
         // c45735a5 does not make names an id twice or one asked for again
         val againstLinked = linked.isEmpty || scarab.isLeft
@@ -274,6 +281,30 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
       val result = run(steps)
       Prop(result.held) :| result.failures.mkString("\n")
     }
+
+  test(
+    "a refusal of the reference's is never the approved rule's: an id asked twice, once already served"
+  ):
+    // after `a` was served once and stays unacknowledged, `[a, a]` is the reference's duplicate (`lookupTxIds`,
+    // `TxSubmission/Outbound.hs:242-261`, ouroboros-network 7732e7ec), never `AlreadyRequested`
+    val a = Bytes(Vector.fill(32)(1.toByte))
+    val b = Bytes(Vector.fill(32)(2.toByte))
+    val served = Vector(Advertised(a, requested = true), Advertised(b))
+    assertEquals(TxSubmissionPolicy.bodies(served, Vector(a, a)), Left(Violation.DuplicateTxIds(a)))
+    assertEquals(
+      TxSubmissionPolicy.bodies(served, Vector(a, b, a)),
+      Left(Violation.DuplicateTxIds(a))
+    )
+    assertEquals(
+      TxSubmissionPolicy.bodies(served, Vector(a, Bytes(Vector.fill(32)(3.toByte)))),
+      Left(Violation.RequestedUnavailableTx)
+    )
+    // a request the reference accepts: the approved rule refuses the body asked for again
+    assertEquals(TxSubmissionPolicy.bodies(served, Vector(a)), Left(Violation.AlreadyRequested(a)))
+    assertEquals(
+      TxSubmissionPolicy.bodies(served, Vector(b)).map(_.map(_.requested)),
+      Right(Vector(true, true))
+    )
 
   test("the generated requests reach every refusal of the reference, and both exceptions"):
     val parameters = Gen.Parameters.default
