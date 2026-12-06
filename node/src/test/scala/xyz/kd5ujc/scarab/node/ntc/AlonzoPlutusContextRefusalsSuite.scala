@@ -207,6 +207,8 @@ class AlonzoPlutusContextRefusalsSuite
   /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
   private val witsRecording =
     xyz.kd5ujc.scarab.ledger.FlatChecks("alonzo-plutus-context-refusals.jsonl")
+  override protected def recordings: Vector[xyz.kd5ujc.scarab.ledger.Recording] =
+    Vector(recording, witsRecording)
 
   recordedTestIn(witsRecording)(
     "corpora-wits",

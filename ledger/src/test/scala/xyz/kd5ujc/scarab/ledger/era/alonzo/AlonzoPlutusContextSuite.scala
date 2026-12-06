@@ -71,6 +71,8 @@ class AlonzoPlutusContextSuite
 
   /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
   private val witsRecording = xyz.kd5ujc.scarab.ledger.FlatChecks("alonzo-plutus-context.jsonl")
+  override protected def recordings: Vector[xyz.kd5ujc.scarab.ledger.Recording] =
+    Vector(recording, witsRecording)
   private val t = EraTx.alonzo
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
   private val u = EraUTxO.alonzo

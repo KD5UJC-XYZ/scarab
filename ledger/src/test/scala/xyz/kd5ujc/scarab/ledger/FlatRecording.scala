@@ -207,6 +207,12 @@ trait FlatRecorded extends munit.FunSuite:
   /** The suite's own recording, of the tests [[recordedTest]] registers. */
   protected def recording: Recording = Recording(recordingDir, recordingName)
 
+  /** Every recording the suite's tests are held to, declared apart from the tests: its own, and the
+    * further ones [[recordedTestIn]] names. Each is read whole, so that a recording whose last test
+    * was removed fails the suite rather than going unread.
+    */
+  protected def recordings: Vector[Recording] = Vector(recording)
+
   private val expected =
     scala.collection.concurrent.TrieMap.empty[Recording, Map[String, Vector[String]]]
 
@@ -232,11 +238,13 @@ trait FlatRecorded extends munit.FunSuite:
       .getOrElse(fail(s"$name: no recorded test of that tag"))
 
   // every test of a recording is one of the suite's: a recorded test removed leaves its rows
-  // unchecked, which this refuses; the suite's own recording is read even where no test of it is
-  // registered
+  // unchecked, which this refuses; every recording the suite declares is read, even where no test
+  // of it is registered, and a test held to one it does not declare fails
   test("every test the recording holds is one of the suite's") {
     val all = registered.asScala.toVector
-    (recording +: all.map(_._2)).distinct.foreach { r =>
+    val undeclared = all.map(_._2).distinct.filterNot(recordings.contains)
+    assertEquals(undeclared, Vector.empty[Recording], "recordings the suite does not declare")
+    recordings.distinct.foreach { r =>
       val tags = expectedOf(r).keySet.map(_.takeWhile(_ != '|'))
       val mine = all.collect { case (name, `r`) => name }.toSet
       assertEquals(tags -- mine, Set.empty[String], s"${r.name}: recorded tests no test runs")
