@@ -33,6 +33,22 @@ A cell is:
 - `G<n>:<digest>` for a sweep recorded as one row (`recordedGroup`): the digest of its `n` judgments' keys and cells
   in order, one per line.
 
+What the flat rules gave too, and what the era rules gave alone. The flat rules gave the same verdict, failures
+(in the flat form each era failure projects to) and state as each `R:` and `A:` cell's first part; the parts
+they had no counterpart of were recorded as the era rules gave them, once the rest agreed:
+
+- the events in `A:` cells (the flat rules told none), and the counters where the flat rules kept them alike;
+- a `:B:` cell where the flat encoder had no encoding of the failures (where it had one, the two were equal);
+- `alonzo-utxo.jsonl`'s `missing input` row: the flat rules gave those failures and, before them, a
+  translation failure of the scripts' context, a Gap of the flat UTXOS that Alonzo's UTXOS does not record;
+- `mempool-intervention.jsonl`'s row: the era pool's reply, which nests the failure as the reference does,
+  the flat pool's ending in the same bytes after another nesting;
+- `delegs-corpus-*.jsonl`'s `certificates` rows: counts of the certificates judged;
+- `earlier-mempool.jsonl`'s `case` rows: the era pool's reply, which the suite holds to the reference's bytes.
+
+A failure of a script holds its cause's term (`Cause`), whose text is `Cause` alone: the cells do not tell two
+terms apart, as the flat comparison, which compared a cause without its term, did not.
+
 A cell of a value is the digest of its canonical text (`FlatRecording.canonical`: a case class by its name and
 fields, a map's entries and a set's elements sorted, a sequence in its order; a value with no text of its own fails
 the recording). A digest is the first 16 hex digits of the SHA-256 of the bytes it names.

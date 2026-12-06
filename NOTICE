@@ -83,9 +83,9 @@ removed. They are distributed under this project's Apache-2.0 license; no third-
 no key is included.
 
 fixtures/pre-conway-flat-rules contains digests of the failures, ledger states, events, counters and
-refusal bytes that Scarab's own former flat transaction rules (its flat LEDGER and the rules under it,
-of Shelley to Babbage) gave on its test cases and on the recorded corpora's cases of those eras, as
-the era rules gave them too, recorded by this project's Apache-2.0 tests before the flat rules were
+refusal bytes that Scarab's era rules of Shelley to Babbage gave on its test cases and on the recorded
+corpora's cases of those eras where its own former flat transaction rules (its flat LEDGER and the
+rules under it) gave the same, recorded by this project's Apache-2.0 tests before the flat rules were
 removed. They are distributed under this project's Apache-2.0 license; no third-party material and
 no key is included.
 
