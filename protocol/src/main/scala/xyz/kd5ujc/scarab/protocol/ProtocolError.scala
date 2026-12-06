@@ -7,7 +7,6 @@ import xyz.kd5ujc.scarab.codec.DomainError
 enum ProtocolError extends DomainError:
   case AckExceedsOutstandingInventory(acknowledged: Int, outstanding: Int)
   case ArrayLimitExceeded
-  case BatchLimitExceeded(actual: Int, maximum: Int)
   case BlockFetchIsTerminal
   case BlockPointOrderMismatch
   case ByronHeaderRequiresItsWrapper
@@ -197,7 +196,6 @@ enum ProtocolError extends DomainError:
   def message: String = this match
     case AckExceedsOutstandingInventory(_, _)   => "ack exceeds outstanding inventory"
     case ArrayLimitExceeded                     => "array limit exceeded"
-    case BatchLimitExceeded(_, _)               => "batch limit exceeded"
     case BlockFetchIsTerminal                   => "BlockFetch is terminal"
     case BlockPointOrderMismatch                => "block point/order mismatch"
     case ByronHeaderRequiresItsWrapper          => "Byron header requires its wrapper"

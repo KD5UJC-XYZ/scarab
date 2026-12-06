@@ -115,7 +115,7 @@ class PeerSuite extends ScalaCheckSuite:
     assertEquals(
       classified(
         NetworkError.TxSubmission(
-          xyz.kd5ujc.scarab.network.TxSubmissionPolicy.Violation.Outstanding(10, 1)
+          xyz.kd5ujc.scarab.network.TxSubmissionPolicy.Violation.RequestedTooManyTxids(1, 10, 10)
         )
       ),
       FailureClass.Misbehaved
