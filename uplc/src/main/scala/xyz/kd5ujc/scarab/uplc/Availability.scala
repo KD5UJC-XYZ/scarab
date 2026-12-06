@@ -11,9 +11,11 @@ import xyz.kd5ujc.scarab.uplc.DefaultFun.*
   *
   * Plutus 1.71.0.0 (`261766ad`) changes only the program versions ([[versionIntroductions]]): the
   * builtins, the bounds and the decoders are 1.70.0.0's. A script's builtins and versions are those
-  * of the language it is evaluated as ([[PlutusLanguage.evaluatedAs]]): cardano-ledger 9df9f98c
-  * decodes a V4 script with plutus's V3 functions. Plutus's own V4 rows are transcribed too
-  * ([[introductions]]); from protocol 12, the first at which a V4 script decodes, they equal V3's.
+  * of the language it is evaluated as ([[PlutusLanguage.evaluatedAs]]): Scarab decodes a V4 script
+  * with plutus's V3 functions, as cardano-ledger 9df9f98c did, where fa5547e6 decodes it with V4's
+  * (`PV4.deserialiseScript`, `Plutus/Language.hs:597-598` at fa5547e6), a difference #1573 records
+  * as equal at protocol 12. Plutus's own V4 rows are transcribed too ([[introductions]]); from
+  * protocol 12, the first at which a V4 script decodes, they equal V3's.
   */
 object Availability:
 
