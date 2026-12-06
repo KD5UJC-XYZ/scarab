@@ -40,17 +40,15 @@ this is the order of work.
    (`gh pr comment <number> --body-file <file>`), or as the body of a pull request review
    (`gh pr review <number> --comment --body-file <file>`), which is the way on a workspace fork of a security
    advisory, where comments are not taken.
-7. Fill in the body's "Independent review" section: the link to the posted review
-   (`.../pull/<number>#issuecomment-<id>` or `#pullrequestreview-<id>`), the verdict and the disposition of each
-   finding in a line. For a pull request created at or after the cutoff (CONTRIBUTING.md, "Independent review"), a
-   review written only in the section does not count; the summary there goes beside the link.
+7. Leave the description alone: it holds no review, no summary and no link. The posted review and the comments
+   beside it are the record, and the PR policy check reads them there (CONTRIBUTING.md, "Independent review").
 8. If the fixes changed more than wording, run a second, shorter review scoped to the fix commits, through the
    script at the same level with `--base <the head the last review covered>` (the floor still comes from the whole
-   pull request), and record it the same way, linked beside the first. After a rebase that changes the diff, the
-   review covers the new head.
+   pull request), and post it the same way. The check requires a review of the final head: after any later commit,
+   a rebase included, run the review of the commits since the last reviewed head (`--base` that head) and post it.
 
 A contributor who is not an agent asks a maintainer or another contributor for the review, who submits it as a
-GitHub review of the pull request (`gh pr review`, or the review form on the pull request's page); its link
-(`#pullrequestreview-<id>`) goes in the section, and steps 5 to 8 are the same. For a pull request created at or
+GitHub review of the pull request (`gh pr review`, or the review form on the pull request's page), and steps 5 to 8
+are the same. For a pull request created at or
 after the cutoff (CONTRIBUTING.md, "Independent review"), the check counts a person's review only in that form,
 submitted by someone other than the author.

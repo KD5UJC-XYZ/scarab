@@ -270,8 +270,12 @@ def check_review(pr, level=None, files=(), evidence=None):
     (`review_link`), or, for a pull request created before `STAMP_CUTOFF`, the review written in the section itself
     (`inline_review`); that form ends at the cutoff. Another link, such as the attribution line a body ends with, which
     falls in its last section, is not a review. A pull request held to the stamp (`stamp_required`) must link its
-    review, beside any prose, and passes `check_stamps`, given its comments and reviews (`evidence`)."""
+    review, beside any prose, and passes `check_stamps`, given its comments and reviews (`evidence`). From
+    `POSTED_CUTOFF` the review is only posted: `check_posted_review`."""
     if pr.get("draft") is True:
+        return
+    if posted_review_required(pr):
+        check_posted_review(pr, level, files, evidence)
         return
     text, link = rendered_section(pr.get("body"), REVIEW), review_link(pr)
     linked = [] if text is None or link is None else [
@@ -311,6 +315,77 @@ def stamp_required(pr):
     except ValueError:
         return True
     return created >= STAMP_CUTOFF
+
+
+POSTED_CUTOFF = STAMP_CUTOFF
+
+
+def posted_review_required(pr):
+    """Whether the pull request's review is only posted on it and judged from there (`check_posted_review`): one held
+    to the stamp (`stamp_required`) from `POSTED_CUTOFF`. On 2026-12-06 the owner set the rule: reviews are comments,
+    never the description; and a review must cover the final head (#1666 passed with its last commits unreviewed)."""
+    return stamp_required(pr)
+
+
+def head_matches(stamped, sha):
+    """Whether a stamp's `head` (or `from`) names `sha`: the full commit, or a prefix of at least 7 characters."""
+    return (isinstance(stamped, str) and isinstance(sha, str) and len(stamped) >= 7 and len(sha) >= 7
+            and (sha.lower().startswith(stamped.lower()) or stamped.lower().startswith(sha.lower())))
+
+
+def check_posted_review(pr, level, files, evidence):
+    """The independent review of a pull request held to `posted_review_required`: posted on it, as comments or pull
+    request reviews (`evidence`), never in its description, and covering its final head. The description has no
+    "Independent review" section. The review passes when a submitted review by a person other than the author
+    (`person_review`) exists, or when the stamps of `codex_review.py` among the comments and submitted reviews form a
+    chain: one names the pull request's head (`head=`), and each review of the fix commits (`scope=fixes`) starts at
+    the head another stamp names (`from=`), down to a review of the whole diff (`scope=full`, or a stamp without a
+    scope); a commit after the last reviewed head, a rebase among them, breaks it. Every stamp of the chain meets
+    `codex_review.stamp_problem` for the stated level and the changed files."""
+    require(rendered_section(pr.get("body"), REVIEW) is None,
+            'the independent review is posted on the pull request as comments or pull request reviews, never written '
+            'or linked in its description: remove the "## Independent review" section (CONTRIBUTING.md, '
+            '"Independent review")')
+    require(evidence is not None, "the comments and reviews of the pull request were not read (--comments, --reviews), "
+            "so its review cannot be checked")
+    comments, reviews = evidence
+    author = (pr.get("user") or {}).get("id")
+    if any(person_review(item, author) for item in reviews):
+        return
+    stamps = []
+    for kind, group in (("comment", comments), ("review", reviews)):
+        for item in group:
+            if kind == "review" and item.get("state") not in SUBMITTED:
+                continue
+            where = f"the {kind} {item.get('id')}"
+            try:
+                fields = codex_review.stamp_of(item.get("body"))
+            except codex_review.ReviewError as error:
+                raise PolicyError(f"{where}: {error}") from error
+            if fields is not None:
+                stamps.append((where, fields))
+    head = (pr.get("head") or {}).get("sha")
+    covering = [s for s in stamps if head_matches(s[1].get("head"), head)]
+    named = ", ".join(sorted({str(f.get("head", "none"))[:9] for _, f in stamps})) or "none"
+    require(covering, f"no review covers the final head {str(head)[:9]}: run scripts/codex_review.py on it (a review of "
+            "the whole diff, or of the commits since the last reviewed head with --base that head) and post it on the "
+            f"pull request; the reviewed heads are: {named} (CONTRIBUTING.md, \"Independent review\")")
+    where, fields = covering[-1]
+    chain, seen = [(where, fields)], set()
+    while fields.get("scope", "full") != "full":
+        start = fields.get("from")
+        require(start and start not in seen, f"{where}: a review of the fix commits with no review before it to start "
+                "from (its from= names no reviewed head)")
+        seen.add(start)
+        before = [s for s in stamps if head_matches(s[1].get("head"), start)]
+        require(before, f"{where} reviews the commits from {str(start)[:9]}, and no review covers {str(start)[:9]}: "
+                "the commits before it are unreviewed (CONTRIBUTING.md, \"Independent review\")")
+        where, fields = before[-1]
+        chain.append((where, fields))
+    for where, fields in chain:
+        problem = codex_review.stamp_problem(fields, level, files)
+        require(problem is None, f"{where}: {problem}; run the review again with scripts/codex_review.py "
+                "(CONTRIBUTING.md, \"Independent review\")")
 
 
 def person_review(review, author):
