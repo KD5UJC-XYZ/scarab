@@ -45,8 +45,13 @@ consensus). The inventories on that path are **binding**; one that starts at the
       - `not-applicable`: `reason`, one of REASONS, and `why` (a whole file is a module rule of the scope);
       - `gap`: `issue`, the link of the Scarab issue that tracks it;
     with an optional `note`; and a decision for an id that the list does not hold;
-  * in a binding inventory, an item that no decision and no module rule decides, a `scarab` file that does not
-    exist, and a suite that no test source defines.
+  * a decision (any inventory, pending included: a decision says what the tree does now) whose `scarab` file does
+    not exist, or whose suite no test source defines;
+  * in a binding inventory, an item that no decision and no module rule decides;
+  * a `ReferenceBuild` case renamed under the public name a case of the base had (a build keeps its case, which
+    keys its inventories and its scope);
+  * a module rule without `globs`, its reason class and why, or with an `except` that is not a non-empty list of
+    globs.
 
 A pending inventory may hold undecided items: it is reported with its counts and passes.
 
@@ -116,9 +121,12 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
                 problems.append(f'{where}: otherPins {revision} is a commit {ri.PINS} registers for {name}, '
                                 'with why')
         for rule in repository.get('rules', []):
-            if set(rule) != RULE_FIELDS or not strings(rule['globs']) or not rule['globs'] \
-                    or rule['reason'] not in REASONS or not isinstance(rule['why'], str) or not rule['why'].strip():
-                problems.append(f'{where}: a rule needs `globs`, a `reason` of {", ".join(REASONS)} and a `why`')
+            if not RULE_FIELDS <= set(rule) <= RULE_FIELDS | {'except'} or not strings(rule['globs']) \
+                    or not rule['globs'] or rule['reason'] not in REASONS or not isinstance(rule['why'], str) \
+                    or not rule['why'].strip() or ('except' in rule and (not strings(rule['except'])
+                                                                       or not rule['except'])):
+                problems.append(f'{where}: a rule needs `globs`, a `reason` of {", ".join(REASONS)} and a `why`, and '
+                                'may list the files of its globs it does not decide in `except`')
     for build in builds:
         if build not in scope.get('builds', {}):
             problems.append(f'ReferenceBuild.{build} has no build in {ri.SCOPE}: give it its slots and its baseline, '
@@ -232,6 +240,18 @@ def base_pins(base: Base) -> dict[str, dict[str, str]] | None:
 
 
 ROLLBACKS = 'https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7448513239'
+
+
+def check_renamed(base_text: str | None, text: str) -> list[str]:
+    """A build keeps its Scala case: its inventories and its scope are keyed by the case's name, so a case renamed
+    under the same public name would start a build with no history. Removing a build (a retirement) is not a rename."""
+    if base_text is None:
+        return []
+    before, now = ri.reference_build_names(base_text), ri.reference_build_names(text)
+    return [f'ReferenceBuild.{case}: build "{public}" was ReferenceBuild.{old} at the base; a build keeps its case '
+            'name, which keys its inventories and its scope (renames are not supported yet, #1664)'
+            for case, public in now.items() for old, was in before.items()
+            if was == public and old != case and old not in now]
 
 
 def check_movement(before: dict[str, dict[str, str]], found_chains: dict[str, ri.Chain],
@@ -463,7 +483,8 @@ def check_inventory(inventory: ri.Inventory, scope: dict, binding: bool, latest:
             problems.append(f'{name}: decision for {key}, which the list does not hold')
             continue
         problems.extend(f'{name}: {p}' for p in check_decision(key, decision, items[key].list))
-        if binding and known_suites is not None and isinstance(decision, dict):
+        # a pending inventory's evidence too: a decision says what the tree does now, never what a re-pin will bring
+        if known_suites is not None and isinstance(decision, dict):
             for path in decision.get('scarab', []) if isinstance(decision.get('scarab'), list) else []:
                 if isinstance(path, str) and not (root / path.split('#', 1)[0]).is_file():
                     problems.append(f'{name}: {key}: no Scarab file {path.split("#", 1)[0]}')
@@ -495,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
         base = Base(ROOT, dict(os.environ))
         base_scope = base.json(ri.SCOPE)
         before = base_pins(base)
+        renamed = check_renamed(base.show(ri.REFERENCE_BUILD), (ROOT / ri.REFERENCE_BUILD).read_text())
     except ri.InventoryError as error:
         print(f'reference inventory: {error}')
         return 1
@@ -502,6 +524,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f'not compared with the base: {base.reason}')
     elif base_scope is not None:
         problems.extend(check_baselines(scope, base_scope))
+    problems.extend(renamed)
     if problems:
         print('\n'.join(problems))
         return 1

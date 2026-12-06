@@ -76,7 +76,7 @@ PINS = 'docs/data/reference-pins.json'
 REPOSITORY = 'KD5UJC-XYZ/scarab'
 # The version of the unit reading: raise it with any change to haskell_definitions.py or `units_of` that changes a
 # key or a digest, so that every inventory made before is seen to be stale.
-READER = 3
+READER = 4
 UNITS_SCHEMA = 'scarab-reference-inventory-units-v1'
 DECISIONS_SCHEMA = 'scarab-reference-inventory-v1'
 # The pins of a `ReferenceBuild` value, in the order `ReferenceBuild.Pins` takes them.
@@ -165,6 +165,11 @@ def parse_reference_builds(text: str) -> dict[str, dict[str, str]]:
                              '`case X extends ReferenceBuild("name", ReferenceBuild.Stability.S, '
                              'ReferenceBuild.Pins("node", "ledger", "binary", "consensus"))`')
     return found
+
+
+def reference_build_names(text: str) -> dict[str, str]:
+    """Each `ReferenceBuild` case's public name (`ReferenceBuild("name", ...)`)."""
+    return {m.group(1): m.group(2) for m in CASE.finditer(text)}
 
 
 def short(revision: str) -> str:
@@ -318,7 +323,13 @@ class Inventory:
 
 
 def inventory_name(build: str, old: dict[str, str], new: dict[str, str]) -> str:
-    return f'{build}-{short(old["node"])}-{short(new["node"])}'
+    """`<build>-<old node>-<new node>`; a re-pin that keeps the node (one of its dependencies alone moves) also names
+    the digest of every slot's old and new pins, so two such re-pins never share a name."""
+    name = f'{build}-{short(old["node"])}-{short(new["node"])}'
+    if old['node'] != new['node']:
+        return name
+    edge = json.dumps({'from': old, 'to': new}, sort_keys=True).encode()
+    return f'{name}-{hashlib.sha256(edge).hexdigest()[:8]}'
 
 
 def load_inventories(root: Path = ROOT) -> list[Inventory]:
@@ -615,7 +626,9 @@ def compare_file(repository: str, path: str, old: bytes | None, new: bytes | Non
     else:
         before, whole_before, rest_before = test_units(path, old) if old is not None else ({}, False, '')
         after, whole_after, rest_after = test_units(path, new) if new is not None else ({}, False, '')
-        if whole_before or whole_after:
+        if whole_before or whole_after or old is None or new is None:
+            # an added or removed test module is one item of its whole text: its cases alone would keep their digests
+            # while the code that runs them (a spec's calls, its helpers) changed
             return [whole]
         rest_changed = old is not None and new is not None and rest_before != rest_after
     items = []
@@ -803,17 +816,28 @@ def generate(args: argparse.Namespace) -> int:
 
 def write_inventory(directory: Path, name: str, units: Units,
                     carry: Inventory | None = None) -> tuple[int, int, list[str]]:
-    """Write a generated list and its decisions file: the decisions it had for items still listed, and with `carry`
-    those of another inventory for items whose change and new digest are the same there. (kept, carried, dropped)"""
+    """Write a generated list and its decisions file: the decisions it had for items still listed with the change and
+    new digest they had, and with `carry` those of another inventory for items whose change and new digest are the
+    same there. (kept, carried, dropped)"""
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f'{name}.units.jsonl').write_text(units.text())
+    units_path = directory / f'{name}.units.jsonl'
     decisions_path = directory / f'{name}.json'
     document = (json.loads(decisions_path.read_text()) if decisions_path.exists()
                 else {'schema': DECISIONS_SCHEMA, 'build': units.header['build'], 'decisions': {}})
+    # the list being replaced: a decision stays only for an item whose change and new digest are the same in both,
+    # and only a re-cut of the same re-pin (the same old pins) replaces it
+    existing = parse_units(units_path.read_text(), units_path.name) if units_path.exists() else None
+    if existing is not None and existing.header.get('from') != units.header.get('from'):
+        raise InventoryError(f'{units_path.name}: holds the re-pin from other pins; a re-pin never replaces another\'s '
+                             'inventory')
+    replaced = {i.id: i for i in existing.items} if existing is not None else {}
     ids = {i.id: i for i in units.items}
-    dropped = sorted(k for k in document['decisions'] if k not in ids)
+    dropped = sorted(k for k in document['decisions']
+                     if k not in ids or (k in replaced and (replaced[k].change, replaced[k].after)
+                                         != (ids[k].change, ids[k].after)))
     for key in dropped:
         del document['decisions'][key]
+    units_path.write_text(units.text())
     kept = len(document['decisions'])
     carried = 0
     if carry is not None:
@@ -898,8 +922,9 @@ def branch_head(repository: str, branch: str) -> str:
 
 
 def ruled(scope: dict, item: Item) -> dict | None:
+    """The first rule whose globs match the item's file and whose `except` globs do not."""
     for rule in scope['repositories'][item.repository].get('rules', []):
-        if matches(rule['globs'], item.file):
+        if matches(rule['globs'], item.file) and not matches(rule.get('except', []), item.file):
             return rule
     return None
 

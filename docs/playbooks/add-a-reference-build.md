@@ -215,20 +215,26 @@ revision ([REF-6](../design-rules.md#ref-6), #1664). The checks hold this, not t
   (from `ReferenceBuild`, from the node's `cabal.project`, or pinned in the scope's `pins`, with the
   lower bound another slot's `.cabal` file puts on it, as the ledger does on Plutus), baseline, lineage,
   unwatched repositories and tracked branches. A module rule decides `not-applicable` for every unit of
-  the files it matches, with a reason class (`tracing`, `test-only`, `tooling`, `other-build`, `not-run`,
-  `other`) and why; a rule is no broader than its class, so code a reviewer must read stays out of the
-  rules.
-- **The two files** of a re-pin, `<Build>-<old node>-<new node>`: `.units.jsonl`, the generated list
+  the files its globs match and its `except` globs (if any) do not, with a reason class (`tracing`,
+  `test-only`, `tooling`, `other-build`, `not-run`, `other`) and why; a rule is no broader than its class,
+  so code a reviewer must read stays out of the rules (an `except` takes such a file back out).
+- **The two files** of a re-pin, `<Build>-<old node>-<new node>` (with the digest of every slot's old and
+  new pins after it when the node does not move): `.units.jsonl`, the generated list
   (never edited: its header holds the digest of its items, the scope's and the reader's version), and
   `.json`, the decisions, one a line, each keyed by its item's id: `mirrored` with `scarab` (the Scarab
   files, `path` or `path#symbol`) and `tests` (the suites that test them), `covered` with `tests` for an
   upstream test, `not-applicable` with `reason` and `why` for one item, or `gap` with `issue`, the Scarab
-  issue that tracks it; `note` is optional. Regenerating keeps the decisions of items still listed, and
-  `--carry FILE` copies those of another inventory whose item has the same new digest (a re-cut release).
+  issue that tracks it; `note` is optional. A decision states what the tree does now, pending or not: its
+  files and suites must exist. Regenerating keeps the decisions of items still listed with the same change
+  and new digest, never replaces the inventory of a re-pin from other pins, and `--carry FILE` copies the
+  decisions of another inventory whose item has the same new digest (a re-cut release). A test module added
+  or removed is one item of its whole text. A build keeps its Scala case: a case renamed under the same
+  public name is refused.
 - **Binding and pending.** The guard follows the inventories from the build's `baseline` over its pinned
   slots, as commits. Those on the path to the pins in force bind: every item needs a decision or a rule,
   and every cited lineage revision must be a start of one of them. One that starts at the pins in force
-  and leads elsewhere is pending, a re-pin prepared before it lands: only its form is checked, and it
+  and leads elsewhere is pending, a re-pin prepared before it lands: only its form and its decisions'
+  evidence are checked, and it
   binds the moment the pins move to its new ones. Pins in force that no inventory reaches fail, as do pins
   that moved since the change's base unless an inventory on the chain starts at the base's pins (a release's
   commit changed in the registry is a re-pin), an inventory on no path, an edit of an earlier re-pin's list,

@@ -680,6 +680,100 @@ class WriteTest(Fixture):
         self.assertEqual(list(carried.document['decisions']), [f'{consensus}:src/Mempool.hs:value quorum'])
 
 
+class WholeDiffReviewTest(Fixture):
+    """The findings of the review of #1666's whole diff at 5d899202a, each a case that passed there."""
+    consensus = 'IntersectMBO/ouroboros-consensus'
+    issue = 'https://github.com/KD5UJC-XYZ/scarab/issues/1573'
+
+    def test_an_added_or_removed_test_module_is_one_item_of_its_whole_text(self):
+        spec = 'module Spec where\nspec :: Spec\nspec = do\n  Rewards.spec\n'
+        disabled = spec.replace('Rewards.spec', 'pure ()')
+        for old, new, change in ((None, spec, 'added'), (spec, None, 'removed')):
+            items = ri.compare_file(self.consensus, 'test/Spec.hs', old and spec.encode(), new and spec.encode(), True)
+            self.assertEqual([(i.id, i.change) for i in items], [(f'{self.consensus}:test/Spec.hs:file', change)])
+        # the spec's call disabled: the added module's one item has another digest, so no decision carries over
+        enabled = ri.compare_file(self.consensus, 'test/Spec.hs', None, spec.encode(), True)
+        emptied = ri.compare_file(self.consensus, 'test/Spec.hs', None, disabled.encode(), True)
+        self.assertNotEqual(enabled[0].after, emptied[0].after)
+
+    def test_a_re_cut_keeps_a_decision_only_for_an_item_whose_code_is_the_same(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        ri.write_inventory(directory, 'Leios-x-y', self.units())
+        document = json.loads((directory / 'Leios-x-y.json').read_text())
+        quorum, capacity = (f'{self.consensus}:src/Mempool.hs:value {v}' for v in ('quorum', 'capacity'))
+        document['decisions'] = {k: {'decision': 'gap', 'issue': self.issue} for k in (quorum, capacity)}
+        (directory / 'Leios-x-y.json').write_text(ri.decisions_text(document))
+        recut, node = 'f' * 40, '5' * 40
+        TREES[(self.consensus, recut)] = dict(TREES[(self.consensus, CONSENSUS_NEW)],
+                                              **{'src/Mempool.hs': MEMPOOL_NEW.replace('else 0', 'else 1')})
+        TREES[('IntersectMBO/cardano-node', node)] = {
+            'cabal.project': PROJECT.format(network=NETWORK_NEW, api='f' * 40, consensus=recut)}
+        self.addCleanup(TREES.pop, (self.consensus, recut))
+        self.addCleanup(TREES.pop, ('IntersectMBO/cardano-node', node))
+        units = ri.generate_units(SCOPE, 'Leios', OLD_PINS, dict(NEW_PINS, node=node, consensus=recut), self.sources)
+        self.assertEqual(ri.write_inventory(directory, 'Leios-x-y', units), (1, 0, [capacity]))
+        written = ri.load_inventory_files(directory / 'Leios-x-y.json')
+        self.assertEqual(list(written.document['decisions']), [quorum])
+
+    def test_a_re_pin_from_other_pins_never_replaces_an_inventory(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        units = self.units()
+        ri.write_inventory(directory, 'Leios-x-y', units)
+        before = (directory / 'Leios-x-y.units.jsonl').read_text()
+        other = ri.Units(dict(units.header, **{'from': dict(units.header['from'], consensus={
+            'repository': self.consensus, 'revision': '9' * 40})}), units.items)
+        with self.assertRaisesRegex(ri.InventoryError, 'holds the re-pin from other pins'):
+            ri.write_inventory(directory, 'Leios-x-y', other)
+        self.assertEqual((directory / 'Leios-x-y.units.jsonl').read_text(), before)
+
+    def test_dependency_only_re_pins_have_names_of_their_own(self):
+        p1, p2, p3 = OLD_PINS, dict(OLD_PINS, consensus=CONSENSUS_NEW), dict(OLD_PINS, consensus='9' * 40)
+        first, second = ri.inventory_name('Leios', p1, p2), ri.inventory_name('Leios', p2, p3)
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.startswith('Leios-aaaaaaaa-aaaaaaaa-') and second.startswith('Leios-aaaaaaaa-aaaaaaaa-'))
+        self.assertEqual(ri.inventory_name('Leios', OLD_PINS, NEW_PINS), 'Leios-aaaaaaaa-bbbbbbbb')
+
+    def test_a_build_renamed_under_its_public_name_is_refused(self):
+        case = 'case {} extends ReferenceBuild("11.1", ReferenceBuild.Stability.Stable, ' \
+               'ReferenceBuild.Pins("{}", "{}", "{}", "{}"))\n'
+        leios = 'case Leios extends ReferenceBuild("leios", ReferenceBuild.Stability.Experimental, ' \
+                f'ReferenceBuild.Pins("{OLD}", "{LEDGER}", "{LEDGER}", "{CONSENSUS_OLD}"))\n'
+        base = case.format('Release11_1', OLD, LEDGER, LEDGER, CONSENSUS_OLD) + leios
+        renamed = case.format('Release_11_1', NEW, LEDGER, LEDGER, CONSENSUS_OLD) + leios
+        problems = check.check_renamed(base, renamed)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('was ReferenceBuild.Release11_1 at the base', problems[0])
+        self.assertEqual(check.check_renamed(base, base), [])
+        self.assertEqual(check.check_renamed(base, leios), [])
+        self.assertEqual(check.check_renamed(None, renamed), [])
+
+    def test_a_pending_inventory_s_evidence_is_checked(self):
+        root = Path(self.temporary.name)
+        (root / 'node').mkdir(exist_ok=True)
+        (root / 'node' / 'Mempool.scala').write_text('')
+        quorum = f'{self.consensus}:src/Mempool.hs:value quorum'
+        decisions = {quorum: {'decision': 'mirrored', 'scarab': ['node/Mempool.scala', 'node/Gone.scala'],
+                              'tests': ['NoSuchSuite']}}
+        problems = check.check_inventory(self.inventory(decisions), SCOPE, False, True, {'MempoolSuite'}, root)
+        self.assertTrue(any('no test source defines NoSuchSuite' in p for p in problems), problems)
+        self.assertTrue(any('no Scarab file node/Gone.scala' in p for p in problems), problems)
+
+    def test_a_rule_s_except_globs_leave_their_files_to_decisions(self):
+        scope = json.loads(json.dumps(SCOPE))
+        rule = scope['repositories'][self.consensus]['rules'][0]
+        trace = next(i for i in self.units().items if i.id.startswith(f'{self.consensus}:tracing/Trace.hs:'))
+        self.assertIs(ri.ruled(scope, trace), rule)
+        rule['except'] = ['tracing/Trace.hs']
+        self.assertIsNone(ri.ruled(scope, trace))
+        pins = [{'repository': 'IntersectMBO/cardano-node', 'revision': OLD},
+                {'repository': 'IntersectMBO/cardano-ledger', 'revision': LEDGER},
+                {'repository': self.consensus, 'revision': CONSENSUS_OLD}]
+        self.assertEqual(check.check_scope(scope, {'Leios': OLD_PINS}, pins), [])
+        for bad in ([], 'tracing/Trace.hs', [1]):
+            rule['except'] = bad
+            self.assertTrue(check.check_scope(scope, {'Leios': OLD_PINS}, pins), bad)
+
+
 class BaselineTest(unittest.TestCase):
     def test_a_baseline_never_moves(self):
         moved = json.loads(json.dumps(SCOPE))
