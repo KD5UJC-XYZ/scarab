@@ -20,8 +20,8 @@ several failures (`11-metadata-before-cost`, `11-network-before-metadata`) check
 run per body: 72 calls across unknown and derivation-path attributes with 0/64/65-byte payloads,
 and bootstrap mainnet/testnet addresses. The Scala reference suite isolates each predicate by
 using a matching network when measuring attributes, then runs both with the original network, in
-isolation and through the era's LEDGER, which must report every failure the isolated predicates
-report. Where both captured native predicates fail (six bodies), the failure the LEDGER recorded
+isolation and through the era's LEDGER, whose network and attribute failures must be exactly the
+captured ones, none where both were accepted. Where both captured native predicates fail (six bodies), the failure the LEDGER recorded
 first must be the network's, as the reference's source order has it (network before attributes).
 It compares typed
 verdicts and complete emitted UTXO failure bytes. The captured attribute failure is that of
