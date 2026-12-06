@@ -9,10 +9,10 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{EraHistory, MirrorClock, Past, Placement}
 import xyz.kd5ujc.scarab.consensus.ForkTrigger
-import xyz.kd5ujc.scarab.ledger.{PlutusStats, PosixClock, Tx, TxEnv, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.{PosixClock, TxEnv, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoContextError,
   AlonzoStAnnTx,
@@ -34,15 +34,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoContext,
   UtxoEnv
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  Judgment,
-  ShelleyLedger,
-  ShelleyLedgerEnv,
-  Sts,
-  Test,
-  Tick
-}
+import xyz.kd5ujc.scarab.ledger.rules.{Sts, Test, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -157,62 +149,6 @@ class PastHorizonReferenceSuite extends FunSuite:
       .fromDirectory(ReferenceBuild.Default)(r.dir.resolve("genesis"))
       .fold(e => fail(e.message), identity)
 
-  private def envelope(item: Bytes, era: Era): Tx =
-    val payload = Cbor.decode(item).toOption.map(_.value).collect { case Value.Arr(Vector(_, p)) =>
-      p.value match
-        case Value.Tag(_, b) =>
-          b.value match
-            case Value.ByteString(bytes) => bytes
-            case other                   => fail(s"item: $other")
-        case other => fail(s"item: $other")
-    }
-    Tx.fromEnvelope(payload.getOrElse(fail("item")), era).fold(e => fail(e.message), identity)
-
-  /** The reference's era-`E` LEDGER rule and encoding on the recorded state ticked to the slot
-    * after the tip, the transaction judged as the first of a block there.
-    */
-  private def replayPreConway[E <: EraTag](r: Recorded, era: Era)(using
-      ShelleyBasedEra[E],
-      xyz.kd5ujc.scarab.ledger.rules.PreConway[E]
-  ): Option[Bytes] =
-    val setup = setupOf(r)
-    val env = MempoolEnv(
-      setup.globals,
-      setup.geometry,
-      xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
-      xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder
-    )
-    val nes = stateOf[E](r)
-    val slot = SlotNo.fromBigInt(r.tip + 1).fold(e => fail(e.toString), identity)
-    val ticked = Sts(Tick.sts[E])(env.rules, (), nes, slot).fold(e => fail(e.show), identity)
-    val txEnv = TxEnv(
-      slot = slot.toBigInt,
-      epoch = ticked.epoch.toBigInt,
-      network = env.globals.network.wire,
-      firstSlotNextEpoch = env.geometry.firstSlot(ticked.epoch.toBigInt + 1),
-      stabilityWindow = env.geometry.stabilityWindow.toBigInt,
-      txIndex = 0,
-      updateQuorum = env.globals.updateQuorum,
-      clock = Some(clockAt(setup, era, nes.epoch.toBigInt, r.tip)),
-      evaluator = env.evaluator,
-      decoder = env.decoder
-    )
-    Judgment.run(ShelleyLedger.sts[E], Judgment.Policy.Accumulate)(
-      env.rules,
-      ShelleyLedgerEnv(txEnv, ticked.es.chainAccount),
-      Counted(ticked.es.ls, PlutusStats.zero),
-      envelope(r.item, era)
-    ) match
-      case Right(Left(failures)) =>
-        Some(
-          PreConwayFailureCbor
-            .applyTxError(era, failures.toChain.toVector)
-            .fold(error => fail(error.message), identity)
-            .getOrElse(fail(s"no encoding for ${failures.iterator.map(_.detail).mkString("; ")}"))
-        )
-      case Left(defect) => fail(s"not judged: ${defect.message}")
-      case Right(_)     => None
-
   /** The pool's own path on a case of era `E` (#85): a pool whose ledger is the recorded state
     * ticked to the slot after the tip ([[PoolLedger.of]], the era's LEDGER on the era's types),
     * judged with the clock of the cluster's era history at the tip, `MempoolState.add`, and
@@ -271,26 +207,12 @@ class PastHorizonReferenceSuite extends FunSuite:
 
   recorded.foreach { r =>
     test(s"${r.era} ${r.label}: Scarab gives the reference's verdict, a refusal byte for byte") {
+      // before Conway, the pool's own path on the era rules (#85)
       val ours = r.era match
-        case Era.Alonzo =>
-          replayPreConway[Alonzo](r, Era.Alonzo)(using
-            ShelleyBasedEra.SAlonzo,
-            summon
-          )
-        case Era.Babbage =>
-          replayPreConway[Babbage](r, Era.Babbage)(using
-            ShelleyBasedEra.SBabbage,
-            summon
-          )
-        case _ => replayConway(r)
+        case Era.Alonzo  => replayPool[Alonzo](r, Era.Alonzo)(using ShelleyBasedEra.SAlonzo)
+        case Era.Babbage => replayPool[Babbage](r, Era.Babbage)(using ShelleyBasedEra.SBabbage)
+        case _           => replayConway(r)
       assertEquals(ours.map(_.hex), r.reason.map(_.hex))
-      // before Conway, the pool's own path on the era rules too (#85)
-      val pooled = r.era match
-        case Era.Alonzo => Some(replayPool[Alonzo](r, Era.Alonzo)(using ShelleyBasedEra.SAlonzo))
-        case Era.Babbage =>
-          Some(replayPool[Babbage](r, Era.Babbage)(using ShelleyBasedEra.SBabbage))
-        case _ => None
-      pooled.foreach(p => assertEquals(p.map(_.hex), r.reason.map(_.hex), "the pool's era rules"))
     }
   }
 
