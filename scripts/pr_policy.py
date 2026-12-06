@@ -473,10 +473,15 @@ def carried(stamps, merge_base, at, series, notes):
 
 def carry_ranges(pr, files, evidence, merge_base):
     """The ranges whose patch series `check_posted_review` compares, for the workflow to read with
-    `scripts/patch_series.py`: none when the review check passes without them (a person's review of the head, or a
-    chain down to the merge base), so no history is fetched then, or when what they would be read from is missing or
-    malformed (the check itself then says what is wrong); otherwise each reviewed range (`reviewed_ranges`) and the
-    commits from the merge base to each commit of the head's chain."""
+    `scripts/patch_series.py`: none when the policy reads no posted review for the pull request (a bot's, a promotion
+    of `dev`, a draft, or one created before `POSTED_CUTOFF`: the exemptions of `check_body` and `check_review`), or
+    when the review check passes without them (a person's review of the head, or a chain down to the merge base), so
+    no history is fetched then, or when what they would be read from is missing or malformed (the check itself then
+    says what is wrong); otherwise each reviewed range (`reviewed_ranges`) and the commits from the merge base to each
+    commit of the head's chain."""
+    if ((pr.get("user") or {}).get("type") == "Bot" or promotion(pr) or pr.get("draft") is True
+            or not posted_review_required(pr)):
+        return []
     head = (pr.get("head") or {}).get("sha")
     level = level_of(pr.get("body") or "")
     if (evidence is None or level is None or not isinstance(head, str) or not FULL_SHA.fullmatch(head)

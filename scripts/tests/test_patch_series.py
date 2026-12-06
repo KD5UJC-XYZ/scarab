@@ -255,6 +255,22 @@ class CarryOverTests(unittest.TestCase):
             self.assertEqual(policy.carry_ranges(pull_request(s.r2), ["a.txt"], ([stamp(s.c2, s.b0)], [person]), s.b1),
                              [])
 
+    def test_no_ranges_where_the_policy_reads_no_posted_review(self):
+        # a draft, a bot's pull request, a promotion of dev and one created before the cutoff are exempt from the
+        # posted review, so nothing is fetched for them, however many old stamps they carry
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Scenario(tmp)
+            evidence = ([stamp(s.c2, s.b0)], [])
+            self.assertNotEqual(policy.carry_ranges(pull_request(s.r2), ["a.txt"], evidence, s.b1), [])
+            for name, change in [("draft", lambda pr: pr.update(draft=True)),
+                                 ("bot", lambda pr: pr.update(user={"id": AUTHOR, "type": "Bot"})),
+                                 ("promotion", lambda pr: (pr["head"].update(ref="dev"), pr["base"].update(ref="main"))),
+                                 ("before the cutoff", lambda pr: pr.update(created_at="2026-12-03T23:59:59Z"))]:
+                with self.subTest(name=name):
+                    pr = pull_request(s.r2)
+                    change(pr)
+                    self.assertEqual(policy.carry_ranges(pr, ["a.txt"], evidence, s.b1), [])
+
     def test_a_rebase_with_a_changed_hunk_or_an_added_commit_does_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = Scenario(tmp)
