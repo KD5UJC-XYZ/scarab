@@ -20,7 +20,7 @@
    "evidence": [
     "LeiosFetchProtocolSuite"
    ],
-   "note": "maxLeiosFetchIngressBytes, five replies of 12 MB, the margin added where nodeToNode reads it",
+   "note": "maxLeiosFetchIngressBytes, the bytes of five closures of 12 MB, the margin added where nodeToNode reads it",
    "structure": "same",
    "upstream": [
     {
