@@ -492,7 +492,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     dir =>
       // rc-2026w49 offers what the node acquires wherever its announcement is still relayed, with no
       // lead from the immutable tip (`leiosOfferRelay`, ouroboros-consensus a65b396b
-      // `Ouroboros/Consensus/Leios/NotifyLog.hs:184-217`)
+      // `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`)
       val near = first.fields.point
       val later = next.fields.point
       val tip = Some(w64(near.slot.toBigInt - 1))
