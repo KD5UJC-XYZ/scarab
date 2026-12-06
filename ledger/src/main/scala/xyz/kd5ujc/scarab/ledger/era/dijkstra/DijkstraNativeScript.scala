@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, TreeFold}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{CborRead, Credential, DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTimelock
@@ -21,14 +21,16 @@ import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTimelock
   * ([[DijkstraNativeScript.Memo]]): a script read from bytes memoizes them, but its sub-scripts are
   * read with no bytes (`decodeNoBytesDijkstraNativeScript`, `MemoBytes t mempty def`,
   * `Scripts.hs:321-325`), so a decoded sub-script's original bytes are empty and its memoized hash
-  * is the default; a translated script is built through the constructors, each level memoizing its
-  * own new encoding (`mkMemoizedEra`). Equal, and ordered, by the memoized hash (`instance Eq
-  * (DijkstraNativeScript era)`, `Scripts.hs:331-337`): two scripts with bytes by their bytes, any
-  * two decoded sub-scripts equal, and a decoded sub-script unequal to a script with bytes. Made
-  * only by [[DijkstraNativeScript.decode]] and [[DijkstraNativeScript.translate]].
+  * is the default; a translated script keeps what each Conway level memoizes, its root's original
+  * bytes and, for each sub-script, the empty bytes, hashed ([[DijkstraNativeScript.translate]]).
+  * Equal, and ordered, by the memoized hash (`instance Eq (DijkstraNativeScript era)`,
+  * `Scripts.hs:331-337`): two scripts with bytes by their bytes, any two decoded sub-scripts equal,
+  * and a decoded sub-script unequal to a script with bytes. Made only by
+  * [[DijkstraNativeScript.decode]] and [[DijkstraNativeScript.translate]].
   *
   * @param memo
-  *   what the level memoizes: its bytes, or none for a decoded sub-script
+  *   what the level memoizes: its bytes (empty for a translated sub-script), or none for a decoded
+  *   sub-script
   * @param form
   *   the constructor and its fields, with the sub-scripts
   */
@@ -190,7 +192,9 @@ object DijkstraNativeScript:
 
   /** What a level of a script memoizes (`MemoBytes`, `libs/cardano-ledger-core/src/Cardano/Ledger/
     * MemoBytes/Internal.hs`, cardano-ledger 9df9f98c): its bytes, or, for a sub-script read from
-    * bytes, none (`MemoBytes t mempty def`, `Scripts.hs:321-325`).
+    * bytes, none (`MemoBytes t mempty def`, `Scripts.hs:321-325`). A sub-script carried from Conway
+    * memoizes the empty bytes with their hash, `Of` of no bytes
+    * ([[DijkstraNativeScript.translate]]).
     */
   enum Memo derives CanEqual:
     case Of(bytes: Bytes)
@@ -222,50 +226,68 @@ object DijkstraNativeScript:
   def decode(n: Node): Either[EraTxError, DijkstraNativeScript] =
     read(n).leftMap(EraTxError.Decode(_))
 
+  /** The script of `n`, its root memoizing its bytes (one copy of them, so the script keeps nothing
+    * else it was read with alive) and its sub-scripts none.
+    */
   private[ledger] def read(n: Node): Either[LedgerDecodeError, DijkstraNativeScript] =
-    readWith(Kept.NoBytes)(n)
+    TreeFold.foldE[(Node, Kept), DijkstraNativeScript, LedgerDecodeError]((n, Kept.Bytes))(level)
 
   /** What a level read from bytes keeps: its bytes, or none. */
   private enum Kept:
     case Bytes
     case NoBytes
 
-  /** The script of `n`, its root memoizing its bytes and its sub-scripts what `subScripts` says. */
-  private def readWith(subScripts: Kept)(
-      n: Node
-  ): Either[LedgerDecodeError, DijkstraNativeScript] =
-    val owned = Owned(n.original)
-    TreeFold.foldE[(Node, Kept), DijkstraNativeScript, LedgerDecodeError]((n, Kept.Bytes))(
-      level(owned, subScripts)
-    )
-
-  /** A Conway native script carried into Dijkstra (`upgradeTimelock`, `Scripts.hs:436-444`,
-    * cardano-ledger 9df9f98c): rebuilt through the constructors, each of which memoizes a fresh
-    * encoding at Dijkstra's version (`mkMemoizedEra`), so a script read in another form has new
-    * bytes and a new hash. The encoding is the one the Leios build's translation writes
-    * ([[xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript.upgradeTimelock]]), read back here so each
-    * level has its bytes; Dijkstra reads every Conway script, so a refusal is a defect of the
-    * encoder. Every level memoizes its encoding, the sub-scripts too, as the constructors that
-    * build it do; each is a window of the root's, which embeds them.
+  /** A Conway native script carried into Dijkstra (`upgradeNativeScript`, cardano-ledger fa5547e6
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Scripts.hs:437-446`, which `upgradeScript`
+    * applies, 424-428): each level rewrapped in Dijkstra's constructor of the same form with the
+    * bytes the Conway level memoizes (`Memo r bytes`), so the script keeps its original bytes, its
+    * size and its hash, whatever form they were read in. The w47 build's `upgradeTimelock`
+    * (cardano-ledger 9df9f98c, 436-444) encoded each level anew; w49's changelog records the fix
+    * (`eras/dijkstra/impl/CHANGELOG.md:17` at fa5547e6).
+    *
+    * The root memoizes the bytes the Conway script was read from. A Conway sub-script read from
+    * bytes memoizes none (`decodeNoBytesTimelock`, `MemoBytes t mempty def`,
+    * `eras/allegra/impl/src/Cardano/Ledger/Allegra/Scripts.hs:249-256, 289-291` at fa5547e6), and
+    * `Memo r mempty` builds its memo afresh (`pattern Memo`, `mkMemoBytesShort`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs:123-127`), so each
+    * translated sub-script memoizes the empty bytes, hashed: [[Memo.Of]] of no bytes, not the
+    * [[Memo.NoBytes]] of a sub-script Dijkstra's decoder reads. Nothing is read again. A count `m`
+    * outside a signed 64-bit integer, which Conway's decoder refuses, is refused with the same
+    * error, and only it. The nesting is unbounded, so the walk keeps its stack on the heap
+    * ([[TreeFold]]).
     */
   def translate(t: ConwayTimelock): Either[EraTxError, DijkstraNativeScript] =
-    CborRead
-      .decode(xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript.upgradeTimelock(t.rep.script))
-      .flatMap(readWith(Kept.Bytes))
-      .leftMap(EraTxError.TranslationReadBack(_))
+    import xyz.kd5ujc.scarab.ledger.NativeScript as T
+    type Step = TreeFold.Step[(T, Memo), DijkstraNativeScript, EraTxError]
+    val subMemo = Memo.Of(Bytes.empty)
+    TreeFold.foldE[(T, Memo), DijkstraNativeScript, EraTxError](
+      (t.rep.script, Memo.Of(t.rep.raw))
+    ) { (script, memo) =>
+      def leaf(form: Form): Either[EraTxError, Step] =
+        Right(TreeFold.Step.Leaf(new DijkstraNativeScript(memo, form)))
+      def branch(ss: Vector[T])(form: Vector[DijkstraNativeScript] => Form) =
+        Right(
+          TreeFold.Step.Branch[(T, Memo), DijkstraNativeScript, EraTxError](
+            ss.map((_, subMemo)),
+            scripts => Right(new DijkstraNativeScript(memo, form(scripts)))
+          )
+        )
+      script match
+        case T.Sig(h)                       => leaf(Form.RequireSignature(h))
+        case T.AllOf(ss)                    => branch(ss)(Form.RequireAllOf(_))
+        case T.AnyOf(ss)                    => branch(ss)(Form.RequireAnyOf(_))
+        case T.NOfK(m, ss) if m.isValidLong => branch(ss)(Form.RequireMOf(m.longValue, _))
+        case T.NOfK(m, _) =>
+          Left(
+            EraTxError.Decode(
+              LedgerDecodeError.NativeScript(T.DecodeError.RequiredOutOfRange(m))
+            )
+          )
+        case T.InvalidBefore(slot)    => leaf(Form.TimeStart(slot))
+        case T.InvalidHereafter(slot) => leaf(Form.TimeExpire(slot))
+    }
 
-  /** The root's bytes copied once, and each level's bytes as a window of the copy: a level's bytes
-    * are a window of the same input as the root's, at an offset from the root's start.
-    */
-  private final class Owned(root: Bytes):
-    private val copy = root.compact
-    def of(level: Bytes): Bytes =
-      if level.unsafeArray eq root.unsafeArray then
-        val from = level.unsafeOffset - root.unsafeOffset
-        copy.slice(from, from + level.size)
-      else level.compact
-
-  private def level(owned: Owned, subScripts: Kept)(
+  private def level(
       at: (Node, Kept)
   ): Either[
     LedgerDecodeError,
@@ -274,12 +296,12 @@ object DijkstraNativeScript:
     import V12.given
     val (node, kept) = at
     val memo = kept match
-      case Kept.Bytes   => Memo.Of(owned.of(node.original))
+      case Kept.Bytes   => Memo.Of(node.original.compact)
       case Kept.NoBytes => Memo.NoBytes
     def leaf(form: Form) = TreeFold.Step.Leaf(new DijkstraNativeScript(memo, form))
     def branch(subs: Vector[Node])(form: Vector[DijkstraNativeScript] => Form) =
       TreeFold.Step.Branch[(Node, Kept), DijkstraNativeScript, LedgerDecodeError](
-        subs.map((_, subScripts)),
+        subs.map((_, Kept.NoBytes)),
         scripts => Right(new DijkstraNativeScript(memo, form(scripts)))
       )
     V12.sum[TreeFold.Step[(Node, Kept), DijkstraNativeScript, LedgerDecodeError]](

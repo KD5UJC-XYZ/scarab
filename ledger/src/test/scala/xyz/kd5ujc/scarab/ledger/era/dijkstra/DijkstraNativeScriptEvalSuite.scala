@@ -5,12 +5,13 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CborRead, Credential, NativeScript, PreprodDeepTx}
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript as FlatDijkstraScript
+import xyz.kd5ujc.scarab.ledger.era.AllegraScripts
 
 /** `evalDijkstraNativeScript` ([[DijkstraNativeScript.eval]], `Scripts.hs:594-615`, cardano-ledger
   * 9df9f98c): each form as the reference evaluates it, a guard among the body's guards or not, and
-  * a guard-free script as the time-lock language evaluates it ([[NativeScript.eval]]), which a
-  * script carried into Dijkstra keeps (`upgradeTimelock`).
+  * a guard-free script as the time-lock language evaluates it ([[NativeScript.eval]]), read from
+  * the encoding a Conway script carried into Dijkstra keeps (`upgradeNativeScript`, cardano-ledger
+  * fa5547e6 `Dijkstra/Scripts.hs:437-446`).
   */
 class DijkstraNativeScriptEvalSuite extends ScalaCheckSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
@@ -102,7 +103,7 @@ class DijkstraNativeScriptEvalSuite extends ScalaCheckSuite:
       genSlot,
       genSlot
     ) { (tree, signers, start, end) =>
-      val carried = script(FlatDijkstraScript.upgradeTimelock(tree))
+      val carried = script(AllegraScripts.encodeTimelock(tree).bytes)
       carried.timelock.isDefined &&
       carried.eval(signers, start, end, guards) == tree.eval(signers, start, end)
     }
