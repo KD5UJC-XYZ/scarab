@@ -10,8 +10,8 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSu
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, TestLedger}
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
+import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, TxEnv}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules, PreConway}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.node.mempool.EarlierPools.{entry, readOf}
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -91,8 +91,9 @@ class EraMempoolSuite
   private val update: (Int, Vector[Byte]) = 6 -> (head(4, 2) ++ head(5, 0) ++ head(0, 5))
 
   private def earlier[E <: EraTag](era: LedgerMempoolEra[E], major: Int)(using
-      ShelleyBasedEra[E]
+      pre: PreConway[E]
   ): EarlierPoolLedger[E] =
+    given ShelleyBasedEra[E] = pre.era
     val nes = NativeRules.stateIn[E](major, (1 to 2).toVector.map(i => txIn(i) -> funds))
     EarlierPools.ledger(era, nes)
 
@@ -456,16 +457,14 @@ class EraMempoolSuite
 
   private def ptrs[E <: EraTag](l: EarlierPoolLedger[E]): Set[xyz.kd5ujc.scarab.ledger.Ptr] =
     l.eraOf match
-      case LedgerMempoolEra.SShelley => l.ls.cert.dState.accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SAllegra => l.ls.cert.dState.accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SMary    => l.ls.cert.dState.accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SAlonzo  => l.ls.cert.dState.accounts.ptrs.keySet.toSet
-      case LedgerMempoolEra.SBabbage => l.ls.cert.dState.accounts.ptrs.keySet.toSet
-
-  /** The ledger state of the pool's ledger after its transactions, before Conway. */
-  private def stateOf(pool: MempoolState): Option[Any] = pool.current match
-    case Right(l: EarlierPoolLedger[?]) => Some(l.ls)
-    case _                              => None
+      case LedgerMempoolEra.SShelley =>
+        PreConway[Shelley].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SAllegra =>
+        PreConway[Allegra].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SMary   => PreConway[Mary].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SAlonzo => PreConway[Alonzo].dState.get(l.ls).accounts.ptrs.keySet.toSet
+      case LedgerMempoolEra.SBabbage =>
+        PreConway[Babbage].dState.get(l.ls).accounts.ptrs.keySet.toSet
 
   shelleyBased.foreach { era =>
     test(
@@ -492,15 +491,33 @@ class EraMempoolSuite
     }
   }
 
-  // ---- the era pool held to the flat one it replaced (#85, stage 5, slice 12), as recorded
+  // ---- the era pool against the flat one it replaced (#85, stage 5, slice 12)
 
   /** A tip early in epoch 5, the epoch of the suite's states and of its update proposal. */
   private val tip: BigInt = translating.geometry.firstSlot(5) + 9
 
+  /** `ledger(era)` 's flat judgment of the transactions `raws` in turn, from its ledger state, as
+    * the pool's ledger judged them before it ran the era rules ([[FlatPool]]): each answer, and the
+    * state after the admitted ones.
+    */
+  private def flatRun[E <: EraTag](
+      l: EarlierPoolLedger[E],
+      era: Era,
+      raws: Vector[Bytes],
+      validation: TxEnv.Validation
+  )(using PreConway[E]): Vector[Option[Any]] =
+    raws
+      .foldLeft((l.ls, Vector.empty[Option[Any]])) { case ((state, out), raw) =>
+        FlatPool.admit[E](raw, era, translating, l, l.account, state, tip, validation) match
+          case Right(after) => (after, out :+ Some(after))
+          case Left(_)      => (state, out :+ None)
+      }
+      ._2
+
   shelleyBased.foreach { era =>
     recordedTest(
       s"admits-$era",
-      s"$era: the era pool admits and revalidates as the flat one did, the ledger state as recorded after each"
+      s"$era: the era pool admits and revalidates as the flat one did, the ledger state equal after each"
     ) {
       // a payment with an update proposal (PPUP reads and writes the governance state, which the
       // pool holds of the node's record and writes back), then one with a stake registration
@@ -518,9 +535,12 @@ class EraMempoolSuite
       val (held, eraStates) = raws.foldLeft((start, Vector.empty[Option[Any]])) {
         case ((s, out), raw) =>
           s.add(Submission(era.index, raw), translating, Source.Local) match
-            case Right((next, _)) => (next, out :+ stateOf(next))
+            case Right((next, _)) => (next, out :+ FlatPool.stateOf(next))
             case Left(_)          => (s, out :+ None)
       }
+      val flat = flatOf(era, raws, TxEnv.Validation.All)
+      assertEquals(eraStates.map(_.isDefined), flat.map(_.isDefined), s"$era: the verdicts")
+      assertEquals(eraStates, flat, s"$era: the ledger states")
       assert(eraStates.forall(_.isDefined), s"$era: both admitted")
       recordedAs(
         s"$era",
@@ -531,10 +551,15 @@ class EraMempoolSuite
       Vector(translating, redecoding).foreach { env =>
         val (synced, dropped) = held.sync(held.base, tip, env)
         assertEquals(dropped, Vector.empty, s"$era: none dropped")
+        assertEquals(
+          FlatPool.stateOf(synced),
+          flatOf(era, raws, TxEnv.Validation.NonStatic).last,
+          s"$era: the state after revalidation"
+        )
         recordedAs(
           s"$era revalidated",
           Vector(
-            stateOf(synced).fold("-")(xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.value)
+            FlatPool.stateOf(synced).fold("-")(xyz.kd5ujc.scarab.ledger.era.FlatRuleCells.value)
           )
         )
       }
@@ -575,8 +600,9 @@ class EraMempoolSuite
 
   /** A ledger of `era` as [[ledger]], its maximum transaction size `maxTxSize`. */
   private def small[E <: EraTag](era: LedgerMempoolEra[E], major: Int, maxTxSize: BigInt)(using
-      ShelleyBasedEra[E]
+      pre: PreConway[E]
   ): EarlierPoolLedger[E] =
+    given ShelleyBasedEra[E] = pre.era
     val nes = NativeRules.stateUnder[E](
       TestLedger.params(major).copy(maxTxSize = maxTxSize),
       (1 to 2).toVector.map(i => txIn(i) -> funds)
@@ -586,7 +612,7 @@ class EraMempoolSuite
   shelleyBased.foreach { era =>
     recordedTest(
       s"max-size-$era",
-      s"$era: a transaction over the maximum size is refused by the era's measure, as the flat pool refused it (recorded)"
+      s"$era: a transaction over the maximum size is refused by the era's measure, as the flat pool refused it"
     ) {
       val (raw, _) = payment(era)
       val l: PoolLedger = era match
@@ -602,9 +628,31 @@ class EraMempoolSuite
       val answered: String = refused match
         case Left(r @ Rejection.EarlierRefused(_, _)) => reply(r, era)
         case other                                    => fail(s"$era: $other")
+      val flat = l match
+        case e: EarlierPoolLedger[x] => flatMeasure(e, era, raw)
+        case other                   => fail(s"$other")
+      assertEquals(Some(answered), flat, s"$era: the flat pool's bytes")
       recordedAs(s"$era", Vector("B:" + xyz.kd5ujc.scarab.ledger.FlatRecording.digest(answered)))
     }
   }
+
+  private def flatMeasure[E <: EraTag](
+      l: EarlierPoolLedger[E],
+      era: Era,
+      raw: Bytes
+  ): Option[String] =
+    given PreConway[E] = l.eraOf match
+      case LedgerMempoolEra.SShelley => summon[PreConway[Shelley]]
+      case LedgerMempoolEra.SAllegra => summon[PreConway[Allegra]]
+      case LedgerMempoolEra.SMary    => summon[PreConway[Mary]]
+      case LedgerMempoolEra.SAlonzo  => summon[PreConway[Alonzo]]
+      case LedgerMempoolEra.SBabbage => summon[PreConway[Babbage]]
+    FlatPool.admit[E](raw, era, translating, l, l.account, l.ls, tip) match
+      case Left(Left(failures)) =>
+        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+          .applyTxError(era, failures.toList.toVector)
+          .fold(e => fail(e.message), _.map(_.hex))
+      case other => fail(s"$era: the flat pool did not refuse it: $other")
 
   test(
     "a Conway transaction kept across a rollback into Babbage keeps its ticket's reference-script charge, and the next submission waits"
@@ -661,18 +709,36 @@ class EraMempoolSuite
       case other => fail(s"not waiting for room: $other")
   }
 
+  /** The flat judgments of `raws` in turn on `ledger(era)` 's state. */
+  private def flatOf(
+      era: Era,
+      raws: Vector[Bytes],
+      validation: TxEnv.Validation
+  ): Vector[Option[Any]] =
+    era match
+      case Era.Shelley =>
+        flatRun(earlier[Shelley](LedgerMempoolEra.SShelley, 2), era, raws, validation)
+      case Era.Allegra =>
+        flatRun(earlier[Allegra](LedgerMempoolEra.SAllegra, 3), era, raws, validation)
+      case Era.Mary => flatRun(earlier[Mary](LedgerMempoolEra.SMary, 4), era, raws, validation)
+      case Era.Alonzo =>
+        flatRun(earlier[Alonzo](LedgerMempoolEra.SAlonzo, 5), era, raws, validation)
+      case Era.Babbage =>
+        flatRun(earlier[Babbage](LedgerMempoolEra.SBabbage, 7), era, raws, validation)
+      case Era.Byron | Era.Conway | Era.Dijkstra => fail(s"$era is not before Conway")
+
   // ---- a real hard fork, the two revalidations, and a peer's earlier-era transaction
 
   test("a hard fork in the tick brings the held transactions into the new era: Babbage to Conway") {
     given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
     val nes = NativeRules.stateIn[Babbage](7, (1 to 2).toVector.map(i => txIn(i) -> funds))
+    val pre = PreConway[Babbage]
     // the definite update of the next boundary is to Conway's version: the chain enters Conway there
-    val gov = nes.es.ls.utxo.gov
-    val utxo = nes.es.ls.utxo.copy[Babbage](gov =
-      gov.copy(futurePParams =
-        FuturePParams.DefinitePParamsUpdate(gov.curPParams.copy(protocolMajor = BigInt(9)))
+    val utxo = pre.gov.modify(g =>
+      g.copy(futurePParams =
+        FuturePParams.DefinitePParamsUpdate(g.curPParams.copy(protocolMajor = BigInt(9)))
       )
-    )
+    )(nes.es.ls.utxo)
     val forking =
       nes.copy[Babbage](es = nes.es.copy[Babbage](ls = nes.es.ls.copy[Babbage](utxo = utxo)))
     val boundary = translating.geometry.firstSlot(nes.epoch.toBigInt + 1)

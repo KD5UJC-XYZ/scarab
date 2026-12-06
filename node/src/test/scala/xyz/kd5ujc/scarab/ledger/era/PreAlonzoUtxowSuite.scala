@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   GenDelegPair,
   LedgerDefect,
   LedgerFailure,
+  PlutusStats,
   PredicateFailure,
   ProtocolParams,
   TestLedger,
@@ -57,13 +58,18 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
 import xyz.kd5ujc.scarab.ledger.rules.{
+  Counted,
   Globals,
   Judge,
   Judgment,
+  PreConway,
   RuleT,
   ShelleyCertLens,
+  ShelleyUtxow as FlatUtxow,
+  StAnnTx as FlatStAnnTx,
   Sts,
   Tick,
+  UtxoEnv as FlatUtxoEnv,
   contramap,
   focus
 }
@@ -97,11 +103,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   * `Shelley/Rules/Utxow.hs:270-326`) for Shelley, Allegra and Mary on the era types whole, each era
   * running its own UTXO (Shelley's `utxoInductive`, Allegra's `utxoTransition`, which Mary runs)
   * through its `UtxowRule`: the predicates in the reference's order, the MIR quorum among them,
-  * Shelley's failure family with each era's injections and the embedding of UTXO, held to the
-  * recorded judgments (`fixtures/pre-conway-flat-rules`) of the flat UTXOW (`ShelleyUtxow.sts` at
-  * the era, with UTXO and PPUP under it) and to the reference's recorded refusals. Both rules run
-  * one level below the root, where a submitted transaction's UTXOW runs (LEDGER, UTXOW), under each
-  * reference build and both validation policies:
+  * Shelley's failure family with each era's injections and the embedding of UTXO, held to the flat
+  * UTXOW (`ShelleyUtxow.sts` at the era, with UTXO and PPUP under it) and to the reference's
+  * recorded refusals. Both rules run one level below the root, where a submitted transaction's
+  * UTXOW runs (LEDGER, UTXOW), under each reference build and both validation policies:
   *
   *   - the era's cases of the refusal corpora (`<era>-families`, `<era>-bootstrap-attributes`) with
   *     their states: the same verdict, the same failures whole and in order, and the same state
@@ -121,6 +126,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     eraName: String
 )(using
     sbe: ShelleyBasedEra[E],
+    pre: PreConway[E],
     record: ShelleyGovStateRecord[E],
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     certOf: CertState[E] =:= ShelleyCertState,
@@ -288,7 +294,24 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
 
   // ---- the flat rule, one level down
 
-  // ---- one judgment of UTXOW
+  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[E]]]
+
+  private def flatRun(
+      j: Judged,
+      validation: TxEnv.Validation,
+      build: ReferenceBuild
+  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[E]], Unit] =
+    import RuleT.given
+    val ctx = j.ctx.copy(validation = validation, referenceBuild = build)
+    summon[Judge[G, PredicateFailure]]
+      .nest(
+        FlatUtxow
+          .sts[E]
+          .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
+      )
+      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
+
+  // ---- one judgment of UTXOW both ways
 
   protected enum Outcome:
     case Refused(failures: List[WSeen])
@@ -313,6 +336,17 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
 
   private def wseenOf(f: Rec): WSeen =
     flatOf(f).fold(u => WSeen.Utxo(seen(u)), WSeen.Own(_))
+
+  private def flatWSeenOf(j: Judged)(f: PredicateFailure): WSeen = f match
+    case PredicateFailure.Utxow(UtxowFailure.Utxo(u)) => WSeen.Utxo(seen(u))
+    case PredicateFailure.Utxow(own)                  => WSeen.Own(own)
+    case other => fail(s"${j.name}: not a failure of UTXOW: $other")
+
+  private def flatOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
+    flatRun(j, validation, build) match
+      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatWSeenOf(j)))
+      case RuleT.Outcome.Passed(after, _)  => Outcome.Accepted(after.state)
+      case other                           => fail(s"${j.name}: flat defect $other")
 
   protected def eraJudgment(
       j: Judged,
@@ -352,7 +386,17 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         )
 
   protected def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    val era = eraOutcome(j, validation, build)
+    val (flat, era) = (flatOutcome(j, validation, build), eraOutcome(j, validation, build))
+    (flat, era) match
+      case (Outcome.Accepted(f), Outcome.Accepted(e)) =>
+        assertEquals(e.utxo.utxo.toMap, f.utxo.utxo.toMap, s"${j.name}: UTxO")
+        assertEquals(e.utxo.utxo, f.utxo.utxo, s"${j.name}: UTxO record")
+        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
+        assertEquals(e.fees, f.fees, s"${j.name}: fees")
+        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
+        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
+        assertEquals(e.donation, f.donation, s"${j.name}: donation")
+      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
     recordedAs(
       s"${j.name} ${build.name} $validation",
       Vector(eraJudgment(j, validation, build) match
@@ -383,7 +427,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         validation -> os.head
       }
 
-  /** The outcome under 11.1 and `All`, held to the recording under every build and policy. */
+  /** The outcome under 11.1 and `All`, held to the flat rule's under every build and policy. */
   protected def everyWay(j: Judged): Outcome = everyOutcome(j).head._2
 
   protected def eraFailures(j: Judged): NonEmptyChain[Rec] =
@@ -902,7 +946,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     * before its block ticked to its slot: accepted under every build and policy, as the reference
     * accepted them, with the flat rule's state after. A later transaction of a block is judged on
     * the state the earlier ones left, its certificates' changes aside (DELEGS is not run here), and
-    * held to the recorded judgment of the flat rule alone.
+    * held to the flat rule's judgment alone.
     */
   recordedTest(
     "era-walking-captures",
@@ -1248,6 +1292,7 @@ abstract class AllegraStyleUtxowSuite[E <: EraTag](
     eraName: String
 )(using
     ShelleyBasedEra[E],
+    PreConway[E],
     ShelleyGovStateRecord[E],
     StateGovState[E] =:= StoredShelleyGovState,
     CertState[E] =:= ShelleyCertState,

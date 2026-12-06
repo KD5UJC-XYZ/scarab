@@ -14,18 +14,22 @@ import xyz.kd5ujc.scarab.ledger.{
   GenDelegPair,
   LedgerDefect,
   PlutusCase,
+  PlutusStats,
   PpupFailure,
   PredicateFailure,
   ProtocolParams,
   TestLedger,
   TranslationError,
   Tx as FlatTx,
+  TxChecks,
   TxEnv,
   TxIn,
   Update as StoredUpdate,
   UtxoFailure,
   UtxosFailure,
-  ParamUpdate
+  UtxowFailure,
+  ParamUpdate,
+  Utxo
 }
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageEraUTxO, BabbagePParams, BabbageTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -43,7 +47,22 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoStateDefect,
   UtxosEnv
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Judgment, RuleT, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.rules.{
+  Counted,
+  Globals,
+  Judge,
+  Judgment,
+  PpupEnv as FlatPpupEnv,
+  RuleT,
+  ShelleyDeposits,
+  ShelleyPpup as FlatPpup,
+  ShelleyUtxo as FlatUtxo,
+  ShelleyUtxos as FlatUtxos,
+  StAnnTx as FlatStAnnTx,
+  UtxoEnv as FlatUtxoEnv,
+  contramap,
+  focus
+}
 import xyz.kd5ujc.scarab.ledger.state.{
   Babbage,
   EpochNo,
@@ -59,7 +78,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
-import xyz.kd5ujc.scarab.ledger.state.Word64
+import xyz.kd5ujc.scarab.ledger.state.{UtxoTables, Word64}
 import xyz.kd5ujc.scarab.node.mempool.Rejection
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
@@ -90,6 +109,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   protected def recordingName: String = "babbage-utxos.jsonl"
   import BabbageRecorded.*
 
+  private given era: ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
   private val t = EraTx.babbage
 
   // the counts the corpora give, asserted so that a loader that loses a case fails
@@ -242,6 +262,17 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
           }
         )
 
+  private def flatSeenOf(f: PredicateFailure): Seen = f match
+    case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Update(p))) => Seen.Ppup(p)
+    case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Utxos(u))) =>
+      u match
+        case UtxosFailure.CollectErrors(es) =>
+          Seen.Collected(es.toVector.toList.map(flatCollectOf))
+        case UtxosFailure.ValidationTagMismatch(flag, None) => Seen.PassedUnexpectedly(flag)
+        case UtxosFailure.ValidationTagMismatch(flag, Some(fs)) =>
+          Seen.FailedUnexpectedly(flag, fs.toList.map(p => EraUtxoRun.cause(p.cause) -> p.request))
+    case other => fail(s"not a failure of UTXOS or PPUP: $other")
+
   /** The counters the flat UTXOS keeps (`PlutusStats`), as UTXOS's events give them. */
   private def counters(valid: Boolean, events: UEvents): (Long, Long, Long) =
     val passed = events.toList.collect { case AlonzoUtxosEvent.SuccessfulPlutusScriptsEvent(ps) =>
@@ -257,13 +288,35 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       (passed ++ failed).sum.toLong
     )
 
-  // ---- one judgment of UTXOS, then the change of the state
+  // ---- one judgment of UTXOS, then the change of the state, both ways
 
   /** What a judgment came to: its failures in order, or the state after with the scripts' counters.
     */
   private enum Outcome:
     case Refused(failures: List[Seen])
     case Accepted(state: UTxOState[Babbage], counters: (Long, Long, Long))
+
+  private def flatOutcome(j: Judged, validation: TxEnv.Validation): Outcome =
+    val ctx = j.ctx.copy(validation = validation)
+    val ann = FlatStAnnTx(j.flat, Utxo(j.known))
+    Judgment.run(FlatUtxos.sts[Babbage], RuleT.Policy.Accumulate)(
+      j.globals,
+      FlatUtxoEnv(ctx, j.pp, j.cert),
+      Counted(j.state, PlutusStats.zero),
+      ann
+    ) match
+      case Left(defect)          => fail(s"${j.name}: flat defect $defect")
+      case Right(Left(failures)) => Outcome.Refused(failures.toList.map(flatSeenOf))
+      case Right(Right(after)) =>
+        val (deposits, refunds) = ShelleyDeposits.of(j.pp, j.cert, j.flat.body)
+        val collateral = TxChecks.collateral[Babbage](ann.utxo, j.flat)
+        val next = right(s"${j.name} flat update")(
+          FlatUtxo.update[Babbage](after.state, ann, collateral, deposits, refunds)
+        )
+        Outcome.Accepted(
+          next,
+          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
+        )
 
   /** The era rule's UTXOS on `j`: the parameters and UTxO set it read, and its judgment. */
   private def typedRun(
@@ -360,7 +413,26 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     * field.
     */
   private def same(j: Judged, validation: TxEnv.Validation = TxEnv.Validation.All): Outcome =
+    val flat = flatOutcome(j, validation)
     val typed = typedOutcome(j, validation)
+    (flat, typed) match
+      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
+        // the UTxO set's entries and the totals it keeps of them, then the record whole
+        val (eu, fu) = (e.utxo.utxo, f.utxo.utxo)
+        assertEquals(eu.toMap, fu.toMap, s"${j.name}: UTxO")
+        assertEquals(
+          (eu.coin, eu.count, eu.stake, eu.ptrStake),
+          (fu.coin, fu.count, fu.stake, fu.ptrStake),
+          s"${j.name}: UTxO totals"
+        )
+        assertEquals(eu, fu, s"${j.name}: UTxO record")
+        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
+        assertEquals(e.fees, f.fees, s"${j.name}: fees")
+        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
+        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
+        assertEquals(e.donation, f.donation, s"${j.name}: donation")
+        assertEquals(ec, fc, s"${j.name}: counters")
+      case _ => assertEquals(typed, flat, j.name)
     recordedAs(
       s"${j.name} $validation",
       Vector(typedRun(j, validation, ScarabEvaluator.default)._3 match
@@ -416,7 +488,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   recordedTest(
     "v1-context-submissions",
-    "the V1-context submissions: the recorded flat rules' judgment and state, and the reference's verdict"
+    "the V1-context submissions: the flat rules' judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map { (c, v) =>
       val outcome = same(v1Judged(c))
@@ -494,6 +566,29 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   /** PPUP's outcome: its failures, or the governance state after as the node stores it. */
   private type PpupOutcome = Either[List[PpupFailure], StoredGov]
 
+  private def flatPpup(c: PpupCase): PpupOutcome =
+    val epoch = c.globals.epochOf(c.slot)
+    val ctx = TestLedger.env.copy(
+      slot = c.slot,
+      epoch = epoch,
+      firstSlotNextEpoch = c.globals.firstSlot(epoch + 1),
+      stabilityWindow = c.globals.stabilityWindow,
+      updateQuorum = c.globals.quorum
+    )
+    Judgment.run(FlatPpup.sts[Babbage], RuleT.Policy.Accumulate)(
+      c.globals,
+      FlatPpupEnv(ctx, Bytes.empty, c.pp, c.genDelegs),
+      c.gov,
+      Some(c.u)
+    ) match
+      case Left(defect) => fail(s"${c.name}: flat defect $defect")
+      case Right(Left(failures)) =>
+        Left(failures.toList.map {
+          case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Update(p))) => p
+          case other => fail(s"${c.name}: not PPUP's: $other")
+        })
+      case Right(Right(after)) => Right(after)
+
   private def typedPpup(c: PpupCase): PpupOutcome =
     // the proposal as a body's decoder read it, or as read from its stored form
     val kept = c.kept.getOrElse(right(s"${c.name} update")(KeptUpdate.fromStored[Babbage](c.u)))
@@ -534,6 +629,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
           case Left(defect) => fail(s"${c.name}: era defect $defect")
       )
     )
+    assertEquals(typed, flatPpup(c), c.name)
     typed
 
   private def ok[A](a: A): Either[List[PpupFailure], A] = Right(a)
@@ -854,7 +950,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   recordedTest(
     "refusal-corpora-babbage",
-    "the refusal corpora's Babbage cases: the recorded flat rules' judgment and state, deposits among it"
+    "the refusal corpora's Babbage cases: the flat rules' judgment and state, deposits among it"
   ) {
     val outcomes = refusals.map(r => r -> same(r.judged))
     assertEquals(outcomes.size, 32)

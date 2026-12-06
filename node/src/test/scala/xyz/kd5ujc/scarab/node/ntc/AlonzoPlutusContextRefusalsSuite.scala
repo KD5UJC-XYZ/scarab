@@ -234,7 +234,7 @@ class AlonzoPlutusContextRefusalsSuite
         s.label
       )
       val balance =
-        AlonzoTestKit.sameBalance(s.era, s.known, s.params, s.cert, s.label)
+        AlonzoTestKit.sameBalance(s.era, s.flat, s.known, s.params, s.cert, s.label)
       recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
       (info, collected, needed(s).size, balance)
     }

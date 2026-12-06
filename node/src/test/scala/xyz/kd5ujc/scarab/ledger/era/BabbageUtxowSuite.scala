@@ -9,7 +9,15 @@ import monocle.Lens
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{LedgerDefect, LedgerFailure, TxEnv, Utxo, UtxowFailure}
+import xyz.kd5ujc.scarab.ledger.{
+  LedgerDefect,
+  LedgerFailure,
+  PlutusStats,
+  PredicateFailure,
+  TxEnv,
+  Utxo,
+  UtxowFailure
+}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
   AlonzoUtxowEvent,
@@ -23,7 +31,17 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoEnv,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.rules.{
+  Counted,
+  Judge,
+  Judgment,
+  RuleT,
+  ShelleyUtxow as FlatUtxow,
+  StAnnTx as FlatStAnnTx,
+  UtxoEnv as FlatUtxoEnv,
+  contramap,
+  focus
+}
 import xyz.kd5ujc.scarab.ledger.state.{Babbage, UTxOState, UtxoTables, Word64}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
@@ -34,11 +52,10 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
 /** Babbage's UTXOW on the era types whole (`BabbageUtxow.utxowTransition`, cardano-ledger f649f975
   * `Babbage/Rules/Utxow.hs:283-425`): the MIR quorum (`babbageUtxowMirTransition`), then
   * `babbageUtxowTransition` 's predicates and Babbage's UTXO as its sub-rule, with Babbage's
-  * failure family, its injections and the embedding of UTXO, held to the recorded judgments
-  * (`fixtures/pre-conway-flat-rules`) of the flat UTXOW (`ShelleyUtxow` at Babbage, with UTXO,
-  * UTXOS and PPUP under it) and to the reference's recorded verdicts. Both rules run one level
-  * below the root, where a submitted transaction's UTXOW runs (LEDGER, UTXOW), under each reference
-  * build and both validation policies:
+  * failure family, its injections and the embedding of UTXO, held to the flat UTXOW (`ShelleyUtxow`
+  * at Babbage, with UTXO, UTXOS and PPUP under it) and to the reference's recorded verdicts. Both
+  * rules run one level below the root, where a submitted transaction's UTXOW runs (LEDGER, UTXOW),
+  * under each reference build and both validation policies:
   *
   *   - the 22 Babbage V1-context submissions, the 32 Babbage cases of the refusal corpora with
   *     their states, the three of the forecast-horizon corpora and the 17 Babbage bodies of
@@ -116,11 +133,39 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   // ---- the flat rule, one level down
 
-  // ---- one judgment of UTXOW
+  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[Babbage]]]
+
+  private def flatRun(
+      j: Judged,
+      validation: TxEnv.Validation,
+      build: ReferenceBuild,
+      evaluator: ScriptEvaluator[Id]
+  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[Babbage]], Unit] =
+    import RuleT.given
+    val ctx = j.ctx.copy(validation = validation, referenceBuild = build, evaluator = evaluator)
+    summon[Judge[G, PredicateFailure]]
+      .nest(
+        FlatUtxow
+          .sts[Babbage]
+          .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
+      )
+      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
+
+  // ---- one judgment of UTXOW both ways
 
   private enum Outcome:
     case Refused(failures: List[WSeen])
     case Accepted(state: UTxOState[Babbage], counters: (Long, Long, Long))
+
+  private def flatOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
+    flatRun(j, validation, build, j.ctx.evaluator) match
+      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatWSeenOf))
+      case RuleT.Outcome.Passed(after, _) =>
+        Outcome.Accepted(
+          after.state,
+          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
+        )
+      case other => fail(s"${j.name}: flat defect $other")
 
   /** UTXO's events, out of UTXOW's, matched in two steps. */
   private def utxoEvents(events: Events): List[AlonzoUtxoEvent[Babbage]] =
@@ -171,7 +216,18 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   /** The two outcomes under `build` and `validation`, compared whole, the state field by field. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    val era = eraOutcome(j, validation, build)
+    val (flat, era) = (flatOutcome(j, validation, build), eraOutcome(j, validation, build))
+    (flat, era) match
+      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
+        assertEquals(e.utxo.utxo.toMap, f.utxo.utxo.toMap, s"${j.name}: UTxO")
+        assertEquals(e.utxo.utxo, f.utxo.utxo, s"${j.name}: UTxO record")
+        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
+        assertEquals(e.fees, f.fees, s"${j.name}: fees")
+        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
+        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
+        assertEquals(e.donation, f.donation, s"${j.name}: donation")
+        assertEquals(ec, fc, s"${j.name}: counters")
+      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
     recordedAs(
       s"${j.name} ${build.name} $validation",
       Vector(eraJudgment(j, validation, build) match
