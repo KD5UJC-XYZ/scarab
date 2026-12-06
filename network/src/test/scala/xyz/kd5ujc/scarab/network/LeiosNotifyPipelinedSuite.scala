@@ -817,6 +817,71 @@ class LeiosNotifyPipelinedSuite extends FailsOnUncaught:
     yield outcome).map(result => assertEquals(result, Right(Left(refused))))
   }
 
+  /** A Busy reply of `size` bytes: `MsgLeiosBlockAnnouncement` of a Dijkstra envelope, `[4, [7,
+    * #6.24(h)]]`, its header `size - 9` bytes, which the suite's reader admits.
+    */
+  private def announcementOf(size: Int): LeiosNotify.Message =
+    val header = size - 9
+    LeiosNotify.Message.BlockAnnouncement(
+      Bytes(Vector(0x82, 0x07, 0xd8, 0x18, 0x59, header >> 8, header & 0xff).map(_.toByte)) ++
+        Bytes(Vector.fill(header)(0x01.toByte))
+    )
+
+  test(
+    "a Busy reply of 1,536 bytes is received and handed on, one of 1,537 ends the client at the ingress limit"
+  ) {
+    // `maxLeiosNotifyReplyBytes`, the limit of StBusy (`byteLimitsLeiosNotify`, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:193-210`), on the live receiver
+    def exchange(size: Int): IO[Either[NetworkError, (Either[NetworkError, Unit], Int)]] =
+      typed(linked(protocols = Set(Protocols.LeiosNotify)).use { (clientMux, serverMux) =>
+        for
+          ours <- clientMux.channel(Protocols.LeiosNotify)
+          theirs <- serverMux.channel(Protocols.LeiosNotify)
+          stop <- Deferred[IO, Unit]
+          handed <- Ref.of[IO, Int](0)
+          reply = announcementOf(size)
+          _ <- IO(assertEquals(LeiosNotify.encode(reply).map(_.size), Right(size)))
+          // after the reply, a second request is answered with `MsgDone`, which Busy does not admit,
+          // so a client that took the reply ends with the decoder's refusal; a client the reply
+          // ended sends no second request, and the server waiting for it is cancelled
+          server <- (receiveIdle(theirs) *> send(theirs, reply) *>
+            receiveIdle(theirs) *> send(theirs, LeiosNotify.Message.Done)).start
+          outcome <- typed(
+            LeiosNotifyPipelined.run[IO, LeiosNotification](
+              ours,
+              stop,
+              Signal.constant[IO, Boolean](true),
+              LeiosNotifyPipelined.Handling.inOrder[IO](_ => handed.update(_ + 1)),
+              LeiosNotifyPipelined.Settings(depth = 1)
+            )
+          )
+          _ <- server.cancel
+          count <- handed.get
+        yield (outcome, count)
+      })
+    for
+      atLimit <- exchange(LeiosNotify.MaxReplyBytes)
+      past <- exchange(LeiosNotify.MaxReplyBytes + 1)
+    yield
+      assertEquals(
+        atLimit,
+        Right(
+          (
+            Left(
+              NetworkError.Decode(
+                Protocols.LeiosNotify,
+                ProtocolError.Leios(LeiosWireError.NotAdmitted(0))
+              )
+            ),
+            1
+          )
+        )
+      )
+      past match
+        case Right((Left(NetworkError.IngressLimit(Protocols.LeiosNotify, _)), 0)) => ()
+        case other => fail(s"a reply of 1,537 bytes: $other")
+  }
+
   test("a reply the Busy decoder does not admit ends the client with the decoder's refusal") {
     typed(linked(protocols = Set(Protocols.LeiosNotify)).use { (clientMux, serverMux) =>
       for
