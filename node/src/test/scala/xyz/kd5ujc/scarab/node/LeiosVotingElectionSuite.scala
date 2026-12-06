@@ -94,6 +94,8 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
 
   private def picos(at: FiniteDuration): BigInt = BigInt(at.toNanos) * 1000
 
+  private def tipOf(rb: RbHash): Tip = Tip.values.find(hashOf(_) == rb).getOrElse(Tip.Parent)
+
   /** What happens at one moment of a scenario. */
   private enum Step derives CanEqual:
     /** The selection's tip becomes this block, whose announcement ChainSync accepted. */
@@ -133,7 +135,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     * announcements are accepted within L_hdr of their slot's onset and the window of slot 100's
     * election, from 103 s to 107 s, is reached.
     */
-  private def scenarioOf(step: Gen[Step]): Gen[Scenario] =
+  private def scenarioOf(step: Gen[Step], offset: FiniteDuration = Duration.Zero): Gen[Scenario] =
     for
       // most often both competing blocks announced early, and their closures arriving, in any order
       prelude <- Gen.frequency(
@@ -143,7 +145,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           .flatMap(picked => Gen.pick(picked.size, picked).map(_.toVector))
       )
       n <- Gen.choose(4, 24)
-      first <- Gen.choose(4, 8).map(q => (q * 250).millis)
+      first <- Gen.choose(4, 8).map(q => (q * 250).millis + offset)
       steps <- Gen.listOfN(
         prelude.size + n,
         Gen.choose(0, 4).map(q => (q * 250).millis)
@@ -169,6 +171,230 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     )
   )
 
+  /** The restarting scenarios with every step 125 ms off the second, so that no step meets a
+    * window's opening or end, at whole seconds, at the same instant: what happens at one instant is
+    * then one step or the timers, and the reference's order decides it.
+    */
+  private val offTheSecond: Gen[Scenario] = scenarioOf(
+    Gen.frequency(
+      4 -> running,
+      1 -> Gen.choose(1, 48).map(q => Step.Restart((q * 250).millis))
+    ),
+    offset = 125.millis
+  )
+
+  /** What became of one vote round: a vote, or the reason none was cast. */
+  private enum Outcome derives CanEqual:
+    case Voted
+    case NotVoted(reason: LeiosNotVotedReason[String])
+
+  /** The reference's keeper and voter (`runLeiosVoting`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:223-512`) written out over a scenario's timeline, in this
+    * test's world: every election seated with both keys, every closure valid, checked at once. At
+    * each instant the keeper does what is ready in its transaction's order (`roundConcluded`,
+    * `windowEnded`, an acquisition, `currentRoundChanged`, `:259-264`) before the voter takes its
+    * next step (`voteIn`, `:372-406`; `castVotes`, `:477-508`), until neither has anything to do.
+    */
+  private object Reference:
+    /** Where the voter is in its current round: waiting for one, for the announcement to be
+      * accepted (`:373-380`), or for the window to open once its block is validated (`:396-400`).
+      */
+    enum Phase derives CanEqual:
+      case Idle
+      case Accepting(t: Tip)
+      case Opening(t: Tip)
+
+    /** One incarnation: the announcements accepted and when, the vote state's votes by seat and
+      * election slot (`slotVotes`, `VoteState.hs:129-137`), the rounds and whether each is
+      * concluded (`VoteRound`, `:617-623`), the acquisitions not taken yet, the floor, the current
+      * round and whether the voter voted in it (`CurrentRound`, `:627-634`), and the voter's phase.
+      */
+    final case class Node(
+        inc: Int,
+        accepted: Map[Tip, FiniteDuration],
+        votes: Map[(Int, Long), Tip],
+        rounds: Map[Tip, Boolean],
+        pending: Vector[Tip],
+        floor: Long,
+        current: Option[(Tip, Option[Boolean])],
+        phase: Phase
+    )
+
+    final case class World(
+        now: FiniteDuration,
+        tip: Tip,
+        node: Option[Node],
+        outcomes: Vector[(Int, Tip, Outcome)]
+    )
+
+    private def onset(t: Tip): FiniteDuration = slotOf(t).seconds
+    private def opens(t: Tip): FiniteDuration = onset(t) + 3.seconds
+    private def ends(t: Tip): FiniteDuration = onset(t) + 7.seconds
+    private def until(t: Tip): FiniteDuration = onset(t) + 14.seconds
+    private val lHdr = 1.second
+
+    private def announces(w: World): Option[Tip] = Option.when(w.tip != Tip.Parent)(w.tip)
+
+    private def equivocated(n: Node, t: Tip, equivocates: Boolean): Boolean =
+      equivocates && n.accepted.contains(t) && n.accepted.keySet.exists(o =>
+        o != t && slotOf(o) == slotOf(t) && poolOf(o, true) == poolOf(t, true)
+      )
+
+    /** `endedReason` (`Voting.hs:308-315`). */
+    private def endedReason(w: World, n: Node, t: Tip): LeiosNotVotedReason[String] =
+      if slotOf(t) < n.floor then LeiosNotVotedReason.Superseded(Word64.fromUnsigned(n.floor))
+      else if !announces(w).contains(t) then LeiosNotVotedReason.TipDoesNotAnnounce
+      else if n.accepted.contains(t) then LeiosNotVotedReason.TooLate
+      else LeiosNotVotedReason.NotAccepted
+
+    /** The keeper's next step, if one is ready (`go`, `Voting.hs:257-287`). */
+    private def keeper(w: World, n: Node): Option[World] =
+      def withNode(m: Node, out: Vector[(Int, Tip, Outcome)] = w.outcomes) =
+        w.copy(node = Some(m), outcomes = out)
+      n.current match
+        // `roundConcluded` (`:266-270, 290-295`)
+        case Some((t, Some(voted))) =>
+          Some(
+            withNode(
+              n.copy(
+                rounds = n.rounds.updatedWith(t)(_.map(_ => true)),
+                floor = if voted then n.floor.max(slotOf(t) + 1) else n.floor,
+                current = None
+              )
+            )
+          )
+        case _ =>
+          // `windowEnded` (`:271-273, 299-306`)
+          n.rounds.find((t, _) => ends(t) <= w.now) match
+            case Some((t, concluded)) =>
+              val out =
+                if concluded then w.outcomes
+                else w.outcomes :+ ((n.inc, t, Outcome.NotVoted(endedReason(w, n, t))))
+              Some(withNode(n.copy(rounds = n.rounds - t), out))
+            case None =>
+              n.pending match
+                // `EbTxsAcquired` (`:274-285`): every election seated here
+                case t +: rest =>
+                  Some(
+                    withNode(
+                      if n.rounds.contains(t) then n.copy(pending = rest)
+                      else n.copy(pending = rest, rounds = n.rounds.updated(t, false))
+                    )
+                  )
+                case _ =>
+                  // `currentRoundChanged` (`:318-330`)
+                  val wanted = announces(w).filter(t =>
+                    n.rounds.get(t).contains(false) && slotOf(t) >= n.floor
+                  )
+                  Option.when(wanted != n.current.map(_._1))(
+                    withNode(
+                      n.copy(
+                        current = wanted.map(_ -> None),
+                        floor = wanted.fold(n.floor)(t => n.floor.max(slotOf(t)))
+                      )
+                    )
+                  )
+
+    /** The voter's next step, if it can take one (`voteInCurrentRounds`, `Voting.hs:346-512`). */
+    private def voter(w: World, n: Node, equivocates: Boolean): Option[World] =
+      def concluded(t: Tip, voted: Boolean, outcome: Outcome, m: Node = n) =
+        w.copy(
+          node = Some(m.copy(current = Some(t -> Some(voted)), phase = Phase.Idle)),
+          outcomes = w.outcomes :+ ((n.inc, t, outcome))
+        )
+      def notVoted(t: Tip, reason: LeiosNotVotedReason[String]) =
+        concluded(t, false, Outcome.NotVoted(reason))
+      val isCurrent = (t: Tip) => n.current.map(_._1).contains(t)
+      n.phase match
+        case Phase.Idle =>
+          n.current.collect { case (t, None) =>
+            w.copy(node = Some(n.copy(phase = Phase.Accepting(t))))
+          }
+        case Phase.Accepting(t) if !isCurrent(t) =>
+          Some(w.copy(node = Some(n.copy(phase = Phase.Idle))))
+        case Phase.Accepting(t) =>
+          n.accepted.get(t).map { at =>
+            val age = at - onset(t)
+            if age > lHdr then notVoted(t, LeiosNotVotedReason.AnnouncedLate(age))
+            else if equivocated(n, t, equivocates) then notVoted(t, LeiosNotVotedReason.Equivocated)
+            else w.copy(node = Some(n.copy(phase = Phase.Opening(t))))
+          }
+        case Phase.Opening(t) if !isCurrent(t) =>
+          Some(w.copy(node = Some(n.copy(phase = Phase.Idle))))
+        case Phase.Opening(t) if w.now < opens(t) => None
+        case Phase.Opening(t) =>
+          if !announces(w).contains(t) then
+            Some(notVoted(t, LeiosNotVotedReason.TipDoesNotAnnounce))
+          else if equivocated(n, t, equivocates) then
+            Some(notVoted(t, LeiosNotVotedReason.Equivocated))
+          else
+            // `addVote` of each seat's vote (`VoteState.hs:246-259`)
+            val (votes, results) = Vector(0, 1).foldLeft((n.votes, Vector.empty[AddVoteResult])) {
+              case ((vs, rs), seat) =>
+                if w.now > until(t) then (vs, rs :+ AddVoteResult.ArrivedTooLate)
+                else if !n.accepted.contains(t) then (vs, rs :+ AddVoteResult.NotAnnounced)
+                else if vs.contains(seat -> slotOf(t)) then (vs, rs :+ AddVoteResult.AlreadyKnown)
+                else (vs.updated(seat -> slotOf(t), t), rs :+ AddVoteResult.Added(null, None))
+            }
+            Some(
+              if results.exists { case AddVoteResult.Added(_, _) => true; case _ => false } then
+                concluded(t, true, Outcome.Voted, n.copy(votes = votes))
+              else notVoted(t, LeiosNotVotedReason.VoteNotAdded(results.head))
+            )
+
+    /** Every step, the keeper's first, until neither has one. */
+    private def settled(w: World, equivocates: Boolean): World =
+      Iterator
+        .iterate(Option(w))(
+          _.flatMap(v => v.node.flatMap(n => keeper(v, n).orElse(voter(v, n, equivocates))))
+        )
+        .takeWhile(_.isDefined)
+        .flatten
+        .toVector
+        .last
+
+    /** The timers due after `from` up to `to` (the windows' openings and ends), each in turn. */
+    private def until(w: World, to: FiniteDuration, equivocates: Boolean): World =
+      val due = Tip.values.toVector
+        .filter(_ != Tip.Parent)
+        .flatMap(t => Vector(opens(t), ends(t)))
+        .distinct
+        .filter(at => at > w.now && at <= to)
+        .sorted
+      settled(
+        due.foldLeft(w)((v, at) => settled(v.copy(now = at), equivocates)).copy(now = to),
+        equivocates
+      )
+
+    /** The outcomes of every round of `s`, as the reference decides them. */
+    def outcomes(s: Scenario): Vector[(Int, Tip, Outcome)] =
+      val start = World(99.seconds, Tip.Parent, Some(fresh(0)), Vector.empty)
+      val end = s.steps.foldLeft(start) { case (w0, (gap, st)) =>
+        val w = until(w0, w0.now + gap, s.equivocates)
+        val exists = (t: Tip) => w.now >= slotOf(t).seconds
+        val accept = (v: World, t: Tip) =>
+          v.copy(node =
+            v.node.map(n => n.copy(accepted = n.accepted.updatedWith(t)(_.orElse(Some(v.now)))))
+          )
+        val next = st match
+          case Step.Select(t) if !exists(t)   => w
+          case Step.Announce(t) if !exists(t) => w
+          case Step.Acquire(t) if !exists(t)  => w
+          case Step.Select(t) =>
+            (if t == Tip.Parent then w else accept(w, t)).copy(tip = t)
+          case Step.Announce(t) => accept(w, t)
+          case Step.Acquire(t) =>
+            w.copy(node = w.node.map(n => n.copy(pending = n.pending :+ t)))
+          case Step.Restart(down) =>
+            val inc = w.node.fold(0)(_.inc + 1)
+            w.copy(node = None).copy(now = w.now + down, node = Some(fresh(inc)))
+        settled(next, s.equivocates)
+      }
+      until(end, end.now + 30.seconds, s.equivocates).outcomes
+
+    private def fresh(inc: Int): Node =
+      Node(inc, Map.empty, Map.empty, Map.empty, Vector.empty, 0L, None, Phase.Idle)
+
   private type Event = LeiosKernelEvent[String]
 
   /** One incarnation of the node: its vote state, its accepted announcements, and the closures it
@@ -188,10 +414,22 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       relayed: Vector[Vote],
       offered: Vector[Vote],
       validated: Vector[(Int, EbPoint)],
-      traces: Vector[Event]
+      traces: Vector[(Int, Event)]
   ):
     def notVoted: Vector[(EbPoint, LeiosNotVotedReason[String])] =
-      traces.collect { case LeiosKernelEvent.NotVoted(p, r) => p -> r }
+      traces.collect { case (_, LeiosKernelEvent.NotVoted(p, r)) => p -> r }
+
+    /** What became of each vote round, by incarnation and block: a vote, or the reason none. */
+    def outcomes: Vector[(Int, Tip, Outcome)] =
+      traces.collect {
+        case (i, LeiosKernelEvent.Voted(v, _)) => (i, tipOf(v.announcingRbHash), Outcome.Voted)
+        case (i, LeiosKernelEvent.NotVoted(p, r)) =>
+          (
+            i,
+            Tip.values.find(t => pointOf(t).contains(p)).getOrElse(Tip.Parent),
+            Outcome.NotVoted(r)
+          )
+      }
 
   /** What every incarnation shares: the selection's tip, and what is observed. */
   private final case class World(
@@ -199,7 +437,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       relayed: Ref[IO, Vector[Vote]],
       offered: Ref[IO, Vector[Vote]],
       validated: Ref[IO, Vector[(Int, EbPoint)]],
-      traces: Ref[IO, Vector[Event]]
+      traces: Ref[IO, Vector[(Int, Event)]]
   )
 
   private def env(w: World, n: Incarnation): LeiosVoterEnv[IO, String] =
@@ -256,7 +494,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
               env(w, n),
               ours,
               Resource.pure(n.acquired),
-              e => w.traces.update(_ :+ e)
+              e => w.traces.update(_ :+ (n.index -> e))
             )
           )
           .rescue(e => IO.raiseError(new AssertionError(e.toString)))
@@ -293,7 +531,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
         Ref.of[IO, Vector[Vote]](Vector.empty),
         Ref.of[IO, Vector[Vote]](Vector.empty),
         Ref.of[IO, Vector[(Int, EbPoint)]](Vector.empty),
-        Ref.of[IO, Vector[Event]](Vector.empty)
+        Ref.of[IO, Vector[(Int, Event)]](Vector.empty)
       ).mapN(World.apply)
       current <- incarnation(0).flatMap(Ref.of[IO, Incarnation](_))
       stop <- Queue.unbounded[IO, Unit]
@@ -408,6 +646,26 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     forScenarios(300, restarting) { o =>
       val stray = o.relayed.filterNot(v => electionOf.contains(v.announcingRbHash))
       Option.when(stray.nonEmpty)(s"relayed for unknown blocks: $stray")
+    }
+  }
+
+  test(
+    "the reason for each round without a vote, and each vote, are the reference's on the same steps"
+  ) {
+    (1 to 300).toVector.traverse_ { i =>
+      val s = offTheSecond.pureApply(Gen.Parameters.default, Seed(1677L * 7000 + i))
+      played(s).flatMap { o =>
+        // a vote is told per seat, once per round here; a reason once per round already
+        val (votes, reasons) = o.outcomes.partition(_._3 == Outcome.Voted)
+        val actual = (votes.distinct ++ reasons).sortBy(_.toString)
+        val expected = Reference.outcomes(s).sortBy(_.toString)
+        IO.raiseWhen(actual != expected)(
+          new AssertionError(
+            s"scenario $i (equivocates ${s.equivocates}):\n  steps ${s.steps.mkString(", ")}\n" +
+              s"  Scarab    ${actual.mkString(", ")}\n  reference ${expected.mkString(", ")}"
+          )
+        )
+      }
     }
   }
 
