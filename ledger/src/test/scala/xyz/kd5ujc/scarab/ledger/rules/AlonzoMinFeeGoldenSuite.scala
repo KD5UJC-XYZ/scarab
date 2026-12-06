@@ -4,18 +4,12 @@ package xyz.kd5ujc.scarab.ledger.rules
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  Mismatch,
-  PredicateFailure,
-  ProtocolParams,
-  TestLedger,
-  Tx,
-  Utxo as NodeUtxo,
-  UtxoFailure,
-  UtxowFailure
-}
+import xyz.kd5ujc.scarab.ledger.{Block, ProtocolParams, Tx}
+import xyz.kd5ujc.scarab.ledger.era.{EraUTxO, Mismatch, PParams, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTx}
+import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoUtxo, AlonzoUtxoPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -31,9 +25,10 @@ import xyz.kd5ujc.scarab.protocol.Era
   * (Coin 1001829)` and whose minimum fee "Nodes that had the bug determined ... to be 1001829", and
   * requires that minimum fee to be 1,006,053 lovelace under `emptyPParams` with a fee per byte of
   * 44, a fixed fee of 155,381 and prices 0.0577 (memory) and 0.0000721 (steps). That block is
-  * `fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor`, byte for byte. Scarab's UTXO
-  * checks of Alonzo ([[UtxoChecks.of]]), which compute the minimum fee, must refuse the
-  * transaction's fee of 1,001,829 against a minimum of 1,006,053.
+  * `fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor`, byte for byte. Alonzo's UTXO
+  * fee check on the era types (`feesOK`, `Alonzo/Rules/Utxo.hs:265-302`, [[AlonzoUtxo.feesOK]]),
+  * with the minimum fee of `getMinFeeTxUtxo`, must refuse the transaction's fee of 1,001,829
+  * against a minimum of 1,006,053.
   */
 class AlonzoMinFeeGoldenSuite extends FunSuite:
   private val golden = Path.of("fixtures/reference/alonzo-min-fee/hex-block-node-issue-4228.cbor")
@@ -73,10 +68,11 @@ class AlonzoMinFeeGoldenSuite extends FunSuite:
     maxCollateralInputs = 5
   )
 
-  /** The first transaction of the block as Scarab's block decoder reads it. The file is the Alonzo
-    * block alone; the decoder reads it as BlockFetch carries it, after its era tag (5).
+  /** The first transaction of the block as Scarab's block decoder reads it, the flat reading and
+    * Alonzo's. The file is the Alonzo block alone; the decoder reads it as BlockFetch carries it,
+    * after its era tag (5).
     */
-  private lazy val firstTx: Tx =
+  private lazy val first: Block.Transaction =
     val block = Bytes
       .fromHex(Files.readString(golden).trim)
       .fold(e => fail(e.toString), identity)
@@ -85,22 +81,28 @@ class AlonzoMinFeeGoldenSuite extends FunSuite:
       case Right(shelley: Block.Shelley) =>
         assertEquals(shelley.era, Era.Alonzo)
         assertEquals(shelley.transactions.size, 18)
-        val first = shelley.transactions.headOption.getOrElse(fail("no transaction"))
-        Tx.fromBlock(first, Era.Alonzo).fold(e => fail(e.toString), identity)
+        shelley.transactions.headOption.getOrElse(fail("no transaction"))
       case other => fail(s"not an Alonzo block: $other")
 
-  private def feeFailures(tx: Tx): Vector[UtxoFailure] =
-    val cert =
-      PreConway[Alonzo].cert.get(NewEpochState.empty[Alonzo](EpochNo.fromUnsigned(5), pp).es.ls)
-    val checks = UtxoChecks.of[Alonzo](
-      UtxoEnv(TestLedger.env, pp, cert),
-      StAnnTx(tx, NodeUtxo(Map.empty)),
-      0,
-      0
-    )
-    Test.failures(checks.beforePpup).fold(Vector.empty)(_.toChain.toVector).collect {
-      case PredicateFailure.Utxow(UtxowFailure.Utxo(f @ UtxoFailure.FeeTooSmall(_))) => f
-    }
+  private lazy val firstTx: Tx =
+    Tx.fromBlock(first, Era.Alonzo).fold(e => fail(e.toString), identity)
+
+  private lazy val firstAlonzo: AlonzoTx =
+    AlonzoTx.decode(first, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+
+  private val eraPp: PParams[Alonzo] =
+    PParams[Alonzo](AlonzoPParams.fromStored(pp).fold(e => fail(e.toString), identity))
+
+  private val noUtxo = AlonzoEraUTxO.fromStored(Map.empty).fold(e => fail(e.toString), identity)
+
+  /** The fee's failures of Alonzo's `feesOK` on `tx`, the spent outputs unknown (the collateral's
+    * failures, which an unknown collateral gives, left out).
+    */
+  private def feeFailures(tx: AlonzoTx): Vector[AlonzoUtxoPredFailure[Alonzo]] =
+    xyz.kd5ujc.scarab.ledger.rules.Test
+      .failures(AlonzoUtxo.feesOK[Alonzo](eraPp, tx, noUtxo))
+      .fold(Vector.empty)(_.toChain.toVector)
+      .collect { case f @ AlonzoUtxoPredFailure.FeeTooSmallUTxO(_) => f }
 
   test("the transaction is the golden's: its id, fee, size and execution units") {
     assertEquals(
@@ -114,7 +116,15 @@ class AlonzoMinFeeGoldenSuite extends FunSuite:
 
   test("the minimum fee is 1,006,053 lovelace, and the fee of 1,001,829 is refused (issue 4228)") {
     assertEquals(
-      feeFailures(firstTx),
-      Vector(UtxoFailure.FeeTooSmall(Mismatch(BigInt(1001829), BigInt(1006053))))
+      EraUTxO.alonzo
+        .getMinFeeTxUtxo[TxLevel.Top](eraPp, firstAlonzo, noUtxo)(using
+          EraUTxO.alonzo.txOf.bodyOf.top
+        )
+        .value,
+      BigInt(1006053)
+    )
+    assertEquals(
+      feeFailures(firstAlonzo),
+      Vector(AlonzoUtxoPredFailure.FeeTooSmallUTxO[Alonzo](Mismatch(Coin(1001829), Coin(1006053))))
     )
   }

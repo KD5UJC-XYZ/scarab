@@ -1,29 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
+import cats.data.NonEmptyChain
 import java.time.Instant
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Certificate,
-  Credential,
+  DecodeField,
   EpochGeometry,
-  LedgerFailure,
+  LedgerDecodeError,
+  LedgerDefect,
   LedgerGlobals,
-  PredicateFailure,
   Ptr,
   TestGeometry,
   TestLedger
 }
+import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun
+import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.{DelegsEra, Rec}
+import xyz.kd5ujc.scarab.ledger.era.rules.DelegsEnv
 import xyz.kd5ujc.scarab.ledger.state.*
 
-/** The pointer DELEGS gives a certificate (cardano-ledger f649f975
+/** The pointer Shelley's DELEGS on the era types gives a certificate (cardano-ledger f649f975
   * `Shelley/Rules/Delegs.hs:192-194`): `Ptr (SlotNo32 (fromIntegral slot64)) txIx certIx`, so the
   * slot is its low 32 bits (`Credential.hs:233`), and the transaction index is the bounded `TxIx`
   * LEDGERS enumerates (`Shelley/Rules/Ledgers.hs:201-211`, `BaseTypes.hs:918-921`).
   */
 class ShelleyDelegsPointerSuite extends FunSuite:
-  private type F[A] = RuleT[PredicateFailure, LedgerFailure, ShelleyCertState, A]
   private val geometry =
     EpochGeometry(
       Instant.EPOCH,
@@ -47,53 +50,89 @@ class ShelleyDelegsPointerSuite extends FunSuite:
     geometry
   )
 
+  /** Shelley's DELEGS on the registration of the key hash `key`, the transaction at `txIx` in
+    * `slot`, from an empty state ([[xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.era]]): a defect, its
+    * failures, or the state after.
+    */
   private def delegs(
       slot: BigInt,
       txIx: Int,
-      params: xyz.kd5ujc.scarab.ledger.ProtocolParams = TestLedger.params(2),
-      key: Bytes = Bytes.fromArray(Array.fill(28)(1.toByte))
-  ): Either[LedgerFailure, ShelleyCertState] =
-    val start = NewEpochState
-      .empty[Shelley](EpochNo.fromBigInt(5).fold(e => fail(e.toString), identity), params)
-      .es
-      .ls
-      .cert
-    val env = DelegsEnv(
-      TestLedger.env.copy(slot = slot, txIndex = txIx),
-      params,
-      Bytes.empty,
+      params: xyz.kd5ujc.scarab.ledger.ProtocolParams = TestLedger.params(2)
+  ): Either[LedgerDefect, Either[NonEmptyChain[Rec[Shelley]], ShelleyCertState]] =
+    val d = summon[DelegsEra[Shelley]]
+    val key = Credential.KeyHashObj[Staking](
+      KeyHash
+        .fromBytes[Staking](Bytes.fromArray(Array.fill(28)(1.toByte)))
+        .fold(e => fail(e.toString), identity)
+    )
+    val env = DelegsEnv[Shelley](
+      SlotNo.fromBigInt(slot).fold(e => fail(e.toString), identity),
+      EpochNo.fromBigInt(5).fold(e => fail(e.toString), identity),
+      TxIx.txIxFromIntegral(txIx).getOrElse(fail(s"index $txIx")),
+      d.pparams(params),
+      d.tx(),
       ChainAccountState(Coin.zero, Coin.zero)
     )
-    ShelleyDelegs
-      .transition[F](env, Vector(Certificate.Register(Credential.Key(key), None)))
-      .judge(RuleT.Policy.Accumulate, globals, start) match
-      case RuleT.Outcome.Raised(failure)    => Left(failure)
-      case RuleT.Outcome.Halted(_, failure) => Left(failure)
-      case RuleT.Outcome.Refused(failures)  => Left(LedgerFailure.Rejected(Bytes.empty, failures))
-      case RuleT.Outcome.Passed(state, _)   => Right(state)
+    EraDelegsRun
+      .era[Shelley](
+        globals,
+        env,
+        d.certState.flip(Empty.certState[Shelley]),
+        Vector(d.t.mkRegTxCert(key)),
+        RuleT.Policy.Accumulate
+      )
+      .map(_.map((after, _) => d.certState(after)))
 
   private def pointers(slot: BigInt, txIx: Int): Set[Ptr] =
-    delegs(slot, txIx).fold(e => fail(s"refused: $e"), _.dState.accounts.ptrs.keySet.toSet)
+    delegs(slot, txIx) match
+      case Right(Right(state)) => state.dState.accounts.ptrs.keySet.toSet
+      case other               => fail(s"refused: $other")
 
-  // `compactCoinOrError (pp ^. ppKeyDepositL)` (`Shelley/Rules/Deleg.hs:268`
-  // (cardano-ledger f649f975), `Coin.hs:184-188`)
-  test("a key deposit of the parameters outside a CompactForm Coin is the state's, not a refusal") {
+  // `ppKeyDeposit` is a `CompactForm Coin` (`Shelley/PParams.hs`, cardano-ledger f649f975): a key
+  // deposit outside it is no parameter of the era, refused where the parameters are read, before
+  // any rule
+  test("a key deposit of the parameters outside a CompactForm Coin is not the era's parameter") {
     val deposit = BigInt(1) << 64
     assertEquals(
-      delegs(10, 0, TestLedger.params(2).copy(keyDeposit = deposit)),
+      xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyPParams
+        .fromStored(TestLedger.params(2).copy(keyDeposit = deposit))
+        .map(_ => ()),
       Left(
-        LedgerFailure.StateOutOfRange(
-          Bytes.empty,
-          VocabError.OutOfRange(VocabError.Kind.CompactCoin, deposit)
-        )
+        xyz.kd5ujc.scarab.ledger.era.PParamsError
+          .OutOfRange(xyz.kd5ujc.scarab.ledger.DecodeField.KeyDeposit, deposit)
       )
     )
   }
 
-  test("a credential of the transaction outside its vocabulary type stays a refusal") {
-    delegs(10, 0, key = Bytes.fromArray(Array.fill(3)(1.toByte))) match
-      case Left(LedgerFailure.Vocab(_)) => ()
-      case other                        => fail(s"expected a refusal, got $other")
+  test("a registration's credential of 3 bytes is the decoder's typed refusal") {
+    // a key hash is 28 bytes: Shelley's decoder reads none shorter, so no rule meets it
+    val k = TestLedger.key()
+    val registration = TestLedger.tx(
+      TestLedger.body(
+        "short",
+        Vector(TestLedger.txIn(1)),
+        Vector(TestLedger.out(k.address(), 5)),
+        1,
+        ttl = Some(9),
+        certificates = Vector(
+          Certificate.Register(
+            xyz.kd5ujc.scarab.ledger.Credential.Key(Bytes.fromArray(Array.fill(3)(1.toByte))),
+            None
+          )
+        )
+      ),
+      Vector.empty
+    )
+    val o = summon[xyz.kd5ujc.scarab.ledger.era.PreConwayPool.Of[Shelley]]
+    assertEquals(
+      o.decode(
+        xyz.kd5ujc.scarab.ledger.era.PreConwayPool.partsOf[Shelley](registration, Vector.empty)
+      ).map(_ => ()),
+      Left(
+        xyz.kd5ujc.scarab.ledger.era.EraTxError
+          .Decode(LedgerDecodeError.ByteLength(DecodeField.CertificateCredential, 28, 3))
+      )
+    )
   }
 
   test("the slot of a pointer is the low 32 bits of the slot of the transaction") {

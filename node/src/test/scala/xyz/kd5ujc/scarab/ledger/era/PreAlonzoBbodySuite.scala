@@ -12,19 +12,17 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   Horizon,
   LedgerFailure,
-  PredicateFailure,
   ProtocolParams,
   TestLedger,
   Tx as FlatTx,
   TxEnv,
   Utxo,
-  UtxoFailure,
-  UtxowFailure,
   Verdicts
 }
-import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.DelegsEra
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb
 import xyz.kd5ujc.scarab.ledger.era.rules.{
+  LedgerMempoolRun,
   AllegraBlockRun,
   BbodyEnv,
   BbodyPredFailure,
@@ -36,14 +34,12 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyBbodyPredFailure,
   ShelleyBbodyState,
   ShelleyBlockRun,
-  ShelleyDelegsPredFailure,
   ShelleyLedgerPredFailure,
   ShelleyLedgersPredFailure,
   ShelleyRuleDefect,
-  ShelleyUtxowPredFailure,
-  UtxoPredFailure
+  ShelleyUtxowPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes, Globals, Handover, PreConway, Sts, Tick}
+import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraLedger, EraNes, Globals, Handover, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   EpochNo,
@@ -63,8 +59,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite
+import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
+import xyz.kd5ujc.scarab.node.ntc.{LedgerFailureCbor, ReferenceRefusalSuite}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.RefusalEra
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
@@ -102,8 +98,9 @@ import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
   *   - the era's cases of the reference's refusal corpora (`fixtures/reference/refusals`, recorded
   *     at LEDGER, the root of a submission: no corpus is recorded at BBODY), each put in a block on
   *     its state: BBODY refuses the block for LEDGERS's failure (`LedgersFailure`), whose LEDGER
-  *     failures are the flat LEDGER's under each build and, under 11.1 with every check, the
-  *     reference's refusal byte for byte.
+  *     failures are those of the era's LEDGER at the root, as the pool judges the transaction from
+  *     the same state, under each build, and under 11.1 with every check the reference's refusal
+  *     byte for byte (`LedgerFailureCbor`).
   *
   * BBODY's own transition is the same at the three builds (it differs only in its signal's type);
   * what differs by build is below it, the injections into LEDGER and UTXO, which the context of the
@@ -116,21 +113,16 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
     counts: Map[String, (Int, Int, Int)]
 )(using
     sbe: ShelleyBasedEra[E],
-    pre: PreConway[E],
+    pool: PreConwayPool.Of[E],
     record: ShelleyGovStateRecord[E],
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     mirOf: MirSigners[E] =:= Set[Bytes],
     utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
-    delegsOf: xyz.kd5ujc.scarab.ledger.era.rules.DelegsPredFailure[E] =:=
-      ShelleyDelegsPredFailure[E],
-    delegsEra: DelegsEra[E],
     bbodyOf: BbodyPredFailure[E] =:= ShelleyBbodyPredFailure[E],
     ledgersOf: LedgersPredFailure[E] =:= ShelleyLedgersPredFailure[E],
     ledgerOf: LedgerPredFailure[E] =:= ShelleyLedgerPredFailure[E]
 ) extends FailsOnUncaught,
       FlatBlockRecorded:
-  import PreAlonzoUtxoSuite.{mismatch, rewardAccount}
-
   protected def recordingName: String = s"pre-alonzo-bbody-${eraName.toLowerCase}.jsonl"
 
   protected def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
@@ -159,8 +151,6 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
   protected def stopped: Map[(String, ReferenceBuild), Int]
 
   /** An era failure of UTXO as the flat failure it projects to. */
-  protected def projectUtxo(f: UtxoPredFailure[E]): UtxoFailure
-
   // ---- one block both ways
 
   /** A block to judge: its bytes, the state it is judged on, the network's rules, the node's state
@@ -552,7 +542,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
       .es[E]
       .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[E])
       .andThen(LedgerState.utxo[E])
-      .andThen(pre.curPParams)
+      .andThen(ShelleyStateLenses.curPParams[E])
       .modify(f)(nes)
 
   recordedTest(
@@ -584,30 +574,15 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
 
   // ---- the refusal corpora's cases in a block
 
-  /** An era failure of LEDGER as the flat failure the node's refusal encoder writes. */
-  private def flatLOf(f: ShelleyLedgerPredFailure[E]): PredicateFailure = f match
-    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
-      PreAlonzoUtxowSuite
-        .shelleyOf[E](utxowOf(w))
-        .fold(u => PredicateFailure.utxo(projectUtxo(u)), PredicateFailure.utxow)
-    case ShelleyLedgerPredFailure.DelegsFailure(d) => EraDelegsRun.flatOf[E](delegsOf(d))
-    case ShelleyLedgerPredFailure.ShelleyWithdrawalsMissingAccounts(m) =>
-      PredicateFailure.WithdrawalsMissingAccounts(m.map((a, c) => rewardAccount(a) -> c.value))
-    case ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals(ms) =>
-      PredicateFailure.IncompleteWithdrawals(
-        ms.toSortedMap.toMap.map((a, m) => rewardAccount(a) -> mismatch(m)(_.value))
-      )
-
-  /** A flat failure as the era's projects: Allegra's outputs too big carry no sizes. */
-  private def seen(f: PredicateFailure): PredicateFailure = f match
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.OutputTooBig(outs))) =>
-      PredicateFailure.utxo(UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o))))
-    case other => other
-
   /** A corpus case: its block's case, its transaction as the flat decoder reads it, and the
     * reference's refusal.
     */
-  private final case class Recorded(c: Case, tx: FlatTx, reason: Bytes)
+  private final case class Recorded(
+      c: Case,
+      tx: FlatTx,
+      parts: xyz.kd5ujc.scarab.ledger.Block.Transaction,
+      reason: Bytes
+  )
 
   /** The era's corpus cases, each transaction in a block of its own after the template's header, at
     * the case's slot, the header declaring the body's size and hash, on the case's state ticked to
@@ -652,6 +627,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
         Recorded(
           Case(what, raw, ticked, globals, transition, StateLayout.Node11_1),
           ok(s"$what flat")(FlatTx.fromBlock(parts, protocolEra)),
+          parts,
           rc.reason
         )
       }
@@ -675,41 +651,40 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
               case other => fail(s"${c.what}: BBODY's own $other")
             }
           case other => fail(s"${c.what}: $other")
-        // LEDGERS's failures in BBODY are the flat LEDGER's under the build
-        val flat = PreConwayLedgerRun.flatLedger[E](
-          c.globals,
-          TestLedger.env.copy(
-            slot = c.flat.header.slot,
-            epoch = c.globals.epochOf(c.flat.header.slot),
-            network = c.globals.networkId.wire,
-            firstSlotNextEpoch = c.globals.firstSlot(c.globals.epochOf(c.flat.header.slot) + 1),
-            stabilityWindow = c.globals.stabilityWindow,
-            updateQuorum = c.globals.quorum,
-            validation = TxEnv.Validation.All,
-            referenceBuild = build
+        // LEDGERS's failures in BBODY are those of the era's LEDGER at the root, as the pool
+        // judges the transaction from the same state, at the block's slot, under the build
+        val state = stamped(c)
+        val atBuild = c.globals.copy(ledger = c.globals.ledger.copy(referenceBuild = build))
+        val ledgerRun = pool.era.run
+        val atRoot = ledgerRun.applyTxWithValidation(
+          LedgerMempoolRun.Judging(
+            atBuild,
+            c.globals.networkId,
+            c.globals.ledger.systemStart,
+            ConwayTestKit.epochInfo(atBuild),
+            TestLedger.env.evaluator,
+            TestLedger.env.verdicts,
+            TestLedger.env.decoder
           ),
-          c.ticked.es.chainAccount,
-          stamped(c),
-          r.tx
+          ledgerRun.mkMempoolEnv(
+            c.flat.header.slot,
+            pool.params(EraLedger.curPParams(state.utxo.gov)).fold(e => fail(s"$e"), identity),
+            c.ticked.es.chainAccount
+          ),
+          state,
+          pool.decode(r.parts).fold(e => fail(s"${c.what}: the era's decoder: $e"), identity),
+          TxEnv.Validation.All
         ) match
-          case xyz.kd5ujc.scarab.ledger.rules.RuleT.Outcome.Refused(fs) =>
-            fs.toList.map(seen)
-          case other => fail(s"${c.what}: the flat LEDGER's $other")
-        assertEquals(failures.map(flatLOf).toList, flat, c.what)
+          case Right(Left(refused)) => refused.failures.toChain.toVector
+          case other                => fail(s"${c.what}: the era LEDGER's $other")
+        assertEquals(failures.toVector, atRoot, c.what)
         // and under 11.1, the reference's refusal byte for byte
         if build == ReferenceBuild.Release11_1 then
-          val encoded = xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-            Rejection.Ledger(
-              LedgerFailure.Rejected(
-                r.tx.body.id,
-                cats.data.NonEmptyChain
-                  .fromSeq(failures.map(flatLOf))
-                  .getOrElse(fail(s"${c.what}: no failure"))
-              )
-            ),
-            Some(protocolEra)
+          val encoded = LedgerFailureCbor.applyTxError(
+            pool.era,
+            cats.data.NonEmptyChain.fromSeq(failures).getOrElse(fail(s"${c.what}: no failure"))
           )
-          assertEquals(encoded, Right(r.reason), c.what)
+          assertEquals(encoded.map(_.hex), Right(r.reason.hex), c.what)
       }
     }
   }
@@ -722,7 +697,6 @@ class ShelleyEraBbodySuite
       "Shelley",
       Map("fixtures/eras" -> (100, 2, 0), "fixtures/chain-dep" -> (100, 2, 0))
     ):
-  import PreAlonzoUtxoSuite.{flatPpupOf, flatShelleyOf}
   protected val run: ShelleyBbodyBlockRun[Shelley] = ShelleyBlockRun
   protected def stopped: Map[(String, ReferenceBuild), Int] =
     Map(
@@ -737,8 +711,6 @@ class ShelleyEraBbodySuite
   protected def header: EraBlockHeader[TPraosBlockHeader, Shelley] &
     TPraosEraBlockHeader[TPraosBlockHeader, Shelley] =
     TPraosBlockHeader.shelley
-  protected def projectUtxo(f: UtxoPredFailure[Shelley]): UtxoFailure =
-    flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
 
 /** Shelley's BBODY at Allegra. */
 class AllegraEraBbodySuite
@@ -748,7 +720,6 @@ class AllegraEraBbodySuite
       "Allegra",
       Map("fixtures/eras" -> (100, 1, 0), "fixtures/chain-dep" -> (100, 1, 0))
     ):
-  import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
   protected val run: ShelleyBbodyBlockRun[Allegra] = AllegraBlockRun
   protected def stopped: Map[(String, ReferenceBuild), Int] = Map.empty
   protected def readBlock(
@@ -759,8 +730,6 @@ class AllegraEraBbodySuite
   protected def header: EraBlockHeader[TPraosBlockHeader, Allegra] &
     TPraosEraBlockHeader[TPraosBlockHeader, Allegra] =
     TPraosBlockHeader.allegra
-  protected def projectUtxo(f: UtxoPredFailure[Allegra]): UtxoFailure =
-    flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
 
 /** Shelley's BBODY at Mary. */
 class MaryEraBbodySuite
@@ -770,7 +739,6 @@ class MaryEraBbodySuite
       "Mary",
       Map("fixtures/eras" -> (98, 1, 98), "fixtures/chain-dep" -> (96, 1, 96))
     ):
-  import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
   protected val run: ShelleyBbodyBlockRun[Mary] = MaryBlockRun
   protected def stopped: Map[(String, ReferenceBuild), Int] = Map.empty
   protected def readBlock(
@@ -780,5 +748,3 @@ class MaryEraBbodySuite
   protected def header
       : EraBlockHeader[TPraosBlockHeader, Mary] & TPraosEraBlockHeader[TPraosBlockHeader, Mary] =
     TPraosBlockHeader.mary
-  protected def projectUtxo(f: UtxoPredFailure[Mary]): UtxoFailure =
-    flatAllegraOf[Mary](f)(flatPpupOf[Mary])

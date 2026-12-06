@@ -38,7 +38,10 @@ A cell is:
   state its era state writes back to (`ShelleyGovStateRecord.toStored`), each proposal's stored bytes among it, as
   the flat comparison held it;
 - `V:<cell>` for any other value the era side gave (a mempool's ledger state), `B:<digest>` for the bytes of a
-  refusal the node sends, `-` for none;
+  refusal the node sends, `-` for none; six `B:` cells digest the refusal's hexadecimal text (its UTF-8 bytes)
+  instead of its bytes, as their tests wrote them: the five `max-size-<era>` rows of `era-mempool.jsonl` and the
+  `max-ex-units` row of `mempool-intervention.jsonl`; the text is the bytes' lowercase hex, so a change of the
+  bytes changes the cell all the same;
 - in `alonzo-plutus-context.jsonl` and `alonzo-plutus-context-refusals.jsonl`, a bare cell, with no prefix: the
   Alonzo balance's value consumed, value produced and minimum fee, the era's in their stored forms, once equal to
   the flat UTXO's;

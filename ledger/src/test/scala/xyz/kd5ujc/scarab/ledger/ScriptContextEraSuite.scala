@@ -1,24 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import cats.{Id, Monad}
-import cats.data.NonEmptyVector
-import cats.mtl.{Ask, Raise, Stateful}
+import cats.data.NonEmptyList
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, JudgedSts, StAnnTx, UtxoEnv, Utxos}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoEraPParams,
+  AlonzoEraScript,
+  AlonzoEraTx,
+  AlonzoEraUTxO,
+  AlonzoPlutusEvaluate,
+  AlonzoScriptsNeeded,
+  BabbageContextError,
+  CollectError,
+  EraPlutusContext,
+  PParams,
+  PlutusEvaluation,
+  PreConwayPool,
+  ScriptResult,
+  ScriptVerdictUnavailable,
+  ScriptsNeeded,
+  StoredTxOut,
+  Tx as EraTx,
+  TxLevel,
+  UTxOs
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag}
 import xyz.kd5ujc.scarab.plutus.*
 
-/** The flat UTXOS's evaluation of the scripts (`Utxos.scripts`, which the eras before Conway run)
-  * passes the era through collection to each script's context, including chains whose
-  * epoch-triggered hard fork kept the previous protocol version (cardano-ledger f649f975). The
-  * fixed evaluator checks the context delivered to it, independently of CEK costs. Conway's era
-  * contexts are `EraPlutusContextSuite` 's; its cases here hold the flat contexts, which the
-  * collection shares across the languages.
+/** Each era's collection of the scripts a transaction runs with their contexts
+  * (`collectPlutusScriptsWithContext`, `Alonzo/Plutus/Evaluate.hs:83-118`, cardano-ledger f649f975)
+  * and their evaluation (`evalPlutusScripts`) pass the era to each script's context, on chains
+  * whose epoch-triggered hard fork kept the previous protocol version: each era is put here at a
+  * version it does not usually run at. The evaluator receives what the collection built and checks
+  * it, independently of CEK costs. A body that repeats a certificate is no Conway body: its decoder
+  * refuses it (`CertificateRedeemerIndexSuite`).
   */
 class ScriptContextEraSuite extends FunSuite:
-  private val script = Script.plutus(ScriptKind.PlutusV1, Bytes(Vector(1.toByte)))
+  private val script = Script.plutus(
+    ScriptKind.PlutusV1,
+    UplcScripts.compile("(program 1.0.0 (con integer 1))")
+  )
   private val key = TestLedger.key()
   private val input = TestLedger.txIn(40)
   private val reference = TestLedger.txIn(41)
@@ -33,8 +56,11 @@ class ScriptContextEraSuite extends FunSuite:
     Value.coin(2000000)
   )
   private val redeemer = Redeemer(1, 0, Bytes(Vector(1.toByte)), ExUnits(10, 10))
-  private val ctx = TestLedger.env.copy(evaluator = TestLedger.scripted(succeeds = true))
+  private val passing = TestLedger.scripted(succeeds = true)
 
+  /** The transaction spending `input` and minting with the script (or certifying with it, when it
+    * has certificates), with the script and `redeemers` among its witnesses.
+    */
   private def tx(
       outputs: Vector[TxOut] = Vector(plain),
       refs: Vector[TxIn] = Vector.empty,
@@ -52,66 +78,115 @@ class ScriptContextEraSuite extends FunSuite:
       certificates = certs,
       mint = if certs.isEmpty then Map(script.hash -> Map(Bytes.empty -> BigInt(1))) else Map.empty
     )
-    Tx(body, Witnesses.empty.copy(scripts = Vector(script), redeemers = redeemers), 0, true, None)
+    TestLedger.tx(
+      body,
+      Vector.empty,
+      Witnesses.empty.copy(scripts = Vector(script), redeemers = redeemers)
+    )
 
-  /** `Utxos.scripts` of the era `E` as a rule of its own. */
-  private def scripts[E <: EraTag](using
-      ShelleyBasedEra[E]
-  ): JudgedSts[UtxoEnv[Any], PlutusStats, StAnnTx, PredicateFailure, LedgerFailure] =
-    new JudgedSts[UtxoEnv[Any], PlutusStats, StAnnTx, PredicateFailure, LedgerFailure]:
-      def transition[F[_]: Monad](env: UtxoEnv[Any], ann: StAnnTx)(using
-          ask: Ask[F, Globals],
-          st: Stateful[F, PlutusStats],
-          raise: Raise[F, LedgerFailure],
-          judge: Judge[F, PredicateFailure]
-      ): F[Unit] = Utxos.scripts[F, E](env, ann)
-
+  /** The era's collection of `transaction` 's scripts, read by its decoder, from the UTxO of
+    * `input` and `reference` under the parameters of version `pv`, then their evaluation by
+    * `evaluator`: the collection's failures, or what the evaluation gave.
+    */
   private def run[E <: EraTag](
+      read: Tx => EraTx[TxLevel.Top, E],
+      eraParams: ProtocolParams => PParams[E],
       pv: Int,
       transaction: Tx,
-      env: TxEnv = ctx
-  )(using ShelleyBasedEra[E]): Either[LedgerFailure, PlutusStats] =
-    val pp = TestLedger.params(pv).copy(costModels = Map(0 -> Vector.empty))
-    JudgedSts(scripts[E])(LedgerFailure.Rejected(transaction.body.id, _))(
-      TestLedger.globals,
-      UtxoEnv(env, pp, ()),
-      PlutusStats.zero,
-      StAnnTx(transaction, Utxo.fromMap(Map(input -> plain, reference -> plain)))
+      evaluator: ScriptEvaluator[cats.Id] = passing
+  )(using
+      AlonzoEraPParams[E],
+      AlonzoEraTx[E],
+      AlonzoEraUTxO[E],
+      AlonzoEraScript[E],
+      EraPlutusContext[E],
+      ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E],
+      StoredTxOut[E]
+  ): Either[NonEmptyList[CollectError[E]], ScriptResult] =
+    val utxo = UTxOs
+      .fromStored[E](Map(input -> plain, reference -> plain))
+      .fold(e => fail(s"$e"), identity)
+    AlonzoPlutusEvaluate
+      .collectPlutusScriptsWithContext[E](
+        slot => Right(slot * 1000),
+        eraParams(TestLedger.params(pv)),
+        read(transaction),
+        utxo
+      )
+      .map { scripts =>
+        given ScriptEvaluator[[A] =>> Either[ScriptVerdictUnavailable, A]] =
+          request => Right(evaluator.evaluate(request))
+        PlutusEvaluation
+          .evalPlutusScripts[[A] =>> Either[ScriptVerdictUnavailable, A]](scripts)
+          .fold(e => fail(s"no verdict: $e"), identity)
+      }
+
+  private def conway(pv: Int, transaction: Tx, evaluator: ScriptEvaluator[cats.Id] = passing) =
+    run[Conway](
+      ConwayTestKit.encode(_, Vector.empty).typed,
+      pp =>
+        PParams[Conway](era.conway.ConwayPParams.fromStored(pp).fold(e => fail(s"$e"), identity)),
+      pv,
+      transaction,
+      evaluator
     )
 
-  private def bad(transaction: Tx, error: TranslationError): LedgerFailure =
-    LedgerFailure.Rejected(
-      transaction.body.id,
-      PredicateFailure.utxo(
-        UtxoFailure.Utxos(
-          UtxosFailure.CollectErrors(NonEmptyVector.one(CollectError.BadTranslation(error)))
-        )
-      )
+  private def babbage(pv: Int, transaction: Tx, evaluator: ScriptEvaluator[cats.Id] = passing) =
+    val o = summon[PreConwayPool.Of[Babbage]]
+    run[Babbage](
+      t => o.decode(PreConwayPool.parts(t, Vector.empty)).fold(e => fail(s"$e"), identity),
+      pp => o.params(pp).fold(e => fail(s"$e"), identity),
+      pv,
+      transaction,
+      evaluator
     )
+
+  private def alonzo(pv: Int, transaction: Tx) =
+    val o = summon[PreConwayPool.Of[Alonzo]]
+    run[Alonzo](
+      t =>
+        o.decode(PreConwayPool.parts(t, Vector.empty, legacyOutputs = true))
+          .fold(e => fail(s"$e"), identity),
+      pp => o.params(pp).fold(e => fail(s"$e"), identity),
+      pv,
+      transaction
+    )
+
+  /** The number of scripts that passed, none failing. */
+  private def passed[E <: EraTag](r: Either[NonEmptyList[CollectError[E]], ScriptResult]) =
+    r match
+      case Right(ScriptResult.Passes(ps)) => ps.size
+      case other                          => fail(s"expected every script to pass: $other")
 
   test("Conway at version 8 collects V1 reference inputs (Conway/TxInfo.hs:410-411)") {
-    val transaction = tx(refs = Vector(reference))
-    assert(run[Conway](8, transaction).isRight)
+    assertEquals(passed(conway(8, tx(refs = Vector(reference)))), 1)
   }
 
   test("Conway at version 8 ignores a V1 output's reference script (Conway/TxInfo.hs:315-320)") {
-    val transaction = tx(outputs = Vector(plain.copy(scriptRef = Some(script))))
-    assert(run[Conway](8, transaction).isRight)
+    assertEquals(passed(conway(8, tx(outputs = Vector(plain.copy(scriptRef = Some(script)))))), 1)
   }
 
   test("Babbage at version 6 refuses a bootstrap output (Babbage/TxInfo.hs:125)") {
-    val transaction = tx(outputs = Vector(byron, plain))
     assertEquals(
-      run[Babbage](6, transaction),
-      Left(bad(transaction, TranslationError.ByronTxOutInContext(TxOutSource.TxOutFromOutput(0))))
+      babbage(6, tx(outputs = Vector(byron, plain))),
+      Left(
+        NonEmptyList.one(
+          CollectError.BadTranslation[Babbage](
+            BabbageContextError.ByronTxOutInContext[Babbage](TxOutSource.TxOutFromOutput(0))
+          )
+        )
+      )
     )
   }
 
   test("Alonzo at version 7 drops bootstrap outputs (Alonzo/Plutus/TxInfo.hs:148-149)") {
-    assert(run[Alonzo](7, tx(outputs = Vector(byron, plain))).isRight)
+    assertEquals(passed(alonzo(7, tx(outputs = Vector(byron, plain)))), 1)
   }
 
-  private def upperBound(inclusive: Boolean, pv: Int): ScriptEvaluator[Id] = request =>
+  /** An evaluator that checks the protocol version given to it and the closure of the V1 context's
+    * upper bound, and passes the script.
+    */
+  private def upperBound(inclusive: Boolean, pv: Int): ScriptEvaluator[cats.Id] = request =>
     assertEquals(request.protocolMajor, pv)
     val interval = request.args.last match
       case PlutusData.Constr(_, Vector(PlutusData.Constr(_, fields), _)) => fields(6)
@@ -123,13 +198,13 @@ class ScriptContextEraSuite extends FunSuite:
     EvalResult.Success(ExUnits(1, 1), Vector.empty)
 
   test("Conway at version 8 has an exclusive open-lower upper bound (Conway/TxInfo.hs:798-803)") {
-    assert(run[Conway](8, tx(ttl = Some(1200)), ctx.copy(evaluator = upperBound(false, 8))).isRight)
+    assertEquals(passed(conway(8, tx(ttl = Some(1200)), upperBound(false, 8))), 1)
   }
 
   test(
     "Babbage at version 9 keeps its inclusive open-lower upper bound (Alonzo/Plutus/TxInfo.hs:260-263)"
   ) {
-    assert(run[Babbage](9, tx(ttl = Some(1200)), ctx.copy(evaluator = upperBound(true, 9))).isRight)
+    assertEquals(passed(babbage(9, tx(ttl = Some(1200)), upperBound(true, 9))), 1)
   }
 
   private val cert = Certificate.Unregister(Credential.Script(script.hash), None)
@@ -138,26 +213,9 @@ class ScriptContextEraSuite extends FunSuite:
   test(
     "Babbage at version 9 reuses a duplicate certificate's first pointer (Alonzo/UTxO.hs:341-357)"
   ) {
-    assert(
-      run[Babbage](9, tx(certs = Vector(cert, cert), redeemers = Vector(certRedeemer))).isRight
-    )
-  }
-
-  test("Conway at version 8 uses each certificate's own pointer (Conway/UTxO.hs:72-80)") {
-    val transaction = tx(certs = Vector(cert, cert), redeemers = Vector(certRedeemer))
+    // both certificates are purposes at index 0, run on the one redeemer
     assertEquals(
-      run[Conway](8, transaction),
-      Left(
-        LedgerFailure.Rejected(
-          transaction.body.id,
-          PredicateFailure.utxo(
-            UtxoFailure.Utxos(
-              UtxosFailure.CollectErrors(
-                NonEmptyVector.one(CollectError.NoRedeemer(Purpose.Certifying(1, cert)))
-              )
-            )
-          )
-        )
-      )
+      passed(babbage(9, tx(certs = Vector(cert, cert), redeemers = Vector(certRedeemer)))),
+      2
     )
   }

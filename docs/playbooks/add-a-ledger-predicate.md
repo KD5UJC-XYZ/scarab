@@ -12,8 +12,8 @@ paperwork are there. The reference decides the check, its order and what the fai
    [PredicateFailure.scala](../../ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PredicateFailure.scala)
    (`UtxoFailure`, `UtxowFailure`, ...), carrying the values the reference reports (for example
    `Mismatch(supplied, expected)`).
-3. Add the check in the rule under `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/` at the
-   reference's position, with the pinned citation in a comment before it, as in `rules/Utxo.scala`
+3. Add the check in the era's rule under `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/` at
+   the reference's position, with the pinned citation in a comment before it, as in `era/rules/Utxo.scala`
    (`// f649f975: Babbage/Rules/Utxo.hs:368–375, ...`).
 4. If a client can receive the failure, encode it with the reference's constructor tag: Conway's in
    [ConwayFailureCbor.scala](../../node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/ConwayFailureCbor.scala),

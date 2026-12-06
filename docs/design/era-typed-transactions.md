@@ -4577,9 +4577,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     reference-script bytes among them (`Mempool/Impl/Common.hs:517-518`, ouroboros-consensus 808e4005), so
     `GetMeasures` reports them and the next submission waits for room in that component, as the
     reference's does (`EraMempoolSuite`).
-  - The flat rules, `PreConway` and `PreConwayFailureCbor` remain for the block path's comparisons until the
+  - The flat rules, `PreConway` and `PreConwayFailureCbor` remained for the block path's comparisons until the
     removals (slice 13); no path of the pool or of local submission calls the flat LEDGER, `PreConway` or the
-    flat encoder. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
+    flat encoder. Slice 13b removed the flat rules and `PreConway` (ADR 0007, amendment of 2026-12-06);
+    `PreConwayFailureCbor` and the flat failure types go in a later slice. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
     as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
     an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
