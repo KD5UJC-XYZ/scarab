@@ -7,15 +7,7 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  Horizon,
-  PosixClock,
-  SystemStart,
-  TestLedger,
-  Tx as FlatTx,
-  TxEnv
-}
+import xyz.kd5ujc.scarab.ledger.{Block, Horizon, SystemStart, TestLedger, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.PreConwayLedgerRun.Run
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
@@ -29,7 +21,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyLedgersPredFailure,
   UtxoContext
 }
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, PreConway, RuleT, Sts, Tick}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, RuleT, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -43,20 +35,20 @@ import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
 
-/** The LEDGERS of era `E` on the era types against the flat LEDGERS, on the blocks of the era of
-  * the era-walking captures (`fixtures/eras` and `fixtures/chain-dep`, each replayed from genesis
-  * by the node's rules): each block whose chain was in the era before it, on the state the block's
-  * slot ticks the one before to, under each validation policy, the two rules giving the same ledger
-  * state after, which is the state the node's block rules left; the blocks, those judged and their
-  * transactions counted. The epoch information is one era from the start that never ends
-  * ([[BabbageRecorded.covering]]), from the ledger's system start, as the era annotates its
-  * transactions through it, and the flat rules are given the same clock.
+/** The LEDGERS of era `E` on the era types, on the blocks of the era of the era-walking captures
+  * (`fixtures/eras` and `fixtures/chain-dep`, each replayed from genesis by the node's rules): each
+  * block whose chain was in the era before it, on the state the block's slot ticks the one before
+  * to, under each validation policy, giving the state the node's block rules left and the state the
+  * flat LEDGERS gave before it was deleted (`fixtures/pre-conway-flat-rules`, recorded once the two
+  * agreed); the blocks, those judged and their transactions counted. The epoch information is one
+  * era from the start that never ends ([[BabbageRecorded.covering]]), from the ledger's system
+  * start, as the era annotates its transactions through it.
   */
 abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
     name: String,
     protocolEra: ProtocolEra,
     counts: Map[String, (Int, Int, Int)]
-)(using sbe: ShelleyBasedEra[E], pre: PreConway[E])
+)(using sbe: ShelleyBasedEra[E])
     extends FunSuite
     with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   protected def recordingName: String = s"ledgers-blocks-${name.toLowerCase}.jsonl"
@@ -84,9 +76,6 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
       epochInfo: Horizon,
       validation: TxEnv.Validation
   ): UtxoContext[E]
-
-  /** The clock the era's LEDGERS annotates through at `slot`, which the flat rules are given. */
-  protected def clockOf(start: SystemStart, epochInfo: Horizon, slot: BigInt): PosixClock
 
   private def lines(path: Path): Vector[Bytes] =
     Files
@@ -142,7 +131,10 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
   private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
   Vector("fixtures/eras", "fixtures/chain-dep").foreach { dir =>
-    recordedTest(dir, s"$name's blocks of $dir: the era LEDGERS gives the flat LEDGERS's state") {
+    recordedTest(
+      dir,
+      s"$name's blocks of $dir: the era LEDGERS gives the recorded state, the node's"
+    ) {
       val (globals, ofEra, judged) = capture(dir)
       val start = globals.systemStart
       val epochInfo = BabbageRecorded.covering(globals)
@@ -165,25 +157,9 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
           firstSlotNextEpoch = globals.firstSlot(epoch.toBigInt + 1),
           stabilityWindow = globals.stabilityWindow,
           updateQuorum = globals.quorum,
-          clock = Some(clockOf(start, epochInfo, j.slot)),
           validation = validation,
           referenceBuild = ReferenceBuild.Release11_1
         )
-        val flat = PreConwayLedgerRun
-          .flatLedgers[E](
-            globals,
-            ctx,
-            j.ticked.es.chainAccount,
-            ls,
-            j.txs.map(t => right(s"$what flat")(FlatTx.fromBlock(t, protocolEra)))
-          )
-          .fold(e => fail(s"$what: flat refused $e"), _.state)
-        // the node's state after the block, its UTxO set compared as a map (the node's tables
-        // keep how they were written)
-        val (a, b) = (flat.utxo, j.after.es.ls.utxo)
-        assertEquals(a.utxo.utxo.toMap, b.utxo.utxo.toMap, s"$what: the node's UTxO set")
-        assertEquals(a.copy[E](utxo = b.utxo), b, s"$what: the node's UTxO state")
-        assertEquals(flat.cert, j.after.es.ls.cert, s"$what: the node's certificate state")
         val era = eraLedgers(
           globals,
           LedgersEnv[E](j.slot, epoch, pparamsOf(ls), j.ticked.es.chainAccount),
@@ -192,7 +168,12 @@ abstract class PreConwayLedgersBlocksSuite[E <: EraTag](
           ctx,
           contextOf(globals, start, epochInfo, validation)
         )
-        assertEquals(era, flat, what)
+        // the node's state after the block, its UTxO set compared as a map (the node's tables
+        // keep how they were written)
+        val (a, b) = (era.utxo, j.after.es.ls.utxo)
+        assertEquals(a.utxo.utxo.toMap, b.utxo.utxo.toMap, s"$what: the node's UTxO set")
+        assertEquals(a.copy[E](utxo = b.utxo), b, s"$what: the node's UTxO state")
+        assertEquals(era.cert, j.after.es.ls.cert, s"$what: the node's certificate state")
         recordedAs(what, Vector(FlatRuleCells.admitted(era)))
     }
   }
@@ -226,9 +207,6 @@ class BabbageLedgersBlocksSuite
       validation,
       BabbageUtxo.injectShelleyFailure(ReferenceBuild.Release11_1)
     )
-
-  protected def clockOf(start: SystemStart, epochInfo: Horizon, slot: BigInt): PosixClock =
-    PosixClock.Forecast(start, epochInfo)
 
   protected def eraLedgers(
       globals: Globals,
@@ -303,9 +281,6 @@ class AlonzoLedgersBlocksSuite
       validation,
       AlonzoUtxo.injectShelleyFailure(ReferenceBuild.Release11_1)
     )
-
-  protected def clockOf(start: SystemStart, epochInfo: Horizon, slot: BigInt): PosixClock =
-    PosixClock.Extended(slot, PosixClock.Forecast(start, epochInfo))
 
   protected def eraLedgers(
       globals: Globals,

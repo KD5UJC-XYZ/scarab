@@ -282,7 +282,6 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
       cert,
       certs
     )
-    assertEquals(b.era, b.flat)
     recordedAs(s"${slot.toBigInt}", Vector(b.cell))
     b.told.foreach(told =>
       assertEquals(
@@ -350,7 +349,6 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
                 d.certState(drained),
                 certificatesOf(envelope)
               )
-              assertEquals(b.era, b.flat, what)
               recordedAs(s"$what $i", Vector(b.cell))
               b.era match
                 case Outcome.Accepted(state) => d.certState.flip(state)

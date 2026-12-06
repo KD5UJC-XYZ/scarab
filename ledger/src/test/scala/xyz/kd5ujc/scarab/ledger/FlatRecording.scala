@@ -128,30 +128,20 @@ trait FlatRecorded extends munit.FunSuite:
   /** The recording's file name in [[recordingDir]]. */
   protected def recordingName: String
 
-  /** Where the recording is written instead of held to, while the deleted code is still there. */
-  protected def recordingTo: Option[Path] = None
-
   private lazy val expected: Map[String, Vector[String]] =
-    if recordingTo.isDefined then Map.empty
-    else FlatRecording.recorded(recordingDir, recordingName)
+    FlatRecording.recorded(recordingDir, recordingName)
 
   private val current = scala.util.DynamicVariable[Option[String]](None)
   private val registered = java.util.concurrent.ConcurrentLinkedQueue[String]()
-  private val passed = java.util.concurrent.ConcurrentLinkedQueue[String]()
   private val judgments =
     java.util.concurrent.ConcurrentLinkedQueue[(String, String, Vector[String])]()
 
   // every test of the recording is one of the suite's: a recorded test removed leaves its rows
   // unchecked, which this refuses
   test("every test the recording holds is one of the suite's") {
-    if recordingTo.isEmpty then
-      val tags = expected.keySet.map(_.takeWhile(_ != '|'))
-      assertEquals(
-        tags -- registered.asScala.toSet,
-        Set.empty[String],
-        "recorded tests no test runs"
-      )
-      assert(tags.nonEmpty, "an empty recording")
+    val tags = expected.keySet.map(_.takeWhile(_ != '|'))
+    assertEquals(tags -- registered.asScala.toSet, Set.empty[String], "recorded tests no test runs")
+    assert(tags.nonEmpty, "an empty recording")
   }
 
   /** A test named `title` whose judgments are held to the recording's rows of `name`, a short tag
@@ -166,18 +156,15 @@ trait FlatRecorded extends munit.FunSuite:
         val _ = body
       }
       val mine = judgments.asScala.filter(_._1 == name).toVector
-      // a recorded test that judges nothing holds nothing: it fails, recording or not
+      // a recorded test that judges nothing holds nothing: it fails
       assert(mine.nonEmpty, s"$name: no case judged")
-      if recordingTo.isEmpty then
-        val recorded = expected.filter(_._1.startsWith(s"$name|"))
-        assertEquals(mine.map(_._2).toSet, recorded.keySet, s"$name: the cases judged")
-        assert(recorded.nonEmpty, s"$name: no recorded case")
-      // only a test that passed whole, its comparisons with the deleted code among them, is written
-      val _ = passed.add(name)
+      val recorded = expected.filter(_._1.startsWith(s"$name|"))
+      assertEquals(mine.map(_._2).toSet, recorded.keySet, s"$name: the cases judged")
+      assert(recorded.nonEmpty, s"$name: no recorded case")
     }
 
   /** The cells `cells` of the judgment of the case `key` in the running [[recordedTest]], the `n`
-    * th of that key in it: held to the recording's, or kept for it when recording.
+    * th of that key in it, held to the recording's.
     */
   protected def recordedAs(key: String, cells: Vector[String]): Unit =
     group.value match
@@ -202,44 +189,16 @@ trait FlatRecorded extends munit.FunSuite:
     val sameKey = judgments.asScala.count(j => j._1 == name && j._2.startsWith(s"$name|$key#"))
     val id = s"$name|$key#$sameKey"
     val _ = judgments.add((name, id, cells))
-    if recordingTo.isEmpty then
-      assertEquals(
-        cells,
-        expected.getOrElse(id, fail(s"$id: not recorded")),
-        s"$id: the recorded judgment"
-      )
-
-  override def afterAll(): Unit =
-    // a recording is written only where every recorded test passed: a row of a failed test, or of
-    // a run that stopped, never reaches it
-    val all = registered.asScala.toSet
-    recordingTo.filter(_ => all.nonEmpty && all.subsetOf(passed.asScala.toSet)).foreach { dir =>
-      val rows = judgments.asScala.toVector
-        .map((_, id, cells) => (id, cells))
-        .sortBy(_._1)
-        .map((id, cells) =>
-          io.circe.Json
-            .obj(
-              "case" -> io.circe.Json.fromString(id),
-              "r" -> io.circe.Json.fromString(cells.mkString(" "))
-            )
-            .noSpaces
-        )
-      val _ = Files.createDirectories(dir)
-      val _ = Files.write(dir.resolve(recordingName), (rows.mkString("\n") + "\n").getBytes)
-    }
-    super.afterAll()
+    assertEquals(
+      cells,
+      expected.getOrElse(id, fail(s"$id: not recorded")),
+      s"$id: the recorded judgment"
+    )
 
 /** A [[FlatRecorded]] suite of `fixtures/pre-conway-flat-rules`, the judgments of the flat
-  * transaction rules (`rules.ShelleyLedger` and below) recorded before they were deleted; recorded
-  * anew where the system property `scarab.record.flat.rules` or the environment variable
-  * `SCARAB_RECORD_FLAT_RULES` names a directory.
+  * transaction rules (`rules.ShelleyLedger` and below), recorded once the era rules gave the same,
+  * by the suites at the revision its README names; the flat side of those suites is gone, so the
+  * recording cannot be made again.
   */
 trait FlatRulesRecorded extends FlatRecorded:
   protected def recordingDir: Path = Path.of("fixtures/pre-conway-flat-rules")
-  override protected def recordingTo: Option[Path] =
-    sys.props
-      .get("scarab.record.flat.rules")
-      .orElse(sys.env.get("SCARAB_RECORD_FLAT_RULES"))
-      .filter(_.nonEmpty)
-      .map(Path.of(_))

@@ -588,14 +588,7 @@ class AlonzoPlutusContextSuite
     "the value consumed and produced and the minimum fee are the flat UTXO's, on every case"
   ) {
     val balances = cases.map(c =>
-      AlonzoTestKit.sameBalance(
-        c.era,
-        c.flat,
-        c.known,
-        flatParams(c),
-        Empty.certState[Alonzo],
-        c.name
-      )
+      AlonzoTestKit.sameBalance(c.era, c.known, flatParams(c), Empty.certState[Alonzo], c.name)
     )
     cases
       .zip(balances)
@@ -658,7 +651,7 @@ class AlonzoPlutusContextSuite
     assertEquals(u.getMinFeeTxUtxo[TxLevel.Top](eraPp, c.era, utxoOf(c)).value, BigInt(1006053))
     assertEquals(t.bodyOf.fee(t.body[TxLevel.Top](c.era)).value, BigInt(1001829))
     val balance =
-      AlonzoTestKit.sameBalance(c.era, c.flat, c.known, pp, Empty.certState[Alonzo], c.name)
+      AlonzoTestKit.sameBalance(c.era, c.known, pp, Empty.certState[Alonzo], c.name)
     recordedAs(c.name, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
     assertEquals(balance._3, BigInt(1006053))
   }
@@ -892,7 +885,7 @@ class AlonzoPlutusContextSuite
       c.name,
       Vector(
         xyz.kd5ujc.scarab.ledger.FlatRecording
-          .cell(AlonzoTestKit.sameBalance(c.era, c.flat, c.known, pp, withPool, c.name))
+          .cell(AlonzoTestKit.sameBalance(c.era, c.known, pp, withPool, c.name))
       )
     )
   }
