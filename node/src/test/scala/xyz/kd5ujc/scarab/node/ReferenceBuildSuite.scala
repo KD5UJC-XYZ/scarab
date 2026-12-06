@@ -135,7 +135,7 @@ class ReferenceBuildSuite extends FunSuite:
     )
     assertEquals(
       ReferenceBuild.Leios.describe,
-      "leios-rc-2026w49 (unstable, cardano-node 78843ec2)"
+      "leios-rc-2026w49 (unstable, cardano-node 2d43d1c5)"
     )
   }
 
@@ -177,10 +177,10 @@ class ReferenceBuildSuite extends FunSuite:
     assertEquals(
       leios,
       ReferenceBuild.Pins(
-        "78843ec2cf0b43fd323387224c60df66acc636c5",
-        "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
-        "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
-        "34a515b82439260f08513b6a4655a32e0caf634b"
+        "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+        "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+        "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+        "d6856cd1ef9bf303cd73798f5aff6032f555c5d6"
       )
     )
   }

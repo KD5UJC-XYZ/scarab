@@ -92,7 +92,10 @@ class RecordedCorpus(unittest.TestCase):
             self.assertTrue(refusalcorpus.is_build(build, node["node"], node["revision"]), directory.name)
             builds.add(current)
         self.assertEqual(retired, self.RETIRED)
-        self.assertEqual(builds, set(refusalcorpus.BUILDS) - {refusalcorpus.LEIOS})
+        # every build but the Leios build has a corpus; the Leios build's, recorded again at its one revision, may be
+        # there or not yet (#1573)
+        self.assertLessEqual(set(refusalcorpus.BUILDS) - {refusalcorpus.LEIOS}, builds)
+        self.assertLessEqual(builds, set(refusalcorpus.BUILDS))
 
 
 class Builds(unittest.TestCase):
