@@ -722,6 +722,70 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         assertEquals(got, Vector(EraTx(Era.Conway, transaction)))
       }
 
+  test("server takes a body sent twice in one reply once, the last copy, and keeps the peer"):
+    import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2Engine}
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
+    // the V1 inbound keys a reply by id (`Map.fromList`, `Inbound/V1.hs:263`, ouroboros-network
+    // c45735a5 and 4646039f): one body an id, the last, and no refusal; ids compare by their hash
+    // whatever their era (`OneEraGenTxId`)
+    val anyEra = new TxSubmission2.TransactionReader:
+      def body(original: Bytes) = TxSubmission2Fixtures.structural.body(original)
+      def read(original: Bytes) = TxSubmission2Fixtures.structural.read(original)
+      override def body(original: Bytes, era: Era) = body(original)
+      override def read(original: Bytes, era: Era) = read(original)
+    val eras = TxSubmission2.eraCodec(anyEra)
+    val id = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(Bytes(Vector(0xa0.toByte)))
+    def put(
+        channel: MuxChannel[IO],
+        state: State,
+        message: TxSubmission2Engine.Message[EraTxId, EraTx]
+    )(using
+        Net
+    ) = eras.encode(state, Role.Client, message).fold(e => fail(e.toString), channel.send)
+    List(
+      Vector(EraTx(Era.Conway, transaction), EraTx(Era.Conway, transaction)),
+      Vector(EraTx(Era.Conway, transaction), EraTx(Era.Babbage, transaction))
+    ).traverse { reply =>
+      TestControl
+        .executeEmbed(for
+          taken <- Ref.of[IO, Vector[Vector[EraTx]]](Vector.empty)
+          sink = new TxSubmissionServer.Sink[IO]:
+            def reader = anyEra
+            def known(txId: Bytes) = IO.pure(false)
+            def submit(originals: Vector[EraTx])(using
+                cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
+            ) = taken.update(_ :+ originals)
+          next <- typed {
+            linked(protocols = Set(4)).use { (client, server) =>
+              for
+                c <- client.channel(4)
+                s <- server.channel(4)
+                running <- typed(TxSubmissionServer.run(s, sink)).start
+                _ <- send(c, State.Init, Role.Client, Message.Init)
+                _ <- receive(c, State.Idle, Role.Server)
+                _ <- put(
+                  c,
+                  State.Ids(true),
+                  TxSubmission2Engine.Message.ReplyIds(
+                    Vector(TxSubmission2Engine.Offer(EraTxId(Era.Conway, id), 10))
+                  )
+                )
+                _ <- receive(c, State.Idle, Role.Server)
+                _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
+                // the server took the reply and asks for more ids, acknowledging the one
+                next <- receive(c, State.Idle, Role.Server)
+                _ <- running.cancel
+              yield next
+            }
+          }
+          got <- taken.get
+        yield (next, got))
+        .map { (next, got) =>
+          assertEquals(next, Right(Message.RequestIds(true, 1, 3)))
+          assertEquals(got, Vector(Vector(reply.last)))
+        }
+    }.void
+
   for duplicate <- List(false, true) do
     test(
       s"server rejects ${if duplicate then "duplicate" else "excess"} offers before calling sink"

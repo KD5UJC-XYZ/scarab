@@ -6,6 +6,8 @@
   have no bound on their length but the byte limit of its state, as the reference's codec reads them: 65,535 bytes for a
   request and 2,500,000 for a reply (`byteLimitsTxSubmission2`; the replies were held to 524,400 bytes before). A request
   for more ids than the unacknowledged window of ten still ends the connection, as it does in the reference.
+- **A transaction a peer sends twice in one reply is taken once.** Both copies went to the mempool; the reference's
+  default (`TxSubmissionLogicV1`) inbound side keys a reply by transaction id and takes the last copy, keeping the peer.
 
 ### Changed (TxSubmission2, #338)
 - **A peer's request that breaks the protocol is refused for the reference's reason, presented as the reference does.** The

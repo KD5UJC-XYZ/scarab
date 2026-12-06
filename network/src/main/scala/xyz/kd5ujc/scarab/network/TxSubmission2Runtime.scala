@@ -225,6 +225,15 @@ private[network] object TxSubmission2Runtime:
       TxSubmissionPolicy
         .timeLimit(state)
         .fold(read)(duration => Timed.within(duration, protocol, state.toString)(read))
+    // the bodies of a reply, each id once, the last body of an id standing for it: the reference's V1
+    // inbound keys a reply by id (`Map.fromList`, `TxSubmission/Inbound/V1.hs:263`, ouroboros-network
+    // c45735a5 and 4646039f), so a body sent twice is taken once, and its peer kept
+    def distinct(received: Vector[(I, B)]): Vector[B] =
+      received.zipWithIndex.collect {
+        case ((id, body), at)
+            if !received.drop(at + 1).exists((later, _) => rules.requested(Vector(later), id)) =>
+          body
+      }
     def fetch(wanted: Vector[I]): F[Unit] =
       if wanted.isEmpty then F.unit
       else
@@ -239,11 +248,11 @@ private[network] object TxSubmission2Runtime:
                       .fold(
                         error => illegal(error),
                         id =>
-                          if rules.requested(group, id) then F.pure(original)
+                          if rules.requested(group, id) then F.pure((id, original))
                           else illegal(NetworkError.RuntimeViolation.TransactionNotRequested)
                       )
                   )
-                  .flatMap(sink.submit)
+                  .flatMap(received => sink.submit(distinct(received)))
               case other => illegal(unexpected(other))
             }
         }
