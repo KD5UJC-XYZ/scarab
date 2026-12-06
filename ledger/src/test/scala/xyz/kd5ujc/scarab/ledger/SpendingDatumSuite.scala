@@ -168,51 +168,25 @@ class SpendingDatumSuite extends FunSuite:
           },
         Right(1)
       )
-      assertEquals(
-        TestLedger.verdict(
-          c.tx.body.id,
-          rules.Test.all(
-            TxChecks.datumChecks(c.tx, r.spent, c.references.values.toVector, r.scripts)(using
-              TestLedger.usualEra((c.params).protocolMajor.toInt)
-            ),
-            TxChecks.redeemerChecks(c.tx, r.scripts, r.needed)
-          )
-        ),
-        r.phase1
-          .toLeft(())
-          .left
-          .map(e => LedgerFailure.Rejected(c.tx.body.id, PredicateFailure.utxow(e)))
-      )
-      // The source's required-hash check is language- and flag-independent across supported eras.
-      if r.mode == Mode.Missing then
-        val protocols = r.language match
-          case PlutusLanguage.V1 => 5 to 11
-          case PlutusLanguage.V2 => 7 to 11
-          case PlutusLanguage.V3 => 9 to 11
-          case PlutusLanguage.V4 => fail("no PlutusV4 case before Dijkstra")
-        protocols.foreach { protocol =>
-          assertEquals(
-            TestLedger.verdict(
-              c.tx.body.id,
-              rules.Test.all(
-                TxChecks.datumChecks(
-                  c.tx,
-                  r.spent,
-                  c.references.values.toVector,
-                  r.scripts
-                )(using
-                  TestLedger.usualEra((c.params.copy(protocolMajor = protocol)).protocolMajor.toInt)
-                ),
-                TxChecks.redeemerChecks(c.tx, r.scripts, r.needed)
-              )
-            ),
-            r.phase1
-              .toLeft(())
-              .left
-              .map(e => LedgerFailure.Rejected(c.tx.body.id, PredicateFailure.utxow(e)))
-          )
-        }
     }
+
+    // the source's required-hash check is language- and flag-independent across the versions
+    // Conway's LEDGER runs at: the case's refusal at each (Alonzo's and Babbage's UTXOW refuse a
+    // missing required datum alike: AlonzoUtxowSuite's "datums-spent-plutus", BabbageUtxowSuite's
+    // "refusal-corpora-babbage")
+    if r.mode == Mode.Missing then
+      test(s"${c.name}: Conway's LEDGER refuses the missing datum at every version it runs at") {
+        (9 to 11).foreach { protocol =>
+          val params = c.params.copy(protocolMajor = BigInt(protocol))
+          era.conway.ConwayTestKit.eraVerdict(
+            Build.funded(Build.nes[Conway](5, params), r.allInputs),
+            era.conway.ConwayTestKit.typed(c.tx),
+            TestLedger.env
+          ) match
+            case Left(failures) => eraRefusal(r, failures)
+            case Right(_)       => fail(s"protocol $protocol: admitted")
+        }
+      }
 
     test(s"${c.name}: complete LEDGER and BBODY verdicts preserve funding and collateral") {
       def nes = Build.funded(Build.nes[Conway](5, c.params), r.allInputs)

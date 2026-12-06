@@ -18,6 +18,8 @@ import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
 import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxow,
+  AlonzoUtxowPredFailure,
   BabbageUtxow,
   BabbageUtxowPredFailure,
   ShelleyUtxow,
@@ -331,3 +333,79 @@ object EraTxChecks:
           .validateVerifiedWits[Conway, TxLevel.Top](conway(r), verdicts)(using t, t.bodyOf.top)
           .map(keys)
       case other => fail(s"no UTXOW of $other here")
+
+  /** `missingRequiredDatums` of `era` 's UTXOW (`Alonzo/Rules/Utxow.hs:210-234`, cardano-ledger
+    * f649f975; Alonzo's, Babbage's and Conway's call it alike) on the transaction `r` reads, over
+    * the outputs `spent` of its inputs and reference inputs, the scripts provided those the era
+    * finds in them and in the witnesses (`getScriptsProvided`): the failures in their order.
+    */
+  def datums(
+      era: Era,
+      r: Read,
+      spent: Map[TxIn, FlatTxOut]
+  ): Vector[AlonzoUtxowPredFailure[?]] =
+    def run[E <: EraTag](tx: Tx[TxLevel.Top, E])(using
+        u: AlonzoEraUTxO[E],
+        t: AlonzoEraTx[E],
+        s: StoredTxOut[E]
+    ): Vector[AlonzoUtxowPredFailure[?]] =
+      val utxo = read("the spent outputs")(UTxOs.fromStored[E](spent))
+      val top = t.bodyOf.top
+      val provided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top)
+      failures(
+        AlonzoUtxow.missingRequiredDatums[E, TxLevel.Top](provided, utxo, tx)(using
+          t,
+          top,
+          u,
+          u.txOf.bodyOf.top
+        )
+      )
+    era match
+      case Era.Alonzo  => run[Alonzo](alonzo(r))(using EraUTxO.alonzo, EraTx.alonzo)
+      case Era.Babbage => run[Babbage](babbage(r))(using EraUTxO.babbage, EraTx.babbage)
+      case Era.Conway  => run[Conway](conway(r))(using EraUTxO.conway, EraTx.conway)
+      case other       => fail(s"no datums in the UTXOW of $other")
+
+  /** `hasExactSetOfRedeemers` of `era` 's UTXOW (`Alonzo/Rules/Utxow.hs:239-262`, cardano-ledger
+    * f649f975; Alonzo's, Babbage's and Conway's call it alike) on the transaction `r` reads, over
+    * the outputs `spent`, with the scripts the era finds needed and provided: the failures in their
+    * order.
+    */
+  def redeemers(
+      era: Era,
+      r: Read,
+      spent: Map[TxIn, FlatTxOut]
+  ): Vector[AlonzoUtxowPredFailure[?]] =
+    def run[E <: EraTag](tx: Tx[TxLevel.Top, E])(using
+        u: AlonzoEraUTxO[E],
+        t: AlonzoEraTx[E],
+        s: StoredTxOut[E],
+        a: AlonzoEraScript[E],
+        needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
+    ): Vector[AlonzoUtxowPredFailure[?]] =
+      val utxo = read("the spent outputs")(UTxOs.fromStored[E](spent))
+      val provided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top)
+      val scriptsNeeded =
+        u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
+          u.txOf.bodyOf.top
+        )
+      failures(
+        AlonzoUtxow.hasExactSetOfRedeemers[E, TxLevel.Top](tx, provided, needed(scriptsNeeded))(
+          using
+          t,
+          t.bodyOf.top,
+          a
+        )
+      )
+    era match
+      case Era.Alonzo  => run[Alonzo](alonzo(r))(using EraUTxO.alonzo, EraTx.alonzo)
+      case Era.Babbage => run[Babbage](babbage(r))(using EraUTxO.babbage, EraTx.babbage)
+      case Era.Conway  => run[Conway](conway(r))(using EraUTxO.conway, EraTx.conway)
+      case other       => fail(s"no redeemers in the UTXOW of $other")
+
+  /** The value of the body's field `key` in `parts`, if it has one. */
+  def bodyField(parts: Block.Transaction, key: Int): Option[CborValue] =
+    read("a body")(Cbor.decode(parts.body)).value match
+      case CborValue.Map(kvs) =>
+        kvs.collectFirst { case (k, v) if k.value == CborValue.UInt(BigInt(key)) => v.value }
+      case other => fail(s"not a body: $other")
