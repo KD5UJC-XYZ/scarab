@@ -139,11 +139,19 @@ reported. Run the script without `--apply` to see what it would do. What needs a
 `python3 scripts/status.py --check` lists, and the workflow writes that list into the one issue titled "Triage
 report".
 
+Finished work does not stay on a branch out of sight: the nightly [branch watch](../.github/workflows/branch-watch.yml)
+(`python3 scripts/branch_watch.py`, whose docstring has the rules) keeps one issue listing every remote branch with
+commits in no base branch (`main`, `dev`, `release/*`, or a `land/*` integration branch that a pull request targets)
+that no pull request carries, its tip older than a day. Such a branch is landed through a pull request, named in one
+whose head carries it under other commits (a description line ``Carries: `<branch>` at <tip>``), or deleted. A run
+that cannot read its evidence whole fails and leaves the issue as it is.
+
 ### Triage and health check
 
 Nightly, the triage report; at each release, and whenever the list feels stale:
 
 - the triage report is clean;
+- the branch watch lists no branch;
 - every `status:in-progress` issue really is moving, and every `status:parked` one has its resume comment;
 - [roadmap.md](roadmap.md), the issue states and the milestones agree;
 - every document's status line is still true (current, proposal, spike or historical);
