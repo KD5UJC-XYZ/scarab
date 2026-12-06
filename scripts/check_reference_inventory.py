@@ -243,15 +243,16 @@ ROLLBACKS = 'https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-74485
 
 
 def check_renamed(base_text: str | None, text: str) -> list[str]:
-    """A build keeps its Scala case: its inventories and its scope are keyed by the case's name, so a case renamed
-    under the same public name would start a build with no history. Removing a build (a retirement) is not a rename."""
+    """A public build name keeps its Scala case: inventories and the scope are keyed by the case's name, so a public
+    name moved to another case (renamed, or a new case while the old one stays under another name) would give the
+    build that operators select new pins with no history. Removing a build (a retirement) is no such move."""
     if base_text is None:
         return []
-    before, now = ri.reference_build_names(base_text), ri.reference_build_names(text)
-    return [f'ReferenceBuild.{case}: build "{public}" was ReferenceBuild.{old} at the base; a build keeps its case '
-            'name, which keys its inventories and its scope (renames are not supported yet, #1664)'
-            for case, public in now.items() for old, was in before.items()
-            if was == public and old != case and old not in now]
+    before = {public: case for case, public in ri.reference_build_names(base_text).items()}
+    now = {public: case for case, public in ri.reference_build_names(text).items()}
+    return [f'ReferenceBuild.{now[public]}: build "{public}" was ReferenceBuild.{before[public]} at the base; a public '
+            'build name keeps its case, which keys its inventories and its scope (moves are not supported yet, #1664)'
+            for public in sorted(before.keys() & now.keys()) if before[public] != now[public]]
 
 
 def check_movement(before: dict[str, dict[str, str]], found_chains: dict[str, ri.Chain],

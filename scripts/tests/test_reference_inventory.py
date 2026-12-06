@@ -685,12 +685,18 @@ class WholeDiffReviewTest(Fixture):
     consensus = 'IntersectMBO/ouroboros-consensus'
     issue = 'https://github.com/KD5UJC-XYZ/scarab/issues/1573'
 
-    def test_an_added_or_removed_test_module_is_one_item_of_its_whole_text(self):
+    def test_an_added_or_removed_test_module_is_an_item_of_its_whole_text_besides_its_cases(self):
         spec = 'module Spec where\nspec :: Spec\nspec = do\n  Rewards.spec\n'
         disabled = spec.replace('Rewards.spec', 'pure ()')
         for old, new, change in ((None, spec, 'added'), (spec, None, 'removed')):
             items = ri.compare_file(self.consensus, 'test/Spec.hs', old and spec.encode(), new and spec.encode(), True)
             self.assertEqual([(i.id, i.change) for i in items], [(f'{self.consensus}:test/Spec.hs:file', change)])
+        # a module that registers cases keeps them as items of their own
+        items = ri.compare_file(self.consensus, 'test/Test/Mempool.hs', None, TEST_NEW.encode(), True)
+        ids = [i.id.rsplit(':', 1)[1] for i in items]
+        self.assertIn('file', ids)
+        self.assertGreaterEqual(len(ids), 3, ids)
+        self.assertNotIn('module', ids)
         # the spec's call disabled: the added module's one item has another digest, so no decision carries over
         enabled = ri.compare_file(self.consensus, 'test/Spec.hs', None, spec.encode(), True)
         emptied = ri.compare_file(self.consensus, 'test/Spec.hs', None, disabled.encode(), True)
@@ -714,6 +720,33 @@ class WholeDiffReviewTest(Fixture):
         self.assertEqual(ri.write_inventory(directory, 'Leios-x-y', units), (1, 0, [capacity]))
         written = ri.load_inventory_files(directory / 'Leios-x-y.json')
         self.assertEqual(list(written.document['decisions']), [quorum])
+
+    def test_an_interrupted_write_leaves_no_stale_decision_to_keep(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        ri.write_inventory(directory, 'Leios-x-y', self.units())
+        document = json.loads((directory / 'Leios-x-y.json').read_text())
+        capacity = f'{self.consensus}:src/Mempool.hs:value capacity'
+        document['decisions'] = {capacity: {'decision': 'gap', 'issue': self.issue}}
+        (directory / 'Leios-x-y.json').write_text(ri.decisions_text(document))
+        units = self.units()
+        changed = ri.Units(units.header, tuple(
+            ri.Item(i.id, i.list, i.change, i.before, '0' * 16, i.line) if i.id == capacity else i for i in units.items))
+
+        class Interrupted(ri.Units):
+            def text(self):
+                raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            ri.write_inventory(directory, 'Leios-x-y', Interrupted(changed.header, changed.items))
+        self.assertEqual(json.loads((directory / 'Leios-x-y.json').read_text())['decisions'], {})
+
+    def test_a_slot_newly_watched_does_not_block_regeneration(self):
+        directory = Path(self.temporary.name) / 'inventory'
+        units = self.units()
+        ri.write_inventory(directory, 'Leios-x-y', units)
+        wider = ri.Units(dict(units.header, **{'from': dict(units.header['from'], api={
+            'repository': 'IntersectMBO/cardano-api', 'revision': 'f' * 40})}), units.items)
+        self.assertEqual(ri.write_inventory(directory, 'Leios-x-y', wider), (0, 0, []))
 
     def test_a_re_pin_from_other_pins_never_replaces_an_inventory(self):
         directory = Path(self.temporary.name) / 'inventory'
@@ -745,6 +778,12 @@ class WholeDiffReviewTest(Fixture):
         self.assertIn('was ReferenceBuild.Release11_1 at the base', problems[0])
         self.assertEqual(check.check_renamed(base, base), [])
         self.assertEqual(check.check_renamed(base, leios), [])
+        # the old case kept under another public name while a new case takes its name
+        kept = case.format('Release11_1', OLD, LEDGER, LEDGER, CONSENSUS_OLD).replace('"11.1"', '"11.1.3"')
+        moved = kept + case.format('Release_11_1', NEW, LEDGER, LEDGER, CONSENSUS_OLD) + leios
+        problems = check.check_renamed(base, moved)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('ReferenceBuild.Release_11_1: build "11.1" was ReferenceBuild.Release11_1', problems[0])
         self.assertEqual(check.check_renamed(None, renamed), [])
 
     def test_a_pending_inventory_s_evidence_is_checked(self):

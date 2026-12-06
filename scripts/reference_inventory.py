@@ -626,17 +626,17 @@ def compare_file(repository: str, path: str, old: bytes | None, new: bytes | Non
     else:
         before, whole_before, rest_before = test_units(path, old) if old is not None else ({}, False, '')
         after, whole_after, rest_after = test_units(path, new) if new is not None else ({}, False, '')
-        if whole_before or whole_after or old is None or new is None:
-            # an added or removed test module is one item of its whole text: its cases alone would keep their digests
-            # while the code that runs them (a spec's calls, its helpers) changed
+        if whole_before or whole_after:
             return [whole]
-        rest_changed = old is not None and new is not None and rest_before != rest_after
+        # an added or removed test module is an item of its whole text besides its cases: its cases alone would keep
+        # their digests while the code that runs them (a spec's calls, its helpers) changed
+        rest_changed = old is None or new is None or rest_before != rest_after
     items = []
     for key in sorted(before.keys() | after.keys()):
         b, a = before.get(key), after.get(key)
         if b is not None and a is not None and b[0] == a[0]:
             continue
-        if test and key == 'module' and b is not None and a is not None:
+        if test and key == 'module' and (old is None or new is None or (b is not None and a is not None)):
             continue
         change = 'added' if b is None else 'removed' if a is None else 'changed'
         items.append(Item(f'{repository}:{path}:{key}', kind, change, b[0] if b else None, a[0] if a else None,
@@ -827,9 +827,10 @@ def write_inventory(directory: Path, name: str, units: Units,
     # the list being replaced: a decision stays only for an item whose change and new digest are the same in both,
     # and only a re-cut of the same re-pin (the same old pins) replaces it
     existing = parse_units(units_path.read_text(), units_path.name) if units_path.exists() else None
-    if existing is not None and existing.header.get('from') != units.header.get('from'):
+    before, after = (existing.header.get('from', {}) if existing is not None else {}), units.header.get('from', {})
+    if any(before[slot] != after[slot] for slot in before.keys() & after.keys()):
         raise InventoryError(f'{units_path.name}: holds the re-pin from other pins; a re-pin never replaces another\'s '
-                             'inventory')
+                             'inventory (a slot both lists hold starts elsewhere; a slot newly watched is no move)')
     replaced = {i.id: i for i in existing.items} if existing is not None else {}
     ids = {i.id: i for i in units.items}
     dropped = sorted(k for k in document['decisions']
@@ -837,7 +838,6 @@ def write_inventory(directory: Path, name: str, units: Units,
                                          != (ids[k].change, ids[k].after)))
     for key in dropped:
         del document['decisions'][key]
-    units_path.write_text(units.text())
     kept = len(document['decisions'])
     carried = 0
     if carry is not None:
@@ -848,7 +848,10 @@ def write_inventory(directory: Path, name: str, units: Units,
                     and id_ not in document['decisions']:
                 document['decisions'][id_] = decision
                 carried += 1
+    # the decisions first: an interruption before the list is written leaves no decision a retry would judge against
+    # the new list as the old one's
     decisions_path.write_text(decisions_text(document))
+    units_path.write_text(units.text())
     return kept, carried, dropped
 
 
