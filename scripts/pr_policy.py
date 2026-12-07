@@ -63,6 +63,7 @@ import argparse
 import ast
 from datetime import datetime, timezone
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
@@ -75,7 +76,8 @@ import codex_review  # noqa: E402
 
 
 MODES = ("transition", "dev-only-main")
-TITLE = re.compile(r"(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^\s():!]+\))?!?: \S[^\r\n]*")
+COMMIT_TYPES = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test")
+TITLE = re.compile(rf"(?:{'|'.join(COMMIT_TYPES)})(?:\([^\s():!]+\))?!?: \S[^\r\n]*")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 LEVEL = re.compile(r"^\s*(?:[-*]\s+)?\**Level\**:?\**\s*([0-4])\b", re.IGNORECASE | re.MULTILINE)
@@ -112,6 +114,21 @@ RECORD_FIELD = re.compile(r"^\s*(?:[-*]\s+)?\**(question|asked at|decision|decid
 
 class PolicyError(ValueError):
     """Metadata does not satisfy the repository's reviewed promotion policy."""
+
+
+def report_failure(message):
+    """End a policy CLI with the reason. The validation steps opt into an Actions annotation and job summary."""
+    summary = os.environ.get("GITHUB_STEP_SUMMARY") if os.environ.get("SCARAB_REPORT_POLICY_FAILURE") == "true" else None
+    if summary:
+        # Reasons can include paths from the PR. Keep each reason on one line and render it as literal text.
+        reason = "".join(char if char.isprintable() and char != "\\" else ascii(char)[1:-1] for char in str(message))
+        if len(reason) > 8000:
+            reason = reason[:8000] + "…"
+        print("::error title=PR policy failed::" + reason.replace("%", "%25"), file=sys.stderr)
+        with Path(summary).open("a", encoding="utf-8") as output:
+            print(f"## PR policy failed\n\n<pre><code>{html.escape(reason)}</code></pre>\n", file=output)
+        raise SystemExit(1)
+    raise SystemExit(f"PR policy failed: {message}")
 
 
 def require(condition, message):
@@ -386,7 +403,9 @@ def check_posted_review(pr, level, files, evidence, merge_base, series=None):
     reviewed = ", ".join(sorted(h[:9] for h in stamps)) or "none"
     raise PolicyError(
         f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
-        f"{merge_base[:9]}: post a Codex review of the head (scripts/codex_review.py; after commits since a "
+        f"{merge_base[:9]}: keep the PR in draft. For a human contribution, ask another contributor to submit a GitHub "
+        "review of this head. For agent work, the PR author posts the independent read-only Codex review of the "
+        "head (scripts/codex_review.py; after commits since a "
         "reviewed head that is still an ancestor, with the merge base unchanged, --base that head; otherwise a "
         "review of the whole diff). A rebase past changes that touch none of the pull request's files carries the "
         "earlier head's review over; one onto a change of those files, a changed hunk, or a commit added or dropped "
@@ -776,7 +795,8 @@ def check_body(pr, files=(), evidence=None, merge_base=None, series=None):
         return None
     body = pr.get("body") or ""
     level = level_of(body)
-    require(level is not None, "state the level of the change in the body (pull request template)")
+    require(level is not None, "state the level of the change in the PR description. Replace the template’s list with one line, "
+            "for example 'Level: 0' for documentation only. See CONTRIBUTING.md, Levels.")
     floor = level_floor(files)
     require(level >= floor, f"level {level} is below {floor}: " + (
         "the persisted-format register, the storage format manifest or its guard changed (CONTRIBUTING.md, Levels)"
@@ -796,7 +816,8 @@ def evaluate(pr, repository, repository_id, mode):
     require(type(repository_id) is int and repository_id > 0, "repository ID must be a positive integer")
     require(type(pr.get("number")) is int and pr["number"] > 0, "missing pull-request number")
     require(type(pr.get("title")) is str and TITLE.fullmatch(pr["title"]),
-            "require a conventional PR title: type(scope): description")
+            "Edit the PR title to use a supported type, an optional scope, a colon and space, then a description. "
+            f"Example: docs(readme): shorten the navigation labels. Supported types: {', '.join(COMMIT_TYPES)}.")
     base, head = pr.get("base", {}), pr.get("head", {})
     require(base.get("repo", {}).get("id") == repository_id
             and base.get("repo", {}).get("full_name") == repository,
@@ -917,4 +938,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except PolicyError as error:
+        report_failure(error)

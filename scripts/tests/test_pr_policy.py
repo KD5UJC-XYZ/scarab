@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+from contextlib import redirect_stderr
 import copy
+from io import StringIO
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +15,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from check_ci_parity import read_yaml
 import check_storage_format as fmt
 import pr_policy as policy
 
@@ -68,6 +71,48 @@ class PrPolicyTests(unittest.TestCase):
             pr["title"] = title
             with self.subTest(title=title), self.assertRaises(policy.PolicyError):
                 self.evaluate(pr)
+
+    def test_policy_failure_is_literal_text_in_the_annotation_and_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            summary.write_text("Earlier step\n")
+            stderr = StringIO()
+            with mock.patch.dict("os.environ", {"SCARAB_REPORT_POLICY_FAILURE": "true",
+                                                "GITHUB_STEP_SUMMARY": str(summary)}), redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as failure:
+                    policy.report_failure("bad  path :rocket: #1709 </p>\t\n::warning::100%25")
+            self.assertEqual(failure.exception.code, 1)
+            self.assertEqual(stderr.getvalue(), "::error title=PR policy failed::bad  path :rocket: #1709 </p>\\t\\n::warning::100%2525\n")
+            self.assertEqual(summary.read_text(), "Earlier step\n## PR policy failed\n\n"
+                             "<pre><code>bad  path :rocket: #1709 &lt;/p&gt;\\t\\n::warning::100%25</code></pre>\n\n")
+
+    def test_trusted_validation_steps_report_cli_refusals(self):
+        steps = read_yaml(WORKFLOW.read_text())["jobs"]["metadata"]["steps"]
+        with tempfile.TemporaryDirectory() as tmp:
+            event = Path(tmp) / "event.json"
+            event.write_text(json.dumps({"repository": {"id": 42}, "pull_request": dict(pull_request(), title="Docs")}))
+            cases = [
+                ("Validate event metadata", "pr_policy.py", [], "Edit the PR title"),
+                ("Check the preflight waiver in GitHub's rendered PR body", "check_preflight_waiver.py",
+                 [str(event), str(event)], "rendered PR body differs"),
+                ("Validate the merge group", "merge_group_policy.py", ["--git-dir", tmp], "not both"),
+            ]
+            enabled = {s["name"] for s in steps if s.get("env", {}).get("SCARAB_REPORT_POLICY_FAILURE") == "true"}
+            self.assertEqual(enabled, {name for name, *_ in cases})
+            for name, script, args, reason in cases:
+                with self.subTest(step=name):
+                    summary = Path(tmp) / script
+                    step = next(s for s in steps if s.get("name") == name)
+                    self.assertIn(f"python3 scripts/{script}", step["run"])
+                    env = {"GITHUB_EVENT_PATH": str(event), "GITHUB_REPOSITORY": "example/scarab",
+                           "GITHUB_REPOSITORY_ID": "42", "GITHUB_STEP_SUMMARY": str(summary),
+                           "SCARAB_REPORT_POLICY_FAILURE": step["env"]["SCARAB_REPORT_POLICY_FAILURE"]}
+                    run = subprocess.run([sys.executable, str(WORKFLOW.parents[2] / "scripts" / script), *args],
+                                         env=env, capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 1, run.stderr)
+                    self.assertEqual(run.stdout, "")
+                    self.assertIn("::error title=PR policy failed::", run.stderr)
+                    self.assertIn(reason, summary.read_text())
 
     def test_missing_or_mismatched_repository_and_commit_fail(self):
         for field, value in [("repo", None), ("sha", "a" * 7)]:

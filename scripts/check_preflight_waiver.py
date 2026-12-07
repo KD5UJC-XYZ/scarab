@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 
 from check_storage_format import CLOCK_SKEW, parse_utc
-from pr_policy import approval_record, require
+from pr_policy import approval_record, report_failure, require
 
 
 WAIVER_CLAIM = re.compile(
@@ -136,4 +136,4 @@ if __name__ == "__main__":
     try:
         validate(json.loads(args.event.read_text())["pull_request"], json.loads(args.snapshot.read_text()))
     except (OSError, KeyError, ValueError) as error:
-        parser.exit(1, f"preflight waiver: {error}\n")
+        report_failure(f"preflight waiver: {error}")
