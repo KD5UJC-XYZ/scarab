@@ -151,10 +151,12 @@ class SnapshotV10Suite extends CatsEffectSuite:
             )
           )
         )
-      case _ => fail("not an Alonzo state")
+      case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+          ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway | ShelleyBasedEra.SDijkstra =>
+        fail("not an Alonzo state")
     m.ext.ledgerState.state match
       case i: EraLedgerState.InShelleyEra[e] => replaceIn(i.era, i.state)
-      case _                                 => fail("not a Shelley-based state")
+      case EraLedgerState.ByronCurrent(_)    => fail("not a Shelley-based state")
 
   test("an Alonzo update naming key 17, the lovelace per word, is written and comes back") {
     val Some((_, base)) =

@@ -15,10 +15,11 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
 
-/** Per-era builder for an empty governance state from flat [[ProtocolParams]]: Shelley through
-  * Conway (Dijkstra's governance record is parameterised by the era's own `PParams[Dijkstra]`).
+/** Per-era sealed builder for an empty governance state from flat [[ProtocolParams]]: Shelley
+  * through Conway (Dijkstra's governance record is parameterised by the era's own
+  * `PParams[Dijkstra]`).
   */
-trait EmptyGov[E <: EraTag]:
+sealed trait EmptyGov[E <: EraTag]:
   def govState(params: ProtocolParams): GovState[E]
 
 object EmptyGov:
@@ -49,12 +50,16 @@ object EmptyGov:
       )
     )
 
-  given shelley: EmptyGov[Shelley] = emptyShelley(_)
-  given allegra: EmptyGov[Allegra] = emptyShelley(_)
-  given mary: EmptyGov[Mary] = emptyShelley(_)
-  given alonzo: EmptyGov[Alonzo] = emptyShelley(_)
-  given babbage: EmptyGov[Babbage] = emptyShelley(_)
-  given conway: EmptyGov[Conway] = emptyConway(_)
+  private def make[E <: EraTag](f: ProtocolParams => GovState[E]): EmptyGov[E] =
+    new EmptyGov[E]:
+      def govState(params: ProtocolParams): GovState[E] = f(params)
+
+  given shelley: EmptyGov[Shelley] = make(emptyShelley)
+  given allegra: EmptyGov[Allegra] = make(emptyShelley)
+  given mary: EmptyGov[Mary] = make(emptyShelley)
+  given alonzo: EmptyGov[Alonzo] = make(emptyShelley)
+  given babbage: EmptyGov[Babbage] = make(emptyShelley)
+  given conway: EmptyGov[Conway] = make(emptyConway)
 
 /** The empty value of each era-dependent part of the state, chosen by the era witness: the type
   * families of `Eras.scala` reduce in each branch, so no cast is needed. The protocol parameters

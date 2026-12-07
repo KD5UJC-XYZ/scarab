@@ -32,7 +32,7 @@
    "definitions": [
     "def ledger.rules.EraLedger.solidifyFuture"
    ],
-   "reason": "The governance family of each era as the ledger state holds it (#826): which record it is, Shelley's proposed updates, Conway's flat record or Dijkstra's era record (GovShape, its views and the flat records' proof, FlatGov, with its instances), the readers of the flat parameters over Dijkstra's record (GovStateRecord.view and futureView, over the zero record or, viewOver, a restored sidecar's record, ProtocolParams.empty the state's codec reads a parameter record over), the solidification of any era's future parameters (EraLedger.solidifyFuture, solidifyNextEpochPParams of each family), an action's state of an era from the flat record's items (ConwayProposals.actionOf), and a Dijkstra action other than a parameter change as the flat record holds it and the keys an update sets (DijkstraProposals.flatOrUpdate, updateKeys), which the state's codec and the node's projections write with: the reference holds each era's record itself, so it has none of these"
+   "reason": "The era-generic solidification of any Shelley-based era's future parameters (EraLedger.solidifyFuture): dispatches on ShelleyBasedEra[E] to EraLedger.solidify for Shelley through Conway's flat governance records and EraFuturePParams.solidifyFuturePParams for Dijkstra's era governance record; the reference calls solidifyNextEpochPParams directly on each era's own governance record, so it has no cross-representation dispatcher"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/EraLedger.scala"

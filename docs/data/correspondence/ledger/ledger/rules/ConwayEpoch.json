@@ -13,10 +13,10 @@
    "class": "Mirror",
    "digest": "99d9ec3098a63bcc",
    "evidence": [
-    "DijkstraEpochReferenceSuite",
     "LeiosEpochReferenceSuite"
    ],
-   "structure": "same",
+   "note": "Covers the enactment work between SNAP/POOLREAP and installing the fresh pulser, whereas upstream epochTransition runs SNAP, POOLREAP, enactment, and pulser setup together",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs",
@@ -34,10 +34,10 @@
    "class": "Mirror",
    "digest": "ebbb92c83d069ec6",
    "evidence": [
-    "DijkstraEpochReferenceSuite",
     "LeiosEpochReferenceSuite"
    ],
-   "structure": "same",
+   "note": "Immediately runs ratification and installs DRComplete, whereas upstream setFreshDRepPulsingState installs DRPulsing",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",

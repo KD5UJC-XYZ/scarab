@@ -22,7 +22,7 @@
     "object ledger.state.EmptyGov",
     "trait ledger.state.EmptyGov"
    ],
-   "reason": "Per-era empty governance-state builder from flat ProtocolParams for Shelley through Conway (excluding Dijkstra, whose governance record carries era PParams[Dijkstra]); the reference builds each era's empty state with its own era-indexed PParams via def"
+   "reason": "Per-era sealed empty governance-state builder from flat ProtocolParams for Shelley through Conway (excluding Dijkstra, whose governance record carries era PParams[Dijkstra]); the reference builds each era's empty state with its own era-indexed PParams via def. Note that EmptyGov.conway preserves Some(Committee(Map.empty, Rational.zero)) in the nested EnactState.committee (while ConwayGovState.committee is None), whereas the pinned Default EnactState (eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Internal.hs:208-217, cardano-ledger 9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c) sets ensCommittee = def = SNothing (cardano-strict-containers/src/Data/Maybe/Strict.hs:141-142, cardano-base c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c)."
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Empty.scala"
