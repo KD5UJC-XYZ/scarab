@@ -17,7 +17,7 @@ import xyz.kd5ujc.scarab.ledger.{
   VotingPeriod
 }
 import xyz.kd5ujc.scarab.ledger.TestLedger.out
-import xyz.kd5ujc.scarab.ledger.Unsigned.Width.{W32}
+import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoContextError,
   AlonzoPlutusPurpose,

@@ -1,7 +1,0 @@
-{
- "baseline": {
-  "def node.ntc.PreConwayFailureCbor.applyTxError": null,
-  "object node.ntc.PreConwayFailureCbor": null
- },
- "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/PreConwayFailureCbor.scala"
-}

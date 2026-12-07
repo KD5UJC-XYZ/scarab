@@ -9,7 +9,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ScriptKind,
   TestLedger,
   Tx as FlatTx,
-  UtxowFailure,
   Verdicts,
   ScriptIntegrity as FlatScriptIntegrity
 }
@@ -184,20 +183,22 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
           top
         )
       )(EraUtxoRun.alonzoW)
-      if FlatScriptIntegrity.hash[Conway](flat, flatPp, kindsOf) == flat.body.scriptDataHash then
-        assertEquals(ours, Vector.empty, what)
+      val expectedHash = FlatScriptIntegrity.hash[Conway](flat, flatPp, kindsOf)
+      if expectedHash == flat.body.scriptDataHash then assertEquals(ours, Vector.empty, what)
+      else if major < 11 then
+        ours match
+          case Vector(ConwayUtxowPredFailure.PPViewHashesDontMatch(m)) =>
+            assertEquals((m.supplied, m.expected), (flat.body.scriptDataHash, expectedHash), what)
+          case other => fail(s"$what: $other")
       else
-        (ours, FlatScriptIntegrity.mismatch[Conway](flat, flatPp, kindsOf)) match
-          case (
-                Vector(ConwayUtxowPredFailure.PPViewHashesDontMatch(m)),
-                UtxowFailure.PPViewHashesDontMatch(f)
-              ) =>
-            assertEquals((m.supplied, m.expected), (f.supplied, f.expected), what)
-          case (
-                Vector(ConwayUtxowPredFailure.ScriptIntegrityHashMismatch(m, bytes)),
-                UtxowFailure.ScriptIntegrityHashMismatch(f, flatBytes)
-              ) =>
-            assertEquals((m.supplied, m.expected, bytes), (f.supplied, f.expected, flatBytes), what)
+        val flatBytes = FlatScriptIntegrity.preimage[Conway](flat, flatPp, kindsOf)
+        ours match
+          case Vector(ConwayUtxowPredFailure.ScriptIntegrityHashMismatch(m, bytes)) =>
+            assertEquals(
+              (m.supplied, m.expected, bytes),
+              (flat.body.scriptDataHash, expectedHash, flatBytes),
+              what
+            )
           case other => fail(s"$what: $other")
   }
 

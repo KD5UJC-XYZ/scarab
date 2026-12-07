@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Mismatch, TestLedger, TxOut, Utxo as NodeUtxo, UtxoFailure, Value}
+import xyz.kd5ujc.scarab.ledger.{Mismatch, TestLedger, TxOut, Utxo as NodeUtxo, Value}
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
 import xyz.kd5ujc.scarab.ledger.era.{
   EraCertState,
@@ -57,9 +57,7 @@ class ValueConservationSuite extends FunSuite:
     assertEquals(
       failures.collect {
         case xyz.kd5ujc.scarab.ledger.era.rules.ConwayUtxoPredFailure.ValueNotConservedUTxO(m) =>
-          UtxoFailure.ValueNotConserved(
-            m.storedBy(xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.storedValue)
-          )
+          m.storedBy(xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.storedValue)
       },
       oneConsumedTwoProduced
     )
@@ -79,11 +77,9 @@ class ValueConservationSuite extends FunSuite:
   )
 
   private val oneConsumedTwoProduced = Vector(
-    UtxoFailure.ValueNotConserved(
-      Mismatch(
-        Value(10, Map(policy -> Map(name -> BigInt(1)))),
-        Value(10, Map(policy -> Map(name -> BigInt(2))))
-      )
+    Mismatch(
+      Value(10, Map(policy -> Map(name -> BigInt(1)))),
+      Value(10, Map(policy -> Map(name -> BigInt(2))))
     )
   )
 

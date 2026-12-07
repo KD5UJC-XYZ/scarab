@@ -53,23 +53,6 @@ object ScriptIntegrity:
         if wits.datums.isEmpty then Bytes.empty else wits.datumsRaw.getOrElse(Bytes.empty)
       Some(redeemers ++ datums ++ viewsOf(pp, languages))
 
-  /** The first protocol major version that reports an integrity-hash mismatch as
-    * `ScriptIntegrityHashMismatch` (`natVersion @11` in `checkScriptIntegrityHash`, cardano-ledger
-    * `f649f975`, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs:282-286`).
-    */
-  private val mismatchFrom = 11
-
-  /** The UTXOW failure for a supplied hash that is not the recomputed one: below protocol version
-    * 11 `PPViewHashesDontMatch` with the two hashes, from 11 `ScriptIntegrityHashMismatch` with the
-    * same pair and the bytes the expected hash is taken over.
-    */
-  def mismatch[E <: EraTag](tx: Tx, pp: ProtocolParams, languages: Set[ScriptKind])(using
-      ShelleyBasedEra[E]
-  ): UtxowFailure =
-    val pair = Mismatch(tx.body.scriptDataHash, hash[E](tx, pp, languages))
-    if pp.protocolMajor < mismatchFrom then UtxowFailure.PPViewHashesDontMatch(pair)
-    else UtxowFailure.ScriptIntegrityHashMismatch(pair, preimage[E](tx, pp, languages))
-
   /** The redeemers of a witness set without them, as the integrity hash takes them: the era's
     * `mempty` (`emptyRedeemers`, `Alonzo/TxWits.hs:227-230`, cardano-ledger f649f975), a
     * `mkMemoizedEra` (`Alonzo/TxWits.hs:203-211`) and so encoded at the era's `eraProtVerLow`

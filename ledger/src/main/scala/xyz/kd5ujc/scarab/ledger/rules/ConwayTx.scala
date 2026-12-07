@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.ledger.rules
 
 import cats.Applicative
 import cats.mtl.Raise
-import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import monocle.{Focus, Lens}
 import scala.collection.immutable.SortedMap
@@ -12,7 +11,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerFailure,
   PlutusStats,
   TxChecks,
-  PredicateFailure,
   Purpose,
   Script,
   Tx,
@@ -105,28 +103,8 @@ object CertLens:
       : Lens[ConwayCertState, SortedMap[Credential[ColdCommittee], CommitteeAuthorization]] =
     ConwayCertState.vState.andThen(VState.committeeState).andThen(CommitteeState.creds)
 
-/** What a rule of the transaction does with a pure check's result: its predicate failures recorded,
-  * a defect raised.
-  */
+/** Raising a ledger defect from a pure conversion. */
 private[rules] object Refuse:
-  /** The value of a pure check of the transaction, or nothing with its predicate failures recorded
-    * (and the rule going on); a defect is raised.
-    */
-  def recorded[F[_]: Applicative, A](result: Either[LedgerFailure, A])(using
-      raise: Raise[F, LedgerFailure],
-      judge: Judge[F, PredicateFailure]
-  ): F[Option[A]] =
-    result.fold(
-      failure =>
-        Refusal.ledger
-          .split(failure)
-          .fold(
-            defect => (defect: LedgerFailure).raise[F, Option[A]],
-            failures => judge.tell(failures.toChain).as(Option.empty[A])
-          ),
-      a => Applicative[F].pure(Some(a))
-    )
-
   /** The value of a conversion into the state's vocabulary, or its refusal. */
   def vocab[F[_]: Applicative, A](result: Either[VocabError, A])(using
       Raise[F, LedgerFailure]

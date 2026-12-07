@@ -4,7 +4,6 @@
   "def ledger.rules.Judgment.judge": null,
   "def ledger.rules.Judgment.run": null,
   "def ledger.rules.Refusal#split": null,
-  "given ledger.rules.Refusal.ledger": null,
   "object ledger.rules.Judgment": null,
   "object ledger.rules.Refusal": null,
   "trait ledger.rules.Refusal": null,

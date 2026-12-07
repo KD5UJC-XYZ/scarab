@@ -1,0 +1,9 @@
+{
+ "baseline": {
+  "class ledger.Mismatch": null,
+  "class ledger.PlutusFailure": null,
+  "enum ledger.PpupFailure": null,
+  "enum ledger.VotingPeriod": null
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/FailureTypes.scala"
+}

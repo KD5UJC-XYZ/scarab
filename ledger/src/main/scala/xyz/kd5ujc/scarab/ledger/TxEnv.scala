@@ -3,10 +3,8 @@ package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.codec.DomainError
 import cats.Id
-import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.{VocabError, Word64}
-import xyz.kd5ujc.scarab.ledger.rules.Test
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
 
@@ -49,14 +47,11 @@ enum ScriptLocation:
     */
   case SubPhase2(subTxId: Bytes, redeemer: Redeemer)
 
-/** Why the ledger refused a transaction: the predicate failures of the rules
-  * ([[LedgerFailure.Rejected]]), or a defect ([[LedgerDefect]]) that leaves no verdict of the
-  * rules.
+/** Why the ledger ended a transaction's judgment without a verdict of the rules: a defect
+  * ([[LedgerDefect]]). Predicate failures belong to each era's own `PredFailure` types.
   */
 sealed trait LedgerFailure extends DomainError:
   def message: String = this match
-    case LedgerFailure.Rejected(id, fs) =>
-      s"tx ${id.hex.take(16)} violates ${fs.iterator.map(_.detail).mkString("; ")}"
     case LedgerFailure.Undecodable(id, d) =>
       s"tx ${id.hex.take(16)} cannot be decoded: ${d.message}"
     case LedgerFailure.Unavailable(id, location, why) =>
@@ -82,24 +77,6 @@ sealed trait LedgerFailure extends DomainError:
 sealed trait LedgerDefect extends LedgerFailure
 
 object LedgerFailure:
-  /** The rules refused the transaction; `failures` are the ledger's predicate failures for it, in
-    * the order the reference reports them (`ApplyTxError (NonEmpty …)`).
-    */
-  final case class Rejected(txId: Bytes, failures: NonEmptyChain[PredicateFailure])
-      extends LedgerFailure
-
-  object Rejected:
-    /** A refusal for one predicate failure. */
-    def apply(txId: Bytes, failure: PredicateFailure): Rejected =
-      Rejected(txId, NonEmptyChain.one(failure))
-
-    /** A refusal whose list is exactly one predicate failure. */
-    object Single:
-      def unapply(rejected: Rejected): Option[(Bytes, PredicateFailure)] =
-        rejected.failures.uncons match
-          case (failure, rest) if rest.isEmpty => Some((rejected.txId, failure))
-          case _                               => None
-
   /** The transaction holds what its era's decoder would not have admitted (see [[TxDefect]]). */
   final case class Undecodable(txId: Bytes, defect: TxDefect) extends LedgerDefect
 
@@ -181,23 +158,7 @@ final case class TxEnv(
     verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct,
     validation: TxEnv.Validation = TxEnv.Validation.All,
     referenceBuild: ReferenceBuild = ReferenceBuild.Default
-):
-  /** `check` when the static checks run, and a pass otherwise: `runTestOnSignal`
-    * (`Cardano/Ledger/Rules/ValidationMode.hs`), which skips a test labelled static unless the
-    * policy validates it.
-    */
-  private[ledger] def static(
-      check: => Test[PredicateFailure]
-  ): Test[PredicateFailure] = validation match
-    case TxEnv.Validation.All       => check
-    case TxEnv.Validation.NonStatic => Test.pass
-
-  /** [[static]] of a check that may end in a defect: a skipped check meets no defect either. */
-  private[ledger] def staticOrDefect(
-      check: => Either[LedgerDefect, Test[PredicateFailure]]
-  ): Either[LedgerDefect, Test[PredicateFailure]] = validation match
-    case TxEnv.Validation.All       => check
-    case TxEnv.Validation.NonStatic => Right(Test.pass)
+)
 
 object TxEnv:
   type Result[A] = Either[LedgerFailure, A]

@@ -2,29 +2,20 @@
 package xyz.kd5ujc.scarab.node.ntc
 
 import cats.Order
-import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.state.ProtVer
 import xyz.kd5ujc.scarab.models.runtime.Codec
-import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.storage.haskell.state.{
-  HaskellStateCodecs,
-  NodeOrders,
-  Params,
-  UtxoCodecs,
-  Wire
-}
+import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, UtxoCodecs, Wire}
 
 /** What the node's encoders of a refusal share: Conway's index in the hard-fork combinator's
   * `ApplyTxErr` and its era mismatch; the writers of the leaves of a failure (the Haskell state
-  * codecs' values, the sets, maps, lists and maybes they nest in, a `Mismatch` in line); the
-  * encodings the eras share (POOL's failures, UTXOS's `ValidationTagMismatch`); and the voting
-  * procedures and pool relays of Conway's context errors and certificates.
+  * codecs' values and the sets, maps, lists and maybes they nest in); and the voting procedures and
+  * pool relays of Conway's context errors and certificates.
   *
   * Conway's encoder of the era's failures ([[ConwayFailureCbor]]), the encoder of the eras before
-  * Conway ([[PreConwayFailureCbor]]) and the context errors' ([[ContextFailureCbor]]) write with
+  * Conway ([[LedgerFailureCbor]]) and the context errors' ([[ContextFailureCbor]]) write with
   * these.
   */
 object FailureCbor:
@@ -133,21 +124,12 @@ object FailureCbor:
     put(w, a)(using HaskellStateCodecs.rewardAccount)
   private[ntc] def govActionId(w: W, i: GovActionId): W =
     put(w, i)(using HaskellStateCodecs.govActionId)
-  private[ntc] def exUnits(w: W, e: ExUnits): W = put(w, e)(using Params.exUnits)
 
   private[ntc] def hash(w: W, h: Bytes): Unit = { w.bytes(h); () }
 
   private[ntc] def hashSet(w: W, hs: Set[Bytes])(using ProtVer): W = set(w, hs)(hash)
 
   private[ntc] def maybeHash(w: W, h: Option[Bytes]): W = maybe(w, h)((k, x) => k.bytes(x))
-
-  /** A mismatch as a group: supplied, then expected. */
-  private[ntc] def group[A](w: W, m: Mismatch[A])(each: (W, A) => Unit): Unit =
-    each(w, m.supplied); each(w, m.expected)
-
-  /** A mismatch the ledger writes in the reverse order. */
-  private[ntc] def swapped[A](w: W, m: Mismatch[A])(each: (W, A) => Unit): Unit =
-    each(w, m.expected); each(w, m.supplied)
 
   private[ntc] def coin(w: W, c: BigInt): Unit = { w.uint(c); () }
   private[ntc] def small(w: W, n: Int): Unit = { w.uint(n); () }
@@ -162,60 +144,9 @@ object FailureCbor:
     case Voter.DRepVoter(Credential.Script(h))    => w.array(2).uint(3).bytes(h)
     case Voter.Pool(h)                            => w.array(2).uint(4).bytes(h)
 
-  private[ntc] def protVer(w: W, v: (BigInt, BigInt)): Unit = {
-    w.array(2).uint(v._1).uint(v._2); ()
-  }
-
   private[ntc] def value(w: W, v: Value): Unit = { put(w, v)(using UtxoCodecs.value); () }
 
   // ---- shared encodings
-
-  /** UTXOS's `ValidationTagMismatch` (`Alonzo/Rules/Utxos.hs:351-356`, cardano-ledger f649f975,
-    * which Babbage's and Conway's UTXOS hold at the same tag): the flag, and the failures'
-    * descriptions with their reconstructions ([[PlutusFailureCbor]]), each written once it is
-    * described.
-    */
-  private[ntc] def validationTagMismatch(
-      f: UtxosFailure.ValidationTagMismatch
-  ): Either[RefusalPresentationError, W => Unit] =
-    f.failures
-      .traverse(_.traverse { failure =>
-        PlutusFailureCbor
-          .description(failure)
-          .left
-          .map(cause => RefusalPresentationError.InvalidPlutusContext(failure, cause))
-          .map(description =>
-            (
-              description.getOrElse(failure.cause.message),
-              PlutusFailureCbor.reconstruction(failure)
-            )
-          )
-      })
-      .map { descriptions => w =>
-        w.array(3).uint(0).bool(f.isValid)
-        descriptions match
-          case None => w.array(1).uint(0)
-          case Some(fs) =>
-            w.array(2).uint(1)
-            list(w, fs) { case (k, (description, reconstruction)) =>
-              k.array(3).uint(1).text(description).bytes(reconstruction)
-            }
-        ()
-      }
-
-  /** POOL's failures (`Shelley/Rules/Pool.hs:153-170`, cardano-ledger f649f975), whose encoding
-    * every era from Shelley to Conway shares.
-    */
-  private[ntc] def pool(w: W, f: PoolFailure): Unit = f match
-    case PoolFailure.StakePoolNotRegisteredOnKey(p) => w.array(2).uint(0).bytes(p)
-    case PoolFailure.StakePoolRetirementWrongEpoch(current, latest) =>
-      w.array(4).uint(1).uint(current.expected).uint(latest.supplied).uint(latest.expected)
-    case PoolFailure.StakePoolCostTooLow(m) => w.array(3).uint(3); group(w, m)(coin)
-    case PoolFailure.WrongNetworkPool(m, p) =>
-      w.array(4).uint(4); swapped(w, m)(small); w.bytes(p)
-    case PoolFailure.PoolMedataHashTooBig(p, size) => w.array(3).uint(5).bytes(p).uint(size)
-    case PoolFailure.VRFKeyHashAlreadyRegistered(p, vrf) =>
-      w.array(3).uint(6).bytes(p).bytes(vrf)
 
   /** Conway's voting procedures in a context error (`VotingProceduresFieldNotSupported`): the map
     * of voters to the map of action ids to their procedures, sorted as the reference's maps.

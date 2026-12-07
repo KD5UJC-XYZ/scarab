@@ -5,7 +5,6 @@
   "def ledger.rules.Counted.plutus": null,
   "def ledger.rules.Counted.state": null,
   "def ledger.rules.Counted.utxoOfEra": null,
-  "def ledger.rules.Refuse.recorded": null,
   "def ledger.rules.Refuse.state": null,
   "def ledger.rules.Refuse.vocab": null,
   "def ledger.rules.StAnnTx#id": null,

@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import cats.data.{NonEmptyChain, NonEmptyList}
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, DijkstraMempoolPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra}
-import xyz.kd5ujc.scarab.ledger.{LedgerFailure, PredicateFailure}
+import xyz.kd5ujc.scarab.ledger.LedgerFailure
 import xyz.kd5ujc.scarab.node.ntc.{
   ConwayFailureCbor,
   FailureCbor,
@@ -33,7 +33,7 @@ object LocalSubmission:
     */
   type NoReply = Rejection.Malformed | LedgerFailure.Unavailable | LedgerFailure.Unverifiable |
     Rejection.InputDefect | Rejection.RulesDefect | Rejection.TimedOut | RefusalPresentationError |
-    NoEncoding | DijkstraNoEncoding | Rejection.DijkstraUnjudged | Rejection.ConwayUnjudged |
+    DijkstraNoEncoding | Rejection.DijkstraUnjudged | Rejection.ConwayUnjudged |
     ConwayFailureCbor.NoReferenceEncoding | Rejection.EarlierUnjudged |
     LedgerFailureCbor.NoReferenceEncoding
 
@@ -53,18 +53,6 @@ object LocalSubmission:
         s"no Dijkstra encoding of the refusal: ${failures.toChain.toVector.mkString("; ")}"
       case Text(problem) => s"no Dijkstra text of the refusal: ${problem.message}"
 
-  /** A refusal in the flat rules' failures, which this build does not write: every pool's ledger
-    * refuses in its era's types since the pool runs the era rules in every era
-    * ([[Rejection.EarlierRefused]], [[Rejection.ConwayRefused]], [[Rejection.DijkstraRefused]],
-    * #85), so no node path gives one; the flat failure type remains until the flat rules go (stage
-    * 5's removals). There is no reply.
-    */
-  final case class NoEncoding(era: Option[Era], failures: Vector[PredicateFailure])
-      extends DomainError:
-    def message: String =
-      s"${era.fold("no encoding")(e => s"no $e encoding")} of the refusal: " +
-        failures.map(_.detail).mkString("; ")
-
   extension (reason: NoReply)
     def message: String = reason match
       case m: Rejection.Malformed                   => m.message
@@ -74,7 +62,6 @@ object LocalSubmission:
       case d: Rejection.RulesDefect                 => d.message
       case d: Rejection.TimedOut                    => d.message
       case d: RefusalPresentationError              => d.message
-      case d: NoEncoding                            => d.message
       case d: DijkstraNoEncoding                    => d.message
       case d: Rejection.DijkstraUnjudged            => d.message
       case d: Rejection.ConwayUnjudged              => d.message
@@ -190,8 +177,6 @@ object LocalSubmission:
             ledger
           )
         )
-      case Rejection.Ledger(LedgerFailure.Rejected(_, failures)) =>
-        Left(NoEncoding(era, failures.toChain.toVector))
       case Rejection.Ledger(error) => text(era, MempoolProblem.Ledger(error))
       case Rejection.AlreadyHeld(_) =>
         text(era, MempoolProblem.AllInputsSpent)
@@ -273,10 +258,6 @@ object LocalSubmission:
             LocalTxSubmissionServer.Unavailable.Verification(error)
           )
         case error: RefusalPresentationError =>
-          LocalTxSubmissionServer.Response.ServiceUnavailable(
-            LocalTxSubmissionServer.Unavailable.Presentation(error)
-          )
-        case error: NoEncoding =>
           LocalTxSubmissionServer.Response.ServiceUnavailable(
             LocalTxSubmissionServer.Unavailable.Presentation(error)
           )
