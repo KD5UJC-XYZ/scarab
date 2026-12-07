@@ -3,7 +3,17 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EraTag,
+  Mary,
+  Shelley,
+  ShelleyBasedEra
+}
 
 /** Key 17 of a protocol-parameter update is the lovelace per UTxO word before Babbage
   * (`Alonzo/PParams.hs:664`, cardano-ledger f649f975) and per byte from Babbage; an update that
@@ -50,6 +60,26 @@ class ProtocolParamsUpdateSuite extends FunSuite:
     val after = applied[Babbage](babbage, 17 -> key17)
     assertEquals(after.coinsPerUTxOByte, BigInt(40000))
     assertEquals(after.coinsPerUTxOWord, babbage.coinsPerUTxOWord)
+  }
+
+  test(
+    "key 17 partitions all seven Shelley-based eras exhaustively: per word up to Alonzo, per byte from Babbage"
+  ) {
+    def check[E <: EraTag](expectByte: Boolean)(using ShelleyBasedEra[E]): Unit =
+      val after = applied[E](alonzo, 17 -> key17)
+      if expectByte then
+        assertEquals(after.coinsPerUTxOByte, BigInt(40000))
+        assertEquals(after.coinsPerUTxOWord, alonzo.coinsPerUTxOWord)
+      else
+        assertEquals(after.coinsPerUTxOWord, BigInt(40000))
+        assertEquals(after.coinsPerUTxOByte, alonzo.coinsPerUTxOByte)
+    check[Shelley](expectByte = false)
+    check[Allegra](expectByte = false)
+    check[Mary](expectByte = false)
+    check[Alonzo](expectByte = false)
+    check[Babbage](expectByte = true)
+    check[Conway](expectByte = true)
+    check[Dijkstra](expectByte = true)
   }
 
   // PlutusV1's cost model alone (key 18), applied to parameters holding PlutusV1 and PlutusV2

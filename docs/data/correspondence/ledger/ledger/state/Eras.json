@@ -10,7 +10,6 @@
   "class ledger.state.Shelley": null,
   "class ledger.state.ShelleyShapes": null,
   "def ledger.state.ShelleyBasedEra#accounts": null,
-  "def ledger.state.ShelleyBasedEra#atLeast": null,
   "def ledger.state.ShelleyBasedEra#cert": null,
   "def ledger.state.ShelleyBasedEra#gov": null,
   "def ledger.state.ShelleyBasedEra#instantStake": null,

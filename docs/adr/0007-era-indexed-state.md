@@ -106,3 +106,12 @@ for the state family's equality at a concrete era (`CertState[E] =:= ShelleyCert
 `GovState[E] =:= ShelleyGovState`, `InstantStake[E] =:= ShelleyInstantStake`), which reduces there. The
 instant-stake updaters and the Shelley certificate-state changes the genesis registers its staking keys with
 stay, unchanged (`rules/InstantStake.scala`, `rules/ShelleyCertOps.scala`).
+
+## Amendment (2026-12-07): `ShelleyBasedEra.atLeast` removed
+
+`ShelleyBasedEra.atLeast`, the run-time era-order comparison prohibited by item 2 of the amendment of
+2026-11-14, is removed ([#85](https://github.com/KD5UJC-XYZ/scarab/issues/85), stage 5 slice 13c).
+Its last caller, `ProtocolParams.update` (key 17: `coinsPerUTxOWord` up to Alonzo, `coinsPerUTxOByte`
+from Babbage), now matches exhaustively on `ShelleyBasedEra[E]`, so adding an era forces the compiler
+to check that site as well. Decoder-version checks (`DecoderVersion.atLeast`, mirroring
+`ifDecoderVersionAtLeast`) are unchanged.
