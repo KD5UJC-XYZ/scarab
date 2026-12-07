@@ -162,7 +162,7 @@ MALLOC_ARENA_MAX=2 bash -p scripts/scarab-jvm "$JAVA_HOME/bin/java" -Xms3g -Xmx3
 ## The JIT workaround (#1521)
 
 On JDK 25 (Temurin 25.0.4.1, the JDK of the release image and of the JDK image) the C2 compiler miscompiled code that
-the ledger rules reach from `TxChecks.collateral`: the `Collateral` it returned had a null `fee`, so on a
+the ledger rules reached from the flat rules' collateral (since removed): the collateral it returned had a null fee, so on a
 phase-2-invalid transaction the rules threw a `NullPointerException` and the node stopped extending its chain
 ([#1521](https://github.com/KD5UJC-XYZ/scarab/issues/1521)). Whether a JVM is affected depends on the order in which it
 compiles, so two JVMs of one build can differ, and a restart can pass the block that stopped the last one. Every JVM

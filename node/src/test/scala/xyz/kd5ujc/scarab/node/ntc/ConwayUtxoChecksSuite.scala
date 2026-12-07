@@ -843,12 +843,12 @@ class ConwayUtxoChecksSuite extends FunSuite:
     // where every failure the reference recorded is UTXO's, its refusal is UTXO's alone: the
     // era-typed failures, under the case's own build, encoded as the node sends them. A transaction
     // the mempool's measure refuses never reaches the ledger (`txMeasureAlonzo`,
-    // `Shelley/Ledger/Mempool.hs:590-612`, ouroboros-consensus 82ecba32; `Capacity.phase1`), so its
+    // `Shelley/Ledger/Mempool.hs:590-612`, ouroboros-consensus 82ecba32; `ConwayPoolLedger.phase1`), so its
     // refusal is the measure's, not UTXO's
     // (a case the reference judged after admitting items first is `ReferenceRefusalSuite`'s)
     val utxoOnly = seen.filter(s =>
       s.families.nonEmpty && s.families.forall(_ == Family.UTXO) && !s.afterAdmitted &&
-        xyz.kd5ujc.scarab.node.mempool.Capacity.phase1(s.flat, s.flatPp).isRight
+        xyz.kd5ujc.scarab.node.mempool.ConwayPools.measured(s.bytes, s.pp).isRight
     )
     assert(utxoOnly.nonEmpty, "no case that only UTXO refuses")
     utxoOnly.foreach { s =>
@@ -1018,15 +1018,15 @@ class ConwayUtxoChecksSuite extends FunSuite:
   )
 
   /** `cases` without [[MeasureRefused]], each of which is among them; the measure
-    * (`Capacity.phase1`) refuses those and no other, so a case it comes to refuse fails the suite
-    * and is not dropped.
+    * (`ConwayPoolLedger.phase1`) refuses those and no other, so a case it comes to refuse fails the
+    * suite and is not dropped.
     */
   private def withoutMeasureRefusals(cases: Vector[Seen]): Vector[Seen] =
     val (refused, compared) = cases.partition(s => MeasureRefused.contains(s.label))
     assertEquals(refused.map(_.label).toSet, MeasureRefused, "the measure's refusals are not cases")
     assertEquals(
       cases
-        .filter(s => xyz.kd5ujc.scarab.node.mempool.Capacity.phase1(s.flat, s.flatPp).isLeft)
+        .filter(s => xyz.kd5ujc.scarab.node.mempool.ConwayPools.measured(s.bytes, s.pp).isLeft)
         .map(_.label)
         .toSet,
       MeasureRefused,

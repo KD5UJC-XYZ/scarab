@@ -17,7 +17,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   TestLedger,
   Tx as FlatTx,
-  TxChecks,
   TxEnv,
   TxOut as FlatTxOut,
   Utxo,
@@ -42,7 +41,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoStateDefect
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, Test, contramap, focus}
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, ShelleyBasedEra, UTxOState, UtxoTables}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, UTxOState, UtxoTables}
 import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
@@ -806,9 +805,29 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     * `Babbage/PParams.hs:390-391`, cardano-ledger f649f975).
     */
   private def babbageLeast(pp: ProtocolParams, out: FlatTxOut, perWord: BigInt): BigInt =
-    TxChecks.minUTxO[Babbage](pp.copy(coinsPerUTxOByte = perWord / 8), out)(using
-      ShelleyBasedEra.SBabbage
-    )
+    import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+    val params = summon[ShelleyGovStateRecord[Babbage]]
+      .pparams(pp.copy(coinsPerUTxOByte = perWord / 8, protocolMajor = 7))
+      .fold(e => fail(s"parameters: $e"), identity)
+    // the output in the array form it was read in, read by Babbage's decoder
+    val body = BabbageTestKit.flatBody(Vector(TestLedger.txIn(1)), Vector(out), 0)
+    val tx = BabbageTestKit
+      .read(
+        xyz.kd5ujc.scarab.ledger.Block.Transaction(
+          BabbageTestKit.body(body, legacy = true),
+          BabbageTestKit.witnessSet(Vector.empty),
+          None,
+          isValid = true
+        )
+      )
+      .tx
+    val b = EraTx.babbage
+    val sized = b.bodyOf
+      .sizedOutputs[TxLevel.Top](b.body[TxLevel.Top](tx)(using b.bodyOf.top))(using b.bodyOf.top)
+      .headOption
+      .getOrElse(fail("no output"))
+    assertEquals(BigInt(sized.size), BigInt(out.raw.size), "the output's bytes as it was read")
+    BabbageTxOuts.babbageMinUTxOValue(params, sized).value
 
   /** The least lovelace of an output at Alonzo is by the words of its entry (`getMinCoinTxOut`,
     * `Alonzo/TxOut.hs:370-372`, cardano-ledger f649f975), not by the bytes of its encoding as from

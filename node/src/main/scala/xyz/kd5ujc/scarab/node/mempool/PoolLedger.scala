@@ -403,31 +403,8 @@ final case class ConwayPoolLedger private (
       .leftMap(ConwayUnjudged.rejection(r.id, _))
       .flatMap(_.leftMap(e => Rejection.ConwayRefused(r.id, e.failures)))
 
-  /** `txMeasurePhase1` of Conway (`txMeasureAlonzo`, ouroboros-consensus 82ecba32
-    * `Shelley/Ledger/Mempool.hs:590-612`): the size (`sizeTxF`) at most `maxTxSize` and the
-    * execution units (`totExUnits`) pointwise at most `maxTxExUnits`, the two accumulated, size
-    * first, as `Validation` accumulates them; each failure UTXO's (`MaxTxSizeUTxO`,
-    * `ExUnitsTooBigUTxO`) under LEDGER's UTXOW. The measure's bytes are the size plus
-    * [[Capacity.PerTxOverhead]] ([[ConwayRead.measure]]).
-    */
-  def phase1(r: ConwayRead): Either[Rejection, TxMeasure] =
-    val size = BigInt(r.size)
-    val units = r.units
-    val maxTxSize = EraPParams.ppMaxTxSizeL[Conway].get(pp).value
-    val maxTxExUnits = AlonzoEraPParams.ppMaxTxExUnitsL[Conway].get(pp).units
-    val inject = InjectLedgerFailure.conwayUtxow[ConwayUtxoPredFailure[Conway]]
-    val tooBig = Option.unless(size <= maxTxSize)(
-      inject.injectFailure(ConwayUtxoPredFailure.MaxTxSizeUTxO[Conway](Mismatch(size, maxTxSize)))
-    )
-    val tooMuch = Option.unless(units.fits(maxTxExUnits))(
-      inject.injectFailure(
-        ConwayUtxoPredFailure.ExUnitsTooBigUTxO[Conway](Mismatch(units, maxTxExUnits))
-      )
-    )
-    NonEmptyChain
-      .fromSeq(tooBig.toList ++ tooMuch.toList)
-      .map(Rejection.ConwayRefused(r.id, _))
-      .toLeft(r.measure)
+  /** `txMeasurePhase1` of Conway under the parameters in force ([[ConwayPoolLedger.phase1]]). */
+  def phase1(r: ConwayRead): Either[Rejection, TxMeasure] = ConwayPoolLedger.phase1(pp, r)
 
   /** `txMeasurePhase2` of Conway (`txMeasureRefScripts`, `Shelley/Ledger/Mempool.hs:714-726`,
     * ouroboros-consensus 82ecba32): the reference-script bytes of the transaction's spent and
@@ -531,6 +508,32 @@ final case class ConwayPoolLedger private (
       .map((after, validated) => copy(ls = after) -> ConwayAdmitted(r, validated))
 
 object ConwayPoolLedger:
+  /** `txMeasurePhase1` of Conway (`txMeasureAlonzo`, ouroboros-consensus 82ecba32
+    * `Shelley/Ledger/Mempool.hs:590-612`): the size (`sizeTxF`) at most `maxTxSize` and the
+    * execution units (`totExUnits`) pointwise at most `maxTxExUnits`, the two accumulated, size
+    * first, as `Validation` accumulates them; each failure UTXO's (`MaxTxSizeUTxO`,
+    * `ExUnitsTooBigUTxO`) under LEDGER's UTXOW, under the parameters `pp`. The measure's bytes are
+    * the size plus [[Capacity.PerTxOverhead]] ([[ConwayRead.measure]]).
+    */
+  def phase1(pp: PParams[Conway], r: ConwayRead): Either[Rejection, TxMeasure] =
+    val size = BigInt(r.size)
+    val units = r.units
+    val maxTxSize = EraPParams.ppMaxTxSizeL[Conway].get(pp).value
+    val maxTxExUnits = AlonzoEraPParams.ppMaxTxExUnitsL[Conway].get(pp).units
+    val inject = InjectLedgerFailure.conwayUtxow[ConwayUtxoPredFailure[Conway]]
+    val tooBig = Option.unless(size <= maxTxSize)(
+      inject.injectFailure(ConwayUtxoPredFailure.MaxTxSizeUTxO[Conway](Mismatch(size, maxTxSize)))
+    )
+    val tooMuch = Option.unless(units.fits(maxTxExUnits))(
+      inject.injectFailure(
+        ConwayUtxoPredFailure.ExUnitsTooBigUTxO[Conway](Mismatch(units, maxTxExUnits))
+      )
+    )
+    NonEmptyChain
+      .fromSeq(tooBig.toList ++ tooMuch.toList)
+      .map(Rejection.ConwayRefused(r.id, _))
+      .toLeft(r.measure)
+
   /** The pool's ledger of the new-epoch state `nes`, ticked to the slot after the tip; parameters
     * in force that do not read into Conway's ([[PParamsError]]) give none.
     */

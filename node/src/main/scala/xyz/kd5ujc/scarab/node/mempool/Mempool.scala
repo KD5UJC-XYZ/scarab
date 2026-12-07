@@ -275,7 +275,7 @@ object Mempool:
       case Rejection.Ledger(
             _: LedgerFailure.Rejected | _: LedgerFailure.Undecodable | _: LedgerFailure.Vocab |
             _: LedgerFailure.StateOutOfRange | _: LedgerFailure.LayoutNotYet |
-            _: LedgerFailure.PoolParamsLayout | _: LedgerFailure.NativeScriptUnread
+            _: LedgerFailure.PoolParamsLayout
           ) =>
         None
       // no verdict on a transaction of an era from Shelley to Babbage, as on a Conway one

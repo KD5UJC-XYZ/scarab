@@ -5,9 +5,10 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.witness.VerificationError
-import xyz.kd5ujc.scarab.ledger.era.EraGovRun
+import xyz.kd5ujc.scarab.ledger.era.{EraGovRun, EraTxChecks}
+import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.ledger.era.rules.ConwayGov
-import xyz.kd5ujc.scarab.ledger.rules.{CertLens, Test}
+import xyz.kd5ujc.scarab.ledger.rules.CertLens
 import xyz.kd5ujc.scarab.ledger.state.{CommitteeState, Conway, Empty, ShelleyBasedEra}
 
 /** The order of the items a refusal lists, where the reference lists the items of a set: the keys
@@ -19,23 +20,38 @@ import xyz.kd5ujc.scarab.ledger.state.{CommitteeState, Conway, Empty, ShelleyBas
 class RefusalOrderSuite extends FunSuite:
   private def filled(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
 
+  /** The transaction of the flat test body `body`, encoded with a time to live (which Shelley's
+    * body must have), with the key witnesses `vkeys` in their order, as an era's decoder reads it.
+    */
+  private def parts(body: TxBody, vkeys: Vector[(Bytes, Bytes)]): EraTxChecks.Read =
+    EraTxChecks.Read.Parts(
+      Block.Transaction(
+        era.babbage.BabbageTestKit.body(body.copy(ttl = Some(BigInt(100))), legacy = true),
+        era.babbage.BabbageTestKit.witnessSet(vkeys),
+        None,
+        isValid = true
+      )
+    )
+
+  private def idOf(r: EraTxChecks.Read): Bytes = r match
+    case EraTxChecks.Read.Parts(p)    => p.id
+    case EraTxChecks.Read.Envelope(_) => fail("not parts")
+
   test("the keys of failing vkey witnesses are listed by their hashes, whatever their order"):
     val keys = Vector(1, 2, 3, 4).map(filled(32, _))
     // the order of `Ord WitVKey` for distinct keys: the key's hash, unsigned and lexicographic
     val byHash = keys.sortBy(k => Blake2b.hash224.hash(k))
     assertNotEquals(byHash, keys, "the keys' own order is not their hashes' order")
     val body = TestLedger.body("refusal-order", Vector.empty, Vector.empty, 0)
-    def failing(order: Vector[Bytes]) =
-      val tx = TestLedger.tx(body, Vector.empty, Witnesses(order.map(_ -> filled(64, 0))))
-      TxChecks.verifiedWits(tx, Verdicts.Direct)
-    val expected = Right(
-      Test.failureUnless(
-        false,
-        PredicateFailure.utxow(UtxowFailure.InvalidWitnesses(byHash))
+    // the era's UTXOW's `validateVerifiedWits`, at Shelley and at Conway, on the transaction whose
+    // key witnesses are in the order `order`
+    for e <- Vector(Era.Shelley, Era.Conway); order <- Vector(keys, keys.reverse) do
+      assertEquals(
+        EraTxChecks
+          .invalidWitnesses(e, parts(body, order.map(_ -> filled(64, 0))), Verdicts.Direct),
+        Right(Vector(byHash)),
+        s"$e"
       )
-    )
-    assertEquals(failing(keys), expected)
-    assertEquals(failing(keys.reverse), expected)
 
   test("unelected committee voters are listed once each, a script before a key, then by hash"):
     val cert = Empty.certState[Conway](using ShelleyBasedEra.SConway)
@@ -121,8 +137,10 @@ class RefusalOrderSuite extends FunSuite:
       export Verdicts.Direct.{keyHash, opCert, praosVrf, takePrepared, tpraosVrf}
       def witness(vkey: Bytes, signature: Bytes, message: Bytes): Either[ProviderDefect, Boolean] =
         Left(defects(vkey))
-    val tx = TestLedger.tx(body, Vector.empty, Witnesses(keys.map(_ -> filled(64, 0))))
-    assertEquals(
-      TxChecks.verifiedWits(tx, verdicts),
-      Left(LedgerFailure.Unverifiable(body.id, defects(first)))
-    )
+    val read = parts(body, keys.map(_ -> filled(64, 0)))
+    for e <- Vector(Era.Shelley, Era.Conway) do
+      assertEquals(
+        EraTxChecks.invalidWitnesses(e, read, verdicts),
+        Left(LedgerFailure.Unverifiable(idOf(read), defects(first))),
+        s"$e"
+      )

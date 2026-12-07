@@ -805,14 +805,13 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  // the five defects of a transaction the flat rules refuse a block for stay a refusal on the
+  // the four defects of a transaction the flat rules refuse a block for stay a refusal on the
   // era rules: the switch reclassifies nothing (#85)
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
-    LedgerFailure.Undecodable(Bytes.empty, TxDefect.PlutusFieldsBeforeAlonzo),
+    LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway),
     LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)),
-    LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1),
-    LedgerFailure.NativeScriptUnread(Bytes.empty, Bytes.empty)
+    LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
   ).foreach { defect =>
     test(
       s"Conway's era rules' ${defect.getClass.getSimpleName} refuses the block, as the flat rules do"
@@ -969,13 +968,12 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  // the five defects of a transaction the flat rules refuse a block for stay a refusal
+  // the four defects of a transaction the flat rules refuse a block for stay a refusal
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
-    LedgerFailure.Undecodable(Bytes.empty, TxDefect.PlutusFieldsBeforeAlonzo),
+    LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway),
     LedgerFailure.LayoutNotYet(ReferenceBuildNotYet.Layout(ReferenceBuild.Release11_2)),
-    LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1),
-    LedgerFailure.NativeScriptUnread(Bytes.empty, Bytes.empty)
+    LedgerFailure.PoolParamsLayout(Bytes.empty, StateLayout.Leios, StateLayout.Node11_1)
   ).foreach { defect =>
     test(
       s"Alonzo's and Babbage's era rules' ${defect.getClass.getSimpleName} refuses the block"
@@ -1130,8 +1128,7 @@ class SessionFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   // the defects of a transaction's own bytes the flat rules refuse a block for stay a refusal
   Vector[LedgerDefect](
     LedgerFailure.Vocab(pot),
-    LedgerFailure.Undecodable(Bytes.empty, TxDefect.PlutusFieldsBeforeAlonzo),
-    LedgerFailure.NativeScriptUnread(Bytes.empty, Bytes.empty)
+    LedgerFailure.Undecodable(Bytes.empty, TxDefect.GovernanceFieldsBeforeConway)
   ).foreach { defect =>
     test(
       s"Shelley's, Allegra's and Mary's era rules' ${defect.getClass.getSimpleName} refuses the block"

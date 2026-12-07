@@ -297,7 +297,7 @@ lazy val ledger = scarab("ledger")
       Libraries.monocleLawTest
     ),
     Test / testGrouping := {
-      // MainnetCollateralJitSuite runs TxChecks.collateral under C2 in a JVM of its own (#1521):
+      // MainnetCollateralJitSuite runs Babbage's collAdaBalance under C2 in a JVM of its own (#1521):
       // `-Xbatch` compiles each method before it runs again, and two processors give the profile
       // under which C2 miscompiled it. The options name the JIT's defaults on purpose: this group
       // checks the code on the JIT as it ships, so it takes no flag that turns an optimisation off.

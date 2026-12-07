@@ -281,12 +281,12 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
     )
 
   /** `evaluator` with each script it runs of the block of transactions `txs` observed by
-    * `observing`, as the flat rules observe a transaction's (`TxChecks.phase2`): the script's
-    * transaction located in the ledger state the rules run it in ([[EraPhase2.locate]]), its script
-    * the one at its place among them ([[S]]`.ran`, its request the one it is asked to run), its
-    * evaluations held until the last of its scripts or the one the evaluator gives no verdict for,
-    * then its observation told ([[observation]]). A script of no transaction of the block, which
-    * the rules never run, is not observed.
+    * `observing`, as the removed flat rules observed a transaction's: the script's transaction
+    * located in the ledger state the rules run it in ([[EraPhase2.locate]]), its script the one at
+    * its place among them ([[S]]`.ran`, its request the one it is asked to run), its evaluations
+    * held until the last of its scripts or the one the evaluator gives no verdict for, then its
+    * observation told ([[observation]]). A script of no transaction of the block, which the rules
+    * never run, is not observed.
     */
   private def observed(
       evaluator: ScriptEvaluator[Id],
@@ -335,7 +335,7 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
 
   /** UTXOS's notice of a transaction `tx` whose scripts it could not collect, with the failures
     * `errors` of the era's collection ([[Phase2Deferral.uncollected]]), observed by `observing` as
-    * the flat rules observe it (`TxChecks.phase2`), in the ledger state the rules judge it in
+    * the removed flat rules observed it, in the ledger state the rules judge it in
     * ([[EraPhase2.observation]]), and told by `tell`: once, where the run observes no transaction's
     * scripts ([[Observed]]), and only if nothing failed so far in the judgment, which the flat
     * rules evaluate a transaction's scripts under (`whenFailureFree`) and observe it only then. Its

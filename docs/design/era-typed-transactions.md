@@ -687,8 +687,8 @@ Conway's rules on the classes follow as the rest of stage 2.
       creates the return at `mkCollateralTxIn` with its value, pays the rest as fees and moves the instant
       stake by the return less the collateral.
   - Where the flat rule differs, no reachable case shows it:
-    - a transaction flagged invalid with no redeemer pays no collateral in the flat change
-      (`TxChecks.collateral`), where the reference's pays it, but UTXOS refuses every such transaction;
+    - a transaction flagged invalid with no redeemer paid no collateral in the flat change (its collateral
+      function, since removed), where the reference's pays it, but UTXOS refuses every such transaction;
     - the flat union of the outputs created with the UTxO set keeps the created output where both have
       one, the reference's keeps the set's, and both have one only for a transaction id already in the set.
   - Incomplete (CNF-2), the projections the comparison makes:
@@ -744,7 +744,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     under the reference's MEMPOOL, LEDGER and UTXOW, encode to the reference's refusal byte for byte. Three
     such cases are left out by name, `tx-too-large`, `tx-too-large-spent-inputs` and `utxo-mint-units-too-big`:
     the mempool's measure refuses them before the ledger, so their recorded refusal is the measure's, not a
-    refusal of UTXO whole. The suite asserts that the measure (`Capacity.phase1`) refuses these three cases and
+    refusal of UTXO whole. The suite asserts that the measure (`ConwayPoolLedger.phase1`) refuses these three cases and
     no other, so a case it comes to refuse fails the suite instead of leaving the comparison. Some cases are
     admitted under a policy, and UTXOS refuses some. The predicates' comparisons above keep their expected
     values, each failure injected into Conway's and put in the flat form.
@@ -1074,8 +1074,8 @@ Conway's rules on the classes follow as the rest of stage 2.
   - `EraPlutusContextSuite`: on the same 432 rows and 62 recorded block transactions, the annotated transaction
     holds what its members compute (the scripts provided and needed, the cache, the languages used and the
     scripts with their contexts), and a cached runnable is kept; `validateMetadata` and
-    `validateScriptsWellFormed` give the flat checks' verdicts (`TxChecks.auxiliaryChecks`,
-    `TxChecks.scriptsWellFormed`), and so they do on auxiliary data without its hash, a hash without its data,
+    `validateScriptsWellFormed` give the flat checks' verdicts (the flat `auxiliaryChecks` and
+    `scriptsWellFormed`, since removed; held to their recording, `fixtures/flat-tx-checks`), and so they do on auxiliary data without its hash, a hash without its data,
     another hash, a malformed auxiliary Plutus script, the last two together, a malformed witness script, a
     malformed reference script on an output and on the collateral return, a malformed witness and reference
     script together, and a Plutus V3 script at protocol 8 and 9. The reference's recorded refusal of a
@@ -1973,8 +1973,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     datum hashes of its outputs and its reference inputs' outputs, each output read again by the output decoder, also
     where a sub-transaction's reference input names one (crafted) and with the sub-transactions taken out of the
     body, as UTXOW reads it in the legacy mode.
-  - The flat path had a minimum fee (the flat Dijkstra UTXO's, deleted with the flat rules), the keys needed (`TxChecks.neededWitnesses`) and the
-    supplemental datums (`TxChecks.supplementalDatumHashes`) for a transaction without Dijkstra's own fields, and the
+  - The flat path had a minimum fee (the flat Dijkstra UTXO's, deleted with the flat rules), the keys needed (the flat `neededWitnesses`) and the
+    supplemental datums (the flat `supplementalDatumHashes`, both since removed) for a transaction without Dijkstra's own fields, and the
     value consumed and produced only inline: no complete Dijkstra batch comparison. What the reference records stands in
     for it, as component checks under CNF-2, not the I1 verdict or the resulting state. On the 200 transactions recorded
     on the testnet's chain, which its ledger accepted (28 with sub-transactions, 15 with units in one, ten with
@@ -2738,7 +2738,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     script ran or one had no verdict. A transaction whose scripts UTXOS cannot collect with their contexts is told to
     the run by UTXOS before it records `CollectErrors`, with the era's collection's failures
     (`Phase2Deferral.uncollected`, Scarab's own; the mempool tells no one), and the run observes it as
-    `TxChecks.phase2` does: only where nothing failed before in the judgment, with those failures. The case files name
+    the removed flat UTXOS did: only where nothing failed before in the judgment, with those failures. The case files name
     them as they named the flat collection's, through a projection into the flat vocabulary
     (`ConwayPhase2.storedErrors`, glue for the case files' text, which keeps their bytes), so a Conway case is the one
     the flat observation of the same transaction writes. The judgment is
@@ -2806,8 +2806,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     (`BlockFailure.ConwayBbody`), the peer that served it treated as for any invalid block. A defect with no failure
     before it (`MirrorRules.conwayDefect`): a script named by its transaction, a phase-1 script the decoder cannot
     judge and a verifier's failure keep the flat routes, the block withheld; a quantity of the state out of range is
-    withheld as on the flat rules; the five transaction defects the flat rules refuse a block for (`Vocab`,
-    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`, `NativeScriptUnread`) stay refusals, so the switch
+    withheld as on the flat rules; the transaction defects the flat rules refuse a block for (`Vocab`,
+    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`; `NativeScriptUnread`, which nothing raised once the flat
+    checks went, was removed with them) stay refusals, so the switch
     reclassifies nothing; the rest, an unnamed script, the node's readings that disagree, parameters that are not
     Conway's, a stored output the era does not read, too many proposals and a record of the proposals that does not
     read or write, withhold the block and never stop the node (`ChainError.ConwayBlock`, `BlockNoVerdict.ofConway`,

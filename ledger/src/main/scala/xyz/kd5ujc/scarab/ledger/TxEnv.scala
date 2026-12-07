@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import cats.syntax.show.*
 import xyz.kd5ujc.scarab.codec.DomainError
 import cats.Id
 import cats.data.NonEmptyChain
@@ -24,12 +23,6 @@ enum TxDefect:
   /** Votes, proposals or a donation in a transaction before Conway. */
   case GovernanceFieldsBeforeConway
 
-  /** Redeemers, datums or a script data hash in a transaction before Alonzo. */
-  case PlutusFieldsBeforeAlonzo
-
-  /** Auxiliary data is not admitted by the era's decoder. */
-  case AuxiliaryData(cause: LedgerDecodeError)
-
   /** The protocol version of an update proposal is not a pair of numbers. */
   case UnreadableProtocolVersion
 
@@ -38,8 +31,6 @@ enum TxDefect:
   def message: String = this match
     case ConwayCertificate(c)         => s"certificate $c before Conway"
     case GovernanceFieldsBeforeConway => "governance fields before Conway"
-    case PlutusFieldsBeforeAlonzo     => "Plutus fields before Alonzo"
-    case AuxiliaryData(cause)         => s"malformed auxiliary data: ${cause.show}"
     case UnreadableProtocolVersion    => "an update with an unreadable protocol version"
     case PoolMetadata(cause)          => s"invalid pool metadata: ${cause.message}"
 
@@ -82,8 +73,6 @@ sealed trait LedgerFailure extends DomainError:
     case LedgerFailure.LayoutNotYet(cause) => cause.message
     case LedgerFailure.PoolParamsLayout(pool, params, state) =>
       s"pool ${pool.hex.take(16)}: parameters of the $params layout for a state of the $state layout"
-    case LedgerFailure.NativeScriptUnread(id, hash) =>
-      s"tx ${id.hex.take(16)}: native script ${hash.hex.take(16)} has no tree to evaluate here"
 
 /** What ends a judgment of the rules without a verdict: the transaction cannot be what its era
   * decodes, a script cannot be evaluated here, a verifier failed, or a value is outside the state's
@@ -157,13 +146,6 @@ object LedgerFailure:
   final case class PoolParamsLayout(pool: Bytes, params: StateLayout, state: StateLayout)
       extends LedgerDefect
 
-  /** A native script the transaction can use, among those it needs, whose time-lock tree the flat
-    * output does not hold: a Dijkstra native script with a guard, which the flat output keeps by
-    * its kind and hash only (`DijkstraTxOut.toStored`, #54). The flat rules cannot evaluate it, and
-    * do not take it as holding; Dijkstra's rule evaluates it in Dijkstra's form (#1126).
-    */
-  final case class NativeScriptUnread(txId: Bytes, hash: Bytes) extends LedgerDefect
-
 /** Block-level context of a transaction.
   *
   * @param clock
@@ -183,9 +165,6 @@ object LedgerFailure:
   *   Whether the static checks run ([[TxEnv.Validation]]).
   * @param referenceBuild
   *   The build whose rules the transaction is judged by ([[LedgerGlobals.referenceBuild]]).
-  * @param ahead
-  *   The collections of scripts made ahead of the rules (#1499), which UTXOS takes for a
-  *   transaction only where one is its own collection ([[Phase2.collected]]); none by default.
   */
 final case class TxEnv(
     slot: BigInt,
@@ -200,9 +179,7 @@ final case class TxEnv(
     decoder: ScriptDecoder[Id],
     observer: Option[Phase2.Observation => Unit] = None,
     verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct,
-    private[ledger] val preparation: Option[Phase2.Preparation] = None,
     validation: TxEnv.Validation = TxEnv.Validation.All,
-    ahead: Phase2.Ahead = Phase2.Ahead.none,
     referenceBuild: ReferenceBuild = ReferenceBuild.Default
 ):
   /** `check` when the static checks run, and a pass otherwise: `runTestOnSignal`

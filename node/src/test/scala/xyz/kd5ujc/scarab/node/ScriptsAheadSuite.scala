@@ -768,8 +768,8 @@ object ScriptsAheadSuite:
       val _ = calls.incrementAndGet()
       underlying.evaluate(request)
 
-  /** The outputs of the flat fixture's tip (`PreparedBlockFixture`), for the suites of the flat
-    * rules' collection (`ScriptsAheadKeySuite`).
+  /** The outputs of the Babbage fixture's tip (`PreparedBlockFixture`), for the Babbage V2 spending
+    * cases of `ScriptsAheadKeySuite`.
     */
   def tipOutputs(in: TxIn): Option[TxOut] = PreparedBlockFixture.state.es.ls.utxo.utxo.utxo.get(in)
 

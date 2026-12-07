@@ -17,6 +17,38 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * the node makes it ([[ConwayPoolLedger.of]], [[PoolLedger.ticked]]).
   */
 object ConwayPools:
+  /** The first phase of the pool's measure of Conway ([[ConwayPoolLedger.phase1]]) on the
+    * transaction `raw` read as the pool reads it, under the parameters `pp`: a transaction the
+    * pool's decoders refuse fails the test.
+    */
+  def measured(
+      raw: xyz.kd5ujc.scarab.codec.Bytes,
+      pp: xyz.kd5ujc.scarab.ledger.era.PParams[Conway]
+  ): Either[Rejection, xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure] =
+    val read = MempoolState
+      .parseParts(raw)
+      .flatMap(p =>
+        ConwayRead
+          .of(EraTx(p.parts, p.tx), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .leftMap(e => munit.Assertions.fail(s"Conway's decoder: $e"))
+      )
+      .fold(r => munit.Assertions.fail(s"not read: $r"), identity)
+    ConwayPoolLedger.phase1(pp, read)
+
+  /** [[measured]] under the stored parameters `params`, which the suite knows to be Conway's. */
+  def measured(
+      raw: xyz.kd5ujc.scarab.codec.Bytes,
+      params: ProtocolParams
+  ): Either[Rejection, xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure] =
+    measured(
+      raw,
+      xyz.kd5ujc.scarab.ledger.era.PParams[Conway](
+        xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+          .fromStored(params)
+          .fold(e => munit.Assertions.fail(s"parameters: $e"), identity)
+      )
+    )
+
   /** The pool's ledger of the new-epoch state `nes`, whose parameters the suite knows to be
     * Conway's.
     */

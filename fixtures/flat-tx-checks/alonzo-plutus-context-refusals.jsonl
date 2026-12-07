@@ -1,0 +1,13 @@
+{"case":"corpora-wits|alonzo-bootstrap-attributes/utxo-bootstrap-attributes-too-big#0","r":"a496276c48015221"}
+{"case":"corpora-wits|alonzo-collateral/utxo-body-network-id-wrong#0","r":"ad7d84a6c7c40bf9"}
+{"case":"corpora-wits|alonzo-collateral/utxo-collateral-non-ada#0","r":"364587909f65a95c"}
+{"case":"corpora-wits|alonzo-collateral/utxo-collateral-script-locked#0","r":"ad7d84a6c7c40bf9"}
+{"case":"corpora-wits|alonzo-collateral/utxo-mint-units-too-big#0","r":"364587909f65a95c"}
+{"case":"corpora-wits|alonzo-families/certs-three-failing#0","r":"e7e512bbf87968c8"}
+{"case":"corpora-wits|alonzo-families/deleg-stake-key-registered#0","r":"102fb075cde7e871"}
+{"case":"corpora-wits|alonzo-families/fee-too-small#0","r":"102fb075cde7e871"}
+{"case":"corpora-wits|alonzo-families/missing-witness#0","r":"102fb075cde7e871"}
+{"case":"corpora-wits|alonzo-families/pool-retire-unregistered#0","r":"3e2d9b235fb49110"}
+{"case":"corpora-wits|alonzo-families/ppup-non-genesis-proposer#0","r":"102fb075cde7e871"}
+{"case":"corpora-wits|alonzo-families/utxos-empty-script-set-invalid#0","r":"102fb075cde7e871"}
+{"case":"corpora-wits|alonzo-families/withdrawal-unregistered-account#0","r":"e0db160eb59514d9"}

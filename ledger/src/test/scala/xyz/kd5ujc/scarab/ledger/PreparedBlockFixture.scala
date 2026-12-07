@@ -8,9 +8,9 @@ import xyz.kd5ujc.scarab.plutus.*
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** Independent, funded script spends of Babbage's flat transactions, with their state and a Babbage
-  * header, for the suites of the scripts made ahead of the rules (`Phase2.collected`, the flat
-  * rules' collection) and of the node's tools. The flat body these were a block of
-  * (`EraBlock.Body`) was deleted (#85); the era runs' blocks of scripts are `ConwayScriptedBlocks`.
+  * header, for the suites of the scripts made ahead of the rules and of the node's tools. The flat
+  * body these were a block of (`EraBlock.Body`) was deleted (#85); the era runs' blocks of scripts
+  * are `ConwayScriptedBlocks`.
   */
 object PreparedBlockFixture:
   private val recorded = PlutusCase.load(Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))

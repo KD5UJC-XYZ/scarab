@@ -1571,8 +1571,7 @@ object MirrorRules:
         Left(ChainError.StateOutOfRange(slot, error))
       // refused, as the flat rules refuse the block for them
       case refused @ (_: LedgerFailure.Vocab | _: LedgerFailure.Undecodable |
-          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout |
-          _: LedgerFailure.NativeScriptUnread) =>
+          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout) =>
         Right(BlockFailure.Tx(refused))
 
   /** The node's bookkeeping after `announced` 's block, whose leadership `leader` established: the

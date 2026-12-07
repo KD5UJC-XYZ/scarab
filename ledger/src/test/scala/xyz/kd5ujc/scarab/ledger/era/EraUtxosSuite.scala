@@ -247,7 +247,7 @@ class EraUtxosSuite extends munit.FunSuite:
       }
     }
 
-  /** Both paths read the case's clock: the flat rule from its environment (`TxChecks.phase2`). */
+  /** The era rule reads the case's clock, as the removed flat rule read it from its environment. */
   private def stAnnTx(c: Case): AlonzoStAnnTx[Conway] =
     AlonzoStAnnTx.mkAlonzoStAnnTx[Conway](c.clock.posix, c.pp, c.eraUtxo, Map.empty, c.typed)
 
@@ -1119,8 +1119,7 @@ class EraUtxosSuite extends munit.FunSuite:
   test(
     "on the recorded blocks' transactions, the state after is the flat rule's recorded one, under both flags"
   ) {
-    // a transaction flagged invalid with no redeemer never reaches the change: its scripts pass,
-    // and UTXOS refuses it (the flat rule's collateral is empty there, `TxChecks.collateral`)
+    // and UTXOS refuses it (the removed flat rule took its collateral as empty there)
     val cases = blockCases.filter(c => c.flat.isValid || c.flat.witnesses.redeemers.nonEmpty) ++
       donated
     assert(

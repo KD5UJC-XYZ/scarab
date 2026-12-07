@@ -57,24 +57,28 @@ object FlatRecording:
       p.productIterator
         .map(canonical)
         .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
-    case null                            => "N"
+    case null => "N"
     case xs: cats.data.NonEmptyVector[?] =>
-      // its elements' texts in order, each whole ([[whole]]), so that an element whose text leaves
-      // out a field its equality compares fails here as it would alone
-      val texts = xs.iterator.map(whole).toVector
       val eraSummaries = xs.iterator.collect { case e: Horizon.Era => e }.size
       if eraSummaries == xs.length then
-        // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: the
-        // texts joined, which no two of them can run together, a case class's text holding no
-        // ", " of its own
-        val text = texts.mkString("NonEmptyVector(", ", ", ")")
+        // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: their
+        // texts, each whole ([[whole]]), joined, which no two of them can run together, a case
+        // class's text holding no ", " of its own; no text leaf reads as one ([[horizonLike]])
+        val text = xs.iterator.map(whole).mkString("NonEmptyVector(", ", ", ")")
         if text != xs.toString then
           Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
         leaf(text)
       else
-        // any other, each element delimited by its length, so that no two run together
-        texts.map(leaf).mkString(s"V${texts.size}[", "", "]")
+        // any other, its elements' canonical texts in order, each delimiting itself
+        xs.iterator.map(canonical).mkString(s"V${xs.length}[", "", "]")
+    case text: String if horizonLike(text) =>
+      Assertions.fail(s"no canonical text: a text that reads as a horizon's era summaries")
     case other => leaf(guarded(other))
+
+  /** Whether `text` could be a past horizon's era summaries' leaf ([[canonical]]): a text leaf that
+    * is refused, so that no text has the cell of a horizon's era summaries.
+    */
+  private def horizonLike(text: String): Boolean = text.startsWith("NonEmptyVector(")
 
   /** The text of a leaf, which must tell apart what its equality tells apart: a value of a class
     * not known to (`faithful`) is refused, so that a field its equality compares and its text
@@ -105,9 +109,10 @@ object FlatRecording:
 
   /** The classes of a leaf whose text is known to hold every field its equality compares, each
     * checked by a pair of values unequal in one such field (`FlatRecordingSuite`): the JVM's
-    * scalars and strings, an enumeration's case and a case with no fields (its name), and the
-    * node's leaves listed here. A `NonEmptyVector` (a past horizon's era summaries) is no leaf: its
-    * elements are checked one by one ([[canonical]]).
+    * scalars and strings, the unit value (a passing check's, the one value of its type), an
+    * enumeration's case and a case with no fields (its name), and the node's leaves listed here. A
+    * `NonEmptyVector` (a past horizon's era summaries) is no leaf: its elements are checked one by
+    * one ([[canonical]]).
     */
   val faithfulLeaves: Set[Class[?]] = Set(
     classOf[xyz.kd5ujc.scarab.codec.Bytes],
@@ -124,6 +129,7 @@ object FlatRecording:
     case _: String | _: Boolean | _: Int | _: Long | _: Short | _: Byte | _: Char | _: BigInt |
         _: java.math.BigInteger =>
       true
+    case ()                                => true
     case _: java.lang.Enum[?]              => true
     case p: Product if p.productArity == 0 => true
     case other =>
@@ -181,10 +187,15 @@ object FlatRecording:
     if twice.nonEmpty then Assertions.fail(s"$name: a case more than once: $twice")
     rows.toMap.map((k, v) => k -> v.split(' ').toVector)
 
+/** A recording of judgments: the file `name` in `dir`, one row per judgment ([[FlatRecording]]). */
+final case class Recording(dir: Path, name: String)
+
 /** A suite whose judgments are held to a recording of what deleted code judged ([[FlatRecording]]):
   * each test that judges is a [[recordedTest]], which takes the cells of every judgment it makes
   * ([[recordedAs]]), in order, and holds them, and the cases it judged, to the recording's rows of
-  * that test, every row of the test judged once more.
+  * that test, every row of the test judged once more. A suite holds its tests to its own recording
+  * ([[recording]]), or a test to another one ([[recordedTestIn]]); a test's tag is the suite's
+  * whatever recording holds it.
   */
 trait FlatRecorded extends munit.FunSuite:
   /** The directory of the recording. */
@@ -193,11 +204,24 @@ trait FlatRecorded extends munit.FunSuite:
   /** The recording's file name in [[recordingDir]]. */
   protected def recordingName: String
 
-  private lazy val expected: Map[String, Vector[String]] =
-    FlatRecording.recorded(recordingDir, recordingName)
+  /** The suite's own recording, of the tests [[recordedTest]] registers. */
+  protected def recording: Recording = Recording(recordingDir, recordingName)
+
+  /** Every recording the suite's tests are held to, declared apart from the tests: its own, and the
+    * further ones [[recordedTestIn]] names. Each is read whole, so that a recording whose last test
+    * was removed fails the suite rather than going unread.
+    */
+  protected def recordings: Vector[Recording] = Vector(recording)
+
+  private val expected =
+    scala.collection.concurrent.TrieMap.empty[Recording, Map[String, Vector[String]]]
+
+  /** The rows of `r`, read once. */
+  private def expectedOf(r: Recording): Map[String, Vector[String]] =
+    expected.getOrElseUpdate(r, FlatRecording.recorded(r.dir, r.name))
 
   private val current = scala.util.DynamicVariable[Option[String]](None)
-  private val registered = java.util.concurrent.ConcurrentLinkedQueue[String]()
+  private val registered = java.util.concurrent.ConcurrentLinkedQueue[(String, Recording)]()
   private val titles = java.util.concurrent.ConcurrentLinkedQueue[String]()
 
   /** The titles of the suite's recorded tests, in the order registered: each must pass run alone in
@@ -207,25 +231,47 @@ trait FlatRecorded extends munit.FunSuite:
   private val judgments =
     java.util.concurrent.ConcurrentLinkedQueue[(String, String, Vector[String])]()
 
-  // every test of the recording is one of the suite's: a recorded test removed leaves its rows
-  // unchecked, which this refuses
+  /** The recording of the tag `name`. */
+  private def recordingOf(name: String): Recording =
+    registered.asScala
+      .collectFirst { case (`name`, r) => r }
+      .getOrElse(fail(s"$name: no recorded test of that tag"))
+
+  // every test of a recording is one of the suite's: a recorded test removed leaves its rows
+  // unchecked, which this refuses; every recording the suite declares is read, even where no test
+  // of it is registered, and a test held to one it does not declare fails
   test("every test the recording holds is one of the suite's") {
-    val tags = expected.keySet.map(_.takeWhile(_ != '|'))
-    assertEquals(tags -- registered.asScala.toSet, Set.empty[String], "recorded tests no test runs")
-    assert(tags.nonEmpty, "an empty recording")
+    val all = registered.asScala.toVector
+    val undeclared = all.map(_._2).distinct.filterNot(recordings.contains)
+    assertEquals(undeclared, Vector.empty[Recording], "recordings the suite does not declare")
+    recordings.distinct.foreach { r =>
+      val tags = expectedOf(r).keySet.map(_.takeWhile(_ != '|'))
+      val mine = all.collect { case (name, `r`) => name }.toSet
+      assertEquals(tags -- mine, Set.empty[String], s"${r.name}: recorded tests no test runs")
+      assert(tags.nonEmpty, s"${r.name}: an empty recording")
+    }
   }
 
-  /** A test named `title` whose judgments are held to the recording's rows of `name`, a short tag
-    * of the test's own that its title's wording does not change; a tag registered twice fails the
-    * suite's construction.
+  /** A test named `title` whose judgments are held to the rows of `name` in the suite's own
+    * recording ([[recordedTestIn]]).
     */
   protected def recordedTest(name: String, title: String)(body: => Any)(using
       munit.Location
   ): Unit =
+    recordedTestIn(recording)(name, title)(body)
+
+  /** A test named `title` whose judgments are held to the rows of `name` in the recording `r`,
+    * `name` a short tag of the test's own that its title's wording does not change; a tag
+    * registered twice fails the suite's construction.
+    */
+  protected def recordedTestIn(r: Recording)(name: String, title: String)(body: => Any)(using
+      munit.Location
+  ): Unit =
     // a tag is one test's: two tests of one tag would read each other's judgments, so that one
     // that judges nothing could pass on the other's rows
-    if registered.contains(name) then fail(s"$name: a recorded test's tag registered twice")
-    val _ = registered.add(name)
+    if registered.asScala.exists(_._1 == name) then
+      fail(s"$name: a recorded test's tag registered twice")
+    val _ = registered.add((name, r))
     val _ = titles.add(title)
     test(title) {
       current.withValue(Some(name)) {
@@ -234,7 +280,7 @@ trait FlatRecorded extends munit.FunSuite:
       val mine = judgments.asScala.filter(_._1 == name).toVector
       // a recorded test that judges nothing holds nothing: it fails
       assert(mine.nonEmpty, s"$name: no case judged")
-      val recorded = expected.filter(_._1.startsWith(s"$name|"))
+      val recorded = expectedOf(r).filter(_._1.startsWith(s"$name|"))
       assertEquals(mine.map(_._2).toSet, recorded.keySet, s"$name: the cases judged")
       assert(recorded.nonEmpty, s"$name: no recorded case")
     }
@@ -267,7 +313,7 @@ trait FlatRecorded extends munit.FunSuite:
     val _ = judgments.add((name, id, cells))
     assertEquals(
       cells,
-      expected.getOrElse(id, fail(s"$id: not recorded")),
+      expectedOf(recordingOf(name)).getOrElse(id, fail(s"$id: not recorded")),
       s"$id: the recorded judgment"
     )
 
@@ -278,3 +324,18 @@ trait FlatRecorded extends munit.FunSuite:
   */
 trait FlatRulesRecorded extends FlatRecorded:
   protected def recordingDir: Path = Path.of("fixtures/pre-conway-flat-rules")
+
+/** The recordings of `fixtures/flat-tx-checks`: what the era predicates gave once the flat
+  * transaction checks (`TxChecks`'s predicates of UTXOW and UTXO) gave the same, by the suites at
+  * the revision its README names; the flat checks are gone, so the recordings cannot be made again.
+  */
+object FlatChecks:
+  val dir: Path = Path.of("fixtures/flat-tx-checks")
+
+  /** The recording `name` of the directory. */
+  def apply(name: String): Recording = Recording(dir, name)
+
+/** A [[FlatRecorded]] suite whose own recording is one of [[FlatChecks]]. */
+trait FlatChecksRecorded extends FlatRecorded:
+  protected def recordingDir: Path = FlatChecks.dir
+  override protected def recording: Recording = FlatChecks(recordingName)
