@@ -28,7 +28,7 @@
     "def ledger.era.dijkstra.DijkstraProposals.flatOrUpdate",
     "def ledger.era.dijkstra.DijkstraProposals.updateKeys"
    ],
-   "reason": "Extracts a Dijkstra governance action either as a flat GovAction or as the modified PParamsUpdate fields (flatOrUpdate), together with the updated parameter field keys (updateKeys), for projections and state codecs; the reference holds Dijkstra's own governance actions directly"
+   "reason": "Splits a Dijkstra GovAction[Dijkstra] into either Left(ParameterChange[Dijkstra]) (preserving parent and guardrails) or Right(FlatGovAction) for the remaining actions (flatOrUpdate), and extracts the sorted tag keys set by a PParamsUpdate[Dijkstra] (updateKeys), for projections and state codecs; the reference encodes Dijkstra's own governance actions directly"
   },
   {
    "definitions": [

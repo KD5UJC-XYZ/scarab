@@ -4,7 +4,7 @@
    "definitions": [
     "def ledger.era.conway.ConwayProposals.actionOf"
    ],
-   "reason": "Projects a Conway era GovAction onto the flat GovAction summary used by projections and the state codec; the reference has no separate flat governance record"
+   "reason": "Reads stored vote maps (committee, DRep, stake pool) and proposedIn/expiresAfter epochs together with an already-typed ProposalProcedure[E] into GovActionState[E] (used by both Conway and Dijkstra stored-proposal decoding); the reference has no separate flat stored-votes representation"
   },
   {
    "definitions": [

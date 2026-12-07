@@ -32,7 +32,7 @@
    "definitions": [
     "def ledger.rules.EraLedger.solidifyFuture"
    ],
-   "reason": "The era-generic solidification of any Shelley-based era's future parameters (EraLedger.solidifyFuture): dispatches on ShelleyBasedEra[E] to EraLedger.solidify for Shelley through Conway's flat governance records and EraFuturePParams.solidifyFuturePParams for Dijkstra's era governance record; the reference calls solidifyNextEpochPParams directly on each era's own governance record, so it has no cross-representation dispatcher"
+   "reason": "The era-generic solidification of any Shelley-based era's future parameters (EraLedger.solidifyFuture): dispatches on ShelleyBasedEra[E] to EraLedger.solidify for Shelley through Conway's flat governance records and EraFuturePParams.solidifyFuturePParams for Dijkstra's era governance record; the reference's solidifyNextEpochPParams (cardano-ledger f649f975 Shelley/Rules/Tick.hs:144-155) instead takes NewEpochState era and SlotNo, checks the slot, and applies solidifyFuturePParams through the governance lens"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/EraLedger.scala"

@@ -13,7 +13,8 @@
    "class": "Mirror",
    "digest": "99d9ec3098a63bcc",
    "evidence": [
-    "LeiosEpochReferenceSuite"
+    "LeiosEpochReferenceSuite",
+    "UpstreamGovernanceFunctionalSuite"
    ],
    "note": "Covers the enactment work between SNAP/POOLREAP and installing the fresh pulser, whereas upstream epochTransition runs SNAP, POOLREAP, enactment, and pulser setup together",
    "structure": "differs",
@@ -34,7 +35,8 @@
    "class": "Mirror",
    "digest": "ebbb92c83d069ec6",
    "evidence": [
-    "LeiosEpochReferenceSuite"
+    "LeiosEpochReferenceSuite",
+    "UpstreamGovernanceFunctionalSuite"
    ],
    "note": "Immediately runs ratification and installs DRComplete, whereas upstream setFreshDRepPulsingState installs DRPulsing",
    "structure": "differs",

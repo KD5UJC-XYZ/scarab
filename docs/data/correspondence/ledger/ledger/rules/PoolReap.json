@@ -77,7 +77,7 @@
    "definitions": [
     "type ledger.rules.PoolReap.Release"
    ],
-   "reason": "Function type parameterising PoolReap.step over how superseded and retired pools' VRF key hashes are released from psVRFKeyHashes ((counts, superseded, retired) => counts), separating the Shelley-through-Conway rule (shelleyRelease) from Dijkstra's rule; the reference defines each era's POOLREAP transition separately and has no function-type seam"
+   "reason": "Function type parameterising PoolReap.step over how superseded and retired pools' VRF key hashes are released from psVRFKeyHashes ((counts, superseded, retired) => counts), separating the Shelley-through-Conway rule (shelleyRelease) from Dijkstra's rule; the reference shares Shelley's POOLREAP transition through Conway (cardano-ledger 9df9f98c Conway/Era.hs:245) and defines Dijkstra's own transition (Dijkstra/Era.hs:286), with no function-type seam"
   },
   {
    "definitions": [

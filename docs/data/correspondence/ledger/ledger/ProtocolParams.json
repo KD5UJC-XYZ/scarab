@@ -28,7 +28,7 @@
    "definitions": [
     "val ledger.ProtocolParams.empty"
    ],
-   "reason": "A zero-filled flat ProtocolParams record over which the state codec reads a parameter record and GovStateRecord.view projects Dijkstra's era PParams[Dijkstra]; the reference holds each era's own PParams era directly, so it has no flat empty parameter record"
+   "reason": "Baseline flat ProtocolParams with all optional fields defaulted (maxBlockHeaderSize = 1100, remaining fields zero/empty/Neutral), used by GovStateRecord.view as the base over which Dijkstra's era PParams[Dijkstra] are projected (separately from the flat state decoder, which begins from its own Params.empty); the reference holds each era's own PParams era directly, so it has no flat base parameter record"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ProtocolParams.scala"

@@ -22,9 +22,23 @@ class EmptySuite extends FunSuite:
     assertEquals(g.prevPParams, params)
     assertEquals(g.futurePParams, FuturePParams.NoPParamsUpdate)
     assertEquals(g.committee, None)
-    assertEquals(g.drepPulsing.ratify.enact.committee, Some(Committee(Map.empty, Rational.zero)))
-    assertEquals(g.drepPulsing.ratify.enact.params, params)
-    assertEquals(g.drepPulsing.ratify.enact.prevParams, params)
+    // Compatibility checks for Empty's pre-existing ConwayGovState behavior (see Empty.json):
+    // the nested completed pulser preserves an empty committee and the caller's params.
+    assertEquals(
+      g.drepPulsing.ratify.enact.committee,
+      Some(Committee(Map.empty, Rational.zero)),
+      "compatibility: EmptyGov.conway seeds enact.committee as Some(empty committee)"
+    )
+    assertEquals(
+      g.drepPulsing.ratify.enact.params,
+      params,
+      "compatibility: EmptyGov.conway seeds enact.params with caller params"
+    )
+    assertEquals(
+      g.drepPulsing.ratify.enact.prevParams,
+      params,
+      "compatibility: EmptyGov.conway seeds enact.prevParams with caller params"
+    )
 
   /** An empty state of the era, read through the era-generic paths. */
   private def check[E <: EraTag](using ShelleyBasedEra[E], EmptyGov[E]): NewEpochState[E] =
