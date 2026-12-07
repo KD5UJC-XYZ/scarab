@@ -53,8 +53,8 @@ each of these values as well.
 
 What a row's key names: the row is held to the case its key names, which pins the request only as far as the key
 does. The keys of `alonzo-types.jsonl` are each output's own bytes (the recorded preview outputs come from
-`fixtures/preview/alonzo-txs.hex`), so those rows reproduce the output input; `getMinCoinTxOut` also takes the
-suite's protocol parameters. The keys of `era-utxow.jsonl` are each transaction's body id, which leaves its witnesses
+`fixtures/preview/alonzo-txs.hex` and `fixtures/preview/alonzo-first-20.hex`), so those rows reproduce the output
+input; `getMinCoinTxOut` also takes the suite's protocol parameters. The keys of `era-utxow.jsonl` are each transaction's body id, which leaves its witnesses
 out; those of `shelley-pparams.jsonl` are the minimum and the output's place in the suite's sweep, not its bytes; the
 others name the suite's case. A request changed under the same key, which only a change of the suite can make, can
 leave its row as it was; the cells hold the results whole.

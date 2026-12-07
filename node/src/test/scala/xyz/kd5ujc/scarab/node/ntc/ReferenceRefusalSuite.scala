@@ -9,7 +9,6 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission.message
 import cats.Show
-import cats.data.NonEmptyChain
 import cats.syntax.all.*
 import io.circe.{Decoder, KeyDecoder, parser}
 import java.nio.file.{Files, Path}
@@ -17,15 +16,7 @@ import java.security.MessageDigest
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
-import xyz.kd5ujc.scarab.ledger.{
-  ConfigError,
-  LedgerDecodeError,
-  LedgerDefect,
-  PredicateFailure,
-  TxIn,
-  TxOut,
-  Utxo
-}
+import xyz.kd5ujc.scarab.ledger.{ConfigError, LedgerDecodeError, LedgerDefect, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Sts, Tick, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
@@ -473,7 +464,6 @@ object ReferenceRefusalSuite:
     case Refused(reason: Bytes)
     case Accepted
     case Unavailable(failure: xyz.kd5ujc.scarab.node.mempool.LocalSubmission.NoReply)
-    case Unencodable(failures: NonEmptyChain[PredicateFailure])
     case NotRefused(defect: LedgerDefect)
 
   object Judgement:
@@ -481,9 +471,7 @@ object ReferenceRefusalSuite:
       case Refused(r)     => s"refused it with ${r.hex}"
       case Accepted       => "accepted it"
       case Unavailable(f) => s"could not judge it: ${f.message}"
-      case Unencodable(fs) =>
-        s"refused it with ${fs.iterator.map(_.detail).mkString("; ")}, which the era's encoding has no form for"
-      case NotRefused(f) => s"did not judge it: ${f.message}"
+      case NotRefused(f)  => s"did not judge it: ${f.message}"
     }
 
   enum ReplayProblem:

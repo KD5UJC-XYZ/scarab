@@ -5,20 +5,18 @@ import cats.Order
 import cats.data.{NonEmptyChain, NonEmptySet}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Address, Mismatch as FlatMismatch, PredicateFailure, UtxoFailure}
+import xyz.kd5ujc.scarab.ledger.Address
 import xyz.kd5ujc.scarab.ledger.era.Mismatch
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Network, Shelley}
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The refusal encoder of the eras from Shelley to Babbage on the era rules' failures
-  * ([[LedgerFailureCbor]]) where it writes other bytes than the flat encoder
-  * ([[PreConwayFailureCbor]]) did, each held to the bytes the reference's instances write
-  * (cardano-ledger f649f975, ouroboros-consensus 82ecba32), derived here by hand, as no recording
-  * holds them. The corpora's refusals, which both encoders write alike, are held to the reference's
-  * recorded bytes elsewhere ([[ReferenceRefusalSuite]], [[EarlierMempoolDifferentialSuite]], the
-  * LEDGER suites of the five eras).
+  * ([[LedgerFailureCbor]]) on cases where no recording holds them, each held to the bytes the
+  * reference's instances write (cardano-ledger f649f975, ouroboros-consensus 82ecba32), derived
+  * here by hand. The corpora's refusals are held to the reference's recorded bytes elsewhere
+  * ([[ReferenceRefusalSuite]], [[EarlierMempoolDifferentialSuite]], the LEDGER suites of the five
+  * eras).
   */
 class LedgerFailureCborSuite extends FunSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
@@ -29,10 +27,7 @@ class LedgerFailureCborSuite extends FunSuite:
   ): String =
     LedgerFailureCbor.applyTxError(e, NonEmptyChain.one(f)).fold(x => fail(s"$x"), _.hex)
 
-  private def flat(e: Era, f: PredicateFailure): Option[String] =
-    PreConwayFailureCbor.applyTxError(e, Vector(f)).fold(x => fail(s"$x"), _.map(_.hex))
-
-  test("Babbage's measure over its execution units: the reference's nesting, not the flat one's") {
+  test("Babbage's measure over its execution units: the reference's nesting") {
     // `ExUnitsTooBigUTxO BabbageEra` (`Shelley/Ledger/Mempool.hs`, ouroboros-consensus 82ecba32):
     // LEDGER's UTXOW 0, Babbage's UTXOW's Alonzo's 1, Alonzo's UTXOW's Shelley's 0, Shelley's
     // UTXOW's UTXO 4, Babbage's UTXO's Alonzo's 1, Alonzo's UTXO 15 with `[supplied, expected]`
@@ -50,16 +45,6 @@ class LedgerFailureCborSuite extends FunSuite:
     assertEquals(
       era(LedgerMempoolEra.SBabbage, failure),
       "8182058182008201820082048201820f82820a14820506"
-    )
-    // the flat encoder wrote it under Babbage's UTXOW's own UTXO failure, 2
-    assertEquals(
-      flat(
-        Era.Babbage,
-        PredicateFailure.utxo(
-          UtxoFailure.ExUnitsTooBig(FlatMismatch(ExUnits(10, 20), ExUnits(5, 6)))
-        )
-      ),
-      Some("81820581820082028201820f82820a14820506")
     )
   }
 
@@ -88,17 +73,6 @@ class LedgerFailureCborSuite extends FunSuite:
     assertEquals(
       era(LedgerMempoolEra.SBabbage, inBabbage(AlonzoUtxowPredFailure.PPViewHashesDontMatch(m))),
       "818205818200820182" + "04" + record
-    )
-    assertEquals(
-      flat(
-        Era.Babbage,
-        PredicateFailure.utxow(
-          xyz.kd5ujc.scarab.ledger.UtxowFailure.PPViewHashesDontMatch(
-            FlatMismatch(Some(supplied), Some(computed))
-          )
-        )
-      ),
-      Some("818205818200820182" + "04" + record)
     )
     assertEquals(
       era(
@@ -131,18 +105,9 @@ class LedgerFailureCborSuite extends FunSuite:
     val scriptBytes = "581d" + script.raw.hex
     val baseBytes = "5839" + base.raw.hex
     assertEquals(era(LedgerMempoolEra.SShelley, failure), head + scriptBytes + baseBytes)
-    assertEquals(
-      flat(
-        Era.Shelley,
-        PredicateFailure.utxo(UtxoFailure.WrongNetwork(1, Set(base.raw, script.raw)))
-      ),
-      Some(head + baseBytes + scriptBytes)
-    )
   }
 
-  test(
-    "a value not conserved past 2^64 - 1 written whole, where the flat writer kept its low 64 bits"
-  ) {
+  test("a value not conserved past 2^64 - 1 is written whole as a bignum") {
     // `ValueNotConservedUTxO`, 5, `Rec Mismatch` `[supplied, expected]` (`Shelley/Rules/Utxo.hs:235`,
     // `BaseTypes.hs:854-859`, cardano-ledger f649f975), each coin `encodeInteger`'s: two outputs of
     // 2^63 lovelace produce 2^64, a bignum (tag 2, nine bytes)
@@ -159,21 +124,6 @@ class LedgerFailureCborSuite extends FunSuite:
     )
     val head = "8182018182008204" + "8205" + "82" + "01"
     assertEquals(era(LedgerMempoolEra.SShelley, failure), head + "c249" + "01" + "00" * 8)
-    // the flat writer: the low 64 bits of 2^64, zero, in eight bytes
-    assertEquals(
-      flat(
-        Era.Shelley,
-        PredicateFailure.utxo(
-          UtxoFailure.ValueNotConserved(
-            FlatMismatch(
-              xyz.kd5ujc.scarab.ledger.Value(BigInt(1), Map.empty),
-              xyz.kd5ujc.scarab.ledger.Value(produced, Map.empty)
-            )
-          )
-        )
-      ),
-      Some(head + "1b" + "00" * 8)
-    )
   }
 
   /** A bootstrap address of a 64-byte key on network magic 42, as the reference writes it, and the

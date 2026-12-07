@@ -85,7 +85,11 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
 
   private val babbageChanges: Vector[(String, BabbageSpec => BabbageSpec, Phase2.Posix)] =
     Vector(
-      ("transaction", _.copy(tx = PreparedBlockFixture.bounded(1)), babbagePosix),
+      (
+        "transaction",
+        s => s.copy(tx = s.tx.copy(body = s.tx.body.copy(fee = s.tx.body.fee + 1))),
+        babbagePosix
+      ),
       (
         "redeemer",
         s =>
@@ -133,46 +137,69 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
       ("era history", identity, slot => babbageClock.posix(slot).map(_ + 1000))
     )
 
-  private def babbageHolding: (KeptContexts[Babbage], ContextsAhead[Babbage]) =
+  /** Whether `got` holds the exact `EvalRequest` objects kept in `kept` (per-request identity, so a
+    * copied list carrying the kept requests still counts as reuse).
+    */
+  private def reusedRequests[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+      kept: KeptContexts[E],
+      got: Either[?, List[PlutusWithContext]]
+  ): Boolean =
+    got.toOption.exists(rs =>
+      rs.sizeIs == kept.scripts.size &&
+        rs.zip(kept.scripts)
+          .forall((a, b) => PlutusWithContext.evalRequest(a) eq PlutusWithContext.evalRequest(b))
+    )
+
+  private def babbageHolding: (KeptContexts[Babbage], ContextsAhead[Babbage], AtomicInteger) =
     val kept =
       KeptContexts
         .of(babbageBaseInputs, babbagePosix)
         .getOrElse(fail("Babbage V2 fixture did not collect"))
+    val looked = new AtomicInteger()
     val ahead = new ContextsAhead[Babbage]:
-      def contexts(inputs: ContextInputs[Babbage]): Option[KeptContexts[Babbage]] = Some(kept)
-    (kept, ahead)
+      def contexts(inputs: ContextInputs[Babbage]): Option[KeptContexts[Babbage]] =
+        val _ = looked.incrementAndGet()
+        Some(kept)
+    (kept, ahead, looked)
 
   test(
     "Babbage: kept contexts are taken for their own inputs and clock, their requests themselves"
   ) {
-    val (kept, ahead) = babbageHolding
+    val (kept, ahead, looked) = babbageHolding
     assertEquals(kept.asked.map(_._1), Vector(BigInt(5000)))
     val again = babbageBase.inputs
     val got = ContextInputs.collected(again, babbagePosix, ahead)
     assertEquals(got.map(_.map(PlutusWithContext.evalRequest)), babbageBaseRequests)
-    assert(got.toOption.exists(_ eq kept.scripts))
+    assert(looked.get > 0, "ahead.contexts was not consulted")
+    assert(reusedRequests(kept, got))
   }
 
   babbageChanges.foreach { (part, change, clocked) =>
     test(s"Babbage: kept contexts are not taken where $part differs") {
-      val (kept, ahead) = babbageHolding
+      val (kept, ahead, looked) = babbageHolding
       val other = change(babbageBase).inputs
       val got = ContextInputs.collected(other, clocked, ahead)
       val gotRequests = got.map(_.map(PlutusWithContext.evalRequest))
       val freshRequests = other.collect(clocked).map(_.map(PlutusWithContext.evalRequest))
       assertEquals(gotRequests, freshRequests)
+      // removing the script witness resolves no Plutus scripts (empty-collection coverage:
+      // `ContextInputs.collected` short-circuits before calling `ahead.contexts`)
+      if part == "scripts" then assertEquals(freshRequests, Right(Nil))
+      else
+        assert(looked.get > 0, s"$part did not consult ahead.contexts")
+        assert(freshRequests.toOption.exists(_.nonEmpty), s"$part produced no request")
       // this transaction has no reference input, so an extra output in the UTxO map is compared
       // by the key without altering the collected request
       if part != "reference outputs" then
         assertNotEquals(gotRequests, babbageBaseRequests, s"$part did not alter the request")
-      assert(!got.toOption.exists(_ eq kept.scripts), s"taken for another $part")
+      assert(!reusedRequests(kept, got), s"taken for another $part")
     }
   }
 
   test(
     "Babbage: a clock that answers otherwise only for slots the collection does not ask: taken"
   ) {
-    val (kept, ahead) = babbageHolding
+    val (kept, ahead, looked) = babbageHolding
     val apart: Phase2.Posix = slot =>
       if slot == BigInt(5000) then babbageClock.posix(slot)
       else babbageClock.posix(slot).map(_ + 1)
@@ -181,17 +208,18 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
       got.map(_.map(PlutusWithContext.evalRequest)),
       babbageBaseInputs.collect(apart).map(_.map(PlutusWithContext.evalRequest))
     )
-    assert(got.toOption.exists(_ eq kept.scripts))
+    assert(looked.get > 0, "ahead.contexts was not consulted")
+    assert(reusedRequests(kept, got))
   }
 
   property("whatever Babbage contexts are kept, the rules get the collection of their own inputs") {
-    val (kept, ahead) = babbageHolding
+    val (kept, ahead, _) = babbageHolding
     forAll(Gen.someOf(babbageChanges.indices)) { picked =>
       val chosen = picked.toVector.sorted.map(babbageChanges(_))
       val other = chosen.foldLeft(babbageBase)((s, c) => c._2(s)).inputs
       val clocked = chosen.find(_._1 == "era history").fold(babbagePosix)(_._3)
       val got = ContextInputs.collected(other, clocked, ahead)
-      val taken = got.toOption.exists(_ eq kept.scripts)
+      val taken = reusedRequests(kept, got)
       (got.map(_.map(PlutusWithContext.evalRequest)) ==
         other.collect(clocked).map(_.map(PlutusWithContext.evalRequest))) :|
         "the rules' own collection" &&

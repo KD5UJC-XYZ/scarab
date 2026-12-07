@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import cats.data.NonEmptyVector
 import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -403,21 +402,15 @@ class BabbagePlutusContextRefusalsSuite
           true
         case Left(errors) =>
           assert(!field[Boolean](oracle, "collected"), s.label)
-          // each failure the era's typed cause, a translation's as the flat failure the encoder takes
-          val flat = errors.toList.map {
-            case CollectError.BadTranslation(failure) =>
-              FlatCollectError.BadTranslation(asFlat(failure))
-            case other => fail(s"${s.label}: $other")
-          }
           val reference = CborOut.build(w =>
             w.array(2).uint(1).raw(hex(field[String](oracle, "collectErrorsCbor")))
           )
           assertEquals(
-            ContextFailureCbor.utxos(
-              ContextFailureCbor.ContextEra.Babbage,
-              NonEmptyVector.fromVector(flat.toVector).getOrElse(fail("no failure"))
+            LedgerFailureCbor.utxosBabbage(
+              xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxosPredFailure
+                .CollectErrors[Babbage](errors)
             ),
-            Some(reference),
+            Right(reference),
             s.label
           )
           false

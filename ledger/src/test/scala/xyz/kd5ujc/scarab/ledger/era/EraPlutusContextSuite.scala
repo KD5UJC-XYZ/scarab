@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   PlutusCase,
   Phase2,
-  PredicateFailure,
   ScriptContexts,
   TestLedger,
   TranslationError,
@@ -1723,7 +1722,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   private def metadataOf(
       c: Case,
       scripts: ScriptDecoder[Id] = decoder
-  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[PredicateFailure]] =
+  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[rules.ConwayUtxowPredFailure[Conway]]] =
     val (_, _, st) = annotated(c)
     val judged =
       rules.ShelleyUtxow
@@ -1769,28 +1768,31 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
         .fold(e => fail(s"$name: $e"), RuleTest.failures)
         .map(_.toChain.toVector)
         .getOrElse(Vector.empty)
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as F
-    def u(f: F) = PredicateFailure.utxow(f)
+    import rules.ConwayUtxowPredFailure as F
     assertEquals(failures("well formed", Some(plain), Some(hashOf(plain))), Vector.empty)
     assertEquals(failures("none", None, None), Vector.empty)
     assertEquals(
       failures("no hash", Some(plain), None),
-      Vector(u(F.MissingTxBodyMetadataHash(hashOf(plain))))
+      Vector(F.MissingTxBodyMetadataHash[Conway](hashOf(plain)))
     )
-    assertEquals(failures("no data", None, Some(wrong)), Vector(u(F.MissingTxMetadata(wrong))))
+    assertEquals(failures("no data", None, Some(wrong)), Vector(F.MissingTxMetadata[Conway](wrong)))
     assertEquals(
       failures("another hash", Some(plain), Some(wrong)),
-      Vector(u(F.ConflictingMetadataHash(xyz.kd5ujc.scarab.ledger.Mismatch(wrong, hashOf(plain)))))
+      Vector(
+        F.ConflictingMetadataHash[Conway](Mismatch[Relation.RelEQ, Bytes](wrong, hashOf(plain)))
+      )
     )
     assertEquals(
       failures("a malformed script", Some(malformed), Some(hashOf(malformed))),
-      Vector(u(F.InvalidMetadata))
+      Vector(F.InvalidMetadata[Conway]())
     )
     assertEquals(
       failures("both", Some(malformed), Some(wrong)),
       Vector(
-        u(F.ConflictingMetadataHash(xyz.kd5ujc.scarab.ledger.Mismatch(wrong, hashOf(malformed)))),
-        u(F.InvalidMetadata)
+        F.ConflictingMetadataHash[Conway](
+          Mismatch[Relation.RelEQ, Bytes](wrong, hashOf(malformed))
+        ),
+        F.InvalidMetadata[Conway]()
       )
     )
   }
@@ -1804,7 +1806,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       scripts: ScriptDecoder[Id] = decoder,
       major: Int = -1,
       cache: Map[Bytes, SupportedPlutusRunnable[Conway]] = Map.empty
-  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[PredicateFailure]] =
+  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[rules.ConwayUtxowPredFailure[Conway]]] =
     val at = if major < 0 then c.major else major
     val flatPp = TestLedger.params(at).copy(costModels = c.costModels)
     val pp =
@@ -1836,9 +1838,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       Right(
         Some(
           Vector(
-            PredicateFailure.utxow(
-              xyz.kd5ujc.scarab.ledger.UtxowFailure.MalformedScriptWitnesses(Set(hash))
-            )
+            rules.ConwayUtxowPredFailure.MalformedScriptWitnesses[Conway](nonEmptyHashes(Set(hash)))
           )
         )
       )
@@ -1867,35 +1867,21 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       )
     )
 
-  /** A failure of the era's metadata and well-formedness checks in the flat failures' vocabulary,
-    * field by field: the constructors the removed flat checks of the eras before Conway reported.
-    */
-  private def asFlatCheck(f: rules.ConwayUtxowPredFailure[Conway]): PredicateFailure =
-    import rules.ConwayUtxowPredFailure.*
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as Flat
-    f match
-      case MissingTxBodyMetadataHash(h) => utxow(Flat.MissingTxBodyMetadataHash(h))
-      case MissingTxMetadata(h)         => utxow(Flat.MissingTxMetadata(h))
-      case ConflictingMetadataHash(m)   => utxow(Flat.ConflictingMetadataHash(m.stored))
-      case InvalidMetadata()            => utxow(Flat.InvalidMetadata)
-      case MalformedScriptWitnesses(hs) =>
-        utxow(Flat.MalformedScriptWitnesses(hs.toSortedSet.toSet))
-      case MalformedReferenceScripts(hs) =>
-        utxow(Flat.MalformedReferenceScripts(hs.toSortedSet.toSet))
-      case other => fail(s"not a failure of the metadata or the scripts' form: $other")
-
-  /** An era check's verdict, its failures injected into Conway's by `inject`, in the flat checks'
-    * vocabulary ([[asFlatCheck]]).
-    */
+  /** An era check's verdict, its failures injected into Conway's by `inject`. */
   private def checked[A](test: RuleTest[A])(
       inject: A => rules.ConwayUtxowPredFailure[Conway]
-  ): RuleTest[PredicateFailure] =
-    test.leftMap(_.map(a => asFlatCheck(inject(a))))
+  ): RuleTest[rules.ConwayUtxowPredFailure[Conway]] =
+    test.leftMap(_.map(inject))
 
-  private def failuresOf(test: RuleTest[PredicateFailure]): Vector[PredicateFailure] =
+  private def failuresOf(
+      test: RuleTest[rules.ConwayUtxowPredFailure[Conway]]
+  ): Vector[rules.ConwayUtxowPredFailure[Conway]] =
     RuleTest.failures(test).map(_.toChain.toVector).getOrElse(Vector.empty)
 
-  private def utxow(f: xyz.kd5ujc.scarab.ledger.UtxowFailure) = PredicateFailure.utxow(f)
+  private def nonEmptyHashes(hs: Set[Bytes]): cats.data.NonEmptySet[Bytes] =
+    cats.data.NonEmptySet
+      .fromSet(scala.collection.immutable.SortedSet.from(hs))
+      .getOrElse(fail("empty script hash set"))
 
   /** Alonzo's auxiliary data (tag 259) with metadata `{0: "x"}` and `scripts`, each language's list
     * under its key (2 to 4), in the order given.
@@ -1932,10 +1918,8 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       metadataOf(noHash, unavailableFor(Set(hash))).map(failuresOf),
       Right(
         Vector(
-          utxow(
-            xyz.kd5ujc.scarab.ledger.UtxowFailure.MissingTxBodyMetadataHash(
-              xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(encoded(aux))
-            )
+          rules.ConwayUtxowPredFailure.MissingTxBodyMetadataHash[Conway](
+            xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(encoded(aux))
           )
         )
       )
@@ -2098,18 +2082,18 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val bad = Bytes(Vector(0.toByte))
     val badV2 = plutusHash(PlutusLanguage.V2, bad)
     val badV1 = plutusHash(PlutusLanguage.V1, bad)
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as F
+    import rules.ConwayUtxowPredFailure as F
     def failures(x: Case) =
       wellFormedOf(x).fold(e => fail(s"${x.name}: $e"), failuresOf)
     // on an ordinary output
     assertEquals(
       failures(withOutputs(c, "an output's", Vector(outputWithScript(c, 2, bad)))),
-      Vector(utxow(F.MalformedReferenceScripts(Set(badV2))))
+      Vector(F.MalformedReferenceScripts[Conway](nonEmptyHashes(Set(badV2))))
     )
     // on the collateral return
     assertEquals(
       failures(withBody(c, "the collateral return's", 16 -> outputWithScript(c, 2, bad))),
-      Vector(utxow(F.MalformedReferenceScripts(Set(badV2))))
+      Vector(F.MalformedReferenceScripts[Conway](nonEmptyHashes(Set(badV2))))
     )
     // with a malformed witness script: the witnesses' failure, then the reference scripts'
     val both = withOutputs(c, "both", Vector(outputWithScript(c, 2, bad)))
@@ -2121,8 +2105,8 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     assertEquals(
       failures(withBoth),
       Vector(
-        utxow(F.MalformedScriptWitnesses(Set(badV1))),
-        utxow(F.MalformedReferenceScripts(Set(badV2)))
+        F.MalformedScriptWitnesses[Conway](nonEmptyHashes(Set(badV1))),
+        F.MalformedReferenceScripts[Conway](nonEmptyHashes(Set(badV2)))
       )
     )
   }
@@ -2154,7 +2138,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val at8 = wellFormedOf(c.copy(major = 8)).fold(e => fail(e.toString), failuresOf)
     assertEquals(
       at8,
-      Vector(utxow(xyz.kd5ujc.scarab.ledger.UtxowFailure.MalformedScriptWitnesses(v3)))
+      Vector(rules.ConwayUtxowPredFailure.MalformedScriptWitnesses[Conway](nonEmptyHashes(v3)))
     )
     assertEquals(wellFormedOf(c.copy(major = 9)).map(failuresOf), Right(Vector.empty))
   }
@@ -2246,13 +2230,17 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
           case other => fail(s"not an error: $other")
       case other => fail(s"not a reason: $other")
     val byTag = recorded.toMap
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as F
+    import rules.ConwayUtxowPredFailure as F
     assertEquals(
       wellFormedOf(c).map(failuresOf),
       Right(
         Vector(
-          utxow(F.MalformedScriptWitnesses(byTag.getOrElse(uint(16), fail("no 16")))),
-          utxow(F.MalformedReferenceScripts(byTag.getOrElse(uint(17), fail("no 17"))))
+          F.MalformedScriptWitnesses[Conway](
+            nonEmptyHashes(byTag.getOrElse(uint(16), fail("no 16")))
+          ),
+          F.MalformedReferenceScripts[Conway](
+            nonEmptyHashes(byTag.getOrElse(uint(17), fail("no 17")))
+          )
         )
       )
     )
@@ -2309,7 +2297,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
             .map(test => failuresOf(checked(test)(EraUtxoRun.shelleyW))),
           Right(
             if valid then Vector.empty
-            else Vector(utxow(xyz.kd5ujc.scarab.ledger.UtxowFailure.InvalidMetadata))
+            else Vector(rules.ConwayUtxowPredFailure.InvalidMetadata[Conway]())
           ),
           name
         )

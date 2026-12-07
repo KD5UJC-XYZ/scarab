@@ -9,7 +9,7 @@ One Unix socket serves four node-to-client mini-protocols: LocalTxSubmission and
 `cardano-cli` uses), LocalTxMonitor (`cardano-cli query tx-mempool`, wallets) and ChainSync of whole blocks
 (db-sync, Ogmios and the followers of `cardano-cli`).
 
-**Rejections** (`ntc/ConwayFailureCbor.scala`, `ntc/PreConwayFailureCbor.scala`). Conway's pool refuses
+**Rejections** (`ntc/ConwayFailureCbor.scala`, `ntc/LedgerFailureCbor.scala`). Conway's pool refuses
 a transaction in the era's types (`Rejection.ConwayRefused`, the non-empty list of
 `ConwayLedgerPredFailure`), and `ConwayFailureCbor` writes it constructor by constructor as the
 ledger's `EncCBOR` instances do (constructor tag first, a `Mismatch` as two fields in line, reversed
@@ -22,8 +22,8 @@ era that does not reach the pool's gets the era mismatch `[[era, name], [ledger 
 node's own refusals (a duplicate, a full pool, a validation too slow, no ledger) are Conway's free-text
 `ConwayMempoolFailure`, and have no reply under a Dijkstra ledger. The encoders share their leaf writers and the hard-fork wrapper
 (`ntc/FailureCbor.scala`). The flat rules' Conway encoder went with the flat MEMPOOL (#85): Conway's
-refusals are written from its era rules' failures alone (`ConwayFailureCbor`). No failure carries a rule name as its identity (`ruleName` is derived from the
-case). In Conway the LEDGER-level checks (treasury value, reference-script size,
+refusals are written from its era rules' failures alone (`ConwayFailureCbor`), and Shelley through
+Babbage refusals are written from each era's own `PredFailure` types (`LedgerFailureCbor`). No failure carries a rule name as its identity. In Conway the LEDGER-level checks (treasury value, reference-script size,
 withdrawals), CERTS and GOV run before UTXOW, as in the ledger, and a submitted transaction is judged
 by the ledger's MEMPOOL rule; from Shelley to Babbage the pool applies the era's LEDGER rule (`EarlierPoolLedger`), as
 the reference's mempool does in those eras, where Conway's applies MEMPOOL (the `ApplyTx` instances,

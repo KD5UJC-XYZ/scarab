@@ -170,18 +170,31 @@ object LedgerFailureCbor:
       shelleyDelegs[Mary](_)(shelleyDelpl[Mary](_)(pool[Mary], shelleyDeleg[Mary]))
     )
 
+  /** `EncCBOR (AlonzoUtxosPredFailure Alonzo)` (`Alonzo/Rules/Utxos.hs:353-356`, cardano-ledger
+    * f649f975): Alonzo's UTXOS failure item.
+    */
+  private[ntc] def utxosAlonzo(f: AlonzoUtxosPredFailure[Alonzo]): Result[Bytes] =
+    given ProtVer = Versions.eraLow(ShelleyBasedEra.SAlonzo)
+    alonzoUtxos[Alonzo](f)(
+      collect[Alonzo](_)(purpose[Alonzo](_)(certOf(_.rep)), alonzoContext),
+      ppup[Alonzo]
+    )
+
+  /** `EncCBOR (AlonzoUtxosPredFailure Babbage)` (`Alonzo/Rules/Utxos.hs:353-356`, cardano-ledger
+    * f649f975): Babbage's UTXOS failure item.
+    */
+  private[ntc] def utxosBabbage(f: AlonzoUtxosPredFailure[Babbage]): Result[Bytes] =
+    given ProtVer = Versions.eraLow(ShelleyBasedEra.SBabbage)
+    alonzoUtxos[Babbage](f)(
+      collect[Babbage](_)(purpose[Babbage](_)(certOf(_.rep)), babbageContext),
+      ppup[Babbage]
+    )
+
   def alonzo(f: ShelleyLedgerPredFailure[Alonzo]): Result[Bytes] =
     given ProtVer = Versions.eraLow(ShelleyBasedEra.SAlonzo)
     val stored = StoredTxOut.alonzo
     val utxo: AlonzoUtxoPredFailure[Alonzo] => Result[Bytes] =
-      alonzoUtxo[Alonzo](_)(
-        alonzoUtxos[Alonzo](_)(
-          collect[Alonzo](_)(purpose[Alonzo](_)(certOf(_.rep)), alonzoContext),
-          ppup[Alonzo]
-        ),
-        stored,
-        alonzoOutput
-      )
+      alonzoUtxo[Alonzo](_)(utxosAlonzo, stored, alonzoOutput)
     ledger[Alonzo](f)(
       alonzoUtxow[Alonzo](_)(
         shelleyUtxow[Alonzo](_)(utxo, identity),
@@ -198,14 +211,7 @@ object LedgerFailureCbor:
       purpose[Babbage](_)(certOf(_.rep))
     val utxo: BabbageUtxoPredFailure[Babbage] => Result[Bytes] =
       babbageUtxo(_)(
-        alonzoUtxo[Babbage](_)(
-          alonzoUtxos[Babbage](_)(
-            collect[Babbage](_)(itemPurpose, babbageContext),
-            ppup[Babbage]
-          ),
-          stored,
-          output(stored)
-        ),
+        alonzoUtxo[Babbage](_)(utxosBabbage, stored, output(stored)),
         output(stored)
       )
     ledger[Babbage](f)(
@@ -745,14 +751,9 @@ object LedgerFailureCbor:
 
   private def describe(d: FailureDescription): Result[(String, Bytes)] = d match
     case FailureDescription.PlutusFailure(cause, pwc) =>
-      val failure =
+      FailureCbor.described(
         PlutusFailure(cause, Bytes.empty, Some(PlutusWithContext.evalRequest(pwc)))
-      PlutusFailureCbor
-        .description(failure)
-        .leftMap(e => RefusalPresentationError.InvalidPlutusContext(failure, e))
-        .map(text =>
-          (text.getOrElse(failure.cause.message), PlutusFailureCbor.reconstruction(failure))
-        )
+      )
 
   /** `EncCBOR (ShelleyPpupPredFailure era)` (`Shelley/Rules/Ppup.hs`, cardano-ledger f649f975): the
     * proposers' mismatch a record of key-hash sets, the voting period `0` for this epoch and `1`
@@ -858,8 +859,12 @@ object LedgerFailureCbor:
   /** A certificate a purpose names, of Alonzo or Babbage (`TxCert era ~ ShelleyTxCert era`): a
     * delegation certificate by `encodeShelleyDelegCert` (`Shelley/TxCert.hs:428-435`,
     * cardano-ledger f649f975), the registration `[0, credential]`, the unregistration `[1,
-    * credential]`, the delegation `[2, credential, pool]`. The other certificates need no script's
-    * witness, so no purpose names one ([[NoReferenceEncoding.Certificate]]).
+    * credential]`, the delegation `[2, credential, pool]`. Purpose selection
+    * (`getScriptWitnessShelleyTxCert`, `Shelley/TxCert.hs:577-586`) produces a certifying purpose
+    * only for a script-credential unregistration or delegation; `certOf` encodes any
+    * `ShelleyDelegCert` constructor if a purpose is constructed manually, matching `EncCBOR
+    * (ShelleyTxCert era)`, and refuses pool, genesis-delegation and MIR certificates
+    * ([[NoReferenceEncoding.Certificate]]).
     */
   private def certOf[C](rep: C => ShelleyTxCertRep)(c: C): Result[Bytes] = rep(c) match
     case ShelleyTxCertRep.ShelleyTxCertDelegCert(d) =>

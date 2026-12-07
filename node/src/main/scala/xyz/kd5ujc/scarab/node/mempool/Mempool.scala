@@ -273,7 +273,7 @@ object Mempool:
       // a refusal, or a defect of the state's own, ends nothing: named one by one, so that a new
       // kind of rejection is placed here by the compiler, not left open by a default
       case Rejection.Ledger(
-            _: LedgerFailure.Rejected | _: LedgerFailure.Undecodable | _: LedgerFailure.Vocab |
+            _: LedgerFailure.Undecodable | _: LedgerFailure.Vocab |
             _: LedgerFailure.StateOutOfRange | _: LedgerFailure.LayoutNotYet |
             _: LedgerFailure.PoolParamsLayout
           ) =>

@@ -12,18 +12,13 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   LedgerDefect,
-  LedgerFailure,
-  PpupFailure,
-  PredicateFailure,
   ProtocolParams,
-  RewardAccount,
   TestLedger,
   Tx as FlatTx,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
-  Utxo,
-  UtxoFailure
+  Utxo
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
@@ -32,17 +27,19 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraUtxoEvent,
   AllegraUtxoPredFailure,
   InjectShelleyUtxoFailure,
+  LedgerMempoolEra,
   MaryUtxo,
-  PpupPredFailure,
+  ShelleyLedgerPredFailure,
   ShelleyPpupEvent,
-  ShelleyPpupPredFailure,
   ShelleyUtxo,
   ShelleyUtxoEvent,
   ShelleyUtxoPredFailure,
+  ShelleyUtxowPredFailure,
   UtxoContext,
   UtxoEnv,
   UtxoPredFailure,
-  UtxoStateDefect
+  UtxoStateDefect,
+  UtxowPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
 import xyz.kd5ujc.scarab.ledger.rules.{
@@ -61,7 +58,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   CertState,
   Coin,
   EraTag,
-  FlatView,
   FuturePParams,
   Genesis,
   KeyHash,
@@ -77,8 +73,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UtxoTables
 }
 import xyz.kd5ujc.scarab.node.NodeSetup
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite
+import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
+import xyz.kd5ujc.scarab.node.ntc.{LedgerFailureCbor, ReferenceRefusalSuite}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.{Family, RefusalEra}
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
@@ -143,8 +139,14 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       MinCoinTxOut[E]
   ): F[Unit]
 
-  /** An era failure of UTXO as the flat failure it projects to. */
-  protected def project(f: Rec): UtxoFailure
+  /** The era's mempool tag, for encoding UTXO failures via `LedgerFailureCbor`. */
+  protected def mempoolEra: LedgerMempoolEra[E]
+
+  /** Evidence that this era's UTXOW failure family is Shelley's. */
+  protected def utxowOf: UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E]
+
+  /** The kind of an era UTXO failure. */
+  protected def kindOf(f: Rec): Kind
 
   /** What an event of the era's UTXO tells. */
   protected def told(e: Ev): Told
@@ -276,16 +278,8 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
 
   /** What a judgment came to: its failures in order, or the state after. */
   protected enum Outcome:
-    case Refused(failures: List[UtxoFailure])
+    case Refused(failures: List[Rec])
     case Accepted(state: UTxOState[E])
-
-  /** A flat failure of UTXO as the era's failure projects: Allegra's outputs too big carry no
-    * sizes, so the flat sizes are dropped.
-    */
-  private def seen(u: UtxoFailure): UtxoFailure = u match
-    case UtxoFailure.OutputTooBig(outs) =>
-      UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o)))
-    case other => other
 
   protected def eraJudgment(
       j: Judged,
@@ -305,7 +299,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       checked: Boolean = true
   ): Outcome =
     eraJudgment(j, validation, build, checked) match
-      case Left(failures) => Outcome.Refused(failures.toList.map(f => seen(project(f))))
+      case Left(failures)              => Outcome.Refused(failures.toList)
       case Right((after, gov, events)) =>
         // UTXO leaves the stored governance state as it was; PPUP's record is written back over it
         assertEquals(after.gov, j.state.gov, s"${j.name}: the stored governance state")
@@ -450,15 +444,16 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
 
   // ---- the reference's encoding of a refusal
 
-  /** An era failure as the flat failure the node's refusal encoder writes. */
-  private def flatOf(f: Rec): PredicateFailure = PredicateFailure.utxo(project(f))
-
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
     eraJudgment(j, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
       case Left(failures) =>
-        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-          Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, failures.map(flatOf))),
-          Some(protocolEra)
+        LedgerFailureCbor.applyTxError[E](
+          mempoolEra,
+          failures.map(f =>
+            ShelleyLedgerPredFailure.UtxowFailure[E](
+              utxowOf.flip(ShelleyUtxowPredFailure.UtxoFailure[E](f))
+            )
+          )
         )
       case Right(_) => fail(s"${j.name}: not refused")
 
@@ -717,7 +712,7 @@ object PreAlonzoUtxoSuite extends munit.Assertions:
     case Diff(consumed: Set[TxIn], created: Set[TxIn])
     case Update(nextEpoch: BigInt)
 
-  /** The kind of a flat failure of UTXO, of the constructors Shelley's, Allegra's and Mary's UTXO
+  /** The kind of a failure of UTXO, of the constructors Shelley's, Allegra's and Mary's UTXO
     * report.
     */
   enum Kind:
@@ -725,27 +720,32 @@ object PreAlonzoUtxoSuite extends munit.Assertions:
       FeeTooSmall, ValueNotConserved, WrongNetwork, WrongNetworkWithdrawal, OutputTooSmall,
       OutputBootAddrAttrsTooBig, OutputTooBig
 
-  def kindOf(f: UtxoFailure): Kind = f match
-    case UtxoFailure.ExpiredUTxO(_)                   => Kind.ExpiredUTxO
-    case UtxoFailure.Update(_)                        => Kind.Update
-    case UtxoFailure.BadInputs(_)                     => Kind.BadInputs
-    case UtxoFailure.OutsideValidityInterval(_, _, _) => Kind.OutsideValidityInterval
-    case UtxoFailure.MaxTxSize(_)                     => Kind.MaxTxSize
-    case UtxoFailure.InputSetEmpty                    => Kind.InputSetEmpty
-    case UtxoFailure.FeeTooSmall(_)                   => Kind.FeeTooSmall
-    case UtxoFailure.ValueNotConserved(_)             => Kind.ValueNotConserved
-    case UtxoFailure.WrongNetwork(_, _)               => Kind.WrongNetwork
-    case UtxoFailure.WrongNetworkWithdrawal(_, _)     => Kind.WrongNetworkWithdrawal
-    case UtxoFailure.OutputTooSmall(_)                => Kind.OutputTooSmall
-    case UtxoFailure.OutputBootAddrAttrsTooBig(_)     => Kind.OutputBootAddrAttrsTooBig
-    case UtxoFailure.OutputTooBig(_)                  => Kind.OutputTooBig
-    case UtxoFailure.Utxos(_) | UtxoFailure.InsufficientCollateral(_, _) |
-        UtxoFailure.ScriptsNotPaid(_) | UtxoFailure.ExUnitsTooBig(_) |
-        UtxoFailure.CollateralContainsNonAda(_) | UtxoFailure.WrongNetworkInTxBody(_) |
-        UtxoFailure.OutsideForecast(_) | UtxoFailure.TooManyCollateralInputs(_) |
-        UtxoFailure.NoCollateralInputs | UtxoFailure.IncorrectTotalCollateralField(_, _) |
-        UtxoFailure.BabbageOutputTooSmall(_) | UtxoFailure.BabbageNonDisjointRefInputs(_) =>
-      fail(s"not a failure of Shelley's, Allegra's or Mary's UTXO: $f")
+  def shelleyKindOf[E <: EraTag](f: ShelleyUtxoPredFailure[E]): Kind = f match
+    case ShelleyUtxoPredFailure.BadInputsUTxO(_)             => Kind.BadInputs
+    case ShelleyUtxoPredFailure.ExpiredUTxO(_)               => Kind.ExpiredUTxO
+    case ShelleyUtxoPredFailure.MaxTxSizeUTxO(_)             => Kind.MaxTxSize
+    case ShelleyUtxoPredFailure.InputSetEmptyUTxO()          => Kind.InputSetEmpty
+    case ShelleyUtxoPredFailure.FeeTooSmallUTxO(_)           => Kind.FeeTooSmall
+    case ShelleyUtxoPredFailure.ValueNotConservedUTxO(_)     => Kind.ValueNotConserved
+    case ShelleyUtxoPredFailure.WrongNetwork(_, _)           => Kind.WrongNetwork
+    case ShelleyUtxoPredFailure.WrongNetworkWithdrawal(_, _) => Kind.WrongNetworkWithdrawal
+    case ShelleyUtxoPredFailure.OutputTooSmallUTxO(_)        => Kind.OutputTooSmall
+    case ShelleyUtxoPredFailure.UpdateFailure(_)             => Kind.Update
+    case ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(_) => Kind.OutputBootAddrAttrsTooBig
+
+  def allegraKindOf[E <: EraTag](f: AllegraUtxoPredFailure[E]): Kind = f match
+    case AllegraUtxoPredFailure.BadInputsUTxO(_)                  => Kind.BadInputs
+    case AllegraUtxoPredFailure.OutsideValidityIntervalUTxO(_, _) => Kind.OutsideValidityInterval
+    case AllegraUtxoPredFailure.MaxTxSizeUTxO(_)                  => Kind.MaxTxSize
+    case AllegraUtxoPredFailure.InputSetEmptyUTxO()               => Kind.InputSetEmpty
+    case AllegraUtxoPredFailure.FeeTooSmallUTxO(_)                => Kind.FeeTooSmall
+    case AllegraUtxoPredFailure.ValueNotConservedUTxO(_)          => Kind.ValueNotConserved
+    case AllegraUtxoPredFailure.WrongNetwork(_, _)                => Kind.WrongNetwork
+    case AllegraUtxoPredFailure.WrongNetworkWithdrawal(_, _)      => Kind.WrongNetworkWithdrawal
+    case AllegraUtxoPredFailure.OutputTooSmallUTxO(_)             => Kind.OutputTooSmall
+    case AllegraUtxoPredFailure.UpdateFailure(_)                  => Kind.Update
+    case AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(_)      => Kind.OutputBootAddrAttrsTooBig
+    case AllegraUtxoPredFailure.OutputTooBigUTxO(_)               => Kind.OutputTooBig
 
   /** A `MinCoinTxOut` that counts the outputs it is asked about. */
   final class CountingMinCoin[E <: EraTag](underlying: MinCoinTxOut[E]) extends MinCoinTxOut[E]:
@@ -761,72 +761,6 @@ object PreAlonzoUtxoSuite extends munit.Assertions:
     */
   def underLedger[M[_], R](fa: M[Unit])(using judge: Judge[M, R]): M[Unit] =
     judge.nest(judge.nest(fa))
-
-  def mismatch[A, B](m: Mismatch[?, A])(f: A => B): xyz.kd5ujc.scarab.ledger.Mismatch[B] =
-    xyz.kd5ujc.scarab.ledger.Mismatch(f(m.supplied), f(m.expected))
-
-  def rewardAccount(a: xyz.kd5ujc.scarab.ledger.state.AccountAddress): RewardAccount =
-    RewardAccount(a.networkId.wire, FlatView.credBack(a.id.credential))
-
-  /** PPUP's failure as the flat failure, whose projection it is. */
-  def flatPpupOf[E <: EraTag](f: ShelleyPpupPredFailure[E]): PpupFailure = f match
-    case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
-      PpupFailure.NonGenesisUpdate(
-        xyz.kd5ujc.scarab.ledger.Mismatch(m.supplied.map(_.bytes), m.expected.map(_.bytes))
-      )
-    case ShelleyPpupPredFailure.PPUpdateWrongEpoch(c, e, vp) =>
-      PpupFailure.PPUpdateWrongEpoch(c.toBigInt, e.toBigInt, vp)
-    case ShelleyPpupPredFailure.PVCannotFollowPPUP(pv) =>
-      PpupFailure.PVCannotFollow(BigInt(pv.pvMajor.value), pv.pvMinor.value)
-
-  /** Shelley's failure as the flat one, its outputs and values in their stored forms. */
-  def flatShelleyOf[E <: EraTag](f: ShelleyUtxoPredFailure[E])(
-      ppup: PpupPredFailure[E] => PpupFailure
-  )(using s: StoredTxOut[E]): UtxoFailure = f match
-    case ShelleyUtxoPredFailure.BadInputsUTxO(ins) =>
-      UtxoFailure.BadInputs(ins.toSortedSet.unsorted)
-    case ShelleyUtxoPredFailure.ExpiredUTxO(m)   => UtxoFailure.ExpiredUTxO(mismatch(m)(identity))
-    case ShelleyUtxoPredFailure.MaxTxSizeUTxO(m) => UtxoFailure.MaxTxSize(mismatch(m)(identity))
-    case ShelleyUtxoPredFailure.InputSetEmptyUTxO() => UtxoFailure.InputSetEmpty
-    case ShelleyUtxoPredFailure.FeeTooSmallUTxO(m)  => UtxoFailure.FeeTooSmall(mismatch(m)(_.value))
-    case ShelleyUtxoPredFailure.ValueNotConservedUTxO(m) =>
-      UtxoFailure.ValueNotConserved(mismatch(m)(s.storedValue))
-    case ShelleyUtxoPredFailure.WrongNetwork(n, as) =>
-      UtxoFailure.WrongNetwork(n.wire, as.toSortedSet.unsorted.map(_.raw))
-    case ShelleyUtxoPredFailure.WrongNetworkWithdrawal(n, as) =>
-      UtxoFailure.WrongNetworkWithdrawal(n.wire, as.toSortedSet.unsorted.map(rewardAccount))
-    case ShelleyUtxoPredFailure.OutputTooSmallUTxO(outs) =>
-      UtxoFailure.OutputTooSmall(outs.toList.toVector.map(s.toStored))
-    case ShelleyUtxoPredFailure.UpdateFailure(p) => UtxoFailure.Update(ppup(p))
-    case ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs) =>
-      UtxoFailure.OutputBootAddrAttrsTooBig(outs.toList.toVector.map(s.toStored))
-
-  /** Allegra's failure as the flat one; its outputs too big with the sizes 0 and 0, which the
-    * reference's does not carry.
-    */
-  def flatAllegraOf[E <: EraTag](f: AllegraUtxoPredFailure[E])(
-      ppup: PpupPredFailure[E] => PpupFailure
-  )(using s: StoredTxOut[E]): UtxoFailure = f match
-    case AllegraUtxoPredFailure.BadInputsUTxO(ins) =>
-      UtxoFailure.BadInputs(ins.toSortedSet.unsorted)
-    case AllegraUtxoPredFailure.OutsideValidityIntervalUTxO(vi, slot) =>
-      UtxoFailure.OutsideValidityInterval(vi.invalidBefore, vi.invalidHereafter, slot)
-    case AllegraUtxoPredFailure.MaxTxSizeUTxO(m)    => UtxoFailure.MaxTxSize(mismatch(m)(identity))
-    case AllegraUtxoPredFailure.InputSetEmptyUTxO() => UtxoFailure.InputSetEmpty
-    case AllegraUtxoPredFailure.FeeTooSmallUTxO(m)  => UtxoFailure.FeeTooSmall(mismatch(m)(_.value))
-    case AllegraUtxoPredFailure.ValueNotConservedUTxO(m) =>
-      UtxoFailure.ValueNotConserved(mismatch(m)(s.storedValue))
-    case AllegraUtxoPredFailure.WrongNetwork(n, as) =>
-      UtxoFailure.WrongNetwork(n.wire, as.toSortedSet.unsorted.map(_.raw))
-    case AllegraUtxoPredFailure.WrongNetworkWithdrawal(n, as) =>
-      UtxoFailure.WrongNetworkWithdrawal(n.wire, as.toSortedSet.unsorted.map(rewardAccount))
-    case AllegraUtxoPredFailure.OutputTooSmallUTxO(outs) =>
-      UtxoFailure.OutputTooSmall(outs.toList.toVector.map(s.toStored))
-    case AllegraUtxoPredFailure.UpdateFailure(p) => UtxoFailure.Update(ppup(p))
-    case AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs) =>
-      UtxoFailure.OutputBootAddrAttrsTooBig(outs.toList.toVector.map(s.toStored))
-    case AllegraUtxoPredFailure.OutputTooBigUTxO(outs) =>
-      UtxoFailure.OutputTooBig(outs.toList.toVector.map(o => (0, 0, s.toStored(o))))
 
   // ---- builders of bodies' fields
 
@@ -860,7 +794,9 @@ class ShelleyEraUtxoSuite
     import RuleT.given
     import Caps.given
     ShelleyUtxo.utxoInductive[F, Shelley](env, tx, context)
-  protected def project(f: Rec): UtxoFailure = flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
+  protected def mempoolEra: LedgerMempoolEra[Shelley] = LedgerMempoolEra.SShelley
+  protected def utxowOf: UtxowPredFailure[Shelley] =:= ShelleyUtxowPredFailure[Shelley] = summon
+  protected def kindOf(f: Rec): Kind = shelleyKindOf(f)
   protected def told(e: ShelleyUtxoEvent[Shelley]): Told = e match
     case ShelleyUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
     case ShelleyUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
@@ -900,7 +836,9 @@ class AllegraEraUtxoSuite
     import RuleT.given
     import Caps.given
     AllegraUtxo.utxoTransition[F, Allegra](env, tx, context)
-  protected def project(f: Rec): UtxoFailure = flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
+  protected def mempoolEra: LedgerMempoolEra[Allegra] = LedgerMempoolEra.SAllegra
+  protected def utxowOf: UtxowPredFailure[Allegra] =:= ShelleyUtxowPredFailure[Allegra] = summon
+  protected def kindOf(f: Rec): Kind = allegraKindOf(f)
   protected def told(e: AllegraUtxoEvent[Allegra]): Told = e match
     case AllegraUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
     case AllegraUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
@@ -946,7 +884,9 @@ class MaryEraUtxoSuite
     import RuleT.given
     import Caps.given
     AllegraUtxo.utxoTransition[F, Mary](env, tx, context)
-  protected def project(f: Rec): UtxoFailure = flatAllegraOf[Mary](f)(flatPpupOf[Mary])
+  protected def mempoolEra: LedgerMempoolEra[Mary] = LedgerMempoolEra.SMary
+  protected def utxowOf: UtxowPredFailure[Mary] =:= ShelleyUtxowPredFailure[Mary] = summon
+  protected def kindOf(f: Rec): Kind = allegraKindOf(f)
   protected def told(e: AllegraUtxoEvent[Mary]): Told = e match
     case AllegraUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
     case AllegraUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)

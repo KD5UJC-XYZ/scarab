@@ -25,7 +25,7 @@
   },
   "def node.ntc.LedgerFailureCbor.alonzo": {
    "class": "Mirror",
-   "digest": "eb120ff5bc18b1ac",
+   "digest": "ec69281123b6fe0a",
    "evidence": [
     "LedgerFailureCborSuite",
     "EarlierMempoolDifferentialSuite",
@@ -91,7 +91,7 @@
   },
   "def node.ntc.LedgerFailureCbor.babbage": {
    "class": "Mirror",
-   "digest": "e937afcec588a8fb",
+   "digest": "075afd85ac25bbf5",
    "evidence": [
     "LedgerFailureCborSuite",
     "EarlierMempoolDifferentialSuite",
@@ -168,9 +168,53 @@
     }
    ]
   },
+  "def node.ntc.LedgerFailureCbor.utxosAlonzo": {
+   "class": "Mirror",
+   "digest": "c94f7c97960e83ec",
+   "evidence": [
+    "AlonzoPlutusContextRefusalsSuite",
+    "ContextMatrixSuite"
+   ],
+   "note": "EncCBOR (AlonzoUtxosPredFailure AlonzoEra)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxos.hs",
+     "lines": [
+      353,
+      356
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ValidationTagMismatch"
+    }
+   ]
+  },
+  "def node.ntc.LedgerFailureCbor.utxosBabbage": {
+   "class": "Mirror",
+   "digest": "6a1acce3311c1d84",
+   "evidence": [
+    "BabbagePlutusContextRefusalsSuite",
+    "ContextMatrixSuite"
+   ],
+   "note": "EncCBOR (AlonzoUtxosPredFailure BabbageEra)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxos.hs",
+     "lines": [
+      353,
+      356
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ValidationTagMismatch"
+    }
+   ]
+  },
   "object node.ntc.LedgerFailureCbor": {
    "class": "Mirror",
-   "digest": "94a8d559858197d8",
+   "digest": "8de66e1159795276",
    "evidence": [
     "ReferenceRefusalSuite"
    ],

@@ -13,14 +13,12 @@ import xyz.kd5ujc.scarab.ledger.{
   Horizon,
   LedgerDefect,
   LedgerDecodeError,
-  LedgerFailure,
   ProtocolParams,
   TestLedger,
   Tx as FlatTx,
   TxEnv,
   TxOut as FlatTxOut,
-  Utxo,
-  UtxoFailure
+  Utxo
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -30,19 +28,23 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoPredFailure,
   AlonzoUtxosEvent,
   AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
   EmbedPpupInUtxos,
   EmbedUtxosInUtxo,
   InjectUtxoFailure,
   InjectUtxosFailure,
+  LedgerMempoolEra,
+  ShelleyLedgerPredFailure,
   ShelleyPpupPredFailure,
   ShelleyUtxoPredFailure,
+  ShelleyUtxowPredFailure,
   UtxoContext,
   UtxoEnv,
   UtxoStateDefect
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, Test, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, UTxOState, UtxoTables}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
@@ -262,20 +264,27 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       case Left(failures) => failures
       case Right(_)       => fail(s"${j.name}: not refused")
 
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatOf))),
-      Some(ProtocolEra.Alonzo)
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
+    LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SAlonzo,
+      eraFailures(j).map(f =>
+        ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+          AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+            ShelleyUtxowPredFailure.UtxoFailure(f)
+          )
+        )
+      )
     )
 
   /** The names of the failures, in their order. */
   private def names(o: Outcome): List[String] = o match
     case Outcome.Refused(fs) =>
       fs.map {
-        case Seen.Utxo(f)                  => f.productPrefix
-        case Seen.Collected(_)             => "CollectErrors"
-        case Seen.PassedUnexpectedly(_)    => "PassedUnexpectedly"
-        case Seen.FailedUnexpectedly(_, _) => "FailedUnexpectedly"
+        case Seen.Utxo(AlonzoUtxoPredFailure.UtxosFailure(u)) => u.productPrefix
+        case Seen.Utxo(f)                                     => f.productPrefix
+        case Seen.Collected(_)                                => "CollectErrors"
+        case Seen.PassedUnexpectedly(_)                       => "PassedUnexpectedly"
+        case Seen.FailedUnexpectedly(_, _)                    => "FailedUnexpectedly"
       }
     case Outcome.Accepted(_, _) => Nil
 
@@ -372,14 +381,14 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     assertEquals(
       refused,
       Vector(
-        "utxo-bootstrap-attributes-too-big" -> List("OutputTooBig"),
-        "utxo-collateral-script-locked" -> List("ScriptsNotPaid"),
-        "utxo-collateral-non-ada" -> List("CollateralContainsNonAda"),
+        "utxo-bootstrap-attributes-too-big" -> List("OutputTooBigUTxO"),
+        "utxo-collateral-script-locked" -> List("ScriptsNotPaidUTxO"),
+        "utxo-collateral-non-ada" -> List("CollateralContainsNonADA"),
         "utxo-body-network-id-wrong" -> List("WrongNetworkInTxBody"),
-        "utxo-mint-units-too-big" -> List("ExUnitsTooBig"),
-        "fee-too-small" -> List("FeeTooSmall"),
-        "deleg-stake-key-registered" -> List("ValueNotConserved"),
-        "ppup-non-genesis-proposer" -> List("Update"),
+        "utxo-mint-units-too-big" -> List("ExUnitsTooBigUTxO"),
+        "fee-too-small" -> List("FeeTooSmallUTxO"),
+        "deleg-stake-key-registered" -> List("ValueNotConservedUTxO"),
+        "ppup-non-genesis-proposer" -> List("UpdateFailure"),
         "utxos-empty-script-set-invalid" -> List("PassedUnexpectedly")
       )
     )
@@ -453,16 +462,19 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
         case Outcome.Accepted(_, _) => Nil
       // each predicate the reference measured, as the era's UTXO reports it under the build
       val attributes = failures.exists {
-        case UtxoFailure.OutputTooBig(outs) =>
-          build == ReferenceBuild.Release11_1 && outs.forall((a, b, _) => a == 0 && b == 0)
-        case UtxoFailure.OutputBootAddrAttrsTooBig(_) => build != ReferenceBuild.Release11_1
-        case _                                        => false
+        case AlonzoUtxoPredFailure.OutputTooBigUTxO(outs) =>
+          build == ReferenceBuild.Release11_1 && outs.toList.forall((a, b, _) => a == 0 && b == 0)
+        case AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(_) =>
+          build != ReferenceBuild.Release11_1
+        case _ => false
       }
       val addresses = failures.exists {
-        case UtxoFailure.WrongNetwork(_, _) => true; case _ => false
+        case AlonzoUtxoPredFailure.WrongNetwork(_, _) => true
+        case _                                        => false
       }
       val collateral = failures.exists {
-        case UtxoFailure.TooManyCollateralInputs(_) => true; case _ => false
+        case AlonzoUtxoPredFailure.TooManyCollateralInputs(_) => true
+        case _                                                => false
       }
       // the bootstrap attributes and the networks are checked on the signal alone
       // (`runTestOnSignal`, `Alonzo/Rules/Utxo.hs:551, 556`, cardano-ledger f649f975)
@@ -511,14 +523,14 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     assertEquals(
       names(o),
       List(
-        "FeeTooSmall",
+        "FeeTooSmallUTxO",
         "InsufficientCollateral",
         "NoCollateralInputs",
-        "BadInputs",
-        "OutputTooSmall",
-        "OutputTooBig",
-        "MaxTxSize",
-        "ExUnitsTooBig"
+        "BadInputsUTxO",
+        "OutputTooSmallUTxO",
+        "OutputTooBigUTxO",
+        "MaxTxSizeUTxO",
+        "ExUnitsTooBigUTxO"
       ).reverse
     )
   }
@@ -532,7 +544,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       name =>
         // under every build and both policies: the fee's failure alone, no script asked for
         val j = withParams(v1Judged(caseNamed(name)))(_.copy(minFeeA = BigInt(10).pow(9)))
-        assertEquals(names(everyWay(j, Some(never))), List("FeeTooSmall"), name)
+        assertEquals(names(everyWay(j, Some(never))), List("FeeTooSmallUTxO"), name)
     }
   }
 
@@ -548,10 +560,10 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     def withCollateral(out: FlatTxOut) = withKnown(base, base.known.updated(in, out))
     assertEquals(
       names(everyWay(withCollateral(output(scriptAddress(9), coin)))),
-      List("ScriptsNotPaid")
+      List("ScriptsNotPaidUTxO")
     )
     val withAsset = withCollateral(output(keyAddress(1), coin, asset = true))
-    assertEquals(names(everyWay(withAsset)), List("CollateralContainsNonAda"))
+    assertEquals(names(everyWay(withAsset)), List("CollateralContainsNonADA"))
     // the failure names the collateral's balance, its asset among it (`sumAllValue`)
     eraFailures(withAsset).toList match
       case List(AlonzoUtxoPredFailure.CollateralContainsNonADA(v)) =>
@@ -563,7 +575,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     val short = withCollateral(output(keyAddress(1), BigInt(1), asset = true))
     assertEquals(
       names(everyWay(short)),
-      List("InsufficientCollateral", "CollateralContainsNonAda").reverse
+      List("InsufficientCollateral", "CollateralContainsNonADA").reverse
     )
     val none = withBody(plain)(_.filterNot(f => isKey(13)(f._1)))
     assertEquals(
@@ -579,15 +591,15 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     val slot = TestLedger.env.slot
     assertEquals(
       names(everyWay(withBody(plain)(put(8, uint(slot + 1))))),
-      List("OutsideValidityInterval")
+      List("OutsideValidityIntervalUTxO")
     )
     assertEquals(
       names(everyWay(withBody(plain)(put(3, uint(slot))))),
-      List("OutsideValidityInterval")
+      List("OutsideValidityIntervalUTxO")
     )
     assert(
       names(everyWay(withBody(plain)(put(0, leaf(CborValue.Arr(Vector.empty))))))
-        .contains("InputSetEmpty")
+        .contains("InputSetEmptyUTxO")
     )
     // a spent input missing: UTXO's failures, and no translation failure of the scripts' context,
     // which Alonzo's UTXOS does not record (`isNotBadTranslation`, `Alonzo/Rules/Utxos.hs:178-187`,
@@ -598,7 +610,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     val missing = withKnown(base, base.known - spent)
     val ev = missing.ctx.evaluator
     val era = eraOutcome(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev)
-    assertEquals(names(era), List("BadInputs", "ValueNotConserved").reverse)
+    assertEquals(names(era), List("BadInputsUTxO", "ValueNotConservedUTxO").reverse)
     eraJudgment(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev) match
       case Left(failures) =>
         failures.toList match
@@ -658,7 +670,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       eraJudgment(j.copy(epochInfo = bounded(slot)), validation, build, j.ctx.evaluator) match
         case Left(fs) =>
           assertEquals(
-            fs.toList.map(flatUtxoOf).collect { case Right(UtxoFailure.OutsideForecast(s)) => s },
+            fs.toList.collect { case AlonzoUtxoPredFailure.OutsideForecast(s) => s },
             List(end),
             s"$build $validation"
           )
@@ -679,8 +691,8 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     eraJudgment(among, TxEnv.Validation.All, ReferenceBuild.Release11_1, among.ctx.evaluator) match
       case Left(fs) =>
         assertEquals(
-          fs.toList.map(f => flatUtxoOf(f).map(_.productPrefix)),
-          List("OutsideValidityInterval", "OutsideForecast", "FeeTooSmall").reverse.map(Right(_))
+          fs.toList.map(_.productPrefix),
+          List("OutsideValidityIntervalUTxO", "OutsideForecast", "FeeTooSmallUTxO").reverse
         )
       case Right(_) => fail("not refused")
   }
@@ -857,7 +869,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     assertEquals(names(everyWay(withParams(short)(_.copy(coinsPerUTxOWord = perWord)))), Nil)
     val over = withParams(short)(_.copy(coinsPerUTxOWord = perWord + 1))
     assert(words * (perWord + 1) > coin, s"$coin")
-    assertEquals(names(everyWay(over)), List("OutputTooSmall"))
+    assertEquals(names(everyWay(over)), List("OutputTooSmallUTxO"))
     eraFailures(over).toList match
       case List(AlonzoUtxoPredFailure.OutputTooSmallUTxO(small)) =>
         assertEquals(small.toList, List(byron))

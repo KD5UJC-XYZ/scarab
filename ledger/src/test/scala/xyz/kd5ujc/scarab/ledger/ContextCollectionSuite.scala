@@ -117,8 +117,6 @@ class ContextCollectionSuite extends FunSuite:
         errors.head,
         CollectError.NoRedeemer(Purpose.Spending(19999, inputs(19999), output))
       )
-      val predicate = PredicateFailure.utxo(UtxoFailure.Utxos(UtxosFailure.CollectErrors(errors)))
-      assert(predicate.detail.startsWith("CollectErrors: no redeemer"))
       errors
     }
     assertEquals(

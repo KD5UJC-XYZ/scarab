@@ -15,8 +15,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   PlutusCase,
   PosixClock,
-  PpupFailure,
-  PredicateFailure,
   ProtocolParams,
   TestLedger,
   TranslationError,
@@ -25,23 +23,26 @@ import xyz.kd5ujc.scarab.ledger.{
   TxIn,
   TxOut as FlatTxOut,
   Update as StoredUpdate,
-  UtxoFailure,
-  UtxosFailure,
   ParamUpdate
 }
 import xyz.kd5ujc.scarab.ledger.era.AlonzoRecorded.Verdict
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxo,
   AlonzoUtxoEvent,
+  AlonzoUtxoPredFailure,
+  AlonzoUtxos,
   AlonzoUtxosEvent,
   AlonzoUtxosPredFailure,
-  AlonzoUtxo,
-  AlonzoUtxos,
+  AlonzoUtxowPredFailure,
   FailureDescription,
+  LedgerMempoolEra,
   PpupEnv,
+  ShelleyLedgerPredFailure,
   ShelleyPpup,
   ShelleyPpupEvent,
   ShelleyPpupPredFailure,
+  ShelleyUtxowPredFailure,
   TagMismatchDescription,
   TranslationOrigin,
   UtxoStateDefect,
@@ -64,7 +65,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{SlotNo, UtxoTables}
-import xyz.kd5ujc.scarab.node.mempool.Rejection
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ScarabEvaluator, ScriptEvaluator}
@@ -107,6 +108,19 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     e.fold(x => fail(s"$what: $x"), identity)
 
   private def slotNo(n: BigInt): SlotNo = right(s"slot $n")(SlotNo.fromBigInt(n))
+  private def epochNo(n: BigInt): EpochNo = right(s"epoch $n")(EpochNo.fromBigInt(n))
+  private def protVerOf(major: Int, minor: Long): ProtVer =
+    ProtVer(
+      Version.mkVersion(major).getOrElse(fail(s"version $major")),
+      xyz.kd5ujc.scarab.ledger.Unsigned
+        .wrapping[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32](BigInt(minor))
+    )
+  private def asLedger(f: URec): ShelleyLedgerPredFailure[Alonzo] =
+    ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+      AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+        ShelleyUtxowPredFailure.UtxoFailure(AlonzoUtxoPredFailure.UtxosFailure(f))
+      )
+    )
 
   // ---- the era rules, run in one judgment
 
@@ -224,24 +238,14 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     case NoCostModel(language: xyz.kd5ujc.scarab.plutus.PlutusLanguage)
     case BadTranslation(error: TranslationError)
 
-  /** A failure of PPUP or UTXOS: PPUP's as the flat failure (whose projection it is), the scripts'
-    * by their verdict, each failing script by its cause and request.
+  /** A failure of PPUP or UTXOS: PPUP's as the era failure, the scripts' by their verdict, each
+    * failing script by its cause and request.
     */
   private enum Seen:
-    case Ppup(failure: PpupFailure)
+    case Ppup(failure: ShelleyPpupPredFailure[Alonzo])
     case Collected(errors: List[Collect])
     case PassedUnexpectedly(flag: Boolean)
     case FailedUnexpectedly(flag: Boolean, failures: List[(EraUtxoRun.Cause, Option[EvalRequest])])
-
-  private def flatPpupOf(f: ShelleyPpupPredFailure[Alonzo]): PpupFailure = f match
-    case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
-      PpupFailure.NonGenesisUpdate(
-        xyz.kd5ujc.scarab.ledger.Mismatch(m.supplied.map(_.bytes), m.expected.map(_.bytes))
-      )
-    case ShelleyPpupPredFailure.PPUpdateWrongEpoch(c, e, vp) =>
-      PpupFailure.PPUpdateWrongEpoch(c.toBigInt, e.toBigInt, vp)
-    case ShelleyPpupPredFailure.PVCannotFollowPPUP(pv) =>
-      PpupFailure.PVCannotFollow(BigInt(pv.pvMajor.value), pv.pvMinor.value)
 
   /** A purpose's tag and index, of the scripts the body needs (`getScriptsNeeded`) whose item it
     * names, as `AlonzoPlutusContextRefusalsSuite` reads them.
@@ -265,7 +269,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
 
   private def seenOf(needed: Vector[AlonzoPlutusPurpose[AsIxItem, Alonzo]])(f: URec): Seen =
     f match
-      case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Ppup(flatPpupOf(p))
+      case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Ppup(p)
       case AlonzoUtxosPredFailure.CollectErrors(es) =>
         Seen.Collected(es.toList.map {
           case CollectError.NoRedeemer(purpose) => purposeIx(needed, purpose)
@@ -377,30 +381,6 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     typedRun(j, TxEnv.Validation.All, ScarabEvaluator.default)._3 match
       case Right(Left(failures)) => failures
       case other                 => fail(s"${j.name}: not refused: $other")
-
-  /** An era failure of UTXOS or PPUP as the flat failure the node's refusal encoder writes, as the
-    * era encoder of Conway's failures projects a script's failure (`ConwayFailureCbor`): its cause
-    * and its request.
-    */
-  private def flatOf(f: URec): PredicateFailure = f match
-    case AlonzoUtxosPredFailure.UpdateFailure(p) =>
-      PredicateFailure.utxo(UtxoFailure.Update(flatPpupOf(p)))
-    case AlonzoUtxosPredFailure.ValidationTagMismatch(flag, description) =>
-      PredicateFailure.utxo(
-        UtxoFailure.Utxos(
-          UtxosFailure.ValidationTagMismatch(
-            flag == IsPhase2Valid.Phase2Valid,
-            description match
-              case TagMismatchDescription.PassedUnexpectedly => None
-              case TagMismatchDescription.FailedUnexpectedly(fs) =>
-                Some(fs.toList.toVector.map { case FailureDescription.PlutusFailure(cause, pwc) =>
-                  xyz.kd5ujc.scarab.ledger
-                    .PlutusFailure(cause, Bytes.empty, Some(PlutusWithContext.evalRequest(pwc)))
-                })
-          )
-        )
-      )
-    case AlonzoUtxosPredFailure.CollectErrors(es) => fail(s"not encoded here: $es")
 
   private def typedOutcome(
       j: Judged,
@@ -566,7 +546,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   )
 
   /** PPUP's outcome: its failures, or the governance state after as the node stores it. */
-  private type PpupOutcome = Either[List[PpupFailure], StoredGov]
+  private type PpupOutcome = Either[List[ShelleyPpupPredFailure[Alonzo]], StoredGov]
 
   private def typedPpup(c: PpupCase): PpupOutcome =
     // the proposal as a body's decoder read it, or as read from its stored form
@@ -575,7 +555,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val pp = PParams[Alonzo](right(s"${c.name} parameters")(AlonzoPParams.fromStored(c.pp)))
     PpupRun.run(c.globals, PpupEnv(slotNo(c.slot), pp, c.genDelegs), Some(kept), gov) match
       case Left(defect)                  => fail(s"${c.name}: era defect $defect")
-      case Right(Left(failures))         => Left(failures.toList.map(flatPpupOf))
+      case Right(Left(failures))         => Left(failures.toList)
       case Right(Right((after, events))) =>
         // `tellEvent $ PpupNewEpoch nextEpochNo`, once
         assertEquals(
@@ -619,7 +599,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     )
     typed
 
-  private def ok[A](a: A): Either[List[PpupFailure], A] = Right(a)
+  private def ok[A](a: A): Either[List[ShelleyPpupPredFailure[Alonzo]], A] = Right(a)
 
   private val g = TestLedger.globals
   // epochs of 100 slots, a stability window of 3k/f = 12: in epoch 5 (slots 500 to 599) the point of
@@ -671,11 +651,15 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     import xyz.kd5ujc.scarab.ledger.VotingPeriod.*
     assertEquals(
       ppupBoth(crafted("next before", tooLate5 - 1, update(6, 1 -> p))),
-      Left(List(PpupFailure.PPUpdateWrongEpoch(5, 6, VoteForThisEpoch)))
+      Left(
+        List(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epochNo(5), epochNo(6), VoteForThisEpoch))
+      )
     )
     assertEquals(
       ppupBoth(crafted("this at", tooLate5, update(5, 1 -> p))),
-      Left(List(PpupFailure.PPUpdateWrongEpoch(5, 5, VoteForNextEpoch)))
+      Left(
+        List(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epochNo(5), epochNo(5), VoteForNextEpoch))
+      )
     )
     // the first slot of the epoch and its last
     assertEquals(ppupBoth(crafted("first slot", 500, update(5, 1 -> p))).isRight, true)
@@ -711,11 +695,8 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       ppupBoth(crafted("non-genesis", 510, u).copy(genDelegs = delegs(1, 2, 3))),
       Left(
         List(
-          PpupFailure.NonGenesisUpdate(
-            xyz.kd5ujc.scarab.ledger.Mismatch(
-              Set(genesis(1).bytes, genesis(9).bytes),
-              Set(1, 2, 3).map(genesis(_).bytes)
-            )
+          ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Alonzo](
+            Mismatch(Set(genesis(1), genesis(9)), Set(1, 2, 3).map(genesis))
           )
         )
       )
@@ -737,7 +718,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
         ppupBoth(
           crafted(s"cannot ($major, $minor)", 510, update(5, 1 -> proposal(protVer(major, minor))))
         ),
-        Left(List(PpupFailure.PVCannotFollow(major, minor)))
+        Left(List(ShelleyPpupPredFailure.PVCannotFollowPPUP[Alonzo](protVerOf(major, minor))))
       )
     }
     // six delegates, two of them with versions that cannot follow: the first by key hash is named,
@@ -753,7 +734,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     )
     assertEquals(
       ppupBoth(crafted("two that cannot follow", 510, mixed)),
-      Left(List(PpupFailure.PVCannotFollow(6, 2)))
+      Left(List(ShelleyPpupPredFailure.PVCannotFollowPPUP[Alonzo](protVerOf(6, 2))))
     )
   }
 
@@ -767,11 +748,15 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       ppupBoth(crafted("all three", 510, u).copy(genDelegs = delegs(1))).leftMap(_.reverse),
       Left(
         List(
-          PpupFailure.NonGenesisUpdate(
-            xyz.kd5ujc.scarab.ledger.Mismatch(Set(genesis(9).bytes), Set(genesis(1).bytes))
+          ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Alonzo](
+            Mismatch(Set(genesis(9)), Set(genesis(1)))
           ),
-          PpupFailure.PVCannotFollow(7, 1),
-          PpupFailure.PPUpdateWrongEpoch(5, 7, VoteForThisEpoch)
+          ShelleyPpupPredFailure.PVCannotFollowPPUP[Alonzo](protVerOf(7, 1)),
+          ShelleyPpupPredFailure.PPUpdateWrongEpoch[Alonzo](
+            epochNo(5),
+            epochNo(7),
+            VoteForThisEpoch
+          )
         )
       )
     )
@@ -938,14 +923,9 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val alone = refusals.filter(_.families.forall(f => f == Family.UTXOS || f == Family.PPUP))
     assertEquals(alone.map(_.judged.name.split('/').last), refused.map(_._1.split('/').last))
     alone.foreach { r =>
-      val failures = typedFailures(r.judged).map(flatOf)
+      val failures = typedFailures(r.judged).map(asLedger)
       assertEquals(
-        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-          Rejection.Ledger(
-            xyz.kd5ujc.scarab.ledger.LedgerFailure.Rejected(r.judged.flat.body.id, failures)
-          ),
-          Some(ProtocolEra.Alonzo)
-        ),
+        LedgerFailureCbor.applyTxError(LedgerMempoolEra.SAlonzo, failures),
         Right(r.reason),
         r.judged.name
       )
@@ -971,16 +951,13 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       case Outcome.Refused(List(Seen.Ppup(f))) => f
       case other                               => fail(s"not one failure of PPUP: $other")
     failure match
-      case PpupFailure.NonGenesisUpdate(m) =>
+      case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
         assertEquals(m.supplied.size, 1)
-        assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet.map(_.bytes))
+        assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet)
       case other => fail(s"not NonGenesisUpdatePPUP: $other")
-    val encoded = xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(
-        xyz.kd5ujc.scarab.ledger.LedgerFailure
-          .Rejected(r.judged.flat.body.id, PredicateFailure.utxo(UtxoFailure.Update(failure)))
-      ),
-      Some(ProtocolEra.Alonzo)
+    val encoded = LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SAlonzo,
+      NonEmptyChain.one(asLedger(AlonzoUtxosPredFailure.UpdateFailure(failure)))
     )
     assertEquals(encoded, Right(r.reason))
   }
@@ -1133,8 +1110,8 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       case Right(judged) => judged
 
   private val nonGenesis = Seen.Ppup(
-    PpupFailure.NonGenesisUpdate(
-      xyz.kd5ujc.scarab.ledger.Mismatch(Set(genesis(1).bytes), Set.empty)
+    ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Alonzo](
+      Mismatch(Set(genesis(1)), Set.empty)
     )
   )
 
@@ -1167,9 +1144,9 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       Outcome.Refused(
         List(
           Seen.Ppup(
-            PpupFailure.PPUpdateWrongEpoch(
-              10,
-              11,
+            ShelleyPpupPredFailure.PPUpdateWrongEpoch[Alonzo](
+              epochNo(10),
+              epochNo(11),
               xyz.kd5ujc.scarab.ledger.VotingPeriod.VoteForThisEpoch
             )
           )

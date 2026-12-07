@@ -20,6 +20,10 @@ class SpendingDatumSuite extends FunSuite:
     case Supplied extends Mode("supplied-witness")
     case None extends Mode("no-datum")
 
+  private enum Phase1:
+    case MissingRequiredDatums(hashes: Set[Bytes], received: Set[Bytes])
+    case UnspendableUTxONoDatumHash(inputs: Set[TxIn])
+
   private def field[A: Decoder](json: Json, name: String): A =
     json.hcursor.get[A](name).fold(error => fail(error.message), identity)
 
@@ -44,18 +48,18 @@ class SpendingDatumSuite extends FunSuite:
       .getOrElse(fail("unresolved spending purpose"))
     val allInputs = c.spent ++ c.collateral
 
-    val phase1: Option[UtxowFailure] = mode match
+    val phase1: Option[Phase1] = mode match
       case Mode.Missing =>
         val hashes = c.spent.values
           .flatMap(_.datum match
             case Datum.Hash(hash) => Some(hash)
             case _                => Option.empty[Bytes])
           .toSet
-        Some(UtxowFailure.MissingRequiredDatums(hashes, Set.empty))
+        Some(Phase1.MissingRequiredDatums(hashes, Set.empty))
       case Mode.None if language != PlutusLanguage.V3 =>
         purpose match
           case Purpose.Spending(_, input, _) =>
-            Some(UtxowFailure.UnspendableUTxONoDatumHash(Set(input)))
+            Some(Phase1.UnspendableUTxONoDatumHash(Set(input)))
           case _ => fail("not spending")
       case _ => None
 
@@ -91,12 +95,12 @@ class SpendingDatumSuite extends FunSuite:
     }
     (r.phase1, failures) match
       case (
-            Some(UtxowFailure.MissingRequiredDatums(hashes, received)),
+            Some(Phase1.MissingRequiredDatums(hashes, received)),
             Vector(L.ConwayUtxowFailure(W.MissingRequiredDatums(missing, supplied)))
           ) =>
         assertEquals((missing.toSortedSet.toSet, supplied), (hashes, received))
       case (
-            Some(UtxowFailure.UnspendableUTxONoDatumHash(inputs)),
+            Some(Phase1.UnspendableUTxONoDatumHash(inputs)),
             Vector(L.ConwayUtxowFailure(W.UnspendableUTxONoDatumHash(unspendable)))
           ) =>
         assertEquals(unspendable.toSortedSet.toSet, inputs)

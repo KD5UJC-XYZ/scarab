@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Certificate,
   Credential as FlatCredential,
   PosixClock,
-  PredicateFailure,
   Ptr,
   TestLedger,
   TxEnv,
@@ -155,28 +154,15 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   // ---- the failures compared as one type
 
   /** A failure of LEDGER: UTXOW's as `AlonzoUtxowSuite` sees it, DELEGS's and LEDGER's own as the
-    * flat failure.
+    * era failure.
     */
   private enum LSeen:
     case Utxow(seen: WSeen)
-    case Other(failure: PredicateFailure)
-
-  /** An era failure of LEDGER as the flat failure the node's refusal encoder writes, each family
-    * matched on a value typed at Alonzo.
-    */
-  private def flatLOf(j: Judged)(f: Rec): PredicateFailure = f match
-    case ShelleyLedgerPredFailure.UtxowFailure(w)  => flatWOf(j)(w)
-    case ShelleyLedgerPredFailure.DelegsFailure(d) => EraDelegsRun.flatOf[Alonzo](d)
-    case ShelleyLedgerPredFailure.ShelleyWithdrawalsMissingAccounts(m) =>
-      PredicateFailure.WithdrawalsMissingAccounts(m.map((a, c) => rewardAccount(a) -> c.value))
-    case ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals(ms) =>
-      PredicateFailure.IncompleteWithdrawals(
-        ms.toSortedMap.toMap.map((a, m) => rewardAccount(a) -> mismatch(m)(_.value))
-      )
+    case Other(failure: Rec)
 
   private def lseenOf(j: Judged)(f: Rec): LSeen = f match
     case ShelleyLedgerPredFailure.UtxowFailure(w) => LSeen.Utxow(wseenOf(j)(w))
-    case other                                    => LSeen.Other(flatLOf(j)(other))
+    case other                                    => LSeen.Other(other)
 
   private def ledgerOf(f: ShelleyLedgersPredFailure[Alonzo]): Rec = f match
     case ShelleyLedgersPredFailure.LedgerFailure(l) => l
@@ -357,13 +343,17 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       Some(ProtocolEra.Alonzo)
     )
 
+  private def utxowName(f: AlonzoUtxowPredFailure[Alonzo]): String = f match
+    case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s) => s.productPrefix
+    case other                                                     => other.productPrefix
+
   /** The names of the failures in their order: UTXO's as `UTXO`, the others their rule's. */
   private def names(o: Outcome): List[String] = o match
     case Outcome.Refused(fs) =>
       fs.map {
-        case LSeen.Utxow(WSeen.Own(f))  => f.productPrefix
+        case LSeen.Utxow(WSeen.Own(f))  => utxowName(f)
         case LSeen.Utxow(WSeen.Utxo(_)) => "UTXO"
-        case LSeen.Other(f)             => f.ruleName
+        case LSeen.Other(f)             => f.productPrefix
       }
     case Outcome.Accepted(_, _) => Nil
 
@@ -479,8 +469,8 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     refusals.foreach(r => assertEquals(refusalItem(r.judged), Right(r.reason), r.judged.name))
     val certificates = outcomes.collect {
       case (r, Outcome.Refused(fs), _) if fs.exists {
-            case LSeen.Other(PredicateFailure.Certs(_)) => true
-            case _                                      => false
+            case LSeen.Other(ShelleyLedgerPredFailure.DelegsFailure(_)) => true
+            case _                                                      => false
           } =>
         r.judged.name.split('/').last
     }
@@ -554,7 +544,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     measured.foreach { m =>
       val j = measuredJudged(m)
       everyOutcome(j).foreach((k, o) =>
-        assert(names(o).contains("MissingVKeyWitnesses"), s"${m.name} $k: ${names(o)}")
+        assert(names(o).contains("MissingVKeyWitnessesUTXOW"), s"${m.name} $k: ${names(o)}")
       )
       assert(single(j).isInstanceOf[Outcome.Refused], m.name)
     }
@@ -740,7 +730,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     // signed no more, it is refused under every check for its signatures alone; applied again, its
     // scripts not run, it is accepted, its certificate and withdrawal not judged
     val byPolicy = everyOutcome(j).groupMap(_._1._2)(o => names(o._2)).view.mapValues(_.toSet).toMap
-    assertEquals(byPolicy(TxEnv.Validation.All), Set(List("InvalidWitnesses")))
+    assertEquals(byPolicy(TxEnv.Validation.All), Set(List("InvalidWitnessesUTXOW")))
     assertEquals(byPolicy(TxEnv.Validation.NonStatic), Set(List.empty[String]))
     val o = same(j, TxEnv.Validation.NonStatic, ReferenceBuild.Release11_1)
     o match
