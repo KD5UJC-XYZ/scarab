@@ -86,7 +86,10 @@ class NtcQueryByteStringsSuite extends FunSuite:
       NtcQuery
         .decode(chunkedDRepKeyHash(QueryEra.Dijkstra.index))
         .exists {
-          case NtcQuery.IfCurrent(QueryEra.Dijkstra, LedgerQuery.GetDRepDelegations(dreps)) =>
+          case NtcQuery.IfCurrent(
+                xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra,
+                BlockQuery.GetDRepDelegations(dreps)
+              ) =>
             dreps.size == 3
           case _ => false
         }

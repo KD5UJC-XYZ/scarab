@@ -1,0 +1,50 @@
+{
+ "entries": {
+  "given consensus.EraConsensusConfig.babbage": {
+   "class": "Mirror",
+   "digest": "bda2d4fd5519211c",
+   "note": "partialConsensusConfigBabbage: explicit 3k/f StabilityWindow override for Babbage Praos (erratum 17.3)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      787,
+      799
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "partialConsensusConfigBabbage"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.EraConsensusConfig#candidateNonceWindow",
+    "def consensus.EraConsensusConfig#era",
+    "def consensus.EraConsensusConfig#params",
+    "def consensus.EraConsensusConfig#protocol",
+    "def consensus.EraConsensusConfig.apply",
+    "def consensus.EraConsensusConfig.forEra",
+    "def consensus.EraConsensusConfig.windowFor",
+    "def consensus.EraConsensusConfig.windowForEra",
+    "enum consensus.ConsensusParams",
+    "enum consensus.ConsensusProtocol",
+    "given consensus.EraConsensusConfig.allegra",
+    "given consensus.EraConsensusConfig.alonzo",
+    "given consensus.EraConsensusConfig.conway",
+    "given consensus.EraConsensusConfig.dijkstra",
+    "given consensus.EraConsensusConfig.mary",
+    "given consensus.EraConsensusConfig.shelley",
+    "object consensus.EraConsensusConfig",
+    "trait consensus.EraConsensusConfig",
+    "type consensus.EraConsensusConfig#Window",
+    "type consensus.EraConsensusConfig.Aux"
+   ],
+   "reason": "Scala 3 typeclass encoding per-era consensus protocol, parameter requirements, and candidate-nonce window type (3k/f StabilityWindow vs 4k/f RandomnessWindow) in place of Haskell CardanoNodePartialConsensusConfig / era-ordinal switches (#85 Stage 6b)"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/EraConsensusConfig.scala"
+}

@@ -114,7 +114,9 @@ final case class HardForkConfig(triggers: Map[Era, ForkTrigger], maxMajorProtVer
       mainnet: Boolean
   ): Either[EnvelopeError, Unit] =
     val maxMajor = BigInt(maxMajorProtVer)
-    val checked = if era.usesTPraos then headerMajor else ledgerMajor
+    val checked = era match
+      case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo   => headerMajor
+      case Era.Byron | Era.Babbage | Era.Conway | Era.Dijkstra => ledgerMajor
     for
       _ <- Either.cond(
         era == expected,

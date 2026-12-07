@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Rational}
 import xyz.kd5ujc.scarab.crypto.bls.{ProofOfPossession, VerificationKey}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.{
   Credential,
   DRep,
@@ -26,17 +27,26 @@ object DijkstraAnchor:
     * 9df9f98c): `decodeRecordNamed` of a `Url` (`textDecCBOR 128`, `:679-686`) and a 32-byte hash.
     */
   def decode(n: Node): Result[DijkstraAnchor] =
+    decode(n, ReferenceBuild.Leios)
+
+  /** [[decode]] for `build`. */
+  def decode(n: Node, build: ReferenceBuild): Result[DijkstraAnchor] =
     V12
       .record(n, 2, DecodeField.Anchor)
       .flatMap(xs =>
         (
-          V12.textMax(xs(0), DecodeField.AnchorUrl, 128),
+          V12.textMax(xs(0), DecodeField.AnchorUrl, 128, build),
           V12.bytesN(xs(1), 32, DecodeField.AnchorHash)
         )
           .mapN(DijkstraAnchor(_, _))
       )
 
-  def optional(n: Node): Result[Option[DijkstraAnchor]] = V12.nullable(n)(decode)
+  def optional(n: Node): Result[Option[DijkstraAnchor]] =
+    optional(n, ReferenceBuild.Leios)
+
+  /** [[optional]] for `build`. */
+  def optional(n: Node, build: ReferenceBuild): Result[Option[DijkstraAnchor]] =
+    V12.nullable(n)(decode(_, build))
 
 /** `AccountAddress` (`fromCborAccountAddress`, `Address.hs:913-916`): a byte string, chunked or
   * not, read as an account address in full.
@@ -59,9 +69,13 @@ object DijkstraRelay:
     * `DecCBOR.hs:228-254`); a DNS name a text of at most 128 bytes (`BaseTypes.hs:692-698`).
     */
   def decode(n: Node): Result[DijkstraRelay] =
+    decode(n, ReferenceBuild.Leios)
+
+  /** [[decode]] for `build`. */
+  def decode(n: Node, build: ReferenceBuild): Result[DijkstraRelay] =
     def port(x: Node) = V12.nullable(x)(V12.word16(_, DecodeField.PoolRelay))
     def ip(x: Node, size: Int) = V12.nullable(x)(V12.bytesN(_, size, DecodeField.PoolRelay))
-    def dns(x: Node) = V12.textMax(x, DecodeField.PoolRelay, 128)
+    def dns(x: Node) = V12.textMax(x, DecodeField.PoolRelay, 128, build)
     V12.sum(n, DecodeField.PoolRelay) {
       case t if t == 0 =>
         (4, xs => (port(xs(1)), ip(xs(2), 4), ip(xs(3), 16)).mapN(SingleHostAddr(_, _, _)))
@@ -122,11 +136,20 @@ object DijkstraPoolParams:
     * The result is the number of items read and the parameters.
     */
   def flat(xs: Vector[Node]): Result[(Int, DijkstraPoolParams)] =
-    def at(i: Int): Result[Node] =
-      xs.lift(i).toRight(LedgerDecodeError.ArrayLength(DecodeField.Certificate, 10, xs.size))
+    flat(xs, ReferenceBuild.Leios)
+
+  /** [[flat]] for `build`: release 11.1 (`f649f975` `StakePool.hs:578-589`) reads 9 items starting
+    * pledge at index 2 without a BLS voting-key slot; release 11.2 (`29a7d656`) and Leios
+    * (`9df9f98c` `StakePool.hs:746-772`) read the optional list-or-null voting-key slot at v12.
+    */
+  def flat(xs: Vector[Node], build: ReferenceBuild): Result[(Int, DijkstraPoolParams)] =
     val slot =
-      xs.lift(2).filter(x => V12.isList(x) || x.value == xyz.kd5ujc.scarab.codec.Value.Null)
+      if build == ReferenceBuild.Release11_1 then None
+      else xs.lift(2).filter(x => V12.isList(x) || x.value == xyz.kd5ujc.scarab.codec.Value.Null)
     val extra = if slot.isDefined then 1 else 0
+    val expected = if build == ReferenceBuild.Release11_1 then 9 else 10
+    def at(i: Int): Result[Node] =
+      xs.lift(i).toRight(LedgerDecodeError.ArrayLength(DecodeField.Certificate, expected, xs.size))
     for
       operator <- at(0).flatMap(V12.bytesN(_, 28, DecodeField.PoolOperator))
       vrf <- at(1).flatMap(V12.bytesN(_, 32, DecodeField.PoolVrf))
@@ -139,9 +162,9 @@ object DijkstraPoolParams:
         V12.set(_, DecodeField.PoolOwners)(V12.bytesN(_, 28, DecodeField.PoolOwner))(identity)
       )
       relays <- at(7 + extra).flatMap(
-        V12.list(_, DecodeField.PoolRelay).flatMap(_.traverse(DijkstraRelay.decode))
+        V12.list(_, DecodeField.PoolRelay).flatMap(_.traverse(DijkstraRelay.decode(_, build)))
       )
-      metadata <- at(8 + extra).flatMap(V12.nullable(_)(metadata))
+      metadata <- at(8 + extra).flatMap(V12.nullable(_)(metadata(_, build)))
     yield (
       9 + extra,
       DijkstraPoolParams(
@@ -159,12 +182,12 @@ object DijkstraPoolParams:
     )
 
   /** `PoolMetadata` (`StakePool.hs:683-684`): `decodeRecordNamed` of a `Url` and a byte string. */
-  private def metadata(n: Node): Result[DijkstraPoolMetadata] =
+  private def metadata(n: Node, build: ReferenceBuild): Result[DijkstraPoolMetadata] =
     V12
       .record(n, 2, DecodeField.PoolMetadata)
       .flatMap(xs =>
         (
-          V12.textMax(xs(0), DecodeField.PoolMetadataURL, 128),
+          V12.textMax(xs(0), DecodeField.PoolMetadataURL, 128, build),
           V12.bytes(xs(1), DecodeField.PoolMetadataHash)
         ).mapN(DijkstraPoolMetadata(_, _))
       )
@@ -200,11 +223,15 @@ object DijkstraCert:
     * `conwayTxCertDelegDecoder` (`Conway/TxCert.hs:729-776`), any other tag `invalidKey`.
     */
   def decode(n: Node): Result[DijkstraCert] =
+    decode(n, ReferenceBuild.Leios)
+
+  /** [[decode]] for `build`. */
+  def decode(n: Node, build: ReferenceBuild): Result[DijkstraCert] =
     def cred(x: Node) = Credential.decode(x, DecodeField.CertificateCredential)
     def pool(x: Node) = V12.bytesN(x, 28, DecodeField.PoolId)
     def coin(x: Node) = V12.word64(x, DecodeField.CertificateCoin)
     def drep(x: Node) = DRep.decode(x)
-    def anchor(x: Node) = DijkstraAnchor.optional(x)
+    def anchor(x: Node) = DijkstraAnchor.optional(x, build)
     import DijkstraDelegatee.*
     V12.list(n, DecodeField.Certificate).flatMap { xs =>
       val registration = xs
@@ -214,9 +241,9 @@ object DijkstraCert:
           case _                                               => None)
       registration match
         case Some(_) =>
-          // the length of a pool registration depends on its voting key slot
+          // the length of a pool registration depends on build and voting-key slot
           DijkstraPoolParams
-            .flat(xs.drop(1))
+            .flat(xs.drop(1), build)
             .flatMap((size, params) =>
               Either.cond(
                 xs.sizeIs == 1 + size,

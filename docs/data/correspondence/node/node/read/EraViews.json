@@ -11,5 +11,13 @@
   "def node.read.EraViews.vState": null,
   "object node.read.EraViews": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.read.EraViews.account"
+   ],
+   "reason": "O(log N) single-credential stake account lookup over era certificate state avoiding full-map conversion (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/EraViews.scala"
 }

@@ -585,9 +585,11 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val shelley = blocks.indices.filter(headers(_).isInstanceOf[Header.Shelley])
     val byEpoch = shelley.groupBy(i => geometry.epochOf(headers(i).slot))
     byEpoch.foreach { (epoch, indices) =>
-      val window =
-        if eraAt(indices.head) == Era.Conway then geometry.randomnessStabilisationWindow.toBigInt
-        else geometry.stabilityWindow.toBigInt
+      val window = xyz.kd5ujc.scarab.consensus.EraConsensusConfig
+        .windowForEra(eraAt(indices.head), geometry)
+        .getOrElse(fail(s"unexpected non-Shelley era ${eraAt(indices.head)}"))
+        .windowValue
+        .toBigInt
       val next = geometry.firstSlot(epoch + 1)
       val frozen = indices.filter(i => headers(i).slot + window < next)
       val last = indices.last

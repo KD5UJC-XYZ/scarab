@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyHash,
   MirrorError,
   PoolDistr,
+  PState,
   ShelleyBasedEra,
   StakePool
 }
@@ -85,25 +86,24 @@ object LedgerPeersSource:
   /** The pools of one era's ledger state. */
   def of[E <: EraTag](read: EraRead[E]): Read[LedgerPools] =
     given ShelleyBasedEra[E] = read.era
-    for
-      pd <- read.pd
-      cert <- read.cert
-    yield
-      val pstate = EraViews.pState(cert)
-      val ordered = byStake(pd)
-      val decoded = ordered.map { (id, stake) =>
-        val current = pstate.stakePools.get(id).map(_.relays)
-        val pending = pstate.future.get(id).map(_.relays)
-        val relays = (current.toList ++ pending.toList).traverse(PoolRelays.decode).map(_.flatten)
-        (id, stake, relays.map(_.toVector))
-      }
-      val pools = decoded.flatMap { (_, stake, relays) =>
-        relays.toOption.flatMap(PoolRelays.peerRelays).map(LedgerPool(PoolStake(stake), _))
-      }
-      val skipped = decoded.collect { case (id, _, Left(error)) =>
-        SkippedPool(id.bytes, error)
-      }
-      LedgerPools(pools, skipped)
+    (read.pd, read.cert).mapN((pd, cert) => fromParts(pd, EraViews.pState(cert)))
+
+  /** Build the ledger-peer pool supply from already-read pool distribution and pool state. */
+  def fromParts(pd: PoolDistr, pstate: PState): LedgerPools =
+    val ordered = byStake(pd)
+    val decoded = ordered.map { (id, stake) =>
+      val current = pstate.stakePools.get(id).map(_.relays)
+      val pending = pstate.future.get(id).map(_.relays)
+      val relays = (current.toList ++ pending.toList).traverse(PoolRelays.decode).map(_.flatten)
+      (id, stake, relays.map(_.toVector))
+    }
+    val pools = decoded.flatMap { (_, stake, relays) =>
+      relays.toOption.flatMap(PoolRelays.peerRelays).map(LedgerPool(PoolStake(stake), _))
+    }
+    val skipped = decoded.collect { case (id, _, Left(error)) =>
+      SkippedPool(id.bytes, error)
+    }
+    LedgerPools(pools, skipped)
 
   /** The pools of the distribution with their share, largest first; equal shares keep the order of
     * the ids (a stable sort of the ascending map).

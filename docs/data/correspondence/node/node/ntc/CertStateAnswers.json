@@ -42,5 +42,27 @@
   "def node.ntc.CertStateAnswers.stakeSnapshotsOf": null,
   "object node.ntc.CertStateAnswers": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.CertStateAnswers.encodeDelegationsAndRewards",
+    "def node.ntc.CertStateAnswers.encodePoolState",
+    "def node.ntc.CertStateAnswers.encodeStakeDelegDeposits",
+    "def node.ntc.CertStateAnswers.encodeStakePoolParams",
+    "def node.ntc.CertStateAnswers.encodeStakePools",
+    "def node.ntc.CertStateAnswers.encodeStakeSnapshots",
+    "def node.ntc.CertStateAnswers.evaluateDelegationsAndRewards",
+    "def node.ntc.CertStateAnswers.evaluatePoolState",
+    "def node.ntc.CertStateAnswers.evaluateStakeDelegDeposits",
+    "def node.ntc.CertStateAnswers.evaluateStakePoolParams",
+    "def node.ntc.CertStateAnswers.evaluateStakePools",
+    "def node.ntc.CertStateAnswers.evaluateStakeSnapshots",
+    "type node.ntc.CertStateAnswers.DelegationsAndRewards",
+    "type node.ntc.CertStateAnswers.PoolStateAnswer",
+    "type node.ntc.CertStateAnswers.StakeSnapshotsAnswer"
+   ],
+   "reason": "Typed evaluate/encode split for era-indexed BlockQuery certification-state results (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/CertStateAnswers.scala"
 }

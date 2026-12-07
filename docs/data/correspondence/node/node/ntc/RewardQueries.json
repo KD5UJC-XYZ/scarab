@@ -8,5 +8,17 @@
   "def node.ntc.RewardQueries.queryMembers": null,
   "object node.ntc.RewardQueries": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.ntc.RewardQueries.NonMyopicMemberRewardsResult",
+    "class node.ntc.RewardQueries.PoolInfoEntry",
+    "class node.ntc.RewardQueries.PoolInfoResult",
+    "def node.ntc.RewardQueries.encodeMemberRewards",
+    "def node.ntc.RewardQueries.encodePoolInfo"
+   ],
+   "reason": "Distinct semantic result ADTs and encoders for GetRewardInfoPools and GetNonMyopicMemberRewards BlockQuery results (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/RewardQueries.scala"
 }

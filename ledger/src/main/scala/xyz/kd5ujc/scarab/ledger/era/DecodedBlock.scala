@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, ChainError}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A block the block decoder read from its bytes as one of a Shelley-based era (`Block.Shelley`)
   * (`Block.decodeShelley`, the reference's `DecCBOR (Annotator (AlonzoBlockBody era))`,
@@ -27,6 +28,16 @@ object DecodedBlock:
       case other                => Left(other)
     }
 
+  /** [[decode]] for `build`. */
+  def decode(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[ChainError, Either[FlatBlock, DecodedBlock]] =
+    FlatBlock.decodeShelley(raw, build).map {
+      case b: FlatBlock.Shelley => Right(new DecodedBlock(b))
+      case other                => Left(other)
+    }
+
   /** The block encoded as `raw`, its bytes parsed once and read by the era its envelope names
     * (`Block.decodeByEra`): a block of Shelley, Allegra or Mary up to its segments, for the era's
     * reader (the `Right`, `ShelleyEraBlock`); any other read by the block decoder as [[decode]]
@@ -38,6 +49,18 @@ object DecodedBlock:
   ): Either[ChainError, Either[Either[FlatBlock, DecodedBlock], FlatBlock.Segments]] =
     FlatBlock
       .decodeByEra(raw)
+      .map(_.left.map {
+        case b: FlatBlock.Shelley => Right(new DecodedBlock(b))
+        case other                => Left(other)
+      })
+
+  /** [[decodeByEra]] for `build`. */
+  private[ledger] def decodeByEra(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[ChainError, Either[Either[FlatBlock, DecodedBlock], FlatBlock.Segments]] =
+    FlatBlock
+      .decodeByEra(raw, build)
       .map(_.left.map {
         case b: FlatBlock.Shelley => Right(new DecodedBlock(b))
         case other                => Left(other)

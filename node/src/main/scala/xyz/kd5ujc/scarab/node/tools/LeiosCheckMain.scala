@@ -11,11 +11,12 @@ import java.util.zip.GZIPInputStream
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{LeiosHeaderChain, PraosConfig}
-import xyz.kd5ujc.scarab.ledger.LeiosHeader
+import xyz.kd5ujc.scarab.consensus.state.ProtocolState
+import xyz.kd5ujc.scarab.ledger.{ConfigError, DecoderVersion, Header, LeiosHeader, PraosHeader}
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
-import xyz.kd5ujc.scarab.protocol.HfcHeader
+import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
 
 /** Development tool, not part of the node: `xyz.kd5ujc.scarab.node.tools.LeiosCheckMain`.
   *
@@ -33,51 +34,79 @@ object LeiosCheckMain extends IOApp:
     case Envelope(cause: xyz.kd5ujc.scarab.protocol.HfcHeaderError)
     case UnrecognisedEra(index: BigInt)
     case Header(cause: xyz.kd5ujc.scarab.ledger.ChainError)
+    case NonPraosEra(era: Era)
     def message: String = this match
       case Hex(cause)             => s"bad hex: ${cause.message}"
       case Envelope(cause)        => s"envelope: $cause"
       case UnrecognisedEra(index) => s"unrecognised era index $index"
       case Header(cause)          => cause.message
+      case NonPraosEra(era)       => s"header in $era does not use Praos"
+  private[node] enum SetupError:
+    case Config(cause: ConfigError)
+    case InitialProtocol(cause: LeiosHeaderChain.InitialError)
+    def message: String = this match
+      case Config(cause)          => s"cannot set up: ${cause.message}"
+      case InitialProtocol(cause) => s"cannot set up: unsupported initial protocol $cause"
+
   def run(args: List[String]): IO[ExitCode] =
     val flags = args.drop(1).grouped(2).collect { case List(k, v) => k.drop(2) -> v }.toMap
     (flags.get("headers").map(Path.of(_)), flags.get("config").map(Path.of(_))) match
       case (Some(headers), Some(config)) =>
         IO.blocking(check(headers, config, flags.get("stop-block").flatMap(_.toIntOption)))
-          .flatMap(report => IO.println(report))
-          .as(ExitCode.Success)
+          .flatMap {
+            case Left(error)   => IO.println(error.message).as(ExitCode.Error)
+            case Right(report) => IO.println(report).as(ExitCode.Success)
+          }
       case _ =>
         IO.println("usage: check --headers <file.gz> --config <config.json> [--stop-block N]")
           .as(ExitCode(2))
 
-  private def check(headers: Path, config: Path, stop: Option[Int]): String =
-    NodeSetup.fromConfigFile(ReferenceBuild.Leios)(config) match
-      case Left(error) => s"cannot set up: ${error.message}"
-      case Right(setup) =>
-        val reader = new BufferedReader(
+  private[node] def check(
+      headers: Path,
+      config: Path,
+      stop: Option[Int]
+  ): Either[SetupError, String] =
+    for
+      setup <- NodeSetup
+        .fromConfigFile(ReferenceBuild.Leios)(config)
+        .left
+        .map(SetupError.Config(_))
+      init <- LeiosHeaderChain
+        .initial(
+          ProtocolState(
+            setup.mirrorStart.ext.headerState.chainDep.state,
+            setup.mirrorStart.protocol.extras
+          )
+        )
+        .left
+        .map(SetupError.InitialProtocol(_))
+    yield
+      // the pool distribution of the state the chain starts from (`nesPd`)
+      val pools = setup.mirrorStart
+        .ledger(None)
+        .toOption
+        .flatten
+        .fold(xyz.kd5ujc.scarab.ledger.PoolDistribution(Map.empty, Map.empty)) {
+          case InEra.Of(_, l) =>
+            l.leaderPools(nextEpoch = false)
+        }
+      Using.resource(
+        new BufferedReader(
           new InputStreamReader(
             new GZIPInputStream(Files.newInputStream(headers)),
             StandardCharsets.UTF_8
           )
         )
-        // the pool distribution of the state the chain starts from (`nesPd`)
-        val pools = setup.mirrorStart
-          .ledger(None)
-          .toOption
-          .flatten
-          .fold(xyz.kd5ujc.scarab.ledger.PoolDistribution(Map.empty, Map.empty)) {
-            case InEra.Of(_, l) =>
-              l.leaderPools(nextEpoch = false)
-          }
-        Using.resource(reader)(r =>
-          loop(
-            r,
-            setup.praos,
-            LeiosHeaderChain.StakePolicy(pools, LeiosHeaderChain.GenesisEpochs),
-            LeiosHeaderChain.initial(setup.mirrorStart.protocol),
-            Map.empty,
-            stop
-          )
+      )(r =>
+        loop(
+          r,
+          setup.praos,
+          LeiosHeaderChain.StakePolicy(pools, LeiosHeaderChain.GenesisEpochs),
+          init,
+          Map.empty,
+          stop
         )
+      )
 
   @tailrec
   private def loop(
@@ -98,12 +127,25 @@ object LeiosCheckMain extends IOApp:
         hfc <- HfcHeader.decode(envelope).left.map(DecodeProblem.Envelope(_))
         header <- hfc match
           case HfcHeader.Unrecognised(i, _) => Left(DecodeProblem.UnrecognisedEra(i))
-          case known => LeiosHeader.byEra(known).left.map(DecodeProblem.Header(_))
+          case HfcHeader.Dijkstra(raw) =>
+            LeiosHeader
+              .decode(raw)
+              .left
+              .map(DecodeProblem.Header(_))
+              .map(lh => PraosHeader.InPraosEra.Of(lh.asPraosHeader))
+          case HfcHeader.Supported(h) =>
+            Header
+              .fromRaw(h.era, h.raw, DecoderVersion.of(h.era), ReferenceBuild.Leios)
+              .left
+              .map(DecodeProblem.Header(_))
+              .flatMap(shelley =>
+                PraosHeader.fromShelley(shelley).toRight(DecodeProblem.NonPraosEra(shelley.era))
+              )
       yield header
       decoded match
         case Left(reason) =>
           summary(state, kinds, s"block ${cols(1)}: cannot decode: ${reason.message}")
-        case Right(header) =>
+        case Right(PraosHeader.InPraosEra.Of(header)) =>
           LeiosHeaderChain.step(config, policy)(state, header) match
             case Left(fault) =>
               summary(state, kinds, s"block ${header.blockNo} slot ${header.slot}: $fault")

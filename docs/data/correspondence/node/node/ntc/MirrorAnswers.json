@@ -8,5 +8,16 @@
   "object node.ntc.MirrorAnswers": null,
   "object node.ntc.MirrorRefusal": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.MirrorAnswers.encodeEpochState",
+    "def node.ntc.MirrorAnswers.encodeNewEpochState",
+    "def node.ntc.MirrorAnswers.evaluateEpochState",
+    "def node.ntc.MirrorAnswers.evaluateNewEpochState"
+   ],
+   "reason": "Typed evaluate/encode split for era-indexed DebugEpochState and DebugNewEpochState results (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/MirrorAnswers.scala"
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
-import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.codec.{DomainError, Rational}
 import xyz.kd5ujc.scarab.ledger.{DecodeField, Unsigned}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.json.BoundedRatio
@@ -12,7 +12,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Coin, CompactCoin}
 
 /** A field of the parameters out of its type's range, as read from the parameters the node keeps.
   */
-enum PParamsError:
+enum PParamsError extends DomainError:
   case OutOfRange(field: DecodeField, value: BigInt)
   case RatioOutOfBounds(field: DecodeField, value: Rational)
 

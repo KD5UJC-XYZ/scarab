@@ -11,7 +11,7 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node as CborNode, Value}
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
-import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorProvenance, MirrorState}
+import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorProvenance, MirrorState, SomeEra}
 import xyz.kd5ujc.scarab.ledger.{Block, Credential, StorageError, TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, StakeDistribution}
 import xyz.kd5ujc.scarab.ledger.state as mirror
@@ -103,13 +103,28 @@ class MirrorAnswersSuite extends FunSuite:
       )
       .fold(e => fail(e.toString), identity)
 
-  private def ask(era: Era, block: Block, state: MirrorState, query: LedgerQuery): Option[Bytes] =
+  private def witnessOf(era: Era): SomeEra =
+    SomeEra.of(era).getOrElse(fail(s"$era has no ShelleyBasedEra"))
+
+  private def ask[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      block: Block,
+      state: MirrorState,
+      query: BlockQuery[E, ?]
+  ): Option[Bytes] =
     QueryAnswers.answer(
       queryEnv,
       view(block, state),
       Map.empty,
-      NtcQuery.IfCurrent(QueryEra.of(era), query)
+      NtcQuery.IfCurrent(era, query)
     )
+
+  private def nesBytes(era: Era, block: Block, state: MirrorState, label: String): Bytes =
+    witnessOf(era) match
+      case SomeEra.Of(w) =>
+        ask(w, block, state, BlockQuery.DebugNewEpochState())
+          .map(result)
+          .getOrElse(fail(s"$label: DebugNewEpochState is not answered"))
 
   /** An `IfCurrent` answer is `[result]`: the result's bytes. */
   private def result(answer: Bytes): Bytes = Bytes(answer.value.tail)
@@ -126,7 +141,7 @@ class MirrorAnswersSuite extends FunSuite:
   )(using witness: ShelleyBasedEra[E]): Unit =
     val label = s"$era block ${block.header.blockNo}"
 
-    val answer = ask(era, block, state, LedgerQuery.DebugNewEpochState)
+    val answer = ask(witness, block, state, BlockQuery.DebugNewEpochState())
       .map(result)
       .getOrElse(fail(s"$label: DebugNewEpochState is not answered"))
     val decoded = HaskellState.decode[E](answer).fold(e => fail(s"$label: ${e.render}"), identity)
@@ -145,7 +160,7 @@ class MirrorAnswersSuite extends FunSuite:
       label
     )
 
-    val epochAnswer = ask(era, block, state, LedgerQuery.DebugEpochState)
+    val epochAnswer = ask(witness, block, state, BlockQuery.DebugEpochState())
       .map(result)
       .getOrElse(fail(s"$label: DebugEpochState is not answered"))
     val epochCodec = HaskellStateCodecs.epochState[E](using witness, Versions.eraLow(witness))
@@ -156,13 +171,13 @@ class MirrorAnswersSuite extends FunSuite:
 
     // the CBOR-in-CBOR forms hold the same bytes
     assertEquals(
-      ask(era, block, state, LedgerQuery.GetCBOR(LedgerQuery.DebugNewEpochState))
+      ask(witness, block, state, BlockQuery.GetCBOR(BlockQuery.DebugNewEpochState()))
         .map(result(_).hex),
       Some(wrapped(answer)),
       label
     )
     assertEquals(
-      ask(era, block, state, LedgerQuery.GetCBOR(LedgerQuery.DebugEpochState))
+      ask(witness, block, state, BlockQuery.GetCBOR(BlockQuery.DebugEpochState()))
         .map(result(_).hex),
       Some(wrapped(epochAnswer)),
       label
@@ -219,25 +234,29 @@ class MirrorAnswersSuite extends FunSuite:
       val era = state.era
       val (plain, wrapped) =
         referenceRewardProvenance.getOrElse(era, fail(s"$era: no recorded answer"))
-      List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
-        def asked(q: LedgerQuery): Either[Unanswered, String] =
-          QueryAnswers
-            .answerOrWhy(
-              queryEnv,
-              view(block, state),
-              Map.empty,
-              NtcQuery.IfCurrent(QueryEra.of(era), q),
-              version
-            )
-            .map(_.hex)
-        val label = s"$era block ${block.header.blockNo} at ${version.number}"
-        assertEquals(asked(LedgerQuery.GetRewardProvenance), Right(plain), label)
-        assertEquals(
-          asked(LedgerQuery.GetCBOR(LedgerQuery.GetRewardProvenance)),
-          Right(wrapped),
-          label
-        )
-      }
+      witnessOf(era) match
+        case SomeEra.Of(w) =>
+          def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+            List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
+              def asked(q: BlockQuery[E, ?]): Either[Unanswered, String] =
+                QueryAnswers
+                  .answerOrWhy(
+                    queryEnv,
+                    view(block, state),
+                    Map.empty,
+                    NtcQuery.IfCurrent(w, q),
+                    version
+                  )
+                  .map(_.hex)
+              val label = s"$era block ${block.header.blockNo} at ${version.number}"
+              assertEquals(asked(BlockQuery.GetRewardProvenance()), Right(plain), label)
+              assertEquals(
+                asked(BlockQuery.GetCBOR(BlockQuery.GetRewardProvenance())),
+                Right(wrapped),
+                label
+              )
+            }
+          run(w)
     }
   }
 
@@ -289,37 +308,46 @@ class MirrorAnswersSuite extends FunSuite:
       val account = CborOut.build(
         _.array(2).uint(nes.es.chainAccount.treasury.value).uint(nes.es.chainAccount.reserves.value)
       )
-      List(NtcVersion.V16, NtcVersion.V20, NtcVersion.V21, NtcVersion.V23).foreach { version =>
-        val label = s"$era block ${block.header.blockNo} at ${version.number}"
-        def asked(q: LedgerQuery): Either[Unanswered, String] =
-          QueryAnswers
-            .answerOrWhy(
-              queryEnv,
-              view,
-              Map.empty,
-              NtcQuery.IfCurrent(QueryEra.of(era), q),
-              version
-            )
-            .map(_.hex)
-        def both(q: LedgerQuery, plain: String, latest: String): Unit =
-          assertEquals(asked(q), Right("81" + plain), s"$label: $q")
-          val cbor = Bytes.fromHex(latest).fold(e => fail(e.message), identity)
-          assertEquals(asked(LedgerQuery.GetCBOR(q)), Right("81" + wrapped(cbor)), s"$label: $q")
-        val point = CborOut.build(_.array(2).uint(slot).bytes(block.header.hash)).hex
-        both(LedgerQuery.GetLedgerTip, point, point)
-        val epochNo = CborOut.build(_.uint(epoch)).hex
-        both(LedgerQuery.GetEpochNo, epochNo, epochNo)
-        val proposed = referenceProposedUpdates.drop(2)
-        both(LedgerQuery.GetProposedPParamsUpdates, proposed, proposed)
-        both(
-          LedgerQuery.GetGenesisConfig,
-          if version.number < 21 then legacyGenesis else conwayGenesisConfig,
-          conwayGenesisConfig
-        )
-        both(LedgerQuery.GetAccountState, account.hex, account.hex)
-        val maxMajor = referenceMaxMajorProtocolVersion.drop(2)
-        both(LedgerQuery.GetMaxMajorProtocolVersion, maxMajor, maxMajor)
-      }
+      witnessOf(era) match
+        case SomeEra.Of(w) =>
+          def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+            List(NtcVersion.V16, NtcVersion.V20, NtcVersion.V21, NtcVersion.V23).foreach {
+              version =>
+                val label = s"$era block ${block.header.blockNo} at ${version.number}"
+                def asked(q: BlockQuery[E, ?]): Either[Unanswered, String] =
+                  QueryAnswers
+                    .answerOrWhy(
+                      queryEnv,
+                      view,
+                      Map.empty,
+                      NtcQuery.IfCurrent(w, q),
+                      version
+                    )
+                    .map(_.hex)
+                def both(q: BlockQuery[E, ?], plain: String, latest: String): Unit =
+                  assertEquals(asked(q), Right("81" + plain), s"$label: $q")
+                  val cbor = Bytes.fromHex(latest).fold(e => fail(e.message), identity)
+                  assertEquals(
+                    asked(BlockQuery.GetCBOR(q)),
+                    Right("81" + wrapped(cbor)),
+                    s"$label: $q"
+                  )
+                val point = CborOut.build(_.array(2).uint(slot).bytes(block.header.hash)).hex
+                both(BlockQuery.GetLedgerTip(), point, point)
+                val epochNo = CborOut.build(_.uint(epoch)).hex
+                both(BlockQuery.GetEpochNo(), epochNo, epochNo)
+                val proposed = referenceProposedUpdates.drop(2)
+                both(BlockQuery.GetProposedPParamsUpdates(), proposed, proposed)
+                both(
+                  BlockQuery.GetGenesisConfig(),
+                  if version.number < 21 then legacyGenesis else conwayGenesisConfig,
+                  conwayGenesisConfig
+                )
+                both(BlockQuery.GetAccountState(), account.hex, account.hex)
+                val maxMajor = referenceMaxMajorProtocolVersion.drop(2)
+                both(BlockQuery.GetMaxMajorProtocolVersion(), maxMajor, maxMajor)
+            }
+          run(w)
     }
     // the proposed updates are answered empty in states that hold proposals too
     val proposing = shelleyBased.filter(_._1.era != Era.Conway).exists { (block, state) =>
@@ -380,29 +408,37 @@ class MirrorAnswersSuite extends FunSuite:
     */
   private def asksGovernance[S](label: String, era: Era, view: QueryView[S], gov: Bytes): Unit =
     val (current, legacy) = paramsIn(era, gov)
-    List(NtcVersion.V16, NtcVersion.V20, NtcVersion.V21, NtcVersion.V23).foreach { version =>
-      def asked(q: LedgerQuery): Either[Unanswered, String] =
-        QueryAnswers
-          .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(QueryEra.of(era), q), version)
-          .map(_.hex)
-      val at = s"$label at ${version.number}"
-      assertEquals(
-        asked(LedgerQuery.GetCurrentPParams),
-        Right("81" + (if version.number < 21 then legacy else current).hex),
-        s"$at: GetCurrentPParams"
-      )
-      assertEquals(
-        asked(LedgerQuery.GetCBOR(LedgerQuery.GetCurrentPParams)),
-        Right("81" + wrapped(current)),
-        s"$at: GetCBOR GetCurrentPParams"
-      )
-      assertEquals(asked(LedgerQuery.GetGovState), Right("81" + gov.hex), s"$at: GetGovState")
-      assertEquals(
-        asked(LedgerQuery.GetCBOR(LedgerQuery.GetGovState)),
-        Right("81" + wrapped(gov)),
-        s"$at: GetCBOR GetGovState"
-      )
-    }
+    witnessOf(era) match
+      case SomeEra.Of(w) =>
+        def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+          List(NtcVersion.V16, NtcVersion.V20, NtcVersion.V21, NtcVersion.V23).foreach { version =>
+            def asked(q: BlockQuery[E, ?]): Either[Unanswered, String] =
+              QueryAnswers
+                .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(w, q), version)
+                .map(_.hex)
+            val at = s"$label at ${version.number}"
+            assertEquals(
+              asked(BlockQuery.GetCurrentPParams()),
+              Right("81" + (if version.number < 21 then legacy else current).hex),
+              s"$at: GetCurrentPParams"
+            )
+            assertEquals(
+              asked(BlockQuery.GetCBOR(BlockQuery.GetCurrentPParams())),
+              Right("81" + wrapped(current)),
+              s"$at: GetCBOR GetCurrentPParams"
+            )
+            assertEquals(
+              asked(BlockQuery.GetGovState()),
+              Right("81" + gov.hex),
+              s"$at: GetGovState"
+            )
+            assertEquals(
+              asked(BlockQuery.GetCBOR(BlockQuery.GetGovState())),
+              Right("81" + wrapped(gov)),
+              s"$at: GetCBOR GetGovState"
+            )
+          }
+        run(w)
 
   test(
     "every state of every Shelley-based era answers its current parameters and governance state, as its new-epoch state holds them"
@@ -410,11 +446,7 @@ class MirrorAnswersSuite extends FunSuite:
     val proposing = shelleyBased.map { (block, state) =>
       val era = state.era
       val label = s"$era block ${block.header.blockNo}"
-      val gov = govIn(
-        ask(era, block, state, LedgerQuery.DebugNewEpochState)
-          .map(result)
-          .getOrElse(fail(s"$label: DebugNewEpochState is not answered"))
-      )
+      val gov = govIn(nesBytes(era, block, state, label))
       asksGovernance(label, era, view(block, state), gov)
       era != Era.Conway && item(gov, 0).entries.exists(_.nonEmpty)
     }
@@ -495,24 +527,28 @@ class MirrorAnswersSuite extends FunSuite:
     val one = pools.take(1)
     val named = Some(one.map((id, _) => idOf(id)).toSet)
     val unknown = Some(Set(Bytes(Vector.fill(28)(0.toByte))))
-    List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
-      def asked(q: LedgerQuery): Either[Unanswered, String] =
-        QueryAnswers
-          .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(QueryEra.of(era), q), version)
-          .map(_.hex)
-      def both(q: LedgerQuery, expected: Bytes): Unit =
-        val at = s"$label at ${version.number}: $q"
-        assertEquals(asked(q), Right("81" + expected.hex), at)
-        assertEquals(asked(LedgerQuery.GetCBOR(q)), Right("81" + wrapped(expected)), at)
-      both(LedgerQuery.GetPoolDistr2(None), written(pools))
-      both(LedgerQuery.GetPoolDistr2(Some(Set.empty)), written(pools))
-      both(LedgerQuery.GetPoolDistr2(named), written(one))
-      both(LedgerQuery.GetPoolDistr2(unknown), written(Vector.empty))
-      both(LedgerQuery.GetPoolDistr(None), legacy(pools))
-      both(LedgerQuery.GetPoolDistr(Some(Set.empty)), legacy(pools))
-      both(LedgerQuery.GetPoolDistr(named), legacy(one))
-      both(LedgerQuery.GetPoolDistr(unknown), legacy(Vector.empty))
-    }
+    witnessOf(era) match
+      case SomeEra.Of(w) =>
+        def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+          List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
+            def asked(q: BlockQuery[E, ?]): Either[Unanswered, String] =
+              QueryAnswers
+                .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(w, q), version)
+                .map(_.hex)
+            def both(q: BlockQuery[E, ?], expected: Bytes): Unit =
+              val at = s"$label at ${version.number}: $q"
+              assertEquals(asked(q), Right("81" + expected.hex), at)
+              assertEquals(asked(BlockQuery.GetCBOR(q)), Right("81" + wrapped(expected)), at)
+            both(BlockQuery.GetPoolDistr2(None), written(pools))
+            both(BlockQuery.GetPoolDistr2(Some(Set.empty)), written(pools))
+            both(BlockQuery.GetPoolDistr2(named), written(one))
+            both(BlockQuery.GetPoolDistr2(unknown), written(Vector.empty))
+            both(BlockQuery.GetPoolDistr(None), legacy(pools))
+            both(BlockQuery.GetPoolDistr(Some(Set.empty)), legacy(pools))
+            both(BlockQuery.GetPoolDistr(named), legacy(one))
+            both(BlockQuery.GetPoolDistr(unknown), legacy(Vector.empty))
+          }
+        run(w)
     pools.size
 
   test(
@@ -521,9 +557,7 @@ class MirrorAnswersSuite extends FunSuite:
     val held = shelleyBased.map { (block, state) =>
       val era = state.era
       val label = s"$era block ${block.header.blockNo}"
-      val nes = ask(era, block, state, LedgerQuery.DebugNewEpochState)
-        .map(result)
-        .getOrElse(fail(s"$label: DebugNewEpochState is not answered"))
+      val nes = nesBytes(era, block, state, label)
       era -> asksPoolDistr(label, era, view(block, state), pdIn(nes))
     }
     // the capture's distribution holds no pool in Shelley and Allegra: its stake is first in force
@@ -637,31 +671,37 @@ class MirrorAnswersSuite extends FunSuite:
       .of(l)
       .fold(e => fail(s"$label: $e"), _.pools)
     val magic = queryEnv.networkMagic
-    List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
-      def asked(q: LedgerQuery): Either[Unanswered, String] =
-        QueryAnswers
-          .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(QueryEra.of(era), q), version)
-          .map(_.hex)
-      def both(q: LedgerQuery, expected: Bytes, latest: Bytes): Unit =
-        val at = s"$label at ${version.number}: $q"
-        assertEquals(asked(q), Right("81" + expected.hex), at)
-        assertEquals(asked(LedgerQuery.GetCBOR(q)), Right("81" + wrapped(latest)), at)
-      def same(q: LedgerQuery, expected: Bytes): Unit = both(q, expected, expected)
-      same(LedgerQuery.GetStakeDistribution2, distribution)
-      same(LedgerQuery.GetStakeDistribution, retired)
-      same(LedgerQuery.GetRewardInfoPools, rewardInfo)
-      same(LedgerQuery.GetNonMyopicMemberRewards(members), memberRewards)
-      val big = PeerSnapshotQueries.encode(peers, view.point, magic, Some(LedgerPeerKind.Big), true)
-      same(LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big), big)
-      val all = PeerSnapshotQueries.encode(peers, view.point, magic, Some(LedgerPeerKind.All), true)
-      same(LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All), all)
-      // the retired form takes the version's SRV choice, `GetCBOR` the latest's
-      both(
-        LedgerQuery.GetLedgerPeerSnapshotLegacy,
-        PeerSnapshotQueries.encode(peers, view.point, magic, None, version.number >= 22),
-        PeerSnapshotQueries.encode(peers, view.point, magic, None, true)
-      )
-    }
+    witnessOf(era) match
+      case SomeEra.Of(w) =>
+        def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+          List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
+            def asked(q: BlockQuery[E, ?]): Either[Unanswered, String] =
+              QueryAnswers
+                .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(w, q), version)
+                .map(_.hex)
+            def both(q: BlockQuery[E, ?], expected: Bytes, latest: Bytes): Unit =
+              val at = s"$label at ${version.number}: $q"
+              assertEquals(asked(q), Right("81" + expected.hex), at)
+              assertEquals(asked(BlockQuery.GetCBOR(q)), Right("81" + wrapped(latest)), at)
+            def same(q: BlockQuery[E, ?], expected: Bytes): Unit = both(q, expected, expected)
+            same(BlockQuery.GetStakeDistribution2(), distribution)
+            same(BlockQuery.GetStakeDistribution(), retired)
+            same(BlockQuery.GetRewardInfoPools(), rewardInfo)
+            same(BlockQuery.GetNonMyopicMemberRewards(members), memberRewards)
+            val big =
+              PeerSnapshotQueries.encode(peers, view.point, magic, Some(LedgerPeerKind.Big), true)
+            same(BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big), big)
+            val all =
+              PeerSnapshotQueries.encode(peers, view.point, magic, Some(LedgerPeerKind.All), true)
+            same(BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All), all)
+            // the retired form takes the version's SRV choice, `GetCBOR` the latest's
+            both(
+              BlockQuery.GetLedgerPeerSnapshotLegacy(),
+              PeerSnapshotQueries.encode(peers, view.point, magic, None, version.number >= 22),
+              PeerSnapshotQueries.encode(peers, view.point, magic, None, true)
+            )
+          }
+        run(w)
     pd.distribution.size
 
   test(
@@ -748,11 +788,11 @@ class MirrorAnswersSuite extends FunSuite:
     * `GetStakePools` under tag 258 in every era; the stake snapshots, before protocol version 11 as
     * every state here is, of the pools with a delegator in a snapshot.
     */
-  private def certAnswers(
+  private def certAnswers[E <: EraTag](
       era: Era,
       newEpochState: Bytes,
       network: Int
-  ): Vector[(LedgerQuery, String)] =
+  ): Vector[(BlockQuery[E, ?], String)] =
     val epochState = item(newEpochState, 3)
     val cert = array(item(epochState.original, 1, 0))
     val conway = era == Era.Conway
@@ -808,10 +848,10 @@ class MirrorAnswersSuite extends FunSuite:
       case (id, p) if uint(p(8)) > 0 => id.original
     }.distinct
     val oneDeposit = accounts.headOption.toVector.map { (c, credential, _, deposit, _) =>
-      LedgerQuery.GetStakeDelegDeposits(Set(credential)) -> mapOf(Vector(c -> deposit.original))
+      BlockQuery.GetStakeDelegDeposits[E](Set(credential)) -> mapOf(Vector(c -> deposit.original))
     }
-    Vector(
-      LedgerQuery.GetFilteredDelegationsAndRewardAccounts(accounts.map(_._2).toSet) ->
+    Vector[(BlockQuery[E, ?], Bytes)](
+      BlockQuery.GetFilteredDelegationsAndRewardAccounts[E](accounts.map(_._2).toSet) ->
         CborOut.build { w =>
           w.array(2)
           w.raw(mapOf(accounts.collect {
@@ -819,26 +859,26 @@ class MirrorAnswersSuite extends FunSuite:
           }))
           w.raw(mapOf(accounts.map((c, _, balance, _, _) => c -> balance.original)))
         },
-      LedgerQuery.GetFilteredDelegationsAndRewardAccounts(Set.empty) -> CborOut.build(
+      BlockQuery.GetFilteredDelegationsAndRewardAccounts[E](Set.empty) -> CborOut.build(
         _.array(2).map(0).map(0)
       ),
-      LedgerQuery.GetStakePools -> CborOut.build { w =>
+      BlockQuery.GetStakePools[E]() -> CborOut.build { w =>
         w.tag(258).array(registered.size)
         registered.foreach((id, _) => w.raw(id.original))
       },
-      LedgerQuery.GetStakePoolParams(poolIds) -> paramsMap,
-      LedgerQuery.GetStakePoolParams(Set.empty) -> CborOut.build(_.map(0)),
-      LedgerQuery.GetPoolState(None) -> CborOut.build(
+      BlockQuery.GetStakePoolParams[E](poolIds) -> paramsMap,
+      BlockQuery.GetStakePoolParams[E](Set.empty) -> CborOut.build(_.map(0)),
+      BlockQuery.GetPoolState[E](None) -> CborOut.build(
         _.array(4).raw(paramsMap).raw(pools(2).original).raw(pools(3).original).raw(deposits)
       ),
-      LedgerQuery.GetPoolState(Some(Set.empty)) -> CborOut.build(
+      BlockQuery.GetPoolState[E](Some(Set.empty)) -> CborOut.build(
         _.array(4).map(0).map(0).map(0).map(0)
       ),
-      LedgerQuery.GetStakeSnapshots(None) -> stakeSnapshots(withDelegators),
-      LedgerQuery.GetStakeSnapshots(Some(poolIds)) -> stakeSnapshots(
+      BlockQuery.GetStakeSnapshots[E](None) -> stakeSnapshots(withDelegators),
+      BlockQuery.GetStakeSnapshots[E](Some(poolIds)) -> stakeSnapshots(
         registered.map((id, _) => id.original)
       ),
-      LedgerQuery.GetStakeDelegDeposits(Set.empty) -> mapOf(
+      BlockQuery.GetStakeDelegDeposits[E](Set.empty) -> mapOf(
         accounts.map((c, _, _, deposit, _) => c -> deposit.original)
       )
     ).++(oneDeposit).map((q, answer) => q -> answer.hex)
@@ -851,19 +891,27 @@ class MirrorAnswersSuite extends FunSuite:
     view.ledger.toOption.flatten.foreach { case InEra.Of(_, l) =>
       assert(l.params.protocolMajor < 11, s"$label: protocol ${l.params.protocolMajor}")
     }
-    val expected = certAnswers(era, nes, queryEnv.mirror.network)
-    List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
-      def asked(q: LedgerQuery): Either[Unanswered, String] =
-        QueryAnswers
-          .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(QueryEra.of(era), q), version)
-          .map(_.hex)
-      expected.foreach { (q, answer) =>
-        val at = s"$label at ${version.number}: $q"
-        assertEquals(asked(q), Right("81" + answer), at)
-        val plain = Bytes.fromHex(answer).fold(e => fail(e.message), identity)
-        assertEquals(asked(LedgerQuery.GetCBOR(q)), Right("81" + wrapped(plain)), s"$at, GetCBOR")
-      }
-    }
+    witnessOf(era) match
+      case SomeEra.Of(w) =>
+        def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+          val expected = certAnswers[E](era, nes, queryEnv.mirror.network)
+          List(NtcVersion.V16, NtcVersion.V23).foreach { version =>
+            def asked(q: BlockQuery[E, ?]): Either[Unanswered, String] =
+              QueryAnswers
+                .answerOrWhy(queryEnv, view, Map.empty, NtcQuery.IfCurrent(w, q), version)
+                .map(_.hex)
+            expected.foreach { (q, answer) =>
+              val at = s"$label at ${version.number}: $q"
+              assertEquals(asked(q), Right("81" + answer), at)
+              val plain = Bytes.fromHex(answer).fold(e => fail(e.message), identity)
+              assertEquals(
+                asked(BlockQuery.GetCBOR(q)),
+                Right("81" + wrapped(plain)),
+                s"$at, GetCBOR"
+              )
+            }
+          }
+        run(w)
 
   test(
     "every state of every Shelley-based era answers the queries of its certificate state, as its new-epoch state holds it"
@@ -871,9 +919,7 @@ class MirrorAnswersSuite extends FunSuite:
     val delegated = shelleyBased.map { (block, state) =>
       val era = state.era
       val label = s"$era block ${block.header.blockNo}"
-      val nes = ask(era, block, state, LedgerQuery.DebugNewEpochState)
-        .map(result)
-        .getOrElse(fail(s"$label: DebugNewEpochState is not answered"))
+      val nes = nesBytes(era, block, state, label)
       asksCertState(label, era, view(block, state), nes)
       // whether the state has a pool and an account delegating to it, before Conway
       era != Era.Conway && (state.ext.ledgerState.state match
@@ -992,13 +1038,34 @@ class MirrorAnswersSuite extends FunSuite:
     assertEquals(actual, expected)
   }
 
-  test("the queries of Conway's governance stay Conway's: a state of an earlier era answers none") {
+  test("the queries of Conway's governance stay Conway's: pre-Conway cannot even build them") {
     // every other block query the reference's decoder takes before Conway is answered there; these
-    // it refuses there (`requireCG`), and so does the node's decoder, before an answer is asked
+    // it refuses there (`requireCG`), and in types pre-Conway eras have no ConwayEraGov witness
+    val shelleyGov = compileErrors(
+      """
+      NtcQuery.IfCurrent(ShelleyBasedEra.SShelley, BlockQuery.GetConstitution())
+      """
+    )
+    val babbageDRep = compileErrors(
+      """
+      NtcQuery.IfCurrent(ShelleyBasedEra.SBabbage, BlockQuery.GetDRepState(Set.empty))
+      """
+    )
+    assert(shelleyGov.contains("No given instance"), shelleyGov)
+    assert(babbageDRep.contains("No given instance"), babbageDRep)
     shelleyBased.filter(_._1.era != Era.Conway).take(40).foreach { (block, state) =>
-      val era = state.era
-      assertEquals(ask(era, block, state, LedgerQuery.GetConstitution), None)
-      assertEquals(ask(era, block, state, LedgerQuery.GetDRepState(Set.empty)), None)
+      assertEquals(
+        NtcQuery.decode(
+          CborOut.build(
+            _.array(2).uint(0).array(2).uint(0).array(2).uint(state.era.index).array(1).uint(23)
+          )
+        ),
+        Left(NtcQuery.Error.ConwayOnly(23))
+      )
+      assert(
+        ask(ShelleyBasedEra.SConway, block, state, BlockQuery.GetConstitution()).isDefined,
+        s"Conway query against ${state.era} state returns era mismatch"
+      )
     }
   }
 
@@ -1009,14 +1076,14 @@ class MirrorAnswersSuite extends FunSuite:
         queryEnv,
         view(block, state),
         Map.empty,
-        NtcQuery.IfCurrent(QueryEra.Babbage, LedgerQuery.DebugNewEpochState)
+        NtcQuery.IfCurrent(ShelleyBasedEra.SBabbage, BlockQuery.DebugNewEpochState())
       )
       .getOrElse(fail("no answer"))
     // [[5, "Babbage"], [6, "Conway"]]: two eras named
     assertEquals(answer.value.head & 0xff, 0x82)
     assertNotEquals(
       answer.hex,
-      ask(Era.Conway, block, state, LedgerQuery.DebugNewEpochState).get.hex
+      ask(ShelleyBasedEra.SConway, block, state, BlockQuery.DebugNewEpochState()).get.hex
     )
   }
 
@@ -1033,26 +1100,30 @@ class MirrorAnswersSuite extends FunSuite:
     assertEquals(pairs.size, 15)
     pairs.foreach { (ledger, queried) =>
       val (block, state) = firsts(ledger)
-      def asked(q: LedgerQuery): Either[Unanswered, Bytes] =
-        QueryAnswers.answerOrWhy(
-          queryEnv,
-          view(block, state),
-          Map(in -> out),
-          NtcQuery.IfCurrent(QueryEra.of(queried), q)
-        )
-      val mismatch =
-        asked(LedgerQuery.GetLedgerTip).fold(e => fail(s"$ledger, $queried: $e"), identity)
-      // [[queried era's index, name], [ledger era's index, name]]
-      assertEquals(mismatch.value.head & 0xff, 0x82, s"$ledger, $queried")
-      List(
-        LedgerQuery.GetUTxOWhole,
-        LedgerQuery.GetUTxOByTxIn(Set.empty),
-        LedgerQuery.GetUTxOByTxIn(Set(in)),
-        LedgerQuery.GetUTxOByAddress(Set.empty),
-        LedgerQuery.GetUTxOByAddress(Set(out.address.raw))
-      ).foreach(q =>
-        assertEquals(asked(q).map(_.hex), Right(mismatch.hex), s"$ledger, $queried: $q")
-      )
+      witnessOf(queried) match
+        case SomeEra.Of(w) =>
+          def run[E <: EraTag](w: ShelleyBasedEra[E]): Unit =
+            def asked(q: BlockQuery[E, ?]): Either[Unanswered, Bytes] =
+              QueryAnswers.answerOrWhy(
+                queryEnv,
+                view(block, state),
+                Map(in -> out),
+                NtcQuery.IfCurrent(w, q)
+              )
+            val mismatch =
+              asked(BlockQuery.GetLedgerTip()).fold(e => fail(s"$ledger, $queried: $e"), identity)
+            // [[queried era's index, name], [ledger era's index, name]]
+            assertEquals(mismatch.value.head & 0xff, 0x82, s"$ledger, $queried")
+            List[BlockQuery[E, ?]](
+              BlockQuery.GetUTxOWhole(),
+              BlockQuery.GetUTxOByTxIn(Set.empty),
+              BlockQuery.GetUTxOByTxIn(Set(in)),
+              BlockQuery.GetUTxOByAddress(Set.empty),
+              BlockQuery.GetUTxOByAddress(Set(out.address.raw))
+            ).foreach(q =>
+              assertEquals(asked(q).map(_.hex), Right(mismatch.hex), s"$ledger, $queried: $q")
+            )
+          run(w)
     }
   }
 
@@ -1063,8 +1134,10 @@ class MirrorAnswersSuite extends FunSuite:
     // `[0, [8 fields]]` (`TPraos.hs:263-296`, `Praos.hs:281-308`, ouroboros-consensus 82ecba32)
     val shapes = states.collect {
       case (block, state) if block.era != Era.Byron =>
-        val answer = ask(block.era, block, state, LedgerQuery.DebugChainDepState)
-          .getOrElse(fail(s"${block.era}: no answer"))
+        val answer = witnessOf(block.era) match
+          case SomeEra.Of(w) =>
+            ask(w, block, state, BlockQuery.DebugChainDepState())
+              .getOrElse(fail(s"${block.era}: no answer"))
         block.era -> answer.hex.take(8)
     }.toMap
     assertEquals(shapes(Era.Shelley), "81820182")
@@ -1084,30 +1157,33 @@ class MirrorAnswersSuite extends FunSuite:
     val firsts = shelleyBased.groupBy(_._1.era).view.mapValues(_.head).toMap
     assertEquals(firsts.size, 6)
     firsts.foreach { case (era, (block, state)) =>
-      val witness = Versions.shelleyBased(era).getOrElse(fail(s"$era is not Shelley-based"))
-      val holdsHash = era.index >= Era.Alonzo.index
-      def written(entries: Map[TxIn, TxOut]): String =
-        "81" + UtxoCodecs.utxoIn(witness).write(entries).fold(e => fail(e.toString), _.hex)
-      def asked(q: LedgerQuery): Either[Unanswered, Bytes] =
-        QueryAnswers.answerOrWhy(
-          queryEnv,
-          view(block, state),
-          utxo,
-          NtcQuery.IfCurrent(QueryEra.of(era), q)
-        )
-      val whole = asked(LedgerQuery.GetUTxOWhole)
-      if holdsHash then assertEquals(whole.map(_.hex), Right(written(utxo)), s"$era")
-      else assertEquals(whole.left.toOption, Some(Unanswered.Unwritable), s"$era")
-      assertEquals(
-        asked(LedgerQuery.GetUTxOByTxIn(Set(plain._1))).map(_.hex),
-        Right(written(Map(plain))),
-        s"$era"
-      )
-      assertEquals(
-        asked(LedgerQuery.GetUTxOByAddress(Set(plain._2.address.raw))).map(_.hex),
-        Right(written(Map(plain))),
-        s"$era"
-      )
+      witnessOf(era) match
+        case SomeEra.Of(witness) =>
+          def run[E <: EraTag](witness: ShelleyBasedEra[E]): Unit =
+            val holdsHash = era.index >= Era.Alonzo.index
+            def written(entries: Map[TxIn, TxOut]): String =
+              "81" + UtxoCodecs.utxoIn(witness).write(entries).fold(e => fail(e.toString), _.hex)
+            def asked(q: BlockQuery[E, ?]): Either[Unanswered, Bytes] =
+              QueryAnswers.answerOrWhy(
+                queryEnv,
+                view(block, state),
+                utxo,
+                NtcQuery.IfCurrent(witness, q)
+              )
+            val whole = asked(BlockQuery.GetUTxOWhole())
+            if holdsHash then assertEquals(whole.map(_.hex), Right(written(utxo)), s"$era")
+            else assertEquals(whole.left.toOption, Some(Unanswered.Unwritable), s"$era")
+            assertEquals(
+              asked(BlockQuery.GetUTxOByTxIn(Set(plain._1))).map(_.hex),
+              Right(written(Map(plain))),
+              s"$era"
+            )
+            assertEquals(
+              asked(BlockQuery.GetUTxOByAddress(Set(plain._2.address.raw))).map(_.hex),
+              Right(written(Map(plain))),
+              s"$era"
+            )
+          run(witness)
     }
   }
 
@@ -1153,18 +1229,25 @@ class MirrorAnswersSuite extends FunSuite:
 
   test("a Byron state answers no UTxO query") {
     val (block, state) = states.find(_._1.era == Era.Byron).getOrElse(fail("no Byron block"))
-    assertEquals(
-      QueryAnswers
-        .answerOrWhy(
-          queryEnv,
-          view(block, state),
-          Map.empty,
-          NtcQuery.IfCurrent(QueryEra.Byron, LedgerQuery.GetUTxOWhole)
-        )
-        .left
-        .toOption,
-      Some(Unanswered.Unsupported)
+    val byronCannotCarryBlockQuery = compileErrors(
+      """
+      NtcQuery.IfCurrent(QueryEra.Byron, BlockQuery.GetUTxOWhole())
+      """
     )
+    assert(byronCannotCarryBlockQuery.contains("Found:"), byronCannotCarryBlockQuery)
+    assertEquals(
+      NtcQuery.decode(
+        CborOut.build(_.array(2).uint(0).array(2).uint(0).array(2).uint(0).uint(7))
+      ),
+      Left(NtcQuery.Error.UnknownTag("byron query", 7))
+    )
+    val mismatch = QueryAnswers.answerOrWhy(
+      queryEnv,
+      view(block, state),
+      Map.empty,
+      NtcQuery.IfCurrent(ShelleyBasedEra.SShelley, BlockQuery.GetUTxOWhole())
+    )
+    assert(mismatch.exists(b => (b.value.head & 0xff) == 0x82), mismatch.toString)
   }
 
   test("a Byron state has no new-epoch state to answer") {

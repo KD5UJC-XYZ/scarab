@@ -4,7 +4,13 @@ package xyz.kd5ujc.scarab.node.ntc
 import cats.Show
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, MirrorError, NewEpochState, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{
+  EpochState,
+  EraTag,
+  MirrorError,
+  NewEpochState,
+  ShelleyBasedEra
+}
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, StateNotWritable, Versions}
@@ -68,6 +74,40 @@ object MirrorAnswers:
   /** The answer of `DebugEpochState`. */
   def epochState[S](view: QueryView[S], layout: StateLayout): Either[Unanswered, Bytes] =
     answer(view, layout, epochOnly = true)
+
+  /** Evaluate `DebugEpochState` to the era-indexed [[EpochState]]. */
+  def evaluateEpochState[E <: EraTag](fx: EraFacts[E]): Either[Unanswered, EpochState[E]] =
+    fx.nes.map(_.es).leftMap(Unanswered.Refused(_))
+
+  /** Evaluate `DebugNewEpochState` to the era-indexed [[NewEpochState]]. */
+  def evaluateNewEpochState[E <: EraTag](fx: EraFacts[E]): Either[Unanswered, NewEpochState[E]] =
+    fx.nes.leftMap(Unanswered.Refused(_))
+
+  /** Encode an era-indexed [[EpochState]] in the Haskell node's state layout. */
+  def encodeEpochState[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      es: EpochState[E],
+      layout: StateLayout
+  ): Either[Unanswered, Bytes] =
+    HaskellLedgerFile
+      .codecs(layout)
+      .epochState[E](using era, Versions.eraLow(era))
+      .write(es)
+      .left
+      .map(e => Unanswered.UnwritableState(StateNotWritable(e)))
+
+  /** Encode an era-indexed [[NewEpochState]] in the Haskell node's state layout. */
+  def encodeNewEpochState[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      nes: NewEpochState[E],
+      layout: StateLayout
+  ): Either[Unanswered, Bytes] =
+    HaskellLedgerFile
+      .codecs(layout)
+      .newEpochState[E](using era)
+      .write(nes)
+      .left
+      .map(e => Unanswered.UnwritableState(StateNotWritable(e)))
 
   private def write[E <: EraTag](
       era: ShelleyBasedEra[E],

@@ -230,14 +230,59 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   }
 
   test("a release build refuses a Dijkstra block as before (NotYet), from the state it follows") {
+    def encoded(v: Value): Bytes =
+      Cbor.encode(v).fold(e => fail(e.message), identity)
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val conwayRoot =
+      Cbor.decode(conwayRaw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    val conwayHeader = conwayRoot.value match
+      case Value.Arr(xs) =>
+        xs(1).value match
+          case Value.Arr(parts) => parts(0)
+          case other            => fail(s"expected block array, got $other")
+      case other => fail(s"expected envelope array, got $other")
+    val headerParts = conwayHeader.value match
+      case Value.Arr(ps) => ps
+      case other         => fail(s"expected header array, got $other")
+    val headerBodyNodes = headerParts(0).value match
+      case Value.Arr(ns) => ns
+      case other         => fail(s"expected header body array, got $other")
+
+    def releaseBlock(build: ReferenceBuild): (Header.Shelley, Bytes) =
+      val bodyBytes =
+        if build == ReferenceBuild.Release11_1 then Bytes.fromHex("84f680f6f6").toOption.get
+        else Bytes.fromHex("8380f6f6").toOption.get
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      val headerBytes = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++
+        (headerBodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++
+          headerBodyNodes.drop(8).map(_.original)).foldLeft(Bytes.empty)(_ ++ _) ++
+        headerParts(1).original
+      val h = Header
+        .fromRaw(
+          Era.Dijkstra,
+          headerBytes,
+          xyz.kd5ujc.scarab.ledger.DecoderVersion.of(Era.Dijkstra),
+          build
+        )
+        .fold(e => fail(e.message), identity)
+      val rawBlock = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++
+        headerBytes ++ bodyBytes
+      (h, rawBlock)
+
     devnetStates.map { states =>
-      val (header, raw) = devnetChain(33)
       Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+        val (relHeader, relRaw) = releaseBlock(build)
         assertEquals(
           MirrorRules.applyBlock(
             states(33),
-            header,
-            raw,
+            relHeader,
+            relRaw,
             leiosSetup.praos,
             leiosSetup.globals.copy(referenceBuild = build),
             leiosSetup.byronRules,
@@ -249,6 +294,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           build.name
         )
       }
+      val (header, raw) = devnetChain(33)
       // the same block and state under the Leios build: applied
       assert(
         MirrorRules

@@ -249,6 +249,35 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     assertEquals(Certificate(signers, sig).encode.size, 166)
   }
 
+  test(
+    "unbounded release 11.1 certificate exceeding 1 MiB encodes instead of returning empty bytes"
+  ) {
+    val large = Bytes(Vector.fill(1048576 + 100)(0x55.toByte))
+    val signers = Signers.fromBytesUnbounded(large)
+    val sig = right(MinSig.sign(keys(0)._1, rbHash(0).signable))
+    val encoded = Certificate(signers, sig).encode
+    assertEquals(encoded.size, 1 + 5 + large.size + 2 + 48)
+    val decoded = Cbor
+      .decode(encoded, Cbor.Limits.Unbounded)
+      .fold(e => fail(e.message), identity)
+    decoded.value match
+      case Value.Arr(xs) =>
+        assertEquals(xs.size, 2)
+        assertEquals(xs(0).value, Value.ByteString(large))
+        assertEquals(xs(1).value, Value.ByteString(sig.bytes))
+      case other => fail(s"expected 2-element certificate array, got $other")
+  }
+
+  test("Signers.members bounds seat counts to 0..65536 without constructing SeatId(65536)") {
+    val over = Signers.fromBytesUnbounded(Bytes(Vector.fill(8193)(0xff.toByte)))
+    assertEquals(over.members(65537), None)
+    assertEquals(over.members(65536), None)
+    assertEquals(Signers.fromBytesUnbounded(Bytes.empty).members(-1), None)
+    val maxValid =
+      Signers.fromBytesUnbounded(Bytes(Vector.fill(8192)(0x00.toByte).updated(8191, 0x01.toByte)))
+    assertEquals(maxValid.members(65536).map(_.map(_.index)), Some(Vector(65535)))
+  }
+
   test("rogue-key attack: forgeable by raw aggregation, stopped by the proof of possession") {
     val h = rbHash(7)
     val (_, victim) = keys(3)

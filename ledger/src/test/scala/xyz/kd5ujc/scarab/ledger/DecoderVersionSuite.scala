@@ -8,7 +8,7 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusLanguage}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.codec.Cbor
 
 /** An explicit decoder version. [[DecoderVersion.at]] builds one of an era's range, `ProtVerLow` to
@@ -875,21 +875,32 @@ class DecoderVersionSuite extends FunSuite:
         )
       )
     )
-    // a block whose header is a detached record: read below 12, where `RecD` reads one, and
-    // refused at 12, where no record is detached ([[DetachedRecords.Shapes]])
+    // a block whose header is a detached record: read at every version under Release11_1 (which
+    // uses RecD unconditionally, f649f975 Praos/BlockHeader.hs:203-229) and refused under
+    // Release11_2 and Leios (decodeRecordNamed, DetachedRecords.Shapes)
     val detached = rows
       .find(r => r.source == "header-decoding" && r.name == "babbage block detached header")
       .map(r => hex("8206") ++ r.raw)
       .getOrElse(fail("no detached Babbage block in the header-decoding corpus"))
     for v <- DecoderVersion.range(Era.Babbage).versions do
       assert(Block.decodeShelley(detached, _ => v).isRight, s"${v.value}")
-    assert(Block.decodeShelley(detached, _ => at12) match {
-      case Left(
-            ChainError.Decode(DecodeField.Block, LedgerDecodeError.Syntax(Cbor.Error.TrailingBytes))
-          ) =>
-        true
-      case _ => false
-    })
+    assert(Block.decodeShelley(detached, _ => at12).isRight, "no-build decodeShelley at v12")
+    assert(Block.decode(detached, BigInt(21600), _ => at12).isRight, "no-build decode at v12")
+    assert(Block.decodeShelley(detached, _ => at12, ReferenceBuild.Release11_1).isRight)
+    for build <- Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios) do
+      assert(
+        Block.decodeShelley(detached, _ => at12, build) match {
+          case Left(
+                ChainError.Decode(
+                  DecodeField.Block,
+                  LedgerDecodeError.Syntax(Cbor.Error.TrailingBytes)
+                )
+              ) =>
+            true
+          case _ => false
+        },
+        build.toString
+      )
   }
 
   test("a body, a witness set and a transaction read detached records below 12 only") {

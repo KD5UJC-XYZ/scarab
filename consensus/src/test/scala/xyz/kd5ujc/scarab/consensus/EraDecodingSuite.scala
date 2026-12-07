@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.ledger.TestGeometry
-import xyz.kd5ujc.scarab.ledger.{Block, EpochGeometry, Header, HeaderVrf}
+import xyz.kd5ujc.scarab.ledger.{Block, Header, HeaderVrf}
 import java.nio.file.{Files, Path}
-import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader}
-import xyz.kd5ujc.scarab.ledger.PoolDistribution
-import xyz.kd5ujc.scarab.consensus.{Praos, PraosConfig}
-import xyz.kd5ujc.scarab.consensus.state.ProtocolState
-import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold.Fraction
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.ledger.ChainError
@@ -114,20 +108,51 @@ class EraDecodingSuite extends FunSuite:
     })
   }
 
-  test("Praos validation rejects TPraos headers with a typed error") {
+  test(
+    "Praos validation rejects TPraos headers at compile time and boundary unpacking rejects them"
+  ) {
     val tpraos = blocks("fixtures/preview/alonzo-first-20.hex").head.header
-    val geometry =
-      EpochGeometry(
-        Instant.EPOCH,
-        1000,
-        TestGeometry.slots(86400),
-        TestGeometry.k(432),
-        TestGeometry.f("0.05")
-      )
-    val config = PraosConfig(geometry, 129600, 62, Fraction.checked(1, 20).toOption.get)
-    val state = ProtocolState.initial(Era.Conway, Bytes.empty)
-    val result = Praos.update(state, tpraos, PoolDistribution(Map.empty, Map.empty), config)
-    assertEquals(result, Left(xyz.kd5ujc.scarab.ledger.PraosError.TPraosHeader(tpraos.era)))
+    assertEquals(xyz.kd5ujc.scarab.ledger.PraosHeader.fromShelley(tpraos), None)
+    assert(
+      xyz.kd5ujc.scarab.ledger.ShelleyProtocolHeader.fromShelley(tpraos) match
+        case Right(xyz.kd5ujc.scarab.ledger.ShelleyProtocolHeader.TPraos(_)) => true
+        case _                                                               => false
+    )
+    val positiveCompile = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, Praos, PraosConfig}
+      import xyz.kd5ujc.scarab.consensus.state.PraosState
+      import xyz.kd5ujc.scarab.ledger.{PoolDistribution, PraosHeader}
+      import xyz.kd5ujc.scarab.ledger.state.Babbage
+      def check(
+          p: PraosState,
+          h: PraosHeader[Babbage],
+          pools: PoolDistribution,
+          cfg: PraosConfig
+      )(using EraConsensusConfig[Babbage]) = Praos.update(p, h, pools, cfg)
+      """
+    )
+    assertEquals(positiveCompile, "")
+    val wrongHeaderCompile = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, Praos, PraosConfig}
+      import xyz.kd5ujc.scarab.consensus.state.PraosState
+      import xyz.kd5ujc.scarab.ledger.{PoolDistribution, TPraosHeader}
+      import xyz.kd5ujc.scarab.ledger.state.Babbage
+      def check(
+          p: PraosState,
+          h: TPraosHeader,
+          pools: PoolDistribution,
+          cfg: PraosConfig
+      )(using EraConsensusConfig[Babbage]) = Praos.update(p, h, pools, cfg)
+      """
+    )
+    assert(
+      wrongHeaderCompile.contains("Found:") &&
+        wrongHeaderCompile.contains("TPraosHeader") &&
+        wrongHeaderCompile.contains("PraosHeader"),
+      wrongHeaderCompile
+    )
   }
 
   test("Byron: header hash is Blake2b-256 of [subtag, header]; chain links by it") {

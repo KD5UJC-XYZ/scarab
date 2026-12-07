@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TentativeHeaderError,
   ValidationError
 }
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.consensus.genesis.DiffusionPunishment
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain, LeiosBlockInfo}
 import xyz.kd5ujc.scarab.network.selection.{BlockFetchPolicy, Fetched, FetchMode}
@@ -906,8 +906,25 @@ object BlockPool:
         block: Bytes,
         predecessor: Predecessor = Predecessor.Unknown
     ): Either[PeerError.ProtocolProblem, Delivered] =
+      checkedWith(header, block, predecessor, None)
+
+    /** [[checked]] for `build`. */
+    def checked(
+        header: Header,
+        block: Bytes,
+        predecessor: Predecessor,
+        build: ReferenceBuild
+    ): Either[PeerError.ProtocolProblem, Delivered] =
+      checkedWith(header, block, predecessor, Some(build))
+
+    private def checkedWith(
+        header: Header,
+        block: Bytes,
+        predecessor: Predecessor,
+        build: Option[ReferenceBuild]
+    ): Either[PeerError.ProtocolProblem, Delivered] =
       for
-        decoded <- FetchedBlockIntegrity.check(header, block)
+        decoded <- FetchedBlockIntegrity.checkWith(header, block, build)
         view <- DiffusionPunishment
           .view(header)
           .leftMap(PeerError.ProtocolProblem.InvalidPunishmentHeader(_))

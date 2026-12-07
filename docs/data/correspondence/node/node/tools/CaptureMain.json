@@ -3,5 +3,15 @@
   "def node.tools.CaptureMain.run": null,
   "object node.tools.CaptureMain": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.tools.CaptureMain.Options",
+    "def node.tools.CaptureMain.Options#peerSettings",
+    "def node.tools.CaptureMain.parseOptions"
+   ],
+   "reason": "Parsed capture CLI options building Peer.Settings with optional explicit ReferenceBuild (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/CaptureMain.scala"
 }

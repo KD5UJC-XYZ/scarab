@@ -41,6 +41,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   WithOrigin
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Praos with the Leios overlay, at consensus 2416493b. These pure header rules consume a ledger
   * forecast supplied by their caller; they neither apply Dijkstra transactions nor persist state.
@@ -307,8 +308,7 @@ object Praos2:
       )
       _ <- Praos
         .verifyVrfWithStake(
-          header.praosView,
-          header.vrf,
+          header.asPraosHeader,
           p.epochNonce,
           config.praos,
           Some(Right(PraosLeaderThreshold.Fraction.storedStake(registered.share)))
@@ -332,8 +332,11 @@ object Praos2:
       nextEpoch = EpochNo.fromUnsigned((epoch.toBigInt + 1).toLong)
       firstNext <- config.epochInfo.firstSlot(nextEpoch)
       evolving = p.evolvingNonce.combine(Praos.nonceValue(header.vrf.output))
+      dijkstraWindow = EraConsensusConfig
+        .dijkstra(using ReferenceBuild.Leios)
+        .candidateNonceWindow(config.praos.geometry)
       windowEnd = SlotNo.fromUnsigned(
-        (slot.toBigInt + config.praos.geometry.randomnessStabilisationWindow.toBigInt).toLong
+        (slot.toBigInt + dijkstraWindow.windowValue.toBigInt).toLong
       )
       next = p.copy(
         lastSlot = WithOrigin.At(slot),

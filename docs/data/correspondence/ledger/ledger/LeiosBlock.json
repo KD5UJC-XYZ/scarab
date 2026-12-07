@@ -59,6 +59,37 @@
     }
    ]
   },
+  "def ledger.LeiosBlock.certificate": {
+   "class": "Mirror",
+   "digest": "434ae109045b5d12",
+   "evidence": [
+    "LeiosBlockSuite",
+    "FetchedBlockIntegritySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      721,
+      737
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "DecCBOR LeiosCert"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      627,
+      635
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "DecCBOR LeiosCert"
+    }
+   ]
+  },
   "def ledger.LeiosBlock.encode": {
    "class": "Mirror",
    "digest": "afa72954cdceab00",
@@ -213,6 +244,12 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.LeiosHeader#asPraosHeader"
+   ],
+   "reason": "Projects a validated LeiosHeader into PraosHeader for shared Praos/Praos2 validation without re-parsing wire envelopes (#85 Stage 6b)"
+  },
+  {
+   "definitions": [
     "def ledger.LeiosBlock.header"
    ],
    "reason": "the header of a whole block read without decoding its body's contents, for the node's ChainSync server, through the envelope and header code Block.decode and LeiosBlock.read use: the reference's ChainSync server reads a stored block's header bytes alone, at the offset and size its storage indexes keep (getBinaryBlockInfo, ouroboros-consensus Cardano/Node.hs getHfcBinaryBlockInfo; readHeader, ImmutableDB/Impl/Iterator.hs), which Scarab's immutable index does not keep"
@@ -230,6 +267,7 @@
     "def ledger.LeiosBlock#firstUnheld",
     "def ledger.LeiosBlock#transactionCount",
     "def ledger.LeiosBlock.Defect#error",
+    "def ledger.LeiosBlock.classifyTxError",
     "def ledger.LeiosBlock.decodeWith",
     "enum ledger.LeiosBlock.Defect"
    ],

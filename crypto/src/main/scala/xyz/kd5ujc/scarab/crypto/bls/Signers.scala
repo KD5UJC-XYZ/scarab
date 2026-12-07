@@ -14,6 +14,11 @@ object Signers:
   def fromBytes(bytes: Bytes): Option[Signers] =
     if bytes.size <= maxBytes then Some(bytes) else None
 
+  /** Unbounded signer bitfield bytes (`DecCBOR BitField` in release 11.1 `048b78d2` has no
+    * 8192-byte cap).
+    */
+  def fromBytesUnbounded(bytes: Bytes): Signers = bytes
+
   /** The bitfield of the given seats in a committee of `seats`. */
   def of(seats: Int, signing: Set[SeatId]): Either[BlsError, Signers] =
     if seats > SeatId.maxIndex + 1 then Left(BlsError.CommitteeTooLarge(seats))
@@ -37,7 +42,7 @@ object Signers:
       * there (`globalIx < n`).
       */
     def members(seats: Int): Option[Vector[SeatId]] =
-      Option.when(s.size == (seats + 7) / 8)(
+      Option.when(seats >= 0 && seats <= SeatId.maxIndex + 1 && s.size == (seats + 7) / 8)(
         (0 until seats).iterator
           .filter(i => s.lift(i >> 3).exists(b => (b & (0x80 >> (i & 7))) != 0))
           .map(SeatId.unsafe)

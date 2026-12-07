@@ -6,7 +6,7 @@ import cats.mtl.Raise
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{LeiosBlockInfo, LeiosCert}
 import xyz.kd5ujc.scarab.ledger.{Block, ChainError, StorageError}
-import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** What the chain database's background reads to drive the Leios store, as ouroboros-consensus
@@ -27,8 +27,14 @@ object LeiosBackground:
   object Info:
     /** The fields of the block `raw`, decoded in full: the certificate is the body's. */
     def of(byronEpochSlots: BigInt)(raw: Bytes): Either[ChainError, Info] =
-      Block
-        .decode(raw, byronEpochSlots)
+      of(byronEpochSlots, None)(raw)
+
+    /** [[of]] using the explicit `referenceBuild` when provided. */
+    def of(byronEpochSlots: BigInt, referenceBuild: Option[ReferenceBuild])(
+        raw: Bytes
+    ): Either[ChainError, Info] =
+      referenceBuild
+        .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
         .map(b => Info(b.header.hash, b.header.slot, b.header.prevHash, LeiosBlockInfo.of(b)))
 
   /** The endorser block the block `hash` certifies, if it carries a certificate: the one its

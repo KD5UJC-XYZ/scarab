@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader}
-import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify}
+import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify, ReferenceBuild}
 
 /** The header of a LeiosNotify announcement read by its era as the build the Leios testnet runs
   * reads it (#757): `Header blk` with the node-to-node decoder of the era
@@ -14,7 +14,10 @@ import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify}
   * Shelley-based era's by [[Header.fromRaw]]). A refusal is the era decoder's, a typed
   * [[xyz.kd5ujc.scarab.ledger.ChainError]].
   */
-final class AnnouncedHeaders(byronEpochSlots: BigInt) extends LeiosNotify.AnnouncementReader:
+final class AnnouncedHeaders(
+    byronEpochSlots: BigInt,
+    referenceBuild: ReferenceBuild = ReferenceBuild.Leios
+) extends LeiosNotify.AnnouncementReader:
   def read(header: HfcHeader): Either[DomainError, Unit] = header match
-    case HfcHeader.Supported(h) => Header.fromNtN(h, byronEpochSlots).void
+    case HfcHeader.Supported(h) => Header.fromNtN(h, byronEpochSlots, referenceBuild).void
     case other                  => LeiosHeader.byEra(other).void
