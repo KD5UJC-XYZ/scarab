@@ -9,13 +9,7 @@ import monocle.Lens
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{
-  LedgerDefect,
-  LedgerFailure,
-  TxEnv,
-  TxOut as FlatTxOut,
-  UtxowFailure
-}
+import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TxEnv, TxOut as FlatTxOut}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
   AlonzoUtxow,
@@ -23,6 +17,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxowPredFailure,
   EmbedUtxoInUtxow,
   InjectUtxowFailure,
+  LedgerMempoolEra,
+  ShelleyLedgerPredFailure,
   ShelleyUtxowEvent,
   ShelleyUtxowPredFailure,
   UtxoEnv,
@@ -31,10 +27,10 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, UTxOState, Word64}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
-import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Alonzo's UTXOW on the era types whole (`AlonzoUtxow.alonzoStyleWitness`, cardano-ledger f649f975
   * `Alonzo/Rules/Utxow.hs:294-414`): Alonzo's predicates, the MIR quorum among them, and Alonzo's
@@ -221,17 +217,21 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       case Left(failures) => failures
       case Right(_)       => fail(s"${j.name}: not refused")
 
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatWOf(j)))),
-      Some(ProtocolEra.Alonzo)
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
+    LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SAlonzo,
+      eraFailures(j).map(ShelleyLedgerPredFailure.UtxowFailure[Alonzo](_))
     )
+
+  private def ownName(f: Rec): String = f match
+    case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s) => s.productPrefix
+    case other                                                     => other.productPrefix
 
   /** The names of UTXOW's own failures, in their order, UTXO's as `UTXO`. */
   private def names(o: Outcome): List[String] = o match
     case Outcome.Refused(fs) =>
       fs.map {
-        case WSeen.Own(f)  => f.productPrefix
+        case WSeen.Own(f)  => ownName(f)
         case WSeen.Utxo(_) => "UTXO"
       }
     case Outcome.Accepted(_, _) => Nil
@@ -242,7 +242,7 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   // ---- the recorded cases
 
   /** UTXOW's own failures the corpora reach, under 11.1 and `All`. */
-  private val corporaReach = Vector("MissingVKeyWitnesses")
+  private val corporaReach = Vector("MissingVKeyWitnessesUTXOW")
 
   recordedTest(
     "v1-context-submissions",
@@ -308,7 +308,7 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     // policy, UTXO's failures after; UTXO's are compared with the flat rule's (`same`) and held to the
     // reference's measurements by `AlonzoUtxoSuite`
     outcomes.foreach((n, os) =>
-      os.foreach((k, o) => assertEquals(own(o), List("MissingVKeyWitnesses"), s"$n $k"))
+      os.foreach((k, o) => assertEquals(own(o), List("MissingVKeyWitnessesUTXOW"), s"$n $k"))
     )
   }
 
@@ -333,7 +333,7 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     assertEquals(
       ownByPolicy(withTx(plain)(put(15, uint(0)))),
       Map(
-        TxEnv.Validation.All -> Set(List("InvalidWitnesses")),
+        TxEnv.Validation.All -> Set(List("InvalidWitnessesUTXOW")),
         TxEnv.Validation.NonStatic -> Set(Nil)
       )
     )
@@ -354,9 +354,9 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       ownByPolicy(extra),
       Map(
         TxEnv.Validation.All -> Set(
-          List("ScriptWitnessNotValidating", "ExtraneousScriptWitnesses")
+          List("ScriptWitnessNotValidatingUTXOW", "ExtraneousScriptWitnessesUTXOW")
         ),
-        TxEnv.Validation.NonStatic -> Set(List("ExtraneousScriptWitnesses"))
+        TxEnv.Validation.NonStatic -> Set(List("ExtraneousScriptWitnessesUTXOW"))
       )
     )
     val swapped =
@@ -366,11 +366,13 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       )
     val names = own(everyWay(swapped))
     assert(
-      names.indexOf("MissingScriptWitnesses") >= 0 &&
-        names.indexOf("MissingScriptWitnesses") < names.indexOf("ExtraneousScriptWitnesses"),
+      names.indexOf("MissingScriptWitnessesUTXOW") >= 0 &&
+        names.indexOf("MissingScriptWitnessesUTXOW") < names.indexOf(
+          "ExtraneousScriptWitnessesUTXOW"
+        ),
       names.toString
     )
-    assertEquals(names.headOption, Some("ScriptWitnessNotValidating"))
+    assertEquals(names.headOption, Some("ScriptWitnessNotValidatingUTXOW"))
     // the redeemer of the script no more provided is extra
     assert(names.contains("ExtraRedeemers"), names.toString)
   }
@@ -421,16 +423,16 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val short = ownByPolicy(withQuorum(one))
     assertEquals(
       short(TxEnv.Validation.All),
-      Set(List("InvalidWitnesses", "MIRInsufficientGenesisSigs"))
+      Set(List("InvalidWitnessesUTXOW", "MIRInsufficientGenesisSigsUTXOW"))
     )
-    assertEquals(short(TxEnv.Validation.NonStatic), Set(List("MIRInsufficientGenesisSigs")))
+    assertEquals(short(TxEnv.Validation.NonStatic), Set(List("MIRInsufficientGenesisSigsUTXOW")))
     // no genesis delegate signed: the refusal names none
     assert(
-      eraFailures(withQuorum(one)).toList
-        .map(flatUtxowOf(j))
-        .contains(
-          Right(UtxowFailure.MIRInsufficientGenesisSigs(Set.empty))
+      eraFailures(withQuorum(one)).toList.contains(
+        AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+          ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[Alonzo](Set.empty)
         )
+      )
     )
     assertEquals(
       ownByPolicy(withQuorum(Word64.zero))(TxEnv.Validation.NonStatic),
@@ -441,7 +443,7 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     // to a negative Int that a transaction no genesis delegate signed reaches
     assertEquals(
       ownByPolicy(withQuorum(Word64.fromUnsigned(Long.MaxValue)))(TxEnv.Validation.NonStatic),
-      Set(List("MIRInsufficientGenesisSigs"))
+      Set(List("MIRInsufficientGenesisSigsUTXOW"))
     )
     Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
       assertEquals(
@@ -459,9 +461,11 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     assertEquals(
       ownByPolicy(noKeys),
       Map(
-        TxEnv.Validation.All -> Set(List("MissingVKeyWitnesses", "MIRInsufficientGenesisSigs")),
+        TxEnv.Validation.All -> Set(
+          List("MissingVKeyWitnessesUTXOW", "MIRInsufficientGenesisSigsUTXOW")
+        ),
         TxEnv.Validation.NonStatic -> Set(
-          List("MissingVKeyWitnesses", "MIRInsufficientGenesisSigs")
+          List("MissingVKeyWitnessesUTXOW", "MIRInsufficientGenesisSigsUTXOW")
         )
       )
     )
@@ -546,9 +550,9 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     // a recorded refusal of UTXO's alone, as UTXOW records it: UTXO's failures embedded each
     val fee = refusals.find(_.judged.name.endsWith("/fee-too-small")).getOrElse(fail("no case"))
     eraFailures(fee.judged).toList.foreach(f =>
-      flatUtxowOf(fee.judged)(f) match
-        case Left(u)      => assertEquals(EmbedUtxoInUtxow.alonzo.wrapFailed(u), f)
-        case Right(other) => fail(s"not UTXO's: $other")
+      utxoOfUtxow(f) match
+        case Some(u) => assertEquals(EmbedUtxoInUtxow.alonzo.wrapFailed(u), f)
+        case None    => fail(s"not UTXO's: $f")
     )
   }
 
@@ -564,8 +568,9 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val o = everyWay(j)
     assert(own(o).contains("MissingRedeemers"), own(o).toString)
     val policy = j.flat.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
-    val missing = eraFailures(j).toList.map(flatUtxowOf(j)).collect {
-      case Right(UtxowFailure.MissingRedeemers(ps)) => ps
+    val missing = eraFailures(j).toList.collect {
+      case AlonzoUtxowPredFailure.MissingRedeemers(ps) =>
+        ps.toList.toVector.map((p, h) => (storedPurpose(j)(p), h))
     }
     assertEquals(
       missing,
