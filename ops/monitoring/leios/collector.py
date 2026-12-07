@@ -126,7 +126,8 @@ def reconcile(inventory):
             options = driver.get("Config") or {}
             tag = options.get("tag")
             if (driver.get("Type") != "syslog" or options.get("syslog-address") != SYSLOG_ADDRESS
-                    or tag not in ("{{.Name}}", spec["container"]) or options.get("mode") != "non-blocking"):
+                    or options.get("syslog-format", "") != "" or options.get("mode") != "non-blocking"
+                    or tag not in ("{{.Name}}", spec["container"])):
                 raise ValueError("metrics available; configure the container's dedicated journal log driver")
         except (ValueError, KeyError, subprocess.CalledProcessError) as error:
             errors.append(f"{name}: {error}")

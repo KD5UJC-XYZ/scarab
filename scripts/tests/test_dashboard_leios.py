@@ -104,6 +104,7 @@ class CollectorJournalTest(unittest.TestCase):
                      "duplicate-b": {**node, "container": "b", "port": 103},
                      "wrong-binding": {**node, "container": "bridge", "port": 104},
                      "blocking": {**node, "container": "blocking", "port": 105},
+                     "wrong-format": {**node, "container": "rfc5424", "port": 108},
                      "published": {**node, "container": "published", "port": 106},
                      "tracer": {**node, "container": "external", "port": 107, "externalMetrics": True}}
             inventory.write_text(json.dumps({"worker": "worker", "prometheus": "p", "loki": "l", "nodes": nodes}))
@@ -117,15 +118,17 @@ class CollectorJournalTest(unittest.TestCase):
                 bindings = {"9100/tcp": [{"HostIp": "127.0.0.1", "HostPort": "106"}]}
                 return subprocess.CompletedProcess(args, 0, f"true\t{network}\t{json.dumps(bindings)}\t" + json.dumps({"Type": "syslog", "Config": {
                     "mode": "blocking" if args[-1] == "blocking" else "non-blocking",
+                    "syslog-format": "rfc5424" if args[-1] == "rfc5424" else "",
                     "tag": "{{.Name}}", "syslog-address": collector.SYSLOG_ADDRESS}}))
             with patch.object(collector, "MODULES", ()), patch.object(collector, "journal_directory", return_value=root), \
                  patch.object(collector.subprocess, "run", side_effect=run), self.assertRaises(SystemExit) as error:
                 collector.reconcile(inventory)
             self.assertIn('blocking: metrics available', str(error.exception))
+            self.assertIn('wrong-format: metrics available', str(error.exception))
             self.assertIn('duplicate metrics port', str(error.exception))
             self.assertIn('not published', str(error.exception))
             metrics = json.loads((root / "collector/metrics.json").read_text())
-            self.assertEqual([t["instance"] for t in metrics], ["healthy", "blocking", "published", "tracer"])
+            self.assertEqual([t["instance"] for t in metrics], ["healthy", "blocking", "wrong-format", "published", "tracer"])
             config = (root / "collector/config.alloy").read_text()
             self.assertIn('matches = "_UID=0 _COMM=dockerd SYSLOG_IDENTIFIER=missing"', config)
             self.assertIn('matches = "_UID=0 _COMM=dockerd SYSLOG_IDENTIFIER=healthy"', config)

@@ -46,7 +46,6 @@ def substitute(expression, host, container, window='1h', rate_window='5m', extra
     if datasource == 'loki':
         if '${__auto}' in expression:
             raise ValueError('unsupported Loki macro ${__auto}')
-        values['__range'] = '$__range'
         del values['__rate_interval']
     if datasource == 'prometheus':
         del values['__auto']
@@ -82,7 +81,7 @@ def effective_source(panel, target):
     return {**child, **parent}
 
 
-def requests_for_target(panel, target, expression, prometheus_url, loki_url, now, range_seconds):
+def requests_for_target(panel, target, expression, prometheus_url, loki_url, now, range_seconds, *, selected_window):
     datasource = effective_source(panel, target)
     kind = datasource.get('type') or datasource.get('uid')
     if kind not in {'prometheus', 'loki'}:
@@ -107,8 +106,8 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
         step = '30s'
         resolved = expression
         if kind == 'loki':
-            auto = f'{range_seconds}s' if mode == 'instant' else step
-            resolved = expression.replace('$__auto', auto).replace('$__range', f'{range_seconds}s')
+            auto = selected_window if mode == 'instant' else step
+            resolved = expression.replace('$__auto', auto)
         params = {'query': resolved}
         if kind == 'prometheus':
             endpoint = '/api/v1/query' if mode == 'instant' else '/api/v1/query_range'
@@ -185,9 +184,9 @@ def main(argv=None):
     parser.add_argument('--dashboard-dir', type=pathlib.Path, default=DEFAULT_DASHBOARDS)
     parser.add_argument('--leios-node', action='append', default=[], help='Also verify the Leios dashboard for these node labels (repeatable)')
     parser.add_argument('--leios-threshold', type=float, help='Observed committee threshold for the selected network')
-    parser.add_argument('--window', default='1h', help='Stat/increase window substituted for $__range (default: 1h)')
+    parser.add_argument('--window', default='1h', help='Selected dashboard span for both backends, including instant Loki $__auto (default: 1h)')
     parser.add_argument('--rate-window', default='5m', help='Prometheus rate interval (default: 5m)')
-    parser.add_argument('--range-window', default='5m', help='Time span actually fetched for range panels (default: 5m)')
+    parser.add_argument('--range-window', default='5m', help='Range-query sampling span, independent of the dashboard macro window (default: 5m)')
     args = parser.parse_args(argv)
     try:
         prom = base_url(args.prometheus_url)
@@ -238,7 +237,8 @@ def main(argv=None):
                             raise ValueError('target has no expression')
                         expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window,
                                           leios_vars if leios else None, source.get('type') or source.get('uid'))
-                        for request in requests_for_target(panel, target, expr, prom, loki, now, span):
+                        for request in requests_for_target(panel, target, expr, prom, loki, now, span,
+                                                           selected_window=args.window):
                             key = (request['datasource'], request['mode'], request['expression'])
                             if key not in queries:
                                 request['used_by'] = []
