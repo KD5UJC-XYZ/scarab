@@ -49,7 +49,7 @@ class RefusalOrderSuite extends FunSuite:
       assertEquals(
         EraTxChecks
           .invalidWitnesses(e, parts(body, order.map(_ -> filled(64, 0))), Verdicts.Direct),
-        Right(byHash),
+        Right(Vector(byHash)),
         s"$e"
       )
 

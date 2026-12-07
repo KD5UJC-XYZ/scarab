@@ -93,12 +93,19 @@ class BootstrapDuplicatesReferenceSuite extends FunSuite:
             val invalid = era.EraTxChecks
               .invalidWitnesses(row.era, era.EraTxChecks.Read.Envelope(row.raw), Verdicts.Direct)
               .fold(e => fail(s"no verdict: $e"), identity)
-            assertEquals(invalid.isEmpty, row.verified.contains(true), "the verdict")
-            assertEquals(
-              invalid.sorted,
-              row.invalidKeys.sorted,
-              "the keys of the invalid witnesses"
-            )
+            if row.verified.contains(true) then
+              assertEquals(invalid, Vector.empty, "the verdict")
+              assertEquals(row.invalidKeys, Vector.empty, "the keys of the invalid witnesses")
+            else
+              invalid match
+                case Vector(keys) =>
+                  assertEquals(
+                    keys.sorted,
+                    row.invalidKeys.sorted,
+                    "the keys of the invalid witnesses"
+                  )
+                case other =>
+                  fail(s"expected one InvalidWitnessesUTXOW failure, got: $other")
           }
           assertEquals(
             read.witnesses.bootstrap.map(encoded),

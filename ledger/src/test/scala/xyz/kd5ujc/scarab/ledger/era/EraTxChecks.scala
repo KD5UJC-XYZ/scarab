@@ -291,16 +291,17 @@ object EraTxChecks:
       case other                                             => fail(s"no UTXOW of $other here")
 
   /** `validateVerifiedWits` of `era` 's UTXOW on the transaction `r` reads, with the signature
-    * checks `verdicts`: the node's defect, or the keys of the witnesses whose signatures do not
-    * verify, in the order the predicate reports them.
+    * checks `verdicts`: the node's defect, or one vector of witness keys per
+    * `InvalidWitnessesUTXOW` failure the predicate reports, preserving failure boundaries and
+    * order.
     */
   def invalidWitnesses(
       era: Era,
       r: Read,
       verdicts: Verdicts
-  ): Either[LedgerDefect, Vector[Bytes]] =
+  ): Either[LedgerDefect, Vector[Vector[Bytes]]] =
     def keys[E <: EraTag](test: Test[ShelleyUtxowPredFailure.InvalidWitnessesUTXOW[E]]) =
-      failures(test).flatMap(_.keys.toList)
+      failures(test).map(_.keys.toList.toVector)
     era match
       case Era.Shelley =>
         val t = EraTx.shelley

@@ -75,12 +75,17 @@ class AuxiliaryScriptsSuite extends FunSuite:
     )
 
   /** The auxiliary data of `tx` does not read: its era's decoder refuses the transaction, and reads
-    * the same transaction without the data and its hash, so that the refusal is the data's.
+    * the same transaction (identical body including its auxiliary-data hash, and witnesses) without
+    * the auxiliary bytes, so that the refusal is strictly the auxiliary data's.
     */
   private def undecodable(major: Int, tx: Tx): Unit =
     val at = era.EraTxChecks.eraAt(major)
-    val without = tx.copy(body = tx.body.copy(auxDataHash = None), auxiliary = None)
-    assertEquals(era.EraTxChecks.decoded(at, parts(without)), Right(()), "without the data")
+    val without = tx.copy(auxiliary = None)
+    assertEquals(
+      era.EraTxChecks.decoded(at, parts(without)),
+      Right(()),
+      "without the auxiliary data"
+    )
     era.EraTxChecks.decoded(at, parts(tx)) match
       case Left(_: era.EraTxError.Decode) => ()
       case other                          => fail(s"not refused by the decoder: $other")
