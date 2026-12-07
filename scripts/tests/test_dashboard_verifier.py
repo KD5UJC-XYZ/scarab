@@ -65,6 +65,16 @@ class DashboardVerifierTest(unittest.TestCase):
         for parent in [{'type': 'prometheus'}, {'uid': 'different-loki', 'type': 'loki'}]:
             with self.assertRaisesRegex(ValueError, 'conflicts'):
                 VERIFIER.effective_source({'datasource': parent}, target)
+        for uid in ['absent-loki', 'prometheus']:
+            source = {'datasource': {'uid': uid, 'type': 'loki'}}
+            with self.assertRaisesRegex(ValueError, 'unprovisioned'):
+                VERIFIER.requests_for_target(source, source, 'expr', 'http://prom', 'http://loki', 1000, 300)
+        with self.assertRaisesRegex(ValueError, 'unsupported Loki macro'):
+            VERIFIER.substitute('${__auto}', 'h', 'c', datasource='loki')
+        expr = VERIFIER.substitute('$__range $__auto', 'h', 'c', datasource='loki')
+        instant, = VERIFIER.requests_for_target({'datasource': {'uid':'loki'}}, {'queryType':'instant'},
+                                                expr, 'http://prom', 'http://loki', 1000, 300)
+        self.assertEqual(instant['expression'], '300s 300s')
         mixed = {'datasource': {'uid': '-- Mixed --', 'type': 'datasource'}}
         self.assertEqual(VERIFIER.effective_source(mixed, target), target['datasource'])
         with self.assertRaisesRegex(ValueError, 'no datasource'):

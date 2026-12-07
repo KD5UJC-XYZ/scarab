@@ -44,6 +44,9 @@ def substitute(expression, host, container, window='1h', rate_window='5m', extra
     }
 
     if datasource == 'loki':
+        if '${__auto}' in expression:
+            raise ValueError('unsupported Loki macro ${__auto}')
+        values['__range'] = '$__range'
         del values['__rate_interval']
     if datasource == 'prometheus':
         del values['__auto']
@@ -84,6 +87,8 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
     kind = datasource.get('type') or datasource.get('uid')
     if kind not in {'prometheus', 'loki'}:
         raise ValueError(f'unsupported datasource {datasource!r}')
+    if datasource.get('uid', kind) != kind:
+        raise ValueError(f'unprovisioned datasource UID/type pair {datasource!r}')
     modes = []
     if kind == 'prometheus':
         if target.get('instant'):
@@ -103,7 +108,7 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
         resolved = expression
         if kind == 'loki':
             auto = f'{range_seconds}s' if mode == 'instant' else step
-            resolved = expression.replace('${__auto}', auto).replace('$__auto', auto)
+            resolved = expression.replace('$__auto', auto).replace('$__range', f'{range_seconds}s')
         params = {'query': resolved}
         if kind == 'prometheus':
             endpoint = '/api/v1/query' if mode == 'instant' else '/api/v1/query_range'

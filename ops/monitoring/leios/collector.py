@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reconcile the dedicated Alloy collector after a named node container is replaced."""
 import argparse
+from collections import Counter
 import fcntl
 import hashlib
 import json
@@ -40,6 +41,8 @@ def validate(name, spec):
     container = spec.get("container")
     if not isinstance(container, str) or not NAME.fullmatch(container):
         raise ValueError("invalid container name")
+    if type(spec.get("externalMetrics", False)) is not bool:
+        raise ValueError("externalMetrics must be a boolean")
     if type(spec.get("port")) != int or not 1 <= spec["port"] <= 65535:
         raise ValueError("invalid port")
 
@@ -57,7 +60,7 @@ def journal_source(name, spec):
     component = "node_" + hashlib.sha256(name.encode()).hexdigest()[:24]
     return f'''loki.source.journal "{component}" {{
   path = "/var/log/leios"
-  matches = "SYSLOG_IDENTIFIER={spec['container']}"
+  matches = "_UID=0 _COMM=dockerd SYSLOG_IDENTIFIER={spec['container']}"
   max_age = "168h"
   labels = {{ environment = "leios", instance = "{name}", implementation = "{spec['implementation']}" }}
   forward_to = [loki.process.nodes.receiver]
@@ -87,29 +90,43 @@ def reconcile(inventory):
     has_journal = journal.is_dir()
     if not has_journal:
         errors.append("metrics only: start the dedicated leios journal to collect node logs")
-    containers = set()
+    nodes = {}
     for name, spec in settings["nodes"].items():
         try:
             validate(name, spec)
-            if spec["container"] in containers:
+            nodes[name] = spec
+        except ValueError as error:
+            errors.append(f"{name}: {error}")
+    containers = Counter(node["container"] for node in nodes.values())
+    ports = Counter(node["port"] for node in nodes.values())
+    for name, spec in nodes.items():
+        try:
+            if containers[spec["container"]] > 1:
                 raise ValueError("duplicate container in inventory")
-            containers.add(spec["container"])
             if has_journal:
                 logs.append(journal_source(name, spec))
             port = spec["port"]
+            if ports[port] > 1:
+                raise ValueError("duplicate metrics port in inventory")
             info = subprocess.run(["docker", "inspect", "--type", "container", "--format",
-                                   "{{.State.Running}} {{json .HostConfig.LogConfig}}",
+                                   "{{.State.Running}}\t{{.HostConfig.NetworkMode}}\t"
+                                   "{{json .NetworkSettings.Ports}}\t{{json .HostConfig.LogConfig}}",
                                    spec["container"]], check=True, capture_output=True, text=True)
-            running, config = info.stdout.strip().split(" ", 1)
+            running, network, published, config = info.stdout.strip().split("\t")
             driver = json.loads(config)
             if running != "true":
                 raise ValueError("container is not running")
+            if network != "host" and not spec.get("externalMetrics"):
+                bindings = json.loads(published) or {}
+                if not any(bind["HostPort"] == str(port) and bind["HostIp"] in {"", "127.0.0.1", "0.0.0.0"}
+                           for key, group in bindings.items() if key.endswith("/tcp") for bind in group or []):
+                    raise ValueError("metrics port is not published to the IPv4 loopback endpoint")
             labels = {"environment": "leios", "instance": name, "implementation": spec["implementation"]}
             metrics.append({**labels, "__address__": f"127.0.0.1:{port}"})
             options = driver.get("Config") or {}
             tag = options.get("tag")
             if (driver.get("Type") != "syslog" or options.get("syslog-address") != SYSLOG_ADDRESS
-                    or tag not in ("{{.Name}}", spec["container"])):
+                    or tag not in ("{{.Name}}", spec["container"]) or options.get("mode") != "non-blocking"):
                 raise ValueError("metrics available; configure the container's dedicated journal log driver")
         except (ValueError, KeyError, subprocess.CalledProcessError) as error:
             errors.append(f"{name}: {error}")

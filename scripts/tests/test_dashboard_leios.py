@@ -99,7 +99,13 @@ class CollectorJournalTest(unittest.TestCase):
             inventory = root / "inventory.json"
             node = {"container": "healthy", "port": 101, "implementation": "reference"}
             nodes = {"bad": None, "bad-container": {**node, "container": None},
-                     "missing": {**node, "container": "missing"}, "healthy": node}
+                     "missing": {**node, "container": "missing", "port": 102}, "healthy": node,
+                     "duplicate-a": {**node, "container": "a", "port": 103},
+                     "duplicate-b": {**node, "container": "b", "port": 103},
+                     "wrong-binding": {**node, "container": "bridge", "port": 104},
+                     "blocking": {**node, "container": "blocking", "port": 105},
+                     "published": {**node, "container": "published", "port": 106},
+                     "tracer": {**node, "container": "external", "port": 107, "externalMetrics": True}}
             inventory.write_text(json.dumps({"worker": "worker", "prometheus": "p", "loki": "l", "nodes": nodes}))
             def run(args, **kwargs):
                 if args[1] == "compose":
@@ -107,16 +113,22 @@ class CollectorJournalTest(unittest.TestCase):
                 self.assertEqual(args[1], "inspect")
                 if args[-1] == "missing":
                     raise subprocess.CalledProcessError(1, args)
-                return subprocess.CompletedProcess(args, 0, "true " + json.dumps({"Type": "syslog", "Config": {
+                network = "bridge" if args[-1] in {"bridge", "published", "external"} else "host"
+                bindings = {"9100/tcp": [{"HostIp": "127.0.0.1", "HostPort": "106"}]}
+                return subprocess.CompletedProcess(args, 0, f"true\t{network}\t{json.dumps(bindings)}\t" + json.dumps({"Type": "syslog", "Config": {
+                    "mode": "blocking" if args[-1] == "blocking" else "non-blocking",
                     "tag": "{{.Name}}", "syslog-address": collector.SYSLOG_ADDRESS}}))
             with patch.object(collector, "MODULES", ()), patch.object(collector, "journal_directory", return_value=root), \
-                 patch.object(collector.subprocess, "run", side_effect=run), self.assertRaises(SystemExit):
+                 patch.object(collector.subprocess, "run", side_effect=run), self.assertRaises(SystemExit) as error:
                 collector.reconcile(inventory)
+            self.assertIn('blocking: metrics available', str(error.exception))
+            self.assertIn('duplicate metrics port', str(error.exception))
+            self.assertIn('not published', str(error.exception))
             metrics = json.loads((root / "collector/metrics.json").read_text())
-            self.assertEqual([t["instance"] for t in metrics], ["healthy"])
+            self.assertEqual([t["instance"] for t in metrics], ["healthy", "blocking", "published", "tracer"])
             config = (root / "collector/config.alloy").read_text()
-            self.assertIn('matches = "SYSLOG_IDENTIFIER=missing"', config)
-            self.assertIn('matches = "SYSLOG_IDENTIFIER=healthy"', config)
+            self.assertIn('matches = "_UID=0 _COMM=dockerd SYSLOG_IDENTIFIER=missing"', config)
+            self.assertIn('matches = "_UID=0 _COMM=dockerd SYSLOG_IDENTIFIER=healthy"', config)
             self.assertNotIn("bad-container", config)
             service = json.loads((root / "collector/compose.json").read_text())["services"]["alloy"]
             self.assertIn(f"{root}:/var/log/leios:ro", service["volumes"])
