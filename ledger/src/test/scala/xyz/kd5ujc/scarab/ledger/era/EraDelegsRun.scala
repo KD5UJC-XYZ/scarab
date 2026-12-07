@@ -29,11 +29,13 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DelegEvent,
   DelegPredFailure,
   DelegsEnv,
+  DelegsPredFailure,
   DelplEvent,
   DelplPredFailure,
   EmbedDelplInDelegs,
   EmbedInDelpl,
   InjectPool,
+  LedgerMempoolEra,
   PoolEvent,
   PoolPredFailure,
   PoolRuleEvent,
@@ -76,7 +78,9 @@ object EraDelegsRun:
   final case class DelegsEra[E <: EraTag](
       pparams: ProtocolParams => PParams[E],
       tx: () => Tx[TxLevel.Top, E],
+      mempool: LedgerMempoolEra[E],
       certState: CertState[E] =:= ShelleyCertState,
+      delegs: DelegsPredFailure[E] =:= ShelleyDelegsPredFailure[E],
       delpl: DelplPredFailure[E] =:= ShelleyDelplPredFailure[E],
       deleg: DelegPredFailure[E] =:= ShelleyDelegPredFailure[E],
       pool: PoolPredFailure[E] =:= ShelleyPoolPredFailure[E],
@@ -119,6 +123,8 @@ object EraDelegsRun:
           ShelleyTx
             .fromEnvelope(preAlonzoTx(4, Cb.uint(3) ++ Cb.uint(1000)), StateLayout.Node11_1)
             .fold(e => sys.error(s"$e"), identity),
+        LedgerMempoolEra.SShelley,
+        summon,
         summon,
         summon,
         summon,
@@ -135,6 +141,8 @@ object EraDelegsRun:
           AllegraTx
             .fromEnvelope(preAlonzoTx(4, Cb.uint(8) ++ Cb.uint(100)), StateLayout.Node11_1)
             .fold(e => sys.error(s"$e"), identity),
+        LedgerMempoolEra.SAllegra,
+        summon,
         summon,
         summon,
         summon,
@@ -151,6 +159,8 @@ object EraDelegsRun:
           MaryTx
             .fromEnvelope(preAlonzoTx(4, Cb.uint(8) ++ Cb.uint(100)), StateLayout.Node11_1)
             .fold(e => sys.error(s"$e"), identity),
+        LedgerMempoolEra.SMary,
+        summon,
         summon,
         summon,
         summon,
@@ -167,6 +177,8 @@ object EraDelegsRun:
           AlonzoTestKit
             .encode(BabbageTestKit.flatBody(Vector(TestLedger.txIn(1)), Vector.empty, 0))
             .tx,
+        LedgerMempoolEra.SAlonzo,
+        summon,
         summon,
         summon,
         summon,
@@ -183,6 +195,8 @@ object EraDelegsRun:
           BabbageTestKit
             .encode(BabbageTestKit.flatBody(Vector(TestLedger.txIn(1)), Vector.empty, 0))
             .tx,
+        LedgerMempoolEra.SBabbage,
+        summon,
         summon,
         summon,
         summon,
@@ -271,11 +285,23 @@ object EraDelegsRun:
       )
     )
 
-  /** A judgment as the suites compare it: the failures in the reference's order, in the node's flat
-    * form, or the state after.
+  /** Lift a DELEG failure into DELEGS's era failure. */
+  def delegF[E <: EraTag](f: ShelleyDelegPredFailure[E])(using d: DelegsEra[E]): Rec[E] =
+    ShelleyDelegsPredFailure.DelplFailure(
+      d.delpl.flip(ShelleyDelplPredFailure.DelegFailure(d.deleg.flip(f)))
+    )
+
+  /** Lift a POOL failure into DELEGS's era failure. */
+  def poolF[E <: EraTag](f: ShelleyPoolPredFailure[E])(using d: DelegsEra[E]): Rec[E] =
+    ShelleyDelegsPredFailure.DelplFailure(
+      d.delpl.flip(ShelleyDelplPredFailure.PoolFailure(d.pool.flip(f)))
+    )
+
+  /** A judgment as the suites compare it: the failures in the reference's order, in the era's own
+    * types, or the state after.
     */
-  enum Outcome:
-    case Refused(failures: List[PredicateFailure])
+  enum Outcome[E <: EraTag]:
+    case Refused(failures: List[Rec[E]])
     case Accepted(state: ShelleyCertState)
 
   /** What the era rules told, in the order told. */
@@ -289,7 +315,7 @@ object EraDelegsRun:
     * same before it was deleted: `R:` and the cell of the failures whole, or `A:`, the cell of the
     * state after and that of the events.
     */
-  final case class Both(era: Outcome, told: Option[Vector[Told]], cell: String)
+  final case class Both[E <: EraTag](era: Outcome[E], told: Option[Vector[Told]], cell: String)
 
   /** The era's DELEGS on `certificates` of the transaction at `txIx` in `slot`, from `state`, the
     * parameters `pp` and the chain's accounts `account`. A defect fails the suite.
@@ -304,14 +330,14 @@ object EraDelegsRun:
       state: ShelleyCertState,
       certificates: Vector[TxCert[E]],
       policy: RuleT.Policy = RuleT.Policy.Accumulate
-  )(using d: DelegsEra[E]): Both =
+  )(using d: DelegsEra[E]): Both[E] =
     val env = DelegsEnv[E](slot, epoch, txIx, d.pparams(pp), d.tx(), account)
     val judged = era[E](globals, env, d.certState.flip(state), certificates, policy)
     val eraOutcome = judged match
       case Left(defect)          => munit.Assertions.fail(s"era defect $defect")
-      case Right(Left(failures)) => (Outcome.Refused(failures.toList.map(flatOf[E])), None)
+      case Right(Left(failures)) => (Outcome.Refused[E](failures.toList), None)
       case Right(Right((after, events))) =>
-        (Outcome.Accepted(d.certState(after)), Some(events.toVector.map(toldOf[E])))
+        (Outcome.Accepted[E](d.certState(after)), Some(events.toVector.map(toldOf[E])))
     val cell = judged match
       case Right(Left(failures)) => "R:" + FlatRecording.cell(failures.toList)
       case Right(Right((after, events))) =>

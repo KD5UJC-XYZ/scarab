@@ -7,27 +7,24 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
-  DelegFailure,
   EpochGeometry,
   GenDelegPair,
-  Mismatch as FlatMismatch,
-  PoolFailure,
   PreprodDeepTx,
-  PredicateFailure,
-  Pot,
   ProtocolParams,
   Ptr,
   TestGeometry,
   TestLedger
 }
-import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.{DelegsEra, Outcome}
+import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.{DelegsEra, Outcome, Rec}
+import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DelegEnv,
   DelegsEnv,
   ShelleyDelegEvent,
-  ShelleyDelegPredFailure
+  ShelleyDelegPredFailure,
+  ShelleyPoolPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals, RuleT}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, RuleT}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -47,6 +44,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   InstantaneousRewards,
   KeyHash,
   Mary,
+  Network,
   Shelley,
   ShelleyBasedEra,
   ShelleyCertState,
@@ -164,7 +162,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       chain: ChainAccountState = account,
       globals: Globals = g,
       policy: RuleT.Policy = RuleT.Policy.Accumulate
-  ): Outcome =
+  ): Outcome[E] =
     val e = right("epoch")(EpochNo.fromBigInt(globals.epochOf(at.toBigInt)))
     val b = EraDelegsRun.both[E](globals, at, e, txIx, pp, chain, state, certs, policy)
     recordedAs(s"${at.toBigInt} $txIx $policy", Vector(b.cell))
@@ -176,17 +174,18 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     )
     b.era
 
-  private def accepted(o: Outcome): ShelleyCertState = o match
+  private def accepted(o: Outcome[E]): ShelleyCertState = o match
     case Outcome.Accepted(s) => s
     case other               => fail(s"refused: $other")
 
-  private def refused(o: Outcome): List[PredicateFailure] = o match
+  private def refused(o: Outcome[E]): List[Rec[E]] = o match
     case Outcome.Refused(fs) => fs
     case other               => fail(s"accepted: $other")
 
-  private def delegF(f: DelegFailure) = PredicateFailure.deleg(f)
-  private def poolF(f: PoolFailure) = PredicateFailure.pool(f)
-  private def back(c: Credential[Staking]) = Convert.back(c)
+  private def delegF(f: ShelleyDelegPredFailure[E]): Rec[E] = EraDelegsRun.delegF[E](f)
+  private def poolF(f: ShelleyPoolPredFailure[E]): Rec[E] = EraDelegsRun.poolF[E](f)
+  private def ep(n: BigInt): EpochNo = right("epoch")(EpochNo.fromBigInt(n))
+  private def sl(n: BigInt): SlotNo = right("slot")(SlotNo.fromBigInt(n))
 
   // the certificates of two pools and three accounts delegating to them
   private def populating: Vector[TxCert[E]] =
@@ -256,24 +255,28 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     assertEquals(
       failures.toSet,
       Set(
-        delegF(DelegFailure.StakeKeyAlreadyRegistered(back(cred(1)))),
-        delegF(DelegFailure.DelegateeNotRegistered(poolId(9).bytes)),
-        delegF(DelegFailure.StakeDelegationImpossible(back(cred(7)))),
-        delegF(DelegFailure.StakeKeyNotRegistered(back(cred(8)))),
-        poolF(PoolFailure.StakePoolNotRegisteredOnKey(poolId(9).bytes)),
+        delegF(ShelleyDelegPredFailure.StakeKeyAlreadyRegisteredDELEG(cred(1))),
+        delegF(ShelleyDelegPredFailure.DelegateeNotRegisteredDELEG(poolId(9))),
+        delegF(ShelleyDelegPredFailure.StakeDelegationImpossibleDELEG(cred(7))),
+        delegF(ShelleyDelegPredFailure.StakeKeyNotRegisteredDELEG(cred(8))),
+        poolF(ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL(poolId(9))),
         poolF(
-          PoolFailure.StakePoolRetirementWrongEpoch(
-            FlatMismatch(epoch.toBigInt, epoch.toBigInt),
-            FlatMismatch(epoch.toBigInt, epoch.toBigInt + 18)
+          ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL(
+            Mismatch[RelGT, EpochNo](epoch, epoch),
+            Mismatch[RelLTEQ, EpochNo](epoch, ep(epoch.toBigInt + 18))
           )
         ),
         poolF(
-          PoolFailure.StakePoolRetirementWrongEpoch(
-            FlatMismatch(epoch.toBigInt + 19, epoch.toBigInt),
-            FlatMismatch(epoch.toBigInt + 19, epoch.toBigInt + 18)
+          ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL(
+            Mismatch[RelGT, EpochNo](ep(epoch.toBigInt + 19), epoch),
+            Mismatch[RelLTEQ, EpochNo](ep(epoch.toBigInt + 19), ep(epoch.toBigInt + 18))
           )
         ),
-        poolF(PoolFailure.StakePoolCostTooLow(FlatMismatch(BigInt(340000000), BigInt(340000001))))
+        poolF(
+          ShelleyPoolPredFailure.StakePoolCostTooLowPOOL(
+            Mismatch[RelGTEQ, Coin](Coin(340000000), Coin(340000001))
+          )
+        )
       )
     )
     // and the first failure alone
@@ -285,7 +288,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     "name-pool-checks",
     s"$name: POOL's checks of the network, the metadata hash and, from version 11, the VRF key"
   ) {
-    val other = if g.networkId.wire == 0 then 1 else 0
+    val otherNet = if g.networkId == Network.Testnet then Network.Mainnet else Network.Testnet
+    val other = otherNet.wire
     val wrongNetwork = judged(empty, Vector(t.mkRegPoolTxCert(params(6, network = other))))
     // `hardforkAlonzoValidatePoolAccountAddressNetID` (`Shelley/Era.hs:248-251`, cardano-ledger
     // f649f975): from version 5; before it any network is accepted
@@ -294,7 +298,10 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
         refused(wrongNetwork),
         List(
           poolF(
-            PoolFailure.WrongNetworkPool(FlatMismatch(other, g.networkId.wire), poolId(6).bytes)
+            ShelleyPoolPredFailure.WrongNetworkPOOL(
+              Mismatch[RelEQ, Network](otherNet, g.networkId),
+              poolId(6)
+            )
           )
         )
       )
@@ -305,7 +312,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     val restricted = if major > 4 then ppE else ppE.copy(protocolMajor = 4, protocolMinor = 1)
     assertEquals(
       refused(judged(empty, tooBig, pp = restricted)),
-      List(poolF(PoolFailure.PoolMedataHashTooBig(poolId(6).bytes, 33)))
+      List(poolF(ShelleyPoolPredFailure.PoolMedataHashTooBig(poolId(6), 33)))
     )
     accepted(judged(empty, tooBig, pp = ppE.copy(protocolMajor = 4, protocolMinor = 0)))
     accepted(judged(empty, Vector(t.mkRegPoolTxCert(params(6, metadataHash = Some(32))))))
@@ -314,7 +321,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     accepted(judged(empty, twice))
     assertEquals(
       refused(judged(empty, twice, pp = ppE.copy(protocolMajor = 11))),
-      List(poolF(PoolFailure.VRFKeyHashAlreadyRegistered(poolId(8).bytes, vrf(57).bytes)))
+      List(poolF(ShelleyPoolPredFailure.VRFKeyHashAlreadyRegistered(poolId(8), vrf(57))))
     )
   }
 
@@ -334,20 +341,20 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     // a balance refuses the unregistration, and the account is unregistered all the same
     assertEquals(
       refused(judged(withBalance, Vector(unReg(1)))),
-      List(delegF(DelegFailure.StakeKeyHasNonZeroAccountBalance(5)))
+      List(delegF(ShelleyDelegPredFailure.StakeKeyNonZeroAccountBalanceDELEG(Coin(5))))
     )
     assertEquals(
       refused(judged(withBalance, Vector(unReg(1), deleg(1, 1)))).toSet,
       Set(
-        delegF(DelegFailure.StakeKeyHasNonZeroAccountBalance(5)),
-        delegF(DelegFailure.StakeDelegationImpossible(back(cred(1))))
+        delegF(ShelleyDelegPredFailure.StakeKeyNonZeroAccountBalanceDELEG(Coin(5))),
+        delegF(ShelleyDelegPredFailure.StakeDelegationImpossibleDELEG(cred(1)))
       )
     )
     // registering it again makes a fresh account at the new pointer, so the balance is gone; the
     // old pointer stays in the map
     assertEquals(
       refused(judged(withBalance, Vector(reg(1), unReg(1)))),
-      List(delegF(DelegFailure.StakeKeyAlreadyRegistered(back(cred(1)))))
+      List(delegF(ShelleyDelegPredFailure.StakeKeyAlreadyRegisteredDELEG(cred(1))))
     )
     // the unregistration of a registered account with no balance, its pool forgetting it
     val gone = accepted(judged(populated, Vector(unReg(2))))
@@ -379,22 +386,22 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
   ) {
     assertEquals(
       refused(judged(withGenesis, Vector(genDeleg(9, 20, 20)))),
-      List(delegF(DelegFailure.GenesisKeyNotInMapping(genesis(9).bytes)))
+      List(delegF(ShelleyDelegPredFailure.GenesisKeyNotInMappingDELEG(genesis(9))))
     )
     assertEquals(
       refused(judged(withGenesis, Vector(genDeleg(1, 2, 20)))),
-      List(delegF(DelegFailure.DuplicateGenesisDelegate(delegate(2).bytes)))
+      List(delegF(ShelleyDelegPredFailure.DuplicateGenesisDelegateDELEG(delegate(2))))
     )
     assertEquals(
       refused(judged(withGenesis, Vector(genDeleg(1, 20, 13)))),
-      List(delegF(DelegFailure.DuplicateGenesisVRF(vrf(13).bytes)))
+      List(delegF(ShelleyDelegPredFailure.DuplicateGenesisVRFDELEG(vrf(13))))
     )
     // both of a future delegation's keys, recorded in the reference's order (the flat rule's)
     assertEquals(
       refused(judged(withGenesis, Vector(genDeleg(1, 12, 12)))).toSet,
       Set(
-        delegF(DelegFailure.DuplicateGenesisVRF(vrf(12).bytes)),
-        delegF(DelegFailure.DuplicateGenesisDelegate(delegate(12).bytes))
+        delegF(ShelleyDelegPredFailure.DuplicateGenesisVRFDELEG(vrf(12))),
+        delegF(ShelleyDelegPredFailure.DuplicateGenesisDelegateDELEG(delegate(12)))
       )
     )
     // a key's own pairs, current and future, are not the others': it may delegate to them again
@@ -456,12 +463,12 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     ) match
       case Right(Left(fs)) =>
         assertEquals(
-          fs.toList.map(EraDelegsRun.flatOf[E]),
+          fs.toList,
           List(
             poolF(
-              PoolFailure.StakePoolRetirementWrongEpoch(
-                FlatMismatch(top, top - 1),
-                FlatMismatch(top, BigInt(0))
+              ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL(
+                Mismatch[RelGT, EpochNo](ep(top), current),
+                Mismatch[RelLTEQ, EpochNo](ep(top), ep(0))
               )
             )
           )
@@ -512,23 +519,31 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
         refused(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4851)))),
         List(
           delegF(
-            DelegFailure.InsufficientForInstantaneousRewards(Pot.Reserves, FlatMismatch(4951, 4950))
+            ShelleyDelegPredFailure.InsufficientForInstantaneousRewardsDELEG(
+              MIRPot.ReservesMIR,
+              Mismatch[RelLTEQ, Coin](Coin(4951), Coin(4950))
+            )
           )
         )
       )
-      assert(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4850))).isInstanceOf[Outcome.Accepted])
+      assert(
+        judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 4850))).isInstanceOf[Outcome.Accepted[?]]
+      )
       // an entry made negative; the signed entries stay in the state for the next certificate
       val negative = refused(
         judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> -101), mir(MIRPot.ReservesMIR, 1 -> 1)))
       )
-      assertEquals(negative, List(delegF(DelegFailure.MIRProducesNegativeUpdate)))
+      assertEquals(negative, List(delegF(ShelleyDelegPredFailure.MIRProducesNegativeUpdate())))
       // the pot's own when more is drawn than it has after a negative entry, both failures recorded
       assertEquals(
         refused(judged(s, Vector(mir(MIRPot.TreasuryMIR, 2 -> -20, 4 -> 2000)))).toSet,
         Set(
-          delegF(DelegFailure.MIRProducesNegativeUpdate),
+          delegF(ShelleyDelegPredFailure.MIRProducesNegativeUpdate()),
           delegF(
-            DelegFailure.InsufficientForInstantaneousRewards(Pot.Treasury, FlatMismatch(1990, 1050))
+            ShelleyDelegPredFailure.InsufficientForInstantaneousRewardsDELEG(
+              MIRPot.TreasuryMIR,
+              Mismatch[RelLTEQ, Coin](Coin(1990), Coin(1050))
+            )
           )
         )
       )
@@ -552,15 +567,29 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       // the reserves less their rewards: 5000 - 1000
       assertEquals(
         refused(judged(s, Vector(transfer(MIRPot.ReservesMIR, 4001)))),
-        List(delegF(DelegFailure.InsufficientForTransfer(Pot.Reserves, FlatMismatch(4001, 4000))))
+        List(
+          delegF(
+            ShelleyDelegPredFailure.InsufficientForTransferDELEG(
+              MIRPot.ReservesMIR,
+              Mismatch[RelLTEQ, Coin](Coin(4001), Coin(4000))
+            )
+          )
+        )
       )
       assertEquals(
         refused(judged(s, Vector(transfer(MIRPot.TreasuryMIR, 1008)))),
-        List(delegF(DelegFailure.InsufficientForTransfer(Pot.Treasury, FlatMismatch(1008, 1007))))
+        List(
+          delegF(
+            ShelleyDelegPredFailure.InsufficientForTransferDELEG(
+              MIRPot.TreasuryMIR,
+              Mismatch[RelLTEQ, Coin](Coin(1008), Coin(1007))
+            )
+          )
+        )
       )
       assertEquals(
         refused(judged(s, Vector(transfer(MIRPot.TreasuryMIR, -1)))),
-        List(delegF(DelegFailure.MIRNegativeTransfer(Pot.Treasury, -1)))
+        List(delegF(ShelleyDelegPredFailure.MIRNegativeTransfer(MIRPot.TreasuryMIR, Coin(-1))))
       )
     }
 
@@ -573,11 +602,11 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     val s = withRewards(noRewards.copy(reserves = Sorted.map(Vector(cred(1) -> Coin(100)))))
     assertEquals(
       refused(judged(s, Vector(transfer(MIRPot.ReservesMIR, 1)), pp = pp4)),
-      List(delegF(DelegFailure.MIRTransferNotCurrentlyAllowed))
+      List(delegF(ShelleyDelegPredFailure.MIRTransferNotCurrentlyAllowed()))
     )
     assertEquals(
       refused(judged(s, Vector(mir(MIRPot.ReservesMIR, 2 -> -1)), pp = pp4)),
-      List(delegF(DelegFailure.MIRNegativesNotCurrentlyAllowed))
+      List(delegF(ShelleyDelegPredFailure.MIRNegativesNotCurrentlyAllowed()))
     )
     val replaced = accepted(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 7)), pp = pp4))
     assertEquals(replaced.dState.iRewards.reserves, Sorted.map(Vector(cred(1) -> Coin(7))))
@@ -585,7 +614,10 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       refused(judged(s, Vector(mir(MIRPot.ReservesMIR, 1 -> 5001)), pp = pp4)),
       List(
         delegF(
-          DelegFailure.InsufficientForInstantaneousRewards(Pot.Reserves, FlatMismatch(5001, 5000))
+          ShelleyDelegPredFailure.InsufficientForInstantaneousRewardsDELEG(
+            MIRPot.ReservesMIR,
+            Mismatch[RelLTEQ, Coin](Coin(5001), Coin(5000))
+          )
         )
       )
     )
@@ -608,12 +640,12 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     ) match
       case Right(Left(fs)) =>
         assertEquals(
-          fs.toList.map(EraDelegsRun.flatOf[E]),
+          fs.toList,
           List(
             delegF(
-              DelegFailure.InsufficientForInstantaneousRewards(
-                Pot.Reserves,
-                FlatMismatch(5050, 5000)
+              ShelleyDelegPredFailure.InsufficientForInstantaneousRewardsDELEG(
+                MIRPot.ReservesMIR,
+                Mismatch[RelLTEQ, Coin](Coin(5050), Coin(5000))
               )
             )
           )
@@ -629,13 +661,18 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     val at50 = ppE.copy(protocolMajor = 5, protocolMinor = 0)
     // `hardforkAlonzoValidatePoolAccountAddressNetID` (`Shelley/Era.hs:248-251`, cardano-ledger
     // f649f975): `pvMajor pv > natVersion @4`, so 4.1 accepts any network and 5.0 checks it
-    val other = if g.networkId.wire == 0 then 1 else 0
-    val wrongNetwork = Vector(t.mkRegPoolTxCert(params(6, network = other)))
+    val otherNet = if g.networkId == Network.Testnet then Network.Mainnet else Network.Testnet
+    val wrongNetwork = Vector(t.mkRegPoolTxCert(params(6, network = otherNet.wire)))
     accepted(judged(empty, wrongNetwork, pp = at41))
     assertEquals(
       refused(judged(empty, wrongNetwork, pp = at50)),
       List(
-        poolF(PoolFailure.WrongNetworkPool(FlatMismatch(other, g.networkId.wire), poolId(6).bytes))
+        poolF(
+          ShelleyPoolPredFailure.WrongNetworkPOOL(
+            Mismatch[RelEQ, Network](otherNet, g.networkId),
+            poolId(6)
+          )
+        )
       )
     )
     // `hardforkAlonzoAllowMIRTransfer` (`Shelley/Era.hs:241-244`, cardano-ledger f649f975): the
@@ -644,7 +681,7 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     val move = Vector(transfer(MIRPot.ReservesMIR, 10))
     assertEquals(
       refused(judged(s, move, pp = at41)),
-      List(delegF(DelegFailure.MIRTransferNotCurrentlyAllowed))
+      List(delegF(ShelleyDelegPredFailure.MIRTransferNotCurrentlyAllowed()))
     )
     val moved = accepted(judged(s, move, pp = at50))
     assertEquals(moved.dState.iRewards.deltaReserves, DeltaCoin(-10))
@@ -655,12 +692,18 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     "name-mir-certificate",
     s"$name: a MIR certificate from the stability window before the next epoch is too late"
   ) {
-    val late = right("slot")(SlotNo.fromBigInt(tooLate))
+    val late = sl(tooLate)
     assertEquals(
       refused(judged(populated, Vector(mir(MIRPot.ReservesMIR, 1 -> 1)), at = late)),
-      List(delegF(DelegFailure.MIRCertificateTooLateinEpoch(FlatMismatch(tooLate, tooLate))))
+      List(
+        delegF(
+          ShelleyDelegPredFailure.MIRCertificateTooLateinEpochDELEG(
+            Mismatch[RelLT, SlotNo](late, late)
+          )
+        )
+      )
     )
-    val early = right("slot")(SlotNo.fromBigInt(tooLate - 1))
+    val early = sl(tooLate - 1)
     // a transfer from version 5 only
     val inTime =
       mir(MIRPot.ReservesMIR, 1 -> 1) +:
@@ -687,7 +730,13 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
           globals = short
         )
       ),
-      List(delegF(DelegFailure.MIRCertificateTooLateinEpoch(FlatMismatch(0, 0))))
+      List(
+        delegF(
+          ShelleyDelegPredFailure.MIRCertificateTooLateinEpochDELEG(
+            Mismatch[RelLT, SlotNo](SlotNo.fromUnsigned(0L), SlotNo.fromUnsigned(0L))
+          )
+        )
+      )
     )
   }
 
@@ -709,8 +758,8 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
       .fold(e => fail(e.message), identity)
     val wrapping = Globals(g.ledger, geometry)
     assertEquals(wrapping.stabilityWindow, BigInt(3))
-    val at = right("slot")(SlotNo.fromBigInt((BigInt(1) << 64) - 16))
-    val e = right("epoch")(EpochNo.fromBigInt(wrapping.epochOf(at.toBigInt)))
+    val at = sl((BigInt(1) << 64) - 16)
+    val e = ep(wrapping.epochOf(at.toBigInt))
     assertEquals(e.toBigInt, (BigInt(1) << 60) - 1)
     val env = DelegsEnv[E](at, e, TxIx.minBound, d.pparams(ppE), d.tx(), account)
     EraDelegsRun.era[E](
@@ -722,19 +771,21 @@ abstract class ShelleyDelegsCases[E <: EraTag](name: String, major: Int)(using d
     ) match
       case Right(Left(fs)) =>
         assertEquals(
-          fs.toList.map(EraDelegsRun.flatOf[E]),
+          fs.toList,
           List(
             delegF(
-              DelegFailure.MIRCertificateTooLateinEpoch(FlatMismatch((BigInt(1) << 64) - 16, 0))
+              ShelleyDelegPredFailure.MIRCertificateTooLateinEpochDELEG(
+                Mismatch[RelLT, SlotNo](at, SlotNo.fromUnsigned(0L))
+              )
             )
           )
         )
       case other => fail(s"$other")
     // the epoch before, whose next first slot fits: the cutoff 2^64 - 19, so 2^64 - 32 is in time
-    val earlier = right("slot")(SlotNo.fromBigInt((BigInt(1) << 64) - 32))
+    val earlier = sl((BigInt(1) << 64) - 32)
     assert(
       judged(populated, Vector(mir(MIRPot.ReservesMIR, 1 -> 1)), at = earlier, globals = wrapping)
-        .isInstanceOf[Outcome.Accepted]
+        .isInstanceOf[Outcome.Accepted[?]]
     )
   }
 
