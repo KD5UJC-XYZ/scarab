@@ -13,19 +13,14 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  LedgerFailure,
-  PredicateFailure,
   Ptr,
   TestLedger,
   Tx as FlatTx,
   TxEnv,
   TxOut as FlatTxOut,
   Utxo,
-  UtxoFailure,
-  UtxowFailure,
   Verdicts
 }
-import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.DelegsEra
 import xyz.kd5ujc.scarab.ledger.era.PreConwayLedgerRun.{Defect, Run, alwaysHash, alwaysScript}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
@@ -136,11 +131,10 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     delegsOf: xyz.kd5ujc.scarab.ledger.era.rules.DelegsPredFailure[E] =:=
       ShelleyDelegsPredFailure[
         E
-      ],
-    delegsEra: DelegsEra[E]
+      ]
 ) extends FunSuite
     with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
-  import PreAlonzoUtxoSuite.{leaf, mismatch, put, rewardAccount, right, uint}
+  import PreAlonzoUtxoSuite.{leaf, put, right, uint}
 
   protected def recordingName: String = s"pre-alonzo-ledger-${eraName.toLowerCase}.jsonl"
 
@@ -162,9 +156,6 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
 
   /** The era's witness of the mempool's eras, whose refusal encoder writes its failures. */
   protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[E]
-
-  /** An era failure of UTXO as the flat failure it projects to. */
-  protected def projectUtxo(f: UtxoPredFailure[E]): UtxoFailure
 
   /** The era's LEDGER (`ShelleyLedger.ledgerTransition`) on `tx` at the root, every failure
     * recorded.
@@ -303,36 +294,23 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
 
   // ---- the failures compared as one type
 
-  /** An era failure of LEDGER as the flat failure the node's refusal encoder writes. */
-  protected def flatLOf(f: Rec): PredicateFailure = f match
-    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
-      PreAlonzoUtxowSuite
-        .shelleyOf[E](utxowOf(w))
-        .fold(u => PredicateFailure.utxo(projectUtxo(u)), PredicateFailure.utxow)
-    case ShelleyLedgerPredFailure.DelegsFailure(d) => EraDelegsRun.flatOf[E](delegsOf(d))
-    case ShelleyLedgerPredFailure.ShelleyWithdrawalsMissingAccounts(m) =>
-      PredicateFailure.WithdrawalsMissingAccounts(m.map((a, c) => rewardAccount(a) -> c.value))
-    case ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals(ms) =>
-      PredicateFailure.IncompleteWithdrawals(
-        ms.toSortedMap.toMap.map((a, m) => rewardAccount(a) -> mismatch(m)(_.value))
-      )
-
   /** The rule a failure is LEDGER's own, DELEGS's, UTXOW's own or UTXO's. */
   protected enum Kind:
     case Missing, Incomplete, Delegs, Utxow, Utxo
 
-  protected def kindOf(f: PredicateFailure): Kind = f match
-    case PredicateFailure.WithdrawalsMissingAccounts(_) => Kind.Missing
-    case PredicateFailure.IncompleteWithdrawals(_)      => Kind.Incomplete
-    case PredicateFailure.Certs(_)                      => Kind.Delegs
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(_))   => Kind.Utxo
-    case PredicateFailure.Utxow(_)                      => Kind.Utxow
-    case other                                          => fail(s"not a failure of LEDGER: $other")
+  protected def kindOf(f: Rec): Kind = f match
+    case ShelleyLedgerPredFailure.ShelleyWithdrawalsMissingAccounts(_) => Kind.Missing
+    case ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals(_)      => Kind.Incomplete
+    case ShelleyLedgerPredFailure.DelegsFailure(_)                     => Kind.Delegs
+    case ShelleyLedgerPredFailure.UtxowFailure(w) =>
+      utxowOf(w) match
+        case ShelleyUtxowPredFailure.UtxoFailure(_) => Kind.Utxo
+        case _                                      => Kind.Utxow
 
   // ---- one judgment
 
   protected enum Outcome:
-    case Refused(failures: List[PredicateFailure])
+    case Refused(failures: List[Rec])
     case Accepted(state: LedgerState[E])
 
   protected def kinds(o: Outcome): List[Kind] = o match
@@ -358,7 +336,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
 
   private def eraOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
     eraFailures(j, validation, build) match
-      case Left(failures) => Outcome.Refused(failures.toList.map(flatLOf))
+      case Left(failures) => Outcome.Refused(failures.toList)
       case Right((ls, gov, _)) =>
         Outcome.Accepted(written(j.state, ls, gov, j.globals))
 
@@ -467,7 +445,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     eraSeqJudged(j, txs, validation, build, policy) match
       case Left(failures) =>
         Outcome.Refused(failures.toList.map { case ShelleyLedgersPredFailure.LedgerFailure(l) =>
-          flatLOf(ledgerOf(l))
+          ledgerOf(l)
         })
       case Right((ls, gov, _)) => Outcome.Accepted(written(j.state, ls, gov, j.globals))
 
@@ -564,16 +542,6 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       .find(_.name.endsWith(s"/$label"))
       .getOrElse(fail(s"no recorded case $label"))
 
-  /** The reference's encoding of the era LEDGER's refusal of `j` under 11.1 with every check. */
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    eraFailures(j, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
-      case Left(failures) =>
-        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-          Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, failures.map(flatLOf))),
-          Some(protocolEra)
-        )
-      case Right(_) => fail(s"${j.name}: not refused")
-
   recordedTest(
     "corpora",
     s"$eraName: the refusal corpora's cases at LEDGER, the recorded LEDGER and LEDGERS, and the reference's bytes"
@@ -583,8 +551,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       val o = everyWay(r.judged)
       assert(o.isInstanceOf[Outcome.Refused], s"${r.judged.name}: $o")
       // the era LEDGER's failures, every one recorded, are the reference's refusal byte for byte,
-      // through the flat encoder and through the era's (`LedgerFailureCbor`), the pool's since #85
-      assertEquals(refusalItem(r.judged), Right(r.reason), r.judged.name)
+      // through the era's encoder (`LedgerFailureCbor`), the pool's since #85
       eraFailures(r.judged, TxEnv.Validation.All, ReferenceBuild.Release11_1) match
         case Left(failures) =>
           assertEquals(
@@ -995,16 +962,12 @@ class ShelleyEraLedgerSuite
       "Shelley",
       Map("fixtures/eras" -> (100, 99, 2), "fixtures/chain-dep" -> (100, 99, 2))
     ):
-  import PreAlonzoUtxoSuite.{flatPpupOf, flatShelleyOf}
-
   protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[Shelley] =
     xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SShelley
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Shelley]] =
     ShelleyTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Shelley] =
     ShelleyUtxo.injectShelleyFailure(build)
-  protected def projectUtxo(f: UtxoPredFailure[Shelley]): UtxoFailure =
-    flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
   protected def reinjected(f: Rec): Vector[(String, Rec)] =
     def inj[A](x: A)(using i: InjectLedgerFailure[A, Shelley]): Rec = i.injectFailure(x)
     f match
@@ -1166,16 +1129,12 @@ class AllegraEraLedgerSuite
       "Allegra",
       Map("fixtures/eras" -> (100, 99, 1), "fixtures/chain-dep" -> (100, 99, 1))
     ):
-  import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
-
   protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[Allegra] =
     xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAllegra
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Allegra]] =
     AllegraTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Allegra] =
     AllegraUtxo.injectShelleyFailure(build)
-  protected def projectUtxo(f: UtxoPredFailure[Allegra]): UtxoFailure =
-    flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
   protected def reinjected(f: Rec): Vector[(String, Rec)] =
     def inj[A](x: A)(using i: InjectLedgerFailure[A, Allegra]): Rec = i.injectFailure(x)
     f match
@@ -1254,16 +1213,12 @@ class MaryEraLedgerSuite
       "Mary",
       Map("fixtures/eras" -> (98, 97, 1), "fixtures/chain-dep" -> (96, 95, 1))
     ):
-  import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
-
   protected def mempoolEra: xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra[Mary] =
     xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SMary
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Mary]] =
     MaryTx.decode(parts, StateLayout.Node11_1)
   protected def injectShelley(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =
     MaryUtxo.injectShelleyFailure(build)
-  protected def projectUtxo(f: UtxoPredFailure[Mary]): UtxoFailure =
-    flatAllegraOf[Mary](f)(flatPpupOf[Mary])
   protected def reinjected(f: Rec): Vector[(String, Rec)] =
     def inj[A](x: A)(using i: InjectLedgerFailure[A, Mary]): Rec = i.injectFailure(x)
     f match

@@ -15,8 +15,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   GenDelegPair,
   LedgerDefect,
-  LedgerFailure,
-  PredicateFailure,
   ProtocolParams,
   TestLedger,
   Tx as FlatTx,
@@ -24,8 +22,6 @@ import xyz.kd5ujc.scarab.ledger.{
   TxIn,
   TxOut as FlatTxOut,
   Utxo,
-  UtxoFailure,
-  UtxowFailure,
   Verdicts
 }
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
@@ -38,8 +34,10 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   InjectShelleyUtxoFailure,
   InjectUtxoFailure,
   InjectUtxowFailure,
+  LedgerMempoolEra,
   MaryUtxo,
   MirSigners,
+  ShelleyLedgerPredFailure,
   ShelleyPpupEvent,
   ShelleyPpupPredFailure,
   ShelleyUtxo,
@@ -53,6 +51,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoPredFailure,
   UtxoStateDefect,
   StoredOutputs,
+  UtxowPredFailure,
   UtxowRule
 }
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
@@ -86,8 +85,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite
+import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
+import xyz.kd5ujc.scarab.node.ntc.{LedgerFailureCbor, ReferenceRefusalSuite}
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.{Family, RefusalEra}
 import xyz.kd5ujc.scarab.plutus.ScriptDecoder
 import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
@@ -158,7 +157,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   )(using Judge[F, Rec], StoredOutputs[F, E]): F[Unit]
 
   /** An era failure of UTXO as the flat failure it projects to. */
-  protected def projectUtxo(f: UtxoPredFailure[E]): UtxoFailure
+  protected def mempoolEra: LedgerMempoolEra[E]
 
   /** What an event of the era's UTXO tells. */
   protected def told(e: UtxoEvent[E]): Told
@@ -291,28 +290,13 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   // ---- one judgment of UTXOW
 
   protected enum Outcome:
-    case Refused(failures: List[WSeen])
+    case Refused(failures: List[Rec])
     case Accepted(state: UTxOState[E])
 
   /** UTXOW's own failures in `o`, by kind, in their order. */
   protected def own(o: Outcome): List[OwnKind] = o match
-    case Outcome.Refused(fs) => fs.collect { case WSeen.Own(f) => kindOf(f) }
+    case Outcome.Refused(fs) => fs.flatMap(ownKindOf)
     case Outcome.Accepted(_) => Nil
-
-  /** A flat failure of UTXO as the era's failure projects: Allegra's outputs too big carry no
-    * sizes, so the flat sizes are dropped.
-    */
-  private def seen(u: UtxoFailure): UtxoFailure = u match
-    case UtxoFailure.OutputTooBig(outs) =>
-      UtxoFailure.OutputTooBig(outs.map((_, _, o) => (0, 0, o)))
-    case other => other
-
-  /** An era failure of UTXOW as the flat failure of UTXOW's own it projects to, or UTXO's. */
-  protected def flatOf(f: Rec): Either[UtxoFailure, UtxowFailure] =
-    shelleyOf[E](f).leftMap(projectUtxo)
-
-  private def wseenOf(f: Rec): WSeen =
-    flatOf(f).fold(u => WSeen.Utxo(seen(u)), WSeen.Own(_))
 
   protected def eraJudgment(
       j: Judged,
@@ -333,7 +317,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       build: ReferenceBuild
   ): Outcome =
     eraJudgment(j, validation, build) match
-      case Left(failures) => Outcome.Refused(failures.toList.map(wseenOf))
+      case Left(failures) => Outcome.Refused(failures.toList)
       case Right((after, gov, events)) =>
         assertEquals(after.gov, j.state.gov, s"${j.name}: the stored governance state")
         // UTXO's events, embedded: the change of the deposits by the body's id, and the outputs
@@ -483,15 +467,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
 
   // ---- the reference's encoding of a refusal
 
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(
-        LedgerFailure.Rejected(
-          j.flat.body.id,
-          eraFailures(j).map(f => flatOf(f).fold(PredicateFailure.utxo, PredicateFailure.utxow))
-        )
-      ),
-      Some(protocolEra)
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
+    LedgerFailureCbor.applyTxError[E](
+      mempoolEra,
+      eraFailures(j).map(f => ShelleyLedgerPredFailure.UtxowFailure[E](utxowOf.flip(f)))
     )
 
   // ---- builders
@@ -527,7 +506,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     val outcomes = recorded.map(r => r -> everyWay(r.judged))
     // UTXOW's own predicates refuse one, as the flat UTXOW does: a key witness missing
     val refusedByUtxow = outcomes.collect {
-      case (r, Outcome.Refused(fs)) if fs.exists(_.isInstanceOf[WSeen.Own]) =>
+      case (r, Outcome.Refused(fs)) if fs.exists(ownKindOf(_).isDefined) =>
         r.judged.name.split('/').last
     }
     assertEquals(refusedByUtxow, Vector("missing-witness"))
@@ -578,8 +557,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         TxEnv.Validation.NonStatic -> Nil
       )
     )
-    eraFailures(booted).toList.map(flatOf) match
-      case List(Right(UtxowFailure.InvalidWitnesses(keys))) => assertEquals(keys, Vector(vkey))
+    eraFailures(booted).toList match
+      case List(ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(keys)) =>
+        assertEquals(keys.toList.toVector, Vector(vkey))
       case other => fail(s"not the bootstrap key: $other")
     // its address root is a signer: made a genesis delegate, it meets a MIR quorum of one
     val vkeyHashes = booted.flat.witnesses.vkeys.map(w => booted.ctx.verdicts.keyHash(w._1))
@@ -599,11 +579,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       Nil
     )
     assert(
-      eraFailures(withQuorum(rooted, Word64.fromUnsigned(2L))).toList
-        .map(flatOf)
-        .contains(
-          Right(UtxowFailure.MIRInsufficientGenesisSigs(Set(root)))
-        )
+      eraFailures(withQuorum(rooted, Word64.fromUnsigned(2L))).toList.contains(
+        ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[E](mirOf.flip(Set(root)))
+      )
     )
   }
 
@@ -668,9 +646,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       )
     )
     // the hashes reported are the scripts'
-    eraFailures(withTx(signed)(body = scriptWithdrawal(always))).toList.map(flatOf) match
-      case Right(UtxowFailure.MissingScriptWitnesses(hs)) :: _ =>
-        assertEquals(hs, Set(nativeHash(always)))
+    eraFailures(withTx(signed)(body = scriptWithdrawal(always))).toList match
+      case ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(hs) :: _ =>
+        assertEquals(hs.toSortedSet.unsorted, Set(nativeHash(always)))
       case other => fail(s"not the missing script: $other")
   }
 
@@ -777,11 +755,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         s"version $major"
       )
       assert(
-        eraFailures(short).toList
-          .map(flatOf)
-          .contains(
-            Right(UtxowFailure.MIRInsufficientGenesisSigs(Set.empty))
-          )
+        eraFailures(short).toList.contains(
+          ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[E](mirOf.flip(Set.empty))
+        )
       )
       // one delegate signed: met at a quorum of one, short at two, naming it
       assertEquals(
@@ -796,11 +772,9 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         s"version $major"
       )
       assert(
-        eraFailures(twoShort).toList
-          .map(flatOf)
-          .contains(
-            Right(UtxowFailure.MIRInsufficientGenesisSigs(Set(signerHash)))
-          )
+        eraFailures(twoShort).toList.contains(
+          ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW[E](mirOf.flip(Set(signerHash)))
+        )
       )
       // a quorum of zero is met by none
       assertEquals(
@@ -1093,18 +1067,11 @@ object PreAlonzoUtxowSuite extends munit.Assertions:
     def keyHash(vkey: Bytes): Bytes = underlying.keyHash(vkey)
     def takePrepared(hash: Bytes) = underlying.takePrepared(hash)
 
-  import PreAlonzoUtxoSuite.mismatch
-
   /** What an event of UTXO tells, whatever its era's type. */
   enum Told:
     case Deposits(txBodyHash: Bytes, change: xyz.kd5ujc.scarab.ledger.state.Coin)
     case Diff(consumed: Set[TxIn], created: Set[TxIn])
     case Update(nextEpoch: BigInt)
-
-  /** A failure of UTXOW: UTXOW's own as the flat failure, UTXO's as the flat failure of UTXO. */
-  enum WSeen:
-    case Own(failure: UtxowFailure)
-    case Utxo(failure: UtxoFailure)
 
   /** The kind of a failure of UTXOW's own, of the constructors Shelley's UTXOW reports. */
   enum OwnKind:
@@ -1112,48 +1079,31 @@ object PreAlonzoUtxowSuite extends munit.Assertions:
       MIRInsufficientGenesisSigs, MissingTxBodyMetadataHash, MissingTxMetadata,
       ConflictingMetadataHash, InvalidMetadata, ExtraneousScriptWitnesses
 
-  def kindOf(f: UtxowFailure): OwnKind = f match
-    case UtxowFailure.InvalidWitnesses(_)           => OwnKind.InvalidWitnesses
-    case UtxowFailure.MissingVKeyWitnesses(_)       => OwnKind.MissingVKeyWitnesses
-    case UtxowFailure.MissingScriptWitnesses(_)     => OwnKind.MissingScriptWitnesses
-    case UtxowFailure.ScriptWitnessNotValidating(_) => OwnKind.ScriptWitnessNotValidating
-    case UtxowFailure.MIRInsufficientGenesisSigs(_) => OwnKind.MIRInsufficientGenesisSigs
-    case UtxowFailure.MissingTxBodyMetadataHash(_)  => OwnKind.MissingTxBodyMetadataHash
-    case UtxowFailure.MissingTxMetadata(_)          => OwnKind.MissingTxMetadata
-    case UtxowFailure.ConflictingMetadataHash(_)    => OwnKind.ConflictingMetadataHash
-    case UtxowFailure.InvalidMetadata               => OwnKind.InvalidMetadata
-    case UtxowFailure.ExtraneousScriptWitnesses(_)  => OwnKind.ExtraneousScriptWitnesses
-    case other => fail(s"not a failure of Shelley's UTXOW: $other")
-
-  /** Shelley's failures of UTXOW as the flat failure, UTXO's apart. */
-  def shelleyOf[E <: EraTag](f: ShelleyUtxowPredFailure[E])(using
-      mirOf: MirSigners[E] =:= Set[Bytes]
-  ): Either[UtxoPredFailure[E], UtxowFailure] = f match
-    case ShelleyUtxowPredFailure.UtxoFailure(u) => Left(u)
-    case ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(ks) =>
-      Right(UtxowFailure.InvalidWitnesses(ks.toList.toVector))
-    case ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(hs) =>
-      Right(UtxowFailure.MissingVKeyWitnesses(hs.toSortedSet.unsorted))
-    case ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(hs) =>
-      Right(UtxowFailure.MissingScriptWitnesses(hs.toSortedSet.unsorted))
-    case ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(hs) =>
-      Right(UtxowFailure.ScriptWitnessNotValidating(hs.toSortedSet.unsorted))
-    case ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(signers) =>
-      Right(UtxowFailure.MIRInsufficientGenesisSigs(mirOf(signers)))
-    case ShelleyUtxowPredFailure.MissingTxBodyMetadataHash(h) =>
-      Right(UtxowFailure.MissingTxBodyMetadataHash(h))
-    case ShelleyUtxowPredFailure.MissingTxMetadata(h) => Right(UtxowFailure.MissingTxMetadata(h))
-    case ShelleyUtxowPredFailure.ConflictingMetadataHash(m) =>
-      Right(UtxowFailure.ConflictingMetadataHash(mismatch(m)(identity)))
-    case ShelleyUtxowPredFailure.InvalidMetadata() => Right(UtxowFailure.InvalidMetadata)
-    case ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(hs) =>
-      Right(UtxowFailure.ExtraneousScriptWitnesses(hs.toSortedSet.unsorted))
+  def ownKindOf[E <: EraTag](f: ShelleyUtxowPredFailure[E]): Option[OwnKind] = f match
+    case ShelleyUtxowPredFailure.UtxoFailure(_)               => None
+    case ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(_)     => Some(OwnKind.InvalidWitnesses)
+    case ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(_) => Some(OwnKind.MissingVKeyWitnesses)
+    case ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(_) =>
+      Some(OwnKind.MissingScriptWitnesses)
+    case ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(_) =>
+      Some(OwnKind.ScriptWitnessNotValidating)
+    case ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(_) =>
+      Some(OwnKind.MIRInsufficientGenesisSigs)
+    case ShelleyUtxowPredFailure.MissingTxBodyMetadataHash(_) =>
+      Some(OwnKind.MissingTxBodyMetadataHash)
+    case ShelleyUtxowPredFailure.MissingTxMetadata(_)       => Some(OwnKind.MissingTxMetadata)
+    case ShelleyUtxowPredFailure.ConflictingMetadataHash(_) => Some(OwnKind.ConflictingMetadataHash)
+    case ShelleyUtxowPredFailure.InvalidMetadata()          => Some(OwnKind.InvalidMetadata)
+    case ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(_) =>
+      Some(OwnKind.ExtraneousScriptWitnesses)
 
 /** Shelley's UTXOW with Shelley's UTXO ([[UtxowRule.shelleyEra]]). */
 class ShelleyEraUtxowSuite
     extends PreAlonzoUtxowSuite[Shelley](RefusalEra.Shelley, ProtocolEra.Shelley, "Shelley"):
-  import PreAlonzoUtxoSuite.{flatPpupOf, flatShelleyOf, right, uint}
+  import PreAlonzoUtxoSuite.{right, uint}
   import PreAlonzoUtxowSuite.*
+
+  protected def mempoolEra: LedgerMempoolEra[Shelley] = LedgerMempoolEra.SShelley
 
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Shelley]] =
     ShelleyTx.decode(parts, StateLayout.Node11_1)
@@ -1171,8 +1121,6 @@ class ShelleyEraUtxowSuite
     import RuleT.given
     import Caps.given
     summon[UtxowRule[F, Shelley]].utxowTransition(env, tx, context, verdicts, decoder)
-  protected def projectUtxo(f: UtxoPredFailure[Shelley]): UtxoFailure =
-    flatShelleyOf[Shelley](f)(flatPpupOf[Shelley])
   protected def told(e: UtxoEvent[Shelley]): Told = e match
     case ShelleyUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
     case ShelleyUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
@@ -1327,8 +1275,9 @@ abstract class AllegraStyleUtxowSuite[E <: EraTag](
 /** Allegra's UTXOW, Shelley's with Allegra's UTXO ([[UtxowRule.allegraEra]]). */
 class AllegraEraUtxowSuite
     extends AllegraStyleUtxowSuite[Allegra](RefusalEra.Allegra, ProtocolEra.Allegra, "Allegra"):
-  import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf}
   import PreAlonzoUtxowSuite.*
+
+  protected def mempoolEra: LedgerMempoolEra[Allegra] = LedgerMempoolEra.SAllegra
 
   protected val capturedTransactions: Int = 2
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Allegra]] =
@@ -1345,8 +1294,6 @@ class AllegraEraUtxowSuite
     import RuleT.given
     import Caps.given
     summon[UtxowRule[F, Allegra]].utxowTransition(env, tx, context, verdicts, decoder)
-  protected def projectUtxo(f: UtxoPredFailure[Allegra]): UtxoFailure =
-    flatAllegraOf[Allegra](f)(flatPpupOf[Allegra])
   protected def told(e: UtxoEvent[Allegra]): Told = e match
     case AllegraUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
     case AllegraUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
@@ -1389,8 +1336,10 @@ class AllegraEraUtxowSuite
 /** Mary's UTXOW, Shelley's with Allegra's UTXO at Mary ([[UtxowRule.maryEra]]). */
 class MaryEraUtxowSuite
     extends AllegraStyleUtxowSuite[Mary](RefusalEra.Mary, ProtocolEra.Mary, "Mary"):
-  import PreAlonzoUtxoSuite.{flatAllegraOf, flatPpupOf, put, uint}
+  import PreAlonzoUtxoSuite.{put, uint}
   import PreAlonzoUtxowSuite.*
+
+  protected def mempoolEra: LedgerMempoolEra[Mary] = LedgerMempoolEra.SMary
 
   protected val capturedTransactions: Int = 2
   protected def decode(parts: Block.Transaction): Either[EraTxError, Tx[TxLevel.Top, Mary]] =
@@ -1407,8 +1356,6 @@ class MaryEraUtxowSuite
     import RuleT.given
     import Caps.given
     summon[UtxowRule[F, Mary]].utxowTransition(env, tx, context, verdicts, decoder)
-  protected def projectUtxo(f: UtxoPredFailure[Mary]): UtxoFailure =
-    flatAllegraOf[Mary](f)(flatPpupOf[Mary])
   protected def told(e: UtxoEvent[Mary]): Told = e match
     case AllegraUtxoEvent.TotalDeposits(id, c)                          => Told.Deposits(id, c)
     case AllegraUtxoEvent.UpdateEvent(ShelleyPpupEvent.PpupNewEpoch(n)) => Told.Update(n.toBigInt)
