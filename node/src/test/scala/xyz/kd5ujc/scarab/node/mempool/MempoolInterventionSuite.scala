@@ -126,17 +126,6 @@ class MempoolInterventionSuite
       case _                         => false
 
   private def tagMismatch(flag: Boolean): PartialFunction[Any, Boolean] =
-    case Left(
-          Rejection.Ledger(
-            LedgerFailure.Rejected.Single(
-              _,
-              PredicateFailure.Utxow(
-                UtxowFailure.Utxo(UtxoFailure.Utxos(UtxosFailure.ValidationTagMismatch(`flag`, _)))
-              )
-            )
-          )
-        ) =>
-      true
     case Left(Rejection.EarlierRefused(_, refusal)) if refusal.failures.length == 1 =>
       earlierTagMismatch(refusal, flag)
     case Left(Rejection.ConwayRefused(_, failures)) if failures.length == 1 =>
