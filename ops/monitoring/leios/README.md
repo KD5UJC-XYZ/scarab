@@ -46,7 +46,19 @@ The following series use the `leioscmp_` prefix and the `node` label. Supply one
 
 ## Collect from Docker nodes on a Linux worker
 
-Use one unique instance name per node across the monitored network. The worker needs Docker Compose, Python 3, access to the nodes' loopback metrics ports, a Docker-readable json-file, local or journald log driver, and access to the monitoring server's Loki push and Prometheus remote-write endpoints. The first collection starts at installation time. The host reads timestamped records through Docker, including retained rotations and early events from a replacement container. Per-node time cursors live beside the inventory in `log-cursors/`. A cursor advances after the local Alloy receiver accepts the interval. A partially delivered interval can be retried. Docker log retention limits catch-up after extended outages. Alloy keeps its remote-write WAL in the `leios-fleet_positions` volume.
+Give each node a unique fleet instance and container name. Docker writes structured stdout and stderr to a dedicated local systemd journal. Alloy follows each container tag with its own saved journal cursor. A replacement with the same tag continues the stream. Node metrics are scraped separately on the configured loopback ports.
+
+On the Linux worker, start the `leios` journal namespace with `sudo systemctl start systemd-journald@leios.service`. Add `Wants=systemd-journald@leios.socket` and `After=systemd-journald@leios.socket` in a `[Unit]` drop-in for `docker.service` and run `sudo systemctl daemon-reload` so the local socket is available when Docker starts. Configure persistent storage and retention in `journald@leios.conf.d/` under `/etc/systemd/`. Size the journal for the expected log volume and outage duration. Use these options when creating each monitored container:
+
+```sh
+--log-driver syslog \
+--log-opt syslog-address=unixgram:///run/systemd/journal.leios/dev-log \
+--log-opt 'tag={{.Name}}' \
+--log-opt mode=non-blocking --log-opt max-buffer-size=8m \
+--log-opt cache-max-size=50m --log-opt cache-max-file=10
+```
+
+The nonblocking buffer protects the node if local logging falls behind; a full buffer can drop records. Docker's local cache preserves `docker logs`. A container's log driver is fixed at creation. When moving an existing fleet, preserve its images, launch arguments and mounted data, archive and drain each old stream, and roll one node at a time. Keep a producer's leadership window clear. Start the new Alloy source within the journal's retention period. It can catch up as long as the journal retains the records, up to its configured seven-day maximum age. An unclean Alloy exit can replay events after its last saved position. Loki delivery and retention also bound the historical evidence available.
 
 1. Copy `collector.py`, `collector.alloy` and `build_dashboard.py` into `~/.local/share/leios-fleet/` on the worker.
 2. Create `inventory.json` beside them. Set the URLs to your monitoring server. The map keys are the values of the dashboard's **Nodes** selector.
@@ -63,9 +75,9 @@ Use one unique instance name per node across the monitored network. The worker n
    }
    ```
 
-3. Run `python3 collector.py inventory.json` from that directory. It fetches and verifies the four pinned upstream Alloy modules and provisions the collector. Its HTTP listener binds to loopback port 19483. Alloy receives logs through its loopback push listener on port 19484. Its only mounts are a read-only configuration directory and its private state volume. The host reconciliation command needs Docker access. It checks container identity before scraping and reports individual unavailable nodes while collecting the others.
-4. Install `leios-fleet.service` and `leios-fleet.timer` under `~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now leios-fleet.timer`. The timer checks for replacement containers and forwards new observations every ten seconds. A worker using a user service across logouts needs lingering enabled.
-5. Check `up{job="integrations/cardano-node",environment="leios"}` in Prometheus and `{environment="leios",kind="LeiosVoteAcquired"}` in Loki. To retire the collector, disable its timer and run `docker compose -f collector/compose.json down`.
+3. Run `python3 collector.py inventory.json` from that directory. It fetches and verifies the four pinned upstream Alloy modules and provisions the collector. Its HTTP listener binds to loopback port 19483. Alloy reads the dedicated journal and collector configuration through read-only mounts and persists its journal positions and remote-write WAL in a private volume. The discovery command uses Docker to check endpoint identity and logging configuration.
+4. Install `leios-fleet.service` and `leios-fleet.timer` under `~/.config/systemd/user/`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now leios-fleet.timer`. The timer checks scrape targets every ten seconds. The native journal sources run continuously. A worker using a user service across logouts needs lingering enabled.
+5. Check `up{job="integrations/cardano-node",environment="leios"}` in Prometheus and `{environment="leios",kind="LeiosVoteAcquired"}` in Loki. To retire the collector, disable its timer and run `docker compose -f collector/compose.json down`. Keep the journal socket available while any container uses that log driver.
 
 ## Regenerate and verify
 

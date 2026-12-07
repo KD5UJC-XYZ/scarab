@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The host reconciler supplies metrics targets and sends selected Docker log records over loopback.
+// The host reconciler supplies metrics targets and a native journal source per configured node.
 local.file "nodes" { filename = "/etc/leios/metrics.json" }
 import.file "upstream" { filename = "/etc/leios/modules" }
 
@@ -41,19 +41,8 @@ prometheus.relabel "pipeline" {
   }
   forward_to = [prometheus.remote_write.fleet.receiver]
 }
-loki.source.api "nodes" {
-  http {
-    listen_address = "127.0.0.1"
-    listen_port = 19484
-  }
-  grpc {
-    listen_address = "127.0.0.1"
-    listen_port = 0
-  }
-  use_incoming_timestamp = true
-  forward_to = [loki.process.nodes.receiver]
-}
 loki.process "nodes" {
+  stage.label_drop { values = ["job"] }
 
   stage.match {
     selector = `{implementation="scarab"}`

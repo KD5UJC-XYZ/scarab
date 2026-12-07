@@ -92,44 +92,31 @@ class LeiosDashboardTest(unittest.TestCase):
                 dashboard.inputs(directory, "w49-throughput", "")
 
 
-class CollectorCursorTest(unittest.TestCase):
-    def test_install_replacement_and_failed_push(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(collector, "forward_logs") as forward:
-            state = Path(folder)
-            labels = {"instance": "a"}
-            created = "1970-01-01T00:00:08.000000000Z"
-            collector.capture(state, labels, "first", created, 10, 10)
-            forward.assert_not_called()
-            collector.capture(state, labels, "first", created, 10, 20)
-            forward.assert_called_with("first", labels, 10, 20)
-            forward.side_effect = OSError("local receiver unavailable")
-            with self.assertRaises(OSError):
-                collector.capture(state, labels, "second", created, 10, 30)
-            forward.side_effect = None
-            collector.capture(state, labels, "second", created, 10, 40)
-            forward.assert_called_with("second", labels, 8, 40)
-
-    def test_missing_member_does_not_block_a_healthy_member(self):
+class CollectorJournalTest(unittest.TestCase):
+    def test_log_discovery_survives_container_removal_or_replacement(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             inventory = root / "inventory.json"
-            nodes = {name: {"container": name, "port": i, "implementation": "reference"}
-                     for i, name in enumerate(("missing", "bad-driver", "healthy"), 100)}
-            nodes = {"wrong-type": {**nodes["healthy"], "container": None}, "null": None, **nodes}
+            node = {"container": "healthy", "port": 101, "implementation": "reference"}
+            nodes = {"bad": None, "bad-container": {**node, "container": None},
+                     "missing": {**node, "container": "missing"}, "healthy": node}
             inventory.write_text(json.dumps({"worker": "worker", "prometheus": "p", "loki": "l", "nodes": nodes}))
-
             def run(args, **kwargs):
                 if args[1] == "compose":
                     return subprocess.CompletedProcess(args, 0)
+                self.assertEqual(args[1], "inspect")
                 if args[-1] == "missing":
                     raise subprocess.CalledProcessError(1, args)
-                driver = "none" if args[-1] == "bad-driver" else "json-file"
-                return subprocess.CompletedProcess(args, 0, "a"*64 + " true 1970-01-01T00:00:08Z " + driver)
-            with patch.object(collector, "MODULES", ()), patch.object(collector.subprocess, "run", side_effect=run), \
-                 patch.object(collector, "capture") as capture, self.assertRaises(SystemExit):
+                return subprocess.CompletedProcess(args, 0, "true " + json.dumps({"Type": "syslog", "Config": {
+                    "tag": "{{.Name}}", "syslog-address": collector.SYSLOG_ADDRESS}}))
+            with patch.object(collector, "MODULES", ()), patch.object(collector, "journal_directory", return_value=root), \
+                 patch.object(collector.subprocess, "run", side_effect=run), self.assertRaises(SystemExit):
                 collector.reconcile(inventory)
             metrics = json.loads((root / "collector/metrics.json").read_text())
-            self.assertEqual([target["instance"] for target in metrics], ["bad-driver", "healthy"])
-            self.assertEqual([call.args[1]["instance"] for call in capture.call_args_list], ["healthy"])
-            volumes = json.loads((root / "collector/compose.json").read_text())["services"]["alloy"]["volumes"]
-            self.assertEqual(volumes, [f"{root}/collector:/etc/leios:ro", "positions:/var/lib/alloy"])
+            self.assertEqual([t["instance"] for t in metrics], ["healthy"])
+            config = (root / "collector/config.alloy").read_text()
+            self.assertIn('matches = "SYSLOG_IDENTIFIER=missing"', config)
+            self.assertIn('matches = "SYSLOG_IDENTIFIER=healthy"', config)
+            self.assertNotIn("bad-container", config)
+            service = json.loads((root / "collector/compose.json").read_text())["services"]["alloy"]
+            self.assertIn(f"{root}:/var/log/leios:ro", service["volumes"])

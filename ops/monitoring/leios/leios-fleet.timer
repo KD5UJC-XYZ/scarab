@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 [Unit]
-Description=Collect Leios node logs and reconcile the monitored containers
+Description=Reconcile Leios metrics targets with the monitored containers
 
 [Timer]
 OnStartupSec=15s
