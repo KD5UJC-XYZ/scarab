@@ -92,15 +92,6 @@ object EraViews:
       case SConway                                          => Some(c.vState)
       case SDijkstra                                        => Some(c.vState)
 
-  /** The governance state of Conway, the node's flat record, in Conway; none before it, nor in
-    * Dijkstra, whose record is the era's.
-    */
-  def conwayGov[E <: EraTag](g: GovState[E])(using
-      era: ShelleyBasedEra[E]
-  ): Option[ConwayGovState] = era match
-    case SShelley | SAllegra | SMary | SAlonzo | SBabbage | SDijkstra => None
-    case SConway                                                      => Some(g)
-
   /** The DRep as the node writes it. */
   def drep(d: DRep): flat.DRep = d match
     case DRep.DRepKeyHash(h)         => flat.DRep.Registered(flat.Credential.Key(h.bytes))

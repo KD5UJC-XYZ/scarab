@@ -16,7 +16,7 @@
     "LeiosEpochReferenceSuite",
     "UpstreamGovernanceFunctionalSuite"
    ],
-   "note": "Covers the enactment work between SNAP/POOLREAP and installing the fresh pulser, whereas upstream epochTransition runs SNAP, POOLREAP, enactment, and pulser setup together",
+   "note": "Covers the enactment work between SNAP/POOLREAP and installing the fresh pulser, whereas upstream epochTransition runs SNAP, POOLREAP, enactment, and pulser setup together. LeiosEpochReferenceSuite verifies proposal-free full-state SHA-256 across ticks; UpstreamGovernanceFunctionalSuite seeds the pinned ratify-native-positive RATIFY capture across boundaries 902-903 and independently verifies enacted proposal removal, PrevIds roots against expected.enact.prevIds, governance fields (committee, constitution, curPParams) against expected.enact, deposit pot 582,000,000 after refund, and return-account/treasury refund",
    "structure": "differs",
    "upstream": [
     {
@@ -38,7 +38,7 @@
     "LeiosEpochReferenceSuite",
     "UpstreamGovernanceFunctionalSuite"
    ],
-   "note": "Immediately runs ratification and installs DRComplete, whereas upstream setFreshDRepPulsingState installs DRPulsing",
+   "note": "Immediately runs ratification and installs DRComplete, whereas upstream setFreshDRepPulsingState installs DRPulsing. LeiosEpochReferenceSuite verifies proposal-free full-state SHA-256 across ticks; UpstreamGovernanceFunctionalSuite ticks the pinned ratify-native-positive RATIFY capture across boundaries 902-903 and checks the resulting ratified enacted set against expected.enacted plus subsequent boundary enactment",
    "structure": "differs",
    "upstream": [
     {

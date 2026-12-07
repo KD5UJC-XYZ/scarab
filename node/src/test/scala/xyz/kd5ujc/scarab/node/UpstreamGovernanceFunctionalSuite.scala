@@ -524,11 +524,18 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
         RatifyState(before.enact, Vector.empty, Set.empty, delayed = false)
       )
     )
+    val stakeDeposits = accounts.states.valuesIterator.map(_.deposit.toBigInt).sum
+    val poolDeposits = stakePools.valuesIterator.map(_.deposit.toBigInt).sum
+    val drepDeposits = dreps.valuesIterator.map(_.deposit.toBigInt).sum
+    assertEquals(stakeDeposits, BigInt(12_000_000L))
+    assertEquals(poolDeposits, BigInt(500_000_000L))
+    assertEquals(drepDeposits, BigInt(70_000_000L))
+    assertEquals(proposals.totalDeposits, BigInt(123L))
     val ls0 = S.LedgerState[Conway](
       cert,
       S.UTxOState[Conway](
         S.UtxoTables(xyz.kd5ujc.scarab.ledger.Utxo.empty),
-        S.Coin(proposals.totalDeposits),
+        S.Coin(BigInt(582_000_123L)),
         S.Coin.zero,
         gov0,
         instant,
@@ -559,22 +566,28 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
         TestGeometry.f("0.9")
       )
     )
-    val epoch1 = ok(S.EpochNo.fromBigInt(epoch0.toBigInt + 1))
-    val es1 = Sts(ConwayEpoch.sts)(globals, (), es0, epoch0)
+    assertEquals(epoch0.toBigInt, BigInt(900L))
+    // The standalone RATIFY capture sits at epoch 900 with action proposedIn 901; advance boundaries 902 and 903.
+    val boundary1 = S.EpochNo.fromUnsigned(902L)
+    val boundary2 = S.EpochNo.fromUnsigned(903L)
+    val es1 = Sts(ConwayEpoch.sts)(globals, (), es0, boundary1)
       .fold(e => fail(s"boundary 1 failed: $e"), identity)
     val ratified = es1.ls.utxo.gov.drepPulsing.ratify
     assertEquals(ratified.enacted, expected.enacted)
+    assertEquals(es1.ls.utxo.gov.proposals.roots, before.enact.prevIds)
     val enactedAction = ratified.enacted.headOption.getOrElse(fail("expected enacted proposal"))
     val returnCred =
       ok(Convert.credential[S.Staking](enactedAction.proposal.returnAccount.credential))
     val balanceBefore = es1.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt)
     val treasuryBefore = es1.chainAccount.treasury.value
-    val es2 = Sts(ConwayEpoch.sts)(globals, (), es1, epoch1)
+    val es2 = Sts(ConwayEpoch.sts)(globals, (), es1, boundary2)
       .fold(e => fail(s"boundary 2 failed: $e"), identity)
-    // Enacted proposal is removed and its deposit is refunded or added to treasury.
+    // Enacted proposal is removed, its lineage root becomes expected.enact.prevIds,
+    // the deposit pot drops by 123 to 582,000,000, and the deposit is refunded or added to treasury.
     assert(!es2.ls.utxo.gov.proposals.actions.exists(_.id == enactedAction.id))
     assert(es2.ls.utxo.gov.proposals.actions.size < actions.size)
-    assertEquals(es2.ls.utxo.deposited.value, ConwayEpoch.totalObligation(es2.ls))
+    assertEquals(es2.ls.utxo.gov.proposals.roots, expected.enact.prevIds)
+    assertEquals(es2.ls.utxo.deposited.value, BigInt(582_000_000L))
     assertEquals(es2.ls.utxo.gov.committee, expected.enact.committee)
     assertEquals(es2.ls.utxo.gov.constitution, expected.enact.constitution)
     assertEquals(es2.ls.utxo.gov.curPParams, expected.enact.params)

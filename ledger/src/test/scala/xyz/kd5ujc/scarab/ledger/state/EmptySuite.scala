@@ -22,8 +22,10 @@ class EmptySuite extends FunSuite:
     assertEquals(g.prevPParams, params)
     assertEquals(g.futurePParams, FuturePParams.NoPParamsUpdate)
     assertEquals(g.committee, None)
-    // Compatibility checks for Empty's pre-existing ConwayGovState behavior (see Empty.json):
-    // the nested completed pulser preserves an empty committee and the caller's params.
+    // Compatibility checks for Empty's pre-existing ConwayGovState behavior (see Empty.json;
+    // tracked under #85 / docs/design/era-typed-transactions.md for moving enact state off the
+    // legacy flat representation): the nested completed pulser preserves an empty committee and
+    // the caller's params.
     assertEquals(
       g.drepPulsing.ratify.enact.committee,
       Some(Committee(Map.empty, Rational.zero)),

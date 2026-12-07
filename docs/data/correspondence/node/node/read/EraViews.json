@@ -2,7 +2,6 @@
  "baseline": {
   "class node.read.EraViews.Account": null,
   "def node.read.EraViews.accounts": null,
-  "def node.read.EraViews.conwayGov": null,
   "def node.read.EraViews.drep": null,
   "def node.read.EraViews.futureGenDelegs": null,
   "def node.read.EraViews.genDelegs": null,
