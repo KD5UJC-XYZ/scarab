@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "question": "Asked 2026-11-27T15:59:06Z: storage format change (FMT-1): may the state reader refuse a registered pool's metadata that the reference refuses, reading it as DecCBOR PoolMetadata does (a record of two items, the URL bounded by the version), with the function the future parameters' metadata already uses? The writer is unchanged and the node's own saved states pass. Which state layouts should it cover: both the Leios and the 11.1 layout, the Leios layout only, or neither for now?",
-  "asked_at": "2026-11-27T15:59:06Z",
-  "decision": "Approved for both layouts, as its own storage-format pull request: an in-place change of the V10 state codecs' reader for a registered pool's metadata (StakePoolState in the 11.1 and Leios layouts), with no new version and no migration and the writer unchanged; the approval is recorded here. Noted after the independent review, 2026-11-27: the question's premise that the node's own saved states pass holds for pools registered by certificates; a state holding a genesis pool whose metadata URL is over 64 bytes below version 9 or over 128 from it, which the writer accepts from the genesis JSON, is refused on reading, as the reference refuses it. No genesis of mainnet, preprod, preview or the Leios testnet gives a pool metadata.",
-  "decided_at": "2026-11-27T16:10:20Z",
-  "surface_sha256": "0bb04edbc12ee447b8339c6a5d4e52c19f7692bbb43fb52b434c4b0770a3a796"
+  "question": "Asked 2026-12-07T17:04:28Z: storage format change (FMT-1, slice 13d): may a separate, byte-identical storage-format pull request replace the five grouped-shape calls (era.cert, era.gov, era.instantStake, era.stashedAvvm) in EpochStateCodecs.scala and SnapshotV5.scala with exhaustive ShelleyBasedEra[E] matches (updating only docs/data/storage-format.json with this approval and the two files' new source digests, with no format version bump, no migration, no wire or on-disk byte change, and no golden or snapshot fixture change)?",
+  "asked_at": "2026-12-07T17:04:28Z",
+  "decision": "Approved in the chat session doing the work, as a separate byte-identical storage-format pull request: replace the five grouped-shape calls in EpochStateCodecs.scala and SnapshotV5.scala with exhaustive ShelleyBasedEra[E] matches, with no format version bump, no migration, no wire or on-disk byte change, and no golden or snapshot fixture change.",
+  "decided_at": "2026-12-07T17:06:10Z",
+  "surface_sha256": "4ae800be55522c3693f4f2de69a8493fad6d2683640353b5bf7b353684d602b3"
  },
  "surface": {
   "fixtures": {
@@ -218,7 +218,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotMigration.scala": "25e4606de501019a542cf49c3905897b5dd30185bfb0f0d79ecafe064ee62d90",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotSidecar.scala": "8936c1c5b3ef5ad1ef96e303c142485c3914490cb1625e7f7248250446109860",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV10.scala": "a6d998e8c00862175932fd5ccc73f1a6f89dfac6992a361cabce52b5cea487b4",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV5.scala": "9ac6c24476d8a52f52f3f601c642018de19a0494c7baad054543c223e205f1d1",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV5.scala": "56443ef5789bd89eabb26d03a79b36cf094cb810a0bf2622b10c1d47e626e97d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV7.scala": "1db1c2781205f65ae9decbc835e34a1118a821bfc53be1128f48eb48224d1add",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV8.scala": "c56ee0253fd57be19c42d7d9f11e517b9a8130d0d79349a3e81db4230ccc2402",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV9.scala": "c137fed393e4dd5f96c9815d4e858fa1929e21bfce75ea9aaa90eb30608668f5",
@@ -226,7 +226,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "ef22fd1b2d75680ec5e0071b8cff73a116a1e837a539a6845ebd63cd45a1e6d8",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "050040f1e442e00fb448ef2a7c8296ff229413a41f46e7c79ad91e5d516aaa0e",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "e538ab5c49e0ee9f41cadff7029cdc514a790a753a8b7e547fe32654d6ca2f92",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "e8d32d21f6e61ab00c27c7ab4667f6b722b6ecd721ca0fa21c805b68526c02d7",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "6498dc28ee72c1bda46f4e5350f0198be5b226f1a60f821883e20d1a3034d850",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/GovStateCodecs.scala": "b5786dd7c6a4097a345fb1bc7371d06fcd9d8d4c6344ef0734291ab1af36b9d7",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellLedgerFile.scala": "44ce725f39bc7e9060334fc98614c7ac435c25ce9a66c16629e0b50e2c8c4562",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellState.scala": "f45c212166c972c81d61da11bbaa5ee4da3250c67411e886ba3c401640c76772",
