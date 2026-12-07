@@ -6,6 +6,15 @@ Each collapsed section carries the panels, units, queries and Grafana transforma
 
 **Intersect cardano-node metrics** carries all 22 time series in the [reference dashboard](https://github.com/IntersectMBO/cardano-node/blob/78843ec2cf0b43fd323387224c60df66acc636c5/bench/grafana-datasource/dashboards/node-metrics.json), queried from Prometheus. The original also has tracer-specific node inventory, startup, sync and uptime API views. Those use Intersect's Grafana plugin and a connected cardano-tracer. The fleet overview uses scrape endpoints for inventory.
 
+## Where the values come from
+
+The node's `/metrics` endpoint supplies the chain tip, mempool size and available forge, Leios DB and fetch counters. Prometheus scrapes these independently of log delivery. The Musashi operator dashboards also query two trace-based sources:
+
+- Loki retains individual events for queries such as which seats voted on a particular ranking block.
+- The [Musashi Alloy modules](https://github.com/input-output-hk/ouroboros-leios/tree/f29ddfb0e04ee76d80a2b95898e36c2fc410f35f/demo/proto-devnet/config/alloy-modules) count or time selected events and publish `leios_logmetrics_*` series to Prometheus. For example, the declined-vote counter counts observed decline traces. An interruption or replay in the trace pipeline can affect it.
+
+For an audit, distinguish what the node measured, what the collector observed and which inputs were available for that node during the selected interval. A block hash or a decline's detailed message belongs in the event body. The decline counter groups reasons into bounded categories across implementations; the original value remains available in Loki as `reasonDetail`.
+
 ## What an empty panel means
 
 A relay can observe votes and certificates while never casting a vote or forging a block. Counters derived from traces start at collection time. Allow at least two scrapes inside a rate window. Very short upstream windows require a faster scrape interval. A node without a particular measurement contributes no sample.

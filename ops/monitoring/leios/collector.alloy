@@ -80,11 +80,6 @@ loki.process "nodes" {
             {{- if eq (len $parts) 2 }}{{ $_ := set $e $key (divf (index $parts 0) (index $parts 1)) }}{{ end -}}
           {{- end -}}
         {{- end -}}
-        {{- if eq $e.event "leiosNotVoted" -}}
-          {{- $_ := set $e "reasonDetail" $e.reason -}}
-          {{- $category := regexFind "^(AnnouncedLate|BodyUnavailable|EbInvalid|Equivocated|NoLeiosLedgerView|NotAccepted|NotOnCommittee|Superseded|TipDoesNotAnnounce|TooLate|TxsUnavailable|VoteNotAdded)( |$)" (toString $e.reason) | trim -}}
-          {{- $_ := set $e "reason" (default "Other" $category) -}}
-        {{- end -}}
         {{- $_ := set $e "kind" $kind -}}
         {{- dict "at" $e.at "ns" $ns "data" $e | toJson -}}`
     }
@@ -96,6 +91,26 @@ loki.process "nodes" {
     drop_malformed = true
   }
   stage.labels { values = { kind = "", ns = "" } }
+  stage.match {
+    selector = `{kind="LeiosNotVoted"}`
+    stage.template {
+      source = "decline"
+      template = `{{- $entry := fromJson .Entry -}}
+        {{- $d := $entry.data -}}
+        {{- $original := $d.reason -}}
+        {{- $first := regexFind "^[A-Za-z]+" (toString $original) | lower -}}
+        {{- $reasons := dict "announcedlate" "AnnouncedLate" "bodyunavailable" "BodyUnavailable"
+          "closureunavailable" "ClosureUnavailable" "ebinvalid" "EbInvalid" "ebtxsinvalid" "EbInvalid"
+          "equivocated" "Equivocated" "noleiosledgerview" "NoLeiosLedgerView" "notaccepted" "NotAccepted"
+          "notoncommittee" "NotOnCommittee" "superseded" "Superseded" "tipdoesnotannounce" "TipDoesNotAnnounce"
+          "chaintipdoesnotannounce" "TipDoesNotAnnounce" "toolate" "TooLate" "txsunavailable" "TxsUnavailable"
+          "votenotadded" "VoteNotAdded" "voterejected" "VoteNotAdded" -}}
+        {{- $_ := set $d "reasonDetail" $original -}}
+        {{- $_ := set $d "reason" (default "Other" (get $reasons $first)) -}}
+        {{- $entry | toJson -}}`
+    }
+    stage.output { source = "decline" }
+  }
   // Select the upstream panel inputs before forwarding; mempool transaction bodies and
   // private producer schedules do not belong in the monitoring store.
   stage.match {

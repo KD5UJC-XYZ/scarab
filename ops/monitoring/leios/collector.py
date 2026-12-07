@@ -88,6 +88,21 @@ def capture(state, labels, container, created, installed, end):
     write(cursor, json.dumps({"id": container, "until": end}).encode())
 
 
+NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*")
+
+
+def validate(name, spec):
+    if not NAME.fullmatch(name) or not isinstance(spec, dict):
+        raise ValueError("invalid node name or definition")
+    if spec.get("implementation") not in ("scarab", "reference"):
+        raise ValueError("invalid implementation")
+    container = spec.get("container")
+    if not isinstance(container, str) or not NAME.fullmatch(container):
+        raise ValueError("invalid container name")
+    if type(spec.get("port")) != int or not 1 <= spec["port"] <= 65535:
+        raise ValueError("invalid port")
+
+
 def reconcile(inventory):
     settings = json.loads(inventory.read_text())
     state = inventory.parent / "collector"
@@ -107,13 +122,8 @@ def reconcile(inventory):
     cutoff = int(time.time())
     for name, spec in settings["nodes"].items():
         try:
-            if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or spec["implementation"] not in {"scarab", "reference"}:
-                raise ValueError("invalid node name or implementation")
-            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", spec["container"]):
-                raise ValueError("invalid container name")
+            validate(name, spec)
             port = spec["port"]
-            if type(port) != int or not 1 <= port <= 65535:
-                raise ValueError("invalid port")
             info = subprocess.run(["docker", "inspect", "--type", "container", "--format",
                                    "{{.Id}} {{.State.Running}} {{.Created}} {{.HostConfig.LogConfig.Type}}",
                                    spec["container"]], check=True, capture_output=True, text=True)

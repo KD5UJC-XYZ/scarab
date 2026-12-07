@@ -115,6 +115,7 @@ class CollectorCursorTest(unittest.TestCase):
             inventory = root / "inventory.json"
             nodes = {name: {"container": name, "port": i, "implementation": "reference"}
                      for i, name in enumerate(("missing", "bad-driver", "healthy"), 100)}
+            nodes = {"wrong-type": {**nodes["healthy"], "container": None}, "null": None, **nodes}
             inventory.write_text(json.dumps({"worker": "worker", "prometheus": "p", "loki": "l", "nodes": nodes}))
 
             def run(args, **kwargs):
